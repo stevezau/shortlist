@@ -16,12 +16,35 @@ from shortlist.engine.models import (
     MediaType,
     Pick,
     RowSpec,
+    UserProfile,
 )
+from shortlist.engine.rows import RowPolicy, _rating_key_resolver
 from tests.conftest import fake_media_item, make_profile, make_watched, plextv_user
 from tests.unit.pipeline_support import (
     _ranked,
     ctx,  # noqa: F401
 )
+
+
+def _policy(ctx: EngineContext, user: UserProfile) -> RowPolicy:
+    return RowPolicy(
+        ctx=ctx,
+        user=user,
+        cfg=ctx.config,
+        specs=[],
+        library_index={},
+        report=MagicMock(),
+        resolve=_rating_key_resolver({}),
+    )
+
+
+def _serve_libraries(ctx: EngineContext, *sections: MagicMock) -> None:
+    """Make these the server's libraries; the first of each type is that type's library."""
+    ctx.plex.sections.return_value = list(sections)
+    by_type: dict[MediaType, MagicMock] = {}
+    for section in sections:
+        by_type.setdefault(MediaType(section.type), section)
+    ctx.plex.sections_by_type.return_value = by_type
 
 
 class TestRatingSource:
@@ -222,19 +245,6 @@ class TestRecency:
     # the engine reads the run's day, never `date.today()`.
     RUN_DAY = date(2026, 6, 15).toordinal()
 
-    def _policy(self, ctx: EngineContext, user) -> object:
-        from shortlist.engine.rows import RowPolicy, _rating_key_resolver
-
-        return RowPolicy(
-            ctx=ctx,
-            user=user,
-            cfg=ctx.config,
-            specs=[],
-            library_index={},
-            report=MagicMock(),
-            resolve=_rating_key_resolver({}),
-        )
-
     @pytest.mark.parametrize(
         ("stored", "global_value", "expected", "why"),
         [
@@ -248,7 +258,7 @@ class TestRecency:
         self, ctx: EngineContext, stored, global_value, expected, why
     ):
         ctx.config = replace(ctx.config, recency=global_value)
-        policy = self._policy(ctx, make_profile("sarah", account_id=100))
+        policy = _policy(ctx, make_profile("sarah", account_id=100))
 
         assert policy.effective_recency(RowSpec(slug="r", name_template="R", size=5, recency=stored)) == expected, why
 
@@ -261,7 +271,7 @@ class TestRecency:
         changes nothing about which candidates exist.
         """
         ctx.config = replace(ctx.config, recency=0.0)
-        policy = self._policy(ctx, make_profile("sarah", account_id=100))
+        policy = _policy(ctx, make_profile("sarah", account_id=100))
         gems = RowSpec(slug="gems", name_template="Hidden Gems", size=5, recency=0.0)
         new = RowSpec(slug="new", name_template="New & Notable", size=5, recency=1.0)
 
@@ -310,32 +320,7 @@ class TestRecency:
         report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
 
         delivered = [p.tmdb_id for p in sorted(report.users[0].picks, key=lambda p: p.rank)]
-        assert delivered[0] == 20, f"expected the 2024 title to lead at full recency, got {delivered}"
-
-    def test_the_older_title_is_demoted_not_dropped(self, ctx: EngineContext, mock_plextv):
-        """A weight, not a filter. If recency ever starts excluding titles, a thin library returns
-        short rows — and "older titles still reach rows" stops being true."""
-        self._two_candidates_of_different_vintage(ctx)
-        ctx.run_day = self.RUN_DAY
-        ctx.config.rows = [RowSpec(slug="picked", name_template="Picked", size=2, recency=1.0)]
-        mock_plextv.users = [plextv_user(100, "sarah")]
-
-        report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
-
-        assert {p.tmdb_id for p in report.users[0].picks} == {10, 20}, "both titles must still be delivered"
-
-    def test_the_global_default_reaches_a_row_that_sets_nothing(self, ctx: EngineContext, mock_plextv):
-        """Server-wide setting -> row. The per-row test above could pass with the global ignored."""
-        self._two_candidates_of_different_vintage(ctx)
-        ctx.run_day = self.RUN_DAY
-        ctx.config = replace(ctx.config, recency=1.0)
-        ctx.config.rows = [RowSpec(slug="picked", name_template="Picked", size=2)]
-        mock_plextv.users = [plextv_user(100, "sarah")]
-
-        report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
-
-        delivered = [p.tmdb_id for p in sorted(report.users[0].picks, key=lambda p: p.rank)]
-        assert delivered[0] == 20, f"the global default never reached the row, got {delivered}"
+        assert delivered == [20, 10], f"the 2024 title leads and the older one is demoted, not dropped: {delivered}"
 
 
 class TestRecencySweep:
@@ -393,12 +378,6 @@ class TestRecencySweep:
         """The complete inversion of the control — same pool, same run, one setting changed."""
         assert self._delivered_years(ctx, mock_plextv, 1.0) == [2025, 2018, 2012, 2006, 2000]
 
-    @pytest.mark.parametrize("recency", [0.0, 0.25, 0.5, 0.75, 1.0])
-    def test_the_row_is_always_full_whatever_the_setting(self, ctx: EngineContext, mock_plextv, recency):
-        """A weight must never cost the row titles. If any setting can return a short row, it has
-        started behaving like a filter and the "old titles still reach rows" promise is broken."""
-        assert len(self._delivered_years(ctx, mock_plextv, recency)) == 5
-
     def test_turning_the_dial_up_never_makes_a_row_older(self, ctx: EngineContext, mock_plextv):
         """Monotonicity across the whole slider — the property the UI's era strip claims.
 
@@ -409,6 +388,7 @@ class TestRecencySweep:
         means = []
         for recency in (0.0, 0.25, 0.5, 0.75, 1.0):
             years = self._delivered_years(ctx, mock_plextv, recency)
+            assert len(years) == 5, f"recency {recency} left the row short, so it is filtering: {years}"
             means.append(sum(years) / len(years))
         assert means == sorted(means), f"raising the setting made a row older: {means}"
         assert means[-1] > means[0], f"the full range changed nothing: {means}"
@@ -474,43 +454,34 @@ class TestRecencySweep:
         years = [p.year for p in sorted(report.users[0].picks, key=lambda p: p.rank)]
         assert years == [1970, 1976, 1982], f"the base-score cut changed, got {years}"
 
-    def _shared_years(self, ctx: EngineContext, mock_plextv, recency: float | None, global_recency: float) -> list[int]:
-        self._pool(ctx)
-        ctx.config = replace(ctx.config, recency=global_recency)
+    def _shared_ids(self, ctx: EngineContext, mock_plextv, recency: float, global_recency: float) -> list[int]:
+        """Three people watched the 1990 film and two the 2024 one, so a lean to newer releases would swap them."""
+        ctx.plex.build_library_index.return_value = {10: 2010, 20: 2020}
+        ctx.history_source.fetch.return_value = []
+        ctx.run_day = self.RUN_DAY
+        ctx.config = replace(ctx.config, recency=global_recency, min_history=1)
         ctx.config.rows = [
-            RowSpec(
-                slug="popular",
-                name_template="Popular here",
-                size=5,
-                shared=True,
-                min_watchers=1,  # one fake watcher is enough to clear the aggregate-privacy floor
-                recency=recency,
-            )
+            RowSpec(slug="popular", name_template="Popular here", size=5, shared=True, min_watchers=2, recency=recency)
         ]
-        mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
-        report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)])
-        picks = sorted(
-            (p for u in report.users for p in u.picks if p.collection_slug == "popular"), key=lambda p: p.rank
-        )
-        seen: list[int] = []
-        for pick in picks:  # the same shared row is reported per user; one copy is what we assert on
-            if pick.year and pick.year not in seen:
-                seen.append(pick.year)
-        return seen
+        people = [("sarah", 100), ("mike", 200), ("amy", 300)]
+        mock_plextv.users = [plextv_user(account_id, name) for name, account_id in people]
+        old = make_watched("Old", days_ago=2, rating_key=2010, tmdb_id=10, year=1990)
+        new = make_watched("New", days_ago=1, rating_key=2020, tmdb_id=20, year=2024)
+        profiles = [make_profile(name, account_id=account_id) for name, account_id in people]
+        for profile, history in zip(profiles, ([old, new], [old, new], [old]), strict=True):
+            profile.history = history
+        report = pipeline_mod.run(ctx, profiles)
+        entries = [e for u in report.users for e in u.breakdown if e["row_slug"] == "popular"]
+        assert entries, "the shared row delivered nothing"
+        return [p["tmdb_id"] for p in entries[0]["picks"]]
 
-    def test_a_SHARED_row_ignores_recency_because_its_ranking_is_the_watch_count(self, ctx: EngineContext, mock_plextv):
-        """Recency weights a title's release date inside a SCORED CANDIDATE POOL. A shared row no
-        longer has one — it is the server's most-watched titles, ranked by how many people watched
-        them (owner decision, 2026-08-13) — so there is nothing for the weight to act on, and it
-        joins `watched_pct`/`rewatch`/`cold_start` as a dial with no meaning for a row nobody owns.
-
-        Asserted rather than deleted: the three tests this replaces proved the shared path resolved
-        the dial independently, and silently dropping them would leave "does recency still do
-        something here?" answered nowhere.
-        """
-        assert self._shared_years(ctx, mock_plextv, 0.0, 1.0) == self._shared_years(ctx, mock_plextv, 1.0, 0.0), (
-            "release-date weighting must not change a row ordered by watch count"
-        )
+    @pytest.mark.parametrize(("recency", "global_recency"), [(0.0, 1.0), (1.0, 0.0)])
+    def test_a_SHARED_row_ignores_recency_because_its_ranking_is_the_watch_count(
+        self, ctx: EngineContext, mock_plextv, recency, global_recency
+    ):
+        """Recency weights a title's release date inside a scored candidate pool. A shared row has none: it
+        is the server's most-watched titles, ranked by how many people watched them."""
+        assert self._shared_ids(ctx, mock_plextv, recency, global_recency) == [10, 20]
 
     def test_two_rows_at_different_settings_each_get_their_own_cut(self, ctx: EngineContext, mock_plextv):
         """One person, one shared gather, two rows disagreeing about release date — each must get
@@ -536,19 +507,6 @@ class TestSeedCycling:
     """`RowPolicy`'s side of seed cycling: what forces a nightly cadence, and what may share a
     derivation. The rotation itself is covered in test_history.py."""
 
-    def _policy(self, ctx: EngineContext, user) -> object:
-        from shortlist.engine.rows import RowPolicy, _rating_key_resolver
-
-        return RowPolicy(
-            ctx=ctx,
-            user=user,
-            cfg=ctx.config,
-            specs=[],
-            library_index={},
-            report=MagicMock(),
-            resolve=_rating_key_resolver({}),
-        )
-
     @pytest.mark.parametrize(
         ("name_template", "seed_window", "stored", "expected", "why"),
         [
@@ -565,7 +523,7 @@ class TestSeedCycling:
         self, ctx: EngineContext, name_template, seed_window, stored, expected, why
     ):
         ctx.config = replace(ctx.config, refresh_days=8)
-        policy = self._policy(ctx, make_profile("sarah", account_id=100))
+        policy = _policy(ctx, make_profile("sarah", account_id=100))
         spec = RowSpec(slug="r", name_template=name_template, size=5, seed_window=seed_window, refresh_days=stored)
 
         assert policy.effective_refresh_days(spec) == expected, why
@@ -581,7 +539,7 @@ class TestSeedCycling:
         control and promised "every night".
         """
         ctx.config = replace(ctx.config, refresh_days=8, row_name_template="Because you watched {top_seed}")
-        policy = self._policy(ctx, make_profile("sarah", account_id=100))
+        policy = _policy(ctx, make_profile("sarah", account_id=100))
         default_row = RowSpec(slug="picked", name_template="", size=5)
 
         assert policy.effective_refresh_days(default_row) == 1
@@ -592,7 +550,7 @@ class TestSeedCycling:
         ctx.config = replace(ctx.config, refresh_days=8, row_name_template="Picked for You")
         user = make_profile("sarah", account_id=100)
         user.row_name_template = "Because you watched {top_seed}"
-        policy = self._policy(ctx, user)
+        policy = _policy(ctx, user)
 
         assert policy.effective_refresh_days(RowSpec(slug="picked", name_template="", size=5)) == 1
 
@@ -603,7 +561,7 @@ class TestSeedCycling:
         user = make_profile("sarah", account_id=100)
         user.history = [make_watched(f"Movie {i}", days_ago=i, tmdb_id=900 + i * 7) for i in range(5)]
         ctx.run_day = 5
-        policy = self._policy(ctx, user)
+        policy = _policy(ctx, user)
         # Identical in every keyed dimension except the slug the offset is derived from.
         common = {"name_template": "", "size": 5, "media": "movie", "max_seeds": 1, "seed_window": 3}
         leads = {slug: policy.seeds_for(RowSpec(slug=slug, **common))[0].title for slug in ("alpha", "beta", "gamma")}
@@ -639,8 +597,7 @@ class TestRefreshNightVariety:
         """Two watches, so two seeds. The first suggests 20 titles, the second only 4 — the lopsided
         shape a real pool has when someone has watched one show far more than anything else."""
         movies = MagicMock(type="movie", key="1", title="Movies")
-        ctx.plex.sections.return_value = [movies]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
+        _serve_libraries(ctx, movies)
         ctx.plex.build_library_index.return_value = {
             900: 999,
             901: 998,
@@ -741,8 +698,7 @@ class TestSharedRowHonoursPickOrder:
 
     def _ctx(self, ctx: EngineContext, order: str) -> None:
         movies = MagicMock(type="movie", key="1", title="Movies")
-        ctx.plex.sections.return_value = [movies]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
+        _serve_libraries(ctx, movies)
         ctx.plex.build_library_index.return_value = {10: 2010, 20: 2020}
         # A shared row is the server's most-watched titles, so the fixture is the WATCHING. Three
         # people watched "Old" and two watched "New", so the popularity order is unambiguously
@@ -811,8 +767,7 @@ class TestColdStartRowsAreFullSizeAndFromTheRightLibrary:
         movies = MagicMock(type="movie", key="1", title="Movies")
         kids = MagicMock(type="movie", key="2", title="Kids Movies")
         shows = MagicMock(type="show", key="3", title="TV Shows")
-        ctx.plex.sections.return_value = [movies, kids, shows]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies, MediaType.SHOW: shows}
+        _serve_libraries(ctx, movies, kids, shows)
         ctx.delivery_sections = [movies, kids, shows]
         ctx.plex.build_library_index.return_value = {}
 
@@ -850,7 +805,7 @@ class TestColdStartRowsAreFullSizeAndFromTheRightLibrary:
 
         by_library = self._by_library(ctx, mock_plextv)
 
-        assert by_library, "the cold-start row delivered nothing at all"
+        assert set(by_library) == {"Movies", "Kids Movies", "TV Shows"}
         for title, ids in by_library.items():
             assert len(ids) == 10, f"{title} got {len(ids)} of 10 cold-start picks"
 
@@ -900,8 +855,7 @@ class TestUnstartedOnlyIsRecheckedOnCarryForward:
 
     def _ctx(self, ctx: EngineContext, *, pct: float) -> None:
         shows = MagicMock(type="show", key="1", title="TV Shows")
-        ctx.plex.sections.return_value = [shows]
-        ctx.plex.sections_by_type.return_value = {MediaType.SHOW: shows}
+        _serve_libraries(ctx, shows)
         ctx.plex.build_library_index.return_value = {900: 999, 50: 2050, 51: 2051}
         ctx.tmdb.suggestions.return_value = [
             ({"id": 50, "name": "Started", "genre_ids": [], "vote_average": 9.0}, 1.0),
@@ -959,12 +913,12 @@ class TestUnstartedOnlyIsRecheckedOnCarryForward:
     def test_a_started_series_is_dropped_at_a_zero_cap(self, ctx: EngineContext, mock_plextv):
         """Already worked — the control that proves the fixture models 'started' correctly."""
         self._ctx(ctx, pct=0.0)
-        assert 50 not in self._delivered(ctx, mock_plextv)
+        assert self._delivered(ctx, mock_plextv) == {51}
 
     def test_a_started_series_is_dropped_above_zero_too(self, ctx: EngineContext, mock_plextv):
         """The bug: the configuration the editor recommends for this toggle."""
         self._ctx(ctx, pct=0.5)
-        assert 50 not in self._delivered(ctx, mock_plextv), "a started series survived carry-forward"
+        assert self._delivered(ctx, mock_plextv) == {51}, "a started series survived carry-forward"
 
 
 class TestTheTraceExplainsWhatHappenedToTheRow:
@@ -980,8 +934,7 @@ class TestTheTraceExplainsWhatHappenedToTheRow:
 
     def _ctx(self, ctx: EngineContext, *, refresh_days: int) -> None:
         movies = MagicMock(type="movie", key="1", title="Movies")
-        ctx.plex.sections.return_value = [movies]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
+        _serve_libraries(ctx, movies)
         ctx.plex.build_library_index.return_value = {900: 999, **{i: 2000 + i for i in range(10, 16)}}
         pool = [{"id": i, "title": f"T{i}", "genre_ids": [], "vote_average": 8.0} for i in range(10, 16)]
         ctx.tmdb.suggestions.side_effect = lambda tid, mt: _ranked(pool)
@@ -1090,8 +1043,7 @@ class TestTheTraceShowsWhyATitleWonOrLost:
 
     def _ctx(self, ctx: EngineContext, *, recency: float) -> None:
         movies = MagicMock(type="movie", key="1", title="Movies")
-        ctx.plex.sections.return_value = [movies]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
+        _serve_libraries(ctx, movies)
         ctx.plex.build_library_index.return_value = {900: 999, 10: 2010, 20: 2020}
         ctx.tmdb.suggestions.return_value = [
             ({"id": 10, "title": "Old", "genre_ids": [], "vote_average": 8.6, "release_date": "1994-01-01"}, 1.0),
@@ -1158,7 +1110,7 @@ class TestRowLimitsRecipe:
     @staticmethod
     def _recipe(**spec_kw) -> str:
         from shortlist.engine.models import EngineConfig
-        from shortlist.engine.rows import RowPolicy, _rating_key_resolver, row_recipe
+        from shortlist.engine.rows import row_recipe
 
         cfg = EngineConfig()
         spec = RowSpec(slug="picked", name_template="", size=4, media="movie", **spec_kw)
@@ -1183,11 +1135,6 @@ class TestRowLimitsRecipe:
         recipe = self._recipe(max_runtime=120)
         assert recipe == "movie||tmdb_similar|0.0|0.0|False|False|30|1|popular|limits=rt<=120"
 
-    def test_clearing_the_limits_restores_the_original_recipe(self):
-        original = self._recipe()
-        assert self._recipe(min_year=1990) != original
-        assert self._recipe(min_year=None, max_runtime=None) == original
-
     def test_a_zero_min_rating_leaves_the_recipe_alone(self):
         assert self._recipe(min_rating=0.0) == self._recipe()
 
@@ -1197,8 +1144,7 @@ class TestRowLimitsInThePipeline:
 
     def _setup(self, ctx: EngineContext, mock_plextv, **spec_kw):
         movies = MagicMock(type="movie", key="1", title="Movies")
-        ctx.plex.sections.return_value = [movies]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
+        _serve_libraries(ctx, movies)
         ctx.plex.build_library_index.return_value = {900: 999, **{i: 2000 + i for i in range(10, 20)}}
         pool = [
             {
@@ -1245,8 +1191,7 @@ class TestLimitsReachRewatchAndColdStart:
 
     def _rewatch(self, ctx: EngineContext, mock_plextv, **spec_kw) -> list[int]:
         movies = MagicMock(type="movie", key="1", title="Movies")
-        ctx.plex.sections.return_value = [movies]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
+        _serve_libraries(ctx, movies)
         ctx.plex.build_library_index.return_value = {900: 999, 10: 2010, 20: 2020, 30: 2030}
         ctx.tmdb.suggestions.return_value = _ranked(
             [{"id": 30, "title": "Fresh", "genre_ids": [], "vote_average": 7.0, "release_date": "1990-01-01"}]
@@ -1281,8 +1226,7 @@ class TestLimitsReachRewatchAndColdStart:
 
     def _cold(self, ctx: EngineContext, mock_plextv, **spec_kw) -> list[int]:
         movies = MagicMock(type="movie", key="1", title="Movies")
-        ctx.plex.sections.return_value = [movies]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
+        _serve_libraries(ctx, movies)
         ctx.delivery_sections = [movies]
         ctx.plex.build_library_index.return_value = {}
         years = {100: 2021, 101: 1995, 102: 1990, 103: 1985, 104: 1980, 105: 1975}
@@ -1367,8 +1311,7 @@ class TestRowsDifferingOnlyByLimitsShareOneGather:
 
     def _run(self, ctx: EngineContext, mock_plextv, rows: list[RowSpec]) -> dict[str, list[int]]:
         movies = MagicMock(type="movie", key="1", title="Movies")
-        ctx.plex.sections.return_value = [movies]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
+        _serve_libraries(ctx, movies)
         ctx.plex.build_library_index.return_value = {900: 999, **{i: 2000 + i for i in range(10, 20)}}
         pool = [
             {
@@ -1431,8 +1374,7 @@ class TestRowsDifferingOnlyByLimitsShareOneGather:
 
     def _two_row_run(self, ctx, mock_plextv, rows):
         movies = MagicMock(type="movie", key="1", title="Movies")
-        ctx.plex.sections.return_value = [movies]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
+        _serve_libraries(ctx, movies)
         ctx.plex.build_library_index.return_value = {900: 999, **{i: 2000 + i for i in range(10, 20)}}
         ctx.tmdb.suggestions.side_effect = lambda tid, mt: _ranked(
             [{"id": 10, "title": "T", "genre_ids": [], "vote_average": 8.0, "release_date": "1970-01-01"}]
@@ -1464,8 +1406,7 @@ class TestRowsDifferingOnlyByLimitsShareOneGather:
         films = MagicMock(type="movie", key="1", title="Movies")
         uhd = MagicMock(type="movie", key="2", title="4K Movies")
         tv = MagicMock(type="show", key="3", title="TV Shows")
-        ctx.plex.sections.return_value = [films, uhd, tv]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: films, MediaType.SHOW: tv}
+        _serve_libraries(ctx, films, uhd, tv)
         index = {"1": {10: 2010}, "2": {10: 3010}, "3": {900: 999}}
         ctx.plex.build_library_index.side_effect = lambda section, **_kw: index[section.key]
         ctx.tmdb.suggestions.side_effect = lambda tid, mt: _ranked(
@@ -1579,8 +1520,7 @@ class TestSharedGatherIsRankedSafelyTwice:
 
     def _run(self, ctx, mock_plextv, rows):
         movies = MagicMock(type="movie", key="1", title="Movies")
-        ctx.plex.sections.return_value = [movies]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
+        _serve_libraries(ctx, movies)
         ctx.plex.build_library_index.return_value = {900: 999, **{i: 2000 + i for i in range(10, 20)}}
         pool = [
             {
