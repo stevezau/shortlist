@@ -115,7 +115,7 @@ Guardrails, the auto-send bar and the inbox work the same on this route. Two thi
 
 ### A row of what they asked for
 
-The **Your requests** row kind puts what each person asked for in Overseerr, once it's on Plex and
+The **Your requests** row kind puts what each person asked for, once it's on Plex and
 until they've watched it, in a private row of their own. It works whether or not Shortlist sends its
 own requests. See [Your requests rows](#your-requests-rows).
 

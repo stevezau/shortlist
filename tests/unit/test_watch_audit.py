@@ -1078,9 +1078,11 @@ class TestTheAttributionFloorIsCorrectnessNotJustSpeed:
     changes what gets CREDITED. Nothing tested that, so the filters could have been removed as dead
     weight by anyone who believed the comment.
 
-    The floor is the oldest pick row, but membership is read from delivery snapshots
-    (`RowDeliverySnapshot.delivered_at`), which can be older. So removing a filter changes what gets
-    credited.
+    The reason they bite is a mismatch nobody had written down: the floor is
+    `min(PickRow.created_at)`, but a SHARED row's delivery time is
+    `RowDeliverySnapshot.delivered_at` — not a pick row at all. So membership does not independently
+    reject every pre-floor play, and the floor is the only thing standing between the credit path and
+    the whole event log.
     """
 
     def test_a_sitting_before_the_floor_cannot_set_a_percentage(self, world):

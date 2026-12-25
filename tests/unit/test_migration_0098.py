@@ -49,6 +49,7 @@ class TestAiRowThemes0098:
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
             before = con.execute("SELECT id, slug, name FROM collections").fetchall()
         assert before
+        assert not set(columns(tmp_path, "collections")) & _NEW
 
         run_migrations(tmp_path)
 

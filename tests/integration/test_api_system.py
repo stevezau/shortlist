@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import shutil
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import ClassVar
 
@@ -75,8 +76,11 @@ def _connect_plex(client: TestClient) -> None:
         session.commit()
 
 
-def _fake_plex(monkeypatch, *sections) -> list[dict]:
-    """Replace `PlexClient` with one serving `sections`; returns the arguments of each construction."""
+def _fake_plex(monkeypatch, *sections, read: Callable[[], list] | None = None) -> list[dict]:
+    """Replace `PlexClient` with one serving `sections`; returns the arguments of each construction.
+
+    `read`, when given, answers every read instead, so a test can count reads or fail them.
+    """
     built: list[dict] = []
 
     class FakePlex:
@@ -86,7 +90,10 @@ def _fake_plex(monkeypatch, *sections) -> list[dict]:
             built.append({"url": url, "token": token, **kwargs})
 
         def sections(self):
-            return list(sections)
+            return read() if read else list(sections)
+
+        def list_owned_collections(self):
+            return read() if read else []
 
     monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
     return built
@@ -628,17 +635,12 @@ class TestSystemResponseShapes:
 
         _connect_plex(client)
         reads = {"n": 0}
-        built: list[dict] = []
 
-        class FakePlex:
-            def __init__(self, *a, **k):
-                built.append(k)
+        def read():
+            reads["n"] += 1
+            return [SimpleNamespace(key=1, title="Movies", type="movie")]
 
-            def sections(self):
-                reads["n"] += 1
-                return [SimpleNamespace(key=1, title="Movies", type="movie")]
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        built = _fake_plex(monkeypatch, read=read)
 
         first = client.get("/api/system/libraries").json()
         again = client.get("/api/system/libraries").json()
@@ -658,16 +660,12 @@ class TestSystemResponseShapes:
         _connect_plex(client)
         state = {"fail": False}
 
-        class FakePlex:
-            def __init__(self, *a, **k):
-                pass
+        def read():
+            if state["fail"]:
+                raise TimeoutError("PMS is busy")
+            return [SimpleNamespace(key=1, title="Movies", type="movie")]
 
-            def sections(self):
-                if state["fail"]:
-                    raise TimeoutError("PMS is busy")
-                return [SimpleNamespace(key=1, title="Movies", type="movie")]
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        _fake_plex(monkeypatch, read=read)
         good = client.get("/api/system/libraries").json()
 
         # Expire the entry so the next call really does go back to Plex, and make Plex fail.
@@ -774,17 +772,10 @@ class TestSystemResponseShapes:
         honest to return, so the failure has to reach the caller, in words the web app can show."""
         _connect_plex(client)
 
-        class FakePlex:
-            def __init__(self, *a, **k):
-                pass
+        def busy():
+            raise TimeoutError("PMS is busy")
 
-            def sections(self):
-                raise TimeoutError("PMS is busy")
-
-            def list_owned_collections(self):
-                raise TimeoutError("PMS is busy")
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        _fake_plex(monkeypatch, read=busy)
 
         response = client.get(path)
 

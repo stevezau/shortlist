@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import suppress
 
 import httpx
 import pytest
@@ -41,12 +40,6 @@ RATINGS = {
         {"source": "tmdb", "value": 8.0, "votes": 9000},
     ],
 }
-
-
-@contextmanager
-def _warnings() -> Iterator[list[str]]:
-    with captured_messages() as lines:
-        yield lines
 
 
 class TestMdbListRating:
@@ -293,7 +286,7 @@ class TestAnUnreadableReply:
         cache = DictCache()
         client = MdbListClient("k", cache=cache)
 
-        with _warnings() as lines:
+        with captured_messages() as lines:
             for tmdb_id in range(1, 21):
                 _no_answer(client, tmdb_id)
 
@@ -308,7 +301,7 @@ class TestAnUnreadableReply:
         cache = DictCache()
         client = MdbListClient("k", cache=cache)
 
-        with _warnings() as lines:
+        with captured_messages() as lines:
             for tmdb_id in range(1, 21):
                 assert client.rating(tmdb_id, MediaType.MOVIE, "imdb") is None
 
@@ -332,7 +325,7 @@ class TestAScoreOffItsScale:
         route = respx.get("https://api.mdblist.com/tmdb/movie/7").mock(return_value=httpx.Response(200, json=payload))
         client = MdbListClient("k", cache=DictCache())
 
-        with _warnings() as lines:
+        with captured_messages() as lines:
             assert client.rating(7, MediaType.MOVIE, "trakt") is None
             assert client.rating(7, MediaType.MOVIE, "trakt") is None
 

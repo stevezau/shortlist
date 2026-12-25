@@ -57,7 +57,9 @@ from shortlist.server.services.plex_reachability import log_failure
 from shortlist.server.services.watch_events import (
     RowMembership,
     attribution_floor,
+    delivery_snapshots,
     event_credits,
+    played,
     scan_plays,
     session_progress,
     shared_credits,
@@ -634,18 +636,25 @@ class _CreditInputs:
         return out
 
 
-def _credit_inputs(session: Session) -> _CreditInputs:
+def _credit_inputs(session: Session, *, snapshot_path: bool) -> _CreditInputs:
     """Read the play log once and derive everything the credit passes decide from.
 
     Membership is a question about the PAST — "was this in their row when they pressed play" —
     answered from the play log's exact timestamps against the delivery history in `picks` + `runs`.
 
-    `tmdb_by_rating_key` is a DISTINCT over the largest table in the schema and `scan_plays` walks the
-    whole event log, so each is built once per pass. They stay private to this object: they are how the
-    credits are derived, not something a caller should re-derive its own answer from.
+    The snapshots are read once, the rating-key map covers only what was played, and `scan_plays` walks
+    the whole event log, so each is built once per pass. The last two stay private to this object: they
+    are how the credits are derived, not something a caller should re-derive its own answer from.
+
+    Args:
+        session: Open session.
+        snapshot_path: Whether the caller also credits titles Plex flags watched with no play behind
+            them. That asks about people with no play, so membership then holds everyone.
     """
-    membership = RowMembership(session)
-    tmdb_of = tmdb_by_rating_key(session)
+    accounts, rating_keys = played(session)
+    snapshots = delivery_snapshots(session)
+    membership = RowMembership(session, snapshots, accounts=None if snapshot_path else accounts)
+    tmdb_of = tmdb_by_rating_key(session, rating_keys, snapshots)
     scan = scan_plays(session, tmdb_of)
     return _CreditInputs(
         membership=membership,
@@ -685,7 +694,7 @@ def reconcile_from_events(sessions: sessionmaker[Session]) -> int:
     """
     changed = 0
     with sessions() as session:
-        inputs = _credit_inputs(session)
+        inputs = _credit_inputs(session, snapshot_path=False)
         # Before `inputs.progress` is read, so the lazy field is never computed on the path that
         # returns here — which is most stops, since most plays are not of anything we recommended.
         if not inputs.credits and not inputs.shared:
@@ -775,7 +784,7 @@ def reconcile_watched(
         # The same world the cheap pass sees — see `_credit_inputs`. `live_picks` below is the old
         # snapshot path, kept only for the watches that produced no event (a title Plex marked watched
         # with no play recorded) and therefore still have to be asked about as of now.
-        inputs = _credit_inputs(session)
+        inputs = _credit_inputs(session, snapshot_path=True)
         membership, credits, shared, progress, observed = (
             inputs.membership,
             inputs.credits,
@@ -796,7 +805,7 @@ def reconcile_watched(
             if user is None:
                 continue
             # Only when this pass actually READ their history: a scoped run (see
-            # `WatchSync.has_a_row_in_scope`) leaves every out-of-scope profile empty, and writing that
+            # `builds_anything_for`) leaves every out-of-scope profile empty, and writing that
             # would show "0 titles watched" for most people. An empty history with no prior value still
             # writes 0, which is the truth for someone who has none.
             if profile.history or "history_depth" not in (user.prefs or {}):

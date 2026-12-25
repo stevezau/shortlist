@@ -86,7 +86,7 @@ row differently, and the settings below it change to match.
 - **Because you watched**: more like one thing they watched recently, named after it, like "Because
   you watched Dune".
 - **Watch it again**: favourites they've already finished, ready to rewatch.
-- **Your requests**: what they asked for in Overseerr, once it's on Plex. Each title leaves once
+- **Your requests**: what they asked for, once it's on Plex. Each title leaves once
   they've watched it. See [Your requests rows](requests.md#your-requests-rows).
 - **From your watchlist**: what's on their own Plex watchlist and is now in your library, in watchlist
   order. Each title leaves once they've watched it. It needs Overseerr connected (**Settings →

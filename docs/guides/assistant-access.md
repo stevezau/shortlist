@@ -242,8 +242,8 @@ where available. Some tests make a real external request and can use a provider 
 notification test sends a real webhook.
 
 For a change outside a connection's standing authority, Shortlist gives the assistant a link such as
-`/assistant/changes/<id>`. That page shows the resolved plan, the authority it needs and its external
-effects. Your approval covers that exact plan once.
+`/assistant/changes/<id>`. That page says in everyday words what will change, what the change can touch
+and what happens next. Your approval covers that exact plan once.
 
 ## Build rows with an assistant
 

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 
-from tests.migration_helpers import alembic_config, not_null, run_migrations, upgrade_to
+from tests.migration_helpers import alembic_config, columns, not_null, run_migrations, upgrade_to
 
 pytestmark = pytest.mark.real_migrations
 
@@ -22,6 +22,7 @@ class TestToppedUpAt0100:
 
     def test_an_existing_theme_is_never_topped_up(self, tmp_path: Path):
         upgrade_to(alembic_config(tmp_path), "0099")
+        assert "topped_up_at" not in columns(tmp_path, "themes")
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
             con.execute("INSERT INTO themes (slug, name) VALUES ('t', 'T')")
             con.commit()

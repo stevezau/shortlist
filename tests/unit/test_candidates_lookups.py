@@ -159,8 +159,8 @@ def test_a_missing_genre_list_with_nothing_else_fails_the_gather(mock_tmdb):
         gather_candidates(mock_tmdb, [seed(1)])
 
 
-class _TwoReadersCache(DictCache):
-    """Says when the second person has read, so the first search can be held open until then."""
+class _CountingCache(DictCache):
+    """Signals once a second read has arrived."""
 
     def __init__(self):
         super().__init__()
@@ -235,7 +235,7 @@ def _two_at_once(search, cache, monkeypatch) -> list[GatherStats]:
 def test_two_people_at_once_buy_one_search_between_them(monkeypatch):
     search = _SlowSearch()
 
-    stats = _two_at_once(search, _TwoReadersCache(), monkeypatch)
+    stats = _two_at_once(search, _CountingCache(), monkeypatch)
 
     assert search.calls == 1
     assert Counter((s.exa_searches, s.exa_cache_hits) for s in stats) == Counter({(1, 0): 1, (0, 1): 1})
@@ -244,7 +244,7 @@ def test_two_people_at_once_buy_one_search_between_them(monkeypatch):
 def test_a_person_waiting_on_a_search_that_fails_shares_the_failure(monkeypatch):
     search = _SlowSearch(error=RuntimeError("524 Origin Time-out"))
 
-    stats = _two_at_once(search, _TwoReadersCache(), monkeypatch)
+    stats = _two_at_once(search, _CountingCache(), monkeypatch)
 
     assert search.calls == 1
     assert [s.trace.get("raised") for s in stats] == [True, True]

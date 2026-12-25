@@ -254,11 +254,6 @@ class TestRequestPass:
         assert [m.tmdb_id for m in report.queued] == [1]
         assert report.queued[0].detail == f"{HOLD_REASON_PREFIX}: tag “concert film”"
 
-    def test_the_reason_classifies_as_a_queue_note_not_a_failed_send(self):
-        from shortlist.server.services.run_persistence import _is_failure_detail
-
-        assert not _is_failure_detail(f"{HOLD_REASON_PREFIX}: genre Music")
-
     def test_a_tmdb_outage_holds_the_movie_rather_than_sending_it(self, monkeypatch):
         arr = FakeArr()
         monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **kw: arr)

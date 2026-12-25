@@ -31,6 +31,7 @@ from shortlist.engine.models import MediaType, UserProfile, WatchedItem
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import WatchedTitle, WatchSyncState, utcnow
 from shortlist.server.services.on_server import OnServer
+from shortlist.server.services.plex_reachability import log_failure
 
 #: How far Plex's clock may be ahead of this host's before a copy's own scrobble reads as a later watch.
 COPY_CLOCK_SKEW = timedelta(minutes=5)
@@ -117,10 +118,8 @@ class WatchCache:
         # read returned. It is the only path here that destroys watch history, and every one of them
         # answers a way it has been shown to go wrong:
         #
-        # * `reconcile` — every sync sets this now. It was confined to the periodic pass while a
-        #   complete read could delete on no proof at all; that made UN-WATCHING take up to a week,
-        #   reported by a user the day the #108 fix shipped. The two conditions below are therefore
-        #   the whole guarantee, not a second line behind a rare cadence.
+        # * `reconcile` — every sync sets this, so an un-watch lands on the next one (issue #108). The
+        #   two conditions below are therefore the whole guarantee, with no rare cadence behind them.
         # * `covers_window` — a PMS that omits `totalSize` and caps the container answers a short
         #   page with a 200, indistinguishable from "they un-watched all of it".
         #
@@ -211,7 +210,7 @@ class WatchCache:
     ) -> int:
         """Drop cached titles and cursors for libraries the server no longer has.
 
-        Nothing else ever removes these. The periodic full read only replaces sections it successfully
+        Nothing else ever removes these. A sync only replaces sections it successfully
         READ, so a library deleted from the PMS leaves its rows behind for ever — still counted in the
         watched set, still suppressing recommendations, for titles that no longer exist.
 
@@ -306,14 +305,11 @@ def _confirm_shrink(
     try:
         second, second_covers = _read_items(read())
     except Exception as e:
-        logger.warning(
-            "watch cache: {} section {} — the read returned {} of {} cached titles and the confirming "
-            "read failed ({}); keeping them rather than treating it as a mass un-watch",
-            username,
-            section_key,
-            len(items),
-            cached,
-            type(e).__name__,
+        log_failure(
+            f"watch cache: {username} section {section_key} — the read returned {len(items)} of {cached} cached "
+            "titles and the confirming read failed; keeping them rather than treating it as a mass un-watch",
+            e,
+            "WARNING",
         )
         return items, False, []
     # The same measure that fired the guard: what the second read would delete, not how long it is.
@@ -469,11 +465,10 @@ def _repair_stale_show_dates(
     try:
         dates = repair_dates(stale)
     except Exception as e:
-        logger.warning(
-            "watch cache: section {} — could not date {} re-counted show(s) from their episodes ({})",
-            section_key,
-            len(stale),
-            type(e).__name__,
+        log_failure(
+            f"watch cache: section {section_key} — could not date {len(stale)} re-counted show(s) from their episodes",
+            e,
+            "WARNING",
         )
         return items
     if not dates:

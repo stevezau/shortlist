@@ -172,8 +172,8 @@ export const GENERATED_ROW_TEMPLATES: RowTemplate[] = [
     "kind": "requests",
     "emoji": "📬",
     "title": "Your requests",
-    "summary": "Overseerr requests now on Plex",
-    "blurb": "Titles a person requested in Overseerr, shown once they are on Plex. Each title leaves the row when they have watched it.",
+    "summary": "Requested titles now on Plex",
+    "blurb": "Titles a person requested, shown once they are on Plex. Each title leaves the row when they have watched it.",
     "highlights": [
       "Newest first"
     ],
