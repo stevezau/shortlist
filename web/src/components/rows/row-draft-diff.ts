@@ -1,6 +1,6 @@
 import { hasUnsavedChanges, toInput } from "@/lib/collections";
 import { describeCron } from "@/lib/cron";
-import { FIELD_SETTING, SETTING_LABELS } from "@/lib/row-kinds";
+import { FIELD_SETTING, PICK_ORDER_LABELS, SETTING_LABELS, SORTED_BY_LABELS } from "@/lib/row-kinds";
 import { showDaysSummary } from "@/lib/show-days";
 import type { Collection, CollectionInput } from "@/lib/types";
 
@@ -36,20 +36,6 @@ const AI_INSTRUCTIONS_MODE: Record<CollectionInput["ai_instructions"]["mode"], s
   own: "Write your own",
 };
 
-const PICK_ORDER: Record<CollectionInput["pick_order"], string> = {
-  best: "Best match",
-  rating: "Highest rated",
-  newest: "Newest released",
-  shuffle: "Shuffled",
-  new_first: "Just added",
-  rotate: "Taking turns",
-};
-
-const SORTED_BY: Record<CollectionInput["sorted_by"], string> = {
-  shortlist: "Shortlist",
-  plex: "Plex",
-};
-
 /** The words the save bar uses for a changed field: the ones on its control. */
 export function labelFor(key: Key): string {
   const setting = FIELD_SETTING[key];
@@ -73,9 +59,9 @@ function quoted(text: string): string {
 function describe(key: Key, input: CollectionInput): string | null {
   switch (key) {
     case "sorted_by":
-      return SORTED_BY[input.sorted_by];
+      return SORTED_BY_LABELS[input.sorted_by];
     case "pick_order":
-      return PICK_ORDER[input.pick_order];
+      return PICK_ORDER_LABELS[input.pick_order];
     case "schedule":
       return input.schedule.trim() ? describeCron(input.schedule) || input.schedule : "Off";
     case "refresh_days":

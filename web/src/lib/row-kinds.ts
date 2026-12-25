@@ -565,6 +565,21 @@ export function needsPlexOrder(input: Pick<CollectionInput, "sorted_by" | "pick_
   return input.sorted_by === "plex" && !plexCanSort(input.pick_order);
 }
 
+/** Each pick order and sorter, in the words the save bar and the row card use. */
+export const PICK_ORDER_LABELS: Record<CollectionInput["pick_order"], string> = {
+  best: "Best match",
+  rating: "Highest rated",
+  newest: "Newest released",
+  shuffle: "Shuffled",
+  new_first: "Just added",
+  rotate: "Taking turns",
+};
+
+export const SORTED_BY_LABELS: Record<CollectionInput["sorted_by"], string> = {
+  shortlist: "Shortlist",
+  plex: "Plex",
+};
+
 const ALWAYS_VISIBLE: readonly RowSettingKey[] = [
   "kind",
   "name",
