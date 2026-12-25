@@ -390,9 +390,8 @@ def _merge_watched_copies(rows: list[WatchedTitle]) -> dict:
 
     * date, title, year — from the most recent copy; that is the watch the person remembers.
     * `watch_count` — SUMMED: two plays of the HD file and one of the 4K file is three plays of the
-      film. The same sum `history.derive_seeds` makes for copies sharing a title, which is the normal
-      case — it groups on the title where this groups on the TMDB id, so two copies whose titles have
-      drifted are one row here and two seeds there.
+      film. The same sum `history.derive_seeds` makes, which groups on the TMDB id as this does
+      (`history.group_watches`).
     * progress — taken as a PAIR from the copy furthest through, never as two independent maxima:
       `max(viewed)` from a 10-episode copy beside `max(total)` from a 28-episode one would render
       a "10 of 28" that no copy on the server supports.
