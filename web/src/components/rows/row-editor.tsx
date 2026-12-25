@@ -504,7 +504,7 @@ export function RowEditor({
   const onShelf = hasLibrary(input.placement) || hasLibrary(input.placement_friends);
   const onHome = hasHome(input.placement) || hasHome(input.placement_friends);
   const days = showDaysSummary(input.show_days);
-  const placementLine = `Recommended shelf ${onShelf ? "on" : "off"} · Home screen ${onHome ? "on" : "off"} · ${
+  const placementLine = `Recommended shelf ${onShelf ? "on" : "off"}, Home screen ${onHome ? "on" : "off"}, ${
     days === "Every day" ? "every day" : days
   }`;
   const effectiveCadence = input.refresh_days ?? refreshDaysGlobalValue(settings.data);
@@ -685,7 +685,7 @@ export function RowEditor({
           : `${savedReach === null ? "" : `${savedReach} `}chosen people`,
         mediaLabel(savedRow.media),
         ...(isDefault ? ["the default row"] : []),
-      ].join(" · ")
+      ].join(", ")
     : "Not on Plex until you add it.";
   const subtitle = savedRow ? (
     <>
@@ -1104,7 +1104,7 @@ export function RowEditor({
                     value, so the note says so rather than implying it is per-row. */}
                   {shown.has("rated_by") && (
                     <div data-setting="rated_by" className="space-y-1.5 rounded-md bg-elevated p-3">
-                      <Label htmlFor="row-rating-source">Rated by · global setting</Label>
+                      <Label htmlFor="row-rating-source">Rated by</Label>
                       <select
                         id="row-rating-source"
                         value={ratingSource}

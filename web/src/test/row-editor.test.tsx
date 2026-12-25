@@ -259,6 +259,12 @@ describe("RowEditor — Live on Plex and the save bar", () => {
     expect(within(live).getByRole("link", { name: "See runs →" })).toHaveAttribute("href", "/runs?row=hidden-gems");
   });
 
+  it("describes the row in the header as a comma list", () => {
+    renderEditor(row({ build: "per_person", audience: "everyone" }));
+    expect(screen.getByText(/^Per person, everyone( \(\d+\))?, /)).toBeInTheDocument();
+    expect(screen.queryByText(/Per person ·/)).toBeNull();
+  });
+
   it("says how many movies and shows a shared row's one copy holds", async () => {
     effectivenessData.current = {
       delivered: 0,
@@ -1609,11 +1615,11 @@ describe("RowEditor — who sorts the row", () => {
 
   it("shows Rated by only when Shortlist sorts", async () => {
     renderEditor(row({ pick_order: "rating" }));
-    expect(screen.getByLabelText("Rated by · global setting")).toBeInTheDocument();
+    expect(screen.getByLabelText("Rated by")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Plex" }));
 
-    expect(screen.queryByLabelText("Rated by · global setting")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Rated by")).not.toBeInTheDocument();
   });
 
   it("round-trips the choice into the PATCH body", async () => {
@@ -1639,13 +1645,13 @@ describe("RowEditor — rating source is answerable where the order is chosen", 
     // screen, under a different heading — is how the setting stayed undiscovered.
     settingsData.current = { "recommendations.rating_source": "imdb" };
     renderEditor(row({ pick_order: "best" }));
-    expect(screen.queryByLabelText("Rated by · global setting")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Rated by")).not.toBeInTheDocument();
 
     await userEvent.click(
       screen.getByRole("button", { name: "Highest rated" }),
     );
 
-    expect(await screen.findByLabelText("Rated by · global setting")).toHaveValue("imdb");
+    expect(await screen.findByLabelText("Rated by")).toHaveValue("imdb");
     expect(screen.getByRole("link", { name: "Global row defaults" })).toHaveAttribute("href", "/settings#defaults");
   });
 });
@@ -1687,7 +1693,7 @@ describe("RowEditor — one page of sections, one way around it", () => {
     for (const [label] of SECTIONS) expect(section(label)).toBeVisible();
     // Closed, the line says where the row shows; the controls wait behind Edit placement.
     const placement = section("Placement");
-    expect(within(placement).getByText("Recommended shelf on · Home screen on · every day")).toBeVisible();
+    expect(within(placement).getByText("Recommended shelf on, Home screen on, every day")).toBeVisible();
     expect(within(placement).getByLabelText("Sort title prefix")).not.toBeVisible();
     await userEvent.click(within(placement).getByText("Edit placement"));
     expect(within(placement).getByLabelText("Sort title prefix")).toBeVisible();
@@ -2379,7 +2385,7 @@ describe("RowEditor — the rating source, saved outside the page's Save", () =>
   it("writes the chosen source to the server-wide setting at once, and says so", async () => {
     renderEditor(row({ pick_order: "rating" }));
 
-    await userEvent.selectOptions(screen.getByLabelText("Rated by · global setting"), "imdb");
+    await userEvent.selectOptions(screen.getByLabelText("Rated by"), "imdb");
 
     expect(putSettings).toHaveBeenCalledWith({ "recommendations.rating_source": "imdb" });
     expect(await screen.findByText("Global rating source saved.")).toBeInTheDocument();
@@ -2390,7 +2396,7 @@ describe("RowEditor — the rating source, saved outside the page's Save", () =>
     putSettings.mockRejectedValueOnce(new Error("boom"));
     renderEditor(row({ pick_order: "rating" }));
 
-    await userEvent.selectOptions(screen.getByLabelText("Rated by · global setting"), "imdb");
+    await userEvent.selectOptions(screen.getByLabelText("Rated by"), "imdb");
 
     expect(await screen.findByText("Couldn’t save the global rating source. Try again.")).toBeInTheDocument();
   });
