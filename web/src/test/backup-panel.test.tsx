@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BackupPanel } from "@/components/jobs/backup-panel";
+import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import { formatDate } from "@/lib/format";
 
@@ -104,6 +105,35 @@ describe("BackupPanel — a restore waiting for a restart", () => {
     await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
 
     expect(await screen.findByRole("status", { name: /restore waiting/i })).toBeInTheDocument();
+  });
+
+  it("warns what a restore resets, then restores the backup whose button was pressed", async () => {
+    const older = { ...BACKUP, name: "shortlist_20260901_030000_scheduled.db", created_at: "2026-09-01T03:00:00Z" };
+    getBackups.mockResolvedValue([BACKUP, older]);
+    getPendingRestore.mockResolvedValue({ pending: null });
+    restoreBackup.mockResolvedValue({ restored: older.name, message: "Ready to restore.", privacy_note: "Rows note." });
+
+    renderPanel();
+    await userEvent.click(await screen.findByRole("button", { name: `Restore the backup from ${formatDate(older.created_at)}` }));
+    expect(screen.getByRole("alert")).toHaveTextContent(/narrowed a shared row.s audience/i);
+    expect(restoreBackup).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+    await waitFor(() => expect(restoreBackup).toHaveBeenCalledTimes(1));
+    // Read by position: TanStack Query hands the mutation function a second argument of its own.
+    expect(restoreBackup.mock.calls[0]?.[0]).toBe(older.name);
+  });
+
+  it("says why a restore was refused, and what to do about it", async () => {
+    getPendingRestore.mockResolvedValue({ pending: null });
+    restoreBackup.mockRejectedValue(new ApiError(404, "backup not found"));
+
+    renderPanel();
+    await userEvent.click(await screen.findByRole("button", { name: restoreButtonName }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+    expect(await screen.findByText("backup not found")).toBeInTheDocument();
+    expect(screen.getByText(/Reload this page and pick another/)).toBeInTheDocument();
   });
 
   it("says nothing is ready after the waiting restore is cancelled", async () => {
