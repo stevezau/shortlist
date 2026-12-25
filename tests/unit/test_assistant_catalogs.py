@@ -22,8 +22,7 @@ from shortlist.server.catalogs.responses import NumericRangeOut, SettingDefiniti
 from shortlist.server.catalogs.settings import _setting
 from shortlist.server.catalogs.templates import BROWSER_ROW_INPUT_DEFAULTS, ROW_INPUT_DEFAULTS
 from shortlist.server.services.row_editing import CollectionIn
-from shortlist.server.services.settings_validation import KNOWN_KEYS
-from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, SECRET_KEYS
+from shortlist.server.settings_store import DEFAULTS, KNOWN_KEYS, PRIVATE_KEYS, SECRET_KEYS
 
 
 def test_settings_catalog_covers_every_public_writable_setting() -> None:

@@ -30,7 +30,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from functools import wraps
 from types import MappingProxyType
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse
@@ -65,7 +65,7 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import plex_reachability, privacy_status
-from shortlist.server.services.audit import add_audit
+from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.redaction import known_identifiers, redact_all
 from shortlist.server.services.run_persistence import live_pick_ids
 from shortlist.server.settings_store import SettingsStore
@@ -171,22 +171,22 @@ def status(request: Request) -> dict:
 
 
 @_mode.post("/support/enable", response_model=StatusOut)
-def enable(request: Request) -> dict:
+def enable(request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Switch support mode on for 24 hours. Enabling again extends from now. It does not stack."""
     until = datetime.now(UTC) + timedelta(hours=_SUPPORT_HOURS)
     with request.app.state.sessions() as session:
         SettingsStore(session).set(ENABLED_UNTIL_KEY, until.isoformat())
-        add_audit(session, "support.enable", "warning", until=until.isoformat())
+        add_audit(session, "support.enable", "warning", until=until.isoformat(), actor=actor_of(auth, request))
         session.commit()
         return _status_payload(session)
 
 
 @_mode.post("/support/disable", response_model=StatusOut)
-def disable(request: Request) -> dict:
+def disable(request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Switch support mode off immediately, without waiting for the expiry."""
     with request.app.state.sessions() as session:
         SettingsStore(session).set(ENABLED_UNTIL_KEY, "")
-        add_audit(session, "support.disable", "info")
+        add_audit(session, "support.disable", "info", actor=actor_of(auth, request))
         session.commit()
         return _status_payload(session)
 
@@ -2519,11 +2519,11 @@ def drift(request: Request) -> dict:
         store = SettingsStore(session, state.secrets)
         ledger = session.query(Delivery).all()
         on_plex: list[dict] = []
-        # Collections that are ours by TITLE MARKER, whatever their label says. `list_owned_collections`
-        # matches on the label alone, so "the rows were deleted" and "we could not read their labels"
-        # both come back as zero and are indistinguishable — which is exactly the ambiguity a reporter
-        # hit (issue #76: `in ledger 14 / on Plex 0`). The marker is independent of the label, so the
-        # two counts disagreeing says which of the two happened.
+        # Collections that are ours by TITLE MARKER, whatever their label says. `on_plex` keeps the labelled
+        # ones alone: by label, "the rows were deleted" and "we could not read their labels" both come back as
+        # zero and are indistinguishable — which is exactly the ambiguity a reporter hit (issue #76:
+        # `in ledger 14 / on Plex 0`). The marker is independent of the label, so the two counts disagreeing
+        # says which of the two happened.
         marked = 0
         error = None
         try:
@@ -2531,7 +2531,7 @@ def drift(request: Request) -> dict:
             if plex is None:
                 error = "Plex isn't connected."
             else:
-                on_plex = plex.list_owned_collections()
+                on_plex = [row for row in plex.list_owned_collections() if row["label"]]
                 # `flags=False`: this only needs the count, and the surface flags cost a round-trip
                 # per collection — 91 of them on a real server, for a number nothing here reads.
                 marked = sum(1 for r in plex.owned_row_surfaces(flags=False) if r.get("marked"))

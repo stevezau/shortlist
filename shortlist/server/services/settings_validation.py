@@ -30,17 +30,11 @@ from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.services.backup import MAX_BACKUPS_CEILING
 from shortlist.server.settings_store import (
-    DEFAULTS,
-    PRIVATE_KEYS,
+    KNOWN_KEYS,
     REDACTED_PLACEHOLDER,
     SECRET_KEYS,
     SettingsStore,
 )
-
-# Private keys (e.g. the API token) are managed only via their own endpoints — never settable here,
-# even though the token is a SECRET_KEY (which would otherwise make it PUT-able).
-KNOWN_KEYS = (set(DEFAULTS) | SECRET_KEYS) - PRIVATE_KEYS
-
 
 # What a secret's before/after reads as in the audit trail. The FACT of the change is auditable
 # (rule 10); the value never is, in either direction (rule 9).
