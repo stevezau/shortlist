@@ -37,7 +37,7 @@ from shortlist.server.services.run_persistence import (
 )
 from shortlist.server.services.watch_events import RowMembership, played, shared_credits, tmdb_by_rating_key
 from tests.conftest import freeze_clock
-from tests.watch_fixtures import live_row, personal_delivery, shared_delivery
+from tests.watch_fixtures import live_row, personal_delivery, shared_delivery, watch_session
 
 NOW = datetime(2026, 8, 23, 12, 0, tzinfo=UTC)
 
@@ -68,31 +68,11 @@ def world(sessions):
                 row_title="Staff Picks",
                 status="ok",
                 picks=[{"tmdb_id": 550, "media_type": "movie", "title": "Fight Club"}],
-                audience=None,
             )
         )
         shared_delivery(s, 1)
         s.commit()
     return sessions
-
-
-def watch_session(sessions, account, *, started, offset, rating_key=9001, duration=6_000_000):
-    with sessions() as s:
-        s.add(
-            WatchSession(
-                plex_account_id=account,
-                session_key=f"{account}-{started.timestamp()}",
-                rating_key=rating_key,
-                media_type="movie",
-                started_at=started,
-                last_seen_at=started + timedelta(minutes=10),
-                ended_at=started + timedelta(minutes=10),
-                max_offset_ms=offset,
-                duration_ms=duration,
-                end_reason="stopped",
-            )
-        )
-        s.commit()
 
 
 def a_pick_so_the_rating_key_resolves(sessions, *, tmdb_id=550, rating_key=9001):
@@ -493,7 +473,6 @@ class TestEachRowKeepsItsOwnEarliestPlay:
                     row_title="Trending",
                     status="ok",
                     picks=[{"tmdb_id": 550, "media_type": "movie", "rating_key": 9001, "title": "Fight Club"}],
-                    audience=None,
                 )
             )
             shared_delivery(s, 2, slug="trending")
@@ -1319,7 +1298,6 @@ class TestASharedRowIsTimedByItsOwnDelivery:
                     row_title="Staff Picks",
                     status="ok",
                     picks=[{"tmdb_id": 999, "media_type": "movie", "rating_key": 1, "title": "Something Else"}],
-                    audience=None,
                     delivered_at=landed,
                 )
             )
@@ -1445,11 +1423,10 @@ class TestOneSharedRowsAudienceNeverAnswersForAnother:
                     row_title="Insiders",
                     status="ok",
                     picks=[{"tmdb_id": 680, "media_type": "movie", "title": "Pulp Fiction"}],
-                    audience=[77],
                     delivered_at=NOW - timedelta(hours=6),
                 )
             )
-            shared_delivery(s, 2, slug="insiders")
+            shared_delivery(s, 2, slug="insiders", audience=[77])
             # The public row in the `world` fixture, re-stamped as the MOST RECENT delivery.
             row = s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one()
             row.audience = None
