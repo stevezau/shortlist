@@ -25,7 +25,7 @@ on Plex Pass servers.
 
 ## AI providers
 
-Any one of these, or none. A model is used for web search and AI rows only. Shortlist writes the reason next to each pick itself.
+Any one of these, or none. A model is used for web search, AI rows and AI image posters only. Shortlist writes the reason next to each pick itself.
 
 | Service                                              | What you need                        |
 | ---------------------------------------------------- | ------------------------------------ |
