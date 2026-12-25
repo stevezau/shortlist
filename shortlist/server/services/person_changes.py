@@ -113,7 +113,8 @@ def prepare_person_in_session(
             chosen again; ignored when the choice is cleared or absent. A change to an account needs it.
 
     Raises:
-        HTTPException: 404 for an unknown person, 409 when the account changes with no identity supplied.
+        HTTPException: 404 for an unknown person, 409 when the account changes with no identity supplied, or
+            when someone who has left the server or been removed is being switched on.
     """
     from shortlist.server.assistant.row_effects import (
         cleanup_step,
@@ -130,6 +131,12 @@ def prepare_person_in_session(
     steps = []
     released: list[User] = []
     privacy = False
+    # Asked even when they are already on: a departed person can be, after the sync refused a mass switch-off.
+    if patch.enabled and (user.departed_at is not None or user.removed_at is not None):
+        raise HTTPException(
+            status_code=409,
+            detail=f"{user.display_name} is no longer on this Plex server, so they can't be switched on.",
+        )
     if patch.enabled is not None and patch.enabled != user.enabled:
         values["enabled"] = patch.enabled
         if not patch.enabled:

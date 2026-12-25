@@ -84,3 +84,11 @@ describe("UserDetailHeader avatar", () => {
     expect(screen.queryByText("ZE")).toBeNull();
   });
 });
+
+describe("UserDetailHeader for someone who left the server", () => {
+  it("offers no Turn on, and says why", () => {
+    renderHeader({ ...SARAH, enabled: false, departed: true });
+    expect(screen.queryByRole("button", { name: "Turn on" })).toBeNull();
+    expect(screen.getByText("No longer on this Plex server")).toBeInTheDocument();
+  });
+});
