@@ -1,8 +1,8 @@
 /**
  * `describeChange` turns one audit event into the sentence the Activity page's "Changes on Plex" tab
  * shows. One example per Plex-write scope (`PLEX_WRITE_SCOPES`, services/audit.py), each built from
- * the `message` its emitter actually writes — the file:line is beside every example, so when an
- * emitter changes shape the example that has to change with it is easy to find.
+ * the `message` its emitter actually writes — the emitting function is named beside every example, so
+ * when an emitter changes shape the example that has to change with it is easy to find.
  */
 import { describe, expect, it } from "vitest";
 
@@ -29,7 +29,7 @@ const EXAMPLES: {
 }[] = [
   {
     scope: "run.user",
-    source: "run_persistence.py:1419",
+    source: "run_persistence.py:_persist_user_report",
     event: event("run.user", {
       run_id: 12,
       dry_run: false,
@@ -56,7 +56,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.shared",
-    source: "run_persistence.py:1187",
+    source: "run_persistence.py:_emit_shared_row_event",
     event: event("run.shared", {
       run_id: 12,
       dry_run: false,
@@ -82,7 +82,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.sweep",
-    source: "run_persistence.py:1454",
+    source: "run_persistence.py:audit_sweep",
     event: event(
       "run.sweep",
       {
@@ -102,7 +102,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.orphan_delete",
-    source: "run_persistence.py:1512",
+    source: "run_persistence.py:audit_orphan_deletes",
     event: event(
       "run.orphan_delete",
       {
@@ -128,7 +128,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.privacy_sync",
-    source: "run_persistence.py:1544",
+    source: "run_persistence.py:audit_filter_writes",
     event: event("run.privacy_sync", {
       run_id: 12,
       dry_run: false,
@@ -145,7 +145,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.demote",
-    source: "run_persistence.py:1487",
+    source: "run_persistence.py:audit_demotions",
     event: event("run.demote", {
       run_id: 12,
       dry_run: false,
@@ -166,7 +166,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.hub_order",
-    source: "run_persistence.py:1574",
+    source: "run_persistence.py:_emit_hub_ordering_events",
     event: event("run.hub_order", {
       run_id: 12,
       dry_run: false,
@@ -184,7 +184,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.hub_unplaced",
-    source: "run_persistence.py:1574",
+    source: "run_persistence.py:_emit_hub_ordering_events",
     event: event(
       "run.hub_unplaced",
       {
@@ -224,7 +224,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.requests",
-    source: "run_persistence.py:1644",
+    source: "run_persistence.py:_emit_request_events",
     event: event("run.requests", {
       run_id: 12,
       dry_run: false,
@@ -244,7 +244,7 @@ const EXAMPLES: {
   },
   {
     scope: "collection.poster",
-    source: "collection_reconcile.py:710 (a real reset)",
+    source: "collection_reconcile.py:run_poster_reset (a real reset)",
     event: event("collection.poster", {
       slug: "movie-night",
       poster_reset: ["Movies", "TV Shows"],
@@ -257,7 +257,7 @@ const EXAMPLES: {
   },
   {
     scope: "collection.build",
-    source: "collection_reconcile.py:737 via row_changes.py:131",
+    source: "collection_reconcile.py:run_reconcile via row_changes.py:plan_row_changes",
     event: event(
       "collection.build",
       { slug: "movie-night", removed: ["sarah's Movie night", "mike's Movie night"], dry_run: false, error: null },
@@ -269,7 +269,7 @@ const EXAMPLES: {
   },
   {
     scope: "collection.audience",
-    source: "collection_reconcile.py:737 via row_changes.py:143",
+    source: "collection_reconcile.py:run_reconcile via row_changes.py:plan_row_changes",
     event: event(
       "collection.audience",
       { slug: "movie-night", removed: ["Movie night"], dry_run: true, error: null },
@@ -281,7 +281,7 @@ const EXAMPLES: {
   },
   {
     scope: "collection.disable",
-    source: "collection_reconcile.py:737 via row_changes.py:149",
+    source: "collection_reconcile.py:run_reconcile via row_changes.py:plan_row_changes",
     event: event("collection.disable", { slug: "movie-night", removed: [], dry_run: false, error: null }, "warning"),
     who: "movie-night",
     what: "Switched off",
@@ -289,7 +289,7 @@ const EXAMPLES: {
   },
   {
     scope: "collection.libraries",
-    source: "collection_reconcile.py:737 via row_changes.py:157",
+    source: "collection_reconcile.py:run_reconcile via row_changes.py:plan_row_changes",
     event: event(
       "collection.libraries",
       { slug: "movie-night", removed: ["TV Shows Movie night"], dry_run: false, error: null },
@@ -301,7 +301,7 @@ const EXAMPLES: {
   },
   {
     scope: "collection.delete",
-    source: "collection_reconcile.py:737 via collections.py:1995",
+    source: "collection_reconcile.py:run_reconcile via api/collections.py:delete_collection",
     event: event(
       "collection.delete",
       { slug: "movie-night", removed: ["Movie night"], dry_run: false, error: "ReadTimeout: PMS took too long" },
@@ -313,7 +313,7 @@ const EXAMPLES: {
   },
   {
     scope: "collection.cleanup",
-    source: "collection_reconcile.py:737 via collections.py:2178",
+    source: "collection_reconcile.py:run_reconcile via api/collections.py:cleanup_collection",
     event: event("collection.cleanup", { slug: "movie-night", removed: ["Movie night"], dry_run: false, error: null }, "warning"),
     who: "movie-night",
     what: "Removed from Plex now",
@@ -321,7 +321,7 @@ const EXAMPLES: {
   },
   {
     scope: "collection.rename",
-    source: "collection_reconcile.py:1167 via row_changes.py:173",
+    source: "collection_reconcile.py:run_row_rename_from_plex via row_changes.py:plan_row_changes",
     event: event("collection.rename", {
       slug: "movie-night",
       new_template: "Friday films",
@@ -336,7 +336,7 @@ const EXAMPLES: {
   },
   {
     scope: "settings.rename",
-    source: "collection_reconcile.py:1167 via settings.py:620",
+    source: "collection_reconcile.py:run_row_rename_from_plex via settings_mutations.py:prepare_settings_in_session",
     event: event("settings.rename", {
       slug: "picked",
       new_template: "{library_name} for You",
@@ -353,7 +353,7 @@ const EXAMPLES: {
   },
   {
     scope: "user.nickname",
-    source: "collection_reconcile.py:1167 via user_sync.py:122",
+    source: "collection_reconcile.py:run_row_rename_from_plex via user_sync.py:rename_after_nickname",
     event: event("user.nickname", {
       slug: "picked",
       new_template: "{library_name} Picked for {user}",
@@ -374,7 +374,7 @@ const EXAMPLES: {
   },
   {
     scope: "user.disable.cleanup",
-    source: "jobs.py:1428",
+    source: "jobs.py:_user_cleanup",
     event: event(
       "user.disable.cleanup",
       { user: "sarah", removed: ["Movies Picked for You", "TV Shows Picked for You"], dry_run: false },
@@ -386,15 +386,23 @@ const EXAMPLES: {
   },
   {
     scope: "user.pause.hide",
-    source: "jobs.py:1461",
+    source: "jobs.py:_user_hide",
     event: event("user.pause.hide", { user: "jess", hidden: 2, dry_run: false }),
     who: "jess",
     what: "Paused",
     change: "2 rows taken off Home and Recommended; the collections stay on Plex",
   },
   {
+    scope: "user.unpause.restore",
+    source: "jobs.py:_user_restore",
+    event: event("user.unpause.restore", { user: "jess", restored: 2, dry_run: false }),
+    who: "jess",
+    what: "Resumed",
+    change: "2 rows put back",
+  },
+  {
     scope: "uninstall.user",
-    source: "api/system.py:958 (restored)",
+    source: "api/system.py:uninstall (restored)",
     event: event(
       "uninstall.user",
       {
@@ -410,7 +418,7 @@ const EXAMPLES: {
   },
   {
     scope: "system.uninstall",
-    source: "api/system.py:963",
+    source: "api/system.py:uninstall",
     event: event(
       "system.uninstall",
       {
@@ -432,7 +440,7 @@ const EXAMPLES: {
   },
   {
     scope: "privacy.restriction_restored",
-    source: "audit.py:118",
+    source: "audit.py:audit_restored_restrictions",
     event: event("privacy.restriction_restored", { account_id: 501, username: "kid" }),
     who: "kid",
     what: "Share filter",
@@ -470,6 +478,7 @@ describe("describeChange — one recorded example per Plex-write scope", () => {
       "user.nickname",
       "user.disable.cleanup",
       "user.pause.hide",
+      "user.unpause.restore",
       "uninstall.user",
       "system.uninstall",
       "privacy.restriction_restored",
@@ -480,8 +489,8 @@ describe("describeChange — one recorded example per Plex-write scope", () => {
 
 describe("describeChange — the variants inside a scope", () => {
   it("says a settings-only poster change wrote nothing to Plex", () => {
-    // collections.py:1411 writes `collection.poster` when only the stored setting changed: it carries
-    // `mode`, not `poster_reset`, and nothing reached Plex.
+    // api/collections.py `upload_poster_image` writes `collection.poster` when only the stored setting changed:
+    // it carries `mode`, not `poster_reset`, and nothing reached Plex.
     const e = event("collection.poster", { slug: "movie-night", mode: "upload", at: "2026-10-03T01:00:00+00:00" });
 
     expect(describeChange(e)).toEqual({
@@ -695,10 +704,59 @@ describe("describeChange — the variants inside a scope", () => {
   });
 
   it("treats the run-less shelf scopes like their run twins", () => {
-    // jobs.py:1068 — the same keys as `run.hub_order`, written by a job, with no run_id.
+    // jobs.py `_audit_hub_orderings` — the same keys as `run.hub_order`, written by a job, with no run_id.
     const e = event("shelf.order", { dry_run: false, library: "Movies", anchor: "", moved: ["a"], repositioned: 1, verified: true, reason: null, row: null });
 
     expect(describeChange(e)).toEqual({ who: "Recommended shelf", what: "Movies", change: "Shelf order set: 1 row placed" });
+  });
+});
+
+describe("describeChange — resuming a person", () => {
+  it("says what a dry run would put back, and when there was nothing to", () => {
+    expect(describeChange(event("user.unpause.restore", { user: "jess", restored: 1, dry_run: true })).change).toBe(
+      "Would put 1 row back",
+    );
+    expect(describeChange(event("user.unpause.restore", { user: "jess", restored: 0, dry_run: false })).change).toBe(
+      "No rows to put back",
+    );
+  });
+});
+
+describe("changeFailed on a share-filter trim", () => {
+  // The fields `audit_group_labels` sends for a trim.
+  const trim = (over: Record<string, unknown>, level = "info") =>
+    event(
+      "run.privacy_sync",
+      {
+        step: "trim",
+        dry_run: false,
+        plex_account_id: 501,
+        username: "jess",
+        fields: { filterMovies: { before: "label!=shortlist_sarah,shortlist_kid", after: "label!=shortlist_sarah" } },
+        removed: ["shortlist_kid"],
+        verified: true,
+        ...over,
+      },
+      level,
+    );
+
+  it("does not call a preview failed: nothing was written, so there is nothing to verify", () => {
+    expect(changeFailed(trim({ dry_run: true, verified: false }))).toBe(false);
+  });
+
+  it("passes a trim that was verified", () => {
+    expect(changeFailed(trim({}))).toBe(false);
+  });
+
+  it("fails a real trim that was never verified", () => {
+    expect(changeFailed(trim({ verified: false }))).toBe(true);
+  });
+
+  it("fails an undone trim and one that could not be undone", () => {
+    expect(changeFailed(trim({ step: "trim_undo", verified: false }, "error"))).toBe(true);
+    expect(
+      changeFailed(trim({ step: "trim_undo_failed", verified: false, undo_error: "RuntimeError: plex.tv 503" }, "error")),
+    ).toBe(true);
   });
 });
 

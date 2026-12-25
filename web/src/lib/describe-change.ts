@@ -3,7 +3,7 @@
  *
  * Every write Shortlist makes to Plex or plex.tv leaves an `events` row whose `message` is the
  * writer's own structured diff (plex-safety rule 10). The keys differ per scope, so this file is the
- * one place that knows each shape — read from the emitter, cited beside each case. A scope it does not
+ * one place that knows each shape — read from the emitter, named beside each case. A scope it does not
  * know still renders: its name, and a one-line summary of the message.
  *
  * Filter rules inside a sentence are wrapped in backticks (`label!=shortlist_kid`) so the table can set
@@ -39,7 +39,7 @@ type Message = Record<string, unknown>;
 
 const MAX_SUMMARY = 160;
 
-/** What a `run.demote` entry's `reason` code means (pipeline.py converge). */
+/** What a `run.demote` entry's `reason` code means (pipeline.py `converge_phase`). */
 const DEMOTE_REASONS: Record<string, string> = {
   paused: "its person is paused",
   shared_row_switched_off: "the shared row is switched off",
@@ -47,7 +47,7 @@ const DEMOTE_REASONS: Record<string, string> = {
   on_owner_home: "it was on your own Home",
 };
 
-/** The row-edit scopes that remove collections (row_changes.py, collections.py), by cause. */
+/** The row-edit scopes that remove collections (row_changes.py `plan_row_changes`, api/collections.py), by cause. */
 const REMOVAL_CAUSES: Record<string, string> = {
   "collection.build": "Changed how it's built",
   "collection.audience": "People taken out of its audience",
@@ -274,7 +274,7 @@ function privacyCheckChange(message: Message, dry: boolean): ChangeDescription {
   return { who: "Privacy check", what: "Share filters", change: capitalise(parts.join("; ") || "Nothing to check") };
 }
 
-/** `run.hub_order` / `shelf.order` (run_persistence.py:1574, jobs.py:1068). */
+/** `run.hub_order` / `shelf.order` (run_persistence.py `_emit_hub_ordering_events`, jobs.py `_audit_hub_orderings`). */
 function shelfOrder(message: Message, dry: boolean): ChangeDescription {
   const moved = strings(message.moved).length;
   const rows = plural(moved, "row");
@@ -402,7 +402,7 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
 
   switch (event.scope) {
     case "run.user": {
-      // run_persistence.py:1419 — one per person per run.
+      // run_persistence.py `_persist_user_report` — one per person per run.
       const diff = record(m.diff);
       const change = rowFailed(m)
         ? `Failed: ${str(m.error) || "the run reported an error"}`
@@ -410,7 +410,7 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
       return { who: personName(str(m.user)), what: str(diff.collection_title) || "Their row", change };
     }
     case "run.shared": {
-      // run_persistence.py:1187 — `row` is the report slug, `shared_<row slug>`.
+      // run_persistence.py `_emit_shared_row_event` — `row` is the report slug, `shared_<row slug>`.
       const diff = record(m.diff);
       const slug = str(m.row).startsWith(SHARED_PREFIX) ? str(m.row).slice(SHARED_PREFIX.length) : str(m.row);
       const reason = str(m.reason);
@@ -420,7 +420,7 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
       return { who: str(diff.collection_title) || rowName(slug), what: "Shared row", change };
     }
     case "run.sweep": {
-      // run_persistence.py:1454 — `deleted` is {user slug: [titles]}; helper keys are not rows.
+      // run_persistence.py `audit_sweep` — `deleted` is {user slug: [titles]}; helper keys are not rows.
       const deleted = record(m.deleted);
       const people = Object.keys(deleted).filter((key) => !key.startsWith(HELPER_PREFIX));
       const helpers = Object.keys(deleted)
@@ -439,7 +439,7 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
       };
     }
     case "run.orphan_delete": {
-      // run_persistence.py:1512 — collections whose label names nobody Shortlist knows.
+      // run_persistence.py `audit_orphan_deletes` — collections whose label names nobody Shortlist knows.
       const deleted = records(m.deleted);
       return {
         who: "Rows nobody owns",
@@ -448,7 +448,7 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
       };
     }
     case "run.demote": {
-      // run_persistence.py:1487 — each entry names its row by label, `shortlist_<slug>`.
+      // run_persistence.py `audit_demotions` — each entry names its row by label, `shortlist_<slug>`.
       const demoted = records(m.demoted);
       const people = unique(
         demoted.map((d) => str(d.label)).map((label) => (label.startsWith(LABEL_PREFIX) ? label.slice(LABEL_PREFIX.length) : label)),
@@ -466,7 +466,8 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
     case "run.privacy_check":
       return privacyCheckChange(m, dry);
     case "run.privacy_sync":
-      // run_persistence.py:1544 — one per account whose filter was written; before/after per field.
+      // run_persistence.py `audit_filter_writes` — one per account whose filter was written; before/after per field.
+      // Trims and their undos arrive on the same scope from `audit_group_labels`, with a `step`.
       return { who: str(m.username), what: "Share filter", change: shareFilterSentence(m, dry) };
     case "run.hub_order":
     case "shelf.order":
@@ -475,16 +476,16 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
     case "shelf.unplaced":
       return shelfUnplaced(m);
     case "run.requests":
-      // run_persistence.py:1644 — one per run that queued or sent anything.
+      // run_persistence.py `_emit_request_events` — one per run that queued or sent anything.
       return { who: "Requests", what: `${plural(num(m.considered), "title")} considered`, change: requestsSentence(m, dry) };
     case "collection.poster": {
       const who = rowName(str(m.slug));
       if (!("poster_reset" in m)) {
-        // collections.py:1411/2233 — only the stored setting changed.
+        // api/collections.py `upload_poster_image`, row_editing.py `apply_row_patch` — only the stored setting changed.
         const poster = POSTER_MODES[str(m.mode)] ?? str(m.mode);
         return { who, what: "Poster setting", change: `Poster setting saved as ${poster}` };
       }
-      // collection_reconcile.py:710 — the custom poster dropped, so Plex's own artwork goes back on.
+      // collection_reconcile.py `run_poster_reset` — the custom poster dropped, so Plex's own artwork goes back on.
       const reset = strings(m.poster_reset);
       const error = str(m.error);
       const change = error
@@ -500,12 +501,12 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
     case "collection.libraries":
     case "collection.delete":
     case "collection.cleanup":
-      // collection_reconcile.py:737 — the scope is the cause the caller passed in.
+      // collection_reconcile.py `run_reconcile`, jobs.py `_row_reconcile` — the scope is the cause the caller passed in.
       return { who: rowName(str(m.slug)), what: REMOVAL_CAUSES[event.scope] ?? "", change: removalSentence(m, dry) };
     case "collection.rename":
     case "settings.rename":
     case "user.nickname": {
-      // collection_reconcile.py:1167 — for a nickname the person is the subject, not the row.
+      // collection_reconcile.py `run_row_rename_from_plex` — for a nickname the person is the subject, not the row.
       const first = records(m.renames)[0];
       const who =
         event.scope === "user.nickname" && first
@@ -514,7 +515,7 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
       return { who, what: RENAME_CAUSES[event.scope] ?? "", change: renameSentence(m) };
     }
     case "user.disable.cleanup": {
-      // jobs.py:1428 — a person switched off: their rows come down.
+      // jobs.py `_user_cleanup` — a person switched off: their rows come down.
       const removed = strings(m.removed);
       const change = removed.length
         ? `${dry ? "Would remove from Plex" : "Rows removed from Plex"}: ${nameList(removed)}`
@@ -522,7 +523,7 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
       return { who: personName(str(m.user)), what: "Turned off", change };
     }
     case "user.pause.hide": {
-      // jobs.py:1461 — pausing demotes every surface; the collections and labels stay.
+      // jobs.py `_user_hide` — pausing demotes every surface; the collections and labels stay.
       const hidden = num(m.hidden);
       const change = !hidden
         ? "Nothing was showing"
@@ -531,8 +532,18 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
           : `${plural(hidden, "row")} taken off Home and Recommended; the collections stay on Plex`;
       return { who: personName(str(m.user)), what: "Paused", change };
     }
+    case "user.unpause.restore": {
+      // jobs.py `_user_restore` — `restored` counts the rows put back.
+      const restored = num(m.restored);
+      const change = !restored
+        ? "No rows to put back"
+        : dry
+          ? `Would put ${plural(restored, "row")} back`
+          : `${plural(restored, "row")} put back`;
+      return { who: personName(str(m.user)), what: "Resumed", change };
+    }
     case "uninstall.user": {
-      // api/system.py:958 — `user` is the Plex username. Two shapes: restored, or written but unverified.
+      // api/system.py `uninstall` — `user` is the Plex username. Two shapes: restored, or written but unverified.
       const change =
         m.verified === false
           ? `Restore not confirmed: ${str(m.error) || "plex.tv did not read back the old filter"}`
@@ -542,10 +553,10 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
       return { who: str(m.user), what: "Uninstall", change };
     }
     case "system.uninstall":
-      // api/system.py:963 — the whole-server summary of an uninstall.
+      // api/system.py `uninstall` — the whole-server summary of an uninstall.
       return { who: "Whole server", what: "Uninstall", change: uninstallSummary(m, dry) };
     case "privacy.restriction_restored":
-      // audit.py:118 (#116) — a `|` the pre-#116 merge wrote had switched the owner's own restriction off.
+      // audit.py `audit_restored_restrictions` (#116) — a `|` the pre-#116 merge wrote had switched the owner's own restriction off.
       return { who: str(m.username), what: "Share filter", change: "Repaired: the restriction you set in Plex applies again" };
     default:
       return { who: event.scope, what: "", change: summarise(m) };
@@ -561,13 +572,16 @@ export function changeMode(event: AuditEvent): ChangeMode {
   return "unrecorded";
 }
 
-/** Whether the change failed, or did not take: an error level or message, or a write Plex did not keep. */
+/**
+ * Whether the change failed, or did not take: an error level or message, or a write Plex did not keep.
+ * A dry run wrote nothing, so there is nothing for it to have verified.
+ */
 export function changeFailed(event: AuditEvent): boolean {
   const m = event.message;
   return (
     event.level === "error" ||
     str(m.error) !== "" ||
-    m.verified === false ||
+    (m.verified === false && m.dry_run !== true) ||
     records(m.filters_failed).length > 0
   );
 }
