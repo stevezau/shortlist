@@ -160,8 +160,7 @@ describe("RunRowsTab", () => {
   });
 
   it("opens the row a deep-linked person is in, with them selected", () => {
-    // `?user=` is built by every "Run #NN" link on a person's page. It outlived the People tab that
-    // read it: the link was still constructed, nothing consumed it, and clicking it landed you on
+    // `?user=` is built by every "Run #NN" link on a person's page. Unread, it lands the owner at
     // the top of a run with forty other people in it.
     renderTab(run(), { focusUser: "sarah" });
 
@@ -170,9 +169,8 @@ describe("RunRowsTab", () => {
   });
 
   it("opens a single-row run and shows the picks, not just the names", () => {
-    // The regression this replaces: expanding a row gave 46 names, a status and a Trace link, so
-    // you could see WHO ran but never what they got without leaving the page. It now renders through
-    // the People tab's own panel, so the libraries are TABS and the first one's picks are showing.
+    // Expanding a row has to show what each person got, not only who ran: the person panel puts the
+    // libraries in tabs, with the first one's picks showing.
     renderTab();
 
     // Twice on purpose: once in the person list, once in the panel header that names whose result
@@ -197,9 +195,8 @@ describe("RunRowsTab", () => {
     expect(panel).toHaveAttribute("aria-labelledby", tab.id);
   });
 
-  it("gives the person list the search the People tab has, once there are enough people", () => {
-    // Reusing `UserTabs` rather than a thinner list of names is what keeps the two tabs one design —
-    // and it only offers a search box above ten people, which is the case that needs it.
+  it("gives the person list a search once there are enough people", () => {
+    // `UserTabs` only offers a search box above ten people, which is the case that needs it.
     renderTab(
       run({
         users: Array.from({ length: 12 }, (_, i) =>

@@ -73,7 +73,8 @@ class TestPoolKey:
 
     def test_zero_counts_keep_the_key_an_ai_web_search_row_always_had(self):
         """A key that changed would gather every such row afresh, and pay for the search again."""
-        policy = _policy(favourite_count=0, older_count=0)
+        # recency 0.5 is the product default. A row leaning neutral or older sends another prompt and keys apart.
+        policy = _policy(favourite_count=0, older_count=0, recency=0.5)
         policy.user.history = []
         assert policy.pool_key(_row()) == (("llm_web",), "both", (), True, False, 10, (), "", "")
 

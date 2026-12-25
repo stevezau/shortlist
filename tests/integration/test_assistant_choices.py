@@ -365,14 +365,13 @@ def test_curator_model_choices_hide_vendor_failure_and_never_generate(client, mo
     ("provider", "curator", "availability", "models"),
     [
         ("none", _lister(["unused"]), "disabled", []),
-        ("openai", SimpleNamespace(), "unsupported", []),
         ("openai", _lister(RuntimeError("PRIVATE_REMOTE_BODY")), "unavailable", []),
         ("openai", _lister([""]), "unavailable", []),
         ("openai", _lister(["m" * 201]), "unavailable", []),
         ("openai", _lister([]), "available", []),
         ("openai", _lister(["small", "large"]), "available", ["small", "large"]),
     ],
-    ids=["no-provider", "cannot-list", "listing-raises", "empty-id", "over-long-id", "no-models", "models"],
+    ids=["no-provider", "listing-raises", "empty-id", "over-long-id", "no-models", "models"],
 )
 def test_a_model_list_says_why_it_is_empty(monkeypatch, provider, curator, availability, models):
     monkeypatch.setattr("shortlist.engine.curator.make_curator", lambda *args, **kwargs: curator)

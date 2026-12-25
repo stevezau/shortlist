@@ -5,6 +5,7 @@ import {
   describeCounts,
   describeStage,
   isTailStage,
+  matchesLogFilter,
   personStatus,
   personSteps,
   writeChange,
@@ -27,6 +28,12 @@ describe("describeCounts", () => {
     expect(
       describeCounts({ row: "Picked", library: "Movies", adding: 0, removing: 3 }),
     ).toBe("Picked · Movies · removing 3 titles");
+  });
+
+  it("elides a row template's placeholders", () => {
+    expect(describeCounts({ row: "Because you watched {top_seed}", library: "Movies" })).toBe(
+      "Because you watched … · Movies",
+    );
   });
 
   it("leaves out a removal count of zero too", () => {
@@ -64,7 +71,7 @@ describe("describeStage — a person's latest line as one status sentence", () =
   it("names the row for other stages, with a template's placeholders elided", () => {
     expect(
       describeStage("curating", { candidates: 300, row: "Because you watched {top_seed}" }),
-    ).toBe("curating with AI: Because you watched …");
+    ).toBe("choosing titles: Because you watched …");
   });
 
   it("falls back to the phase label", () => {
@@ -105,14 +112,14 @@ describe("personSteps", () => {
     expect(steps[2]?.ts).toBeUndefined();
   });
 
-  it("shows the AI step only once the person's log has it, with the row it is curating", () => {
+  it("shows the choosing step only once the person's log has it, with its row", () => {
     const steps = personSteps([
       line("history", "t1"),
       line("candidates", "t2"),
       line("curating", "t3", { candidates: 160, row: "Picked for {top_seed}" }),
     ]);
     const active = steps.find((s) => s.state === "active");
-    expect(active?.label).toBe("Curate with AI");
+    expect(active?.label).toBe("Choose titles");
     expect(active?.detail).toBe("Picked for …");
   });
 
@@ -141,7 +148,7 @@ describe("personSteps", () => {
 
 describe("personStatus", () => {
   it("names the step in sentence case, and a write by its library", () => {
-    expect(personStatus("curating", { row: "Picked" })).toEqual({ text: "Curating with AI", phase: "working" });
+    expect(personStatus("curating", { row: "Picked" })).toEqual({ text: "Choosing titles", phase: "working" });
     expect(personStatus("delivering", { row: "Picked" })).toEqual({ text: "Waiting for Plex", phase: "waiting" });
     expect(personStatus("delivering", { library: "TV Shows" })).toEqual({ text: "Writing to TV Shows", phase: "writing" });
   });
@@ -168,5 +175,17 @@ describe("server-wide stage names", () => {
 
   it("counts the stranded-row result as part of the run's tail", () => {
     expect(isTailStage("converged")).toBe(true);
+  });
+});
+
+describe("matchesLogFilter", () => {
+  const people = new Set(["sarah"]);
+
+  it("keeps only the run's own people under Per-person", () => {
+    expect(matchesLogFilter("people", "history", "sarah", people)).toBe(true);
+    // A library title and a shared row are subjects too, and neither is a person.
+    expect(matchesLogFilter("people", "indexing", "Movies", people)).toBe(false);
+    expect(matchesLogFilter("people", "delivering", "shared_popular", people)).toBe(false);
+    expect(matchesLogFilter("people", "warning", "", people)).toBe(false);
   });
 });

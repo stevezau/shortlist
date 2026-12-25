@@ -889,6 +889,24 @@ describe("RequestsPage", () => {
     expect(screen.queryByText(/100 selected/)).toBeNull();
   });
 
+  it.each([2, 30])("says safe mode sent nothing when sending %i titles comes back as a preview", async (count) => {
+    listRequests.mockResolvedValue(
+      Array.from({ length: count }, (_, i) => candidate({ id: i + 1, tmdb_id: i + 1, title: `Title ${i + 1}` })),
+    );
+    sendRequests.mockResolvedValue({ sent: 0, dry_run: true, outcomes: [] });
+    renderPage();
+    await screen.findByText("Title 1");
+    await userEvent.click(screen.getByRole("checkbox", { name: new RegExp(`^${count} waiting`) }));
+
+    await userEvent.click(toolbar().getByRole("button", { name: new RegExp(`^Send ${count}`) }));
+    // More than 25 go in batches, behind a confirmation.
+    if (count > 25) {
+      await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: `Send ${count}` }));
+    }
+
+    expect(await screen.findByText("Safe mode is on, so nothing was sent.")).toBeTruthy();
+  });
+
   it("asks before sending more than 25 titles, then sends them 25 at a time with progress", async () => {
     listRequests.mockResolvedValue(
       Array.from({ length: 60 }, (_, i) => candidate({ id: i + 1, tmdb_id: i + 1, title: `Title ${i + 1}` })),

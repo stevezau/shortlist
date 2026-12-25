@@ -19,7 +19,10 @@ from starlette.responses import JSONResponse, StreamingResponse
 import shortlist.server.services.context_builder as context_builder
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import (
+    COLD_STARTS,
     LANGUAGE_MODES,
+    MAX_SEASON_COUNT,
+    MIN_SEASON_COUNT,
     SONARR_MONITOR_MODES,
 )
 from shortlist.engine.placeholders import fill_theme, uses_season, uses_theme
@@ -62,7 +65,6 @@ from shortlist.server.services.row_changes import (
 from shortlist.server.services.row_editing import (
     AUDIENCES,
     BUILDS,
-    COLD_STARTS,
     EXPLORE_COLUMNS,
     MEDIA,
     ORDERS,
@@ -260,8 +262,8 @@ class CollectionOut(PassthroughModel):
             "How many seasons 'firstSeason'/'lastSeason' take for this row's requests; "
             "null inherits the global requests.season_count."
         ),
-        ge=1,
-        le=99,
+        ge=MIN_SEASON_COUNT,
+        le=MAX_SEASON_COUNT,
     )
     req_language_mode: str | None = Field(
         description=(

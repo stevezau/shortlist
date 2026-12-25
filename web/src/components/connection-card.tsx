@@ -18,9 +18,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   isSecretUnchanged,
-  REDACTED,
   SecretInput,
 } from "@/components/ui/secret-input";
+import { REDACTED } from "@/lib/constants";
 import { api } from "@/lib/api";
 import { SAVE_FAILED_MESSAGE, settingString } from "@/lib/format";
 import { useCuratorModels, useResetSettings, useSaveSettings } from "@/lib/queries";

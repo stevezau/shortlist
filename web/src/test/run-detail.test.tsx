@@ -507,7 +507,7 @@ describe("RunDetailPage — grouped by library", () => {
     renderDetail("?tab=log");
 
     // The stage renders with its human label + the count detail.
-    expect(await screen.findByText(/curating with AI/)).toBeInTheDocument();
+    expect(await screen.findByText(/choosing titles/)).toBeInTheDocument();
     expect(screen.getByText(/120 candidates/)).toBeInTheDocument();
   });
 
@@ -533,7 +533,7 @@ describe("RunDetailPage — grouped by library", () => {
     ]);
 
     renderDetail("?tab=log");
-    await screen.findByText(/curating with AI/);
+    await screen.findByText(/choosing titles/);
 
     await userEvent.click(screen.getByRole("button", { name: "Plex writes" }));
 
@@ -541,7 +541,7 @@ describe("RunDetailPage — grouped by library", () => {
     // phases — so an unscoped query matches both and proves nothing about the filter.
     const log = within(screen.getByRole("log", { name: /Run activity log/i }));
     expect(log.getByText(/merging share filters/)).toBeInTheDocument();
-    expect(log.queryByText(/curating with AI/)).toBeNull();
+    expect(log.queryByText(/choosing titles/)).toBeNull();
     expect(screen.getByText("1 of 2 lines")).toBeInTheDocument();
   });
 
@@ -709,7 +709,7 @@ describe("RunDetailPage — grouped by library", () => {
     const active = within(steps)
       .getAllByRole("listitem")
       .find((step) => step.getAttribute("aria-current") === "step");
-    expect(active).toHaveTextContent("Curate with AI");
+    expect(active).toHaveTextContent("Choose titles");
     expect(active).toHaveTextContent("Picked");
     expect(active).not.toHaveTextContent("160");
     // Nothing on the panel claims a timing for a person still being built.
@@ -800,7 +800,7 @@ describe("RunDetailPage — grouped by library", () => {
     const people = await screen.findByRole("tablist", { name: "People in this run" });
     expect(within(people).getByText("In progress · 1")).toBeVisible();
     expect(within(people).getByText("Waiting · 1")).toBeVisible();
-    expect(within(people).getByRole("tab", { name: /sam/ })).toHaveTextContent("Curating with AI");
+    expect(within(people).getByRole("tab", { name: /sam/ })).toHaveTextContent("Choosing titles");
     expect(within(people).getByRole("tab", { name: /mike/ })).toHaveTextContent("Waiting");
     // One on the row card and one on sam's panel.
     expect(screen.getAllByText("Building")).toHaveLength(2);

@@ -98,7 +98,7 @@ def row_history_mix(
     history = media_filter(profile.history, row.media)
     threshold = dislike_threshold(store) if store.get("recommendations.use_plex_ratings") else None
     # Trust is judged over everything they rated, as `rows.py` does for a run.
-    ratings = ratings_policy([*profile.history, *profile.played_earlier], threshold)
+    ratings = ratings_policy(profile.rated_history, threshold)
     window = int(row.seed_window or 1)
     moment = now or datetime.now(UTC)
     seeds = derive_seeds(

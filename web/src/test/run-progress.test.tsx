@@ -39,7 +39,7 @@ describe("Live run progress", () => {
   });
   it("leaves out the slow-write explainer while nobody touches Plex", () => {
     render(<MemoryRouter><RunProgress run={fixture()} entries={[{ seq: 1, user: "active", stage: "curating", counts: { row: "Picked" } }] as RunLogEntry[]} /></MemoryRouter>);
-    expect(screen.getByRole("link", { name: /^Robin/ })).toHaveTextContent("Curating with AI");
+    expect(screen.getByRole("link", { name: /^Robin/ })).toHaveTextContent("Choosing titles");
     expect(screen.queryByText("Why is this slow?")).not.toBeInTheDocument();
   });
   it("drops an unfilled placeholder from a row name that has no library to fill it", () => {
