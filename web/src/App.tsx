@@ -9,24 +9,42 @@ import {
   Navigate,
   Route,
   Routes,
+  useLocation,
   useSearchParams,
 } from "react-router";
 
+import { ErrorBoundary } from "@/components/error-boundary";
 import { AppShell } from "@/components/layout/app-shell";
 import { ErrorState } from "@/components/query-boundary";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/lib/api";
 import { basePath } from "@/lib/base-path";
+import { PageLoadError } from "@/lib/page-load-error";
 import { resolveArea } from "@/lib/auth";
 import { queryKeys, useSession, useSetupState } from "@/lib/queries";
 
 /** A route's page, fetched the first time someone opens it rather than in the first paint. Pages are
- *  named exports, and `React.lazy` wants a default one. */
+ *  named exports, and `React.lazy` wants a default one. The boundary is per page so a failed one leaves
+ *  the navigation on screen. */
 function page<K extends string>(
   load: () => Promise<{ [P in K]: ComponentType }>,
   name: K,
 ) {
-  return lazy(() => load().then((module) => ({ default: module[name] })));
+  const Lazy = lazy(() =>
+    load().then(
+      (module) => ({ default: module[name] }),
+      (cause: unknown) => {
+        throw new PageLoadError(cause);
+      },
+    ),
+  );
+  return function Page() {
+    return (
+      <ErrorBoundary resetKey={useLocation().pathname}>
+        <Lazy />
+      </ErrorBoundary>
+    );
+  };
 }
 
 const ActivityPage = page(() => import("@/pages/activity"), "ActivityPage");
@@ -201,10 +219,12 @@ export function AppRoutes() {
 
 export default function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter basename={basePath || "/"}>
-        <AppRoutes />
-      </BrowserRouter>
-    </QueryClientProvider>
+    <ErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter basename={basePath || "/"}>
+          <AppRoutes />
+        </BrowserRouter>
+      </QueryClientProvider>
+    </ErrorBoundary>
   );
 }
