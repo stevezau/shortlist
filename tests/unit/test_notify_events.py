@@ -13,8 +13,6 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
-from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -23,32 +21,10 @@ import respx
 from shortlist.engine.models import RunReport, UserRunReport
 from shortlist.server.db.models import Job, RequestCandidate, Run, User
 from shortlist.server.services import jobs, notify
-from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import PRIVATE_KEYS, SECRET_KEYS, SettingsStore
+from tests.unit.notify_support import WEBHOOK, configure
 
-WEBHOOK = "https://hooks.example.com/shortlist/AbCdEf0123456789"
 ALL_EVENTS = list(notify.EVENTS)
-
-
-@pytest.fixture
-def secrets(tmp_path: Path) -> SecretBox:
-    return SecretBox(tmp_path)
-
-
-@pytest.fixture
-def state(seeded_sessions, secrets):
-    return SimpleNamespace(sessions=seeded_sessions, secrets=secrets, run_service=None)
-
-
-def configure(sessions, secrets, *, events: list[str] | None = None, enabled: bool = True, **extra) -> None:
-    with sessions() as session:
-        store = SettingsStore(session, secrets)
-        store.set("notify.webhook.enabled", enabled)
-        store.set("notify.webhook.url", WEBHOOK)
-        if events is not None:
-            store.set("notify.webhook.events", events)
-        for key, value in extra.items():
-            store.set(key, value)
 
 
 def queued(sessions) -> list[dict]:

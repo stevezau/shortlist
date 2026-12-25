@@ -87,6 +87,17 @@ def seeded_session(seeded_sessions: sessionmaker) -> Iterator[Session]:
 
 
 @pytest.fixture
+def secrets(tmp_path: Path) -> SecretBox:
+    return SecretBox(tmp_path)
+
+
+@pytest.fixture
+def state(seeded_sessions: sessionmaker, secrets: SecretBox) -> SimpleNamespace:
+    """The little of app.state a queued job needs: a database and a SecretBox, and no run service."""
+    return SimpleNamespace(sessions=seeded_sessions, secrets=secrets, run_service=None)
+
+
+@pytest.fixture
 def ctx(engine_config: EngineConfig, mock_plextv, mock_tmdb, mock_curator) -> EngineContext:
     """A mocked server with one Movies library holding a watched film and two candidates. A test file that
     needs a different server defines its own ``ctx``."""
