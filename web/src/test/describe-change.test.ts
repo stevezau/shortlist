@@ -1,8 +1,9 @@
 /**
  * `describeChange` turns one audit event into the sentence the Activity page's "Changes on Plex" tab
- * shows. One example per Plex-write scope (`PLEX_WRITE_SCOPES`, services/audit.py), each built from
- * the `message` its emitter actually writes — the emitting function is named beside every example, so
+ * shows. One example per Plex-write scope, each built from the `message` its emitter
+ * actually writes — the emitting function is named beside every example, so
  * when an emitter changes shape the example that has to change with it is easy to find.
+ * `tests/unit/test_describe_change_scopes.py` checks every server scope has a sentence.
  */
 import { describe, expect, it } from "vitest";
 
@@ -451,39 +452,6 @@ const EXAMPLES: {
 describe("describeChange — one recorded example per Plex-write scope", () => {
   it.each(EXAMPLES)("$scope ($source)", ({ event: e, who, what, change }) => {
     expect(describeChange(e)).toEqual({ who, what, change });
-  });
-
-  it("covers every scope the server counts as a Plex write", () => {
-    // The list in services/audit.py `PLEX_WRITE_SCOPES`, copied here so a scope added there without
-    // a sentence here fails this test rather than falling through to the generic summary unnoticed.
-    const serverScopes = [
-      "run.user",
-      "run.shared",
-      "run.sweep",
-      "run.orphan_delete",
-      "run.privacy_sync",
-      "run.demote",
-      "run.hub_order",
-      "run.hub_unplaced",
-      "run.requests",
-      "collection.poster",
-      "collection.build",
-      "collection.audience",
-      "collection.disable",
-      "collection.libraries",
-      "collection.delete",
-      "collection.cleanup",
-      "collection.rename",
-      "settings.rename",
-      "user.nickname",
-      "user.disable.cleanup",
-      "user.pause.hide",
-      "user.unpause.restore",
-      "uninstall.user",
-      "system.uninstall",
-      "privacy.restriction_restored",
-    ];
-    expect(new Set(EXAMPLES.map((example) => example.scope))).toEqual(new Set(serverScopes));
   });
 });
 
