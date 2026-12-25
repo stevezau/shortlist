@@ -1616,3 +1616,181 @@ describe("Trace wording", () => {
     ).toBeTruthy();
   });
 });
+
+describe("TraceView — a watchlist row", () => {
+  /** `engine/watchlist_row.py`: one `selection` entry per library, carrying every saved title. */
+  const watchlistEntry: TraceSelection & {
+    watchlist: { tmdb_id: number; media_type: "movie"; title: string; result: string }[];
+  } = {
+    row: "from-your-watchlist",
+    library: "Movies",
+    decision: "watchlist",
+    size: 15,
+    delivered: 1,
+    candidates: 2,
+    pick_order: "watchlist",
+    watchlist: [
+      { tmdb_id: 863, media_type: "movie", title: "Toy Story 2", result: "in_row" },
+      { tmdb_id: 920, media_type: "movie", title: "Cars", result: "watched" },
+    ],
+  };
+  const history = {
+    total: 1,
+    recent: [],
+    watched_movies: 1,
+    watched_shows: 0,
+    watched_by_library: { Movies: { movie: 1, show: 0 } },
+  };
+  const watchlistRow = okTrace().breakdown.map((b) => ({
+    ...b,
+    row_slug: "from-your-watchlist",
+    row_title: "From your watchlist",
+  }));
+  const watchlistOnly = () =>
+    okTrace({ trace: { history, seeds: [], gathers: [], selection: [watchlistEntry] }, breakdown: watchlistRow });
+
+  it("lists each saved title and what became of it, and narrates no search or ranking", () => {
+    render(<TraceView data={watchlistOnly()} />);
+
+    expect(screen.getByText("What was on their watchlist")).toBeInTheDocument();
+    expect(screen.getByText("2 saved titles looked at")).toBeInTheDocument();
+    const cars = screen.getByRole("row", { name: /Cars/ });
+    expect(within(cars).getByText("Already watched")).toBeInTheDocument();
+    expect(screen.queryByText(/What they watched recently/)).toBeNull();
+    expect(screen.queryByText(/Where Shortlist searched/)).toBeNull();
+    expect(screen.queryByText(/What survived/)).toBeNull();
+    expect(screen.queryByText(/How the shortlist was ordered/)).toBeNull();
+  });
+
+  it("leaves the watchlist out of the shortlist count and the ranked rows of a mixed library", () => {
+    const data = okTrace();
+    data.trace.selection = [
+      { row: "picked-for-you", library: "Movies", decision: "rebuilt", size: 10, delivered: 2, candidates: 7 },
+      watchlistEntry,
+    ];
+    data.breakdown = [...data.breakdown, ...watchlistRow];
+    render(<TraceView data={data} />);
+
+    const shortlisted = screen.getByRole("heading", { name: /What survived/ });
+    expect(shortlisted).toHaveTextContent("7 titles");
+    const ordered = screen.getByRole("heading", { name: /How the shortlist was ordered/ }).closest("section");
+    expect(within(ordered!).getByText(/The order it produced for Picked for Sarah/)).toBeInTheDocument();
+    expect(within(ordered!).queryByText(/From your watchlist/)).toBeNull();
+    expect(screen.getByText("What was on their watchlist")).toBeInTheDocument();
+  });
+
+  it("gives requests and watchlist rows alone their two list steps and nothing else", () => {
+    const data = watchlistOnly();
+    data.trace.selection = [
+      { row: "your-requests", library: "Movies", decision: "requests", size: 15, delivered: 0, requests: [] },
+      watchlistEntry,
+    ];
+    render(<TraceView data={data} />);
+
+    expect(screen.getByText("What they asked for")).toBeInTheDocument();
+    expect(screen.getByText("What was on their watchlist")).toBeInTheDocument();
+    expect(screen.queryByText(/Where Shortlist searched/)).toBeNull();
+    expect(screen.queryByText(/How the shortlist was ordered/)).toBeNull();
+  });
+});
+
+describe("TraceView — a shared row is a tally", () => {
+  const tally = () =>
+    okTrace({
+      trace: {
+        history: { total: 0, recent: [], watched_movies: 3, watched_shows: 0, watched_by_library: {} },
+      },
+    });
+
+  it("says how the titles were counted, and narrates no search or scoring", () => {
+    render(<TraceView data={tally()} sharedRow />);
+
+    const chosen = screen.getByRole("heading", { name: "How these titles were chosen" }).closest("section");
+    expect(within(chosen!).getByText(/ordered by how many people watched them/)).toBeInTheDocument();
+    expect(screen.queryByText(/Where Shortlist searched/)).toBeNull();
+    expect(screen.queryByText(/No candidate sources ran/)).toBeNull();
+    expect(screen.queryByText(/Scored and ordered by code/)).toBeNull();
+  });
+});
+
+describe("TraceView — what went wrong with a source, and what the searches returned", () => {
+  /** The returned-titles list sits in the shortlist step, which needs the row's own record. */
+  const shortlisted = () => {
+    const data = okTrace();
+    data.trace.selection = [
+      { row: "picked-for-you", library: "Movies", decision: "rebuilt", size: 10, delivered: 2, candidates: 2 },
+    ];
+    return data;
+  };
+
+  it("says why a source could not be reached", () => {
+    const data = okTrace();
+    const source = data.trace.gathers![0]!.sources[0]!;
+    source.status = "failed";
+    source.detail = "TMDB answered 503";
+    render(<TraceView data={data} />);
+
+    expect(screen.getByText(/Couldn’t reach it/)).toHaveTextContent("TMDB answered 503");
+  });
+
+  it("says why the AI web search failed", () => {
+    const data = okTrace();
+    data.trace.gathers![0]!.sources.push({
+      source: "llm_web",
+      status: "failed",
+      contributed: 0,
+      detail: "the model ran out of time",
+    });
+    render(<TraceView data={data} />);
+
+    expect(screen.getByText(/Couldn’t reach it/)).toHaveTextContent("the model ran out of time");
+  });
+
+  it("claims the complete list only when every return was recorded", () => {
+    render(<TraceView data={shortlisted()} />);
+    expect(screen.getByText("What happened to all 2 titles the searches returned")).toBeInTheDocument();
+  });
+
+  it("says when the list is only the recorded part of what was returned", () => {
+    const data = shortlisted();
+    data.trace.gathers![0]!.sources[0]!.queries![0]!.total = 40;
+    render(<TraceView data={data} />);
+
+    expect(screen.getByText("What happened to the 2 returned titles the run recorded")).toBeInTheDocument();
+  });
+});
+
+describe("TraceView — the library tabs", () => {
+  const twoLibraries = () => {
+    const data = okTrace();
+    data.breakdown = [
+      ...data.breakdown,
+      { ...data.breakdown[0]!, library_key: "2", library_title: "4K Movies" },
+    ];
+    return data;
+  };
+
+  it("moves between libraries with the arrow, Home and End keys", async () => {
+    render(<TraceView data={twoLibraries()} />);
+    const [first, second] = screen.getAllByRole("tab");
+    first!.focus();
+
+    await userEvent.keyboard("{ArrowRight}");
+    expect(second).toHaveFocus();
+    expect(second).toHaveAttribute("aria-selected", "true");
+    await userEvent.keyboard("{ArrowRight}");
+    expect(first).toHaveFocus();
+    await userEvent.keyboard("{End}");
+    expect(second).toHaveFocus();
+    await userEvent.keyboard("{Home}");
+    expect(first).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("names the open library's panel by its tab", async () => {
+    render(<TraceView data={twoLibraries()} />);
+    await userEvent.click(screen.getByRole("tab", { name: /4K Movies/ }));
+
+    const panel = screen.getByRole("tabpanel", { name: /4K Movies/ });
+    expect(screen.getByRole("tab", { name: /4K Movies/ })).toHaveAttribute("aria-controls", panel.id);
+  });
+});

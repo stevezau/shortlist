@@ -9,6 +9,7 @@ import {
   Ban,
   AlertTriangle,
   ArrowRight,
+  Bookmark,
   Check,
   ChevronRight,
   Clock,
@@ -28,6 +29,7 @@ import { Link, useParams } from "react-router";
 import { MutationAlert } from "@/components/mutation-alert";
 import { BackLink } from "@/components/back-link";
 import { EmptyState, QueryBoundary } from "@/components/query-boundary";
+import { PageHeader } from "@/components/page-header";
 import { RowName } from "@/components/rows/row-name";
 import { rowDisplayName } from "@/lib/run-rows";
 import { Badge } from "@/components/ui/badge";
@@ -43,6 +45,7 @@ import {
 import { formatDate, plural } from "@/lib/format";
 import { provenanceLabel, sourceLabel } from "@/lib/pick-provenance";
 import { Button } from "@/components/ui/button";
+import { TabPanel } from "@/components/ui/tabs";
 import {
   useBlockSeed,
   useCollections,
@@ -86,6 +89,20 @@ import type {
 import { coarseHitArea } from "@/lib/hit-area";
 import { cn } from "@/lib/utils";
 import { personName } from "@/lib/user-names";
+
+/** One saved title a watchlist row considered (`engine/watchlist_row.py`). */
+interface TraceWatchlistTitle {
+  tmdb_id: number;
+  media_type: "movie" | "show";
+  title: string;
+  /** A requests row's vocabulary — see {@link requestResultLabel}. */
+  result: string;
+}
+
+type SelectionEntry = TraceSelection & { watchlist?: TraceWatchlistTitle[] };
+
+/** Rows filled from a list Shortlist already holds. Nothing is searched for or ranked for them. */
+const LEDGER_DECISIONS: ReadonlySet<TraceSelection["decision"]> = new Set(["requests", "watchlist"]);
 
 /** What the request subsystem did with each wanted-but-missing title, keyed "<tmdb_id>:<media>".
  *  Page-scoped (one run, one user) so a deep return row can overlay "→ requested from Radarr" onto a
@@ -253,28 +270,36 @@ export function TraceView({
   const libraries = useMemo(() => buildLibraries(data), [data]);
   const [active, setActive] = useState(libraries[0]?.key ?? "");
   const current = libraries.find((l) => l.key === active) ?? libraries[0];
+  // Element ids come from the position: a library's name can hold spaces, which would break
+  // `aria-controls`.
+  const currentTab = String(current ? libraries.indexOf(current) : 0);
 
   return (
     <RequestsContext.Provider value={data.requests ?? {}}>
       <div className="space-y-6">
-        <header className="space-y-1">
-          <h1 className="break-words text-2xl font-semibold tracking-tight">
-            {runId !== undefined && (
-              <>
-                <Link to={`/runs/${runId}`} className="font-normal text-muted-foreground hover:text-foreground">
-                  Run #{runId}
-                </Link>
-                <span className="font-normal text-faint-foreground">{" / "}</span>
-              </>
-            )}
-            How Shortlist picked for {sharedRow ? rowDisplayName(name) || name : name}
-          </h1>
-          <p className="max-w-2xl text-sm text-muted-foreground">
-            {sharedRow
-              ? "One library at a time: what the server watched through to what went in the row."
-              : "One library at a time: what they watched through to what went in their row."}
-          </p>
-        </header>
+        <PageHeader
+          className="mb-0"
+          title={
+            <>
+              {runId !== undefined && (
+                <>
+                  <Link to={`/runs/${runId}`} className="font-normal text-muted-foreground hover:text-foreground">
+                    Run #{runId}
+                  </Link>
+                  <span className="font-normal text-faint-foreground">{" / "}</span>
+                </>
+              )}
+              How Shortlist picked for {sharedRow ? rowDisplayName(name) || name : name}
+            </>
+          }
+          subtitle={
+            <span className="block max-w-2xl">
+              {sharedRow
+                ? "One library at a time: what the server watched through to what went in the row."
+                : "One library at a time: what they watched through to what went in their row."}
+            </span>
+          }
+        />
 
         {data.error && <ErrorBanner error={data.error} sharedRow={sharedRow} />}
         {/* Gated on the STATUS, not on `reason` alone: the engine also sets `reason` on an `ok`
@@ -305,17 +330,19 @@ export function TraceView({
               onSelect={setActive}
             />
             {current && (
-              <LibraryFlow
-                lib={current}
-                sharedRow={sharedRow}
-                userId={userId}
-                ratings={data.trace?.history?.ratings}
-                selection={(data.trace?.selection ?? []).filter(
-                  (e) => e.library === current.label,
-                )}
-                rowNames={rowNames}
-                rowWindows={rowWindows}
-              />
+              <TabPanel id={LIBRARY_TABS_ID} value={currentTab}>
+                <LibraryFlow
+                  lib={current}
+                  sharedRow={sharedRow}
+                  userId={userId}
+                  ratings={data.trace?.history?.ratings}
+                  selection={(data.trace?.selection ?? []).filter(
+                    (e) => e.library === current.label,
+                  )}
+                  rowNames={rowNames}
+                  rowWindows={rowWindows}
+                />
+              </TabPanel>
             )}
           </>
         )}
@@ -605,6 +632,8 @@ function SkipBanner({ reason, sharedRow }: { reason: string; sharedRow: boolean 
 
 // ── Tabs ────────────────────────────────────────────────────────────────────
 
+const LIBRARY_TABS_ID = "trace-library";
+
 function LibraryTabs({
   libraries,
   active,
@@ -620,13 +649,16 @@ function LibraryTabs({
       aria-label="Libraries"
       className="flex flex-wrap gap-2 border-b pb-px"
     >
-      {libraries.map((lib) => {
+      {libraries.map((lib, position) => {
         const selected = lib.key === active;
         return (
           <button
             key={lib.key}
             type="button"
             role="tab"
+            id={`${LIBRARY_TABS_ID}-tab-${position}`}
+            // Only the open library has a panel to name.
+            aria-controls={selected ? `${LIBRARY_TABS_ID}-panel-${position}` : undefined}
             aria-selected={selected}
             tabIndex={selected ? 0 : -1}
             onKeyDown={(event) => {
@@ -710,7 +742,7 @@ function LibraryFlow({
   lib: LibraryView;
   userId?: number;
   ratings?: TraceRatings;
-  selection?: TraceSelection[];
+  selection?: SelectionEntry[];
   rowWindows?: Record<string, number>;
   /** Row slug → the row's configured name, so the shortlist and delivery lines can name a row the
    *  way the owner does rather than by its slug. Empty is safe: the slug is the fallback. */
@@ -728,13 +760,18 @@ function LibraryFlow({
   // no taste-based ranking to explain — the flow says that plainly instead of implying a search that
   // never ran. Detected from the only source being `cold_start`.
   const isCold = lib.sources.some((s) => s.source === "cold_start");
-  // A Your requests row searches nothing: its titles are whatever they asked for that has landed. So
-  // it gets one step of its own, and when it is the ONLY row in this library the watched/searched/
-  // shortlisted/ordered steps are dropped — they would narrate a search that never ran. A library
-  // holding both kinds keeps the full flow and adds the requests step before delivery.
-  const requestEntries = selection.filter((e) => e.decision === "requests");
-  const pickEntries = selection.filter((e) => e.decision !== "requests");
-  const requestsOnly = requestEntries.length > 0 && pickEntries.length === 0;
+  // A requests or watchlist row searches nothing: its titles come from a list. So each gets one step
+  // of its own, and when this library holds only such rows the watched/searched/shortlisted/ordered
+  // steps are dropped — they would narrate a search that never ran. A library holding both kinds
+  // keeps the full flow and adds these steps before delivery.
+  const ledgerEntries = selection.filter((e) => LEDGER_DECISIONS.has(e.decision));
+  const pickEntries = selection.filter((e) => !LEDGER_DECISIONS.has(e.decision));
+  const ledgerOnly = ledgerEntries.length > 0 && pickEntries.length === 0;
+  const ledgerRows = new Set(ledgerEntries.map((e) => e.row));
+  const rankedRows = lib.delivered.filter((b) => !ledgerRows.has(b.row_slug));
+  // A shared row is a tally of what people watched: nothing is searched for or scored. Runs that did
+  // search for one recorded their sources, and keep the search steps.
+  const tallied = sharedRow && placesSearched === 0;
   // The shortlist each row was picked from tonight, summed across this library's rows — the same
   // per-row sum the delivered count is, so the two can be read as one funnel. `candidates` is what
   // the pre-rank cut LEFT (engine: `len(sub)` of the cut pool), not what survived filtering before it.
@@ -755,23 +792,34 @@ function LibraryFlow({
     : searches > 0
       ? { count: searches, unit: ["search", "searches"] }
       : { count: placesSearched, unit: ["place", "places"] };
-  const requestSteps: Omit<FlowStepDef, "n">[] = requestEntries.map(
-    (entry) => ({
-      id: `${lib.key}-requests-${entry.row}`,
-      icon: Inbox,
-      rail: "Asked for",
-      count: entry.delivered,
-      unit: TITLES,
-      title: "What they asked for",
-      subtitle: `${plural(entry.candidates ?? entry.requests?.length ?? 0, "request")} looked at`,
-      body: (
-        <RequestsTable
-          requests={entry.requests ?? []}
-          // The run's own setting first: the row may have been edited since that night.
-          windowDays={entry.requests_window_days ?? rowWindows[entry.row]}
-        />
-      ),
-    }),
+  const ledgerSteps: Omit<FlowStepDef, "n">[] = ledgerEntries.map((entry) =>
+    entry.decision === "watchlist"
+      ? {
+          id: `${lib.key}-watchlist-${entry.row}`,
+          icon: Bookmark,
+          rail: "Watchlist",
+          count: entry.delivered,
+          unit: TITLES,
+          title: "What was on their watchlist",
+          subtitle: `${plural(entry.candidates ?? 0, "saved title")} looked at`,
+          body: <WatchlistTable titles={entry.watchlist ?? []} />,
+        }
+      : {
+          id: `${lib.key}-requests-${entry.row}`,
+          icon: Inbox,
+          rail: "Asked for",
+          count: entry.delivered,
+          unit: TITLES,
+          title: "What they asked for",
+          subtitle: `${plural(entry.candidates ?? entry.requests?.length ?? 0, "request")} looked at`,
+          body: (
+            <RequestsTable
+              requests={entry.requests ?? []}
+              // The run's own setting first: the row may have been edited since that night.
+              windowDays={entry.requests_window_days ?? rowWindows[entry.row]}
+            />
+          ),
+        },
   );
   // Seeds are pure recency: the distinct titles someone watched most recently, newest first, which
   // is also what a separate "what they watched" panel would show, so there is one panel. Seeds are
@@ -829,37 +877,46 @@ function LibraryFlow({
         ? "A shared row is built from what several people watched, pooled, so it records no single person's history. The titles below cleared the row's minimum number of watchers."
         : isCold
           ? `${watchedSummary(lib) || "Not enough watched here yet"}. Too little to recommend from, so this is a cold start.`
-          : totalWatched > 0
-            ? `${watchedSummary(lib)}. Their latest watches are below, newest first. Each is searched for similar titles in the next step.`
-            : "Their latest watches, newest first. Each is searched for similar titles in the next step.",
+          : [
+              totalWatched > 0
+                ? `${watchedSummary(lib)}. Their latest watches are below, newest first.`
+                : "Their latest watches, newest first.",
+              placesSearched > 0 ? "Each is searched for similar titles in the next step." : "",
+            ]
+              .filter(Boolean)
+              .join(" "),
       body: recentBody,
     },
-    {
-      id: `${lib.key}-searched`,
-      icon: Search,
-      rail: isCold ? "Popular titles" : "Searched",
-      ...searchedCount,
-      title: isCold
-        ? `What Shortlist pulled for ${lib.label}`
-        : "Where Shortlist searched, and every title in and out",
-      subtitle: isCold
-        ? "Too little history to search from, so Shortlist pulled the highest-rated titles on this server."
-        : lib.sharedSearch
-          ? `Searched in every source for ${prose?.titles}, and shared across your ${prose?.libraries}.`
-          : `Each title is searched in every source.${
-              searchesSampled(lib)
-                ? " The per-search detail below is a sample. The count above is every search that ran."
-                : ""
-            }`,
-      body: (
-        <SourcesFlow
-          sources={lib.sources}
-          web={lib.web}
-          webSource={lib.webSource}
-          discoverGenres={lib.discoverGenres}
-        />
-      ),
-    },
+    ...(placesSearched === 0
+      ? []
+      : [
+          {
+            id: `${lib.key}-searched`,
+            icon: Search,
+            rail: isCold ? "Popular titles" : "Searched",
+            ...searchedCount,
+            title: isCold
+              ? `What Shortlist pulled for ${lib.label}`
+              : "Where Shortlist searched, and every title in and out",
+            subtitle: isCold
+              ? "Too little history to search from, so Shortlist pulled the highest-rated titles on this server."
+              : lib.sharedSearch
+                ? `Searched in every source for ${prose?.titles}, and shared across your ${prose?.libraries}.`
+                : `Each title is searched in every source.${
+                    searchesSampled(lib)
+                      ? " The per-search detail below is a sample. The count above is every search that ran."
+                      : ""
+                  }`,
+            body: (
+              <SourcesFlow
+                sources={lib.sources}
+                web={lib.web}
+                webSource={lib.webSource}
+                discoverGenres={lib.discoverGenres}
+              />
+            ),
+          },
+        ]),
     // What SURVIVED, and what the release-date weight did to it. Between search and order because
     // that is where it happens: filtering and the pool cut decide what can be ordered at all.
     ...(isCold || pickEntries.length === 0
@@ -882,28 +939,36 @@ function LibraryFlow({
             ),
           },
         ]),
-    // How the shortlist was ORDERED. Not shown for cold
-    // start (no taste ranking runs; the picks are just the top-rated titles, in rating order).
+    // How the titles were ORDERED. Not shown for cold start (no taste ranking runs; the picks are
+    // just the top-rated titles, in rating order).
     ...(isCold
       ? []
       : [
-          {
-            id: `${lib.key}-ranked`,
-            icon: ListOrdered,
-            rail: "Ordered",
-            // Ordering scores the whole shortlist and drops nothing; the row then takes the top few.
-            count: shortlisted,
-            unit: TITLES,
-            title: "How the shortlist was ordered",
-            subtitle:
-              "Scored and ordered by code.",
-            body: <RankingExplainer lib={lib} sharedRow={sharedRow} />,
-          },
+          tallied
+            ? {
+                id: `${lib.key}-ranked`,
+                icon: ListOrdered,
+                rail: "Counted",
+                title: "How these titles were chosen",
+                subtitle: "Counted from what people watched. Nothing is searched for or scored.",
+                body: <RankingExplainer delivered={rankedRows} sharedRow />,
+              }
+            : {
+                id: `${lib.key}-ranked`,
+                icon: ListOrdered,
+                rail: "Ordered",
+                // Ordering scores the whole shortlist and drops nothing; the row then takes the top few.
+                count: shortlisted,
+                unit: TITLES,
+                title: "How the shortlist was ordered",
+                subtitle: "Scored and ordered by code.",
+                body: <RankingExplainer delivered={rankedRows} sharedRow={sharedRow} />,
+              },
         ]),
   ];
-  const defs: Omit<FlowStepDef, "n">[] = requestsOnly
-    ? [...requestSteps, deliveredStep]
-    : [...pickSteps, ...requestSteps, deliveredStep];
+  const defs: Omit<FlowStepDef, "n">[] = ledgerOnly
+    ? [...ledgerSteps, deliveredStep]
+    : [...pickSteps, ...ledgerSteps, deliveredStep];
   const steps: FlowStepDef[] = defs.map((def, i) => ({ ...def, n: i + 1 }));
 
   const stepPicker = useRef<HTMLLabelElement>(null);
@@ -1056,6 +1121,34 @@ function FlowStep({ step }: { step: FlowStepDef }) {
 
 function Muted({ children }: { children: ReactNode }) {
   return <p className="text-sm text-muted-foreground">{children}</p>;
+}
+
+// ── A watchlist row: every saved title looked at, and what became of each ─────
+
+function WatchlistTable({ titles }: { titles: TraceWatchlistTitle[] }) {
+  if (titles.length === 0) {
+    return <Muted>Nothing on their watchlist was a title for this library.</Muted>;
+  }
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow className="hover:bg-transparent">
+          <TableHead>Title</TableHead>
+          <TableHead>Result</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {titles.map((title) => (
+          <TableRow key={`${title.tmdb_id}:${title.media_type}`}>
+            <TableCell className="font-medium">{title.title}</TableCell>
+            <TableCell className={cn(title.result === "in_row" ? "text-success" : "text-muted-foreground")}>
+              {requestResultLabel(title.result) || title.result}
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
 }
 
 // ── A Your requests row: every request looked at, and what became of each ─────
@@ -1948,9 +2041,9 @@ function WebSourceCard({
 
 /** Plain-English explanation of the ranking — the step that explains the order. There is no AI in the
  *  ordering (the model is used only to FIND titles); it's `ranking.score` + two fair-share passes, so
- *  this says exactly that and grounds it in THIS library's picks: how many sources and how many
+ *  this says exactly that and grounds it in this library's RANKED rows: how many sources and how many
  *  different watched titles fed the row, which is what the fair-share passes actually produce. */
-function RankingExplainer({ lib, sharedRow }: { lib: LibraryView; sharedRow: boolean }) {
+function RankingExplainer({ delivered, sharedRow }: { delivered: RunLibraryBreakdown[]; sharedRow: boolean }) {
   return (
     <div className="space-y-4 text-sm">
       <p className="text-muted-foreground">
@@ -1958,7 +2051,7 @@ function RankingExplainer({ lib, sharedRow }: { lib: LibraryView; sharedRow: boo
           ? "Titles are ordered by how many people watched them. Titles level on that are ordered by name."
           : "Each title is scored on how recently they watched what suggested it, how closely it matches, and its rating. The best-scoring title leads. After that each source and each title they watched takes a fair turn, so one heavily-watched favourite can’t take over the row."}
       </p>
-      {lib.delivered.map((b) => (
+      {delivered.map((b) => (
         <OrderingEvidence key={`${b.row_slug}:${b.library_key}`} entry={b} sharedRow={sharedRow} />
       ))}
       <p className="text-xs text-muted-foreground/80">
