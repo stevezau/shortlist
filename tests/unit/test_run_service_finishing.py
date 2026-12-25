@@ -1,0 +1,172 @@
+"""How a run ends: the shutdown drain, a cancel while queued, stored row titles and a failed error write."""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from sqlalchemy.exc import OperationalError
+
+from shortlist.server.db.models import DEFAULT_SLUG, Collection, Run, User
+from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
+from shortlist.server.services import run_service as run_service_mod
+from shortlist.server.services.run_service import RunService
+from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.sse import EventBus
+from shortlist.server.settings_store import SettingsStore
+from tests.db_helpers import disposing_engine
+
+
+class _RecordingBus(EventBus):
+    def __init__(self) -> None:
+        super().__init__()
+        self.published: list[tuple[str, dict]] = []
+
+    def publish(self, event: str, data: dict) -> None:
+        self.published.append((event, data))
+        super().publish(event, data)
+
+
+@pytest.fixture
+def service(tmp_path: Path) -> Iterator[RunService]:
+    run_migrations(tmp_path)
+    with disposing_engine(make_engine(tmp_path)) as engine:
+        sessions = make_session_factory(engine)
+        with sessions() as session:
+            session.add(User(plex_account_id=555000100, username="sarah", slug="sarah", enabled=True))
+            session.commit()
+        yield RunService(sessions, _RecordingBus(), SecretBox(tmp_path))
+
+
+def _queued_run(service: RunService) -> int:
+    with service._sessions() as session:
+        run = Run(trigger="manual", status="queued", stats={})
+        session.add(run)
+        session.commit()
+        return run.id
+
+
+class _BoundedSet(set):
+    """A task set that fails, instead of hanging the worker, when a drain loop stops yielding."""
+
+    reads = 0
+
+    def __iter__(self):
+        self.reads += 1
+        if self.reads > 50:
+            raise AssertionError("shutdown is spinning on finished tasks")
+        return super().__iter__()
+
+
+def test_shutdown_returns_when_a_task_has_finished_but_not_yet_been_discarded(service: RunService) -> None:
+    async def scenario() -> None:
+        async def finished_at_once() -> None:
+            return None
+
+        service._tasks = _BoundedSet()
+        task = asyncio.create_task(finished_at_once())
+        service._tasks.add(task)
+        task.add_done_callback(service._tasks.discard)
+        await asyncio.sleep(0)
+        assert task.done() and task in set.copy(service._tasks), "the window this test is about"
+
+        await service.shutdown()
+
+        assert not service._tasks
+
+    asyncio.run(scenario())
+
+
+def test_a_run_cancelled_while_queued_is_finished_and_announced_once(service: RunService) -> None:
+    run_id = _queued_run(service)
+    service._cancels[run_id] = threading.Event()
+    assert service.cancel_run(run_id) is True
+    with service._sessions() as session:
+        stopped_at = session.get(Run, run_id).finished_at
+
+    async def reach_the_lock() -> None:
+        await service._run_locked(run_id, False, None, None, asyncio.get_running_loop())
+
+    asyncio.run(reach_the_lock())
+
+    with service._sessions() as session:
+        assert session.get(Run, run_id).finished_at == stopped_at
+    assert service._bus.published == [("run.finished", {"run_id": run_id, "status": "aborted"})]
+    assert not service.is_running()
+
+
+def test_a_queued_cancel_that_could_not_be_written_is_finished_when_the_run_reaches_the_lock(
+    service: RunService,
+) -> None:
+    run_id = _queued_run(service)
+    service._cancels[run_id] = threading.Event()
+    service._cancels[run_id].set()
+
+    async def reach_the_lock() -> None:
+        await service._run_locked(run_id, False, None, None, asyncio.get_running_loop())
+
+    asyncio.run(reach_the_lock())
+
+    with service._sessions() as session:
+        run = session.get(Run, run_id)
+        assert run.status == "aborted"
+        assert run.finished_at is not None
+    assert service._bus.published == [("run.finished", {"run_id": run_id, "status": "aborted"})]
+
+
+def test_a_queued_run_stores_the_title_each_row_wears(service: RunService) -> None:
+    with service._sessions() as session:
+        SettingsStore(session, service._secrets).set("row.name_template", "Renamed for {user}")
+        session.add(Collection(slug="comedy", name="Comedy", name_template="{user}'s laughs", sort_order=9))
+        session.commit()
+        run = service.queue_run_in_session(session, trigger="manual", dry_run=True)
+        titles = {row["slug"]: row["title"] for row in run.stats["expected_rows"]}
+
+    assert titles[DEFAULT_SLUG] == "Renamed for {user}"
+    assert titles["comedy"] == "{user}'s laughs"
+
+
+class _Locked:
+    """`_mark_run_error` that meets a locked database `failures` times before it writes."""
+
+    def __init__(self, service: RunService, failures: int) -> None:
+        self.real = service._mark_run_error
+        self.failures = failures
+        self.calls = 0
+
+    def __call__(self, run_id: int, stats: dict) -> None:
+        self.calls += 1
+        if self.calls <= self.failures:
+            raise OperationalError("UPDATE runs", {}, Exception("database is locked"))
+        self.real(run_id, stats)
+
+
+@pytest.mark.parametrize(("failures", "stored"), [(1, "error"), (99, "running")])
+def test_a_failed_run_is_announced_even_when_recording_it_meets_a_locked_database(
+    service: RunService, monkeypatch: pytest.MonkeyPatch, failures: int, stored: str
+) -> None:
+    locked = _Locked(service, failures)
+    monkeypatch.setattr(service, "_mark_run_error", locked)
+    monkeypatch.setattr(run_service_mod, "_ERROR_WRITE_WAITS_S", (0.0, 0.0))
+
+    def build_context(**_kwargs):
+        raise RuntimeError("Plex is away")
+
+    monkeypatch.setattr(service, "build_context", build_context)
+
+    async def scenario() -> int:
+        run_id = await service.start_run(trigger="manual", dry_run=False)
+        await asyncio.gather(*service._tasks)
+        return run_id
+
+    run_id = asyncio.run(scenario())
+
+    finished = [data for event, data in service._bus.published if event == "run.finished"]
+    assert [(data["run_id"], data["status"]) for data in finished] == [(run_id, "error")]
+    assert locked.calls == min(failures + 1, 3)
+    with service._sessions() as session:
+        run = session.get(Run, run_id)
+        assert run.status == stored

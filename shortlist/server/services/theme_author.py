@@ -61,8 +61,10 @@ BUILD_SYSTEM_MECHANICS = (
 _REPLY_TOKENS = 8000
 _UNREADABLE = "The AI's answer was not a theme Shortlist could read. Try again, or reword the brief."
 _CUT_OFF = "The AI's answer was cut off or unreadable. Try again, or pick a provider that gives longer replies."
+_CHECK_FAILED = "TMDB or Plex didn't answer while the list was being checked. Try again."
 _MAX_REASON = 160
 _MAX_TITLES = 60
+_MAX_PICKS = 200  # `ThemeIn.picks`' max_length: a longer theme cannot be saved
 _MAX_TAGS = 10
 _MAX_GENRES = 10
 _MAX_NAME = 60
@@ -82,8 +84,10 @@ class ThemeAuthorError(Exception):
     reply cost. A failure before any reply leaves both at their defaults.
     """
 
-    tokens: int = 0
-    answered: bool = False
+    def __init__(self, message: str, *, tokens: int = 0, answered: bool = False) -> None:
+        super().__init__(message)
+        self.tokens = tokens
+        self.answered = answered
 
 
 @dataclass(frozen=True)
@@ -179,29 +183,65 @@ def author_theme(
         ) from None
     tokens = int(getattr(curator, "last_tokens", 0) or 0)
     if not (raw or "").strip():
-        empty = ThemeAuthorError("The AI did not answer. Try again in a moment.")
-        empty.tokens, empty.answered = tokens, tokens > 0
-        raise empty
+        raise ThemeAuthorError("The AI did not answer. Try again in a moment.", tokens=tokens, answered=tokens > 0)
+    # The call is spent from here on, so every failure carries its cost back to the caller.
     try:
-        proposal, truncated = _parse(raw)
-    except ThemeAuthorError as unreadable:
-        unreadable.tokens, unreadable.answered = tokens, True
+        return _draft_from_reply(
+            raw,
+            brief=brief,
+            medias=medias,
+            current=current,
+            tag_names=tag_names,
+            tmdb=tmdb,
+            plex=plex,
+            library_index=library_index,
+            max_details=max_details,
+            tokens=tokens,
+        )
+    except ThemeAuthorError as error:
+        error.tokens, error.answered = tokens, True
         raise
+    except Exception as exc:
+        # Class name only, and not the original text: the owner is shown this message.
+        logger.warning("theme author: could not check the AI's theme ({})", type(exc).__name__)
+        raise ThemeAuthorError(_CHECK_FAILED, tokens=tokens, answered=True) from None
 
+
+def _draft_from_reply(
+    raw: str,
+    *,
+    brief: str,
+    medias: tuple[MediaType, ...],
+    current: ThemeSpec | None,
+    tag_names: Mapping[int, str],
+    tmdb: TmdbClient,
+    plex: CollectionReader,
+    library_index: dict[MediaType, dict[int, int]],
+    max_details: int | None,
+    tokens: int,
+) -> ThemeDraft:
+    """The theme the AI's reply describes, checked against TMDB and merged with what ``current`` keeps."""
+    proposal, truncated = _parse(raw)
     picks, titles, named, asked_kinds = _resolve_titles(proposal, medias, tmdb)
     tags = _resolve_tags(proposal, tmdb)
-    genres = tuple(g for g in _strings(proposal.get("genres")) if g.strip().lower() in GENRE_IDS_BY_NAME)[:_MAX_GENRES]
+    proposed = _strings(proposal.get("genres"))
+    genres = tuple(g for g in proposed if g.strip().lower() in GENRE_IDS_BY_NAME)[:_MAX_GENRES]
+    if unknown := [g for g in proposed if g.strip().lower() not in GENRE_IDS_BY_NAME]:
+        # TV-only genres (Reality, Sci-Fi & Fantasy) land here: shows are never genre-queried.
+        logger.info("theme author: dropped genre(s) that are not TMDB film genres: {}", ", ".join(unknown))
     if current is not None:
         tags, genres = _carry_over(proposal, current, tags, genres, tag_names)
     name = _clean(str(proposal.get("name") or ""))[:_MAX_NAME].strip() or _clean(brief)[:40] or "Themed row"
-    kept = [p for p in current.picks if p.origin != "ai" and (p.media, p.tmdb_id) not in titles] if current else []
+    # The owner's picks stay theirs even when the AI names one again, and only the AI's additions give way to
+    # the size cap.
+    kept = [p for p in current.picks if p.origin != "ai"] if current else []
+    owned = {(p.media, p.tmdb_id) for p in kept}
+    added = [p for p in picks if (p.media, p.tmdb_id) not in owned][: max(_MAX_PICKS - len(kept), 0)]
     kept_collections = current.collections if current else ()
     if not (picks or tags or genres or kept or kept_collections):
-        nothing = ThemeAuthorError(
+        raise ThemeAuthorError(
             "The AI didn't suggest anything Shortlist could find. Try describing the row differently."
         )
-        nothing.tokens, nothing.answered = tokens, True
-        raise nothing
     # A kind the AI named nothing for stays out: tag and genre matches alone would fill that library with filler.
     # A kind it NAMED stays in even when matching rejected or failed every title: only a kind the AI truly left
     # out is dropped, and a library holding none of the theme's own titles is skipped later instead.
@@ -216,7 +256,7 @@ def author_theme(
         genres=genres,
         excluded_genres=current.excluded_genres if current else (),
         collections=kept_collections,
-        picks=tuple(picks) + tuple(kept),
+        picks=(*added, *kept),
         rules=_rules(proposal.get("rules")),
         min_votes=current.min_votes if current else None,
     )
@@ -225,7 +265,8 @@ def author_theme(
     held = loaded.held
     # Rules come from TMDB, so a pick the rules drop must not be offered as the AI's reason for a row.
     kept_reasons = {(p.media, p.tmdb_id): p.reason for p in picks if (p.media, p.tmdb_id) in loaded.reasons}
-    ai_kept = sum(1 for p in picks if p.tmdb_id in loaded.titles.ids[p.media])
+    in_spec = {(p.media, p.tmdb_id) for p in spec.picks}
+    ai_kept = sum(1 for p in picks if (p.media, p.tmdb_id) in in_spec and p.tmdb_id in loaded.titles.ids[p.media])
     stats = ThemeStats(
         named=named,
         resolved=len(picks),
@@ -381,14 +422,13 @@ def _parse(raw: str) -> tuple[dict, bool]:
         data = json.loads(text[start : end + 1]) if end > start else None
     except ValueError:
         data = None
-    if isinstance(data, dict):
+    # The slice starts at "{", so whatever parsed is an object.
+    if data is not None:
         return data, False
-    if data is None:
-        salvaged = _salvage_truncated(text[start:])
-        if salvaged is not None:
-            return salvaged, True
-        raise ThemeAuthorError(_CUT_OFF)
-    raise ThemeAuthorError(_UNREADABLE)
+    salvaged = _salvage_truncated(text[start:])
+    if salvaged is not None:
+        return salvaged, True
+    raise ThemeAuthorError(_CUT_OFF)
 
 
 def _salvage_truncated(text: str) -> dict | None:
@@ -520,15 +560,12 @@ def _resolve_titles(
     titles: dict[tuple[MediaType, int], str] = {}
     seen: set[tuple[MediaType, int]] = set()
     asked_kinds: set[MediaType] = set()
-    failed_kinds: set[MediaType] = set()
-    searches = 0
     for entry in entries:
         # The AI says which kind each title is: searching both would resolve "Severance" to the 2006 film.
         # An entry that doesn't say, or says something else, is left unresolved rather than guessed.
         media = _MEDIA_NAMES.get(str(entry.get("media") or "").strip().lower())
-        if media is None or media not in medias or searches >= _MAX_TITLES:
+        if media is None or media not in medias:
             continue
-        searches += 1
         asked_kinds.add(media)
         year = _number(entry.get("year"), int)
         title = entry["title"].strip()[:_MAX_PHRASE]
@@ -537,7 +574,6 @@ def _resolve_titles(
             key = (media, int(hit["id"])) if hit else None
         except Exception:
             logger.warning("theme author: TMDB search failed for a title")
-            failed_kinds.add(media)
             continue
         if key is None or key in seen:
             continue
@@ -545,7 +581,7 @@ def _resolve_titles(
         reason = _clean(str(entry.get("reason") or ""))[:_MAX_REASON].strip()
         picks.append(ThemePick(tmdb_id=key[1], media=media, origin="ai", reason=reason or None))
         titles[key] = str(hit.get("title") or hit.get("name") or title)
-    return picks, titles, len(entries), asked_kinds | failed_kinds
+    return picks, titles, len(entries), asked_kinds
 
 
 _ARTICLES = frozenset({"the", "a", "an"})

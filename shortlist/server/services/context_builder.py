@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from contextlib import nullcontext
+from dataclasses import dataclass
 from datetime import datetime
 
 from loguru import logger
@@ -82,7 +83,7 @@ from shortlist.server.db.models import (
     utcnow,
 )
 from shortlist.server.prefs import blocked_ids
-from shortlist.server.services.delivery_snapshots import utc
+from shortlist.server.services.delivery_snapshots import current_pick_ids, utc
 from shortlist.server.services.group_codes import claim_group_code
 from shortlist.server.services.pick_history import DbPickHistory
 from shortlist.server.services.plex_reachability import explained
@@ -95,12 +96,21 @@ from shortlist.server.services.request_actions import (
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.theme_store import spec_from_row
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import DEFAULTS, SettingsStore
 
 #: The season editor's PMS reads (#137). A page waits on them, so a stalled server fails in seconds rather
 #: than holding the tab for a run's `plex.timeout_s` — `connection_choices.INTERACTIVE_TIMEOUT_S`'s reasoning.
 #: A library scan pages through the PMS, so no single read in it is long.
 EDITOR_PLEX_TIMEOUT_S = 8
+
+
+#: Still on the server, as far as our records say: plex.tv stopped listing a `departed_at` person, and the
+#: owner filed a `removed_at` one away.
+ON_SERVER = (User.departed_at.is_(None), User.removed_at.is_(None))
+
+#: The people a run builds rows for. Departed and removed people are excluded even when switched on (bulk
+#: enable could switch them on): no token can be read for them, so a run would build them a cold-start row.
+BUILT_FOR = (User.enabled.is_(True), *ON_SERVER)
 
 
 def curator_kwargs(get: Callable[[str], object], *, provider_controls: ProviderCallControls | None = None) -> dict:
@@ -159,7 +169,7 @@ def make_search_client(
     Returns:
         A configured provider, or None when the backend is ``native`` or its own setup is missing.
     """
-    mode = get("llm_web.search_provider") or "native"
+    mode = get("llm_web.search_provider") or DEFAULTS["llm_web.search_provider"]
     kwargs = {"provider_controls": provider_controls} if provider_controls is not None else {}
     if mode == "exa":
         key = get("exa.apikey")
@@ -198,13 +208,13 @@ def local_now() -> datetime:
 def _dislike_threshold(store: SettingsStore) -> float:
     """The 0..10 rating at or below which a title stops seeding.
 
-    `or 2.0` would be wrong here and was: 0.0 is a legal, documented, validator-accepted value — it
+    An `or` fallback would be wrong here and was: 0.0 is a legal, documented, validator-accepted value — it
     means "only a rating of exactly zero counts as dislike" — and it is falsy, so the owner's stored
     0 was silently replaced by the default. The settings screen read back 0 while every run used 2,
     which is the worst kind of disagreement: both screens are self-consistent and neither is right.
     """
     raw = store.get("recommendations.dislike_threshold")
-    return 2.0 if raw is None else float(raw)
+    return float(DEFAULTS["recommendations.dislike_threshold"] if raw is None else raw)
 
 
 def _refuse_a_different_server(session, machine_id: str) -> None:
@@ -406,7 +416,7 @@ def _merge_watched_copies(rows: list[WatchedTitle]) -> dict:
         "rating_key": newest.rating_key,
         "tmdb_id": newest.tmdb_id,
         "media_type": newest.media_type,
-        "watched_at": (newest.source_viewed_at or newest.viewed_at).isoformat(),
+        "watched_at": iso_utc(newest.source_viewed_at or newest.viewed_at),
         "year": newest.year,
         "watch_count": sum(row.watch_count or 0 for row in rows),
         "viewed_leaf_count": deepest.viewed_leaf_count,
@@ -423,6 +433,17 @@ def _app_address(store: SettingsStore, prefix: str) -> tuple[str, str]:
     return (store.get(f"{prefix}.url") or "").strip(), store.get(f"{prefix}.apikey") or ""
 
 
+@dataclass(frozen=True)
+class _PlexConnection:
+    """One connection to the linked server, with what a second client (as another user) is built from."""
+
+    url: str
+    token: str
+    timeout: int
+    plex: PlexClient
+    plextv: PlexTvClient
+
+
 class ContextBuilder:
     """Builds an EngineContext and user profiles from DB settings — the engine's server adapter."""
 
@@ -430,6 +451,31 @@ class ContextBuilder:
         self._sessions = session_factory
         self._secrets = secrets
         self._bus = bus
+
+    @staticmethod
+    def _connect(session: Session, store: SettingsStore, *, timeout: int | None = None) -> _PlexConnection:
+        """Connect to the linked Plex server: the one way every read and write here opens it.
+
+        Args:
+            timeout: Seconds to wait on one Plex call; the ``plex.timeout_s`` setting when None.
+
+        Raises:
+            RuntimeError: Plex isn't set up, or the address now answers as a different server.
+            PlexUnreachable: The address did not answer.
+        """
+        url, token = store.get("plex.url"), store.get("plex.token")
+        if not url or not token:
+            raise RuntimeError("Plex connection is not configured yet. Finish setup first.")
+        if timeout is None:
+            # A large TV library's collection rebuild legitimately takes 15-20s+; the configured
+            # per-call timeout gives those headroom instead of timing out + retrying.
+            timeout = int(store.get("plex.timeout_s") or DEFAULTS["plex.timeout_s"])
+        # The run page is where this lands, so say where the address is changed.
+        with explained(url, fix_hint=" Change the address under Settings → Connections."):
+            plex = PlexClient(url, token, timeout=timeout)
+        _refuse_a_different_server(session, plex.machine_id)
+        plextv = PlexTvClient(token, plex.machine_id, min_write_interval=float(store.get("plextv.throttle_s")))
+        return _PlexConnection(url, token, timeout, plex, plextv)
 
     def build(
         self,
@@ -445,18 +491,8 @@ class ContextBuilder:
     ) -> EngineContext:
         with self._sessions() if session is None else nullcontext(session) as session:
             store = SettingsStore(session, self._secrets)
-            plex_url = store.get("plex.url")
-            plex_token = store.get("plex.token")
-            if not plex_url or not plex_token:
-                raise RuntimeError("Plex connection is not configured yet. Finish setup first.")
-            plex_timeout = int(store.get("plex.timeout_s") or 45)
-            # A large TV library's collection rebuild legitimately takes 15-20s+; the configured
-            # per-call timeout (default 45s) gives those headroom instead of timing out + retrying.
-            # The run page is where this lands, so say where the address is changed.
-            with explained(plex_url, fix_hint=" Change the address under Settings → Connections."):
-                plex = PlexClient(plex_url, plex_token, timeout=plex_timeout)
-            _refuse_a_different_server(session, plex.machine_id)
-            plextv = PlexTvClient(plex_token, plex.machine_id, min_write_interval=float(store.get("plextv.throttle_s")))
+            connection = self._connect(session, store)
+            plex, plextv = connection.plex, connection.plextv
             tmdb = TmdbClient(store.get("tmdb.apikey"), cache=DbCache(self._sessions))
             trakt = (
                 TraktClient(store.get("trakt.client_id"), cache=DbCache(self._sessions, kind="trakt"))
@@ -467,9 +503,9 @@ class ContextBuilder:
             # native provider tools still work without it — only Ollama depends on it).
             provider_kwargs = {"provider_controls": provider_controls} if provider_controls is not None else {}
             search = make_search_client(store.get, **provider_kwargs)
-            history = ShareTokenWatchSource(plex, plextv, owner_token=plex_token)
+            history = ShareTokenWatchSource(plex, plextv, owner_token=connection.token)
 
-            def _pms_for_user(profile, _history=history, _url=plex_url):
+            def _pms_for_user(profile, _history=history, _url=connection.url):
                 """The server as ONE user sees it, for the privacy check on accounts Plex refuses a
                 hide-list for.
 
@@ -482,7 +518,7 @@ class ContextBuilder:
                 once per profiled account per run (rule 6).
                 """
                 token = _history.server_token_for(profile)
-                return PlexClient(_url, token, timeout=plex_timeout) if token else None
+                return PlexClient(_url, token, timeout=connection.timeout) if token else None
 
             provider = store.get("curator.provider")
             curator = make_curator(provider, **curator_kwargs(store.get, **provider_kwargs))
@@ -498,43 +534,37 @@ class ContextBuilder:
             delivered_keys = self._delivered_keys(session)
             delivered_details = self._delivered_details(session)
             delivered_seasons = self._delivered_seasons(session)
+            # Read once, so every set below describes the same moment.
+            users = session.query(User).all()
             # Opted-out accounts: with hide_shared_from_disabled, even public shared rows are hidden
             # from them, so disabling a user removes them from Shortlist entirely.
-            disabled_account_ids = {u.plex_account_id for u in session.query(User).filter_by(enabled=False).all()}
+            disabled_account_ids = {u.plex_account_id for u in users if not u.enabled}
             # Accounts the owner has told Shortlist to leave alone: no excludes merged into their share
             # filters, and any we already added taken back out. Independent of `enabled` above — the
             # two answer different questions (does this person get a row / may we edit their sharing).
-            unmanaged_account_ids = {
-                u.plex_account_id for u in session.query(User).filter_by(manage_sharing=False).all()
-            }
-            concurrency = int(store.get("run.concurrency") or 1)
+            unmanaged_account_ids = {u.plex_account_id for u in users if not u.manage_sharing}
+            concurrency = int(store.get("run.concurrency") or DEFAULTS["run.concurrency"])
             # Every user Shortlist knows, enabled or not: the engine answers "whose row is this?"
             # by account id, because a name can change and two names can slugify alike.
-            known_slugs = {u.plex_account_id: u.slug for u in session.query(User).all()}
+            known_slugs = {u.plex_account_id: u.slug for u in users}
             # EVERY row, disabled, paused and removed included: their private rows persist on the server, and a
             # missing code would read as a codeless owner whose rows no group exclude hides.
-            group_codes = {u.plex_account_id: u.group_code for u in session.query(User) if u.group_code is not None}
+            group_codes = {u.plex_account_id: u.group_code for u in users if u.group_code is not None}
             group_verified = {
-                u.plex_account_id: u.group_verified_code
-                for u in session.query(User)
-                if u.group_verified_code is not None
+                u.plex_account_id: u.group_verified_code for u in users if u.group_verified_code is not None
             }
             # People our records say are GONE — plex.tv stopped listing them (`departed_at`, set and
             # cleared by the roster sweep) or the owner filed them away (`removed_at`). This is the
             # ONLY thing that lets a private-row exclude be pruned, so it has to be an assertion we
             # made, not an inference from who happens to be in tonight's run.
-            departed_slugs = {
-                u.slug
-                for u in session.query(User).filter((User.departed_at.isnot(None)) | (User.removed_at.isnot(None)))
-            }
+            departed_slugs = {u.slug for u in users if u.departed_at is not None or u.removed_at is not None}
             # Whose rows are allowed on the owner's Home. Read from the DB rather than this run's
             # profiles, because the owner may be paused, disabled, or simply not in a scoped run —
             # and converge still has to know which single label is legitimately there.
-            owner = session.query(User).filter_by(user_type=UserType.OWNER.value).first()
-            owner_slug = owner.slug if owner else ""
+            owner_slug = next((u.slug for u in users if u.user_type == UserType.OWNER.value), "")
             # Paused users never appear in a run, so converge is the only pass that can take their
             # rows down. Read from the DB rather than this run's profiles for exactly that reason.
-            paused_slugs = {u.slug for u in session.query(User).all() if (u.prefs or {}).get("paused")}
+            paused_slugs = {u.slug for u in users if (u.prefs or {}).get("paused")}
 
             # INSIDE the `with`, deliberately. Two of the arguments below still touch `session`
             # (`_handled_requests`, and `_build_mdblist` via `SettingsStore.get`). Built after the
@@ -620,8 +650,8 @@ class ContextBuilder:
         inert on every default install — the engine no-opped while the row editor said "Highest IMDb
         score first", which is the worst of both (nothing happens, and the UI says otherwise)."""
         wants = {
-            store.get("requests.rating_source") or "tmdb",
-            store.get("recommendations.rating_source") or "tmdb",
+            store.get("requests.rating_source") or DEFAULTS["requests.rating_source"],
+            store.get("recommendations.rating_source") or DEFAULTS["recommendations.rating_source"],
         }
         if wants == {"tmdb"}:
             return None
@@ -639,8 +669,10 @@ class ContextBuilder:
         same five titles forever. And a rejected title could be auto-sent by a later run, so a "no"
         wasn't a no.
         """
-        rows = session.query(RequestCandidate).filter(RequestCandidate.status.in_(("sent", "rejected"))).all()
-        return {(row.tmdb_id, row.media_type) for row in rows} | durable_handled_requests(session)
+        rows = session.query(RequestCandidate.tmdb_id, RequestCandidate.media_type).filter(
+            RequestCandidate.status.in_(("sent", "rejected"))
+        )
+        return {(tmdb_id, media_type) for tmdb_id, media_type in rows} | durable_handled_requests(session)
 
     def build_plex_only(self, *, dry_run: bool) -> EngineContext:
         """A context with the PMS, plex.tv and the watch-history source — and nothing else.
@@ -659,25 +691,20 @@ class ContextBuilder:
         """
         with self._sessions() as session:
             store = SettingsStore(session, self._secrets)
-            plex_url = store.get("plex.url")
-            plex_token = store.get("plex.token")
-            if not plex_url or not plex_token:
-                raise RuntimeError("Plex connection is not configured yet. Finish setup first.")
-            plex = PlexClient(plex_url, plex_token, timeout=int(store.get("plex.timeout_s") or 45))
-            _refuse_a_different_server(session, plex.machine_id)
-            plextv = PlexTvClient(plex_token, plex.machine_id, min_write_interval=float(store.get("plextv.throttle_s")))
+            connection = self._connect(session, store)
+            plex, plextv = connection.plex, connection.plextv
             return EngineContext(
                 config=EngineConfig(dry_run=dry_run),
                 plex=plex,
                 plextv=plextv,
                 tmdb=TmdbClient(store.get("tmdb.apikey"), cache=DbCache(self._sessions)),
-                history_source=ShareTokenWatchSource(plex, plextv, owner_token=plex_token),
+                history_source=ShareTokenWatchSource(plex, plextv, owner_token=connection.token),
                 curator=make_curator(""),
                 snapshots=DbSnapshotStore(self._sessions),
                 pick_history=DbPickHistory(self._sessions),
                 # The watch sync reads people this many at a time. Only `engine_run` and the watch
                 # sync consult it, and every plex-only caller of `engine_run` passes no users.
-                concurrency=int(store.get("run.concurrency") or 1),
+                concurrency=int(store.get("run.concurrency") or DEFAULTS["run.concurrency"]),
             )
 
     def build_requests_only(self) -> tuple[RequestConfig | None, TmdbClient]:
@@ -706,10 +733,9 @@ class ContextBuilder:
         """
         with self._sessions() as session:
             store = SettingsStore(session, self._secrets)
-            url, token = store.get("plex.url"), store.get("plex.token")
-        if not url or not token:
-            return None
-        return PlexClient(url, token, timeout=EDITOR_PLEX_TIMEOUT_S)
+            if not store.get("plex.url") or not store.get("plex.token"):
+                return None
+            return self._connect(session, store, timeout=EDITOR_PLEX_TIMEOUT_S).plex
 
     def build_request_sources_only(self) -> tuple[RequestSources | None, list[UserProfile], dict[int, int]]:
         """What the requests-row setup check reads: the sources, the roster, and each person's DB id.
@@ -724,10 +750,7 @@ class ContextBuilder:
             # one person's that the run will read as ambiguous. A disabled person is still on the
             # Users page, and their cell should not read "No account" because they are off.
             profiles = self.all_profiles(session)
-            db_ids = {
-                u.plex_account_id: u.id
-                for u in session.query(User).filter(User.departed_at.is_(None), User.removed_at.is_(None)).all()
-            }
+            db_ids = {u.plex_account_id: u.id for u in session.query(User).filter(*ON_SERVER).all()}
             return self.build_request_sources(store), profiles, db_ids
 
     def profile_with_history(self, session: Session, user_id: int) -> UserProfile:
@@ -738,14 +761,9 @@ class ContextBuilder:
         user = session.get(User, user_id)
         if user is None:
             raise LookupError("user not found")
-        store = SettingsStore(session, self._secrets)
-        plex_url, plex_token = store.get("plex.url"), store.get("plex.token")
-        if not plex_url or not plex_token:
-            raise RuntimeError("Plex connection is not configured yet")
+        connection = self._connect(session, SettingsStore(session, self._secrets))
         profile = self._profile(user, {})
-        plex = PlexClient(plex_url, plex_token)
-        plextv = PlexTvClient(plex_token, plex.machine_id)
-        history = ShareTokenWatchSource(plex, plextv, owner_token=plex_token)
+        history = ShareTokenWatchSource(connection.plex, connection.plextv, owner_token=connection.token)
         profile.take_history(history.fetch(profile, min_completion=EngineConfig().min_completion))
         return profile
 
@@ -759,18 +777,14 @@ class ContextBuilder:
             user = session.get(User, user_id)
             if user is None:
                 return None
-            plex_url, plex_token = store.get("plex.url"), store.get("plex.token")
-            if not plex_url or not plex_token:
-                raise RuntimeError("Plex connection is not configured yet")
             profile = UserProfile(
                 username=user.username,
                 plex_account_id=user.plex_account_id,
                 user_type=UserType(user.user_type),
                 slug=user.slug,
             )
-            plex = PlexClient(plex_url, plex_token)
-            plextv = PlexTvClient(plex_token, plex.machine_id)
-            history = ShareTokenWatchSource(plex, plextv, owner_token=plex_token)
+            connection = self._connect(session, store)
+            history = ShareTokenWatchSource(connection.plex, connection.plextv, owner_token=connection.token)
         # A lower completion bar than a run uses: this is "what they've been watching", not seeds.
         # Distinct titles, newest first: a show's episodes collapse to the one show (keeping its most
         # recent episode's detail), so a binge shows as one entry and the list reflects real variety —
@@ -882,7 +896,7 @@ class ContextBuilder:
                 ],
                 # None when ANY library has never had a full read — "synced 4h ago" would be a false
                 # claim of completeness while a whole library is still missing from the set.
-                "last_full_sync_at": oldest_full.isoformat() if oldest_full else None,
+                "last_full_sync_at": iso_utc(oldest_full),
                 "synced_titles": sum(s.item_count for s in states),
                 # The two facts the page needs to say WHY a rating is or isn't acting, without
                 # reimplementing the rule client-side. Both are properties of the whole set rather
@@ -983,8 +997,6 @@ class ContextBuilder:
         churn. Independent current delivery records preserve that state when run logs are cleared.
         Rows without confirmed delivery evidence bootstrap by curating fresh.
         """
-        from shortlist.server.services.delivery_snapshots import current_pick_ids
-
         ids = {pick_id for picks in current_pick_ids(session).values() for pick_id in picks}
         rows = session.query(PickRow).filter(PickRow.id.in_(ids)).order_by(PickRow.rank).all() if ids else []
         slug_by_id = {u.id: u.slug for u in session.query(User).all()}
@@ -1043,7 +1055,7 @@ class ContextBuilder:
         return {key: picks[0].recipe for key, picks in previous.items() if picks and picks[0].recipe}
 
     def enabled_profiles(self, session: Session, user_ids: list[int] | None = None) -> list[UserProfile]:
-        """Enabled users, optionally narrowed to user_ids — never widened past enabled=True.
+        """The people a run builds for (`BUILT_FOR`), optionally narrowed to user_ids — never widened past it.
 
         The Danger Zone's "pause all" switch stops every run without disabling anyone, so the
         user list survives a pause/unpause round trip.
@@ -1052,7 +1064,7 @@ class ContextBuilder:
         if store.get("paused_all"):
             logger.info("all runs are paused (Settings → Danger Zone) — no users will be processed")
             return []
-        query = session.query(User).filter_by(enabled=True)
+        query = session.query(User).filter(*BUILT_FOR)
         if user_ids is not None:
             if not user_ids:
                 return []
@@ -1093,8 +1105,7 @@ class ContextBuilder:
         asks the ledger for the people it builds for.
         """
         overrides = self._row_overrides(session)
-        query = session.query(User).filter(User.departed_at.is_(None), User.removed_at.is_(None))
-        return [self._profile(user, overrides) for user in query.all()]
+        return [self._profile(user, overrides) for user in session.query(User).filter(*ON_SERVER).all()]
 
     @staticmethod
     def _profile(user: User, overrides: dict[int, dict[str, RowOverride]]) -> UserProfile:
@@ -1198,22 +1209,17 @@ class ContextBuilder:
         return EngineConfig(
             row_size=int(store.get("row.size")),
             row_name_template=store.get("row.name_template"),
-            # Fallback matches the seeded default and the UI's, so a never-saved setting behaves
-            # the same everywhere (gather_candidates still floors an explicit [] at tmdb_similar).
-            candidate_sources=list(store.get("candidates.sources") or ["tmdb_similar", "tmdb_discover"]),
+            # An empty list is saveable and the settings page says it means the default sources, so it takes
+            # them too (the engine alone would search TMDB similar only).
+            candidate_sources=list(store.get("candidates.sources") or DEFAULTS["candidates.sources"]),
             blocked_shared_seeds={
                 tid for tid in (store.get("recommendations.blocked_shared_seeds") or []) if isinstance(tid, int)
             },
-            web_search_provider=store.get("llm_web.search_provider") or "native",
+            web_search_provider=store.get("llm_web.search_provider") or DEFAULTS["llm_web.search_provider"],
             web_instructions=str(store.get("llm_web.instructions") or ""),
             manage_shelf_order=bool(store.get("rows.manage_shelf_order")),
-            # The `or` fallbacks below are safe only because the validators exclude the falsy
-            # value: `min_history` is bounded 1-100, `recent_count` 1-25, `max_seeds` 5-100
-            # (api/settings.py). Where 0 IS a legal value — the two fractions, and `refresh_days`,
-            # where it means "frozen, never rebuilt" — the fallback is that same 0, so the owner's
-            # zero survives. Correct by coincidence of the bounds rather than by construction —
-            # lower any of those floors to 0 and several settings start silently reading as their
-            # default instead of as the zero the owner chose.
+            # A fallback below of 0 or 0.0 keeps a deliberate zero. Every other fallback is the store's own
+            # default, taken for a stored blank; the validators (settings_validation.py) refuse 0 for those.
             watched_pct=float(store.get("recommendations.watched_pct") or 0.0),
             refresh_days=int(store.get("recommendations.refresh_days") or 0),
             idle_hold_days=int(store.get("recommendations.idle_hold_days") or 0),
@@ -1225,15 +1231,15 @@ class ContextBuilder:
             # would silently turn it into the product default. `store.get` already returns the
             # DEFAULTS value when the key is unset, so the zero survives.
             orphan_confirm_delay_s=float(store.get("plex.orphan_confirm_delay_s")),
-            recent_count=int(store.get("recommendations.recent_count") or 10),
+            recent_count=int(store.get("recommendations.recent_count") or DEFAULTS["recommendations.recent_count"]),
             # No `or` fallback: 0 is the default and a legal choice.
             favourite_count=int(store.get("recommendations.favourite_count")),
             older_count=int(store.get("recommendations.older_count")),
             older_lookback_years=int(store.get("recommendations.older_lookback_years")),
-            max_seeds=int(store.get("recommendations.max_seeds") or 30),
-            rating_source=store.get("recommendations.rating_source") or "tmdb",
-            min_history=int(store.get("recommendations.min_history") or 10),
-            cold_start=store.get("recommendations.cold_start") or "popular",
+            max_seeds=int(store.get("recommendations.max_seeds") or DEFAULTS["recommendations.max_seeds"]),
+            rating_source=store.get("recommendations.rating_source") or DEFAULTS["recommendations.rating_source"],
+            min_history=int(store.get("recommendations.min_history") or DEFAULTS["recommendations.min_history"]),
+            cold_start=store.get("recommendations.cold_start") or DEFAULTS["recommendations.cold_start"],
             # The switch collapses into the threshold rather than travelling beside it: the
             # engine's one question is "at or below what?", and None answers "never". Two fields
             # would let the config express "off, but with a threshold of 2", which is not a state
@@ -1418,7 +1424,7 @@ class ContextBuilder:
             .join(Theme, Theme.id == ThemeHistory.theme_id)
             .filter(ThemeHistory.collection_id == collection.id, ThemeHistory.state == "current")
             # Someone the run no longer builds for must not cost it a TMDB read of their theme.
-            .filter(User.enabled.is_(True), User.departed_at.is_(None), User.removed_at.is_(None))
+            .filter(*BUILT_FOR)
             .order_by(User.id, ThemeHistory.started_at.desc(), ThemeHistory.id.desc())
         )
         if collection.audience == "subset":
@@ -1661,7 +1667,7 @@ class ContextBuilder:
             radarr=None if via_seerr else target("requests.radarr"),
             sonarr=None if via_seerr else target("requests.sonarr"),
             incomplete_targets=incomplete,
-            rating_source=store.get("requests.rating_source") or "tmdb",
+            rating_source=store.get("requests.rating_source") or DEFAULTS["requests.rating_source"],
             mdblist_api_key=store.get("requests.mdblist.apikey") or "",
             min_rating=float(store.get("requests.min_rating")),
             min_votes=int(store.get("requests.min_votes")),
@@ -1673,11 +1679,11 @@ class ContextBuilder:
             auto_min_demand=int(store.get("requests.auto_min_demand")),
             auto_min_rating=float(store.get("requests.auto_min_rating")),
             auto_user_tag=bool(store.get("requests.auto_user_tag")),
-            sonarr_monitor=store.get("requests.sonarr.monitor") or "all",
-            season_count=int(store.get("requests.season_count") or 1),
+            sonarr_monitor=store.get("requests.sonarr.monitor") or DEFAULTS["requests.sonarr.monitor"],
+            season_count=int(store.get("requests.season_count") or DEFAULTS["requests.season_count"]),
             hold_movies=_hold_filter(store, "requests.hold_"),
             hold_shows=_hold_filter(store, "requests.hold_show_"),
-            language_mode=store.get("requests.language_mode") or "any",
+            language_mode=store.get("requests.language_mode") or DEFAULTS["requests.language_mode"],
             preferred_languages=normalise_languages(store.get("requests.preferred_languages")),
             # Read WITHOUT `or`: None means "follow min_rating + the gap" and 0.0 is a real bar, so
             # `x or default` would turn an owner's deliberate 0.0 into the derived 8.5.

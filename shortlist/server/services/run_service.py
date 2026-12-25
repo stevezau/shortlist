@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import threading
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
@@ -36,16 +37,22 @@ from shortlist.engine.requests import AcquisitionGuard
 from shortlist.server.db.models import Collection, Run, RunUser, User
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services import jobs, notify, run_persistence
+from shortlist.server.services.collection_reconcile import row_template
 from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.services.plex_reachability import error_text
 from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.run_log import RunLogBuffer, capture_warnings, problem_line
 from shortlist.server.services.sse import EventBus
+from shortlist.server.services.task_drain import finish_tasks
 from shortlist.server.services.watch_sync import WatchSync
 
 #: How long after it started a scheduled run cut short by a restart is still worth finishing. Past this a
 #: daily row's next scheduled run is closer than the rebuild would be.
 RESUME_WITHIN = timedelta(hours=20)
+
+#: Waits between attempts to record a failed run. What fails a run is often a locked database, which also
+#: refuses this write, and a run left "running" blocks clearing history and early request runs.
+_ERROR_WRITE_WAITS_S = (1.0, 5.0)
 
 
 def _scope_of(stats: dict) -> dict:
@@ -94,6 +101,11 @@ def missed_by_restart(session: Session, run: Run, now: datetime) -> tuple[list[i
     return (users, rows) if users and rows else None
 
 
+def _expected_users(profiles: list[UserProfile]) -> list[dict]:
+    """The people a run is for, as its stats list them before anybody is built."""
+    return [{"slug": p.slug, "username": p.username, "display_name": p.nickname or p.username} for p in profiles]
+
+
 def _engine_run_logged(run_id: int, log_sink: Callable[[dict], None], ctx: EngineContext, profiles: list) -> RunReport:
     """The engine run, with its warnings and errors copied into the run's own activity log.
 
@@ -136,6 +148,8 @@ class RunService:
         self._cancels: dict[int, threading.Event] = {}
         # Runs whose engine has returned and whose results are being saved; see `cancel_run`.
         self._settling: set[int] = set()
+        # Runs whose cancel flag shutdown set, as opposed to a person; see `request_stop`.
+        self._interrupted: set[int] = set()
         self._tasks: set[asyncio.Task] = set()  # strong refs so in-flight runs aren't GC'd
         self._closing = False
         self._log = RunLogBuffer(session_factory)
@@ -146,17 +160,21 @@ class RunService:
 
     async def shutdown(self) -> None:
         """Finish owned runs and watch syncs before the application closes its database."""
+        self.request_stop()
+        await finish_tasks(self._tasks)
+
+    def request_stop(self) -> None:
+        """Refuse new work and ask every run to stop, without waiting for any of them. Safe to call twice.
+
+        A running run finishes the people in flight, merges filters and promotes; a queued one does not
+        start. The run log is flushed here because the process may be killed before the run ends.
+        """
         self._closing = True
-        cancelled = False
-        while self._tasks:
-            pending = asyncio.gather(*tuple(self._tasks), return_exceptions=True)
-            while not pending.done():
-                try:
-                    await asyncio.shield(pending)
-                except asyncio.CancelledError:
-                    cancelled = True
-        if cancelled:
-            raise asyncio.CancelledError
+        for run_id, cancel in self._cancels.items():
+            if not cancel.is_set() and run_id not in self._settling:
+                self._interrupted.add(run_id)
+                cancel.set()
+            self.flush_run_log(run_id)
 
     # -- run narration (delegated to RunLogBuffer) ---------------------------------------
 
@@ -291,6 +309,10 @@ class RunService:
 
     # -- execution -----------------------------------------------------------------------
 
+    def _expected_row(self, session: Session, slug: str, build: str) -> dict:
+        """One row as a run's stats list it before building it, titled by the template delivery uses."""
+        return {"slug": slug, "title": row_template(session, slug, self._secrets), "build": build}
+
     def queue_run_in_session(
         self,
         session: Session,
@@ -310,12 +332,9 @@ class RunService:
         if collection_ids:
             wanted = wanted.filter(Collection.id.in_(collection_ids))
         stats = {
-            "expected_users": [
-                {"slug": p.slug, "username": p.username, "display_name": p.nickname or p.username}
-                for p in self.enabled_profiles(session, user_ids)
-            ],
+            "expected_users": _expected_users(self.enabled_profiles(session, user_ids)),
             "expected_rows": [
-                {"slug": row.slug, "title": row.name_template or row.name, "build": row.build}
+                self._expected_row(session, row.slug, row.build)
                 for row in wanted.order_by(Collection.sort_order, Collection.id)
             ],
         }
@@ -481,7 +500,7 @@ class RunService:
             # but the application may be shutting down; committed jobs remain queued for next boot.
             # `cancel_run` is not this: it lets the engine return, and that run still drains.
             task = asyncio.current_task()
-            if task is None or not task.cancelling():
+            if not self._closing and (task is None or not task.cancelling()):
                 await self._drain_jobs_after_run(run_id)
 
     async def _run_locked(
@@ -494,23 +513,22 @@ class RunService:
     ) -> None:
         async with self._lock:
             cancel = self._cancels.get(run_id)
-            # Cancelled while it sat in the QUEUE, behind another run holding this lock. The flag is
-            # only ever read between users, which this run has not reached — so pressing Cancel on a
-            # queued run did nothing visible until the run ahead of it finished, which on a real
-            # server is half an hour of "Stopping…". Nothing has been built yet, so there is nothing
-            # to unwind: mark it aborted and give the lock straight back.
+            if run_id in self._interrupted:
+                # Shutting down before its turn: left queued, so the next boot reaps and resumes it.
+                self._cancels.pop(run_id, None)
+                self._interrupted.discard(run_id)
+                self.flush_run_log(run_id)
+                return
+            # Cancelled while it sat in the queue. `cancel_run` finishes such a run itself; this is the
+            # backstop for when that write failed. Nothing has been built, so there is nothing to
+            # unwind: finish it and give the lock straight back.
             if cancel is not None and cancel.is_set():
                 try:
                     with self._sessions() as session:
                         run = session.get(Run, run_id)
-                        if run is not None:
-                            run.status = "aborted"
-                            run.finished_at = datetime.now(UTC)
-                            session.commit()
-                            invalidate_report_cache()
-                    logger.info("run {} was cancelled before it started — nothing was built", run_id)
-                    self._bus.publish("run.progress", {"run_id": run_id, "status": "aborted"})
-                    self._bus.publish("run.finished", {"run_id": run_id, "status": "aborted"})
+                        if run is not None and run.status != "aborted":
+                            self._abort_unstarted(session, run)
+                            logger.info("run {} was cancelled before it started — nothing was built", run_id)
                 finally:
                     # The SAME cleanup the main path's `finally` does, and it is not optional here.
                     # `is_running()` is `bool(self._cancels)`, and the job worker reads it to decide
@@ -524,6 +542,7 @@ class RunService:
                 return
             self._bus.publish("run.progress", {"run_id": run_id, "status": "running"})
             log_sink: Callable[[dict], None] | None = None
+            trigger = ""
             assistant_run = False
             assistant_authorized = False
             try:
@@ -531,7 +550,8 @@ class RunService:
                 # AND runs the finally that frees the cancel Event — never leaves a run stuck "running".
                 with self._sessions() as session:
                     pending = session.get(Run, run_id)
-                    assistant_run = pending.trigger == "assistant"
+                    trigger = pending.trigger
+                    assistant_run = trigger == "assistant"
                     if assistant_run and (pending.status == "aborted" or pending.stats.get("cancel_requested")):
                         raise RuntimeError("The queued assistant run was cancelled before execution.")
                     if assistant_run:
@@ -541,97 +561,36 @@ class RunService:
                         assistant_authorized = True
                 self._mark_started(run_id)
                 notify.enqueue_run_started(self._sessions, run_id)
-                with self._sessions() as session:
-                    run = session.get(Run, run_id)
-                    profiles = self.enabled_profiles(session, user_ids)
-                    run.stats = {
-                        **(run.stats or {}),
-                        "expected_users": [
-                            {"slug": p.slug, "username": p.username, "display_name": p.nickname or p.username}
-                            for p in profiles
-                        ],
-                    }
-                    run.stats = {**run.stats, "scope": _scope_of(run.stats)}
-                    session.commit()
                 log_sink = self._new_run_log(run_id)
-                # In an executor: building the context makes a PMS request (up to the 45s timeout),
-                # which on the loop stalled /api/system/health and SSE for as long.
-                if assistant_run:
-                    ctx, profiles = await loop.run_in_executor(
-                        None,
-                        functools.partial(
-                            self._build_assistant_context,
-                            run_id,
-                            dry_run=dry_run,
-                            loop=loop,
-                            log_sink=log_sink,
-                        ),
-                    )
-                else:
-                    ctx = await loop.run_in_executor(
-                        None,
-                        functools.partial(
-                            self.build_context,
-                            dry_run=dry_run,
-                            loop=loop,
-                            run_id=run_id,
-                            log_sink=log_sink,
-                            collection_ids=collection_ids,
-                        ),
-                    )
-                # Which rows this run will build, recorded UP FRONT — the row twin of
-                # `expected_users` above. Without it the page cannot know a run's SCOPE until the
-                # first person finishes, because scope only exists in `rows_considered`, which is
-                # written per user as each completes. A running run therefore had nothing to draw
-                # and said so, which is no way to watch a run that takes half an hour.
-                with self._sessions() as session:
-                    run = session.get(Run, run_id)
-                    run.stats = {
-                        **(run.stats or {}),
-                        "expected_rows": [
-                            {
-                                "slug": spec.slug,
-                                "title": spec.name_template,
-                                "build": "shared" if spec.shared else "per_person",
-                            }
-                            for spec in (*ctx.config.per_person_rows(), *ctx.config.shared_rows())
-                            if ctx.config.should_build(spec)
-                        ],
-                    }
-                    run.stats = {**run.stats, "scope": _scope_of(run.stats)}
-                    session.commit()
-                # Cooperative cancel: the engine checks this before each user and skips the rest. An
-                # in-flight user still finishes (per-user transactional), and the privacy merge +
-                # promote still run for who was delivered, so a cancel leaves a consistent server.
-                if cancel is not None:
-                    ctx.cancelled = cancel.is_set
-                # "Run now" for one person hands the engine a subset of the roster. Tell it so, or it
-                # reads that subset as the whole server and builds/judges shared rows against it.
-                if not assistant_run:
-                    ctx.config.users_scoped = user_ids is not None
-                # Persist each user's results the moment they finish, so the run page fills in person by
-                # person instead of staying empty until the whole run ends (the end-of-run persist below
-                # is the backstop + reconciler).
-                ctx.on_user_done = lambda profile, user_report: self._persist_user_live(
-                    run_id, profile, user_report, dry_run
-                )
-                # Fill each person's history from the cache BEFORE the engine runs. The run's own
-                # complete per-user read would repeat the one the nightly sync did hours earlier, and
-                # was half the total cost of a night.
-                await loop.run_in_executor(None, self._watch.prefill_history, ctx, profiles, run_id)
-                # What is in each person's rows RIGHT NOW, before the engine rebuilds them. This is
-                # the shelf they were actually looking at during the window they were watching in,
-                # and it stops existing the moment the run persists tonight's picks — so it has to be
-                # read here, not at the reconcile below. See `reconcile_watched`.
-                live_picks = await loop.run_in_executor(None, self._live_pick_ids)
-                # The ONE-WRITER lock, held for the whole engine run (plex-safety rule 3 and
-                # jobs-and-runs-design.md, "Principles"). Jobs deferring to runs via `_plex_busy` is only half of it:
-                # without this, a writer job already mid-flight kept merging share filters straight
-                # through the start of a run, and the second of two read-modify-write merges drops
-                # the first's `label!=shortlist_<slug>` excludes with nothing left to catch it.
+                # The ONE-WRITER lock, held from the first read of people, rows and the delivery ledger to the
+                # engine's last write (plex-safety rule 3 and jobs-and-runs-design.md, "Principles"). Jobs
+                # deferring to runs via `_plex_busy` is only half of it: a writer job already mid-flight
+                # would otherwise change what this run had read, or merge a share filter straight through
+                # the start of it, and the second of two read-modify-write merges drops the first's
+                # `label!=shortlist_<slug>` excludes with nothing left to catch it.
                 async with jobs.plex_writer_lock():
-                    report = await loop.run_in_executor(None, _engine_run_logged, run_id, log_sink, ctx, profiles)
+                    ctx, profiles, report, live_picks, reached = await self._build_and_deliver(
+                        run_id,
+                        assistant_run=assistant_run,
+                        dry_run=dry_run,
+                        user_ids=user_ids,
+                        collection_ids=collection_ids,
+                        loop=loop,
+                        log_sink=log_sink,
+                        cancel=cancel,
+                    )
                 self._record_seerr_identities(run_id, ctx)
+                # People whose turn never came; the engine reports them as skipped.
+                unreached = {
+                    u.slug
+                    for u in report.users
+                    if u.status == "skipped" and u.slug in {p.slug for p in profiles} and u.slug not in reached
+                }
+                if run_id in self._interrupted and unreached and trigger == "schedule" and not dry_run:
+                    report.users = [u for u in report.users if u.slug not in unreached]
+                    self._settling.add(run_id)
+                    await loop.run_in_executor(None, self._persist_interrupted, run_id, report)
+                    return
                 aborted = cancel is not None and cancel.is_set()
                 # Settling: from here the run is finished as far as Cancel is concerned. `cancel_run`
                 # writes `Run.stats`, which the save below also writes, so it must stay out of the
@@ -673,7 +632,9 @@ class RunService:
                 # (or one it raised rather than logged) would leave the run's Log tab with no reason.
                 if log_sink is not None:
                     log_sink(problem_line(run_id, "error", f"The run failed: {error}"))
-                self._mark_run_error(run_id, {"error": error})
+                # Settling, as on the success path: a Cancel from here on must not write `Run.stats`.
+                self._settling.add(run_id)
+                await loop.run_in_executor(None, self._record_run_error, run_id, {"error": error})
                 # Both ways a run reaches `error` get the alert, and they are genuinely two paths: the
                 # engine returning a not-ok report, and it raising. Hooking only the tidy one would
                 # stay silent for exactly the failures worth waking up for.
@@ -684,6 +645,7 @@ class RunService:
                 return
             finally:
                 self._cancels.pop(run_id, None)
+                self._interrupted.discard(run_id)
                 invalidate_report_cache()
                 self._settling.discard(run_id)
                 # In the `finally` so a crashed run still leaves its narration behind — that is
@@ -695,6 +657,103 @@ class RunService:
                 "run.finished",
                 {"run_id": run_id, "status": status, "error": None if report.ok else report.error},
             )
+
+    async def _build_and_deliver(
+        self,
+        run_id: int,
+        *,
+        assistant_run: bool,
+        dry_run: bool,
+        user_ids: list[int] | None,
+        collection_ids: list[int] | None,
+        loop: asyncio.AbstractEventLoop,
+        log_sink: Callable[[dict], None],
+        cancel: threading.Event | None,
+    ) -> tuple[EngineContext, list[UserProfile], RunReport, dict, set[str]]:
+        """Read who and what the run is for, then run the engine. The caller holds the Plex writer lock.
+
+        Returns:
+            The context, the people the run was for, the engine's report, what was in each person's rows
+            before it (`_live_pick_ids`), and the slugs of the people whose turn came.
+        """
+        with self._sessions() as session:
+            run = session.get(Run, run_id)
+            profiles = self.enabled_profiles(session, user_ids)
+            run.stats = {**(run.stats or {}), "expected_users": _expected_users(profiles)}
+            run.stats = {**run.stats, "scope": _scope_of(run.stats)}
+            session.commit()
+        # In an executor: building the context makes a PMS request (up to the 45s timeout),
+        # which on the loop stalled /api/system/health and SSE for as long.
+        if assistant_run:
+            ctx, profiles = await loop.run_in_executor(
+                None,
+                functools.partial(
+                    self._build_assistant_context,
+                    run_id,
+                    dry_run=dry_run,
+                    loop=loop,
+                    log_sink=log_sink,
+                ),
+            )
+        else:
+            ctx = await loop.run_in_executor(
+                None,
+                functools.partial(
+                    self.build_context,
+                    dry_run=dry_run,
+                    loop=loop,
+                    run_id=run_id,
+                    log_sink=log_sink,
+                    collection_ids=collection_ids,
+                ),
+            )
+        # Which rows this run will build, recorded UP FRONT — the row twin of
+        # `expected_users` above. Without it the page cannot know a run's SCOPE until the
+        # first person finishes, because scope only exists in `rows_considered`, which is
+        # written per user as each completes. A running run therefore had nothing to draw
+        # and said so, which is no way to watch a run that takes half an hour.
+        with self._sessions() as session:
+            run = session.get(Run, run_id)
+            run.stats = {
+                **(run.stats or {}),
+                "expected_rows": [
+                    self._expected_row(session, spec.slug, "shared" if spec.shared else "per_person")
+                    for spec in (*ctx.config.per_person_rows(), *ctx.config.shared_rows())
+                    if ctx.config.should_build(spec)
+                ],
+            }
+            run.stats = {**run.stats, "scope": _scope_of(run.stats)}
+            session.commit()
+        # Cooperative cancel: the engine checks this before each user and skips the rest. An
+        # in-flight user still finishes (per-user transactional), and the privacy merge +
+        # promote still run for who was delivered, so a cancel leaves a consistent server.
+        if cancel is not None:
+            ctx.cancelled = cancel.is_set
+        # "Run now" for one person hands the engine a subset of the roster. Tell it so, or it
+        # reads that subset as the whole server and builds/judges shared rows against it.
+        if not assistant_run:
+            ctx.config.users_scoped = user_ids is not None
+        # Persist each user's results the moment they finish, so the run page fills in person by
+        # person instead of staying empty until the whole run ends (the end-of-run persist below
+        # is the backstop + reconciler).
+        reached: set[str] = set()
+
+        def user_done(profile: UserProfile, user_report) -> None:
+            reached.add(profile.slug)
+            self._persist_user_live(run_id, profile, user_report, dry_run)
+
+        ctx.on_user_done = user_done
+        # Fill each person's history from the cache BEFORE the engine runs. The run's own
+        # complete per-user read would repeat the one the nightly sync did hours earlier, and
+        # was half the total cost of a night.
+        await loop.run_in_executor(None, self._watch.prefill_history, ctx, profiles, run_id)
+        # What is in each person's rows RIGHT NOW, before the engine rebuilds them. This is
+        # the shelf they were actually looking at during the window they were watching in,
+        # and it stops existing the moment the run persists tonight's picks — so it has to be
+        # read here, not at the reconcile below. See `reconcile_watched`.
+        live_picks = await loop.run_in_executor(None, self._live_pick_ids)
+        report = await loop.run_in_executor(None, _engine_run_logged, run_id, log_sink, ctx, profiles)
+        return ctx, profiles, report, live_picks, reached
 
     async def _drain_jobs_after_run(self, run_id: int) -> None:
         """Start whatever this run was blocking, now that it is not. Never raises.
@@ -785,14 +844,9 @@ class RunService:
                     # "Stopping…" until the FIRST one finished. The
                     # flag is still set below, so if it is already mid-start it bails there too.
                     if run.status == "queued":
-                        run.status = "aborted"
-                        run.finished_at = datetime.now(UTC)
                         run.stats = {**(run.stats or {}), "cancel_requested": True}
-                        session.commit()
-                        invalidate_report_cache()
+                        self._abort_unstarted(session, run)
                         logger.info("run {} cancelled while queued — it never started", run_id)
-                        self._bus.publish("run.progress", {"run_id": run_id, "status": "aborted"})
-                        self._bus.publish("run.finished", {"run_id": run_id, "status": "aborted"})
                         return True
                     run.stats = {**(run.stats or {}), "cancel_requested": True}
                     session.commit()
@@ -801,6 +855,46 @@ class RunService:
         self._bus.publish("run.progress", {"run_id": run_id, "status": "cancelling"})
         logger.info("run {} cancel requested", run_id)
         return True
+
+    def _abort_unstarted(self, session: Session, run: Run) -> None:
+        """Finish a run that was cancelled before anything was built, and announce it."""
+        run.status = "aborted"
+        run.finished_at = datetime.now(UTC)
+        session.commit()
+        invalidate_report_cache()
+        self._bus.publish("run.finished", {"run_id": run.id, "status": "aborted"})
+
+    def _persist_interrupted(self, run_id: int, report: RunReport) -> None:
+        """Save what a run cut short by shutdown did, leaving it for the next boot to reap and resume.
+
+        It stays "running" with its `expected_*` stats, which `missed_by_restart` needs: saved as
+        "aborted" it would never be finished for the people it did not reach.
+        """
+        with self._sessions() as session:
+            queued = session.get(Run, run_id).stats or {}
+            expected = {key: value for key, value in queued.items() if key.startswith("expected_")}
+        self._persist_report(run_id, report, status="running")
+        with self._sessions() as session:
+            run = session.get(Run, run_id)
+            run.stats = {**run.stats, **expected}
+            run.finished_at = None
+            session.commit()
+
+    def _record_run_error(self, run_id: int, stats: dict) -> None:
+        """`_mark_run_error`, retried. Never raises, so a failed run is still announced.
+
+        Blocks between attempts, so call it off the event loop.
+        """
+        for wait in (*_ERROR_WRITE_WAITS_S, None):
+            try:
+                self._mark_run_error(run_id, stats)
+                return
+            except Exception as e:
+                if wait is None:
+                    logger.error("run {}: could not record that it failed ({})", run_id, type(e).__name__)
+                    return
+                logger.warning("run {}: recording the failure failed, retrying ({})", run_id, type(e).__name__)
+                time.sleep(wait)
 
     def _mark_run_error(self, run_id: int, stats: dict) -> None:
         """Force a run to a finished error state with the given stats (a build failure)."""

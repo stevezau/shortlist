@@ -193,20 +193,30 @@ class RunLogBuffer:
     def lines(self, run_id: int, after_seq: int | None = None) -> list[dict]:
         """A run's activity log, newest-last.
 
-        Serves the live in-memory tail while the run is in flight, and falls back to the durable
-        `run_log_lines` rows for any run this process didn't handle — which, before those rows
-        existed, was every run after a restart.
+        The newest lines come from the live in-memory tail. Anything older than the tail holds, and every
+        line of a run this process didn't handle, comes from the durable `run_log_lines` rows.
         """
-        live = list(self._run_logs.get(run_id, ()))
-        if live:
-            # The in-memory tail is small and already materialised, so trimming it in Python costs
-            # nothing. The durable path below cannot afford that — the poller asks every second.
-            return [e for e in live if after_seq is None or e.get("seq", -1) > after_seq]
+        with self._log_lock:
+            live = list(self._run_logs.get(run_id, ()))
+        if not live:
+            return self._stored_lines(run_id, after_seq)
+        # The tail is small and already materialised, so trimming it in Python costs nothing. The durable
+        # read cannot afford that — the poller asks every second.
+        tail = [e for e in live if after_seq is None or e["seq"] > after_seq]
+        # A long run has pushed its first lines off the tail. They were flushed long before that happened.
+        first = live[0]["seq"]
+        if first > 0 and (after_seq is None or after_seq < first - 1):
+            return self._stored_lines(run_id, after_seq, before_seq=first) + tail
+        return tail
 
+    def _stored_lines(self, run_id: int, after_seq: int | None, *, before_seq: int | None = None) -> list[dict]:
+        """The stored lines of a run with a `seq` after ``after_seq`` and before ``before_seq``."""
         with self._sessions() as session:
             query = session.query(RunLogLine).filter(RunLogLine.run_id == run_id)
             if after_seq is not None:
                 query = query.filter(RunLogLine.seq > after_seq)
+            if before_seq is not None:
+                query = query.filter(RunLogLine.seq < before_seq)
             rows = query.order_by(RunLogLine.seq).all()
         return [
             {

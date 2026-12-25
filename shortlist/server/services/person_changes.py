@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from shortlist.server.db.models import Event, User
+from shortlist.server.services.context_builder import ON_SERVER
 
 
 def merged_prefs(stored: dict, sent: BaseModel) -> dict:
@@ -48,52 +49,41 @@ def merged_prefs(stored: dict, sent: BaseModel) -> dict:
 def reject_display_name_clash(session: Session, user: User, nickname: str) -> None:
     """Refuse a nickname that renders to the same row title as somebody else's.
 
-    `{user}` renders `display_name` (nickname → Tautulli friendly name → username). Only the
-    username is unique on Plex, so two people resolving to the same display name ask for two
-    collections with one title in one library — which PMS refuses, leaving that person's row failing
-    every night with an error that reads as a generic Plex fault. Privacy is unaffected either way
-    (collections are matched on `shortlist_<slug>` before title), so this is about a legible failure,
-    not a leak: say so at the point of entry rather than in tomorrow's run log.
+    `{user}` renders `display_name`, and two people with one display name are indistinguishable in
+    Shortlist's lists and in `{user}` row names. Nothing breaks on Plex: each per-person title ends in
+    an invisible per-account marker. Departed and removed people don't count, so their names are free.
     """
     wanted = nickname.casefold()
-    for other in session.query(User).filter(User.id != user.id):
-        theirs = other.nickname or other.friendly_name or other.username
-        if theirs.casefold() == wanted:
+    for other in session.query(User).filter(User.id != user.id, *ON_SERVER):
+        if other.display_name.casefold() == wanted:
             raise HTTPException(
                 status_code=409,
                 detail=(
-                    f"{other.username} already shows up as “{theirs}”. Pick a different name so their rows stay apart"
+                    f"{other.username} already shows up as “{other.display_name}”. "
+                    "Pick a different name so their rows stay apart"
                 ),
             )
 
 
-def claim_seerr_account(session: Session, user: User, seerr_user_id: int) -> list[User]:
-    """Hand an Overseerr account to ``user``, refusing one a current person already holds.
-
-    The unique index on ``users.seerr_user_id`` allows one holder, so an account a departed or removed
-    person still points at is released here, in the caller's transaction, before it is reassigned.
+def departed_seerr_holders(session: Session, user: User, seerr_user_id: int) -> list[User]:
+    """Who ``user`` would take an Overseerr account from, refusing one a current person holds. Writes nothing.
 
     Returns:
-        The departed or removed people the account was released from.
+        The departed or removed people still pointing at the account; applying the change releases them.
 
     Raises:
         HTTPException: 409 naming the person who holds the account.
     """
-    released: list[User] = []
     if not seerr_user_id:
-        return released
-    for other in session.query(User).filter(User.id != user.id, User.seerr_user_id == seerr_user_id):
+        return []
+    holders = session.query(User).filter(User.id != user.id, User.seerr_user_id == seerr_user_id).all()
+    for other in holders:
         if other.departed_at is None and other.removed_at is None:
             raise HTTPException(
                 status_code=409,
                 detail=f"That Overseerr account is already linked to {other.display_name}.",
             )
-        logger.info("Overseerr account {} released from departed {} for {}", seerr_user_id, other.slug, user.slug)
-        other.seerr_user_id = 0
-        other.seerr_identity = None
-        released.append(other)
-    session.flush()
-    return released
+    return holders
 
 
 @dataclass(frozen=True)
@@ -163,7 +153,7 @@ def prepare_person_in_session(
             raise HTTPException(
                 status_code=409, detail="Overseerr wasn't read for this choice, so nothing was saved. Try again."
             )
-        released = claim_seerr_account(session, user, patch.seerr_user_id)
+        released = departed_seerr_holders(session, user, patch.seerr_user_id)
         values["seerr_user_id"] = patch.seerr_user_id
     if patch.prefs is not None:
         prefs = merged_prefs(user.prefs or {}, patch.prefs)
@@ -193,6 +183,13 @@ def apply_person_in_session(session: Session, mutation: PersonMutation) -> User:
     user = session.get(User, mutation.user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="user not found")
+    for user_id, _, account_id in mutation.released:
+        other = session.get(User, user_id)
+        logger.info("Overseerr account {} released from departed {} for {}", account_id, other.slug, mutation.slug)
+        other.seerr_user_id = 0
+        other.seerr_identity = None
+    # The unique index on `users.seerr_user_id` allows one holder, so the release must reach the database first.
+    session.flush()
     for key, value in mutation.values.items():
         setattr(user, key, value)
     if mutation.values.get("manage_sharing") is False:
