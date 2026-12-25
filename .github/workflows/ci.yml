@@ -358,14 +358,17 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Every web shard and the lint and build passed
+        env:
+          SHARDS: ${{ needs.test-web-shard.result }}
+          CHECK: ${{ needs.test-web-check.result }}
+          GREEN: ${{ needs.already-green.outputs.green }}
+          WEB: ${{ needs.changes.outputs.web }}
         run: |
-          shards="${{ needs.test-web-shard.result }}"
-          check="${{ needs.test-web-check.result }}"
-          echo "shards: $shards, lint and build: $check"
-          [[ "$shards" == success && "$check" == success ]] && exit 0
-          [[ "$shards" == skipped && "$check" == skipped && "${{ needs.already-green.outputs.green }}" == true ]] \
+          echo "shards: $SHARDS, lint and build: $CHECK"
+          [[ "$SHARDS" == success && "$CHECK" == success ]] && exit 0
+          [[ "$SHARDS" == skipped && "$CHECK" == skipped && "$GREEN" == true ]] \
             && { echo "skipped: this commit already passed CI"; exit 0; }
-          [[ "$shards" == skipped && "$check" == skipped && "${{ needs.changes.outputs.web }}" == false ]] \
+          [[ "$SHARDS" == skipped && "$CHECK" == skipped && "$WEB" == false ]] \
             && { echo "skipped: this pull request does not touch web/"; exit 0; }
           exit 1
 
@@ -436,46 +439,62 @@ jobs:
           --splitting-algorithm least_duration --durations-path tests/.test_durations_e2e
           --durations=15
 
-  # A status context whose NAME does not change when the shard count does. `master` requires
-  # `test-python` and `e2e`; sharding renamed those jobs to `test-python (1..3)` / `e2e (1..2)`, so
-  # the required contexts stopped existing and the v1.7.0 release PR could not merge with all 11
-  # checks green — protection was waiting on two checks that could never report again. Nothing
-  # caught it earlier because `dev` requires no checks on purpose, so a release PR is the first
-  # thing to notice. Keep these two jobs whatever the matrix does.
+  # A status context whose NAME does not change when the shard count does. `dev` and `master` require
+  # `test-python` and `e2e` (.claude/docs/release-and-branching.md); sharding renamed those jobs to
+  # `test-python (1..3)` / `e2e (1..2)`, so the required contexts stopped existing and the v1.7.0 release PR could
+  # not merge with all 11 checks green — protection was waiting on two checks that could never report again. Keep
+  # these two jobs whatever the matrix does.
+  #
+  # They also carry the jobs no ruleset names, so that those block a merge too: `coverage` here, the image and
+  # website builds under `e2e`.
   #
   # `always()` so a failed shard produces a FAILING gate rather than a skipped one: GitHub can treat
   # a skipped required check as satisfied, which would turn this from protection into decoration.
   test-python:
-    needs: [already-green, test-python-shard]
+    needs: [already-green, test-python-shard, coverage]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Every python shard passed
+      - name: Every python shard and the coverage gate passed
+        env:
+          SHARDS: ${{ needs.test-python-shard.result }}
+          COVERAGE: ${{ needs.coverage.result }}
+          GREEN: ${{ needs.already-green.outputs.green }}
         run: |
-          result="${{ needs.test-python-shard.result }}"
-          echo "shards: $result"
-          [[ "$result" == success ]] && exit 0
-          [[ "$result" == skipped && "${{ needs.already-green.outputs.green }}" == true ]] \
+          echo "shards: $SHARDS, coverage: $COVERAGE"
+          [[ "$SHARDS" == success && "$COVERAGE" == success ]] && exit 0
+          [[ "$SHARDS" == skipped && "$COVERAGE" == skipped && "$GREEN" == true ]] \
             && { echo "skipped: this commit already passed CI"; exit 0; }
           exit 1
 
   e2e:
-    needs: [already-green, changes, e2e-shard]
+    needs: [already-green, changes, e2e-shard, docker-smoke, docs]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Every e2e shard passed
+      - name: Every e2e shard, the image smoke test and the website build passed
+        env:
+          EVENT: ${{ github.event_name }}
+          GREEN: ${{ needs.already-green.outputs.green }}
+          SHARDS: ${{ needs.e2e-shard.result }}
+          E2E: ${{ needs.changes.outputs.e2e }}
+          SMOKE: ${{ needs.docker-smoke.result }}
+          DOCKER: ${{ needs.changes.outputs.docker }}
+          SITE: ${{ needs.docs.result }}
+          WEBSITE: ${{ needs.changes.outputs.website }}
         run: |
-          result="${{ needs.e2e-shard.result }}"
-          echo "shards: $result"
-          [[ "$result" == success ]] && exit 0
-          [[ "$result" == skipped && "${{ needs.already-green.outputs.green }}" == true ]] \
-            && { echo "skipped: this commit already passed CI"; exit 0; }
-          [[ "$result" == skipped && "${{ needs.changes.outputs.e2e }}" == false ]] \
-            && { echo "skipped: this pull request touches nothing e2e covers"; exit 0; }
-          exit 1
+          # A job passes, or is skipped because the commit already passed or its area is untouched.
+          ok() {
+            echo "$1: $2"
+            [[ "$2" == success ]] && return 0
+            [[ "$2" == skipped && ( "$GREEN" == true || "$3" == false ) ]]
+          }
+          ok "e2e shards" "$SHARDS" "$E2E" || exit 1
+          ok "image smoke test" "$SMOKE" "$DOCKER" || exit 1
+          # The website is not in the image, so it blocks a merge and never holds back a publish.
+          [[ "$EVENT" != pull_request ]] || ok "website build" "$SITE" "$WEBSITE" || exit 1
 
   docker-smoke:
     needs: [already-green, changes]
