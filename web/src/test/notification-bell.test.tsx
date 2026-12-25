@@ -2,9 +2,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
+import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NotificationBell } from "@/components/layout/notification-bell";
+import type * as ApiModule from "@/lib/api";
 import type { AppNotification } from "@/lib/types";
 
 const { getNotifications, dismissNotification } = vi.hoisted(() => ({
@@ -12,7 +14,8 @@ const { getNotifications, dismissNotification } = vi.hoisted(() => ({
   dismissNotification: vi.fn((_id: string) => Promise.resolve({ ok: true })),
 }));
 
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: {
     getNotifications: () => getNotifications(),
     dismissNotification: (id: string) => dismissNotification(id),
@@ -111,6 +114,18 @@ describe("NotificationBell", () => {
     await waitFor(() =>
       expect(dismissNotification).toHaveBeenCalledWith("update-9.9.9"),
     );
+  });
+
+  it("says so when a dismissal fails", async () => {
+    dismissNotification.mockRejectedValueOnce(new Error("offline"));
+    const failed = vi.spyOn(toast, "error");
+    getNotifications.mockResolvedValue({ notifications: [UPDATE] });
+    renderBell();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /Notifications/ }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(failed).toHaveBeenCalledWith("Couldn’t dismiss that notification. Try again."));
   });
 
   it("keeps the paragraph break in a multi-paragraph body", async () => {

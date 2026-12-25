@@ -14,7 +14,7 @@ from typing import Any, Literal
 
 from fastapi import HTTPException
 from loguru import logger
-from pydantic import BaseModel, Field, field_validator
+from pydantic import Field, field_validator
 from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
@@ -132,7 +132,7 @@ def closed_set_out(values: frozenset[str] | set[str], description: str) -> Field
     return Field(description=description, json_schema_extra={"enum": sorted(values)})
 
 
-class HubAnchorIn(BaseModel):
+class HubAnchorIn(StrictRequestModel):
     """A per-library shelf placement for one row: the very top (`top`), or after or before another Shortlist
     row (`row`, a row slug) or a foreign collection (`anchor`, a title).
 
@@ -152,7 +152,7 @@ class HubAnchorIn(BaseModel):
     enabled: bool = True
 
 
-class PosterIn(BaseModel):
+class PosterIn(StrictRequestModel):
     """A row's custom poster settings.
 
     `mode` "" leaves Plex artwork alone. "upload" uses the image stored through the upload endpoint. "text"

@@ -9,7 +9,7 @@ import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api, apiErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useBlockSeed, useUnblockSeed, useUserHistory } from "@/lib/queries";
 import { blockedSeeds } from "@/lib/types";
 import type { BlockedSeed, TitleMatch, User, WatchItem } from "@/lib/types";
@@ -132,7 +132,6 @@ function AddBlockedSeed({ userId }: { userId: number }) {
   const [query, setQuery] = useState("");
   const [mediaType, setMediaType] = useState<"movie" | "show">("movie");
   const [found, setFound] = useState<BlockedSeed[] | null>(null);
-  const [error, setError] = useState("");
   const block = useBlockSeed(userId);
 
   const search = useMutation({
@@ -147,15 +146,7 @@ function AddBlockedSeed({ userId }: { userId: number }) {
           match.tmdb_id === null ? [] : [{ ...match, tmdb_id: match.tmdb_id }],
         ),
       );
-      setError("");
     },
-    onError: (err) =>
-      setError(
-        apiErrorMessage(
-          err,
-          "Couldn’t search TMDB. Check the API key in Settings, then try again.",
-        ),
-      ),
   });
 
   const runSearch = () => search.mutate({ q: query.trim(), mediaType });
@@ -203,13 +194,14 @@ function AddBlockedSeed({ userId }: { userId: number }) {
         </Button>
       </div>
 
-      {error && (
-        <p role="alert" className="text-sm text-destructive-text">
-          {error}
-        </p>
+      {search.isError && (
+        <MutationAlert
+          error={search.error}
+          fallback="Couldn’t search TMDB. Check the API key in Settings, then try again."
+        />
       )}
 
-      {found !== null && found.length === 0 && !error && (
+      {found !== null && found.length === 0 && !search.isError && (
         <p className="text-sm text-muted-foreground">
           TMDB has no {search.variables?.mediaType === "show" ? "show" : "film"} by that name.
         </p>

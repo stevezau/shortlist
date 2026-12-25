@@ -14,6 +14,7 @@ from loguru import logger
 
 from shortlist.engine import privacy
 from shortlist.engine.clients.plex_pms import PlexClient
+from shortlist.engine.clients.plextv import FilterWriteRefused
 from shortlist.engine.models import UserType
 from shortlist.engine.privacy import (
     FilterParseError,
@@ -700,6 +701,75 @@ class TestAFilterEditedAfterTheRosterWasRead:
         assert "next run" in warning
 
 
+class TestAWriteThatRaisedAfterPlexTvStoredIt:
+    """A PUT can time out after plex.tv stored it. The next pass finds the filter right and writes nothing, so a
+    write not recorded now never reaches the audit log (rule 10)."""
+
+    BEFORE = "contentRating!=R"
+    AFTER = "contentRating!=R&label!=Shortlist_mike"
+
+    def _account(self, mock_plextv, *, stored: bool):
+        account = plextv_user(100, "sarah", filters={"filterMovies": self.BEFORE, "filterTelevision": ""})
+        mock_plextv.users = [account]
+
+        def put(_account_id, fields):
+            if stored:
+                account.filters.update(fields)
+            raise TimeoutError("timed out reading the response")
+
+        mock_plextv.update_user_filters.side_effect = put
+        return account
+
+    def _sync(self, mock_plextv, account):
+        return sync_user_restrictions(
+            mock_plextv,
+            make_profile("sarah", account_id=100),
+            account,
+            {"mike": "Shortlist_mike"},
+            MemorySnapshotStore(),
+        )
+
+    def test_the_merge_returns_the_diff_so_the_write_is_recorded(self, mock_plextv):
+        diff = self._sync(mock_plextv, self._account(mock_plextv, stored=True))
+
+        assert diff is not None
+        assert diff["filterMovies"] == (self.BEFORE, self.AFTER)
+
+    def test_a_write_plex_tv_does_not_hold_still_raises(self, mock_plextv):
+        with pytest.raises(TimeoutError):
+            self._sync(mock_plextv, self._account(mock_plextv, stored=False))
+
+    def test_a_write_that_cannot_be_read_back_is_unconfirmed(self, mock_plextv):
+        account = self._account(mock_plextv, stored=True)
+        mock_plextv.get_user.side_effect = RuntimeError("plex.tv down")
+
+        with pytest.raises(privacy.FilterWriteUnconfirmed, match="TimeoutError"):
+            self._sync(mock_plextv, account)
+
+    def test_a_refusal_is_not_read_back(self, mock_plextv):
+        account = self._account(mock_plextv, stored=False)
+        mock_plextv.update_user_filters.side_effect = FilterWriteRefused("422")
+
+        with pytest.raises(FilterWriteRefused):
+            self._sync(mock_plextv, account)
+
+        mock_plextv.get_user.assert_not_called()
+
+    def test_leaving_an_account_alone_returns_the_diff_too(self, mock_plextv):
+        account = plextv_user(100, "sarah", filters={"filterMovies": self.AFTER, "filterTelevision": ""})
+        mock_plextv.users = [account]
+
+        def put(_account_id, fields):
+            account.filters.update(fields)
+            raise TimeoutError("timed out reading the response")
+
+        mock_plextv.update_user_filters.side_effect = put
+
+        diff = privacy.clear_our_excludes(mock_plextv, make_profile("sarah", account_id=100), account)
+
+        assert diff == {"filterMovies": (self.AFTER, self.BEFORE)}
+
+
 class TestRestore:
     def test_restore_puts_only_diverged_fields_byte_identical(self, mock_plextv):
         snapshot = filter_snapshot(
@@ -726,9 +796,67 @@ class TestRestore:
             mock_plextv.users[0].filters.update(fields)
 
         mock_plextv.update_user_filters.side_effect = put
-        assert privacy.restore_user_restrictions(mock_plextv, snapshot, mock_plextv.users[0]) is True
+        assert privacy.restore_user_restrictions(mock_plextv, snapshot, mock_plextv.users[0])
         call = mock_plextv.update_user_filters.call_args
         assert call.args[1] == {"filterMovies": "contentRating!=R", "filterTelevision": ""}
+
+    def _restore(self, mock_plextv, *, now: str, before: str = "") -> str:
+        account = plextv_user(100, "sarah", filters={"filterMovies": now, "filterTelevision": ""})
+        mock_plextv.users = [account]
+        mock_plextv.update_user_filters.side_effect = lambda _id, fields: account.filters.update(fields)
+        snapshot = filter_snapshot(filters={"filterMovies": before, "filterTelevision": ""})
+        privacy.restore_user_restrictions(mock_plextv, snapshot, account)
+        return account.filters["filterMovies"]
+
+    def test_a_restriction_the_owner_added_after_installing_survives(self, mock_plextv):
+        now = "contentRating!=R&label!=Shortlist_mike,shortlistgroup_0_1,Adult"
+
+        assert self._restore(mock_plextv, now=now) == "contentRating!=R&label!=Adult"
+
+    def test_a_shared_row_exclude_is_removed(self, mock_plextv):
+        assert self._restore(mock_plextv, now="label!=shortlist__shared_popular") == ""
+
+    def test_our_allow_label_goes_and_the_owners_stays(self, mock_plextv):
+        now = "label=Kids%2CShortlist_sarah|contentRating=G|label=Shortlist_sarah&label!=Shortlist_mike"
+
+        assert self._restore(mock_plextv, now=now) == "label=Kids|contentRating=G"
+
+    def test_an_allow_label_the_snapshot_holds_is_kept(self, mock_plextv):
+        now = "label=Kids,Shortlist_mike&label!=Shortlist_jess"
+
+        kept = self._restore(mock_plextv, now=now, before="label=Kids,shortlist_mike")
+
+        assert kept == "label=Kids,Shortlist_mike"
+
+    def test_the_fields_shortlist_never_writes_are_left_alone(self, mock_plextv):
+        account = plextv_user(100, "sarah", filters={"filterMusic": "label!=Explicit", "filterAll": "label!=x"})
+        mock_plextv.users = [account]
+
+        assert privacy.restore_user_restrictions(mock_plextv, filter_snapshot(), account) is None
+        mock_plextv.update_user_filters.assert_not_called()
+
+    def test_the_write_starts_from_a_second_read_of_the_account(self, mock_plextv):
+        roster = plextv_user(100, "sarah", filters={"filterMovies": "label!=Shortlist_mike"})
+        fresh = plextv_user(100, "sarah", filters={"filterMovies": "contentRating!=R&label!=Shortlist_mike"})
+        mock_plextv.users = [fresh]
+        mock_plextv.update_user_filters.side_effect = lambda _id, fields: fresh.filters.update(fields)
+
+        privacy.restore_user_restrictions(mock_plextv, filter_snapshot(), roster)
+
+        assert fresh.filters["filterMovies"] == "contentRating!=R"
+
+    @pytest.mark.parametrize(
+        "unreadable",
+        ["label!=Kids & Family&label!=Shortlist_mike", "label!=Shortlist_mike|garbage"],
+    )
+    def test_a_filter_that_cannot_be_read_is_never_overwritten(self, mock_plextv, unreadable):
+        account = plextv_user(100, "sarah", filters={"filterMovies": unreadable})
+        mock_plextv.users = [account]
+
+        with pytest.raises(FilterParseError):
+            privacy.restore_user_restrictions(mock_plextv, filter_snapshot(), account)
+
+        mock_plextv.update_user_filters.assert_not_called()
 
 
 class TestResolveRestoreTargets:
@@ -818,25 +946,26 @@ class TestRestoreVerification:
     """
 
     def test_a_readback_mismatch_carries_what_was_written(self, mock_plextv):
-        mock_plextv.users = [plextv_user(100, "sarah", filters={"filterMovies": "contentRating!=R|label!=x"})]
+        mock_plextv.users = [plextv_user(100, "sarah", filters={"filterMovies": "contentRating!=R|label!=Shortlist_x"})]
         mock_plextv.update_user_filters.side_effect = lambda _id, fields: None  # accepted, not applied
 
         with pytest.raises(RestoreVerificationError, match="restore mismatch") as caught:
             privacy.restore_user_restrictions(mock_plextv, filter_snapshot(), mock_plextv.users[0])
 
-        assert caught.value.attempted == {"filterMovies": "contentRating!=R"}
+        assert caught.value.diff["filterMovies"][1] == "contentRating!=R"
 
     def test_a_readback_that_cannot_be_made_also_carries_it(self, mock_plextv):
         """The write landed; only the confirmation failed. Reporting that as a plain transport error
         would drop the diff for an account whose filters have already changed."""
-        mock_plextv.users = [plextv_user(100, "sarah", filters={"filterMovies": "contentRating!=R|label!=x"})]
+        account = plextv_user(100, "sarah", filters={"filterMovies": "contentRating!=R|label!=Shortlist_x"})
+        mock_plextv.users = [account]
         mock_plextv.update_user_filters.side_effect = lambda _id, fields: None
-        mock_plextv.get_user.side_effect = TimeoutError("plex.tv stopped answering")
+        mock_plextv.get_user.side_effect = [account, TimeoutError("plex.tv stopped answering")]
 
         with pytest.raises(RestoreVerificationError) as caught:
             privacy.restore_user_restrictions(mock_plextv, filter_snapshot(), mock_plextv.users[0])
 
-        assert caught.value.attempted == {"filterMovies": "contentRating!=R"}
+        assert caught.value.diff["filterMovies"][1] == "contentRating!=R"
 
 
 class TestFilterDiffSummary:

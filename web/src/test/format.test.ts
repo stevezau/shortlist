@@ -14,25 +14,25 @@ import {
   triggerLabel,
   weekStarting,
   runStatusLabel,
+  joinList,
+  people,
 } from "@/lib/format";
 
 describe("cronFromTime / timeFromCron", () => {
   it("round-trips a nightly time through cron and back", () => {
     const cron = cronFromTime("03:30", false);
     expect(cron).toBe("30 3 * * *");
-    expect(timeFromCron(cron)).toEqual({ time: "03:30", weekly: false });
+    expect(timeFromCron(cron!)).toEqual({ time: "03:30", weekly: false });
   });
 
   it("round-trips a weekly time, marking the weekly flag", () => {
     const cron = cronFromTime("22:05", true);
     expect(cron).toBe("5 22 * * 0");
-    expect(timeFromCron(cron)).toEqual({ time: "22:05", weekly: true });
+    expect(timeFromCron(cron!)).toEqual({ time: "22:05", weekly: true });
   });
 
-  it("clamps an out-of-range or malformed time to the 03:30 default", () => {
-    // Bad hours/minutes fall back per-field to 3 / 30.
-    expect(cronFromTime("99:99")).toBe("30 3 * * *");
-    expect(cronFromTime("not-a-time")).toBe("30 3 * * *");
+  it.each(["99:99", "24:00", "07:60", "not-a-time", "07:zz", "07", ""])("refuses %j, which is no time of day", (time) => {
+    expect(cronFromTime(time)).toBeNull();
   });
 
   it("recognises only the crons the presets truly round-trip (nightly + Sunday-weekly)", () => {
@@ -51,16 +51,6 @@ describe("cronFromTime / timeFromCron", () => {
     expect(isPresetCron("0 4 * 6 *")).toBe(false); // specific month
     expect(isPresetCron("30 3 * *")).toBe(false); // too few fields
     expect(isPresetCron("")).toBe(false);
-  });
-
-  it("treats an empty string's hour as 0 (Number('') === 0), minute as the default", () => {
-    // A JS gotcha worth pinning: "" splits to [""] so the hour parses to 0 (valid), while the
-    // absent minute is NaN and falls back to 30.
-    expect(cronFromTime("")).toBe("30 0 * * *");
-  });
-
-  it("keeps a valid hour when only the minute is malformed", () => {
-    expect(cronFromTime("07:zz")).toBe("30 7 * * *");
   });
 
   it("falls back to 03:30 nightly for a cron it cannot parse", () => {
@@ -189,6 +179,21 @@ describe("small formatters", () => {
     [3_599_800, "1h 0m"],
   ])("formatDuration carries %d ms over to %s", (ms, shown) => {
     expect(formatDuration(ms)).toBe(shown);
+  });
+
+  it("calls a run cut short Stopped", () => {
+    expect(runStatusLabel("aborted")).toBe("Stopped");
+  });
+
+  it("joins zero, one, two and three+ parts the house way", () => {
+    expect(joinList([])).toBe("");
+    expect(joinList(["a"])).toBe("a");
+    expect(joinList(["a", "b"])).toBe("a and b");
+    expect(joinList(["a", "b", "c"])).toBe("a, b and c");
+  });
+
+  it("counts people, not persons", () => {
+    expect([people(0), people(1), people(3)]).toEqual(["0 people", "1 person", "3 people"]);
   });
 
   it("renderRowName fills the season placeholders with a sample season", () => {

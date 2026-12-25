@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { ExternalLink, PlugZap, Trash2, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { Segmented } from "@/components/segmented";
 import { Badge } from "@/components/ui/badge";
 import { TestResult } from "@/components/test-result";
@@ -20,7 +21,7 @@ import {
   REDACTED,
   SecretInput,
 } from "@/components/ui/secret-input";
-import { api, apiErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import { SAVE_FAILED_MESSAGE, settingString } from "@/lib/format";
 import { useCuratorModels, useResetSettings, useSaveSettings } from "@/lib/queries";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
@@ -353,9 +354,7 @@ export function ConnectionCard({
                   </Button>
                 </div>
                 {reset.isError && (
-                  <p className="text-sm text-destructive-text">
-                    {apiErrorMessage(reset.error, "Remove failed.")}
-                  </p>
+                  <MutationAlert error={reset.error} fallback="Remove failed." />
                 )}
               </div>
             ) : configured ? (
@@ -509,12 +508,7 @@ export function ConnectionCard({
               );
             })}
             {save.isError && (
-              <p role="alert" className="text-sm text-destructive-text">
-                {apiErrorMessage(
-                  save.error,
-                  SAVE_FAILED_MESSAGE,
-                )}
-              </p>
+              <MutationAlert error={save.error} fallback={SAVE_FAILED_MESSAGE} />
             )}
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <Button size="sm" onClick={commit} loading={save.isPending}>

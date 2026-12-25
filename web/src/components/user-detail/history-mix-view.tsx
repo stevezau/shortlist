@@ -3,7 +3,6 @@ import { useState, type ReactNode } from "react";
 import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { apiErrorMessage } from "@/lib/api";
 import { useBlockSeed, useHistoryMix, useUnblockSeed } from "@/lib/queries";
 import { blockedSeeds } from "@/lib/types";
 import type { HistoryMixItem, User } from "@/lib/types";
@@ -38,10 +37,10 @@ function MixItem({
           size="sm"
           className="shrink-0"
           disabled={busy}
-          aria-label={`${blocked ? "Undo" : "Don’t use"} ${item.title}`}
+          aria-label={`${blocked ? "Undo" : "Block title"} ${item.title}`}
           onClick={onToggle}
         >
-          {blocked ? "Undo" : "Don’t use"}
+          {blocked ? "Undo" : "Block title"}
         </Button>
       )}
     </li>
@@ -160,9 +159,7 @@ export function HistoryMixView({
         </MixGroup>
       )}
       {failed && (
-        <p role="alert" className="text-sm text-destructive-text">
-          {apiErrorMessage(failed.error, "Couldn’t change that. Try again.")}
-        </p>
+        <MutationAlert error={failed.error} fallback="Couldn’t change that. Try again." />
       )}
     </div>
   );

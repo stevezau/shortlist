@@ -57,7 +57,7 @@ def test_the_collection_plex_made_anyway_is_deleted_and_the_error_still_raised(s
     with pytest.raises(TimeoutError):
         _deliver(plex, engine_config, sort=sort)
 
-    plex.delete_owned_collection.assert_called_once_with(on_server[-1], "shortlist")
+    plex.delete_owned_collection.assert_called_once_with(on_server[-1])
 
 
 def test_a_collection_that_was_there_before_the_create_is_never_taken(engine_config: EngineConfig, movies):
@@ -103,4 +103,4 @@ def test_a_listing_that_cannot_be_read_first_never_stops_the_create_or_its_clean
     with pytest.raises(TimeoutError, match="read timed out"):
         _deliver(plex, engine_config)
 
-    plex.delete_owned_collection.assert_called_once_with(on_server[-1], "shortlist")
+    plex.delete_owned_collection.assert_called_once_with(on_server[-1])

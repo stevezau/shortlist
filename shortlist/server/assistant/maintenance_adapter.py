@@ -12,7 +12,11 @@ from shortlist.engine.models import LABEL_PREFIX
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.db.models import Collection, Server, User
 from shortlist.server.services import collection_reconcile as reconcile
-from shortlist.server.services.setup_workflow import complete_setup_in_session, setup_readiness_in_session
+from shortlist.server.services.setup_workflow import (
+    PLEX_READ_FAILED,
+    complete_setup_in_session,
+    setup_readiness_in_session,
+)
 
 from .changes import AccessRequirements, ChangeError, DomainPlan, DomainResult, EffectIntent, fingerprint
 from .contracts import StrictModel
@@ -43,7 +47,7 @@ class MaintenanceAdapter:
         if body.task == "uninstall":
             raise ChangeError(
                 "browser_required",
-                "Uninstall restores saved Plex restrictions and has no transaction-owned assistant boundary. "
+                "Uninstall changes Plex share filters and has no transaction-owned assistant boundary. "
                 "Open Shortlist Settings → Danger zone to preview and confirm it in the owner browser.",
             )
         row_ids: tuple[int, ...] = ()
@@ -71,7 +75,7 @@ class MaintenanceAdapter:
             )
             evidence = {
                 "kind": "people_sync",
-                "scope": "Plex roster reconciliation may update people, privacy filters and owned row collections.",
+                "scope": "Plex roster reconciliation may update people, share filters and owned row collections.",
                 "dispatch": "The registered sync.users writer holds the existing Plex writer lock.",
             }
             description = "Synchronize the Plex roster through Shortlist's durable privacy-safe people-sync job."
@@ -100,6 +104,8 @@ class MaintenanceAdapter:
             except Exception as exc:
                 logger.warning("assistant setup.complete readiness check failed ({})", type(exc).__name__)
                 raise ChangeError("invalid_selection", "Shortlist could not validate setup readiness.") from exc
+            if readiness.plex_read_failed:
+                raise ChangeError("invalid_selection", PLEX_READ_FAILED)
             if not (readiness.plex_ownership and readiness.metadata and readiness.libraries and readiness.people):
                 raise ChangeError("invalid_selection", "Complete Plex, metadata, library and people setup first.")
             dependencies = {"setup_readiness": fingerprint(readiness.fingerprint_data())}

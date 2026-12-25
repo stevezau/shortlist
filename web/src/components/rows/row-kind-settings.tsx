@@ -8,7 +8,6 @@ import { BasedOnField } from "@/components/rows/row-based-on-field";
 import { ColdStartFields } from "@/components/rows/row-cold-start-field";
 import { RowFillPicker } from "@/components/rows/row-kind-picker";
 import { RowMaxSeedsSetting } from "@/components/rows/row-max-seeds-setting";
-import { peopleCount } from "@/components/rows/row-facts";
 import { MinWatchersField } from "@/components/rows/row-min-watchers-field";
 import { RowSeasonsField } from "@/components/rows/row-seasons-field";
 import { TakeTurnsSetting } from "@/components/rows/row-take-turns-setting";
@@ -26,7 +25,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { plural } from "@/lib/format";
+import { plural, people } from "@/lib/format";
 import { useRequestRowSources } from "@/lib/queries";
 import {
   CONNECTIONS_SETTINGS,
@@ -210,7 +209,7 @@ const SOURCE_BADGE: Record<SourceState, { label: string; variant: "success" | "w
 function sourceDetail(sources: RowSources, source: "overseerr" | "radarr" | "sonarr"): string | null {
   if (sources[source] !== "connected") return null;
   if (source === "overseerr") {
-    return `${plural(sources.seerr_requests, "request")} from ${peopleCount(sources.seerr_requesters)}, ${sources.seerr_linked} linked to someone here`;
+    return `${plural(sources.seerr_requests, "request")} from ${people(sources.seerr_requesters)}, ${sources.seerr_linked} linked to someone here`;
   }
   const servers = sources.servers.filter((server) => server.kind === source);
   const tagging = servers.filter((server) => server.tag_requests).length;
@@ -268,7 +267,7 @@ function RequestSourcesPanel({ sources }: { sources: RowSources }) {
         detail={
           sources.people.length === 0
             ? "Nobody's requests could be matched to a person here yet"
-            : `${peopleCount(ready)} with something ready on Plex`
+            : `${people(ready)} with something ready on Plex`
         }
       />
       {sources.problems.length > 0 && (

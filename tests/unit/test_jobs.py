@@ -1276,7 +1276,7 @@ class TestCleanupForgetsTheLedger:
                 if label == "shortlist_sarah"
                 else []
             ),
-            delete_owned_collection=lambda c, prefix: None,
+            delete_owned_collection=lambda c: None,
         )
 
         def build_context(dry_run, plex_only=False):
@@ -1447,10 +1447,11 @@ class TestTheAuditRecordsTheEffectiveDryRun:
 
     def test_reconciling_a_changed_row(self, state, app_sessions):
         """The one that hardcoded `"dry_run": False` into its Event."""
-        result = jobs._HANDLERS["row.reconcile"](state, {"slug": "picked", "build": "per_person"})
+        payload = {"slug": "picked", "build": "per_person", "scope": "collection.disable"}
+        result = jobs._HANDLERS["row.reconcile"](state, payload)
 
         assert result["dry_run"] is True
-        assert self._audited(app_sessions, "row.reconcile") == [True]
+        assert self._audited(app_sessions, "collection.disable") == [True]
         assert result["detail"].startswith("Would remove")
 
     def test_no_audit_row_claims_a_timestamp_of_its_own(self, state, app_sessions):
@@ -1689,10 +1690,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         # Only `dry_run` was ever asserted here, so emptying `sequence` — the entire arrangement —
         # broke nothing in this suite (testing rule: "if removing a parameter from the SUT wouldn't
         # break the test, the test isn't covering that parameter").
-        from shortlist.engine.pipeline import LABEL_PREFIX
-
         kwargs = ctx.plex.place_rows.call_args.kwargs
-        assert kwargs["label_prefix"] == LABEL_PREFIX
         assert kwargs["sequence"] == [("top", ""), ("rows", {4242})], (
             "the ledger's one delivered key, with its own position marker"
         )

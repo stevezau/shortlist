@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
@@ -43,6 +43,16 @@ GROUP_BITS = 7
 def is_group_label(value: str) -> bool:
     """Decoded and case-folded, because Plex title-cases what it stores."""
     return unquote(value).casefold().startswith(f"{GROUP_LABEL_PREFIX}_")
+
+
+def owner_labels(names: Iterable[str]) -> list[str]:
+    """Every label among ``names`` that makes a collection one person's (or one shared) row of ours.
+
+    ``shortlist_`` with the underscore (rule 4): the constant ``shortlist`` label and the ``shortlistgroup_``
+    labels name no owner. All of them, because a collection can carry more than one.
+    """
+    wanted = f"{LABEL_PREFIX}_".casefold()
+    return [name for name in names if name.casefold().startswith(wanted)]
 
 
 #: Seconds a share-filter write must trail the previous one for the PMS to be pushed a notice and apply it. A
@@ -1334,7 +1344,7 @@ class RequestOutcome:
     title: str
     media_type: MediaType
     # requested | would_request | skipped_present | skipped_no_tvdb | skipped_no_target | skipped_unsupported
-    # | skipped_no_seasons | skipped_not_sent | skipped_not_found | error
+    # | skipped_no_seasons | skipped_not_sent | skipped_not_found | skipped_refused | error
     status: str
     detail: str = ""
     # The arr's own titleSlug (Sonarr/Radarr) for the resolved title, so the inbox can deep-link
@@ -1442,7 +1452,7 @@ class HubAnchor:
 # The seeded default row title. ``{library_name}`` renders each library's own name at delivery, so a
 # multi-library server gets "✨ Movies Picked for You" / "✨ TV Shows Picked for You" — distinct titles,
 # which per-person rows REQUIRE (they share one label and are told apart only by title). With no library
-# (a preview or a row-level summary) it collapses to `delivery.DEFAULT_ROW_NAME`. Kept in lockstep
+# (a preview or a row-level summary) it collapses to "✨ Picked for You". Kept in lockstep
 # with settings_store's ``row.name_template`` default and with the web row editor, whose own constant for this
 # template is also called DEFAULT_ROW_NAME (row-editor.tsx).
 DEFAULT_ROW_TEMPLATE = "✨ {library_name} Picked for You"

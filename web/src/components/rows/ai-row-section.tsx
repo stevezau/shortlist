@@ -1,6 +1,7 @@
 import { ChevronRight, Loader2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { DiffCard } from "@/components/rows/ai-diff-card";
 import { AiHandEdit } from "@/components/rows/ai-hand-edit";
 import { AiPromptsSection } from "@/components/rows/ai-prompts-section";
@@ -13,7 +14,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorState, QueryBoundary } from "@/components/query-boundary";
-import { apiErrorMessage } from "@/lib/api";
 import { scrollBehavior } from "@/lib/scroll-behavior";
 import { cn } from "@/lib/utils";
 import { formatDate } from "@/lib/format";
@@ -561,9 +561,7 @@ function UsageAndPause({ collection, tokensSpent }: { collection: Collection | n
         </div>
       )}
       {pause.isError && (
-        <p role="alert" className="text-sm text-destructive-text">
-          {apiErrorMessage(pause.error, "Couldn’t change this. Try again.")}
-        </p>
+        <MutationAlert error={pause.error} fallback="Couldn’t change this. Try again." />
       )}
     </div>
   );

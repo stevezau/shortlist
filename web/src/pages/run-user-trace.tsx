@@ -32,6 +32,7 @@ import { EmptyState, QueryBoundary } from "@/components/query-boundary";
 import { PageHeader } from "@/components/page-header";
 import { RowName } from "@/components/rows/row-name";
 import { rowDisplayName } from "@/lib/run-rows";
+import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -1015,9 +1016,9 @@ function LibraryFlow({
   return (
     <div className="flex flex-col gap-4 md:flex-row md:gap-6">
       <label ref={stepPicker} className="sticky top-16 z-10 flex items-center gap-3 rounded-md border bg-background p-2 text-sm md:hidden">Jump to step
-        <select aria-label="Trace step" value={active || steps[0]?.id} className="min-w-0 flex-1 rounded border bg-card p-2" onChange={(event) => jumpToStep(event.target.value)}>
+        <Select aria-label="Trace step" value={active || steps[0]?.id} className="min-w-0 flex-1" onChange={(event) => jumpToStep(event.target.value)}>
           {steps.map((step) => <option key={step.id} value={step.id}>{step.n}. {step.rail}</option>)}
-        </select>
+        </Select>
       </label>
       <StepRail steps={steps} active={active} />
       <div className="min-w-0 flex-1 space-y-4">
@@ -1532,6 +1533,7 @@ function SourceCard({
   discoverGenres: Record<string, string[]>;
 }) {
   const failed = src.status === "failed";
+  const unavailable = src.status === "unavailable";
   const queries = src.queries ?? [];
   const disp = src.disposition ?? {};
   const kept = disp.kept ?? 0;
@@ -1548,6 +1550,8 @@ function SourceCard({
             <p className="text-xs text-destructive-text">
               Couldn’t reach it{src.detail ? `: ${src.detail}` : ""}
             </p>
+          ) : unavailable ? (
+            <p className="text-xs text-destructive-text">{src.detail}</p>
           ) : (
             <>
               {/* Say plainly what we handed this source and what it gave back — the reported
@@ -1584,7 +1588,11 @@ function SourceCard({
           variant={failed ? "destructive" : "secondary"}
           className="shrink-0"
         >
-          {failed ? "Failed" : src.contributed.toLocaleString()}
+          {failed
+            ? "Failed"
+            : unavailable
+              ? "Not set up"
+              : src.contributed.toLocaleString()}
         </Badge>
       </div>
 
@@ -1841,6 +1849,7 @@ function WebSourceCard({
   const searches = web?.searches ?? [];
   const failedSeeds = web?.failed_seeds ?? [];
   const failed = source?.status === "failed";
+  const unavailable = source?.status === "unavailable";
   // Each resolved proposal's fate (kept into the row, or why it fell out), keyed by the same label the
   // `proposed` list uses. Absent on legacy runs — then we fall back to the plain resolved/dropped read.
   const fateByTitle = new Map(
@@ -1868,18 +1877,22 @@ function WebSourceCard({
         />
         <div className="min-w-0 flex-1 space-y-1">
           <p className="text-sm font-medium">{sourceLabel("llm_web")}</p>
-          <p className="text-xs text-muted-foreground">
-            {mech}
-            {source
-              ? ` It added ${source.contributed.toLocaleString()} title${source.contributed === 1 ? "" : "s"} to the pool.`
-              : ""}
-          </p>
+          {unavailable ? (
+            <p className="text-xs text-destructive-text">{source?.detail}</p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              {mech}
+              {source
+                ? ` It added ${source.contributed.toLocaleString()} title${source.contributed === 1 ? "" : "s"} to the pool.`
+                : ""}
+            </p>
+          )}
         </div>
         <Badge
           variant={failed ? "destructive" : "secondary"}
           className="shrink-0"
         >
-          {failed ? "Failed" : proposed.length}
+          {failed ? "Failed" : unavailable ? "Not set up" : proposed.length}
         </Badge>
       </div>
 

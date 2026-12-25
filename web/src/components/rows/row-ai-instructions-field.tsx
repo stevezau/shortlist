@@ -7,7 +7,8 @@ import { AiModePicker, AiTextFields, PROMPT_CLASS } from "@/components/rows/ai-t
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { joinList, settingString } from "@/lib/format";
-import { useSettings } from "@/lib/queries";
+import { queryKeys, useSettings } from "@/lib/queries";
+import { recencySeed } from "@/lib/row-globals";
 import type { AiInstructionsInert } from "@/lib/sources";
 import type { AiInstructions } from "@/lib/types";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
@@ -23,8 +24,20 @@ const PLACEHOLDERS_HINT = "You can use {count}, {year} and {last_year}.";
 const NATIVE_FOOTNOTE = "Then the person's 20 most recent watches are added, and the AI searches the web itself.";
 const RESULTS_FOOTNOTE = "Then the person's 20 most recent watches and what the search found are added.";
 
-/** Native search also ends its user message by asking for recent releases, unless guidance replaces the default. */
-const RECENCY_LINE = " It ends by asking for titles released in the last two years.";
+/** Native search also ends its user message by asking for release years, unless guidance replaces the default. */
+const NEWER_LINE = " It ends by asking for titles released in the last two years.";
+const OLDER_LINE = " It ends by asking for titles released before last year.";
+
+/** The row's own setting for the preview request; omitted when it inherits, which the server reads itself. */
+function rowRecency(recency: number | null): { recency?: number } {
+  return recency === null ? {} : { recency };
+}
+
+/** What that closing request says for a row's Recent releases; at 0 it asks for no years. */
+function recencyLine(recency: number): string {
+  if (recency === 0) return "";
+  return recency > 0 ? NEWER_LINE : OLDER_LINE;
+}
 
 /** Source names the owner may not recognise, with what they do in plain words. */
 const SOURCE_GLOSS: Record<string, string> = {
@@ -56,6 +69,7 @@ export function RowAiInstructionsField({
   otherSources,
   backend,
   inert,
+  recency,
 }: {
   value: AiInstructions;
   onChange: (next: AiInstructions) => void;
@@ -65,6 +79,8 @@ export function RowAiInstructionsField({
   backend: string;
   /** Why nothing reads the instructions under the current settings, or null when the AI does. */
   inert: AiInstructionsInert;
+  /** The row's Recent releases; null inherits the server's setting. */
+  recency: number | null;
 }) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const note = backendNote(backend, inert);
@@ -77,7 +93,7 @@ export function RowAiInstructionsField({
       </p>
       <AiModePicker value={value} onChange={onChange} ariaLabel="AI instructions" />
 
-      {value.mode === "default" && <DefaultInstructions backend={backend} />}
+      {value.mode === "default" && <DefaultInstructions backend={backend} recency={recency} />}
 
       <AiTextFields
         value={value}
@@ -117,7 +133,7 @@ export function RowAiInstructionsField({
         </summary>
         {previewOpen && (
           <div className="mt-3">
-            <PromptPreview value={value} backend={backend} />
+            <PromptPreview value={value} backend={backend} recency={recency} />
           </div>
         )}
       </details>
@@ -126,14 +142,15 @@ export function RowAiInstructionsField({
 }
 
 /** The instructions a row on the default gets: the owner's server-wide text, else the built-in wording. */
-function DefaultInstructions({ backend }: { backend: string }) {
+function DefaultInstructions({ backend, recency }: { backend: string; recency: number | null }) {
   const settings = useSettings();
+  const effective = recency ?? (settings.data ? recencySeed(settings.data) : null);
   const serverText = settings.data ? settingString(settings.data, "llm_web.instructions").trim() : "";
   // The server reads blank server-wide text as "use the built-in wording" (`resolve_guidance`).
   const needsBuiltin = settings.isSuccess && serverText === "";
   const builtin = useQuery({
-    queryKey: ["web-prompt-preview", "builtin", backend],
-    queryFn: () => api.previewWebPrompt({}),
+    queryKey: queryKeys.webPromptPreviewBuiltin(backend, effective),
+    queryFn: () => api.previewWebPrompt(rowRecency(recency)),
     enabled: needsBuiltin,
   });
 
@@ -168,12 +185,23 @@ function DefaultInstructions({ backend }: { backend: string }) {
 }
 
 /** The system prompt this row's AI web search would send, as the server builds it. */
-function PromptPreview({ value, backend }: { value: AiInstructions; backend: string }) {
+function PromptPreview({
+  value,
+  backend,
+  recency,
+}: {
+  value: AiInstructions;
+  backend: string;
+  recency: number | null;
+}) {
   const settings = useSettings();
   const text = useDebouncedValue(value.text, PREVIEW_DEBOUNCE_MS);
+  const effective = recency ?? (settings.data ? recencySeed(settings.data) : null);
   const preview = useQuery({
-    queryKey: ["web-prompt-preview", backend, value.mode, text],
-    queryFn: () => api.previewWebPrompt({ ai_instructions: { mode: value.mode, text } }),
+    queryKey: queryKeys.webPromptPreview(backend, value.mode, text, effective),
+    queryFn: () => api.previewWebPrompt({ ai_instructions: { mode: value.mode, text }, ...rowRecency(recency) }),
+    // The key carries the server's Recent releases, so asking before settings load would ask twice.
+    enabled: !settings.isPending,
     // Keeps the last prompt on screen while the next one loads, rather than a skeleton per pause in typing.
     placeholderData: keepPreviousData,
   });
@@ -198,7 +226,7 @@ function PromptPreview({ value, backend }: { value: AiInstructions; backend: str
       <pre className={PROMPT_CLASS}>{preview.data.system}</pre>
       <p className="text-sm text-muted-foreground">
         {preview.data.backend === "native" ? NATIVE_FOOTNOTE : RESULTS_FOOTNOTE}
-        {sendsRecency && <span>{RECENCY_LINE}</span>}
+        {sendsRecency && effective !== null && <span>{recencyLine(effective)}</span>}
       </p>
     </div>
   );

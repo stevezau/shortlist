@@ -345,7 +345,8 @@ describe("rowOverrides", () => {
 
 describe("rowOverrides covers every setting of a row, or says why not", () => {
   // Each key holds a value that differs from the default, or null where the card deliberately says nothing:
-  // the row's identity and schedule, a kind's own fields, and an AI row's theme and over-time settings.
+  // the row's identity and schedule, a kind's own fields, an AI row's theme, and the over-time settings
+  // this row does not have (`ai-row-overrides.test.ts`).
   // Keyed by the whole input, so a new field fails the type check until it is put on one side.
   const CHANGED: { [K in keyof CollectionInput]: { value: CollectionInput[K] } | null } = {
     name: null,

@@ -26,6 +26,7 @@ type Props = {
   otherSources?: string[];
   backend?: string;
   inert?: AiInstructionsInert;
+  recency?: number | null;
 };
 
 function wrap(children: ReactNode) {
@@ -37,7 +38,14 @@ function wrap(children: ReactNode) {
   );
 }
 
-function renderField({ value, onChange = vi.fn(), otherSources = [], backend = "native", inert = null }: Props) {
+function renderField({
+  value,
+  onChange = vi.fn(),
+  otherSources = [],
+  backend = "native",
+  inert = null,
+  recency = null,
+}: Props) {
   render(
     wrap(
       <RowAiInstructionsField
@@ -46,6 +54,7 @@ function renderField({ value, onChange = vi.fn(), otherSources = [], backend = "
         otherSources={otherSources}
         backend={backend}
         inert={inert}
+        recency={recency}
       />,
     ),
   );
@@ -65,6 +74,7 @@ function renderLive(initial: AiInstructions, onChange: (next: AiInstructions) =>
         otherSources={[]}
         backend="native"
         inert={null}
+        recency={null}
       />
     );
   }
@@ -96,6 +106,13 @@ describe("RowAiInstructionsField", () => {
       "/settings/defaults#sources",
     );
     expect(previewWebPrompt).not.toHaveBeenCalled();
+  });
+
+  it("asks for the default text that goes with the row's own Recent releases", async () => {
+    renderField({ value: { mode: "default", text: "" }, recency: -0.5 });
+
+    expect(await screen.findByText("BUILT IN")).toBeInTheDocument();
+    expect(previewWebPrompt).toHaveBeenCalledWith({ recency: -0.5 });
   });
 
   it("switching to Add to the default reveals a 2000-character textarea and reports the change", async () => {

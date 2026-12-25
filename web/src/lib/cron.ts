@@ -8,16 +8,13 @@
  * and `parseNaturalSchedule` means most people never have to write cron at all.
  */
 
-/** "03:30" (+ optional weekly day) → the `schedule.cron` string. */
-export function cronFromTime(time: string, weekly = false): string {
-  const [hoursRaw, minutesRaw] = time.split(":");
-  const hours = Number(hoursRaw);
-  const minutes = Number(minutesRaw);
-  const safeHours =
-    Number.isInteger(hours) && hours >= 0 && hours <= 23 ? hours : 3;
-  const safeMinutes =
-    Number.isInteger(minutes) && minutes >= 0 && minutes <= 59 ? minutes : 30;
-  return `${safeMinutes} ${safeHours} * * ${weekly ? "0" : "*"}`;
+/** "03:30" (+ optional weekly day) → the `schedule.cron` string, or null when that is not a time of day. */
+export function cronFromTime(time: string, weekly = false): string | null {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(time);
+  const hours = Number(match?.[1]);
+  const minutes = Number(match?.[2]);
+  if (!match || hours > 23 || minutes > 59) return null;
+  return `${minutes} ${hours} * * ${weekly ? "0" : "*"}`;
 }
 
 /**

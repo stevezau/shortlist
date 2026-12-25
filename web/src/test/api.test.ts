@@ -217,6 +217,17 @@ describe("api", () => {
     expect((error as ApiError).message).toBe("Another row already has that name.");
   });
 
+  it("says the server is unreachable when a rename gets no answer", async () => {
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+
+    const error = await streamRename(7, { name_template: "New", old_template: "Old" }, () => {}).catch(
+      (caught: unknown) => caught,
+    );
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).message).toBe("Couldn't reach the Shortlist server. Check that it is running.");
+  });
+
   it("says the rename may still be running when the connection drops part-way", async () => {
     const chunk = new TextEncoder().encode('data: {"user":"sam"}\n\n');
     const read = vi

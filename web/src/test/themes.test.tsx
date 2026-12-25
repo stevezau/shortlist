@@ -45,7 +45,7 @@ function theme(patch: Partial<Theme> = {}): Theme {
 function preview(patch: Partial<ThemePreview> = {}): ThemePreview {
   return {
     draft: theme(),
-    stats: { named: 60, resolved: 40, in_library: 30, after_rules: 25, unwatched_median: null, truncated: false, runtime_total: 0, runtime_checked: 0, ai_kept: 12 },
+    stats: { named: 60, resolved: 40, in_library: 30, after_rules: 25, truncated: false, runtime_total: 0, runtime_checked: 0, ai_kept: 12 },
     diff: null,
     tokens: 321,
     ...patch,
@@ -185,6 +185,11 @@ describe("selectsNothing", () => {
 
   it("is true only when there are no tags, genres, collections or titles", () => {
     expect(selectsNothing(theme(NOTHING))).toBe(true);
+  });
+
+  it("does not count genres on a shows-only theme, where they match nothing", () => {
+    expect(selectsNothing(theme({ ...NOTHING, genres: ["horror"], media: ["show"] }))).toBe(true);
+    expect(selectsNothing(theme({ ...NOTHING, genres: ["horror"], media: ["movie", "show"] }))).toBe(false);
   });
 
   it.each<[string, Partial<Theme>]>([

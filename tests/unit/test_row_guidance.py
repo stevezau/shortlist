@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from shortlist.engine.models import RowSpec
 from shortlist.engine.rows import row_recipe
-from shortlist.engine.web_guidance import AiInstructions
+from shortlist.engine.web_guidance import BUILTIN, AiInstructions
 from tests.unit.taste_support import _NativeCurator, make_policy
 
 
@@ -58,3 +58,31 @@ class TestTheRowsGuidanceReachesItsGather:
 
         assert not policy.effective_guidance(spec).is_builtin
         assert curator.guidance_seen == [policy.effective_guidance(spec)]
+
+
+class TestARowsRecentReleasesReachesTheProvidersSearch:
+    """The provider's own search is asked for release years too, from the row's Recent releases."""
+
+    def _policy(self, backend: str = "native"):
+        return make_policy(sources=["llm_web"], cfg_overrides={"web_search_provider": backend, "recency": 0.5})
+
+    def test_a_row_at_the_default_setting_sends_what_it_always_sent(self):
+        assert self._policy().effective_guidance(RowSpec(slug="r", name_template="R", size=5)) == BUILTIN
+
+    def test_rows_that_lean_differently_search_apart_and_the_same_lean_shares(self):
+        policy = self._policy()
+        default = RowSpec(slug="a", name_template="A", size=5)
+        older = RowSpec(slug="b", name_template="B", size=5, recency=-0.5)
+        older_still = RowSpec(slug="c", name_template="C", size=5, recency=-1.0)
+
+        assert policy.effective_guidance(older).lean == "older"
+        assert policy.pool_key(default) != policy.pool_key(older)
+        assert policy.pool_key(older) == policy.pool_key(older_still)
+
+    def test_an_external_search_backend_names_no_release_years_so_rows_keep_sharing(self):
+        policy = self._policy("searxng")
+        default = RowSpec(slug="a", name_template="A", size=5)
+        older = RowSpec(slug="b", name_template="B", size=5, recency=-0.5)
+
+        assert policy.effective_guidance(older) == BUILTIN
+        assert policy.pool_key(default) == policy.pool_key(older)

@@ -162,7 +162,7 @@ class TestPerRowOverrides:
         # pools_for first builds it — and the second row's budget is silently inert. Which is issue
         # #57 shipping "fixed" and not fixed.
         ctx.history_source.fetch.return_value = [
-            make_watched(f"Film{i}", days_ago=i + 1, rating_key=999) for i in range(5)
+            make_watched(f"Film{i}", days_ago=i + 1, tmdb_id=900 + i) for i in range(5)
         ]
         ctx.config.max_seeds = 10
         ctx.config.rows = [
@@ -481,7 +481,7 @@ class TestPerRowOverrides:
         # record, not the screen.) The media prefix must stay first: `poolCoversMedia` splits on
         # " · " to place a gather in a library.
         ctx.history_source.fetch.return_value = [
-            make_watched(f"Film{i}", days_ago=i + 1, rating_key=999) for i in range(5)
+            make_watched(f"Film{i}", days_ago=i + 1, tmdb_id=900 + i) for i in range(5)
         ]
         ctx.config.rows = [
             RowSpec(slug="picked", name_template="", size=5, max_seeds=4),

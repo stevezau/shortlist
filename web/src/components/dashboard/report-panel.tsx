@@ -17,7 +17,9 @@ export function ReportPanel({
   actions,
   flush = false,
   children,
+  testId,
 }: {
+  testId?: string;
   title: string;
   hint?: ReactNode;
   /** A control for the head row, beside the title. */
@@ -30,7 +32,7 @@ export function ReportPanel({
     // resolves to its min-content width. Without it the card sized itself to its widest line (508px
     // on a 358px column), overflowed the page, and — because it then had room to spare — nothing
     // inside ever truncated. The dashboard scrolled 134px sideways on a phone.
-    <Card className="min-w-0 overflow-hidden">
+    <Card data-testid={testId} className="min-w-0 overflow-hidden">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b px-4 py-3.5 sm:px-5">
         <div className="min-w-0">
           <h2 className="text-base font-semibold tracking-tight">{title}</h2>

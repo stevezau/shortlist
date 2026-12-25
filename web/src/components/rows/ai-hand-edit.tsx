@@ -202,7 +202,7 @@ export function AiHandEdit({
         }
       />
 
-      {selectsNothing(showsOnly ? { ...draft, genres: [] } : draft) && (
+      {selectsNothing(showsOnly ? { ...draft, media: ["show"] } : draft) && (
         <p className="text-sm text-muted-foreground">
           {showsOnly ? "Add a tag or title." : "Add a tag, genre or title."}
         </p>

@@ -61,7 +61,7 @@ from shortlist.engine.themes import ThemeSpec
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Delivery, Theme, ThemeHistory, User
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.audit import write_audit
-from shortlist.server.services.context_builder import ContextBuilder
+from shortlist.server.services.context_builder import BUILT_FOR, ContextBuilder
 from shortlist.server.services.pick_history import latest_delivered
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.services.theme_store import spec_from_row
@@ -182,7 +182,7 @@ def _claimed_titles(ctx, udata: dict, other_rows: _OtherRows) -> set[tuple[str, 
 #: A library name no real library has, for `title_key`. NOT the empty string: `render_row_name`
 #: collapses a `{library_name}` template to the bare default when there is no library, so an empty
 #: probe would report "✨ {library_name} Picked for You" — the DEFAULT row's own template — as
-#: occupying DEFAULT_ROW_NAME, and every `{top_seed}` row would then be refused against it. They do
+#: occupying "✨ Picked for You", and every `{top_seed}` row would then be refused against it. They do
 #: not collide: the default row renders "✨ Movies Picked for You" in a real library, the `{top_seed}`
 #: row renders the bare default. A non-empty sentinel keeps the two apart.
 _PROBE_LIBRARY = "\x00library\x00"
@@ -387,7 +387,7 @@ def person_clashes(session, secrets, edited: RowView) -> dict[tuple[str, int], s
     catalogue = load_catalogue(session)
     held = _held_themes(session)
     found: dict[tuple[str, int], str] = {}
-    users = session.query(User).filter(User.enabled.is_(True), User.departed_at.is_(None), User.removed_at.is_(None))
+    users = session.query(User).filter(*BUILT_FOR)
     for user in users:
         if edited.audience is not None and user.plex_account_id not in edited.audience:
             continue
@@ -1399,6 +1399,7 @@ async def run_row_rename_from_plex(
     state,
     *,
     slug: str,
+    build: str,
     new_template: str,
     old_template: str,
     scope: str,
@@ -1427,6 +1428,7 @@ async def run_row_rename_from_plex(
             new_template=new_template,
             old_template=old_template,
             old_display_names=old_display_names,
+            build=build,
         ):
             if event.get("error"):
                 failures.append(f"{event.get('user', '?')}: {event['error']}")

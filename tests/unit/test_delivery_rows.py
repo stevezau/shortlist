@@ -12,7 +12,7 @@ from plexapi.exceptions import BadRequest
 
 from shortlist.engine import delivery
 from shortlist.engine.clients.plex_pms import CollectionRejectedItems, PlexClient
-from shortlist.engine.delivery import DEFAULT_ROW_NAME, deliver_rows, render_row_name, row_marker
+from shortlist.engine.delivery import deliver_rows, render_row_name, row_marker
 from shortlist.engine.models import LABEL_PREFIX, SHARED_LABEL_PREFIX, CollectionDiff, EngineConfig, MediaType, Pick
 from shortlist.engine.privacy import row_group_labels
 from tests.conftest import make_profile
@@ -50,13 +50,13 @@ class TestRenderRowName:
     def test_unfillable_template_yields_no_name_at_all(self):
         """ "" is the answer, and the caller must read it as "do not build this row for them".
 
-        It used to answer DEFAULT_ROW_NAME — a hardcoded English string that ignored the operator's
+        It used to answer "✨ Picked for You" — a hardcoded English string that ignored the operator's
         own row-name setting and claimed a watch that never happened. Issue #84: on a 22-user server
         with a French template, that put "✨ Picked for You" on 19 people's Plex.
         """
         cold = [Pick(1, 1, "X", 1, "r", MediaType.MOVIE)]
         assert render_row_name("{top_seed}", make_profile(), cold) == ""
-        assert render_row_name("{top_seed}", make_profile(), cold) != DEFAULT_ROW_NAME
+        assert render_row_name("{top_seed}", make_profile(), cold) != "✨ Picked for You"
 
     def test_library_name_substitution_fills_the_delivering_library(self):
         tpl = "✨ {library_name} Picked for You"
@@ -67,7 +67,7 @@ class TestRenderRowName:
         # A preview or a row-level summary has no single library, so the empty placeholder is collapsed
         # away rather than leaving a double space — and lands exactly on the generic default title.
         tpl = "✨ {library_name} Picked for You"
-        assert render_row_name(tpl, make_profile(), picks(), library_name="") == DEFAULT_ROW_NAME
+        assert render_row_name(tpl, make_profile(), picks(), library_name="") == "✨ Picked for You"
         assert render_row_name(tpl, make_profile(), picks()) == "✨ Picked for You"
 
     def test_a_template_without_the_placeholder_keeps_its_exact_spacing(self):
@@ -159,7 +159,7 @@ class TestColdStartRowName:
         assert created == ["Car vous avez regardé Conjuring"] * 2, (
             f"one row must have ONE name in every library it lands in, got {created}"
         )
-        assert DEFAULT_ROW_NAME not in created, "the TV library must not fall back while the row has a seed"
+        assert "✨ Picked for You" not in created, "the TV library must not fall back while the row has a seed"
 
     def test_a_library_names_its_own_watch_before_borrowing_the_other_librarys(self, engine_config, movies, shows):
         """Issue #133. The TV picks carry no seed — the show they watched has no look-alikes in the library,
@@ -650,7 +650,6 @@ class TestDeliverRows:
 
         plex.delete_owned_collection.assert_called_once()
         assert plex.delete_owned_collection.call_args.args[0] is existing
-        assert plex.delete_owned_collection.call_args.args[1] == LABEL_PREFIX
         # The ARGUMENTS, not just the call. Mutating the repair to `title=display` — dropping the
         # per-account invisible marker, which is exactly the shared-tag leak `sweep_broken_rows`
         # exists to clean up — left an assert-called-once test green.
@@ -1267,9 +1266,6 @@ class TestSharedRowDuplicates:
         assert diff.duplicates_removed == ["Popular on Home Server"], "the delete must be in the audited diff"
         assert [entry["duplicates_removed"] for entry in breakdown] == [["Popular on Home Server"]], (
             "and in the breakdown of the library it happened in"
-        )
-        assert plex.delete_owned_collection.call_args.args[1] == LABEL_PREFIX, (
-            "the label prefix is the ownership proof delete_owned_collection checks"
         )
 
     def test_a_removed_duplicate_is_not_reported_as_a_deleted_row(self, engine_config, movies, shows):

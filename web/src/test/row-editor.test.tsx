@@ -1724,7 +1724,7 @@ describe("RowEditor — one page of sections, one way around it", () => {
     expect(within(section("What goes in")).getByText("How many titles")).toBeInTheDocument();
     expect(within(section("What goes in")).getByRole("button", { name: "Best match" })).toBeInTheDocument();
     expect(within(section("What goes in")).getByText("Row type: Picked for You")).toBeInTheDocument();
-    expect(within(section("Schedule")).getByText("Runs on…", { selector: "label" })).toBeInTheDocument();
+    expect(within(section("Schedule")).getByRole("group", { name: "Runs on…" })).toBeInTheDocument();
     expect(within(section("What goes in")).getByText("Titles refresh every…")).toBeInTheDocument();
     expect(within(section("Placement")).getByLabelText("Sort title prefix")).toBeInTheDocument();
     expect(within(section("Placement")).getByRole("button", { name: "Every day" })).toBeInTheDocument();
