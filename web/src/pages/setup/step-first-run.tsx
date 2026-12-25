@@ -29,11 +29,12 @@ import { cn } from "@/lib/utils";
 
 import type { StepProps } from "./step-props";
 import { personName } from "@/lib/user-names";
+import { plural } from "@/lib/format";
 
 function durationInWords(seconds: number): string {
-  if (seconds < 60) return `${seconds} seconds`;
+  if (seconds < 60) return plural(seconds, "second");
   const minutes = Math.round(seconds / 60);
-  return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+  return plural(minutes, "minute");
 }
 
 /** What each stage's counts mean, phrased for humans. The queue position is left out. */
@@ -267,7 +268,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
   const builtFor = (savedRun.data?.users ?? []).filter((person) => person.status === "ok" || person.status === "cold_start").length;
   const builtLine =
     builtFor > 0 && seconds !== null
-      ? `Built for ${builtFor} ${builtFor === 1 ? "person" : "people"} in ${durationInWords(seconds)}. `
+      ? `Built for ${plural(builtFor, "person", "people")} in ${durationInWords(seconds)}. `
       : "";
   const headerTitle = failed
     ? "The run needs attention"
@@ -314,7 +315,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
                   ? "Checking who gets a row…"
                   : willGetRow.length === 0
                     ? "No one is switched on yet"
-                    : `${willGetRow.length} ${willGetRow.length === 1 ? "person gets" : "people get"} a row`}
+                    : `${plural(willGetRow.length, "person gets", "people get")} a row`}
               </p>
               {willGetRow.length > 0 && (
                 <p className="text-sm text-muted-foreground">
@@ -352,15 +353,13 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
               Skip for now
             </button>
           </div>
-          {run.isError && (
-            <p role="alert" className="text-sm text-destructive-text">
-              {apiErrorMessage(
-                run.error,
-                "Couldn’t start the run. Check the server log, then try again.",
-              )}
-            </p>
-          )}
         </div>
+      )}
+
+      {run.isError && (
+        <p role="alert" className="text-sm text-destructive-text">
+          {apiErrorMessage(run.error, "Couldn’t start the run. Check the server log, then try again.")}
+        </p>
       )}
 
       {started && (
@@ -455,6 +454,13 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
             </div>
           )}
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t pt-6">
+            {/* The saved run id keeps the start block away, so this is the only way to try again here. */}
+            {(failed || stopped) && (
+              <Button variant="outline" onClick={() => run.mutate()} loading={run.isPending} disabled={finish.isPending}>
+                {!run.isPending && <Play aria-hidden="true" />}
+                Run again
+              </Button>
+            )}
             <Button onClick={() => finish.mutate(undefined)} disabled={finish.isPending}>
               {failed ? "Finish setup anyway" : "Go to dashboard"}
             </Button>

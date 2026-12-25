@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import { StepFirstRun } from "@/pages/setup/step-first-run";
+import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import type { SSEHandlers } from "@/lib/sse";
 const state = vi.hoisted(() => ({ header: vi.fn(), run: undefined as unknown, start: vi.fn(), handlers: {} as SSEHandlers, refetch: vi.fn(), useRun: vi.fn() }));
@@ -162,4 +163,35 @@ it("says why setup could not be finished, and stays on the step", async () => {
 
   expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t finish setup. Try again.");
   expect(screen.getByTestId("location")).toHaveTextContent("/setup");
+});
+
+it.each([
+  ["error", "Finish setup anyway"],
+  ["aborted", "Go to dashboard"],
+])("offers to run again after a first run that ended %s", async (status, finishLabel) => {
+  state.run = { id: 42, status, users: [] };
+  state.start.mockResolvedValue({ run_id: 43 });
+  const update = mount(42);
+  expect(screen.getByRole("button", { name: finishLabel })).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: "Run again" }));
+
+  await waitFor(() => expect(update).toHaveBeenCalledWith({ first_run_id: 43 }));
+});
+
+it("says why running again was refused", async () => {
+  state.run = { id: 42, status: "error", users: [] };
+  state.start.mockRejectedValue(new ApiError(409, "Another run is already going."));
+  mount(42);
+
+  await userEvent.click(screen.getByRole("button", { name: "Run again" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("Another run is already going.");
+});
+
+it("does not offer to run again after a first run that finished", () => {
+  state.run = { id: 42, status: "ok", users: [] };
+  mount(42);
+  expect(screen.getByRole("button", { name: "Go to dashboard" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Run again" })).not.toBeInTheDocument();
 });
