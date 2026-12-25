@@ -103,17 +103,33 @@ function verdictMissing(data: CheckData): Verdict | null {
 function verdictSharing(data: CheckData): Verdict | null {
   const { list } = readers(data);
   if (data.error) return { bad: true, text: String(data.error) };
+  // Without the rows there is nothing to measure the filters against, so `missing_excludes_for` is empty
+  // for every account. The same goes for an empty account list: neither is an all-clear.
+  if (data.rows_error) {
+    return {
+      bad: true,
+      text: `Couldn't read your rows from Plex, so the share filters can't be checked against them. ${String(data.rows_error)}`,
+    };
+  }
+  const accounts = (Array.isArray(data.accounts) ? data.accounts : []) as { manage_sharing?: boolean }[];
+  if (accounts.length === 0) {
+    return { bad: true, text: "No Plex accounts came back from plex.tv, so nothing could be checked." };
+  }
   // The highest-stakes verdict on the page: someone can see a row that is not theirs.
   const leaking = list("missing_excludes_for");
-  return leaking.length
-    ? {
-        bad: true,
-        text: `${leaking.join(", ")} can see at least one row that isn't theirs. Run Shortlist again to re-apply the share filters, then check here again.`,
-      }
-    : {
-        bad: false,
-        text: "Every row is hidden from everyone it does not belong to.",
-      };
+  if (leaking.length) {
+    return {
+      bad: true,
+      text: `${leaking.join(", ")} can see at least one row that isn't theirs. Run Shortlist again to re-apply the share filters, then check here again.`,
+    };
+  }
+  const leftAlone = accounts.some((account) => account.manage_sharing === false);
+  return {
+    bad: false,
+    text: leftAlone
+      ? "Every account Shortlist manages hides the rows that aren't theirs. The accounts left alone are listed below."
+      : "Every row is hidden from everyone it does not belong to.",
+  };
 }
 
 function verdictSurfaces(data: CheckData): Verdict | null {
@@ -324,7 +340,7 @@ function verdictPick(data: CheckData): Verdict | null {
       }
     : {
         bad: true,
-        text: "This person was never given that title. Use “Why is this not in their row?” instead.",
+        text: "This person was never given that title. Use “Why a title is not in a row” instead.",
       };
 }
 
