@@ -161,15 +161,30 @@ class TestHistoryMixEndpoint:
         client.cookies.clear()
         assert client.get("/api/users/1/history-mix", params={"collection_id": 1}).status_code in (401, 403)
 
-    def test_it_matches_what_a_run_searches(self, client: TestClient, history):
+    def test_it_matches_what_a_run_searches(self, client: TestClient, history, monkeypatch):
         """The endpoint and the run's `RowPolicy`, given the same row, person, settings and date.
 
         `history` supplies the blocked title; a low rating, a rotating seed window and a look-back limit are
-        added so each input the two callers pass is one that changes the answer.
+        added so each input the two callers pass is one that changes the answer. The ratings in `history`
+        alone look tool-written (two of five are fractions); only with the rated shows played earlier are
+        they trusted, so a caller that leaves those out keeps the low-rated title.
         """
         service = client.app.state.run_service
-        items = service.profile_with_history(None, 0).history
+        read = service.profile_with_history
+        items = read(None, 0).history
         items[1] = replace(items[1], user_rating=2.0)  # "Recent 1", at the dislike threshold
+        for index, rating in ((2, 7.3), (3, 6.7), (4, 6.0), (5, 6.0)):
+            items[index] = replace(items[index], user_rating=rating)
+        earlier = [
+            replace(_watch(f"Earlier {n}", 100, 900 + n, media=MediaType.SHOW), user_rating=6.0) for n in range(6)
+        ]
+
+        def with_earlier(session, user_id):
+            profile = read(session, user_id)
+            profile.played_earlier = earlier
+            return profile
+
+        monkeypatch.setattr(service, "profile_with_history", with_earlier)
         items += [_watch(f"Mid {n}", 100 + n, 500 + n) for n in range(20)]
         self._web(client)
         values = {

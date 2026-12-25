@@ -67,6 +67,11 @@ def base_row_values(row: Collection, store: SettingsStore) -> dict[str, int]:
     return values
 
 
+def effective_row_values(base: dict[str, int], stored: dict[str, bool | int | None]) -> dict[str, int]:
+    """The numbers one person's row runs with: their own where saved, else ``base_row_values``."""
+    return {field: base[field] if stored[field] is None else int(stored[field]) for field in OVERRIDE_COUNT_FIELDS}
+
+
 def _person_and_row(session: Session, user_id: int, collection_id: int) -> tuple[User, Collection]:
     user = session.get(User, user_id)
     if user is None:
@@ -185,7 +190,7 @@ def read_person_row_override_in_session(
     base = base_row_values(row, SettingsStore(session, secrets))
     effective: dict[str, bool | int] = {
         "muted": bool(stored["muted"]),
-        **{field: base[field] if stored[field] is None else int(stored[field]) for field in OVERRIDE_COUNT_FIELDS},
+        **effective_row_values(base, stored),
         **{f"base_{field}": value for field, value in base.items()},
     }
     return {"supported": True, "stored": stored, "effective": effective}
