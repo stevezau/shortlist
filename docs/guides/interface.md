@@ -139,7 +139,7 @@ title to Radarr or Sonarr, **Reject** stops it coming back, and **Dismiss** remo
 
 ## Activity
 
-One page with four tabs: **Jobs**, **Job history**, **Log** and **Changes on Plex**.
+One page with five tabs: **Jobs**, **Job history**, **Log**, **Changes on Plex** and **Errors**.
 
 ### Jobs
 
@@ -193,6 +193,12 @@ or Dry run mode on each line.
 <div class="preview-gallery">
   <figure><a href="{{ '/images/preview-activity.webp' | relative_url }}"><img src="{{ '/images/preview-activity.webp' | relative_url }}" alt="The Activity page on its Changes on Plex tab, listing each write to Plex with a Real or Dry run mode" loading="lazy"></a></figure>
 </div>
+
+### Errors
+
+Errors from outside a run, newest first: a people sync that would not remove anyone, a theme that could not be
+written, a backup restore or a request pass that failed. The bell's "errors in the last day" alert opens this tab.
+A run's own errors are on the Runs page, and a job that gave up is on **Job history**.
 
 ### How long history is kept
 

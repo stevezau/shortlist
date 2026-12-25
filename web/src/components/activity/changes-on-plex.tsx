@@ -2,6 +2,7 @@ import { FileDiff, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 
+import { useEventNames } from "@/components/activity/use-event-names";
 import { MutationAlert } from "@/components/mutation-alert";
 import { EmptyState, ErrorState } from "@/components/query-boundary";
 import { Segmented } from "@/components/segmented";
@@ -37,16 +38,11 @@ import {
 import { triggerLabel, people, plural } from "@/lib/format";
 import { useJobLabels } from "@/lib/job-activity";
 import {
-  useCollections,
   usePlexChanges,
   useRuns,
   useSettings,
-  useUsers,
 } from "@/lib/queries";
-import { themedName } from "@/lib/collections";
-import { rowDisplayName } from "@/lib/run-rows";
 import type { AuditEvent, Run } from "@/lib/types";
-import { personName } from "@/lib/user-names";
 import { clockTime, longDateTime } from "@/lib/when";
 
 type ModeFilter = "all" | "real" | "dry";
@@ -205,18 +201,12 @@ export function ChangesOnPlex() {
   const changes = usePlexChanges();
   const runsQuery = useRuns();
   const settings = useSettings();
-  const collections = useCollections();
-  const users = useUsers();
   const jobLabel = useJobLabels();
   const [search, setSearch] = useState("");
   const [mode, setMode] = useState<ModeFilter>("all");
   const [opened, setOpened] = useState<ChangeLine | null>(null);
 
-  const names = useMemo<NameLookup>(() => {
-    const rows = new Map((collections.data ?? []).map((c) => [c.slug, rowDisplayName(themedName(c, c.name || c.fallback_name))]));
-    const people = new Map((users.data ?? []).map((u) => [u.slug, personName(u)]));
-    return { row: (slug) => rows.get(slug) || undefined, person: (slug) => people.get(slug) || undefined };
-  }, [collections.data, users.data]);
+  const names = useEventNames();
   const runs = useMemo(() => new Map((runsQuery.data ?? []).map((run) => [run.id, run])), [runsQuery.data]);
   const events = useMemo(() => changes.data?.pages.flat() ?? [], [changes.data]);
   const groups = useMemo(() => groupChanges(events, runs, names), [events, runs, names]);

@@ -97,6 +97,7 @@ describe("ActivityPage", () => {
       "Job history",
       "Log",
       "Changes on Plex",
+      "Errors",
     ]);
   });
 
@@ -130,6 +131,35 @@ describe("ActivityPage", () => {
 
     expect(screen.getByRole("tab", { name: "Changes on Plex" })).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByText("Nothing has changed on Plex yet")).toBeInTheDocument();
+  });
+
+  it("lists the errors for ?tab=errors, each in a sentence", async () => {
+    listCollections.mockResolvedValue([{ id: 4, slug: "explore", name: "Explore", fallback_name: "" }]);
+    getUsers.mockResolvedValue([{ id: 9, slug: "robin", username: "robin" }]);
+    getEventLog.mockResolvedValue([
+      ev(5, "theme.rotate", { collection_id: 4, user_id: 9, action: "failed", detail: "The AI did not answer" }),
+      ev(4, "user.departed.refused", { half: "disable", users: ["sam", "lee"], population: 3 }),
+      ev(3, "theme.topped_up", { collection_id: 4, ok: false }),
+      ev(2, "backup.restore_failed", { backup: "shortlist_old.db" }),
+      ev(1, "requests.failed", { detail: "Radarr unreachable" }),
+    ]);
+
+    renderAt("/activity?tab=errors");
+
+    expect(await screen.findByText("A theme change failed: The AI did not answer")).toBeInTheDocument();
+    expect(getEventLog).toHaveBeenCalledWith({ errors: true, beforeId: undefined, limit: 200 });
+    expect(screen.getByText(/did not switch anyone off\. Remove anyone who has really left/)).toBeInTheDocument();
+    expect(screen.getByText("Adding titles to the theme failed")).toBeInTheDocument();
+    expect(screen.getByText("Restoring the backup failed, so the previous database is still in use")).toBeInTheDocument();
+    expect(screen.getByText(/nothing was sent to your download apps: Radarr unreachable/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByText("Explore")).toHaveLength(2));
+    expect(screen.getByText(/· robin/)).toBeInTheDocument();
+  });
+
+  it("says so when there are no errors", async () => {
+    renderAt("/activity?tab=errors");
+
+    expect(await screen.findByText("No errors recorded")).toBeInTheDocument();
   });
 
   it("falls back to Jobs for a tab it does not know", () => {

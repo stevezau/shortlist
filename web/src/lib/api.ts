@@ -680,10 +680,11 @@ export const api = {
   /** The audit trail, newest first. `plexWrites` keeps only the scopes that record a write to Plex or
    *  plex.tv; `beforeId` pages backwards — the id of the oldest event you already have. */
   getEventLog: (
-    params: { plexWrites?: boolean; beforeId?: number; limit?: number } = {},
+    params: { plexWrites?: boolean; errors?: boolean; beforeId?: number; limit?: number } = {},
   ): Promise<AuditEvent[]> => {
     const query = new URLSearchParams();
     if (params.plexWrites) query.set("plex_writes", "true");
+    if (params.errors) query.set("errors", "true");
     if (params.beforeId !== undefined) query.set("before_id", String(params.beforeId));
     if (params.limit !== undefined) query.set("limit", String(params.limit));
     const qs = query.toString();
