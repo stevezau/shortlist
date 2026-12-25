@@ -25,8 +25,8 @@ from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, SECRET_KEYS
 
 # The settings table also holds what the server notes for itself (stream health, sync times, what it last notified
 # about), which changes in the background and never changes what a plan does. An allow list keeps the next such key
-# out by itself. These two are catalogued as settings, yet only record where the owner is in the app.
-_NAVIGATION_KEYS = frozenset({"notifications.dismissed", "setup.step"})
+# out by itself. These are catalogued as settings, yet only record where the owner is in the app.
+_NAVIGATION_KEYS = frozenset({"notifications.dismissed", "setup.state", "setup.step"})
 CONFIGURATION_KEYS = (frozenset(DEFAULTS) | SECRET_KEYS) - PRIVATE_KEYS - _NAVIGATION_KEYS
 
 

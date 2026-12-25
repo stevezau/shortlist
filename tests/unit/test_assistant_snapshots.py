@@ -48,6 +48,7 @@ def test_a_run_plan_is_prepared_however_many_themes_are_saved(run_env):
         "sync.history_cursor",
         "notifications.dismissed",
         "setup.step",
+        "setup.state",
     ],
 )
 def test_the_servers_own_bookkeeping_does_not_make_a_plan_stale(run_env, key):
