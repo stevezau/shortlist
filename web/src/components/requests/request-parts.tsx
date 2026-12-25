@@ -1232,11 +1232,7 @@ export function arrViewFor(
   if (!status) return { kind: "none" }; // the fetch failed outright; the page says so elsewhere
   // Overseerr answers for films and shows alike, so when it is the route there is no per-media-type
   // app to name — and the two Arr fields are always "off", which must not read as "reachable".
-  // Tested against the two live values, never `!== "off"`: the field is absent from a response
-  // predating it, and `undefined !== "off"` would route every Arr install down the Overseerr branch
-  // and blank its badges.
-  const viaSeerr =
-    status.overseerr === "ok" || status.overseerr === "unreachable";
+  const viaSeerr = status.overseerr !== "off";
   const reach = viaSeerr
     ? status.overseerr
     : isMovie

@@ -1063,10 +1063,7 @@ export function arrStatusInterval(
   // real 26,941-row instance, against Radarr's one. An unreachable
   // instance still earns the recovery timer below, because that is the state that cannot clear
   // itself.
-  // Tested against the live values, never `!== "off"`: the field is absent from a response
-  // predating it, and `undefined !== "off"` would silently stop the fast poll on every Arr install.
-  const viaSeerr =
-    status.overseerr === "ok" || status.overseerr === "unreachable";
+  const viaSeerr = status.overseerr !== "off";
   if (
     !viaSeerr &&
     Object.values(status.statuses ?? {}).some(
