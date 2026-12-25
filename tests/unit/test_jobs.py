@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import re
 import threading
+import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -398,6 +399,32 @@ class TestAJobQueuedDuringADrainStillRuns:
         late = asyncio.run(scenario())
 
         assert _job(state.sessions, late).status == "queued"
+
+
+class TestAClaimThatFailsPartWayThroughADrain:
+    def test_the_jobs_already_started_finish_before_the_error_reaches_the_caller(self, state, monkeypatch):
+        def slow(st, payload) -> dict:
+            time.sleep(0.2)
+            return {}
+
+        jobs._HANDLERS["t.slow"] = slow
+        job_id = jobs.enqueue(state.sessions, "t.slow")
+        claim, claims = jobs._claim, []
+
+        def claim_once(*args, **kwargs):
+            claims.append(1)
+            if len(claims) > 1:
+                raise RuntimeError("database is locked")
+            return claim(*args, **kwargs)
+
+        monkeypatch.setattr(jobs, "_claim", claim_once)
+
+        async def scenario() -> str:
+            with pytest.raises(RuntimeError, match="database is locked"):
+                await jobs.run_pending(state)
+            return _job(state.sessions, job_id).status
+
+        assert asyncio.run(scenario()) == "done"
 
 
 class TestShutdown:
