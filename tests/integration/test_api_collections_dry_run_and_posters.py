@@ -17,8 +17,6 @@ from shortlist.server.services import jobs, poster_service, theme_rotation
 from tests.integration.conftest import client  # noqa: F401
 from tests.integration.test_api_collections_ai_row import add_people, ai_row, author, explore  # noqa: F401
 
-pytestmark = pytest.mark.integration
-
 
 def _default(client: TestClient) -> dict:
     return next(c for c in client.get("/api/collections").json() if c["slug"] == DEFAULT_SLUG)

@@ -1233,7 +1233,7 @@ class TestAccountsThePrivacyLoopCannotVouchFor:
         )
 
         assert report.privacy_unchecked == []
-        assert report.unhideable_rows == {"kid": [11]}
+        assert report.unhideable_rows == {500: {"username": "kid", "found": [11]}}
 
     def test_an_account_with_no_profile_is_not_this_checks_business(self, ctx: EngineContext):
         """Its hide-list was written and read back by the loop itself; this check is for profiled ones."""

@@ -15,7 +15,7 @@ import dataclasses
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Literal
 
 from fastapi import HTTPException
@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from shortlist.engine.breaker import Breaker
 from shortlist.engine.curator import provider_configured
 from shortlist.engine.models import MediaType, TitleKey, UserProfile
+from shortlist.engine.timestamps import naive_utc
 from shortlist.engine.web_guidance import AiInstructions
 from shortlist.server.db.models import (
     Collection,
@@ -156,7 +157,7 @@ def rotate_themes(
     A ``dry_run`` reports what each person is due, with no AI call and nothing saved or promoted. Once the AI
     provider stops answering, people still waiting for a theme keep theirs; queued themes are still promoted.
     """
-    moment = _naive_utc(now)
+    moment = naive_utc(now)
     targets = rotation_targets(sessions)
     breaker = Breaker()
     deps = _Pass(
@@ -282,7 +283,7 @@ def promote_next(session: Session, collection_id: int, user_id: int, now: dateti
     _retire_all_current(session, collection_id, user_id)
     days = _theme_days(session.get(Collection, collection_id))
     upcoming.state = "current"
-    upcoming.started_at = _naive_utc(now)
+    upcoming.started_at = naive_utc(now)
     upcoming.due_at = upcoming.started_at + timedelta(days=days)
 
 
@@ -542,7 +543,7 @@ def queue_next(
     """
     if not checked:
         reject_person_title_clash(session, secrets, collection, user_id, theme)
-    moment = _naive_utc(now)
+    moment = naive_utc(now)
     session.query(ThemeHistory).filter(
         ThemeHistory.collection_id == collection.id, ThemeHistory.user_id == user_id, ThemeHistory.state == "next"
     ).delete()
@@ -682,14 +683,6 @@ def _log_failure(sessions, collection_id: int, user_id: int, error: Exception, *
         logger.exception("theme rotation: could not record the failure for collection {}", collection_id)
 
 
-def _naive_utc(moment: datetime) -> datetime:
-    """The DB keeps these timestamps as naive UTC."""
-    return moment.astimezone(UTC).replace(tzinfo=None) if moment.tzinfo else moment
-
-
-# --- Top-up: one extra AI call per theme, once someone has run out of its named titles (#138) ----------------
-
-
 def top_up_rows(sessions) -> list[int]:
     """The enabled AI rows whose lists could be topped up: not paused, and built per person from a theme."""
     with sessions() as session:
@@ -715,7 +708,7 @@ def _row_themes(session: Session, collection: Collection) -> dict[int, list[tupl
     for user in people:
         current = _history(session, collection.id, user.id)["current"]
         if current is not None and current.theme_id is not None:
-            themes.setdefault(current.theme_id, []).append((user.id, _naive_utc(current.started_at)))
+            themes.setdefault(current.theme_id, []).append((user.id, naive_utc(current.started_at)))
     return themes
 
 
@@ -724,7 +717,7 @@ def _saved_at(session: Session, theme: Theme) -> datetime:
     last_save = session.scalar(
         select(func.max(Event.ts)).where(Event.scope == "theme.build", Event.message["theme"].as_string() == theme.slug)
     )
-    stamps = [_naive_utc(t) for t in (theme.created_at, last_save) if t is not None]
+    stamps = [naive_utc(t) for t in (theme.created_at, last_save) if t is not None]
     return max(stamps)
 
 
@@ -741,7 +734,7 @@ def _unnamed_shown(session: Session, slug: str, user_id: int, theme: Theme, sinc
         .order_by(Run.id.desc())
         .limit(1)
     ).first()
-    if latest is None or _naive_utc(latest.started_at) <= since:
+    if latest is None or naive_utc(latest.started_at) <= since:
         return set()
     shown = session.execute(
         select(PickRow.tmdb_id, PickRow.media_type).where(
@@ -815,7 +808,7 @@ def top_up_themes(
     setup failure). The new picks are MERGED into the list; nothing the theme has is removed or changed.
     Returns how many themes were topped up. A dry run makes no call and writes nothing.
     """
-    moment = _naive_utc(now)
+    moment = naive_utc(now)
     breaker = Breaker()
     deps = _Pass(
         sessions=sessions, secrets=secrets, author=_watched(author, breaker), tools=call_once(tools), breaker=breaker

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -30,3 +32,40 @@ def newest_run_with(session: Session, key: str) -> Run | None:
         .order_by(Run.finished_at.desc())
         .first()
     )
+
+
+class Finding(NamedTuple):
+    """One account's entry in `unhideable_rows`, `filters_not_enforced` or `unreadable_filters`."""
+
+    #: None on a run recorded before these were keyed by account.
+    account_id: int | None
+    username: str
+    #: The ratingKeys it can see, or for an unreadable filter the reason.
+    found: list[int] | str
+
+
+def privacy_findings(stored: dict | None) -> list[Finding]:
+    """Every account's entry in one stored privacy finding, ordered by name.
+
+    Args:
+        stored: ``{account id: {"username", "found"}}``, or ``{username: found}`` from an older run.
+    """
+    findings = [
+        Finding(int(key), value["username"], value["found"]) if isinstance(value, dict) else Finding(None, key, value)
+        for key, value in (stored or {}).items()
+    ]
+    return sorted(findings, key=lambda f: (f.username.casefold(), f.username, f.account_id or 0))
+
+
+def findings_by_username(stored: dict | None) -> dict[str, list[int] | str]:
+    """`privacy_findings` for a reader that answers by name. Accounts sharing a name are merged, so neither
+    one's finding hides the other's."""
+    merged: dict = {}
+    for _, name, found in privacy_findings(stored):
+        if name not in merged:
+            merged[name] = found
+        elif isinstance(found, list):
+            merged[name] = sorted({*merged[name], *found})
+        else:
+            merged[name] = f"{merged[name]}; {found}"
+    return merged

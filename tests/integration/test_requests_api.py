@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 
 import httpx
-import pytest
 import respx
 from fastapi.testclient import TestClient
 
@@ -15,8 +14,6 @@ from shortlist.server.auth import SESSION_COOKIE
 from shortlist.server.db.models import Collection, Event, RequestCandidate
 from tests.integration.requests_support import _RADARR, FakeArr, FakeTmdb, _fake_requests_ctx
 from tests.integration.requests_support import client as client
-
-pytestmark = pytest.mark.integration
 
 
 def _inbox(client: TestClient) -> list[dict]:

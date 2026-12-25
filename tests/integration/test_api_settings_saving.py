@@ -10,8 +10,6 @@ from fastapi.testclient import TestClient
 
 from shortlist.server.settings_store import SettingsStore
 
-pytestmark = pytest.mark.integration
-
 
 def _plex_answers_as(monkeypatch, machine_id: str) -> list[str]:
     """Stand in for the PMS probe and return the addresses it was asked for."""

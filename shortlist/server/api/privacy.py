@@ -30,7 +30,7 @@ from fastapi import APIRouter, Depends, Request
 
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import RestrictionSnapshotRow, User, iso_utc
-from shortlist.server.run_measurements import newest_run_with
+from shortlist.server.run_measurements import findings_by_username, newest_run_with
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import privacy_status
 from shortlist.server.services.linked_server import linked_server
@@ -304,11 +304,7 @@ def _enforcement(session) -> dict:
     # any server the enforcement spot-check reads the PRE-write roster and measures nothing, while the 422 that
     # records an unhideable row fires normally.
     unhideable_run = newest_run_with(session, "unhideable_rows")
-    unhideable_out = (
-        {name: list(keys) for name, keys in ((unhideable_run.stats or {}).get("unhideable_rows") or {}).items()}
-        if unhideable_run
-        else {}
-    )
+    unhideable_out = findings_by_username((unhideable_run.stats or {}).get("unhideable_rows")) if unhideable_run else {}
     unhideable_fields = {
         "unhideable": unhideable_out,
         "unhideable_measured": unhideable_run is not None,
@@ -324,11 +320,11 @@ def _enforcement(session) -> dict:
             "not_enforced": {},
             **unhideable_fields,
         }
-    exposed = (run.stats or {}).get("filters_not_enforced") or {}
+    exposed = findings_by_username((run.stats or {}).get("filters_not_enforced"))
     return {
         "measured": True,
         "run_id": run.id,
         "measured_at": iso_utc(run.finished_at),
-        "not_enforced": {name: list(keys) for name, keys in exposed.items()},
+        "not_enforced": exposed,
         **unhideable_fields,
     }

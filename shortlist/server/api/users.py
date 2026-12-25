@@ -46,7 +46,7 @@ from shortlist.server.db.models import (
     iso_utc,
 )
 from shortlist.server.prefs import blocked_entries
-from shortlist.server.run_measurements import newest_run_with
+from shortlist.server.run_measurements import newest_run_with, privacy_findings
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs, report_service
 from shortlist.server.services.audit import actor_of, add_audit
@@ -239,18 +239,16 @@ def _watch_depths(session) -> dict[int, int]:
     return depths
 
 
-def _unhidden_row_counts(session) -> dict[str, int]:
-    """username -> how many of OTHER people's rows the last run found this account able to see.
+def _unhidden_row_counts(session) -> dict[int | str, int]:
+    """How many of OTHER people's rows the last run found each account able to see, keyed by Plex account id,
+    or by username on a run recorded before the id was stored.
 
     Plex refuses a label hide-list for a managed account with a parental Restriction Profile, so those
     accounts are left out of the privacy filters, and some of them can see collections. Each run measures it.
-
-    Keyed by username because that is the identifier the engine has at run time: the slug is ours, and
-    a nickname can change between the run and this request.
     """
     run = newest_run_with(session, "unhideable_rows")
-    exposed = ((run.stats or {}).get("unhideable_rows") or {}) if run else {}
-    return {name: len(keys) for name, keys in exposed.items()}
+    found = privacy_findings((run.stats or {}).get("unhideable_rows")) if run else []
+    return {f.username if f.account_id is None else f.account_id: len(f.found) for f in found}
 
 
 def _pick_watching(session: Session) -> dict[int, tuple[int, datetime | None]]:
@@ -325,7 +323,7 @@ def _user_payloads(session: Session, users: list[User]) -> list[dict]:
                 last[1] if last else None,
                 picks_watched_30d,
                 last_pick_watched_at,
-                exposed.get(user.username, 0),
+                exposed.get(user.plex_account_id, exposed.get(user.username, 0)),
             )
         )
     return out

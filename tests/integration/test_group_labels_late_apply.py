@@ -7,15 +7,12 @@ believes it.
 
 from __future__ import annotations
 
-import pytest
 from loguru import logger
 
 from shortlist.engine import group_labels
 from shortlist.engine.privacy import row_groups_of
 from tests.fakes.fake_plex import FakeUser
 from tests.integration import test_group_labels_trim as trim
-
-pytestmark = pytest.mark.integration
 
 LAG_S = 8.0
 
