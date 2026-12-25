@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from shortlist.server.schema_base import PassthroughModel
 
-# Under these names because the tools' tests replace them on this module.
-
 
 class StatusOut(PassthroughModel):
     enabled: bool

@@ -934,6 +934,18 @@ class TestRowSchedule:
 
         assert "30d" in text
 
+    def test_the_row_schedule_text_carries_each_next_refresh_date_whole(self, client):
+        with client.app.state.sessions() as session:
+            session.query(Collection).filter(Collection.slug == "picked").one().schedule = "0 4 * * *"
+            session.commit()
+        _enable(client)
+
+        body = client.get("/api/support/row-schedule").json()
+
+        dates = [r["next_refresh_at"][:10] for r in body["rows"] if r["next_refresh_at"]]
+        assert dates
+        assert all(date in body["text"] for date in dates)
+
     def test_a_hold_that_cannot_fire_says_so_rather_than_claiming_it_holds(self, client):
         """A row is rebuilt on its due night, so at its next due night its age is exactly its
         cadence — a hold only bites when it is strictly GREATER. Printing `rebuilds every 30d`
@@ -2772,6 +2784,14 @@ class TestOnlyWhatIsOnPlexCountsAsInARow:
         assert row["delivered"] == []
         assert row["delivered_before"] == {"row": "picked", "until": "run #7"}
         assert row["problem"] is False
+
+    def test_title_lookups_pasted_block_keeps_the_run_number(self, client):
+        self._dropped(client.app)
+        _enable(client)
+
+        text = client.get("/api/support/title", params={"q": "Old Favourite"}).json()["text"]
+
+        assert "until run #7" in text
 
 
 class TestATitleInTwoRows:

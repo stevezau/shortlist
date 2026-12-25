@@ -16,8 +16,6 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.services.context_builder import BUILT_FOR
-
-# Under these names because the tools' tests replace them on this module.
 from shortlist.server.services.pick_outcomes import live_pick_ids
 
 # --------------------------------------------------------------------------------------------
