@@ -157,7 +157,7 @@ class TestHistoryMixEndpoint:
 
     def test_the_mix_needs_the_owner(self, client: TestClient):
         client.cookies.clear()
-        assert client.get("/api/users/1/history-mix", params={"collection_id": 1}).status_code in (401, 403)
+        assert client.get("/api/users/1/history-mix", params={"collection_id": 1}).status_code == 401
 
     def test_it_matches_what_a_run_searches(self, client: TestClient, history, monkeypatch):
         """The endpoint and the run's `RowPolicy`, given the same row, person, settings and date.

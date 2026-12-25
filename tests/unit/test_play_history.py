@@ -10,35 +10,22 @@ including the two it produces that are easy to design around and wrong: no `gran
 attribute on episodes, and duplicate rows for one play.
 """
 
+# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
+
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
 from shortlist.engine.clients.plex_pms import PlexClient
 from tests.log_support import captured_messages
+from tests.unit.play_history_support import FIXTURE, _response, client  # noqa: F401
 
-FIXTURE = (Path(__file__).resolve().parents[1] / "fixtures" / "pms_play_history.xml.txt").read_text()
 SESSIONS = (Path(__file__).resolve().parents[1] / "fixtures" / "pms_active_sessions.xml.txt").read_text()
-
-
-@pytest.fixture
-def client():
-    with patch("shortlist.engine.clients.plex_pms.PlexServer"):
-        c = PlexClient("http://pms:32400", "tok")
-    c._server.url = lambda path, includeToken=True: f"http://pms:32400{path}"
-    return c
-
-
-def _response(text: str = FIXTURE) -> MagicMock:
-    r = MagicMock()
-    r.text = text
-    r.status_code = 200
-    return r
 
 
 def _log_of(text: str):

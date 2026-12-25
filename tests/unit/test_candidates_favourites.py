@@ -6,32 +6,18 @@ from shortlist.engine.candidates import GatherStats, gather_candidates
 from shortlist.engine.curator.base import build_web_prompt
 from shortlist.engine.taste import TastePrompt
 from tests.unit.candidates_support import (
+    TASTE,
     DictCache,
     FakeExtractingSearch,
     NativeCurator,
     TextCurator,
+    _gather,
     extracted,
     quiet_tmdb,
     seed,
 )
 
-TASTE = TastePrompt("What this person has watched. TASTE-MARKER", True)
 RECENT = TastePrompt("Recently watched (most recent first):\n- Pinned (2020)", False)
-
-
-def _gather(mock_tmdb, search, curator, seeds, stats, *, cache=None, **kwargs):
-    return gather_candidates(
-        quiet_tmdb(mock_tmdb),
-        seeds,
-        sources=["llm_web"],
-        curator=curator,
-        profile=SimpleNamespace(history=[]),
-        search=search,
-        web_search_mode="exa",
-        web_search_cache=cache or DictCache(),
-        stats=stats,
-        **kwargs,
-    )
 
 
 def test_favourites_are_searched_after_the_recent_seeds_and_marked_in_the_trace(mock_tmdb):

@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import re
-from base64 import urlsafe_b64encode
 from datetime import datetime
-from hashlib import sha256
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
@@ -20,6 +18,7 @@ from shortlist.server.assistant_auth.destinations import ConfiguredDestination
 from shortlist.server.assistant_auth.models import AssistantGrant
 from shortlist.server.db.models import Job, Run
 from shortlist.server.db.session import make_engine, make_session_factory
+from tests.assistant_oauth import pkce_challenge
 from tests.db_helpers import disposing_engine
 from tests.e2e.conftest import ShortlistApp
 
@@ -416,7 +415,7 @@ def test_oauth_roles_enforce_real_bearer_authority_and_keep_existing_grants(
     assert registration.status_code == 201, registration.text
     client_id = registration.json()["client_id"]
     verifier = "browser-consent-proof-" + "x" * 43
-    challenge = urlsafe_b64encode(sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    challenge = pkce_challenge(verifier)
     advertised = app.api("GET", "/.well-known/oauth-authorization-server")
     assert advertised.status_code == 200
     requested = set(advertised.json()["scopes_supported"])

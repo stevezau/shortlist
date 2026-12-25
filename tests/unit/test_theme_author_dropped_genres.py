@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from tests.log_support import captured_messages
-from tests.unit.test_theme_author import _answer, _author
+from tests.unit.theme_author_support import _answer, _author
 
 
 def test_a_tv_only_genre_is_logged_as_dropped():

@@ -21,7 +21,7 @@ from shortlist.server.services.watch_sync import WatchSync
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.api_events_support import assert_declared
 from tests.log_support import captured_messages
-from tests.unit.test_watch_sync import FakePms, _ctx, _history_of, _people, _sync, sessions
+from tests.unit.watch_sync_support import FakePms, _ctx, _history_of, _people, _sync, sessions
 
 __all__ = ["sessions"]
 

@@ -1,61 +1,18 @@
 """Browser credential handoffs expose presence only and remain bound to one grant."""
 
+# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
+
 from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
 
-from shortlist.server.assistant.connections import _CONNECTIONS, ConnectionService
-from shortlist.server.assistant_auth import AuthorizationDenied, Capability, GrantConstraints, GrantContext, GrantPreset
+from shortlist.server.assistant.connections import _CONNECTIONS
+from shortlist.server.assistant_auth import AuthorizationDenied, Capability
 from shortlist.server.assistant_auth.models import AssistantGrant
-from shortlist.server.db.models import CacheRow, Server, Setting
+from shortlist.server.db.models import CacheRow, Setting
 from shortlist.server.services.connection_checks import READ_ONLY_PROBES
-from tests.db_helpers import create_schema, disposing_engine
-
-
-@pytest.fixture
-def connections(principal):
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        state = SimpleNamespace(
-            sessions=sessionmaker(engine),
-            secrets=None,
-            assistant_auth=SimpleNamespace(oauth=SimpleNamespace(resource="https://example.test/shortlist/mcp")),
-        )
-        with state.sessions() as session:
-            # These cases exercise connection cards after setup; fresh-wizard routing is covered separately.
-            session.add(Setting(key="setup.completed", value={"v": True}))
-            session.add(Server(machine_id="connection-test", url="http://unused.invalid", owner_account_id=1))
-            session.add(
-                AssistantGrant(
-                    id=principal.grant_id,
-                    owner_account_id=principal.owner_account_id,
-                    client_id=principal.client_id,
-                    name=principal.name,
-                    preset=principal.preset.value,
-                    capabilities=[cap.value for cap in principal.capabilities],
-                    constraints=principal.constraints.as_dict(),
-                    revision=1,
-                )
-            )
-            session.commit()
-        yield ConnectionService(state)
-
-
-@pytest.fixture
-def principal():
-    return GrantContext(
-        grant_id="grant",
-        owner_account_id=1,
-        client_id="client",
-        name="Assistant",
-        preset=GrantPreset.OWNER_AUTOMATION,
-        capabilities=frozenset({Capability.CONNECTIONS_MANAGE}),
-        constraints=GrantConstraints(),
-        revision=1,
-    )
+from tests.unit.assistant_connections_support import connections, principal  # noqa: F401
 
 
 def test_handoff_is_browser_only_and_status_never_contains_secret(connections, principal):

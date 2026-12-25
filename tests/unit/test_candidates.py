@@ -37,16 +37,13 @@ from tests.unit.candidates_support import (
     FakeSnippetSearch,
     NativeCurator,
     TextCurator,
+    _DictCache,
     extracted,
     make_result,
     quiet_tmdb,
     seed,
     web_profile,
 )
-
-# test_web_search_outage.py imports these two from here under these names.
-_DictCache = DictCache
-_NonNativeCurator = TextCurator
 
 
 class _FakeTrakt:
