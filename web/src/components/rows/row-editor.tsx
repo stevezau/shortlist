@@ -37,7 +37,6 @@ import { RowShowDaysField } from "@/components/rows/row-show-days-field";
 import { RowDestructiveActions } from "@/components/rows/row-destructive-actions";
 import { RowSectionNavigation, type RowSection } from "@/components/rows/row-section-navigation";
 import { RowShelfPlacement } from "@/components/rows/row-shelf-placement";
-import { effectiveSources } from "@/components/rows/row-sources-field";
 import { TemplateVarsHint } from "@/components/rows/template-vars-hint";
 import { Segmented } from "@/components/segmented";
 import { RefreshDaysField } from "@/components/settings/refresh-days-field";
@@ -66,6 +65,7 @@ import {
   useSettings,
 } from "@/lib/queries";
 import { requestReadiness } from "@/lib/requests";
+import { effectiveSources } from "@/lib/sources";
 import {
   aiRowSettings,
   applyRowKind,

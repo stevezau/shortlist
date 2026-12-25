@@ -1,7 +1,7 @@
 """A credited AI web-search title ranks and reads like a similar title from its watch (#152)."""
 
 from shortlist.engine import ranking
-from shortlist.engine.models import Candidate, MediaType, Seed
+from shortlist.engine.models import Attribution, Candidate, MediaType, Seed
 from shortlist.engine.picker import build_picks, reason_for
 
 
@@ -73,7 +73,11 @@ def test_a_credited_title_scores_like_a_seeded_one():
 
 
 def test_the_reason_names_the_watch_that_found_a_credited_title():
-    assert reason_for(_web(1, credited=True)) == "Because you watched Watched 101: more drama"
+    credited = _web(1, credited=True)
+    # What the gather records once it has compared the title with the watch the reason names.
+    credited.attributions.append(Attribution("genre", "Watched 101", 101, "drama"))
+
+    assert reason_for(credited) == "Because you watched Watched 101: more drama"
     assert reason_for(_web(1, credited=False)) == "Found by web search"
 
 
