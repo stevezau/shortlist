@@ -103,6 +103,26 @@ describe("resolveRowName", () => {
 });
 
 describe("groupRunByRow", () => {
+  it("keeps one row's picks out of a row the person was due for and did not get", () => {
+    const picks = [{ title: "Sicario" }] as unknown as RunUserResult["picks"];
+    const { groups } = groupRunByRow(
+      run({
+        users: [
+          user({
+            picks,
+            breakdown: breakdown({ row_slug: "picked" }),
+            rows_considered: { picked: "due", because: "due" },
+          }),
+        ],
+      }),
+      CONFIG_NAMES,
+    );
+    const picksUnder = (slug: string) => groups.find((g) => g.slug === slug)?.people[0]?.result.picks;
+
+    expect(picksUnder("picked")).toEqual(picks);
+    expect(picksUnder("because")).toEqual([]);
+  });
+
   it("shows only the rows the run actually ran", () => {
     // Live run 41: one row selected. The engine scoped correctly, but listing every row that merely
     // EXISTS made a scoped run look like it had touched rows the operator never selected.

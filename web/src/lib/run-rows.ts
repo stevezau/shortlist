@@ -344,7 +344,6 @@ export function rowCounts(group: RunRowGroup): {
   failed: number;
   muted: number;
   notInAudience: number;
-  unrecorded: number;
 } {
   const counts = {
     people: group.people.length,
@@ -352,7 +351,6 @@ export function rowCounts(group: RunRowGroup): {
     failed: 0,
     muted: 0,
     notInAudience: 0,
-    unrecorded: 0,
   };
   for (const person of group.people) {
     if (person.result.status === "pending") continue;
@@ -364,7 +362,6 @@ export function rowCounts(group: RunRowGroup): {
       person.result.status === "ok"
     )
       counts.built += 1;
-    else if (person.decision === null) counts.unrecorded += 1;
   }
   return counts;
 }
@@ -399,9 +396,6 @@ export function rowSummary(group: RunRowGroup): string {
   if (c.failed) parts.push(`${c.failed} failed`);
   if (c.muted) parts.push(`${c.muted} muted`);
   if (c.notInAudience) parts.push(`${c.notInAudience} not in the audience`);
-  // Said out loud rather than folded in: a run from before the app recorded this cannot say why,
-  // and guessing would put a confident wrong answer on every historical run.
-  if (c.unrecorded) parts.push(`${c.unrecorded} not recorded`);
   return parts.join(" · ");
 }
 
