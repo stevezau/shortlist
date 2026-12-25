@@ -89,6 +89,9 @@ _RETRYABLE_SERVER_STATUS = frozenset({500, 502, 503, 504})
 #: ladder: the privacy phase writes a filter for EVERY account, so any per-account wait is paid ~46
 #: times over on a bad night, and after the first hard failure the run cannot promote regardless.
 _SERVER_5XX_TRIES = 2
+
+#: Attempts one filter write gets in all, whatever failed on each.
+_PUT_ATTEMPTS = 6
 #: Seconds `current_user` reuses the last list read. plex.tv returns every account each time, and a new
 #: person's first row writes to all of them while it holds the Plex write lock.
 CURRENT_USERS_REUSE_S = 5.0
@@ -133,6 +136,8 @@ class PlexTvClient:
         self._machine_id = machine_id
         self._floor = max(0.0, min_write_interval)  # fastest allowed spacing between writes
         self._pace = self._floor  # current adaptive spacing; grows on 429, decays on success
+        # Cleared for the client's life once a re-sent filter write also timed out: each costs a whole timeout.
+        self._resend_timeouts = True
         self._timeout = timeout
         self._last_write = 0.0
         # Cached `/api/home/users` lookup — profiles do not change during a run, and `list_users()` is
@@ -397,6 +402,14 @@ class PlexTvClient:
         Fires at the current pace (0 when healthy). A 429 widens the pace via ``_slow_down`` and
         retries — the next ``_throttle`` at the loop top enforces the new, larger spacing, so repeated
         429s back off exponentially. A clean write eases the pace back toward the floor.
+
+        A timeout is re-sent once: ``fields`` is the whole merged value, so a second PUT converges whether or
+        not the first was stored. Once a re-send has timed out too, this client stops re-sending.
+
+        Raises:
+            FilterWriteRefused: plex.tv answered 422.
+            RuntimeError: Any other refusal, or every attempt failed.
+            httpx.TimeoutException: No answer in time. The write may or may not have been stored.
         """
         # Before the first attempt, not after a clean one: a write that raised may still have been stored.
         self._last_read[1].pop(plex_account_id, None)
@@ -408,18 +421,33 @@ class PlexTvClient:
         # the most privacy-sensitive write path).
         last_failure = "no attempt was made"
         server_tries = 0
-        for attempt in range(6):
+        resent = False
+        for attempt in range(_PUT_ATTEMPTS):
+            last = attempt == _PUT_ATTEMPTS - 1
             self._throttle()
             try:
                 r = httpx.put(url, params=fields, headers=self._headers(), timeout=self._timeout)
             except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as e:
                 # The request provably never reached plex.tv, so re-sending the SAME pre-merged filter
-                # is safe (it's a full-value PUT, not a delta — rule 3's merge already happened). A
-                # read timeout is deliberately NOT retried here: the write may have applied.
+                # is safe (it's a full-value PUT, not a delta — rule 3's merge already happened).
                 logger.warning("plex.tv unreachable on filter write (attempt {}): {}", attempt + 1, type(e).__name__)
                 last_failure = f"plex.tv was unreachable ({type(e).__name__})"
+                if last:
+                    break
                 time.sleep(net_backoff)
                 net_backoff = http_retry.jittered(min(net_backoff * 2, 30.0))
+                continue
+            except httpx.TimeoutException:
+                # Sent, not answered: it may have been stored. No sleep, the timeout was the wait.
+                if resent:
+                    self._resend_timeouts = False
+                if resent or last or not self._resend_timeouts:
+                    raise
+                resent = True
+                logger.warning(
+                    "plex.tv did not answer the filter write for account {} in time; sending it once more",
+                    plex_account_id,
+                )
                 continue
             if r.status_code in (200, 201):
                 logger.debug("PUT {} {} -> {}", url, sorted(fields), r.status_code)
@@ -449,6 +477,8 @@ class PlexTvClient:
                 server_tries += 1
                 detail = redact(" ".join((r.text or "").split()))[:300]
                 last_failure = f"plex.tv returned HTTP {r.status_code}{f': {detail}' if detail else ''}"
+                if last:
+                    break
                 logger.warning(
                     "plex.tv HTTP {} on filter write (try {} of {}); retrying in {:.0f}s",
                     r.status_code,

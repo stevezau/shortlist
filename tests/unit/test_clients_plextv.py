@@ -474,14 +474,39 @@ class TestPlexTvClient:
         assert sleeps, "backoff ran before the retry"
 
     @respx.mock
-    def test_read_timeout_on_filter_write_is_not_retried(self):
-        # A read timeout MAY mean the write applied server-side; retrying could double-apply a
-        # restriction, so it must propagate on the first attempt (the double-apply guard).
+    def test_a_read_timeout_on_a_filter_write_is_re_sent_once_with_the_same_value(self):
+        # The PUT carries the whole merged filter, so sending it again converges whether or not the first landed.
         route = respx.put("https://plex.tv/api/users/100")
+        route.side_effect = [httpx.ReadTimeout("maybe applied"), httpx.Response(200)]
+        self._client().update_user_filters(100, {"filterMovies": "label!=Shortlist_a"})
+        assert [str(c.request.url) for c in route.calls] == [str(route.calls[0].request.url)] * 2
+        assert route.calls[0].request.url.params["filterMovies"] == "label!=Shortlist_a"
+
+    @respx.mock
+    def test_after_a_resend_that_also_times_out_the_client_stops_re_sending(self):
+        """Each timeout costs the whole 30s ceiling, so one hanging pass must not pay it twice per account."""
+        route = respx.put(url__startswith="https://plex.tv/api/users/")
         route.side_effect = httpx.ReadTimeout("maybe applied")
+        client = self._client()
         with pytest.raises(httpx.ReadTimeout):
+            client.update_user_filters(100, {"filterMovies": "x=y"})
+        assert len(route.calls) == 2
+        with pytest.raises(httpx.ReadTimeout):
+            client.update_user_filters(101, {"filterMovies": "x=y"})
+        assert len(route.calls) == 3
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        "failure", [httpx.ConnectError("never landed"), httpx.Response(503)], ids=["connect", "server-error"]
+    )
+    def test_the_last_failed_attempt_does_not_sleep(self, monkeypatch, failure):
+        sleeps: list[float] = []
+        monkeypatch.setattr(plextv_mod.time, "sleep", sleeps.append)
+        route = respx.put("https://plex.tv/api/users/100")
+        route.side_effect = [httpx.ConnectError("never landed")] * 5 + [failure]
+        with pytest.raises(RuntimeError, match="after 6 attempts"):
             self._client().update_user_filters(100, {"filterMovies": "x=y"})
-        assert len(route.calls) == 1, "no retry on a read timeout for a write"
+        assert len(sleeps) == 5
 
     @respx.mock
     def test_a_422_refusal_raises_filter_write_refused_after_one_request(self):
