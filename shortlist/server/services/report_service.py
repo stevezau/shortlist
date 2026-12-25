@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import String, case, cast, func, literal, or_, select
 from sqlalchemy.orm import Session
@@ -61,6 +61,30 @@ _PERSON_TITLE = cast(PickRow.user_id, String).concat("-").concat(_TITLE)
 # the Dropped tile exceed the Watched tile beside it: an abandonment with no start.
 _SHARED_TITLE = cast(SharedRowWatch.tmdb_id, String).concat("-").concat(SharedRowWatch.media_type)
 _SHARED_PERSON_TITLE = cast(SharedRowWatch.user_id, String).concat("-").concat(_SHARED_TITLE)
+
+
+def _monday_of(column):
+    """SQL: the Monday, as "YYYY-MM-DD", of the week ``column`` falls in."""
+    return func.date(column, "weekday 0", "-6 days")
+
+
+def _trend_weeks(today: date, first_pick: date | None, watched_by_week: dict[str, int]) -> list[date]:
+    """The Mondays the trend chart draws, oldest first, quiet weeks included.
+
+    Args:
+        today: Today, in UTC like the stored timestamps.
+        first_pick: When the oldest pick was made. A new install is not shown weeks of blanks before it.
+        watched_by_week: Watches keyed by :func:`_monday_of`; shared-row watches exist without any pick.
+    """
+    firsts = [date.fromisoformat(week) for week in watched_by_week]
+    if first_pick is not None:
+        firsts.append(first_pick)
+    if not firsts:
+        return []
+    this_week = today - timedelta(days=today.weekday())
+    first = min(firsts)
+    start = max(first - timedelta(days=first.weekday()), this_week - timedelta(weeks=TREND_WEEKS - 1))
+    return [start + timedelta(weeks=n) for n in range((this_week - start).days // 7 + 1)]
 
 
 def _rate(watched: int, delivered: int) -> float | None:
@@ -706,7 +730,7 @@ def resolve_outcomes(session: Session, since: datetime | None) -> dict[tuple[int
             # A TIE is the normal case here, not an edge: `_apply_outcomes` stamps the identical
             # `watched_at` onto every delivery row that was showing the title. With a strict `<` the
             # winner is whichever row the database happened to return first, and this query has no
-            # ORDER BY — so the row label on "Worth a look" and the recent-watches feed could differ
+            # ORDER BY — so the row label on the person's page and the recent-watches feed could differ
             # between two renders of the same data, which reads as the dashboard contradicting itself.
             #
             # Earliest delivery wins: the row that first put the title in front of them is the one
@@ -755,14 +779,15 @@ def resolve_outcomes(session: Session, since: datetime | None) -> dict[tuple[int
         )
         if watched and (entry["watched_at"] is None or watched < entry["watched_at"]):
             entry["watched_at"] = watched
+            row_from.pop(key, None)  # outright earlier, so later ties are between shared rows
             # The library is cleared with the row, not kept. A shared row is not in the personal row's
             # library, and `engagement` renders `namer.label(row, library)` — so keeping the old value
             # printed a shared TV row under a Movies label.
             entry["row"], entry["library"] = slug, ""
-        elif watched and watched == entry["watched_at"] and slug < entry["row"]:
-            # Same tie-break reasoning as the personal branch. A shared row has no per-person delivery
-            # time to order by, so slug alone is the rule — arbitrary, but STABLE, which is the
-            # property that was missing.
+        elif watched and watched == entry["watched_at"] and key not in row_from and slug < entry["row"]:
+            # A personal row keeps a tie with a shared one, as in the recent-watches feed: it carries the
+            # library. Between shared rows, which have no per-person delivery time, slug alone is the
+            # rule — arbitrary, but STABLE.
             entry["row"], entry["library"] = slug, ""
         if finished and (entry["finished_at"] is None or finished > entry["finished_at"]):
             entry["finished_at"] = finished
@@ -1071,8 +1096,8 @@ def effectiveness(session: Session, window: str) -> dict:
     # The trend ignores the window on purpose — see TREND_WEEKS. SHARED rows are folded in like
     # everywhere else that counts a WATCH: the chart sits directly under the Watched tile, and a bar
     # that omitted what the tile counted would read as the same number failing to add up.
-    _week = func.strftime("%Y-%W", PickRow.watched_at)
-    _shared_week = func.strftime("%Y-%W", SharedRowWatch.watched_at)
+    _week = _monday_of(PickRow.watched_at)
+    _shared_week = _monday_of(SharedRowWatch.watched_at)
     trend_by_week = _grouped_union(
         session,
         [_week.label("week")],
@@ -1082,7 +1107,7 @@ def effectiveness(session: Session, window: str) -> dict:
         _SHARED_PERSON_TITLE,
         [SharedRowWatch.watched_at.isnot(None)],
     )
-    trend_rows = sorted(trend_by_week.items())[-TREND_WEEKS:]
+    weeks = _trend_weeks(now.date(), first_pick_at.date() if first_pick_at else None, trend_by_week)
     # Of the picks CREDITED in each week, how many have since been finished — bucketed by
     # `watched_at`, the same key as the bar above, for the reason `_finished_in` explains: it is what
     # makes the segment a true subset of the column it is drawn inside.
@@ -1303,7 +1328,15 @@ def effectiveness(session: Session, window: str) -> dict:
             "errors_last": errors_last or 0,
         },
         "requests": requests,
-        "trend": [{"week": week, "watched": n, "finished": finished_by_week.get(week, 0)} for week, n in trend_rows],
+        "trend": [
+            {
+                # The wire form is "%Y-%W". A Monday is never in week 00, so a week spanning New Year has one label.
+                "week": monday.strftime("%Y-%W"),
+                "watched": trend_by_week.get(monday.isoformat(), 0),
+                "finished": finished_by_week.get(monday.isoformat(), 0),
+            }
+            for monday in weeks
+        ],
         "per_user": per_user,
         "per_row": per_row,
         "top_titles": [
@@ -1516,8 +1549,8 @@ def row_effectiveness(session: Session, slug: str, now: datetime | None = None) 
 def engagement(session: Session, window: str) -> dict:
     """What people did with their picks — the detail behind the Dropped tile.
 
-    The dashboard's "Worth a look" card reads ONLY the abandonments out of `people[].picks`, and the response is
-    `people` only.
+    An API-only report: no screen in the web app reads it. The response is `people` only, and each person's
+    picks are cut to 40.
 
     Every outcome comes from :func:`resolve_outcomes`, the same function the headline split reads, so
     the two can never disagree. `people` is "what did THIS
@@ -1551,15 +1584,14 @@ def engagement(session: Session, window: str) -> dict:
     # removed exactly the rows this page exists to show: a person with 45 finished picks and 5 fresh
     # drops saw forty "finished" and no drops at all, under a header reading "40 picks".
     #
-    # `dropped` leads `bounced`, and the order matters. The findings card
-    # keeps only `dropped` — a bounce is under 5%, too little to tell a wrong pick from a mis-click —
-    # so with bounces sorting first, one person with 40 or more of them in the window had every real
-    # abandonment truncated away before the frontend ever saw it. The card would then print
-    # "Everyone who got a pick watched something" beneath a tile counting those very drops.
+    # `dropped` leads `bounced`: a bounce is under 5%, too little to tell a wrong pick from a mis-click,
+    # so with bounces first, 40 of them would truncate away every real abandonment.
     order = {"dropped": 0, "bounced": 1, "finished": 2, "watching": 3}
     out_people = []
     for uid, entries in sorted(people.items(), key=lambda kv: -len(kv[1])):
-        entries.sort(key=lambda e: (order.get(e["outcome"], 9), e["observed_at"] or ""), reverse=False)
+        # Newest first within each outcome, so the cut below drops the oldest. Two passes of a stable sort.
+        entries.sort(key=lambda e: e["observed_at"] or "", reverse=True)
+        entries.sort(key=lambda e: order.get(e["outcome"], 9))
         out_people.append(
             {
                 "username": users[uid].username,
