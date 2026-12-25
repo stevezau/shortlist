@@ -76,6 +76,8 @@ class MdbListClient:
         # the client stops calling MDBList for the rest of its life and answers None instantly.
         self._consecutive_failures = 0
         self._circuit_open = False
+        # Sources already warned about for scoring above 10, so a run says it once rather than per title.
+        self._off_scale: set[str] = set()
 
     def rating(self, tmdb_id: int, media_type: MediaType, source: str) -> tuple[float, int] | None:
         """(rating 0..10, votes) for ``source`` on this title, or None if that source has no score.
@@ -83,6 +85,8 @@ class MdbListClient:
         Every source is fetched and cached together, so this is one API call per title regardless of
         which source is asked for, and zero calls once cached. Raises ``MdbListRateLimitError`` when
         the quota is spent (so the caller can alert); any other failure returns None (soft miss).
+        A score still above 10 after scaling is also None, so a source on an unexpected scale cannot pass
+        every title through the request gate.
         """
         key = f"{media_type.value}:{tmdb_id}"
         cached = self._cache.get(key)
@@ -99,7 +103,21 @@ class MdbListClient:
                 return None
             self._cache.set(key, json.dumps(by_source), RATING_CACHE_TTL_S)
         entry = by_source.get(source)
-        return (entry[0], entry[1]) if entry else None
+        if not entry:
+            return None
+        # Checked here rather than on the reply, so a value cached before this check existed is refused too.
+        if entry[0] > 10:
+            if source not in self._off_scale:
+                self._off_scale.add(source)
+                logger.warning(
+                    "MDBList returned a {} score above 10 ({}), so it is not on the scale Shortlist reads. "
+                    "Titles are left unrated by {}.",
+                    source,
+                    float(entry[0]),
+                    source,
+                )
+            return None
+        return entry[0], entry[1]
 
     def defer_recheck(self, tmdb_id: int, media_type: MediaType, ttl_s: int) -> None:
         """Keep this title's already-cached ratings for ``ttl_s`` instead of the usual week.

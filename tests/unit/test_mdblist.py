@@ -328,3 +328,24 @@ class TestAnUnreadableReply:
     def test_ping_of_a_user_body_that_is_not_an_object_just_says_connected(self):
         respx.get("https://api.mdblist.com/user").mock(return_value=httpx.Response(200, json=[1]))
         assert MdbListClient("k").ping() == "Connected to MDBList"
+
+
+class TestAScoreOffItsScale:
+    """`SCALE_100` says which sources MDBList reports out of 100. If it is wrong for one, every title would
+    clear the request gate, so a score above 10 after scaling is refused."""
+
+    @respx.mock
+    def test_it_is_refused_from_a_fresh_reply_and_from_the_cache_and_warned_once(self):
+        payload = {"ratings": [{"source": "trakt", "value": 79, "votes": 4000}]}
+        route = respx.get("https://api.mdblist.com/tmdb/movie/7").mock(return_value=httpx.Response(200, json=payload))
+        client = MdbListClient("k", cache=_DictCache())
+
+        with _warnings() as lines:
+            assert client.rating(7, MediaType.MOVIE, "trakt") is None
+            assert client.rating(7, MediaType.MOVIE, "trakt") is None
+
+        assert route.call_count == 1
+        assert [line for line in lines if "above 10" in line] == [
+            "MDBList returned a trakt score above 10 (79.0), so it is not on the scale Shortlist reads. "
+            "Titles are left unrated by trakt."
+        ]
