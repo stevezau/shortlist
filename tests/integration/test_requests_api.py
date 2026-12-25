@@ -62,8 +62,8 @@ class TestRequestsApi:
     def test_reject_marks_rejected_and_drops_from_pending(self, client: TestClient):
         body = client.post("/api/requests/reject", json={"ids": [1]}).json()
         assert body["rejected"] == 1
-        # Each inbox action now declares a Pydantic response model, and a model missing its one key
-        # would return `{}` with a 200 — the button would look like it worked and report nothing.
+        # The whole body: a handler that stopped returning its one key would answer `{}` with a 200, and the
+        # button would look like it worked and report nothing.
         assert set(body) == {"rejected"}
         rows = {r["tmdb_id"]: r for r in _inbox(client)}
         assert rows[10]["status"] == "rejected"
@@ -176,7 +176,7 @@ class TestRequestsApi:
         assert body["sent"] == 1 and fake.movie_calls == [(10, False)]
         assert fake.tag_calls == [{"kids", "sarah"}]  # the queued tags are applied on send
         # The per-title outcomes are how the owner sees WHY something didn't go, so the nested key
-        # set is asserted too — a response model that dropped `detail` would hide every skip reason.
+        # set is asserted too — a handler that stopped returning `detail` would hide every skip reason.
         assert set(body) == {"sent", "dry_run", "outcomes"}
         assert [set(o) for o in body["outcomes"]] == [{"id", "title", "status", "detail"}]
         rows = {r["tmdb_id"]: r for r in _inbox(client)}
