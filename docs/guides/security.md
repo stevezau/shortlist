@@ -42,7 +42,7 @@ To end every sign-in, for example after losing a laptop:
    too.
 2. Delete `/config/session.secret` and restart the container.
 3. Sign in with Plex and open **Settings → System → Single sign-on**. If it shows a connected account, select
-   **Disconnect**, even if you never set it up.
+   **Disconnect**. If you never set up single sign-on yourself, someone else connected that account.
 4. Regenerate the API token, or revoke it if you don't use it.
 5. Reconnect your assistants. Restarting with a new secret disconnected them.
 6. To use single sign-on again, check the provider address is yours, then connect your account.
