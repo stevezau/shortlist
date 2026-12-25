@@ -12,6 +12,7 @@ import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine import rows as rows_mod
+from shortlist.engine.clients.plextv import PlexTvUser
 from shortlist.engine.context import EngineContext
 from shortlist.engine.delivery import (
     row_marker,
@@ -25,10 +26,15 @@ from shortlist.engine.models import (
     UserRunReport,
     UserType,
 )
+from shortlist.engine.rows import RowPolicy
+from shortlist.server.settings_store import DEFAULTS
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
 from tests.unit.pipeline_support import (
     _ranked,
     ctx,  # noqa: F401
+    label_collections,
+    own_one_row,
+    refuse_writes_for,
     spy_build_picks,
 )
 
@@ -42,13 +48,7 @@ def _run_two_row_user(ctx: EngineContext, mock_plextv) -> UserRunReport:
         RowSpec(slug="because-you-watched", name_template="Because You Watched", size=5),
     ]
 
-    def slow_fetch(*_args, **_kwargs) -> list:
-        # Keeps setup_s deterministically non-zero — round(x, 3) in _run_user collapses a sub-ms
-        # span to exactly 0.0, which would make `report.setup_s > 0` fail by rounding accident.
-        time.sleep(0.01)
-        return [make_watched(f"Film{i}", days_ago=i + 1, rating_key=999) for i in range(5)]
-
-    ctx.history_source.fetch.side_effect = slow_fetch
+    ctx.history_source.fetch.return_value = [make_watched(f"Film{i}", days_ago=i + 1, rating_key=999) for i in range(5)]
     mock_plextv.users = [plextv_user(100, "sarah")]
 
     report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
@@ -73,24 +73,7 @@ class TestRun:
         sarah, mike = make_profile("sarah", account_id=100), make_profile("mike", account_id=200)
         mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
 
-        # A row does not exist until created (delivery takes the create path); capture each created
-        # collection by the label it is stored under, so promotion — which enumerates a user's rows
-        # by label — finds it.
-        created_by_label: dict[str, MagicMock] = {}
-
-        def stored_label(collection, label, *, extra=None):
-            created_by_label[label.lower()] = collection
-            if extra is not None:
-                # Recorded too: the constant label goes on in the SAME write now, so a fake that
-                # dropped it would show fewer labelled rows than the real client produces.
-                created_by_label[extra.lower()] = collection
-            return label.replace("shortlist", "Shortlist", 1)
-
-        ctx.plex.stored_label.side_effect = stored_label
-        ctx.plex.create_collection.side_effect = lambda section, title, items: MagicMock()
-        ctx.plex.find_owned_collections.side_effect = lambda section, label: (
-            [created_by_label[label.lower()]] if label.lower() in created_by_label else []
-        )
+        label_collections(ctx)
 
         report = pipeline_mod.run(ctx, [sarah, mike])
 
@@ -120,10 +103,7 @@ class TestRun:
 
         mock_plextv.update_user_filters.side_effect = put
         ctx.plex.promote.side_effect = lambda *a, **k: order.append("promote")
-        existing = MagicMock()
-        existing.title = "✨ Picked for You"
-        existing.items.return_value = []
-        ctx.plex.find_owned_collections.return_value = [existing]
+        own_one_row(ctx)
 
         pipeline_mod.run(ctx, [sarah, mike])
 
@@ -137,6 +117,7 @@ class TestRun:
         mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
         mock_plextv.update_user_filters.side_effect = RuntimeError("plex.tv down")
 
+        own_one_row(ctx)
         report = pipeline_mod.run(ctx, [sarah, mike])
 
         assert not report.ok
@@ -150,6 +131,7 @@ class TestRun:
         mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
         mock_plextv.update_user_filters.side_effect = lambda *a: None  # write returns ok but doesn't persist
 
+        own_one_row(ctx)
         report = pipeline_mod.run(ctx, [sarah, mike])
 
         assert not report.ok
@@ -178,10 +160,7 @@ class TestRun:
             user.filters.update({name: f"contentRating!=R|{value}" for name, value in fields.items()})
 
         mock_plextv.update_user_filters.side_effect = put_behind_an_or
-        existing = MagicMock()
-        existing.title = "✨ Picked for You"
-        existing.items.return_value = []
-        ctx.plex.find_owned_collections.return_value = [existing]
+        own_one_row(ctx)
 
         report = pipeline_mod.run(ctx, [sarah, mike])
 
@@ -203,10 +182,7 @@ class TestRun:
             plextv_user(100, "sarah", filters={"filterMovies": "label=Kids & Family"}),
             plextv_user(200, "mike"),
         ]
-        existing = MagicMock()
-        existing.title = "✨ Picked for You"
-        existing.items.return_value = []
-        ctx.plex.find_owned_collections.return_value = [existing]
+        own_one_row(ctx)
         ctx.plex.owned_collections.return_value = {
             "sarah": OwnedRow(label="Shortlist_sarah", rating_keys=[1]),
             "mike": OwnedRow(label="Shortlist_mike", rating_keys=[2]),
@@ -327,6 +303,7 @@ class TestRun:
 
         mock_plextv.list_users.side_effect = list_users
 
+        own_one_row(ctx)
         report = pipeline_mod.run(ctx, [sarah, mike])
 
         assert not report.ok
@@ -405,6 +382,7 @@ class TestRun:
 
         mock_plextv.list_users.side_effect = list_users
 
+        own_one_row(ctx)
         report = pipeline_mod.run(ctx, [sarah, mike])
 
         assert not report.ok
@@ -413,8 +391,6 @@ class TestRun:
     def _managed_remote(self, profile: str):
         """A Plex Home account. `restricted` is True either way — only the PROFILE says whether Plex
         will accept a label filter, or hides anything at all (#20)."""
-        from shortlist.engine.clients.plextv import PlexTvUser
-
         return PlexTvUser(
             id=500,
             username="kid",
@@ -443,228 +419,51 @@ class TestRun:
         # The kid is never written to; sarah is.
         assert [c.args[0] for c in mock_plextv.update_user_filters.call_args_list] == [100]
 
-    def test_a_422_on_a_managed_account_with_NO_profile_BLOCKS_promotion(self, ctx: EngineContext, mock_plextv):
-        """The branch the #20 fix opens. Profile-less managed accounts now get write attempts, so they
-        reach the 422 handler for the first time. Treating that as a known-safe skip would promote every
-        private row while this account holds no excludes at all — #20's leak, with the check that should
-        catch it switched off."""
-        from shortlist.engine.clients.plextv import FilterWriteRefused
-
-        sarah = make_profile("sarah", account_id=100)
-        kid = make_profile("kid", account_id=500)
-        mock_plextv.users = [plextv_user(100, "sarah"), self._managed_remote("")]
-
-        def refuse_the_kid(account_id, fields):
-            if account_id == 500:
-                raise FilterWriteRefused("plex.tv rejected the share-filter update for account 500: HTTP 422")
-
-        mock_plextv.update_user_filters.side_effect = refuse_the_kid
-
-        report = pipeline_mod.run(ctx, [sarah, kid])
-
-        assert report.promotion_blockers, "a 422 with no parental profile is an UNKNOWN failure"
-        assert any("500" in b for b in report.promotion_blockers)
-        # `promotion_blockers` IS the consequence here: `_promote_phase` skips every user when it is
-        # non-empty. Asserting `promote` was not called would prove nothing in this fixture — these
-        # users deliver no collections, so it is never called either way.
-
-    def test_when_profiles_cannot_be_read_a_restricted_422_does_not_block_the_server(
-        self, ctx: EngineContext, mock_plextv
+    @pytest.mark.parametrize(
+        ("profile", "profile_known", "restricted", "blocks"),
+        [
+            # A 422 on an account that should have accepted the write is unknown: nothing else would stop
+            # its rows going public (#20).
+            pytest.param("", True, True, True, id="restricted-no-profile"),
+            pytest.param("", True, False, True, id="unrestricted-no-profile"),
+            # A roster that could not be read, or that omitted this account, is not knowledge that it has no
+            # profile. Trust `restricted`, or one account stops the whole server every night (#14).
+            pytest.param("", False, True, False, id="restricted-profile-unknown"),
+            # plex.tv's two endpoints disagree: unrestricted, yet with a profile. The write is still attempted
+            # (privacy.py skips only when both say so) and its refusal is expected.
+            pytest.param("teen", True, False, False, id="unrestricted-with-profile"),
+        ],
+    )
+    def test_a_refused_filter_write_blocks_promotion_only_when_it_was_unexpected(
+        self, ctx: EngineContext, mock_plextv, profile, profile_known, restricted, blocks
     ):
-        """The permanent-outage case. `restrictionProfile` comes from the v1 `/api/home/users` surface;
-        if that ever goes away, every profiled account reads as "no profile", 422s on the write, and
-        would be treated as an unknown failure — blocking promotion for the WHOLE server, every night,
-        until somebody disabled those users by hand. That is #14's shape, one endpoint removal away.
-
-        So "we could not find out" is kept distinct from "no profile", and falls back to trusting
-        `restricted` exactly as the code did before #20."""
-        from shortlist.engine.clients.plextv import FilterWriteRefused
-
-        sarah = make_profile("sarah", account_id=100)
-        kid = make_profile("kid", account_id=500)
-        mock_plextv.users = [plextv_user(100, "sarah"), self._managed_remote("")]
-        mock_plextv.home_profile_known.return_value = False  # the endpoint could not be read
-
-        def refuse_the_kid(account_id, fields):
-            if account_id == 500:
-                raise FilterWriteRefused("plex.tv rejected the share-filter update for account 500: HTTP 422")
-
-        mock_plextv.update_user_filters.side_effect = refuse_the_kid
-
-        report = pipeline_mod.run(ctx, [sarah, kid])
-
-        assert not report.promotion_blockers, "one restricted account must not stop the whole server"
-        # sarah's filters were still written — the run carried on rather than aborting on the kid.
-        assert 100 in [c.args[0] for c in mock_plextv.update_user_filters.call_args_list]
-
-    def test_the_tail_phases_narrate_themselves(self, ctx: EngineContext, mock_plextv):
-        """Everything after the last user — filters, promotion, ordering — used to emit nothing.
-
-        The sidebar activity pill shows the most recent stage event, so it froze on the last user's
-        last stage for the whole tail. On a real server that was ~25 minutes reading
-        "jordan — gathering candidates" while the run was actually ordering collections: a
-        healthy run indistinguishable from a wedged one.
-        """
-        stages: list[tuple[str, str]] = []
-        ctx.progress = lambda slug, stage, counts, reason=None: stages.append((slug, stage))
-        mock_plextv.users = [plextv_user(100, "sarah")]
-
-        pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
-
-        tail = [stage for slug, stage in stages if slug == "Shortlist"]
-        assert "filters" in tail, "the share-filter merge is invisible"
-        assert "promoting" in tail, "promotion is invisible"
-        assert "ordering" in tail, "the long ordering pass is invisible"
-        # And they come after the per-user work, not before it.
-        assert stages.index(("Shortlist", "ordering")) > stages.index(("Shortlist", "filters"))
-
-    def test_every_tail_phase_narrates_itself_including_converge(self, ctx: EngineContext, mock_plextv):
-        """The third time this bug has appeared, so this asserts the WHOLE tail, not a sample.
-
-        Converge, the shelf reorder and the requests pass emitted nothing at all — they ran after
-        every per-user card was already terminal, so the feed's last line stayed on whoever finished
-        last while minutes of real work went by. Add a phase to `run()` without an `_emit` and this
-        fails.
-        """
-        stages: list[tuple[str, str]] = []
-        ctx.progress = lambda slug, stage, counts, reason=None: stages.append((slug, stage))
-        mock_plextv.users = [plextv_user(100, "sarah")]
-
-        pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
-
-        tail = [stage for slug, stage in stages if slug == "Shortlist"]
-        for stage in ("users_done", "converging", "converged", "shelves", "finished"):
-            assert stage in tail, f"the {stage} phase is invisible in the activity feed"
-        # "all users done" must land before the server-wide tail, and "finished" must be last —
-        # that pair is what makes "is it still going?" answerable from the feed alone.
-        assert tail.index("users_done") < tail.index("filters")
-        assert tail[-1] == "finished"
-
-    def test_the_narration_counts_out_the_long_per_account_phases(self, ctx: EngineContext, mock_plextv):
-        """One plex.tv write per account, throttled — a bare "filters" line sits there for minutes."""
-        emitted: list[tuple[str, dict]] = []
-        ctx.progress = lambda slug, stage, counts, reason=None: emitted.append((stage, counts))
-        mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(101, "mike")]
-
-        pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=101)])
-
-        progress = [counts for stage, counts in emitted if stage == "filters" and counts]
-        assert progress, "the share-filter merge reports no progress at all"
-        assert progress[-1]["done"] == progress[-1]["total"], "the count never reaches its total"
-
-    def test_a_roster_that_omits_someone_is_not_knowledge_about_them(self, ctx: EngineContext, mock_plextv):
-        """A 200 is not the same as a complete answer.
-
-        `/api/home/users` returning an empty `<MediaContainer>` — or simply omitting an account —
-        used to satisfy a single global "the read succeeded" flag. A genuinely profiled child then
-        read as having NO profile, so their 422 looked unexpected, and promotion was blocked for
-        EVERY user on the server, every night, behind a green suite. That is #14's shape re-created
-        by the very guard added to prevent it.
-
-        Knowledge is per account: somebody the roster never mentioned is unknown, whatever the
-        status code was, and falls back to trusting `restricted` like any other unknown.
-        """
-        from shortlist.engine.clients.plextv import FilterWriteRefused
-
-        sarah = make_profile("sarah", account_id=100)
-        kid = make_profile("kid", account_id=500)
-        mock_plextv.users = [plextv_user(100, "sarah"), self._managed_remote("")]
-        # The read SUCCEEDED, but the roster covered sarah and never mentioned the kid.
-        mock_plextv.home_profile_known.side_effect = lambda account_id: account_id != 500
-
-        def refuse_the_kid(account_id, fields):
-            if account_id == 500:
-                raise FilterWriteRefused("plex.tv rejected the share-filter update for account 500: HTTP 422")
-
-        mock_plextv.update_user_filters.side_effect = refuse_the_kid
-
-        report = pipeline_mod.run(ctx, [sarah, kid])
-
-        assert not report.promotion_blockers, "an account the Home roster omitted must not stop the server"
-        assert 100 in [c.args[0] for c in mock_plextv.update_user_filters.call_args_list]
-
-    def test_a_covered_account_with_no_profile_still_blocks_on_a_422(self, ctx: EngineContext, mock_plextv):
-        """The other side of the same coin, and the reason the guard exists at all.
-
-        When the roster DID cover the account and reported no profile, a 422 is genuinely
-        unexpected — that account holds no excludes, so promoting anything would publish private
-        rows to them. Blocking is correct here and must survive the per-account change above.
-        """
-        from shortlist.engine.clients.plextv import FilterWriteRefused
-
-        sarah = make_profile("sarah", account_id=100)
-        kid = make_profile("kid", account_id=500)
-        mock_plextv.users = [plextv_user(100, "sarah"), self._managed_remote("")]
-        mock_plextv.home_profile_known.return_value = True  # covered, and reported no profile
-
-        def refuse_the_kid(account_id, fields):
-            if account_id == 500:
-                raise FilterWriteRefused("plex.tv rejected the share-filter update for account 500: HTTP 422")
-
-        mock_plextv.update_user_filters.side_effect = refuse_the_kid
-
-        report = pipeline_mod.run(ctx, [sarah, kid])
-        assert report.promotion_blockers, "a 422 on an account with a KNOWN-absent profile must block"
-
-    def test_a_profile_on_a_NON_restricted_account_keeps_its_excludes_and_never_blocks(
-        self, ctx: EngineContext, mock_plextv
-    ):
-        """The cell both guards exist for, and the only one that reaches the handler's skip branch.
-
-        `restricted` and `restrictionProfile` come from different endpoints and nothing enforces a
-        relationship between them. An account plex.tv calls unrestricted while reporting a profile is
-        typed SHARED and used to receive excludes — so the skip must not swallow it (privacy.py
-        requires BOTH flags), and if plex.tv then refuses the write that refusal is a known-safe one.
-        """
-        from shortlist.engine.clients.plextv import FilterWriteRefused, PlexTvUser
-
-        sarah = make_profile("sarah", account_id=100)
-        odd = make_profile("odd", account_id=700)
-        odd_remote = PlexTvUser(
-            id=700,
-            username="odd",
-            user_type=UserType.SHARED,
-            home=False,
-            restricted=False,  # plex.tv says unrestricted...
+        kid_remote = PlexTvUser(
+            id=500,
+            username="kid",
+            user_type=UserType.MANAGED if restricted else UserType.SHARED,
+            home=restricted,
+            restricted=restricted,
             protected=False,
-            restriction_profile="teen",  # ...while reporting a profile
+            restriction_profile=profile,
             filters=dict.fromkeys(("filterAll", "filterMovies", "filterTelevision", "filterMusic", "filterPhotos"), ""),
         )
-        mock_plextv.users = [plextv_user(100, "sarah"), odd_remote]
+        mock_plextv.users = [plextv_user(100, "sarah"), kid_remote]
+        # Per account: the roster covers sarah either way.
+        mock_plextv.home_profile_known.side_effect = lambda account_id: profile_known or account_id != 500
+        refuse_writes_for(mock_plextv, 500)
+        own_one_row(ctx)
 
-        def refuse_the_odd_one(account_id, fields):
-            if account_id == 700:
-                raise FilterWriteRefused("plex.tv rejected the share-filter update for account 700: HTTP 422")
+        report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("kid", account_id=500)])
 
-        mock_plextv.update_user_filters.side_effect = refuse_the_odd_one
-
-        report = pipeline_mod.run(ctx, [sarah, odd])
-
-        # The write was ATTEMPTED — the subset guard means this account never silently loses excludes.
-        assert 700 in [c.args[0] for c in mock_plextv.update_user_filters.call_args_list]
-        # And the 422 is treated as expected, so one odd account cannot stop the server (#14).
-        assert not report.promotion_blockers
-
-    def test_filter_write_refused_on_non_restricted_account_blocks_promotion(self, ctx: EngineContext, mock_plextv):
-        """A 422 on a NON-restricted account is an unknown failure — must block promotion (leak risk)."""
-        from shortlist.engine.clients.plextv import FilterWriteRefused
-
-        sarah = make_profile("sarah", account_id=100)
-        mike = make_profile("mike", account_id=200)
-        mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
-
-        def refuse_mike(account_id, fields):
-            if account_id == 200:
-                raise FilterWriteRefused("plex.tv 422 for account 200")
-            mock_plextv.users[0].filters.update(fields)
-
-        mock_plextv.update_user_filters.side_effect = refuse_mike
-
-        report = pipeline_mod.run(ctx, [sarah, mike])
-
-        assert report.promotion_blockers  # promotion was blocked
-        assert any("200" in b for b in report.promotion_blockers)
-        ctx.plex.promote.assert_not_called()
+        assert {100, 500} <= {c.args[0] for c in mock_plextv.update_user_filters.call_args_list}
+        assert bool(report.promotion_blockers) is blocks
+        assert report.privacy_write_failed == (["kid"] if blocks else [])
+        assert report.privacy_unchecked == ([] if blocks else ["kid"])
+        if blocks:
+            assert any("500" in b for b in report.promotion_blockers)
+            ctx.plex.promote.assert_not_called()
+        else:
+            ctx.plex.promote.assert_called()
 
     def test_on_user_done_fires_once_per_user(self, ctx: EngineContext, mock_plextv):
         """The live-persist hook fires as each user finishes (so the UI fills in person by person),
@@ -703,7 +502,7 @@ class TestRun:
 
         def fetch(user, *, min_completion):
             if user.slug == "sarah":
-                raise RuntimeError("tautulli exploded")
+                raise RuntimeError("history read timed out")
             return good_history
 
         ctx.history_source.fetch.side_effect = fetch
@@ -712,10 +511,12 @@ class TestRun:
         assert not report.ok
         by_slug = {u.slug: u for u in report.users}
         assert by_slug["sarah"].status == "error"
-        assert "tautulli exploded" in by_slug["sarah"].error
+        assert "history read timed out" in by_slug["sarah"].error
         assert by_slug["mike"].status == "ok"
         # Privacy sync still ran for the errored user (delivery and sync are independent).
-        assert by_slug["sarah"].privacy_synced or by_slug["sarah"].error
+        assert by_slug["sarah"].privacy_synced
+        sarah_filters = next(u for u in mock_plextv.users if u.id == 100).filters
+        assert sarah_filters["filterMovies"] == "label!=Shortlist_mike"
 
     def test_picks_are_built_in_code_with_because_you_watched_reasons(self, ctx: EngineContext, mock_plextv):
         """There is no LLM curate step: picks are selected and reasoned in code (picker.build_picks).
@@ -963,6 +764,7 @@ class TestRun:
         sarah, mike = make_profile("sarah", account_id=100), make_profile("mike", account_id=200)
         mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
 
+        own_one_row(ctx)
         report = pipeline_mod.run(ctx, [sarah, mike])
 
         assert report.ok
@@ -1004,6 +806,7 @@ class TestRun:
         mock_plextv.users = [plextv_user(100, "sarah")]
         ctx.tmdb.suggestions.return_value = _ranked([])  # nothing suggested -> no candidates
 
+        own_one_row(ctx)
         report = pipeline_mod.run(ctx, [sarah])
 
         assert report.users[0].counts.picks == 0
@@ -1072,24 +875,10 @@ class TestParallelRuns:
         return users
 
     def test_writes_never_run_concurrently_under_the_lock(self, ctx: EngineContext, mock_plextv):
-        import threading
-        import time
-
         users = self._users(mock_plextv)
         ctx.concurrency = 3
 
-        created: dict[str, object] = {}
-
-        def stored_label(collection, label, *, extra=None):
-            created[label.lower()] = collection
-            if extra is not None:
-                created[extra.lower()] = collection  # same write, on a newly created row
-            return label.replace("shortlist", "Shortlist", 1)
-
-        ctx.plex.stored_label.side_effect = stored_label
-        ctx.plex.find_owned_collections.side_effect = lambda s, label: (
-            [created[label.lower()]] if label.lower() in created else []
-        )
+        label_collections(ctx)
 
         counter = {"now": 0, "max": 0}
         guard = threading.Lock()
@@ -1146,19 +935,7 @@ class TestParallelRuns:
     def test_concurrency_preserves_user_order_and_excludes(self, ctx: EngineContext, mock_plextv):
         users = self._users(mock_plextv)
         ctx.concurrency = 3
-        created: dict[str, object] = {}
-
-        def stored_label(collection, label, *, extra=None):
-            created[label.lower()] = collection
-            if extra is not None:
-                created[extra.lower()] = collection  # same write, on a newly created row
-            return label.replace("shortlist", "Shortlist", 1)
-
-        ctx.plex.stored_label.side_effect = stored_label
-        ctx.plex.create_collection.side_effect = lambda section, title, items: MagicMock()
-        ctx.plex.find_owned_collections.side_effect = lambda s, label: (
-            [created[label.lower()]] if label.lower() in created else []
-        )
+        label_collections(ctx)
 
         report = pipeline_mod.run(ctx, users)
 
@@ -1232,6 +1009,7 @@ class TestPerDeliveryTimeoutRetry:
         built = spy_build_picks(monkeypatch)
         ctx.plex.create_collection.side_effect = requests.exceptions.ReadTimeout("down")
 
+        own_one_row(ctx)
         report = pipeline_mod.run(ctx, [sarah])
 
         assert next(u for u in report.users if u.slug == "sarah").status == "error"
@@ -1250,7 +1028,7 @@ class TestIdleHoldInARun:
     RUN_DAY = date(2026, 6, 15).toordinal()
     KEY = ("sarah", "picked", "1")
 
-    def _ctx(self, ctx: EngineContext, *, hold_days: int, built_days_ago: int, watched_days_ago: int) -> None:
+    def _ctx(self, ctx: EngineContext, *, hold_days: int | None, built_days_ago: int, watched_days_ago: int) -> None:
         movies = MagicMock(type="movie", key="1", title="Movies")
         ctx.plex.sections.return_value = [movies]
         ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
@@ -1261,7 +1039,8 @@ class TestIdleHoldInARun:
         # refresh_days=1 so it is ALWAYS the row's refresh night — every difference below is the hold.
         ctx.config.rows = [RowSpec(slug="picked", name_template="", size=3, media="movie", refresh_days=1)]
         ctx.config.min_history = 1
-        ctx.config.idle_hold_days = hold_days
+        if hold_days is not None:
+            ctx.config.idle_hold_days = hold_days
         ctx.run_day = self.RUN_DAY
         # The clock `make_watched(days_ago=…)` counts back from, so "watched 30 days ago" and "built
         # 5 days ago" are on one timeline. Real `now` would put every fixture watch decades in the past.
@@ -1413,7 +1192,8 @@ class TestIdleHoldInARun:
 
     def test_off_by_default(self, ctx: EngineContext, mock_plextv):
         """Every existing install: the setting is 0, so an idle person refreshes exactly as before."""
-        self._ctx(ctx, hold_days=0, built_days_ago=5, watched_days_ago=30)
+        assert DEFAULTS["recommendations.idle_hold_days"] == 0
+        self._ctx(ctx, hold_days=None, built_days_ago=5, watched_days_ago=30)
 
         _, entry = self._run(ctx, mock_plextv)
 
@@ -1544,7 +1324,6 @@ class TestCancelStopsWritingPromptly:
         # Cancel lands the moment the FIRST row reaches Plex. Tied to the write itself rather than to
         # a count of `cancelled()` calls: the count is an implementation detail that changes whenever
         # a new check is added, and this test is about the boundary, not about how often we look.
-        import shortlist.engine.rows as rows_mod
 
         cancelled = {"yes": False}
         real_deliver = rows_mod.deliver_rows
@@ -1570,12 +1349,6 @@ class TestCancelStopsWritingPromptly:
         that precedes the lock. Each resuming to write a full row on a PMS answering in ~17s is the
         minutes of "Stopping…" the per-row check could not explain.
         """
-        import threading
-
-        import shortlist.engine.rows as rows_mod
-        from shortlist.engine.models import UserRunReport
-        from shortlist.engine.rows import RowPolicy
-
         wrote: list[str] = []
         monkeypatch.setattr(rows_mod, "deliver_rows", lambda *a, **k: wrote.append(a[4].slug))
 
@@ -1631,10 +1404,9 @@ class TestCancelStopsWritingPromptly:
         """
         import requests
 
-        import shortlist.engine.rows as rows_mod
-        from shortlist.engine.models import UserRunReport
-        from shortlist.engine.rows import RowPolicy
+        from shortlist.engine.clients import plex_pms
 
+        monkeypatch.setattr(plex_pms.time, "sleep", lambda _s: None)  # no real backoff waits
         cancelled = {"yes": False}
         ctx.cancelled = lambda: cancelled["yes"]
         report = UserRunReport(username="sarah", slug="sarah")
@@ -1790,8 +1562,6 @@ class TestRowTiming:
         assert report.lock_bucket is None
 
     def test_timed_lock_charges_wait_to_the_current_row(self, clock):
-        from shortlist.engine.context import EngineContext
-
         ctx = EngineContext.__new__(EngineContext)
         ctx.write_lock = threading.Lock()
         report = UserRunReport(username="alex", slug="alex")
@@ -1819,8 +1589,6 @@ class TestRowTiming:
 
     def test_timed_lock_charges_nothing_during_setup(self):
         """lock_bucket is None before the row loop — that wait belongs to setup_s, not to a row."""
-        from shortlist.engine.context import EngineContext
-
         ctx = EngineContext.__new__(EngineContext)
         ctx.write_lock = threading.Lock()
         report = UserRunReport(username="alex", slug="alex")

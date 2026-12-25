@@ -22,7 +22,8 @@ from shortlist.engine.models import (
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
 from tests.unit.pipeline_support import (
     _ranked,
-    ctx,  # noqa: F401
+    ctx,  # noqa: F401,
+    label_collections,
     spy_build_picks,
 )
 
@@ -1036,25 +1037,13 @@ class TestSharedRowsAndRunControl:
         cancelled = {"yes": False}
         ctx.cancelled = lambda: cancelled["yes"]
 
-        created_by_label: dict[str, MagicMock] = {}
-
-        def stored_label(collection, label, *, extra=None):
-            created_by_label[label.lower()] = collection
-            if extra is not None:
-                # Recorded too: the constant label goes on in the SAME write now, so a fake that
-                # dropped it would show fewer labelled rows than the real client produces.
-                created_by_label[extra.lower()] = collection
-            return label.replace("shortlist", "Shortlist", 1)
+        label_collections(ctx)
 
         def create_collection(section, title, items):
             cancelled["yes"] = True
             return MagicMock()
 
-        ctx.plex.stored_label.side_effect = stored_label
         ctx.plex.create_collection.side_effect = create_collection
-        ctx.plex.find_owned_collections.side_effect = lambda section, label: (
-            [created_by_label[label.lower()]] if label.lower() in created_by_label else []
-        )
 
         report = pipeline_mod.run(ctx, [sarah, mike])
 

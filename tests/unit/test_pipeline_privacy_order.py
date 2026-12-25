@@ -1247,40 +1247,6 @@ class TestAccountsThePrivacyLoopCannotVouchFor:
         assert report.privacy_write_failed == []
         assert report.privacy_left_alone == []
 
-    def test_a_refused_write_on_an_account_whose_profile_could_not_be_read_is_unchecked(
-        self, ctx: EngineContext, mock_plextv
-    ):
-        """The profile-unknown arm skips the account as expected — no exclude written, nothing looked
-        through, so the run cannot vouch for it either."""
-        mock_plextv.users = [plextv_user(100, "sarah"), _profiled_remote("")]
-        mock_plextv.home_profile_known.return_value = False
-
-        def refuse_the_kid(account_id, fields):
-            if account_id == 500:
-                raise FilterWriteRefused("plex.tv rejected the share-filter update for account 500: HTTP 422")
-
-        mock_plextv.update_user_filters.side_effect = refuse_the_kid
-
-        report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("kid", account_id=500)])
-
-        assert not report.promotion_blockers
-        assert report.privacy_unchecked == ["kid"]
-
-    def test_an_account_whose_filter_write_plex_refused_is_recorded(self, ctx: EngineContext, mock_plextv):
-        mock_plextv.users = [plextv_user(100, "sarah"), _profiled_remote("")]
-
-        def refuse_the_kid(account_id, fields):
-            if account_id == 500:
-                raise FilterWriteRefused("plex.tv rejected the share-filter update for account 500: HTTP 422")
-
-        mock_plextv.update_user_filters.side_effect = refuse_the_kid
-
-        report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("kid", account_id=500)])
-
-        assert report.promotion_blockers
-        assert report.privacy_write_failed == ["kid"]
-        assert report.privacy_unchecked == []
-
     def test_an_account_whose_filter_write_raised_is_recorded(self, ctx: EngineContext, mock_plextv):
         mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(300, "jess")]
 

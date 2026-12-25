@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 
 import shortlist.engine.picker as picker_mod
+from shortlist.engine.clients.plextv import FilterWriteRefused
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
     EngineConfig,
@@ -35,6 +36,47 @@ def spy_build_picks(monkeypatch) -> list[list]:
 
     monkeypatch.setattr(picker_mod, "build_picks", spy)
     return calls
+
+
+def label_collections(ctx: EngineContext) -> None:
+    """Make the fake server remember the labels each new collection is stored under, so promotion and the
+    privacy sync — which enumerate a person's rows by label — find the rows a run creates."""
+    by_label: dict[str, object] = {}
+
+    def stored_label(collection, label, *, extra=None):
+        by_label[label.lower()] = collection
+        if extra is not None:
+            # The constant label goes on in the same write on a new row; dropping it would show fewer
+            # labelled rows than the real client produces.
+            by_label[extra.lower()] = collection
+        return label.replace("shortlist", "Shortlist", 1)
+
+    ctx.plex.stored_label.side_effect = stored_label
+    ctx.plex.create_collection.side_effect = lambda section, title, items: MagicMock(items=items, title=title)
+    ctx.plex.find_owned_collections.side_effect = lambda section, label: (
+        [by_label[label.lower()]] if label.lower() in by_label else []
+    )
+
+
+def own_one_row(ctx: EngineContext) -> None:
+    """Give the server one existing collection. Without it promotion has nothing to promote, and
+    `promote.assert_not_called()` passes however broken the gate is."""
+    existing = MagicMock()
+    existing.title = "✨ Picked for You"
+    existing.items.return_value = []
+    ctx.plex.find_owned_collections.return_value = [existing]
+
+
+def refuse_writes_for(mock_plextv, account_id: int) -> None:
+    """plex.tv answers 422 for this account and keeps every other account's write."""
+    keep = mock_plextv.update_user_filters.side_effect
+
+    def write(target, fields):
+        if target == account_id:
+            raise FilterWriteRefused(f"plex.tv rejected the share-filter update for account {target}: HTTP 422")
+        keep(target, fields)
+
+    mock_plextv.update_user_filters.side_effect = write
 
 
 @pytest.fixture

@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import date, timedelta
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -16,7 +15,10 @@ from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import MediaType, Pick, RequestSources, RowSpec, SeerrTarget, UserRunReport
 from shortlist.engine.watchlist_row import WatchlistLedger, WatchlistTitle
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
-from tests.unit.pipeline_support import ctx  # noqa: F401
+from tests.unit.pipeline_support import (
+    ctx,  # noqa: F401
+    label_collections,
+)
 
 SEERR = RequestSources(overseerr=SeerrTarget(url="http://s", api_key="k"))
 
@@ -168,17 +170,7 @@ class TestWatchlistRow:
             },
             read={100, 200},
         )
-        created_by_label: dict[str, object] = {}
-
-        def stored_label(collection, label, *, extra=None):
-            created_by_label[label.lower()] = collection
-            return label.replace("shortlist", "Shortlist", 1)
-
-        ctx.plex.stored_label.side_effect = stored_label
-        ctx.plex.create_collection.side_effect = lambda section, title, items: MagicMock(items=items, title=title)
-        ctx.plex.find_owned_collections.side_effect = lambda section, label: (
-            [created_by_label[label.lower()]] if label.lower() in created_by_label else []
-        )
+        label_collections(ctx)
 
         report = pipeline_mod.run(ctx, [sarah, mike])
 
