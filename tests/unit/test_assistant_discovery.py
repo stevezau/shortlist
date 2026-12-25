@@ -295,3 +295,24 @@ def test_instance_workflow_reflects_effective_oauth_scope_within_manage_role(ser
     assert data["access_role"] == "manage"
     assert data["workflow"] == ["discover", "read"]
     assert "provider_call_quota" not in data
+
+
+def test_an_all_libraries_row_is_outside_a_library_limited_grant(service, principal):
+    """An empty `library_keys` means every library, which a connection limited to some does not cover."""
+    from shortlist.server.assistant_auth import AuthorizationDenied
+
+    with service.state.sessions() as session:
+        session.get(Collection, 2).library_keys = []
+        session.get(Collection, 1).avoid_rows = ["private"]
+        session.commit()
+    scoped = replace(
+        principal,
+        constraints=replace(principal.constraints, row_ids=frozenset({1, 2}), include_future_libraries=False),
+    )
+
+    with pytest.raises(AuthorizationDenied):
+        service.row(scoped, 2)
+    referring = service.row(scoped, 1)
+
+    assert "avoid_rows" not in referring.data["fields"]
+    assert referring.data["redacted_fields"]["avoid_rows"]
