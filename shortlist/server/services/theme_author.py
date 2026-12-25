@@ -25,6 +25,7 @@ from shortlist.engine.themes import GENRE_IDS_BY_NAME, ThemePick, ThemeSpec, loa
 __all__ = [
     "BUILD_SYSTEM_GUIDANCE",
     "BUILD_SYSTEM_MECHANICS",
+    "PREVIEW_MAX_DETAILS",
     "ThemeAuthorError",
     "ThemeDiff",
     "ThemeDraft",
@@ -62,6 +63,8 @@ _REPLY_TOKENS = 8000
 _UNREADABLE = "The AI's answer was not a theme Shortlist could read. Try again, or reword the brief."
 _CUT_OFF = "The AI's answer was cut off or unreadable. Try again, or pick a provider that gives longer replies."
 _CHECK_FAILED = "TMDB or Plex didn't answer while the list was being checked. Try again."
+#: Running-time lookups a preview makes before it stops and leaves the rest to the nightly run.
+PREVIEW_MAX_DETAILS = 400
 _MAX_REASON = 160
 _MAX_TITLES = 60
 _MAX_PICKS = 200  # `ThemeIn.picks`' max_length: a longer theme cannot be saved

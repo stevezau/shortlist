@@ -28,6 +28,7 @@ from shortlist.server.services.library_index import library_index
 from shortlist.server.services.theme_author import (
     BUILD_SYSTEM_GUIDANCE,
     BUILD_SYSTEM_MECHANICS,
+    PREVIEW_MAX_DETAILS,
     ThemeAuthorError,
     author_theme,
     diff_themes,
@@ -44,17 +45,14 @@ from shortlist.server.services.theme_models import (
     row_view,
     spec_view,
 )
-from shortlist.server.services.theme_store import pick_titles, spec_from_row
+from shortlist.server.services.theme_store import PAUSED, pick_titles, spec_from_row
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/themes", tags=["themes"], dependencies=[Depends(require_owner)])
 
 _NO_AI = "Writing a theme needs an AI provider. Add one in Settings, then try again."
-PAUSED = "AI is paused for this row. Resume it from the row's menu to write or refine its theme."
 _NO_PROVIDERS = ("", "none", "null")
 _MAX_GUIDANCE = 4000
-#: Running-time lookups a preview makes before it stops and leaves the rest to the nightly run.
-PREVIEW_MAX_DETAILS = 400
 
 
 class ThemeOut(PassthroughModel):
