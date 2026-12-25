@@ -96,27 +96,29 @@ export function HistoryMixView({
   const blocked = changed ?? blockedSeeds(user.prefs);
   const busy = block.isPending || unblock.isPending;
 
+  const showBlocked = { onSuccess: (r: { blocked_seeds: BlockedSeed[] }) => setChanged(r.blocked_seeds) };
+  const sendBlock = (seed: Parameters<typeof block.mutate>[0]) => block.mutate(seed, showBlocked);
+  const sendUnblock = (seed: Parameters<typeof unblock.mutate>[0]) => unblock.mutate(seed, showBlocked);
+
   const toggle = (item: HistoryMixItem) => {
     if (item.tmdb_id === null) return;
     // One message covers both changes, so an older failure must not outlive this attempt.
     block.reset();
     unblock.reset();
     if (isSeedBlocked(blocked, item.tmdb_id, item.media_type)) {
-      unblock.mutate(
-        { tmdbId: item.tmdb_id, mediaType: item.media_type },
-        { onSuccess: (r) => setChanged(r.blocked_seeds) },
-      );
+      sendUnblock({ tmdbId: item.tmdb_id, mediaType: item.media_type });
     } else {
-      block.mutate(
-        { tmdbId: item.tmdb_id, title: item.title, mediaType: item.media_type, year: item.year ?? undefined },
-        { onSuccess: (r) => setChanged(r.blocked_seeds) },
-      );
+      sendBlock({ tmdbId: item.tmdb_id, title: item.title, mediaType: item.media_type, year: item.year ?? undefined });
     }
   };
 
   const recent = showAllRecent ? mix.recent : mix.recent.slice(0, RECENT_SHOWN);
   const hidden = mix.recent.length - recent.length;
-  const failed = block.isError ? block : unblock.isError ? unblock : null;
+  const failed = block.isError
+    ? { error: block.error, retry: () => sendBlock(block.variables) }
+    : unblock.isError
+      ? { error: unblock.error, retry: () => sendUnblock(unblock.variables) }
+      : null;
 
   const list = (items: HistoryMixItem[]) => (
     <ul className="divide-y">
@@ -159,7 +161,7 @@ export function HistoryMixView({
         </MixGroup>
       )}
       {failed && (
-        <MutationAlert error={failed.error} fallback="Couldn’t change that. Try again." />
+        <MutationAlert error={failed.error} fallback="Couldn’t change that. Try again." onRetry={failed.retry} />
       )}
     </div>
   );

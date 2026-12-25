@@ -48,3 +48,20 @@ it("drops a failed block's message once a later change works", async () => {
   await screen.findByRole("button", { name: /Block title Alpha/ });
   await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
 });
+
+it("sends a refused block again when asked, and shows it as blocked", async () => {
+  blockSeed
+    .mockReset()
+    .mockRejectedValueOnce(new ApiError(500, "Database is busy."))
+    .mockResolvedValue({ blocked_seeds: [{ tmdb_id: 1, title: "Alpha" }] });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <HistoryMixView user={makeUser()} collectionId={3} />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(await screen.findByRole("button", { name: /Block title Alpha/ }));
+  await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+  expect(await screen.findByRole("button", { name: "Undo Alpha" })).toBeInTheDocument();
+  expect(blockSeed).toHaveBeenCalledTimes(2);
+});

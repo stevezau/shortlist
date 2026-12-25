@@ -65,9 +65,15 @@ describe("UserDetailHeader pause hint", () => {
 });
 
 describe("UserDetailHeader pause switch", () => {
-  it("is named by the person's name shown in the heading, not their Plex username", () => {
-    renderHeader({ ...SARAH, display_name: "Sally" });
-    expect(screen.getByRole("switch", { name: "Pause or resume Sally" })).toBeInTheDocument();
+  it("is named by the word printed beside it", () => {
+    renderHeader(SARAH);
+    expect(screen.getByRole("switch", { name: "Active" })).toBeChecked();
+  });
+
+  it("describes a paused person with the sentence beside it, without putting it in the name", () => {
+    renderHeader({ ...SARAH, prefs: { paused: true } });
+    const pause = screen.getByRole("switch", { name: "Active" });
+    expect(pause).toHaveAccessibleDescription("Their rows are off Home and runs skip them until you resume.");
   });
 });
 
