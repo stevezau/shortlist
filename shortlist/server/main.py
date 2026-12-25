@@ -13,13 +13,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 from loguru import logger
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.responses import FileResponse, HTMLResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 import shortlist
 from shortlist.logging_config import configure_logging, normalize_level
@@ -56,7 +56,7 @@ from shortlist.server.services.run_service import RunService, missed_by_restart
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.sse import EventBus, close_on_stop_signals
 from shortlist.server.services.watch_stream import WatchStream
-from shortlist.server.settings_store import SECRET_KEYS, SettingsStore
+from shortlist.server.settings_store import SECRET_KEYS, SettingsStore, UnreadableSecret
 
 WEB_DIST = Path(__file__).parent.parent.parent / "web" / "dist"
 
@@ -607,6 +607,11 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
     app.state.config_dir = config_dir
     app.state.background = background
     app.add_middleware(_SecurityHeaders)
+
+    async def unreadable_secret(_request: Request, exc: UnreadableSecret) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=409)
+
+    app.add_exception_handler(UnreadableSecret, unreadable_secret)
 
     # Added last so it runs first, before routing.
     app_base_path = base_path_from_env()

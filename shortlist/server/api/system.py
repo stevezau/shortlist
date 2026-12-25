@@ -99,6 +99,7 @@ class ApiTokenStatusOut(PassthroughModel):
     enabled: bool
     created_at: str | None
     token: str | None
+    unreadable: bool  # a token is stored, but this secret.key cannot decrypt it
 
 
 @_authed.get("/api-token", response_model=ApiTokenStatusOut)
@@ -108,11 +109,12 @@ async def api_token_status(request: Request) -> dict:
     """
     with request.app.state.sessions() as session:
         store = SettingsStore(session, request.app.state.secrets)
-        token = store.get(API_TOKEN_KEY)
+        token = store.readable_secret(API_TOKEN_KEY)
         return {
             "enabled": bool(token),
             "created_at": store.get(_TOKEN_CREATED_KEY) or None,
             "token": token or None,
+            "unreadable": token is None,
         }
 
 

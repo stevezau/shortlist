@@ -435,7 +435,7 @@ class TestApiToken:
         assert status["token"] == token
         # All three key sets spelled out: these endpoints declare response models now, and dropping
         # `token` here would make the reveal button show nothing while still reporting "enabled".
-        assert set(status) == {"enabled", "created_at", "token"}
+        assert set(status) == {"enabled", "created_at", "token", "unreadable"}
 
         # …but it must NEVER surface via the general settings endpoint (private + secret).
         settings = client.get("/api/settings").json()
@@ -457,7 +457,7 @@ class TestApiToken:
         assert bare.get("/api/users", headers={"Authorization": f"Bearer {token}"}).status_code == 401
         # The unset branch of the status shape: same three keys, nothing to reveal.
         after = client.get("/api/system/api-token").json()
-        assert after == {"enabled": False, "created_at": None, "token": None}
+        assert after == {"enabled": False, "created_at": None, "token": None, "unreadable": False}
 
     def test_a_bad_bearer_fails_closed_even_with_a_valid_owner_cookie(self, client: TestClient):
         # `client` carries a valid owner cookie + CSRF. A wrong Bearer must NOT fall through to it —

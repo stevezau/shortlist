@@ -8,7 +8,6 @@ from collections.abc import Callable, Mapping
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
-from cryptography.fernet import InvalidToken
 from fastapi import HTTPException
 
 from shortlist.engine.candidates import EXTERNAL_SEARCH_MODES
@@ -26,15 +25,12 @@ from shortlist.engine.placeholders import refusal
 from shortlist.engine.web_guidance import MAX_INSTRUCTIONS_CHARS
 from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.scheduler import DEFAULT_CRONS, crontab_trigger
-from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, SECRET_KEYS, SettingsStore
-
-# Private keys (e.g. the API token) are managed only via their own endpoints — never settable here,
-# even though the token is a SECRET_KEY (which would otherwise make it PUT-able).
-KNOWN_KEYS = (set(DEFAULTS) | SECRET_KEYS) - PRIVATE_KEYS
-
-
-# The UI round-trips this in place of a secret it never received, so it means "leave it alone".
-REDACTED_PLACEHOLDER = "•••••"
+from shortlist.server.settings_store import (
+    REDACTED_PLACEHOLDER,
+    SECRET_KEYS,
+    SettingsStore,
+    UnreadableSecret,
+)
 
 # What a secret's before/after reads as in the audit trail. The FACT of the change is auditable
 # (rule 10); the value never is, in either direction (rule 9).
@@ -78,7 +74,7 @@ def stored_value(store: SettingsStore, key: str) -> object:
     """
     try:
         return store.get(key)
-    except InvalidToken:
+    except UnreadableSecret:
         return _UNREADABLE_SECRET
 
 

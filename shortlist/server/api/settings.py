@@ -31,12 +31,17 @@ from shortlist.server.services.connection_choices import (
 )
 from shortlist.server.services.plex_reachability import error_text
 from shortlist.server.services.settings_validation import (
-    KNOWN_KEYS,
-    REDACTED_PLACEHOLDER,
     reject_blocked_urls,
     validate_values,
 )
-from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, SECRET_KEYS, SettingsStore
+from shortlist.server.settings_store import (
+    DEFAULTS,
+    KNOWN_KEYS,
+    PRIVATE_KEYS,
+    REDACTED_PLACEHOLDER,
+    SECRET_KEYS,
+    SettingsStore,
+)
 
 router = APIRouter(prefix="/settings", tags=["settings"], dependencies=[Depends(require_owner)])
 
@@ -81,7 +86,10 @@ async def _reject_a_different_server(state, values: dict[str, object]) -> None:
         # that as "unreachable" and lets a different server through.
         url = str(values.get("plex.url") or store.get("plex.url") or "").strip()
         token = values.get("plex.token")
-        token = str(store.get("plex.token") or "") if token in (None, REDACTED_PLACEHOLDER) else str(token)
+        # An unreadable saved token cannot ask a server who it is, and must not stop the address being fixed.
+        if token in (None, REDACTED_PLACEHOLDER):
+            token = store.readable_secret("plex.token")
+        token = str(token or "")
     if not url or not token:
         return
 
@@ -110,9 +118,8 @@ class SettingsOut(PassthroughModel):
     redacted to "•••••".
     """
 
-    # Declares no fields on purpose: the key set is open (settings_store.DEFAULTS plus database rows, minus
-    # PRIVATE_KEYS), so listing it here would be a second copy of DEFAULTS that goes stale. extra="allow" passes
-    # every key through.
+    # Declares no fields on purpose: the keys are settings_store.KNOWN_KEYS, and listing them here would be a
+    # second copy that goes stale. extra="allow" passes every key through.
 
 
 @router.get("", response_model=SettingsOut)

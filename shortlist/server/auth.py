@@ -169,10 +169,12 @@ async def _seeded_token_account_id(state) -> int | None:
     with no server row — and that token is the thing worth stealing here, so it is also the thing
     that says whose instance this is.
 
-    Returns None in the two cases where nothing is identified, and those are deliberately different
+    Returns None in the three cases where nothing is identified, and those are deliberately different
     from an error:
 
     * **No token seeded** — nothing names an owner; the caller falls back to a weaker bar.
+    * **The token cannot be decrypted** (`secret.key` lost or replaced) — nobody can use it, and refusing
+      here would leave no way to sign in and enter a new one.
     * **The token is dead** (plex.tv answers 401/403) — a revoked token grants nobody anything, so it
       is not a secret worth locking the wizard over. Failing closed here would BRICK first-run login
       for anyone whose seeded token had since been rotated, and protect nothing by doing it.
@@ -181,7 +183,7 @@ async def _seeded_token_account_id(state) -> int | None:
     owner", and treating it as one would reopen the very hole this closes.
     """
     with state.sessions() as session:
-        seeded = settings_store.SettingsStore(session, state.secrets).get("plex.token")
+        seeded = settings_store.SettingsStore(session, state.secrets).readable_secret("plex.token")
     if not seeded:
         return None
 
