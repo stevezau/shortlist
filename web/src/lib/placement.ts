@@ -24,7 +24,7 @@ export function placementLabel(placement: Placement): string {
       return "Library";
     case "off":
       return "Nowhere";
-    default:
+    case "both":
       return "Home & Library";
   }
 }
