@@ -70,6 +70,8 @@ describe("RowRenamePage — what each person's rename came to", () => {
     await userEvent.type(input, "My draft");
     listCollections.mockResolvedValue([{ id: 7, slug: "comedy", name: "Refreshed", name_template: "Refreshed" }]);
     await client.invalidateQueries({ queryKey: ["collections"] });
+    // The page title shows the row's name, so this proves the refreshed row has rendered.
+    expect(await screen.findByText("Refreshed")).toBeInTheDocument();
     expect(screen.getByDisplayValue("My draft")).toBeInTheDocument();
   });
 
@@ -127,12 +129,20 @@ describe("RowRenamePage — what each person's rename came to", () => {
   it("still stops on an error that is not about one person", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(streamOf([{ error: "Plex isn't reachable." }, { done: true, total: 0 }])),
+      vi.fn().mockResolvedValue(
+        streamOf([
+          { error: "Plex isn't reachable." },
+          { user: "mike", display_name: "Mike", old: "Old Name", new: "New Name", libraries: ["Movies"] },
+          { done: true, total: 1 },
+        ]),
+      ),
     );
 
     renderRename();
 
     expect(await screen.findByText("Plex isn't reachable.")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: /rename results/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("Mike")).not.toBeInTheDocument();
   });
 });
 
@@ -251,6 +261,42 @@ describe("RowRenamePage — how far a rename reaches, before the button", () => 
 
     expect(
       await screen.findByText("Renames this shared row, seen by 3 people."),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps Rename locked when the count fails to load, and unlocks it on Try again", async () => {
+    row({ audience: "everyone", audience_user_ids: [] });
+    getUsers.mockRejectedValueOnce(new Error("boom")).mockResolvedValue([person(1)]);
+    renderRename({});
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Rename stays locked until this count loads.");
+    expect(screen.getByRole("button", { name: "Rename on Plex" })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Rename on Plex" })).toBeEnabled());
+  });
+
+  it("offers to load the row again when it fails to load", async () => {
+    listCollections
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValue([{ id: 7, slug: "comedy", name: "Old Name", name_template: "Old Name" }]);
+    getUsers.mockResolvedValue([person(1)]);
+    renderRename({});
+
+    expect(await screen.findByText("Couldn’t load this row.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByDisplayValue("Old Name")).toBeInTheDocument();
+  });
+
+  it("says only the name changes when nobody enabled has the row", async () => {
+    row({ audience: "everyone", audience_user_ids: [] });
+    getUsers.mockResolvedValue([person(1, false), person(2, true, true)]);
+    renderRename({});
+
+    expect(
+      await screen.findByText("Nobody enabled has this row yet, so only its name changes."),
     ).toBeInTheDocument();
   });
 
