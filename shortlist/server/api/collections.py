@@ -28,14 +28,6 @@ from shortlist.engine.models import (
 from shortlist.engine.placeholders import fill_theme, uses_season, uses_theme
 from shortlist.engine.web_guidance import INSTRUCTION_MODES
 from shortlist.server.api.offload import off_loop
-from shortlist.server.assistant.row_effects import (
-    poster_reset_step,
-    privacy_sync_step,
-    queue_convergence_in_session,
-    reconcile_step,
-    row_rename_step,
-    schedule_rebuild_step,
-)
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
     DEFAULT_SLUG,
@@ -49,6 +41,14 @@ from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import collection_reconcile as reconcile
 from shortlist.server.services import jobs, poster_service, report_service, theme_rotation, theme_store
 from shortlist.server.services.audit import actor_of, add_audit, write_audit
+from shortlist.server.services.convergence import (
+    poster_reset_step,
+    privacy_sync_step,
+    queue_convergence_in_session,
+    reconcile_step,
+    row_rename_step,
+    schedule_rebuild_step,
+)
 from shortlist.server.services.local_effects import apply_local_steps
 from shortlist.server.services.person_up_next import (
     apply_up_next_in_session,

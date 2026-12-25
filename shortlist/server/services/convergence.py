@@ -1,4 +1,4 @@
-"""Closed, ordered follow-up effects shared by assistant mutation domains.
+"""Closed, ordered follow-up effects shared by every settings, row, person and season change.
 
 Mutations persist one ``assistant.converge`` job in their own transaction.  The
 job owns the writer lock and runs this finite set of steps in order.  A
@@ -16,7 +16,6 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from sqlalchemy.orm import Session
 
 from shortlist.logging_config import LogLevel
-from shortlist.server.assistant.changes import EffectIntent
 from shortlist.server.db.models import Collection, Job
 from shortlist.server.services import jobs
 from shortlist.server.services.local_effects import LOCAL_STEP_KINDS, apply_local_step, without_local_steps
@@ -160,6 +159,8 @@ type ConvergenceStep = Annotated[
     Field(discriminator="kind"),
 ]
 _STEPS = TypeAdapter(list[ConvergenceStep])
+#: The stored job kind. Jobs queued before an upgrade carry it, and `row_editing` queries it by name.
+CONVERGE_JOB = "assistant.converge"
 _DOMAINS = {"settings", "people", "rows", "seasons", "themes"}
 
 
@@ -247,24 +248,18 @@ def cache_invalidate_step() -> dict:
     return _step("cache.invalidate", {})
 
 
-def _payload(steps: list[dict] | tuple[dict, ...], domain: str) -> dict:
+def convergence_payload(steps: list[dict] | tuple[dict, ...], domain: str) -> dict:
+    """The payload of one ``CONVERGE_JOB``: the validated steps and the domain that asked for them.
+
+    Raises:
+        ValueError: an unknown domain, no steps, or a step outside the supported union.
+    """
     if domain not in _DOMAINS:
         raise ValueError(f"unknown convergence domain {domain!r}")
     normalized = validate_convergence_steps(steps)
     if not normalized:
         raise ValueError("a convergence job requires at least one step")
     return {"domain": domain, "steps": normalized}
-
-
-def convergence_effect(
-    steps: list[dict] | tuple[dict, ...],
-    *,
-    domain: str,
-    effect_key: str = "converge",
-    max_attempts: int = 3,
-) -> EffectIntent:
-    """Describe one ordered durable job for a domain plan."""
-    return EffectIntent("assistant.converge", _payload(steps, domain), effect_key, max_attempts)
 
 
 def queue_convergence_in_session(
@@ -281,14 +276,14 @@ def queue_convergence_in_session(
     Local steps are left out: the caller applies them after its commit (`local_effects.apply_local_steps`).
     Returns None when that leaves nothing to queue.
     """
-    payload = _payload(steps, domain)
+    payload = convergence_payload(steps, domain)
     payload["steps"] = without_local_steps(payload["steps"])
     if not payload["steps"]:
         return None
     correlation = {"operation_id": operation_id, "effect_key": effect_key} if operation_id else {}
     return jobs.enqueue_in_session(
         session,
-        "assistant.converge",
+        CONVERGE_JOB,
         payload,
         max_attempts=max_attempts,
         **correlation,
@@ -367,8 +362,8 @@ async def _run_step(state, step: dict) -> dict:
     raise AssertionError(f"validated unsupported convergence step {kind!r}")
 
 
-@jobs.handler("assistant.converge")
-async def _assistant_converge(state, payload: dict, *, job_id: int) -> dict:
+@jobs.handler(CONVERGE_JOB)
+async def _converge(state, payload: dict, *, job_id: int) -> dict:
     steps = validate_convergence_steps(payload.get("steps", []))
     domain = payload.get("domain")
     if domain not in _DOMAINS:
@@ -390,10 +385,11 @@ async def _assistant_converge(state, payload: dict, *, job_id: int) -> dict:
 
 
 __all__ = [
+    "CONVERGE_JOB",
     "ConvergenceStep",
     "cache_invalidate_step",
     "cleanup_step",
-    "convergence_effect",
+    "convergence_payload",
     "hide_step",
     "log_configure_step",
     "nickname_rename_step",

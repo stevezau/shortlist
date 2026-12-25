@@ -66,7 +66,7 @@ def plan_settings_in_session(
 ) -> SettingsMutation:
     """The effects of an update that `check_settings_change` has already passed. Changes no row."""
     # These validators also serve the existing browser's connection/probe forms.
-    from shortlist.server.assistant.row_effects import (
+    from shortlist.server.services.convergence import (
         cache_invalidate_step,
         log_configure_step,
         privacy_sync_step,

@@ -15,14 +15,15 @@ from shortlist.server.assistant.changes import (
     DomainPlan,
     DomainResult,
     EffectIntent,
+    convergence_effect,
     fingerprint,
 )
 from shortlist.server.assistant.contracts import StrictModel
-from shortlist.server.assistant.row_effects import cache_invalidate_step, convergence_effect, reconcile_step
 from shortlist.server.assistant.snapshots import people_snapshot, settings_revision, snapshot, table_snapshot
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.db.models import Collection, Server, User
 from shortlist.server.services import collection_reconcile as reconcile
+from shortlist.server.services.convergence import cache_invalidate_step, reconcile_step
 from shortlist.server.services.setup_workflow import (
     PLEX_READ_FAILED,
     complete_setup_in_session,

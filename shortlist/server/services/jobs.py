@@ -2471,7 +2471,7 @@ def _notify_send(state, payload: dict) -> dict:
 
 # Import after every primitive handler is registered.  The convergence handler
 # delegates to this closed registry and must therefore be the final registration.
-from shortlist.server.assistant import row_effects as _assistant_row_effects  # noqa: E402,F401
+from shortlist.server.services import convergence as _convergence  # noqa: E402,F401
 
 
 @handler("assistant.run")

@@ -349,7 +349,7 @@ async def set_all_users_enabled(
     same cleanup the per-person toggle does. Enabling gives back the shared rows that disabling hid, and
     their own rows rebuild on the next run. Best effort and audited.
     """
-    from shortlist.server.assistant.row_effects import queue_convergence_in_session
+    from shortlist.server.services.convergence import queue_convergence_in_session
     from shortlist.server.services.person_changes import apply_person_in_session, prepare_person_in_session
 
     state = request.app.state
@@ -434,7 +434,7 @@ def fetch_seerr_identity(state, account_id: int) -> dict:
 async def patch_user(
     user_id: int, patch: UserPatch, request: Request, auth: Annotated[dict, Depends(require_owner)]
 ) -> dict:
-    from shortlist.server.assistant.row_effects import queue_convergence_in_session
+    from shortlist.server.services.convergence import queue_convergence_in_session
     from shortlist.server.services.person_changes import apply_person_in_session, prepare_person_in_session
 
     state = request.app.state

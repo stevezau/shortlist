@@ -116,7 +116,7 @@ def prepare_person_in_session(
         HTTPException: 404 for an unknown person, 409 when the account changes with no identity supplied, or
             when someone who has left the server or been removed is being switched on.
     """
-    from shortlist.server.assistant.row_effects import (
+    from shortlist.server.services.convergence import (
         cleanup_step,
         hide_step,
         nickname_rename_step,

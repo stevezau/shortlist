@@ -10,9 +10,15 @@ from pydantic import ValidationError
 
 from shortlist.server.assistant import run_effects
 from shortlist.server.assistant.budgets import reserve_provider_calls
+from shortlist.server.assistant.changes import convergence_effect
 from shortlist.server.assistant.policy import ChangeError
-from shortlist.server.assistant.row_effects import (
-    convergence_effect,
+from shortlist.server.assistant.run_effects import paid_effect_contract
+from shortlist.server.assistant.runtime import settings_from_environment
+from shortlist.server.assistant_auth.destinations import provider_destination
+from shortlist.server.db.assistant_models import AssistantBudget
+from shortlist.server.db.models import Collection, Job
+from shortlist.server.services import collection_reconcile, jobs, user_sync
+from shortlist.server.services.convergence import (
     nickname_rename_step,
     poster_reset_step,
     privacy_sync_step,
@@ -21,12 +27,6 @@ from shortlist.server.assistant.row_effects import (
     validate_convergence_steps,
     visibility_step,
 )
-from shortlist.server.assistant.run_effects import paid_effect_contract
-from shortlist.server.assistant.runtime import settings_from_environment
-from shortlist.server.assistant_auth.destinations import provider_destination
-from shortlist.server.db.assistant_models import AssistantBudget
-from shortlist.server.db.models import Collection, Job
-from shortlist.server.services import collection_reconcile, jobs, user_sync
 
 
 def _contract(settings: dict, *, max_provider_calls: int = 5):
