@@ -388,12 +388,13 @@ class TestPlexTvClient:
         assert route.calls.last.request.url.params["filterMovies"] == "label!=Shortlist_a"
 
     @respx.mock
-    def test_a_4xx_verdict_is_not_retried(self, monkeypatch):
-        """A 400 is plex.tv's answer about this account, not a blip — retrying only wastes the run."""
+    @pytest.mark.parametrize("status", [400, 403])
+    def test_a_4xx_verdict_is_not_retried(self, status, monkeypatch):
+        """A 4xx is plex.tv's answer about this account, not a blip — retrying only wastes the run."""
         monkeypatch.setattr(plextv_mod.time, "sleep", lambda _s: None)
         route = respx.put("https://plex.tv/api/users/100")
-        route.side_effect = [httpx.Response(400, text="nope"), httpx.Response(200)]
-        with pytest.raises(RuntimeError):
+        route.side_effect = [httpx.Response(status, text="nope"), httpx.Response(200)]
+        with pytest.raises(RuntimeError, match=str(status)):
             self._client().update_user_filters(100, {"filterMovies": "x=y"})
         assert len(route.calls) == 1
 
@@ -483,10 +484,43 @@ class TestPlexTvClient:
         assert len(route.calls) == 1, "no retry on a read timeout for a write"
 
     @respx.mock
-    def test_non_429_error_raises_without_retry(self):
-        respx.put("https://plex.tv/api/users/100").mock(return_value=httpx.Response(403))
-        with pytest.raises(RuntimeError, match="403"):
+    def test_a_422_refusal_raises_filter_write_refused_after_one_request(self):
+        """The run reads this type as an account that will refuse every time."""
+        route = respx.put("https://plex.tv/api/users/100").mock(
+            return_value=httpx.Response(422, text="Sharing is managed by the account owner")
+        )
+        with pytest.raises(plextv_mod.FilterWriteRefused, match=r"account 100.*managed by the account owner"):
             self._client().update_user_filters(100, {"filterMovies": "x=y"})
+        assert route.call_count == 1
+
+    @respx.mock
+    def test_an_account_that_is_not_a_home_user_raises_before_any_switch(self):
+        respx.get("https://plex.tv/api/v2/home/users").mock(return_value=httpx.Response(200, json={"users": []}))
+        switch = respx.post(url__regex=r"https://plex\.tv/api/v2/home/users/.*/switch")
+
+        with pytest.raises(LookupError, match="555000100 is not a Home user"):
+            self._client().home_user_server_token(555000100)
+
+        assert not switch.called
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        "resources",
+        [[{"clientIdentifier": "other", "accessToken": "wrong"}], [{"clientIdentifier": "machine1"}]],
+        ids=["server-not-listed", "no-access-token"],
+    )
+    def test_a_switched_account_with_no_token_for_this_server_raises(self, resources):
+        respx.get("https://plex.tv/api/v2/home/users").mock(
+            return_value=httpx.Response(200, json={"users": [{"id": 555000100, "uuid": "uu-1", "protected": False}]})
+        )
+        respx.post("https://plex.tv/api/v2/home/users/uu-1/switch").mock(
+            return_value=httpx.Response(200, json={"authToken": "switch-tok"})
+        )
+        respx.get("https://plex.tv/api/v2/resources", params={"includeHttps": "1"}).mock(
+            return_value=httpx.Response(200, json=resources)
+        )
+        with pytest.raises(LookupError, match="no server access token for account 555000100 on machine1"):
+            self._client().home_user_server_token(555000100)
 
     @respx.mock
     def test_home_user_token_exchange_flow(self):
