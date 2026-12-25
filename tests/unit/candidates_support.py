@@ -169,10 +169,3 @@ def _gather(mock_tmdb, search, curator, seeds, stats, *, cache=None, **kwargs):
         stats=stats,
         **kwargs,
     )
-
-
-# test_web_search_outage.py imports these two from here under these names.
-_DictCache = DictCache
-
-
-_NonNativeCurator = TextCurator
