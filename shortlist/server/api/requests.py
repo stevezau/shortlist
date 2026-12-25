@@ -22,6 +22,7 @@ from sqlalchemy import ColumnElement, and_, func, or_, select, text, true
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.tmdb import TmdbError
 from shortlist.engine.models import HoldFilter, MediaType
 from shortlist.engine.request_holds import held_by, is_story_film, match_exception, match_hold
 from shortlist.engine.requests import RequestBatch, request_titles_by_row
@@ -33,10 +34,16 @@ from shortlist.server.db.session import title_contains
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
+from shortlist.server.services.plex_reachability import log_failure
 from shortlist.server.services.request_actions import UNSETTLED_CLAIM_STATUSES, apply_inbox_action
 from shortlist.server.services.row_views import row_display_name
 
 router = APIRouter(prefix="/requests", tags=["requests"], dependencies=[Depends(require_owner)])
+
+
+def _tmdb_failure_level(error: Exception) -> str:
+    """TMDB not answering is expected and quiet. Anything else is a bug here and must not pass for an outage."""
+    return "DEBUG" if isinstance(error, TmdbError | httpx.HTTPError) else "ERROR"
 
 
 class RequestWhyOut(PassthroughModel):
@@ -711,12 +718,12 @@ async def hold_preview(body: HoldPreviewIn, request: Request) -> dict:
                 g["id"] for g in details.get("genres") or [] if "id" in g
             )
         except Exception as e:
-            logger.debug("hold preview: TMDB read for {} failed ({})", row.tmdb_id, type(e).__name__)
+            log_failure(f"hold preview: TMDB read for {row.tmdb_id} failed", e, _tmdb_failure_level(e))
             return None
         try:
             exception = match_exception(tmdb, row.tmdb_id, media_type, float(row.rating or 0.0), holds)
         except Exception as e:
-            logger.debug("hold preview: TMDB studio read for {} failed ({})", row.tmdb_id, type(e).__name__)
+            log_failure(f"hold preview: TMDB studio read for {row.tmdb_id} failed", e, _tmdb_failure_level(e))
             exception = ""
         companies = [
             {"id": c["id"], "name": str(c.get("name") or c["id"])}
