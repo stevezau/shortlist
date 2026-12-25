@@ -1525,6 +1525,7 @@ function SourceCard({
   discoverGenres: Record<string, string[]>;
 }) {
   const failed = src.status === "failed";
+  const unavailable = src.status === "unavailable";
   const queries = src.queries ?? [];
   const disp = src.disposition ?? {};
   const kept = disp.kept ?? 0;
@@ -1541,6 +1542,8 @@ function SourceCard({
             <p className="text-xs text-destructive-text">
               Couldn’t reach it{src.detail ? `: ${src.detail}` : ""}
             </p>
+          ) : unavailable ? (
+            <p className="text-xs text-destructive-text">{src.detail}</p>
           ) : (
             <>
               {/* Say plainly what we handed this source and what it gave back — the reported
@@ -1577,7 +1580,11 @@ function SourceCard({
           variant={failed ? "destructive" : "secondary"}
           className="shrink-0"
         >
-          {failed ? "Failed" : src.contributed.toLocaleString()}
+          {failed
+            ? "Failed"
+            : unavailable
+              ? "Not set up"
+              : src.contributed.toLocaleString()}
         </Badge>
       </div>
 
@@ -1834,6 +1841,7 @@ function WebSourceCard({
   const searches = web?.searches ?? [];
   const failedSeeds = web?.failed_seeds ?? [];
   const failed = source?.status === "failed";
+  const unavailable = source?.status === "unavailable";
   // Each resolved proposal's fate (kept into the row, or why it fell out), keyed by the same label the
   // `proposed` list uses. Absent on legacy runs — then we fall back to the plain resolved/dropped read.
   const fateByTitle = new Map(
@@ -1861,18 +1869,22 @@ function WebSourceCard({
         />
         <div className="min-w-0 flex-1 space-y-1">
           <p className="text-sm font-medium">{sourceLabel("llm_web")}</p>
-          <p className="text-xs text-muted-foreground">
-            {mech}
-            {source
-              ? ` It added ${source.contributed.toLocaleString()} title${source.contributed === 1 ? "" : "s"} to the pool.`
-              : ""}
-          </p>
+          {unavailable ? (
+            <p className="text-xs text-destructive-text">{source?.detail}</p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              {mech}
+              {source
+                ? ` It added ${source.contributed.toLocaleString()} title${source.contributed === 1 ? "" : "s"} to the pool.`
+                : ""}
+            </p>
+          )}
         </div>
         <Badge
           variant={failed ? "destructive" : "secondary"}
           className="shrink-0"
         >
-          {failed ? "Failed" : proposed.length}
+          {failed ? "Failed" : unavailable ? "Not set up" : proposed.length}
         </Badge>
       </div>
 

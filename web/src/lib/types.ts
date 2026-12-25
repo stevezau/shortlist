@@ -874,7 +874,8 @@ export interface TraceSeedQuery {
 /** One candidate source's contribution in a gather. */
 export interface TraceSource {
   source: string;
-  status: "ok" | "failed";
+  /** "unavailable" = it is missing its setup, so it was not asked; `detail` says what is missing. */
+  status: "ok" | "failed" | "unavailable";
   contributed: number;
   detail: string;
   /** Per-seed query sample (seeded TMDB/Trakt sources only; empty for discover/llm_web). */

@@ -1753,6 +1753,17 @@ describe("TraceView — what went wrong with a source, and what the searches ret
     expect(screen.getByText(/Couldn’t reach it/)).toHaveTextContent("the model ran out of time");
   });
 
+  it("names a source that is not set up", () => {
+    const data = okTrace();
+    const source = firstSource(data);
+    source.status = "unavailable";
+    source.detail = "Trakt is not set up. Add its API key in Connections.";
+    render(<TraceView data={data} />);
+
+    expect(screen.getByText("Not set up")).toBeInTheDocument();
+    expect(screen.getByText(/Trakt is not set up/)).toBeInTheDocument();
+  });
+
   it("claims the complete list only when every return was recorded", () => {
     render(<TraceView data={shortlisted()} />);
     expect(screen.getByText("What happened to all 2 titles the searches returned")).toBeInTheDocument();
