@@ -22,6 +22,14 @@ from alembic.config import Config as AlembicConfig
 from alembic.script import ScriptDirectory
 from loguru import logger
 
+from shortlist.server.assistant_auth.models import (
+    AssistantConsentFlow,
+    AssistantGrant,
+    AssistantLocalCredential,
+    AssistantOAuthCode,
+    AssistantOAuthToken,
+)
+from shortlist.server.auth import API_TOKEN_KEY
 from shortlist.server.db.models import Setting
 from shortlist.server.db.session import _SQUASHED_REVISIONS, ALEMBIC_DIR
 from shortlist.server.services.delivery_snapshots import utc
@@ -332,7 +340,7 @@ def restore_backup(config_dir: Path, backup_name: str, *, max_keep: int | None =
         )
         return False
 
-    _drop_sso_connection(staged)
+    _drop_sign_in_credentials(staged)
 
     # The pre-restore backup is the ONLY way back from a restore chosen by mistake, so a restore
     # that could not take one does not proceed. `take_backup` returns None on a full disk, a
@@ -360,19 +368,39 @@ def restore_backup(config_dir: Path, backup_name: str, *, max_keep: int | None =
     return True
 
 
+#: Settings that let somebody sign in: the single sign-on account and the API token.
+_CREDENTIAL_SETTINGS = ("sso.connection", API_TOKEN_KEY, "api.token_created_at")
+#: Tables that let an assistant sign in, children before the grant they hang off: this connection does not
+#: cascade. Revoked token families are kept, and a registered OAuth client grants nothing on its own.
+_CREDENTIAL_TABLES = (
+    AssistantOAuthToken.__tablename__,
+    AssistantOAuthCode.__tablename__,
+    AssistantConsentFlow.__tablename__,
+    AssistantLocalCredential.__tablename__,
+    AssistantGrant.__tablename__,
+)
+
+
 def _has_settings_table(con: sqlite3.Connection) -> bool:
     query = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?"
     return con.execute(query, (Setting.__tablename__,)).fetchone() is not None
 
 
-def _drop_sso_connection(staged: Path) -> None:
-    """Leave out the single sign-on account the backup held, which the owner may have disconnected since.
+def _drop_sign_in_credentials(staged: Path) -> None:
+    """Leave out every sign-in credential the backup held: the owner may have revoked it since, and the
+    revocation lives in the database being replaced.
 
-    Done to the copy and not after the swap: a boot stopped in between would start with that account connected.
+    Done to the copy and not after the swap: a boot stopped in between would start with them working.
     """
     with closing(sqlite3.connect(staged)) as con, con:
+        # An older backup lacks some of these tables.
+        tables = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         if _has_settings_table(con):
-            con.execute(f"DELETE FROM {Setting.__tablename__} WHERE key = 'sso.connection'")
+            marks = ", ".join("?" for _ in _CREDENTIAL_SETTINGS)
+            con.execute(f"DELETE FROM {Setting.__tablename__} WHERE key IN ({marks})", _CREDENTIAL_SETTINGS)
+        for table in _CREDENTIAL_TABLES:
+            if table in tables:
+                con.execute(f"DELETE FROM {table}")
 
 
 #: A restore the owner asked for, waiting for the restart that applies it. In /config, not /config/backups,
