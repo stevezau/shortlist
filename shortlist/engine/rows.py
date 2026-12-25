@@ -3925,31 +3925,87 @@ def _deliver_row(
     order_work: list[tuple] | None,
     on_first_row: Callable[[], None] | None = None,
 ) -> bool:
-    """Write one row's collections to Plex, under the write-lock and with an idempotent retry.
+    """Write one person's row to Plex (`_deliver_with_retry`). False when a cancel stopped the write."""
+    ctx, user, cfg, user_report = policy.ctx, policy.user, policy.cfg, policy.report
 
-    `on_first_row` is called while the lock is still held, each time one of this row's libraries stores its
-    label — so a person's first row gets its excludes before anything else is written
-    (`pipeline._deliver_phase`). It must not raise.
+    def deliver(retry_state: RowDeliveryRetry) -> None:
+        claimed_this_run = _claimed_this_run(user_report)
+        deliver_rows(
+            ctx.plex,
+            user,
+            picks,
+            cfg,
+            spec,
+            sole_row=sole_row,
+            # {section key -> ratingKey} for THIS row and user: which object delivery should
+            # retitle rather than rebuild when the title has moved on.
+            #
+            # Minus anything THIS RUN has already delivered to. Plex ratingKeys are rowids and
+            # get reused: the sweep can free row A's id at the top of a run, row B create and
+            # be handed it, and row A then match B's brand-new collection and retitle it. The
+            # breakdown is the record of what this run has already written, so excluding it
+            # closes that window outright.
+            delivered_keys=_ledger_keys(ctx, user, spec, claimed_this_run=claimed_this_run),
+            other_rows_keys=_other_rows_keys(ctx, user, spec),
+            dry_run=cfg.dry_run,
+            stored_labels=stored_labels,
+            diff=user_report.diff,
+            sections=ctx.delivery_sections,
+            section_index=ctx.section_index,
+            section_picks=section_picks,
+            breakdown=user_report.breakdown,
+            poster_artist=ctx.poster_artist,
+            order_work=order_work,
+            on_write=lambda counts: _emit(ctx, user.slug, "delivering", counts),
+            # Inside this lock hold, before the row's next library is written.
+            on_label_stored=on_first_row,
+            written_details=_written_details(ctx, user.slug, spec.slug),
+            retry_state=retry_state,
+            plex_sort=plex_sort(spec),
+        )
 
-    Returns False when the run was cancelled while this row was QUEUED for the write-lock, and the
-    caller stops this person here. The attempt that saw the cancel wrote nothing; an EARLIER attempt
-    of the same row may have written part of it before timing out, and that part keeps its audit
-    entry.
+    return _deliver_with_retry(
+        ctx,
+        user_report,
+        who=user.username,
+        row_slug=spec.slug,
+        libraries=len(section_picks),
+        deliver=deliver,
+    )
+
+
+def _deliver_with_retry(
+    ctx: EngineContext,
+    user_report: UserRunReport,
+    *,
+    who: str,
+    row_slug: str,
+    libraries: int,
+    deliver: Callable[[RowDeliveryRetry], None],
+) -> bool:
+    """Run one row's Plex writes under the write-lock and with an idempotent retry, for a person's row and a
+    shared row alike.
+
+    ``deliver`` makes one attempt (a ``deliver_rows`` call) and may be called again. ``who`` and ``row_slug``
+    name the row in the log, ``libraries`` is how many it writes to.
+
+    Returns False when the run was cancelled while this row was QUEUED for the write-lock. The attempt that
+    saw the cancel wrote nothing; an EARLIER attempt of the same row may have written part of it before
+    timing out, and that part keeps its audit entry.
 
     write_lock: the Plex collection writes AND the shared stored_labels mutation inside deliver_rows
     must be serial across users — the leak-safe half of Stage 3 parallelism. Timed on both sides so a
     slow run can be split into lock-CONTENTION (waiting behind another user's write) vs real WORK
-    (this user's own PMS calls) — the two look identical in wall-clock otherwise, and only the second
+    (this row's own PMS calls) — the two look identical in wall-clock otherwise, and only the second
     is fixable by making the writes cheaper.
 
     Delivery is upsert-idempotent (re-reads current membership, re-applies only the delta), so a PMS
-    timeout retries JUST this write, NOT the expensive gather+curate that produced ``picks``. Each
+    timeout retries JUST this write, NOT the expensive gather+curate that produced the picks. Each
     attempt re-acquires the write-lock and THIS ladder's backoff happens outside it. Some client writes
     inside an attempt (membership, sort, smart rule, labels, posters) also retry, and back off with the
     lock held. Retrying the whole person instead would re-run the LLM and the full gather on a single
     Plex hiccup.
     """
-    ctx, user, cfg, user_report = policy.ctx, policy.user, policy.cfg, policy.report
     # A delivery RETRY re-runs deliver_rows for the whole row, which appends one breakdown entry
     # per library — so a mid-row timeout (library 1 delivered, library 2 stalls) would record
     # library 1 twice on the retry. Reset the per-row breakdown to its pre-attempt length on each
@@ -3967,8 +4023,8 @@ def _deliver_row(
         # one row look slower than its sibling. The setup-time locks (`_remove_muted_and_retired`,
         # `_drop_cold_skipped_rows`, `_record_demand`) charge no row: no row timer is open yet, and
         # `setup_started` in `_run_user` starts before the first of them, so their waits land inside `setup_s`.
-        with _timed_lock(ctx, policy.report):
-            # THE boundary a cancel actually needs. Every user's writes serialize on this one lock, so
+        with _timed_lock(ctx, user_report):
+            # THE boundary a cancel actually needs. Every row's writes serialize on this one lock, so
             # at concurrency 8 seven people are parked right here when Cancel is pressed — already past
             # the caller's check, each one still writing a full row as its turn comes. On a PMS
             # answering in ~17s that is the minutes of "Stopping…" the checks above could not explain,
@@ -3979,7 +4035,7 @@ def _deliver_row(
             # exceptions only, so a clean return is final.
             if ctx.cancelled():
                 cancelled = True
-                logger.info("{}: cancelled while '{}' waited for the write-lock — stopping here", user.slug, spec.slug)
+                logger.info("{}: cancelled while '{}' waited for the write-lock — stopping here", who, row_slug)
                 return
             # AFTER the cancel check, not before it. On a retry this truncation is only safe because
             # the attempt below re-appends; a cancel landing during the backoff would otherwise return
@@ -3989,51 +4045,18 @@ def _deliver_row(
             # differs nightly) builds a second one beside the orphan.
             del user_report.breakdown[breakdown_mark:]  # drop any entries a prior failed attempt appended
             work_start = time.monotonic()
-            claimed_this_run = _claimed_this_run(user_report)
-            deliver_rows(
-                ctx.plex,
-                user,
-                picks,
-                cfg,
-                spec,
-                sole_row=sole_row,
-                # {section key -> ratingKey} for THIS row and user: which object delivery should
-                # retitle rather than rebuild when the title has moved on.
-                #
-                # Minus anything THIS RUN has already delivered to. Plex ratingKeys are rowids and
-                # get reused: the sweep can free row A's id at the top of a run, row B create and
-                # be handed it, and row A then match B's brand-new collection and retitle it. The
-                # breakdown is the record of what this run has already written, so excluding it
-                # closes that window outright.
-                delivered_keys=_ledger_keys(ctx, user, spec, claimed_this_run=claimed_this_run),
-                other_rows_keys=_other_rows_keys(ctx, user, spec),
-                dry_run=cfg.dry_run,
-                stored_labels=stored_labels,
-                diff=user_report.diff,
-                sections=ctx.delivery_sections,
-                section_index=ctx.section_index,
-                section_picks=section_picks,
-                breakdown=user_report.breakdown,
-                poster_artist=ctx.poster_artist,
-                order_work=order_work,
-                on_write=lambda counts: _emit(ctx, user.slug, "delivering", counts),
-                # Inside this lock hold, before the row's next library is written.
-                on_label_stored=on_first_row,
-                written_details=_written_details(ctx, user.slug, spec.slug),
-                retry_state=retry_state,
-                plex_sort=plex_sort(spec),
-            )
+            deliver(retry_state)
             logger.debug(
                 "{}: row '{}' delivery — waited {:.1f}s for write-lock, wrote {} librar(ies) in {:.1f}s",
-                user.username,
-                spec.slug,
+                who,
+                row_slug,
                 work_start - lock_wait_start,
-                len(section_picks),
+                libraries,
                 time.monotonic() - work_start,
             )
 
     try:
-        _retry_idempotent(_deliver_locked, label=f"{user.username} delivery of {spec.slug!r}")
+        _retry_idempotent(_deliver_locked, label=f"{who} delivery of {row_slug!r}")
     finally:
         # Separate from the replaceable UI breakdown: even a final uncertain attempt must not
         # leave an older snapshot eligible beyond a replacement we already confirmed.
@@ -4771,31 +4794,43 @@ def _shared_row(
         )
     user_report.diff = CollectionDiff()
     _emit(ctx, slug, "delivering", {"picks": len(picks)})
-    deliver_rows(
-        ctx.plex,
-        agg,
-        picks,
-        cfg,
-        spec,
-        sole_row=True,  # one shared row per label
-        dry_run=cfg.dry_run,
-        stored_labels=stored_labels,
-        diff=user_report.diff,
-        sections=ctx.delivery_sections,
-        section_index=ctx.section_index,
-        section_picks=section_picks,
-        breakdown=user_report.breakdown,
-        poster_artist=ctx.poster_artist,
-        order_work=order_work,
-        on_write=lambda counts: _emit(ctx, slug, "delivering", counts),
-        on_label_stored=on_first_row,
-        written_details=_written_details(ctx, slug, spec.slug),
-        plex_sort=plex_sort(spec),
+    def deliver(retry_state: RowDeliveryRetry) -> None:
+        deliver_rows(
+            ctx.plex,
+            agg,
+            picks,
+            cfg,
+            spec,
+            sole_row=True,  # one shared row per label
+            dry_run=cfg.dry_run,
+            stored_labels=stored_labels,
+            diff=user_report.diff,
+            sections=ctx.delivery_sections,
+            section_index=ctx.section_index,
+            section_picks=section_picks,
+            breakdown=user_report.breakdown,
+            poster_artist=ctx.poster_artist,
+            order_work=order_work,
+            on_write=lambda counts: _emit(ctx, slug, "delivering", counts),
+            on_label_stored=on_first_row,
+            written_details=_written_details(ctx, slug, spec.slug),
+            retry_state=retry_state,
+            plex_sort=plex_sort(spec),
+        )
+
+    delivered = _deliver_with_retry(
+        ctx, user_report, who=slug, row_slug=spec.slug, libraries=len(section_picks), deliver=deliver
     )
-    # Only once delivery returned: a failed row must not be saved listing picks it never wrote.
-    user_report.picks = picks
-    user_report.counts.picks = len(picks)
-    user_report.status = "ok"
+    if delivered:
+        # Only once delivery returned: a failed row must not be saved listing picks it never wrote.
+        user_report.picks = picks
+        user_report.counts.picks = len(picks)
+        user_report.status = "ok"
+    else:
+        user_report.status = "skipped"
+        user_report.reason = "The run was cancelled before this row was written."
+    # A cancelled row is still offered for promotion: without it a seasonal row reads as built nowhere and is
+    # hidden as out of season, so cancelling a run would take down a row that is on screen.
     return agg if picks else None
 
 
