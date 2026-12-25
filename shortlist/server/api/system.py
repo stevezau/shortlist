@@ -25,7 +25,7 @@ import os
 import platform
 import secrets as pysecrets
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse
@@ -41,7 +41,7 @@ from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.scheduler import rebuild_schedule
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import jobs, log_reader
-from shortlist.server.services.audit import add_audit
+from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.connection_choices import (
     INTERACTIVE_TIMEOUT_S as _CONNECTION_INTERACTIVE_TIMEOUT_S,
 )
@@ -138,7 +138,7 @@ class ApiTokenCreatedOut(PassthroughModel):
 
 
 @_authed.post("/api-token", response_model=ApiTokenCreatedOut)
-async def create_api_token(request: Request) -> dict:
+async def create_api_token(request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Generate (or replace) the owner API token. Stored encrypted at rest; regenerating invalidates
     the previous token immediately."""
     token = API_TOKEN_PREFIX + pysecrets.token_urlsafe(32)
@@ -149,7 +149,7 @@ async def create_api_token(request: Request) -> dict:
         store.set(_TOKEN_CREATED_KEY, created)
         # Audit the mint of an owner-level, CSRF-exempt credential — never the token
         # (plex-safety rule 10).
-        add_audit(session, "api_token.create", "info")
+        add_audit(session, "api_token.create", "info", actor=actor_of(auth, request))
         session.commit()
     logger.info("owner API token (re)generated")  # NEVER log the token itself
     return {"token": token, "created_at": created}
@@ -160,13 +160,13 @@ class ApiTokenRevokedOut(PassthroughModel):
 
 
 @_authed.delete("/api-token", response_model=ApiTokenRevokedOut)
-async def revoke_api_token(request: Request) -> dict:
+async def revoke_api_token(request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Revoke the API token. Any script still using it gets 401 on its next call."""
     with request.app.state.sessions() as session:
         store = SettingsStore(session, request.app.state.secrets)
         store.set(API_TOKEN_KEY, "")
         store.set(_TOKEN_CREATED_KEY, "")
-        add_audit(session, "api_token.revoke", "warning")
+        add_audit(session, "api_token.revoke", "warning", actor=actor_of(auth, request))
         session.commit()
     logger.info("owner API token revoked")
     return {"enabled": False}
@@ -184,7 +184,6 @@ async def image_provider(request: Request) -> dict:
     row editor uses it to enable the "Generate" poster option.
     """
     from shortlist.server.services.poster_service import image_provider_status
-    from shortlist.server.settings_store import SettingsStore
 
     with request.app.state.sessions() as session:
         store = SettingsStore(session, request.app.state.secrets)
@@ -256,7 +255,6 @@ async def debug_bundle(request: Request) -> str:
     from sqlalchemy import func, text
 
     from shortlist.server.db.models import PickRow, RequestCandidate, Run
-    from shortlist.server.settings_store import SettingsStore
     from shortlist.server.version_check import build_provenance
 
     lines: list[str] = ["=== Shortlist debug bundle ===", f"version: {shortlist.__version__}"]
@@ -308,8 +306,8 @@ async def debug_bundle(request: Request) -> str:
 
     scheduler = getattr(request.app.state, "scheduler", None)
     if scheduler is not None:
-        jobs = [f"{j.id}→{iso_utc(j.next_run_time)}" for j in scheduler.get_jobs()]
-        lines.append("scheduled jobs: " + (", ".join(jobs) if jobs else "(none)"))
+        scheduled = [f"{j.id}→{iso_utc(j.next_run_time)}" for j in scheduler.get_jobs()]
+        lines.append("scheduled jobs: " + (", ".join(scheduled) if scheduled else "(none)"))
 
     lines.append("=== end ===")
     return "\n".join(lines)
@@ -391,9 +389,6 @@ async def owned_collections_audit(request: Request) -> dict:
     from shortlist.engine.clients.plex_pms import PlexClient
     from shortlist.engine.delivery import strip_marker
     from shortlist.engine.models import SHARED_LABEL_PREFIX
-    from shortlist.server.db.models import Collection as Coll
-    from shortlist.server.db.models import User
-    from shortlist.server.settings_store import SettingsStore
 
     state = request.app.state
 
@@ -402,7 +397,7 @@ async def owned_collections_audit(request: Request) -> dict:
             store = SettingsStore(session, state.secrets)
             url, token = store.get("plex.url"), store.get("plex.token")
             user_slugs = {u.slug for u in session.query(User).all()}
-            coll_slugs = {c.slug for c in session.query(Coll).all()}
+            coll_slugs = {c.slug for c in session.query(Collection).all()}
         if not url or not token:
             raise HTTPException(status_code=409, detail="Plex isn't connected yet")
 
@@ -544,7 +539,7 @@ def _uninstall_message(result: dict, *, dry_run: bool) -> str:
 
 
 @_authed.post("/uninstall", response_model=UninstallOut)
-async def uninstall(body: UninstallRequest, request: Request) -> dict:
+async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Restore every share filter snapshot, delete every Shortlist collection, disable every row and clear its
     schedule so nothing rebuilds, and report.
 
@@ -815,14 +810,15 @@ async def uninstall(body: UninstallRequest, request: Request) -> dict:
     writer = jobs.plex_writer_lock() if not body.dry_run else contextlib.nullcontext()
     async with writer:
         result, per_user, fatal = await asyncio.get_running_loop().run_in_executor(None, do_uninstall)
+    actor = actor_of(auth, request)
     with state.sessions() as session:
         for entry in per_user:
-            add_audit(session, "uninstall.user", "warning", **entry)
+            add_audit(session, "uninstall.user", "warning", **entry, actor=actor)
         summary = dict(result)
         if fatal is not None:
             # Without this the audit row asserts a clean uninstall that actually died partway.
             summary["stopped_by"] = redact(f"{type(fatal).__name__}: {fatal}")
-        add_audit(session, "system.uninstall", "warning", **summary)
+        add_audit(session, "system.uninstall", "warning", **summary, actor=actor)
         session.commit()
     if fatal is not None:
         detail = redact(f"{type(fatal).__name__}: {fatal}")
@@ -896,7 +892,9 @@ class BackupRestoredOut(PassthroughModel):
 
 
 @_authed.post("/backups/restore", response_model=BackupRestoredOut)
-async def restore_backup_endpoint(body: RestoreRequest, request: Request) -> dict:
+async def restore_backup_endpoint(
+    body: RestoreRequest, request: Request, auth: Annotated[dict, Depends(require_owner)]
+) -> dict:
     """Queue a restore from a named backup. It is applied when the app next starts, and can be seen and
     cancelled (`GET` and `DELETE` below) until then. A restore left waiting for over a day is not applied.
 
@@ -918,7 +916,7 @@ async def restore_backup_endpoint(body: RestoreRequest, request: Request) -> dic
     if not ok:
         raise HTTPException(status_code=404, detail="backup not found")
     with state.sessions() as session:
-        add_audit(session, "backup.restore_requested", "warning", backup=body.name)
+        add_audit(session, "backup.restore_requested", "warning", backup=body.name, actor=actor_of(auth, request))
         session.commit()
     return {
         "restored": body.name,
@@ -955,7 +953,7 @@ async def pending_restore_endpoint(request: Request) -> dict:
 
 
 @_authed.delete("/backups/restore", response_model=PendingRestoreOut)
-async def cancel_restore_endpoint(request: Request) -> dict:
+async def cancel_restore_endpoint(request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Cancel the restore waiting for the next start. Nothing has been changed yet, so nothing is undone."""
     from shortlist.server.services.backup import cancel_restore
 
@@ -963,7 +961,9 @@ async def cancel_restore_endpoint(request: Request) -> dict:
     cancelled = cancel_restore(state.config_dir)
     if cancelled is not None:
         with state.sessions() as session:
-            add_audit(session, "backup.restore_cancelled", "info", backup=cancelled["backup"])
+            add_audit(
+                session, "backup.restore_cancelled", "info", backup=cancelled["backup"], actor=actor_of(auth, request)
+            )
             session.commit()
     return {"pending": None}
 
@@ -975,11 +975,6 @@ def _backup_limit(state) -> int:
     with state.sessions() as session:
         keep = SettingsStore(session).get("backup.max_keep")
     return keep if isinstance(keep, int) and 1 <= keep <= 100 else DEFAULT_MAX_BACKUPS
-
-
-# Strong references to in-flight background drains. asyncio holds only a weak reference to a task,
-# so without this the garbage collector can cancel one mid-job.
-_BACKGROUND_DRAINS: set[asyncio.Task] = set()
 
 
 #: A job's whole lifecycle: queued -> running -> done | failed, plus the boot recovery that puts a
@@ -1185,11 +1180,7 @@ async def run_job(body: RunJobRequest, request: Request) -> dict:
     state = request.app.state
     job_id = enqueue(state.sessions, body.kind, body.payload)
     if body.background:
-        # Fire and forget on THIS loop. Losing the task to a restart is not a lost job — the row is
-        # committed, and the drain tick picks it up regardless.
-        task = asyncio.create_task(run_pending(state))
-        _BACKGROUND_DRAINS.add(task)  # a bare create_task can be garbage-collected mid-flight
-        task.add_done_callback(_BACKGROUND_DRAINS.discard)
+        jobs.drain_in_background(state, f"{body.kind} was started by hand")
     else:
         await run_pending(state)
     from shortlist.server.db.models import Job

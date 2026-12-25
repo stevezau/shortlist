@@ -30,7 +30,7 @@ from shortlist.server.api.offload import MIN_SEARCH_CHARS, off_loop, tmdb_or_503
 from shortlist.server.auth import BrowserOwnerDep, require_owner
 from shortlist.server.db.models import Collection, RequestCandidate, User, iso_utc
 from shortlist.server.schema_base import PassthroughModel
-from shortlist.server.services.audit import add_audit
+from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.context_builder import row_request_overrides
 
 router = APIRouter(prefix="/requests", tags=["requests"], dependencies=[Depends(require_owner)])
@@ -352,6 +352,7 @@ class RejectedOut(PassthroughModel):
 def _change_inbox(
     body: RequestAction,
     request: Request,
+    auth: dict,
     action: str,
     changeable: ColumnElement,
     change: Callable[[Session, RequestCandidate], None],
@@ -363,7 +364,15 @@ def _change_inbox(
         if not body.dry_run:
             for row in rows:
                 change(session, row)
-        add_audit(session, f"requests.{action}", "info", ids=body.ids, count=len(rows), dry_run=body.dry_run)
+        add_audit(
+            session,
+            f"requests.{action}",
+            "info",
+            ids=body.ids,
+            count=len(rows),
+            dry_run=body.dry_run,
+            actor=actor_of(auth, request),
+        )
         session.commit()
     return len(rows)
 
@@ -380,7 +389,7 @@ def _hide(_session: Session, row: RequestCandidate) -> None:
 
 
 @router.post("/reject", response_model=RejectedOut)
-def reject_requests(body: RequestAction, request: Request) -> dict:
+def reject_requests(body: RequestAction, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Permanently dismiss the given waiting titles. Sent and already rejected ids are skipped, and the count
     covers only the titles changed.
 
@@ -388,7 +397,7 @@ def reject_requests(body: RequestAction, request: Request) -> dict:
     `/delete` to remove a title without blocking it, or to lift a rejection so a later run can surface it
     again.
     """
-    count = _change_inbox(body, request, "reject", RequestCandidate.status == "pending", _set_status("rejected"))
+    count = _change_inbox(body, request, auth, "reject", RequestCandidate.status == "pending", _set_status("rejected"))
     return {"rejected": count}
 
 
@@ -397,12 +406,12 @@ class RestoredOut(PassthroughModel):
 
 
 @router.post("/restore", response_model=RestoredOut)
-def restore_requests(body: RequestAction, request: Request) -> dict:
+def restore_requests(body: RequestAction, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Move rejected titles back to the pending queue (Waiting) so they can be sent again.
 
     Only rejected rows are restored. The row keeps its recorded demand, wanters, reason and tags.
     """
-    count = _change_inbox(body, request, "restore", RequestCandidate.status == "rejected", _set_status("pending"))
+    count = _change_inbox(body, request, auth, "restore", RequestCandidate.status == "rejected", _set_status("pending"))
     return {"restored": count}
 
 
@@ -411,7 +420,7 @@ class DeletedOut(PassthroughModel):
 
 
 @router.post("/delete", response_model=DeletedOut)
-def delete_requests(body: RequestAction, request: Request) -> dict:
+def delete_requests(body: RequestAction, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Remove the given titles from the inbox entirely.
 
     Unlike `/reject`, the title can return to the pending queue if a later run picks it again. Use it to
@@ -420,7 +429,7 @@ def delete_requests(body: RequestAction, request: Request) -> dict:
     Sent rows are never deleted: a sent id in the request is skipped. The sent record stops a title that is
     still downloading from being requested again.
     """
-    count = _change_inbox(body, request, "delete", RequestCandidate.status != "sent", Session.delete)
+    count = _change_inbox(body, request, auth, "delete", RequestCandidate.status != "sent", Session.delete)
     return {"deleted": count}
 
 
@@ -429,14 +438,14 @@ class ClearedOut(PassthroughModel):
 
 
 @router.post("/clear", response_model=ClearedOut)
-def clear_requests(body: RequestAction, request: Request) -> dict:
+def clear_requests(body: RequestAction, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Hide the given sent titles from the send log.
 
     The row stays sent, so the title is still not requested again, but it no longer shows in the inbox. Only
     sent rows are cleared. Pending and rejected ids are ignored.
     """
     uncleared = and_(RequestCandidate.status == "sent", ~RequestCandidate.hidden)
-    return {"cleared": _change_inbox(body, request, "clear", uncleared, _hide)}
+    return {"cleared": _change_inbox(body, request, auth, "clear", uncleared, _hide)}
 
 
 #: Whether an Arr answered this fetch. "off" means it isn't configured at all — a distinct thing
@@ -933,7 +942,7 @@ class SendOut(PassthroughModel):
 
 
 @router.post("/send", response_model=SendOut)
-async def send_requests(body: RequestAction, request: Request) -> dict:
+async def send_requests(body: RequestAction, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Ask Sonarr or Radarr for the chosen pending titles.
 
     A dry run previews the outcomes without asking and leaves every row pending. A real send marks a row
@@ -942,6 +951,7 @@ async def send_requests(body: RequestAction, request: Request) -> dict:
     """
     state = request.app.state
     svc = state.run_service
+    actor = actor_of(auth, request)
 
     def _send() -> dict:
         cfg, tmdb = svc.build_requests_context()
@@ -1059,6 +1069,7 @@ async def send_requests(body: RequestAction, request: Request) -> dict:
                     "warning" if failed else "info",
                     dry_run=body.dry_run,
                     outcomes=outcomes,
+                    actor=actor,
                 )
                 session.commit()
         sent = sum(1 for outcome in outcomes if outcome["status"] in ("requested", "would_request"))

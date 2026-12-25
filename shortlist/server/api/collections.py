@@ -44,7 +44,7 @@ from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import collection_reconcile as reconcile
 from shortlist.server.services import jobs, poster_service, report_service, theme_rotation, theme_store
-from shortlist.server.services.audit import add_audit, write_audit
+from shortlist.server.services.audit import actor_of, add_audit, write_audit
 from shortlist.server.services.person_up_next import apply_up_next_in_session, prepare_up_next_in_session
 from shortlist.server.services.row_changes import (
     POSTER_RESET,
@@ -888,7 +888,9 @@ class RenameRequest(BaseModel):
 
 
 @router.post("/{collection_id}/rename")
-async def rename_collection_stream(collection_id: int, body: RenameRequest, request: Request) -> StreamingResponse:
+async def rename_collection_stream(
+    collection_id: int, body: RenameRequest, request: Request, auth: Annotated[dict, Depends(require_owner)]
+) -> StreamingResponse:
     """Rename this row's collections on Plex, streaming SSE events as each user's collection is
     renamed. Returns a text/event-stream: one 'rename' event per user, then a 'done' event."""
     with request.app.state.sessions() as session:
@@ -932,6 +934,7 @@ async def rename_collection_stream(collection_id: int, body: RenameRequest, requ
     old_template = body.old_template.strip() or None
     state = request.app.state
     q: Queue = Queue()
+    actor = actor_of(auth, request)
 
     def _run():
         renames: list[dict] = []
@@ -976,6 +979,7 @@ async def rename_collection_stream(collection_id: int, body: RenameRequest, requ
                     new_template=new_template,
                     dry_run=effective_dry_run,
                     error=error or ("; ".join(failures) or None),
+                    actor=actor,
                 )
             except Exception as audit_error:
                 logger.warning("rename audit not written: {}", redact(str(audit_error)))
@@ -1171,7 +1175,9 @@ async def get_theme_rotation(collection_id: int, request: Request) -> dict:
 
 
 @router.put("/{collection_id}/up-next", response_model=ThemeRefOut)
-async def set_up_next(collection_id: int, body: UpNextRequest, request: Request) -> dict:
+async def set_up_next(
+    collection_id: int, body: UpNextRequest, request: Request, auth: Annotated[dict, Depends(require_owner)]
+) -> dict:
     """Point a person's "Up next" at a saved theme, replacing any theme already queued. Changes no Plex state."""
     state = request.app.state
 
@@ -1195,6 +1201,7 @@ async def set_up_next(collection_id: int, body: UpNextRequest, request: Request)
                 slug=collection.slug,
                 user=person.slug,
                 theme=theme.slug,
+                actor=actor_of(auth, request),
             )
             session.commit()
             return _theme_ref(queued, {theme.id: theme})
@@ -1281,7 +1288,12 @@ async def regenerate_up_next(collection_id: int, body: RegenerateRequest, reques
 
 
 @router.post("/{collection_id}/poster/upload", response_model=PosterUploadOut)
-async def upload_poster_image(collection_id: int, request: Request, file: Annotated[UploadFile, File()]) -> dict:
+async def upload_poster_image(
+    collection_id: int,
+    request: Request,
+    file: Annotated[UploadFile, File()],
+    auth: Annotated[dict, Depends(require_owner)],
+) -> dict:
     """Store an uploaded poster image for a row and switch the row to upload mode.
 
     The image is downscaled to poster size and saved as JPEG. Any text the person typed for a generated
@@ -1312,7 +1324,14 @@ async def upload_poster_image(collection_id: int, request: Request, file: Annota
         cfg = dict(collection.poster or {})
         cfg["mode"] = "upload"
         collection.poster = cfg
-        add_audit(session, "collection.poster", "info", slug=collection.slug, mode="upload")
+        add_audit(
+            session,
+            "collection.poster",
+            "info",
+            slug=collection.slug,
+            mode="upload",
+            actor=actor_of(auth, request),
+        )
         session.commit()
     return {"ok": True, "mode": "upload"}
 

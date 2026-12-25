@@ -24,6 +24,8 @@ denominator then describe the same set of picks, which is the only way the rate 
 
 from __future__ import annotations
 
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, Query, Request
 from loguru import logger
 from sqlalchemy import func, select
@@ -46,7 +48,7 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.scheduler import WATCH_SYNC_JOB_ID
 from shortlist.server.services import report_service
-from shortlist.server.services.audit import add_audit
+from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.report_service import DEFAULT_WINDOW
 
@@ -148,7 +150,12 @@ async def deleted_rows(request: Request) -> list[dict]:
 
 
 @router.delete("/deleted-rows", response_model=ClearedDeletedRowsOut)
-async def clear_deleted_rows(request: Request, slug: str | None = None) -> dict:
+async def clear_deleted_rows(
+    request: Request,
+    slug: str | None = None,
+    # Defaulted only so the handler can be called without FastAPI; over HTTP the dependency always fills it.
+    auth: Annotated[dict | None, Depends(require_owner)] = None,
+) -> dict:
     """Permanently delete the history of rows that no longer exist. `slug` clears just one.
 
     Only slugs with no live row are eligible, so naming a live row's slug deletes nothing. Picks and
@@ -208,6 +215,7 @@ async def clear_deleted_rows(request: Request, slug: str | None = None) -> dict:
             pick_rows=deleted,
             shared_watches=shared_deleted,
             total=deleted + shared_deleted,
+            actor=actor_of(auth, request),
         )
         session.commit()
     invalidate_report_cache()
