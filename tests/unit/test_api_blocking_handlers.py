@@ -17,7 +17,7 @@ SOURCES = (*SERVER.glob("api/*.py"), *SERVER.glob("assistant/*.py"))
 MODULES = tuple(sorted(f"{path.parent.name}/{path.stem}" for path in SOURCES))
 #: What takes SQLite's write lock: inside a session block, or in a call that opens its own session.
 WRITES = ("commit()", "BEGIN IMMEDIATE", "_audit(", "add_audit(", "store.set(", "SettingsStore(session).set(")
-WRITING_CALLS = ("enqueue", "cancel_run")
+WRITING_CALLS = ("enqueue",)
 
 
 def _runs_here(node: ast.AST):
@@ -45,6 +45,17 @@ def _functions(module: str) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
     """Every function in the module, the assistant's nested tool handlers included."""
     tree = ast.parse((SERVER / f"{module}.py").read_text())
     return [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+
+
+def test_the_detector_flags_a_function_that_commits_in_a_session_block():
+    """Without this, a detector that stopped matching would report no offenders in every module."""
+    source = """
+async def handler(request):
+    with request.app.state.sessions() as session:
+        session.commit()
+"""
+
+    assert _writes_itself(ast.parse(source).body[0])
 
 
 @pytest.fixture(scope="module")

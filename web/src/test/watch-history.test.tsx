@@ -2,12 +2,10 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  WatchHistory,
-  watchDepth,
-} from "@/components/user-detail/watch-history";
+import { WatchHistory } from "@/components/user-detail/watch-history";
 import type * as ApiModule from "@/lib/api";
 import type { User, WatchedFilters, WatchedPage, WatchedTitle } from "@/lib/types";
+import { watchDepth } from "@/lib/watch-depth";
 import { renderWithProviders } from "@/test/render-app";
 import { makeUser } from "@/test/user-fixtures";
 

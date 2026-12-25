@@ -1006,8 +1006,8 @@ class TestAFilmPlayedToTheEndIsFinished:
 
 
 class TestTheClocksAndTheMaxima:
-    """Three guards the mutation sweep found nothing was testing. Each picks one value out of several
-    candidates, and each flips silently: the number stays plausible, it is just the wrong one."""
+    """Three guards that each pick one value out of several candidates. Each can flip silently: the number
+    stays plausible, it is just the wrong one."""
 
     def test_a_shared_rows_audience_comes_from_its_NEWEST_delivery(self, world):
         """Audiences change. The one that applies is the one in force when they pressed play — the

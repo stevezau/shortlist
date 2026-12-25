@@ -826,6 +826,23 @@ class TestRestore:
         privacy.restore_user_restrictions(mock_plextv, snapshot, account)
         return account.filters["filterMovies"]
 
+    @pytest.mark.parametrize("in_snapshot", [True, False])
+    def test_an_unreadable_field_holding_nothing_of_ours_does_not_stop_the_other_being_restored(
+        self, mock_plextv, in_snapshot
+    ):
+        movies = "label=Kids & Family&label!=x"
+        account = plextv_user(
+            100, "sarah", filters={"filterMovies": movies, "filterTelevision": "label!=Shortlist_mike"}
+        )
+        mock_plextv.users = [account]
+        mock_plextv.update_user_filters.side_effect = lambda _id, fields: account.filters.update(fields)
+        snapshot = filter_snapshot(filters={"filterMovies": movies if in_snapshot else "", "filterTelevision": ""})
+
+        privacy.restore_user_restrictions(mock_plextv, snapshot, account)
+
+        assert mock_plextv.update_user_filters.call_args.args[1] == {"filterTelevision": ""}
+        assert account.filters["filterMovies"] == movies
+
     def test_a_restriction_the_owner_added_after_installing_survives(self, mock_plextv):
         now = "contentRating!=R&label!=Shortlist_mike,shortlistgroup_0_1,Adult"
 
@@ -862,6 +879,24 @@ class TestRestore:
         privacy.restore_user_restrictions(mock_plextv, filter_snapshot(), roster)
 
         assert fresh.filters["filterMovies"] == "contentRating!=R"
+
+    @pytest.mark.parametrize("movies", ["label!=Kids & Family&label!=Shortlist_mike", "label!=Shortlist_mike|garbage"])
+    @pytest.mark.parametrize("dry_run", [False, True])
+    def test_an_unreadable_field_holding_ours_is_reported_after_the_other_is_restored(
+        self, mock_plextv, movies, dry_run
+    ):
+        television = "contentRating!=R&label!=Shortlist_mike"
+        account = plextv_user(100, "sarah", filters={"filterMovies": movies, "filterTelevision": television})
+        mock_plextv.users = [account]
+        mock_plextv.update_user_filters.side_effect = lambda _id, fields: account.filters.update(fields)
+
+        with pytest.raises(privacy.PartlyRestoredError, match="filterMovies cannot be read") as raised:
+            privacy.restore_user_restrictions(mock_plextv, filter_snapshot(), account, dry_run=dry_run)
+
+        assert raised.value.diff == {"filterTelevision": (television, "contentRating!=R")}
+        assert account.filters["filterMovies"] == movies
+        assert account.filters["filterTelevision"] == (television if dry_run else "contentRating!=R")
+        assert mock_plextv.update_user_filters.call_count == (0 if dry_run else 1)
 
     @pytest.mark.parametrize(
         "unreadable",

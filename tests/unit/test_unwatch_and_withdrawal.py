@@ -399,8 +399,8 @@ class TestClearingHistoryLeavesNoOrphanedPercentage:
 
 class TestTheMonotonicPercentageGuard:
     """Retention deletes sessions at six months, so the maximum a session can report SHRINKS over
-    time. A fresh short sitting must never overwrite a real earlier one — the mutation sweep found
-    nothing testing either half of that, personal or shared."""
+    time. A fresh short sitting must never overwrite a real earlier one, on a
+    personal row or a shared one."""
 
     def test_a_later_shorter_session_does_not_lower_a_personal_percentage(self, world):
         from shortlist.server.services.pick_outcomes import reconcile_from_events

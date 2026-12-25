@@ -1,12 +1,11 @@
 """scripts/ai_review.py: a reviewer that could not read the whole diff says so, and that is shown and can block."""
 
 import json
-import subprocess
-from pathlib import Path
 
 import pytest
 
 from scripts import ai_review
+from tests.unit.git_support import git, init_repo
 
 
 def _result(*findings: dict, not_reviewed: object = None) -> dict:
@@ -14,10 +13,6 @@ def _result(*findings: dict, not_reviewed: object = None) -> dict:
     if not_reviewed is not None:
         output["not_reviewed"] = not_reviewed
     return {"is_error": False, "subtype": "success", "structured_output": output}
-
-
-def _git(repo: Path, *args: str) -> None:
-    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
 
 
 GENERATED = [
@@ -38,19 +33,14 @@ class TestPatches:
     def diffed(self, tmp_path) -> tuple[ai_review.DiffScope, str, str]:
         repo = tmp_path / "repo"
         repo.mkdir()
-        _git(repo, "init", "-q", "-b", "dev")
-        _git(repo, "config", "user.email", "t@example.com")
-        _git(repo, "config", "user.name", "t")
-        (repo / "a.py").write_text("one\n")
-        _git(repo, "add", ".")
-        _git(repo, "commit", "-qm", "base")
-        _git(repo, "switch", "-qc", "agent/x")
+        init_repo(repo)
+        git(repo, "switch", "-qc", "agent/x")
         for name in ["scripts/tool.py", *GENERATED]:
             path = repo / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(f"marker-of {name}\n")
-        _git(repo, "add", "-f", ".")
-        _git(repo, "commit", "-qm", "change")
+        git(repo, "add", "-f", ".")
+        git(repo, "commit", "-qm", "change")
 
         scope = ai_review.write_diff(repo, "dev", tmp_path)
 
@@ -143,15 +133,10 @@ class TestNotReviewed:
         head, out = tmp_path / "head", tmp_path / "out"
         head.mkdir()
         out.mkdir()
-        _git(head, "init", "-q", "-b", "work")
-        _git(head, "config", "user.email", "t@example.com")
-        _git(head, "config", "user.name", "t")
-        (head / "a.py").write_text("one\n")
-        _git(head, "add", ".")
-        _git(head, "commit", "-qm", "base")
-        _git(head, "update-ref", "refs/remotes/origin/master", "HEAD")
+        init_repo(head)
+        git(head, "update-ref", "refs/remotes/origin/master", "HEAD")
         (head / "a.py").write_text("two\n")
-        _git(head, "commit", "-qam", "change")
+        git(head, "commit", "-qam", "change")
         stub = tmp_path / "claude"
         answer = json.dumps(_result(not_reviewed=["shortlist/x.py"]))
         stub.write_text(f"#!/bin/sh\ncat >/dev/null\necho '{answer}'\n")

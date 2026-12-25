@@ -677,7 +677,7 @@ class TestWhatDecidesARebuild:
 class TestRequestsFromASeasonalRow:
     def test_the_inbox_names_the_row_as_it_reads_in_its_season(self, ctx, monkeypatch):
         """A request is labelled with the row that surfaced it. The label is filled by hand in
-        `_record_demand`, apart from the renderer, so it has to get the season filled too."""
+        `record_demand`, apart from the renderer, so it has to get the season filled too."""
         from shortlist.engine.models import ArrTarget, RequestConfig, RequestReport
 
         ctx.tmdb.suggestions.return_value = [
@@ -1210,7 +1210,7 @@ class TestWhichCollectionIsTonightsSeason:
         ids=["17_moved_back_to_16_march", "10_moved_to_19_june", "28_december_moved_to_6_january"],
     )
     def test_a_day_moved_by_no_more_than_the_windows_width_is_still_shown(self, day, built, season):
-        """Round 4: the record is held when it is within the window's width (lead + after) of tonight's day, either
+        """The record is held when it is within the window's width (lead + after) of tonight's day, either
         side. The one-sided "day before it opens to the day it closes" hid a row moved a day EARLIER when it had
         no days after (the default), and one moved later by more than lead + 1."""
         assert self._shown(day, built, {season.slug: season}, slugs=[season.slug]) is True
@@ -1324,6 +1324,24 @@ class TestWhyASeasonalRowBuiltNothing:
             "No 🎄 Christmas film in this row's libraries has been watched by 2 or more of the 3 people in its "
             "audience yet, so it had nothing to show tonight."
         )
+
+    def test_a_shared_row_with_no_name_lists_no_picks_and_says_why(self, ctx):
+        """Nothing is written to Plex for it, so the run must not count it as delivered."""
+        elf = make_watched("Elf", days_ago=2, rating_key=1030, tmdb_id=30)
+        people = _shared_people(ctx)
+        for person in people:
+            person.history = [elf]
+        ctx.config.rows = [
+            RowSpec(
+                slug="together", name_template="Because you watched {top_seed}", size=5, shared=True, min_watchers=2
+            )
+        ]
+
+        report = pipeline_mod.run(ctx, people)
+
+        shared = next(u for u in report.users if u.slug == "shared_together")
+        assert shared.picks == [] and shared.counts.picks == 0
+        assert "its name needs a watched title, and a shared row has none" in shared.reason
 
     def test_someone_whose_other_row_built_picks_gets_no_reason(self, ctx):
         """The person's reason is read as "why they got nothing": the Runs page shows it in place of their pick

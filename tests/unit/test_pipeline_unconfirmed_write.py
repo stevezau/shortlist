@@ -87,3 +87,5 @@ def test_a_timeout_plex_tv_stored_is_an_ordinary_write(mock_plextv):
     mock_plextv.update_user_filters.side_effect = httpx.ReadTimeout("slow")
 
     privacy.put_filters(mock_plextv, 200, {"filterMovies": ("", "label!=Shortlist_sarah")})
+
+    mock_plextv.update_user_filters.assert_called_once_with(200, {"filterMovies": "label!=Shortlist_sarah"})

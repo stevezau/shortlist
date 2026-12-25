@@ -17,7 +17,7 @@ const { getSettings, putSettings, testConnection, getCuratorModels } =
       Promise.resolve({ ok: true, message: "ok" }),
     ),
     getCuratorModels: vi.fn((_body: unknown) =>
-      Promise.resolve({ provider: "openai_compatible", models: [] }),
+      Promise.resolve({ provider: "openai_compatible", models: [], availability: "available" }),
     ),
   }));
 
@@ -159,13 +159,22 @@ describe("StepCurator — what is saved and what stays open", () => {
     getSettings.mockReset().mockImplementation(() => Promise.resolve({} as Settings));
     putSettings.mockClear();
     testConnection.mockClear();
-    getCuratorModels.mockReset().mockResolvedValue({ provider: "openai_compatible", models: [] });
+    getCuratorModels.mockReset().mockResolvedValue({ provider: "openai_compatible", models: [], availability: "available" });
   });
 
   async function pickCustomModel(name: string) {
     await userEvent.selectOptions(screen.getByLabelText("Model"), "__custom__");
     await userEvent.type(screen.getByLabelText("Custom model id"), name);
   }
+
+  it("says so when the server answers that the models couldn't be listed", async () => {
+    getCuratorModels.mockResolvedValue({ provider: "openai_compatible", models: [], availability: "unavailable" });
+    renderStep("openai_compatible");
+
+    await userEvent.type(await screen.findByLabelText(/Server URL/i), "http://ollama.test:11434");
+
+    expect(await screen.findByRole("option", { name: "Couldn't list models" })).toBeInTheDocument();
+  });
 
   it("saves the model picked for a local server", async () => {
     renderStep("openai_compatible");

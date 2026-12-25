@@ -26,6 +26,7 @@ from shortlist.server.db.session import (
     make_session_factory,
     run_migrations,
 )
+from shortlist.server.services import jobs
 from shortlist.server.services.run_service import RunService
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
@@ -34,6 +35,15 @@ from tests.db_helpers import app_memory_sessions, create_schema, disposing_engin
 from tests.engine_context import engine_context
 from tests.unit.assistant_fixtures import candidate
 from tests.unit.delivery_support import _section
+
+
+@pytest.fixture
+def isolate_handlers() -> Iterator[None]:
+    """A test registers its own job handlers without leaking them into the next."""
+    original = dict(jobs._HANDLERS)
+    yield
+    jobs._HANDLERS.clear()
+    jobs._HANDLERS.update(original)
 
 
 @pytest.fixture

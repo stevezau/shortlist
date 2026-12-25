@@ -192,6 +192,21 @@ describe("RowRenamePage — where the name was saved", () => {
     expect(screen.queryByText(/Failed to fetch/)).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["after the editor saved it", { proposedName: "New Name", oldTemplate: "{season} picks", alreadySaved: true }],
+    ["from the Rename button", { proposedName: "New Name" }],
+  ])("shows a queued rename as queued, not as a failure, %s", async (_, state) => {
+    const message = "The new name is saved. The rename is queued.";
+    fetchMock.mockResolvedValue(streamOf([{ error: message, queued: true }]));
+    renderRename(state);
+
+    expect(await screen.findByText(message)).toHaveAttribute("role", "status");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText(/at the next run/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /try again/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Nothing to rename/)).not.toBeInTheDocument();
+  });
+
   it("still saves the name with the rename deferred, then streams, when it arrives from Rename…", async () => {
     listCollections.mockResolvedValue([{ id: 7, slug: "comedy", name: "Old Name", name_template: "Old Name" }]);
     renderRename({ proposedName: "New Name" });

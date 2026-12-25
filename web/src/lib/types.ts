@@ -124,24 +124,15 @@ export type CollectionBody = Partial<CollectionInput> & {
  *
  *  `hub_anchor` needs no override: its dynamic keys are Plex section keys, which the schema already
  *  expresses as an index signature, and its VALUES are modelled (`HubAnchorOut`). */
-// The two fields named here are as the server declares them, until the generated schema is rebuilt.
-export type Collection = {
-  last_delivered_at: string | null;
-  req_auto_user_tag: boolean | null;
-} & Schemas["CollectionOut"];
+export type Collection = Schemas["CollectionOut"];
 /** What AI web search should look for on a row (#138): the default, added to, or replaced. */
 export type AiInstructions = Collection["ai_instructions"];
 /** POST /api/ai/web-prompt-preview: a row's instructions and/or unsaved server-wide text to preview. */
-// The history fields and `wide` below are named here until the generated schema carries them.
-export type WebPromptPreviewInput = Schemas["WebPromptPreviewIn"] & {
-  favourite_count?: number | null;
-  older_count?: number | null;
-  max_seeds?: number | null;
-};
+export type WebPromptPreviewInput = Schemas["WebPromptPreviewIn"];
 /** The system prompt AI web search would send, the built-in wording, and whether instructions apply. */
-export type WebPromptPreview = { wide?: boolean } & Schemas["WebPromptPreviewOut"];
+export type WebPromptPreview = Schemas["WebPromptPreviewOut"];
 /** A season a row can follow (GET /api/seasons): a built-in, or one of the owner's own (#137). */
-export type Season = Schemas["SeasonOut"] & { today: string };
+export type Season = Schemas["SeasonOut"];
 /** Where a seasonal row is today. */
 export type SeasonStatus = Schemas["SeasonStatusOut"];
 /** A ready-made season not added yet (GET /api/seasons/presets). */
@@ -188,8 +179,7 @@ export type ThemeSaveInput = Partial<Schemas["ThemeSaveIn"]> & { draft: Schemas[
 
 /** GET /api/collections/{id}/theme-rotation: each person's current theme, the one queued next, and what came before. */
 export type ThemeRotation = Schemas["ThemeRotationOut"];
-// `muted` is named here until the generated schema carries it.
-export type RotationTarget = Schemas["RotationTargetOut"] & { muted?: boolean };
+export type RotationTarget = Schemas["RotationTargetOut"];
 /** A theme as one person's rotation holds it: which one, when it started, and when it hands over. */
 export type ThemeRef = Schemas["ThemeRefOut"];
 
@@ -355,8 +345,6 @@ export type RunUserResult = {
   diff: RunDiff;
   breakdown: RunLibraryBreakdown[];
   cost: RunUserCost | null;
-  // Named here until the generated schema carries it.
-  shareable_error: string | null;
 } & Schemas["RunUserOut"];
 
 /** One SHARED row's slice of GET /api/runs/{id}.
@@ -366,8 +354,6 @@ export type RunUserResult = {
 export type RunSharedRowResult = {
   diff: RunDiff;
   breakdown: RunLibraryBreakdown[];
-  // Named here until the generated schema carries it.
-  shareable_error: string | null;
 } & Schemas["RunSharedRowOut"];
 
 /** GET /api/runs/{id} — the run, its per-user results, and every shared row it built. */
@@ -381,11 +367,7 @@ export type RunDetail = {
 export type RunCreated = Schemas["RunCreatedOut"];
 
 /** GET /api/runs/summary — totals for the Runs page header. */
-export type RunsSummary = {
-  // Named here until the generated schema carries them.
-  warned: number;
-  newest_warned: { id: number; privacy: Schemas["RunPrivacyOut"] } | null;
-} & Schemas["RunsSummaryOut"];
+export type RunsSummary = Schemas["RunsSummaryOut"];
 
 /** GET /api/users/{id}/runs — one of this user's recent run results. */
 export type UserRunSummary = { diff: RunDiff } & Schemas["UserRunOut"];
@@ -418,11 +400,7 @@ export type RunUserTraceResponse = {
 // --- Requests inbox (Sonarr/Radarr) ---
 
 /** GET /api/requests — one wanted-but-missing title in the Sonarr/Radarr approval inbox. */
-export type RequestCandidate = {
-  // Named here until the generated schema carries them.
-  held_by: string;
-  sent_via: "radarr" | "sonarr" | "overseerr" | null;
-} & Schemas["RequestCandidateOut"];
+export type RequestCandidate = Schemas["RequestCandidateOut"];
 
 /** GET /api/requests: one page of one tab, plus the counts the filter controls need. */
 export type RequestPage = { items: RequestCandidate[] } & Schemas["RequestPageOut"];
@@ -467,8 +445,8 @@ export type ProbeCheck = Schemas["ProbeCheckOut"];
 /** POST /api/setup/probe response. */
 export type ProbeResult = Schemas["ProbeResultOut"];
 
-/** POST /api/setup/link body. `Omit` because the committed schema may still list the two removed fields. */
-export type LinkRequest = Omit<Schemas["LinkRequest"], "version" | "plex_pass">;
+/** POST /api/setup/link body. */
+export type LinkRequest = Schemas["LinkRequest"];
 
 /** GET/PUT /api/setup/state — wizard progress, persisted per step change. */
 export type SetupState = Schemas["WizardState"];
@@ -529,12 +507,9 @@ export type AssistantGrantUpdate = {
 
 export type AssistantCredentialCreated = Schemas["CredentialOut"];
 
-export type AssistantConsentFlow = Schemas["ConsentFlowOut"] & { manage_scopes: Schemas["Capability"][] };
+export type AssistantConsentFlow = Schemas["ConsentFlowOut"];
 
-export type AssistantChangeReview = Schemas["ChangeReviewOut"] & {
-  // Named here until the generated schema carries it.
-  lines: { change: string[]; access: string[]; after: string[] };
-};
+export type AssistantChangeReview = Schemas["ChangeReviewOut"];
 
 export type AssistantChangeApproved = Schemas["ApprovedChangeOut"];
 
@@ -564,10 +539,7 @@ export type ReportWindow = Schemas["EffectivenessReportOut"]["window"];
  * denominator describe the same picks. `per_user` carries counts and no rate — at these sample sizes
  * a percentage is noise dressed as precision, and sorting by it put 1/31 above 3/103.
  */
-export type EffectivenessReport = Schemas["EffectivenessReportOut"] & {
-  // Named here until the generated schema carries it.
-  requests: { old_unwatched: number };
-};
+export type EffectivenessReport = Schemas["EffectivenessReportOut"];
 
 /** GET /api/report/deleted-rows — pick history left behind by a row that no longer exists. */
 export type DeletedRowHistory = Schemas["DeletedRowOut"];
@@ -642,17 +614,10 @@ export type SyncFinishedEvent = Schemas["SyncFinishedEvent"];
 export type UserPickOutcome = Schemas["UserPickOutcomeOut"];
 
 /** GET /api/privacy/status — every account's share filter as plex.tv reports it right now. */
-export type PrivacyStatus = {
-  accounts: AccountPrivacy[];
-  // Named here until the generated schema carries it.
-  enforcement: { unchecked: string[] | null };
-} & Schemas["PrivacyStatusOut"];
+export type PrivacyStatus = Schemas["PrivacyStatusOut"];
 
 /** One account on that screen. `state` is decided server-side so the copy lives in one place. */
-export type AccountPrivacy = {
-  // Narrowed here until the generated schema carries the list.
-  state: "hiding" | "missing" | "unreadable_filter" | "left_alone" | "refused_by_plex" | "owner" | "unknown";
-} & Schemas["AccountPrivacyOut"];
+export type AccountPrivacy = Schemas["AccountPrivacyOut"];
 
 /** GET /api/events/log — one audit row. `message` is the writer's own diff; its keys depend on `scope`. */
 export type AuditEvent = Schemas["EventOut"];

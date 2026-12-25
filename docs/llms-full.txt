@@ -1689,7 +1689,8 @@ Every **Custom** schedule box in Shortlist (a row's schedule, and the watch-hist
 backup pickers on Jobs) takes either form:
 
 - **Plain English**: `every 30 minutes`, `every 4 hours`, `every 4 hours at 17 past`, `hourly`,
-  `nightly at 3:30am`, `daily at 21:15`, `mondays at 9pm`, `weekdays at 6am`, `weekends at 10am`. An interval has to divide
+  `nightly at 3:30am`, `daily at 21:15`, `mondays at 9pm`, `weekdays at 6am`, `weekends at 10am`, `every night at 3am`. After `every evening` or `every
+  night`, a time up to 12 needs `am` or `pm`. An interval has to divide
   evenly into the hour (minutes) or the day (hours), so `every 45 minutes` and `every 7 hours` are not accepted.
 - **A cron expression** with five fields: minute, hour, day-of-month, month, day-of-week. `0 */6 * * *` is every six hours; `0 4 * * 1` is Mondays at 4am; `0 4 * * sat-sun`
   is weekends at 4am. As in standard cron, when you set both a day of the month and a day of the week,
@@ -2530,7 +2531,7 @@ A row set to **Only on these days** is hidden on the other days. Check its **Hid
 Rows page. See [Show a row only on some days](https://shortlistapp.dev/guides/rows/placement/#show-a-row-only-on-some-days).
 
 A new row is also skipped for a person while another of their rows still has its name in that library. The log
-names both. Give one of the two rows a different name.
+names both, and the run says so when the person got nothing else. Give one of the two rows a different name.
 
 ### Rows sit at the bottom of the Recommended shelf and never move
 
@@ -3807,7 +3808,7 @@ Assistant connections use the separately authenticated MCP endpoint. See the
 
 Changes made with a browser session need the `x-shortlist-csrf: 1` header.
 
-A request body with a field the endpoint does not declare is refused with 422, so a misspelt `dry_run` never runs the real action. The season and theme editors' bodies and assistant client registration ignore extra fields.
+A request body with a field the endpoint does not declare is refused with 422, so a misspelt `dry_run` never runs the real action. The season preview and next-date bodies, objects nested inside a season or theme body (such as a theme's `draft`), and assistant client registration ignore extra fields.
 
 ## Sign-in and setup
 
@@ -4022,7 +4023,7 @@ POST /api/collections/{id}/poster/preview {title, subtitle, style}
 - `ai_instructions.mode` is `default`, `add` or `own`: per-row instructions for AI web search. `default` follows the server-wide `llm_web.instructions` setting, `add` appends the row's text after it, `own` uses only the row's text. `text` is up to 2000 characters. `add` or `own` with no text is rejected with 422 "Write the AI instructions, or choose Use the default."
 - `web-prompt-preview` -> `{backend, system, builtin_guidance, builtin_template, inert, wide}`. What AI web search would be told, without searching or saving anything (owner only). With the AI's own search, the release years asked for follow `recency` (the row's Recent releases; the server setting when omitted). `builtin_template` is `builtin_guidance` with `{count}`, `{year}` and `{last_year}` left unfilled. `inert` is true when the instructions would have no effect: no AI provider is configured, or the backend is native and the provider can't search the web. `favourite_count`, `older_count` and `max_seeds` are the row's own (server settings when omitted). `wide` is true when such a row also sends the person's favourites and older watches, and `system` and `builtin_guidance` then speak of their viewing history.
 - `picks/{rating_key}/poster` returns image bytes: a pick's artwork, proxied from the PMS. Owner only. It refuses any thumb path that is not on this server.
-- `rename` -> `text/event-stream`. Renames this row's collections on Plex: one `rename` event per person, then a `done` event. `old_template` is the title the row rendered as before, which tells this row's collection apart from the person's other rows. `dry_run` previews and writes nothing. While a run or another change is writing to Plex, the new name is saved, the rename is queued to follow it, and the stream is a single event whose `error` says so, with no `done` event.
+- `rename` -> `text/event-stream`. Renames this row's collections on Plex: one `rename` event per person, then a `done` event. `old_template` is the title the row rendered as before, which tells this row's collection apart from the person's other rows. `dry_run` previews and writes nothing. While a run or another change is writing to Plex, the new name is saved, the rename is queued to follow it, and the stream is a single event with `queued: true` and the reason in `error`, with no `done` event.
 - `cleanup` removes this row's Plex collections for everyone. `dry_run` previews.
 - `poster/upload` takes a multipart image. `GET poster/image` serves what the row's saved poster mode gives: the uploaded image for `upload`; for `text`, `ai` and `generate`, the rendered preview (a text poster is rendered on demand, an AI one is never generated here); 404 for Plex's own poster or when there is nothing to serve. `DELETE poster/image` removes the uploaded artwork. `poster/preview` returns a generated sample image.
 
@@ -4305,7 +4306,7 @@ POST    /api/settings/curator/models {provider?, api_key?, ollama_url?}
 - `defaults` -> `{key: default}`. Every setting's built-in default, with secrets and private keys left out. The Settings page uses it to mark a changed value and offer a reset.
 - `arr/{radarr|sonarr}/options` -> `{quality_profiles, root_folders}`.
 - `overseerr/options` -> `{users[], default_user_id}`. The instance's accounts for the "request as" dropdown, each with whether it auto-approves films and shows and whether it belongs to a real person. `default_user_id` is the account the API key itself is, so the UI can resolve "Server default". No profiles or folders, those are Overseerr's own.
-- `curator/models` -> `{provider, models[]}`. Models the provider offers. The body lets the picker list the provider being edited before it is saved: blank fields fall back to saved settings, and a redacted key means "use the saved key". The saved key is used only for the saved provider and server address. `[]` means free-text fallback.
+- `curator/models` -> `{provider, models[], availability}`. Models the provider offers. `availability` is `available`, `disabled` (no AI provider) or `unavailable` (the list couldn't be read, so `models` is empty). The body lets the picker list the provider being edited before it is saved: blank fields fall back to saved settings, and a redacted key means "use the saved key". The saved key is used only for the saved provider and server address. With no models, type the model name.
 
 Saving a different `curator.provider` or server address without a new `curator.api_key` clears the saved key.
 
@@ -4345,11 +4346,11 @@ Other report endpoints:
 
 - `GET /api/system/health` -> `{status}`. The only route under `/api/system` that [answers without a login](https://shortlistapp.dev/guides/security/#login-and-api-access). It reports liveness only, for Docker's HEALTHCHECK. The version is on the owner-only `/system/version`.
 - `GET /api/system/api-token` -> `{enabled, created_at, token}`. Owner only, and the token is revealable. `POST` -> `{token, created_at}` generates or replaces it. `DELETE` revokes it.
-- `POST /api/system/uninstall {confirm, dry_run?}` -> `{filters_restored, filters_skipped[], filters_unreachable[], filters_failed[], collections_deleted[], collections_detail[{library, person, title}], rows_disabled, dry_run, message}`.
+- `POST /api/system/uninstall {confirm, dry_run?}` -> `{filters_restored, filters_skipped[], filters_unreachable[], filters_failed[], collections_deleted[], collections_detail[{library, person, title}], rows_disabled, filters_flushed, dry_run, message}`.
   - It switches every row off and clears its schedules, deletes every Shortlist collection, then removes Shortlist's entries from each account's `filterMovies` and `filterTelevision`, in that order, so the excludes hiding a row are never removed while the row still exists.
   - Every other condition in a filter stays as it is. A `shortlist_` allow value that was there before Shortlist's first change stays too. A filter that can't be read is left alone and reported in `filters_failed`.
   - `dry_run` previews. The real thing needs the literal string `UNINSTALL` and returns 409 while a run is in flight.
-  - No single account can stop it. One that has left this server is reported in `filters_skipped`. One that plex.tv's roster omits but Shortlist's records say is here is in `filters_unreachable` (retry it). One plex.tv refuses is in `filters_failed`. A write plex.tv accepted but that couldn't be verified is still audited, with what was sent.
+  - No single account can stop it. One that has left this server is reported in `filters_skipped`. One that plex.tv's roster omits but Shortlist's records say is here is in `filters_unreachable` (retry it). One plex.tv refuses is in `filters_failed`. A write plex.tv accepted but that couldn't be verified is still audited, with what was sent. `filters_flushed` is false when Plex may not have applied the restored filters yet.
 
 ## Support checks ("Have an issue?")
 
@@ -4372,7 +4373,7 @@ GET  /api/support/health -> {checks[{name, ok, detail}], text}
 GET  /api/support/title?q= -> {rows[{user, watched_record, viewed_leaf_count, leaf_count, counts_as_watched, cap_pct, delivered[], problem}], flagged[], text}
 GET  /api/support/person/{slug} -> {user_type, watched_movies, watched_shows, libraries[{section_key, library, titles_known, ever_read}], never_read[], error, text}
 GET  /api/support/rows -> {rows[{slug, watched_pct, watched_pct_source, refresh_days, refresh_days_source, idle_hold_days, idle_hold_source, rewatch, unstarted_only}], global_watched_pct, text}
-GET  /api/support/row-schedule -> {rows[{slug, refresh_days_source, rebuild_every_days, idle_hold_days, idle_hold_source, last_built_at, days_since_built, due}], text}
+GET  /api/support/row-schedule -> {rows[{slug, refresh_days_source, rebuild_every_days, idle_hold_days, idle_hold_source, last_built_at, oldest_built_at, days_since_built, due, never_built, next_refresh_at}], text}
 GET  /api/support/libraries -> {libraries[{key, title, type, items}], error, text}
 GET  /api/support/connection -> {users[{user, has_token, read_by_switch, libraries_read[], never_read[]}], problems[], unread[], error, text}
 GET  /api/support/read-as?user=&endpoint=&section= -> {status_code, total_size, body, sections[], choices[], text}
@@ -4385,7 +4386,7 @@ GET  /api/support/funnel?user= -> {stages[{pool, pooled, partial, disposition{}}
 GET  /api/support/ai?user= -> {provider, model, llm_tokens, by_step{}, error, text}
 GET  /api/support/timeline?user= -> {entries[{at_utc, at_local, kind, what}], text}
 GET  /api/support/settings-history -> {changes[], last_build_at, change_after_last_build, text}
-GET  /api/support/jobs -> {jobs[], counts{}, failed, text}
+GET  /api/support/jobs -> {jobs[], failures[], counts{}, failed, text}
 GET  /api/support/clocks -> {tz, local_now, utc_now, offset_hours, scheduled[], text}
 GET  /api/support/database -> {head, tables_present, tables_expected, missing_tables[], indexes, size_mb, text}
 GET  /api/support/config -> {settings[{env, key, env_set, secret, value, has_value}], text}
@@ -4395,6 +4396,8 @@ GET  /api/support/bundle.txt
 GET  /api/support/report.zip
 GET  /api/support/suggestions -> {people[{slug, display_name, username, enabled}], titles[]}
 ```
+
+In `row-schedule`, `days_since_built` and `due` count from the oldest copy of the row (`oldest_built_at`).
 
 - `health`: Plex, libraries, tokens, TMDB, AI provider, database, clocks, last run. Each is probed independently, so one failure shows as a result.
 - `sharing` is measured against the rows that exist on Plex. It reports `rows_error` when that read fails or comes back empty while marked rows exist.

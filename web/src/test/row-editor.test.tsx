@@ -1286,7 +1286,7 @@ describe("RowEditor — how often it changes", () => {
   });
 
   it("drops it for a cycling row too, named or not", () => {
-    // The engine forces nightly for `_names_a_seed(spec) OR seed_window > 1`. Gating the UI on only
+    // The engine forces nightly for `title_names_a_watch(spec) OR seed_window > 1`. Gating the UI on only
     // the first left an unnamed cycling row showing a cadence field — and reporting "frozen" in
     // the section summary — while the engine ran it every night.
     renderEditor(

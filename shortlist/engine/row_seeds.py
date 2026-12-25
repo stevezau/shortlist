@@ -222,7 +222,7 @@ class RowSeeds:
         place: TV Shows got no candidates and carried last night's row forward (under an old watch's name, on a
         `{top_seed}` row, while Anime was named after a show in TV Shows). So each library that shares its media
         type with another of the row's libraries is split off. It seeds from its own watches (from all of them
-        when it holds none, as `history_for_row` does for any row) and gets its own gather and cut.
+        when it holds none, as `history_in_libraries` does for any row) and gets its own gather and cut.
 
         Its seed budget (`seed_budget`) is its media type's share of the row's, so a movies-and-TV row set to
         one film and one show still follows one watch in each library. A library alone in its type stays with

@@ -407,6 +407,26 @@ class TestFailedJobs:
         assert result["id"] == f"failed-jobs-{second.id}"
         assert result["title"] == "2 background jobs failed"
 
+    def test_a_local_only_job_nobody_can_start_neither_blames_plex_nor_offers_a_rerun(self, seeded_session):
+        """`watch.reconcile` never writes to Plex, and `POST /api/system/jobs` refuses to start it."""
+        seeded_session.add(Job(kind="watch.reconcile", status="failed"))
+        seeded_session.commit()
+
+        body = notif._failed_jobs(seeded_session)["body"]
+
+        assert "Nothing on Plex changed" in body
+        assert "Plex may not reflect" not in body
+        assert "run it again" not in body
+
+    def test_a_plex_writer_warns_about_plex_and_offers_a_rerun(self, seeded_session):
+        seeded_session.add(Job(kind="privacy.sync", status="failed"))
+        seeded_session.commit()
+
+        body = notif._failed_jobs(seeded_session)["body"]
+
+        assert "Plex may not reflect" in body
+        assert "run it again" in body
+
 
 class TestAPrivacySyncFailureAFollowingPassRepaired:
     """A privacy sync is a full pass that starts from scratch, so the next clean one IS the retry. Every 30

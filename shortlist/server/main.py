@@ -315,11 +315,12 @@ def _seed_settings_and_configure_logging(
     )
 
 
-def _abort_orphaned_runs(session: Session, restore: dict | None) -> tuple[list[Run], list[tuple], bool]:
+def _abort_orphaned_runs(session: Session, restore: dict | None) -> tuple[list[Run], list[tuple], list[str], bool]:
     """Mark runs a previous process left queued/running as aborted, and commit.
 
     Returns the aborted runs, the interrupted scheduled runs worth finishing (``missed_by_restart``
-    plans) and whether a restore was applied this boot.
+    plans), the slugs of people whose delivered rows may not have been put on Home (none after a restore)
+    and whether a restore was applied this boot.
     """
     stale = session.query(Run).filter(Run.status.in_(("queued", "running"))).all()
     # Queued assistant work has a durable dispatch job. A committed handoff, however,

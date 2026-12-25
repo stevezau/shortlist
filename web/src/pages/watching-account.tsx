@@ -12,8 +12,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, ApiError } from "@/lib/api";
+import { rowsOnTheSharedShelf } from "@/lib/collections";
 import { plural } from "@/lib/format";
-import { encode, hasHome, hasLibrary } from "@/lib/placement";
+import { encode, hasHome } from "@/lib/placement";
 import { scrollBehavior } from "@/lib/scroll-behavior";
 import {
   queryKeys,
@@ -27,17 +28,6 @@ import type { Collection, TransferResult } from "@/lib/types";
 import { useRetireOwnerNotices } from "@/lib/use-retire-owner-notices";
 import { type UndoFailure, useUndoSnapshot } from "@/lib/use-undo-snapshot";
 import { personName } from "@/lib/user-names";
-
-/** Rows that put ONE COLLECTION PER PERSON on a library's Recommended shelf — the only kind that
- *  stacks up on the owner's shelf. A shared row is a single collection everybody is meant to see. */
-export function rowsOnTheSharedShelf(collections: Collection[]): Collection[] {
-  return collections.filter(
-    (row) =>
-      row.enabled &&
-      row.build === "per_person" &&
-      hasLibrary(row.placement_friends),
-  );
-}
 
 /** The titles a write would un-tick. The server sends only the first of them, so the rest are counted. */
 function RemovalsList({ titles, total }: { titles: string[]; total: number }) {
@@ -529,8 +519,11 @@ export function TransferSteps() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => candidates.refetch()}
-            loading={candidates.isFetching}
+            onClick={() => {
+              void candidates.refetch();
+              void users.refetch();
+            }}
+            loading={candidates.isFetching || users.isFetching}
           >
             Look again
           </Button>

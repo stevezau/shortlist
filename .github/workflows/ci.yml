@@ -27,10 +27,10 @@ permissions:
   contents: read
 
 jobs:
-  # A change normally reaches dev after a green branch run (`gh workflow run ci.yml --ref <branch>`)
-  # of the very commit that then gets pushed, and a release tag points at a merge commit whose tree is
-  # dev's tip, which already passed. When a green push or workflow_dispatch run exists for this commit's
-  # tree, the test jobs skip and the run only publishes. pull_request runs don't count: they test a merge
+  # A push can carry code that already passed: a release tag points at a merge commit whose tree is dev's tip,
+  # and a branch run (`gh workflow run ci.yml --ref <branch>`) may have tested the very tree being pushed.
+  # When a green push or workflow_dispatch run exists for this commit's tree, the test jobs skip and the run
+  # only publishes. pull_request runs don't count: they test a merge
   # commit, not this tree. Any doubt answers "not green" (scripts/ci_already_green.sh), so everything runs; if the
   # check itself fails, the gates fail and nothing publishes.
   already-green:

@@ -828,7 +828,7 @@ class TestALedgerKeyNeverSelectsAnotherRowsName:
 
         assert deleted == []
 
-    def test_remove_row_still_takes_a_season_name_two_rows_share(self):
+    def test_remove_row_still_takes_a_name_two_rows_share(self):
         own = SimpleNamespace(title="Hidden Gems" + row_marker(100), ratingKey=4242)
         plex, sections, deleted = _remove_row_plex([own])
         mine = RowSpec(slug="mine", name_template="Because you watched {top_seed}", fallback_name="Hidden Gems", size=5)

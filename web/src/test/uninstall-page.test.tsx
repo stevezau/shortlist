@@ -21,6 +21,7 @@ const PREVIEW = {
   filters_restored: 48,
   filters_skipped: [],
   filters_unreachable: [],
+  filters_flushed: true,
   filters_failed: [],
   collections_deleted: ["✨ Movies Picked for You", "✨ TV Shows Picked for You"],
   rows_disabled: 3,
@@ -170,6 +171,7 @@ describe("UninstallPage", () => {
       filters_restored: 48,
       filters_skipped: [],
       filters_unreachable: [],
+      filters_flushed: true,
       filters_failed: [],
       collections_deleted: ["a", "b"],
       rows_disabled: 3,
@@ -185,6 +187,16 @@ describe("UninstallPage", () => {
     expect(screen.getByText(/48 share filters restored/i)).toBeInTheDocument();
     expect(screen.getByText(/3 rows.*switched off/i)).toBeInTheDocument();
   });
+  it("does not call it complete when Plex may not have applied the restored filters", async () => {
+    answer(PREVIEW, { ...PREVIEW, dry_run: false, filters_flushed: false, message: "Finished, but: not yet." });
+    renderPage();
+
+    await confirmAndUninstall();
+
+    expect(await screen.findByText(/Plex may not have applied it yet/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Uninstall complete/i)).not.toBeInTheDocument();
+  });
+
   it("names the accounts that could not be restored, and does not call that complete", async () => {
     // Issue #96: an account that has left Plex, and one plex.tv refused, are different problems —
     // one is nothing the owner can act on, the other is worth retrying. A single count would hide
@@ -199,6 +211,7 @@ describe("UninstallPage", () => {
         },
       ],
       filters_unreachable: [],
+      filters_flushed: true,
       filters_failed: [
         { user: "sarah", error: "RuntimeError: plex.tv said no" },
       ],
@@ -234,6 +247,7 @@ describe("UninstallPage", () => {
       filters_restored: 48,
       filters_skipped: [],
       filters_unreachable: [],
+      filters_flushed: true,
       filters_failed: [],
       collections_deleted: ["a"],
       rows_disabled: 3,
@@ -265,6 +279,7 @@ describe("UninstallPage", () => {
           reason: "plex.tv did not list this account",
         },
       ],
+      filters_flushed: true,
       filters_failed: [],
       collections_deleted: ["a"],
       rows_disabled: 2,
@@ -296,6 +311,7 @@ describe("UninstallPage", () => {
           reason: "plex.tv did not list this account",
         },
       ],
+      filters_flushed: true,
       filters_failed: [],
       collections_deleted: ["a"],
       rows_disabled: 2,

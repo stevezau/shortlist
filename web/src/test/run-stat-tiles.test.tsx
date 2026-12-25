@@ -143,9 +143,8 @@ describe("the REQUESTED tile", () => {
 });
 
 describe("the REQUESTED tile when titles are waiting", () => {
-  // Round 31, 2026-08-18: caught on a REAL run. `auto_min_demand` had just been raised, so five
-  // titles cleared the gate and went to the inbox — and the tile said "none good enough", which is
-  // false and points at the wrong setting entirely.
+  // With a high `auto_min_demand`, titles can clear the rating gate and wait in the inbox. "None
+  // good enough" would be false there and would point at the wrong setting.
   it("says how many are waiting rather than blaming the rating", () => {
     renderTiles({
       requests_queued: 5,

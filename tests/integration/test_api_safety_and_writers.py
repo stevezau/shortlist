@@ -4,6 +4,8 @@ the rows API makes goes through the one-writer lock."""
 # ruff: noqa: F811 -- a test requests an imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -205,7 +207,8 @@ class TestTheRenameStreamIsTheOneWriter:
         )
 
         assert r.status_code == 200, r.text
-        assert "queued" in r.text
+        event = json.loads(r.text.removeprefix("data: "))
+        assert event["queued"] is True and "queued" in event["error"]
         assert rename_calls == []
         assert _queued_steps(client, "row.rename") == [
             {

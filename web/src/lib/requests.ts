@@ -1,6 +1,6 @@
 import { REDACTED } from "@/lib/constants";
 import { settingString } from "@/lib/format";
-import type { Settings } from "@/lib/types";
+import type { ArrStatus, RequestCandidate, Settings } from "@/lib/types";
 
 /** Where a request is filed, and which of Radarr, Sonarr and Overseerr are set up enough to use. */
 type RequestReadiness = {
@@ -48,4 +48,48 @@ export function readLanguages(raw: unknown): string[] {
     .filter((c): c is string => typeof c === "string")
     .map((c) => c.trim().toLowerCase())
     .filter((c, i, all) => c.length === 2 && all.indexOf(c) === i);
+}
+
+/**
+ * Which of the four things the Arr column can be saying about one title.
+ *
+ * Three of these would render as the SAME nothing if the badge only knew a status string: a
+ * lookup still in flight, an Arr that never answered, and a title genuinely absent from both apps
+ * are indistinguishable on screen, and without polling, "in flight" and "never answered" are both
+ * states you could sit in indefinitely with no way to tell.
+ */
+export type ArrView =
+  | { kind: "checking" }
+  | { kind: "unreachable"; app: string }
+  | { kind: "status"; status: string }
+  | { kind: "none" };
+
+/**
+ * What one title's Arr column should say, from the live query and that title's kind.
+ *
+ * Keyed on media type because the apps fail independently: a dead Sonarr must not put "can't reach
+ * Radarr" on a film, which is the same one-app-must-not-blank-the-other rule the endpoint follows.
+ */
+export function arrViewFor(
+  item: RequestCandidate,
+  status: ArrStatus | undefined,
+  isPending: boolean,
+): ArrView {
+  const isMovie = item.media_type === "movie";
+  if (isPending) return { kind: "checking" };
+  if (!status) return { kind: "none" }; // the fetch failed outright; the page says so elsewhere
+  // Overseerr answers for films and shows alike, so when it is the route there is no per-media-type
+  // app to name — and the two Arr fields are always "off", which must not read as "reachable".
+  const viaSeerr = status.overseerr !== "off";
+  const reach = viaSeerr
+    ? status.overseerr
+    : isMovie
+      ? status.radarr
+      : status.sonarr;
+  if (reach === "unreachable") {
+    const app = viaSeerr ? "Overseerr" : isMovie ? "Radarr" : "Sonarr";
+    return { kind: "unreachable", app };
+  }
+  const found = status.statuses[String(item.id)];
+  return found ? { kind: "status", status: found } : { kind: "none" };
 }

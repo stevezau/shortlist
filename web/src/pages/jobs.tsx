@@ -67,8 +67,8 @@ const PENDING_LABELS: Record<string, string> = {
 /**
  * What each job you can press CHANGES, on the line rather than a paragraph deep.
  *
- * The Upkeep list mixes jobs with wildly different consequences: one only reads, two only touch
- * Shortlist's own database, and one can delete a collection off your Plex server for good. They all
+ * The Upkeep list mixes jobs with wildly different consequences: some only read or touch Shortlist's
+ * own database, and others can delete a collection off your Plex server for good. They all
  * looked identical until you expanded them. A job with no tag here changes nothing outside
  * Shortlist's own records — which is a claim each of those three descriptions makes too.
  */

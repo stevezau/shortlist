@@ -68,7 +68,7 @@ function TopSeedNote({ collection }: { collection: Collection }) {
  * Where the rename has got to. `starting` is the save sent on arrival, `saving` the one sent from the
  * form, so only the latter keeps the form on screen.
  */
-type Phase = "form" | "starting" | "saving" | "streaming" | "done" | "failed";
+type Phase = "form" | "starting" | "saving" | "streaming" | "queued" | "done" | "failed";
 
 export function RowRenamePage() {
   const { id } = useParams();
@@ -113,6 +113,7 @@ export function RowRenamePage() {
 
   const [events, setEvents] = useState<RenameEvent[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [queuedMessage, setQueuedMessage] = useState<string | null>(null);
   // What the last stream was asked to do. Its name is already saved, so Try again asks the same of
   // Plex without going back through the save, which would lose the title Plex still shows.
   const [streamed, setStreamed] = useState<{ name: string; from: string } | null>(null);
@@ -124,12 +125,18 @@ export function RowRenamePage() {
     setError(null);
     setPhase("streaming");
     try {
-      let failed = false;
+      let stopped = false;
       await streamRename(collectionId, { name_template: name, old_template: from }, (event) => {
         // Only an error about the whole rename stops it. One person's refusal is theirs: the server
         // carries on with everyone else, and stopping here hid every rename that followed it.
+        if (event.queued) {
+          stopped = true;
+          setQueuedMessage(event.error ?? null);
+          setPhase("queued");
+          return false;
+        }
         if (event.error && !event.user) {
-          failed = true;
+          stopped = true;
           setError(event.error);
           setPhase("failed");
           return false;
@@ -137,7 +144,7 @@ export function RowRenamePage() {
         setEvents((prev) => [...prev, event]);
         if (event.done) setPhase("done");
       });
-      if (!failed) setPhase("done");
+      if (!stopped) setPhase("done");
     } catch (e) {
       setError(apiErrorMessage(e, "Couldn’t finish the rename. Try again."));
       setPhase("failed");
@@ -333,6 +340,12 @@ export function RowRenamePage() {
             </Button>
           )}
         </div>
+      )}
+
+      {queuedMessage && (
+        <p role="status" className="rounded-lg border bg-muted/60 p-4 text-sm">
+          {queuedMessage}
+        </p>
       )}
 
       {doneEvent && !error && (

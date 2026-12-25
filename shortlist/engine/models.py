@@ -440,7 +440,7 @@ class Pick:
     # untouched on every reuse night. Deliberately not `PickRow.created_at`, which is re-stamped
     # every run because a carried-forward row is re-persisted under the new run: that says "last
     # delivered", and the idle hold needs "last decided". None on picks written before this existed,
-    # which reads as "unknown" and falls back to the plain cadence (`_held_for_idle`).
+    # which reads as "unknown" and falls back to the plain cadence (`row_cadence.held_for_idle`).
     built_at: datetime | None = None
     # The watch this library's row was BUILT from: the newest of the row's seeds in this library's media
     # type, stamped on every pick of a row named after a seed. The `{top_seed}` title falls back to it
@@ -776,7 +776,7 @@ class RowSpec:
     # entirely. Grouped into one dataclass rather than a dozen flat fields for the reason directly
     # above. Only per-person rows can carry these: a shared row is built from titles people have
     # already WATCHED, which are by definition already on the server, so it surfaces nothing missing
-    # to request (see `_shared_row`, and `_record_demand` being reached only from `_warm_start`).
+    # to request (see `_shared_row`, and `row_demand.record_demand` being reached only from `_warm_start`).
     request_overrides: RequestOverrides | None = None
     # How many of this person's most recent watches this row may be built from, of which ONE (per media
     # type) is chosen each run — the row cycles a step a day rather than sitting on their newest watch
@@ -1598,10 +1598,10 @@ MIN_TITLE_YEAR, MAX_TITLE_YEAR = 1850, 2200
 #: Titles one run may request, and one row's share of them.
 MAX_REQUESTS_PER_RUN = 100
 
-# The slowest refresh cadence a row may be set to, in days. A VALIDATION bound (reject nonsense),
-# not a behaviour cap: the engine handles any period.
 #: The latest release year a request window may name, globally and on a row.
 MAX_REQUEST_YEAR = 2999
+# The slowest refresh cadence a row may be set to, in days. A VALIDATION bound (reject nonsense),
+# not a behaviour cap: the engine handles any period.
 MAX_REFRESH_DAYS = 365
 
 
@@ -2125,10 +2125,10 @@ class RunReport:
     converge_demotions: list[dict] = field(default_factory=list)
     orphan_deletions: list[dict] = field(default_factory=list)
     # Reads and writes the converge pass could not finish: rows it may have left on a surface they should not hold.
+    converge_failures: int = 0
     # AI poster images drawn this run, and asked for and not got. Filled by the server, whose studio draws them.
     ai_posters_made: int = 0
     ai_posters_failed: int = 0
-    converge_failures: int = 0
     # Share filters we changed, keyed by plex account id. Editing someone's Plex share permissions
     # is the most sensitive write Shortlist makes, and most of the accounts we write to are not in
     # any run's user list — so without this, "what changed on whose share at 03:31" would have no

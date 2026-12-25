@@ -587,6 +587,7 @@ def deliver_rows(
     written_details: dict[str, WrittenDetails] | None = None,
     retry_state: RowDeliveryRetry | None = None,
     plex_sort: str | None = None,
+    unwritten: dict[str, str] | None = None,
 ) -> None:
     """Deliver one row's picks as one collection per targeted library.
 
@@ -622,6 +623,8 @@ def deliver_rows(
     `written_details` is {section key -> what Shortlist last wrote to that collection's summary and sort
     title}, from the ledger; each breakdown entry reports the record after this run. Empty is safe: a
     cleared field then hands nothing back.
+
+    `unwritten` collects each library that was left alone, by key, with the reason as the run page says it.
 
     `stored_labels` and `diff` are caller-owned accumulators, written the moment the PMS confirms
     each library's row. A user gets a row per library, so delivery can half-succeed: if the second
@@ -705,7 +708,9 @@ def deliver_rows(
             plex_sort=plex_sort,
             removals=retry_state.removals if retry_state is not None else None,
         )
-        if written is None:  # left for another run: nothing of this row's is there to record
+        if isinstance(written, str):  # left alone: nothing was written, so there is nothing to record
+            if unwritten is not None:
+                unwritten[str(section.key)] = written
             continue
         one, stored, collection = written
         logger.debug(
@@ -1740,15 +1745,16 @@ def _deliver_one(
     on_write: Callable[[dict], None] | None = None,
     plex_sort: str | None = None,
     removals: dict[tuple[int, int], bool] | None = None,
-) -> tuple[CollectionDiff, str, object | None] | None:
-    """Upsert one library's collection to exactly `picks`, in order. Returns (diff, stored label, collection).
+) -> tuple[CollectionDiff, str, object | None] | str:
+    """Upsert one library's collection to exactly `picks`, in order. Returns (diff, stored label, collection),
+    or the reason, as the run page says it, when this library was left alone.
 
     `plex_sort` set means Plex sorts this row: it is a smart collection over a fixed id list, and an update
     rewrites that list and sort with one PUT instead of adding, removing and moving items. A row of the other
     kind is rebuilt once, new row first (`_rebuild_under_name`). `claimed_keys` are the ratingKeys this person's
     other rows hold in this library: none of those is ever this row's to write, rebuild or delete. When this row
-    has no collection of its own and one of them still wears its name, the library is left for a later run and
-    this returns None: creating a second would share the other's Plex tag. `claimed_names` are names other rows
+    has no collection of its own and one of them still wears its name, the library is left for a later run:
+    creating a second would share the other's Plex tag. `claimed_names` are names other rows
     build under here with no key to say which collection is theirs: `delivered_key` never retitles one of those.
 
     Finds this row's existing collection via `_find_this_rows_collection` (title match, then the
@@ -1785,7 +1791,7 @@ def _deliver_one(
     )
     if not display:
         # This row has no name for this person and the operator has given none, so it does not get
-        # built for them (issue #84). Returning an empty diff rather than raising: their OTHER rows
+        # built for them (issue #84). Returning the reason rather than raising: their OTHER rows
         # must still be delivered, and a person who cannot be named is a configuration answer, not a
         # failure.
         #
@@ -1800,7 +1806,16 @@ def _deliver_one(
             profile.username,
             getattr(section, "title", "?"),
         )
-        return CollectionDiff(), "", None
+        library = getattr(section, "title", "?")
+        if is_shared_label(wanted_label):
+            return (
+                f"The row was not built in {library} because its name needs a watched title, and a shared row has "
+                "none. Give it a name without one."
+            )
+        return (
+            f"A row was not built in {library} because its name needs something they have watched. "
+            "Fill in Name for new people on the row to build it for them."
+        )
     # What Plex is told to call it: the same thing, plus an invisible marker that makes it unique
     # in this library. Without it, every user's row is the same collection tag and holds everyone's
     # picks. Users see `display`; only the PMS ever sees the marker.
@@ -1846,7 +1861,10 @@ def _deliver_one(
             section.title,
             _rating_key(other),
         )
-        return None
+        return (
+            f"A row was not built in {section.title} because another of their rows still has its name there. "
+            "Give one of the two rows a different name."
+        )
 
     row = _RowWrite(
         plex=plex,

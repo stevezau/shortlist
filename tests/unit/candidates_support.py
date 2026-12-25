@@ -174,3 +174,8 @@ def _gather(mock_tmdb, search, curator, seeds, stats, *, cache=None, **web):
         web=WebSearchRequest(mode="exa", cache=cache or DictCache(), **web),
         stats=stats,
     )
+
+
+def _by_watch(found: dict[str, list[str]]) -> FakeExtractingSearch:
+    """An Exa whose extracted titles depend on which watched title the query is about."""
+    return FakeExtractingSearch(titles={watched: extracted(*names) for watched, names in found.items()})

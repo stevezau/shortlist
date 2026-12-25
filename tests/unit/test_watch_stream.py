@@ -339,7 +339,7 @@ async def until(predicate, *, timeout: float = 5.0) -> None:
     These scenarios used a flat `sleep(0.05)` to let `run()` get as far as connecting. That is a race
     the moment anything in the startup path gets slower — and it did: `close_orphans`, the context
     build and the health write all hop to the listener's single-thread pool, so under parallel test
-    load fifty milliseconds stopped being enough and `test_connecting_resets_the_backoff` failed about
+    load fifty milliseconds stopped being enough and a connection test failed about
     two runs in three. Polling the condition is both faster in the common case and immune to it.
     """
     deadline = asyncio.get_running_loop().time() + timeout

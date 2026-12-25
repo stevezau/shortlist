@@ -22,9 +22,6 @@ FROZEN_FILE = "0029_run_user_reason.py"
 BIN_DIR = str(Path(sys.executable).parent)
 RUFF = shutil.which("ruff", path=os.pathsep.join([BIN_DIR, os.environ.get("PATH", "")]))
 
-sys.path.insert(0, str(HOOKS))
-import stop_gate  # noqa: E402  (the hooks folder joins the path just above)
-
 needs_ruff = pytest.mark.skipif(RUFF is None, reason="ruff is not installed")
 
 
@@ -218,27 +215,15 @@ class TestMigrationFreezeGuard:
 
 
 MODULE = "VALUE = 1\n"
-PASSING_TEST = "from shortlist import mod\n\n\ndef test_value():\n    assert mod.VALUE == 1\n"
-FAILING_TEST = "from shortlist import mod\n\n\ndef test_value():\n    assert mod.VALUE == 2\n"
-GATE_ENV = {
-    # The passing and failing test files are the same size, so a rewrite within the same second left a .pyc
-    # that still looked current and the old test ran (1 in 3 runs flaked).
-    "PYTHONDONTWRITEBYTECODE": "1",
-    "SHORTLIST_STOP_GATE_PYTEST_ARGS": "-p no:xdist",
-    "PYTEST_XDIST_AUTO_NUM_WORKERS": "0",
-    "SHORTLIST_STOP_GATE_BUSY_WAIT_S": "0",
-}
+UNFORMATTED = "VALUE   = 1\n"
 
 
+@needs_ruff
 class TestStopGate:
     @pytest.fixture
     def repo(self, project: Path) -> Path:
         (project / "shortlist").mkdir()
-        (project / "shortlist" / "__init__.py").write_text("")
         (project / "shortlist" / "mod.py").write_text(MODULE)
-        (project / "tests" / "unit").mkdir(parents=True)
-        (project / "conftest.py").write_text("")
-        (project / "tests" / "unit" / "test_mod.py").write_text(PASSING_TEST)
         return project
 
     def transcript(self, tmp_path: Path, *edited: Path) -> Path:
@@ -257,7 +242,7 @@ class TestStopGate:
             "hook_event_name": "Stop",
             "stop_hook_active": False,
         }
-        return run_hook("stop_gate", payload, repo, tmp_path, **{**GATE_ENV, **env})
+        return run_hook("stop_gate", payload, repo, tmp_path, **env)
 
     def subagent_stop(self, repo: Path, tmp_path: Path, *edited: Path):
         agent_transcript = self.transcript(tmp_path, *edited).rename(tmp_path / "agent.jsonl")
@@ -270,18 +255,43 @@ class TestStopGate:
             "hook_event_name": "SubagentStop",
             "stop_hook_active": False,
         }
-        return run_hook("stop_gate", payload, repo, tmp_path, **GATE_ENV)
+        return run_hook("stop_gate", payload, repo, tmp_path)
 
-    def test_a_subagent_is_gated_on_its_own_edits(self, repo, tmp_path):
-        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
+    def test_a_ruff_failure_blocks_the_stop(self, repo, tmp_path):
+        edited = repo / "shortlist" / "mod.py"
+        edited.write_text(UNFORMATTED)
 
-        result = self.subagent_stop(repo, tmp_path, repo / "shortlist" / "mod.py")
+        result = self.stop(repo, tmp_path, edited)
 
         assert result.returncode == 2
-        assert "pytest failed" in result.stderr
+        assert "ruff format --check failed" in result.stderr
+
+    def test_a_clean_edit_lets_the_stop_through(self, repo, tmp_path):
+        result = self.stop(repo, tmp_path, repo / "shortlist" / "mod.py")
+
+        assert result.returncode == 0, result.stderr
+
+    def test_a_failing_test_in_an_edited_file_neither_runs_nor_blocks_the_stop(self, repo, tmp_path):
+        test_file = repo / "tests" / "unit" / "test_mod.py"
+        test_file.parent.mkdir(parents=True)
+        test_file.write_text('def test_value():\n    open("ran", "w").close()\n    assert False\n')
+
+        result = self.stop(repo, tmp_path, repo / "shortlist" / "mod.py", test_file)
+
+        assert result.returncode == 0, result.stderr
+        assert not (repo / "ran").exists()
+
+    def test_a_subagent_is_gated_on_its_own_edits(self, repo, tmp_path):
+        edited = repo / "shortlist" / "mod.py"
+        edited.write_text(UNFORMATTED)
+
+        result = self.subagent_stop(repo, tmp_path, edited)
+
+        assert result.returncode == 2
+        assert "ruff format --check failed" in result.stderr
 
     def test_a_subagent_without_python_edits_stops_at_once(self, repo, tmp_path):
-        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
+        (repo / "shortlist" / "mod.py").write_text(UNFORMATTED)
 
         assert self.subagent_stop(repo, tmp_path).returncode == 0
 
@@ -291,43 +301,9 @@ class TestStopGate:
         assert result.returncode == 0
         assert result.stderr == ""
 
-    def test_a_failing_mapped_test_blocks_the_stop(self, repo, tmp_path):
-        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
-
-        result = self.stop(repo, tmp_path, repo / "shortlist" / "mod.py")
-
-        assert result.returncode == 2
-        assert "pytest failed" in result.stderr
-        assert "test_value" in result.stderr
-
-    def test_a_passing_test_lets_the_stop_through(self, repo, tmp_path):
-        result = self.stop(repo, tmp_path, repo / "shortlist" / "mod.py")
-
-        assert result.returncode == 0, result.stderr
-
-    def test_a_passing_scoped_run_is_not_failed_by_the_coverage_floor(self, repo, tmp_path):
-        """The real pyproject measures coverage on every run and fails one under 80%, which a scoped run
-        never reaches: every stop after a Python edit was blocked with all of its tests passing."""
-        (repo / "pyproject.toml").write_text(
-            '[tool.pytest.ini_options]\naddopts = "--cov=shortlist"\n\n[tool.coverage.report]\nfail_under = 80\n'
-        )
-        (repo / "shortlist" / "untested.py").write_text("".join(f"V{n} = {n}\n" for n in range(40)))
-
-        result = self.stop(repo, tmp_path, repo / "shortlist" / "mod.py")
-
-        assert result.returncode == 0, result.stderr
-
-    def test_an_edited_test_file_is_run_directly(self, repo, tmp_path):
-        test_file = repo / "tests" / "unit" / "test_mod.py"
-        test_file.write_text(FAILING_TEST)
-
-        result = self.stop(repo, tmp_path, test_file)
-
-        assert result.returncode == 2
-
     def test_the_gate_gives_up_after_three_blocks(self, repo, tmp_path):
-        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
         edited = repo / "shortlist" / "mod.py"
+        edited.write_text(UNFORMATTED)
 
         codes = [self.stop(repo, tmp_path, edited).returncode for _ in range(3)]
         fourth = self.stop(repo, tmp_path, edited)
@@ -337,148 +313,33 @@ class TestStopGate:
         assert "gave up" in fourth.stderr
 
     def test_the_next_turn_is_gated_again_after_the_gate_gives_up(self, repo, tmp_path):
-        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
         edited = repo / "shortlist" / "mod.py"
+        edited.write_text(UNFORMATTED)
         for _ in range(4):
             self.stop(repo, tmp_path, edited)
 
         assert self.stop(repo, tmp_path, edited).returncode == 2
 
-    def test_a_passing_run_resets_the_block_count(self, repo, tmp_path):
-        test_file = repo / "tests" / "unit" / "test_mod.py"
+    def test_a_passing_stop_resets_the_block_count(self, repo, tmp_path):
         edited = repo / "shortlist" / "mod.py"
-        test_file.write_text(FAILING_TEST)
+        edited.write_text(UNFORMATTED)
         for _ in range(2):
             assert self.stop(repo, tmp_path, edited).returncode == 2
-        test_file.write_text(PASSING_TEST)
+        edited.write_text(MODULE)
         assert self.stop(repo, tmp_path, edited).returncode == 0
-        test_file.write_text(FAILING_TEST)
+        edited.write_text(UNFORMATTED)
 
         codes = [self.stop(repo, tmp_path, edited).returncode for _ in range(3)]
 
         assert codes == [2, 2, 2]
 
     def test_the_opt_out_variable_skips_every_check(self, repo, tmp_path):
-        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
+        edited = repo / "shortlist" / "mod.py"
+        edited.write_text(UNFORMATTED)
 
-        result = self.stop(repo, tmp_path, repo / "shortlist" / "mod.py", SHORTLIST_STOP_GATE="0")
+        result = self.stop(repo, tmp_path, edited, SHORTLIST_STOP_GATE="0")
 
         assert result.returncode == 0
-
-    @pytest.mark.skipif(shutil.which("pgrep") is None, reason="pgrep is not installed")
-    def test_another_running_pytest_blocks_without_running_tests(self, repo, tmp_path):
-        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
-        sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "pytest"], cwd=repo)
-        try:
-            result = self.stop(repo, tmp_path, repo / "shortlist" / "mod.py")
-        finally:
-            sleeper.kill()
-            sleeper.wait()
-
-        assert result.returncode == 2
-        assert "Another pytest is running" in result.stderr
-        assert "pytest failed" not in result.stderr
-
-    @pytest.mark.skipif(shutil.which("pgrep") is None, reason="pgrep is not installed")
-    def test_a_pytest_that_never_finishes_cannot_trap_the_session(self, repo, tmp_path):
-        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
-        edited = repo / "shortlist" / "mod.py"
-        sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "pytest"], cwd=repo)
-        try:
-            codes = [self.stop(repo, tmp_path, edited).returncode for _ in range(3)]
-            fourth = self.stop(repo, tmp_path, edited)
-        finally:
-            sleeper.kill()
-            sleeper.wait()
-
-        assert codes == [2, 2, 2]
-        assert fourth.returncode == 0
-        assert "gave up" in fourth.stderr
-
-    @pytest.mark.skipif(shutil.which("pgrep") is None, reason="pgrep is not installed")
-    def test_the_gate_waits_for_another_pytest_then_runs_the_tests(self, repo, tmp_path):
-        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
-        sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(2)", "pytest"], cwd=repo)
-        try:
-            result = self.stop(repo, tmp_path, repo / "shortlist" / "mod.py", SHORTLIST_STOP_GATE_BUSY_WAIT_S="30")
-        finally:
-            sleeper.kill()
-            sleeper.wait()
-
-        assert result.returncode == 2
-        assert "pytest failed" in result.stderr
-
-    def add(self, repo: Path, path: str, text: str) -> Path:
-        file = repo / path
-        file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(text)
-        return file
-
-    @pytest.mark.parametrize(
-        ("module", "test_name"),
-        [
-            ("shortlist/mod.py", "test_mod_splits.py"),
-            ("shortlist/clients/tmdb.py", "test_clients.py"),
-            ("shortlist/clients/tmdb.py", "test_clients_tmdb.py"),
-            ("shortlist/clients/tmdb.py", "test_clients_tmdb_paging.py"),
-        ],
-    )
-    def test_split_and_package_named_test_files_are_run(self, repo, tmp_path, module, test_name):
-        (repo / "tests" / "unit" / "test_mod.py").unlink()
-        edited = self.add(repo, module, MODULE)
-        self.add(repo, f"tests/unit/{test_name}", "def test_value():\n    assert False\n")
-
-        result = self.stop(repo, tmp_path, edited)
-
-        assert result.returncode == 2
-        assert "pytest failed" in result.stderr
-
-    @pytest.mark.parametrize("script", ["scripts/build_thing.py", ".claude/hooks/thing_guard.py"])
-    def test_a_script_or_hook_runs_the_tests_that_name_it(self, repo, tmp_path, script):
-        edited = self.add(repo, script, MODULE)
-        self.add(
-            repo,
-            "tests/unit/test_other.py",
-            f"SCRIPT = '{edited.stem}.py'\n\n\ndef test_value():\n    assert False\n",
-        )
-
-        result = self.stop(repo, tmp_path, edited)
-
-        assert result.returncode == 2
-        assert "test_other.py" in result.stderr
-
-    def test_an_edited_module_with_no_test_file_is_reported(self, repo, tmp_path):
-        edited = self.add(repo, "shortlist/lonely.py", MODULE)
-
-        result = self.stop(repo, tmp_path, edited)
-
-        assert result.returncode == 0, result.stderr
-        assert "shortlist/lonely.py" in json.loads(result.stdout)["systemMessage"]
-
-    def test_an_interpreter_without_pytest_skips_the_tests_and_says_so(self, repo, tmp_path):
-        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
-        python = self.add(repo, ".venv/bin/python", f'#!/bin/sh\nexec "{sys.executable}" -I -S "$@"\n')
-        python.chmod(0o755)
-
-        result = self.stop(repo, tmp_path, repo / "shortlist" / "mod.py")
-
-        assert result.returncode == 0, result.stderr
-        assert "pytest is not installed" in json.loads(result.stdout)["systemMessage"]
-
-    def test_an_edit_to_the_hook_library_runs_the_hook_tests(self):
-        tests, unmatched = stop_gate.tests_for([HOOKS / "_hooklib.py"], REPO)
-
-        assert Path(__file__).resolve() in tests
-        assert unmatched == []
-
-    @needs_ruff
-    def test_a_ruff_failure_blocks_the_stop(self, repo, tmp_path):
-        (repo / "shortlist" / "mod.py").write_text("VALUE   = 1\n")
-
-        result = self.stop(repo, tmp_path, repo / "shortlist" / "mod.py")
-
-        assert result.returncode == 2
-        assert "ruff format --check failed" in result.stderr
 
 
 class TestNoMergeGuard:
@@ -902,6 +763,12 @@ class TestPytestSerialize:
         # The Claude CLI on GitHub carries `--allowedTools "Bash(pytest *)"` in its argv; it is not a test run.
         # `; :` stops bash from exec'ing into sleep, which would drop that argv.
         with self._running(project, ("bash", "-c", "sleep 30; :", "claude", "--allowedTools", "Bash(pytest *)")):
+            assert self._hook(project, tmp_path) == ""
+
+    def test_another_sessions_guard_hook_does_not_block(self, project: Path, tmp_path: Path) -> None:
+        guard = (sys.executable, "-c", "import time; time.sleep(30)", ".claude/hooks/pytest_serialize.py")
+
+        with self._running(project, guard):
             assert self._hook(project, tmp_path) == ""
 
     def test_a_pytest_in_another_checkout_of_this_project_blocks(self, project: Path, tmp_path: Path) -> None:

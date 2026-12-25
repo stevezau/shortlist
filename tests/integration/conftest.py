@@ -16,6 +16,7 @@ from shortlist.server.api import sso
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Job, Server, User
 from shortlist.server.services import jobs
+from shortlist.server.settings_store import SettingsStore
 from tests.seeded_install import OWNER_ACCOUNT_ID
 from tests.shared_app import app_for
 
@@ -61,6 +62,11 @@ def sync_users(client: TestClient) -> Response:
     body = response.json()
     assert response.status_code == 200 and not body["queued"] and not body.get("skipped"), response.text
     return response
+
+
+def store_plex_token(client: TestClient, token: str = "owner-token") -> None:
+    with client.app.state.sessions() as session:
+        SettingsStore(session, client.app.state.secrets).set("plex.token", token)
 
 
 @pytest.fixture

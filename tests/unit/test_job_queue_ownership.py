@@ -16,13 +16,7 @@ from shortlist.server.db.models import Event, Job
 from shortlist.server.services import jobs
 from tests.log_support import captured_messages
 
-
-@pytest.fixture(autouse=True)
-def _isolate_handlers():
-    original = dict(jobs._HANDLERS)
-    yield
-    jobs._HANDLERS.clear()
-    jobs._HANDLERS.update(original)
+pytestmark = pytest.mark.usefixtures("isolate_handlers")
 
 
 @pytest.fixture

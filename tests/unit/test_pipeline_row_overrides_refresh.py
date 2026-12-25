@@ -135,7 +135,7 @@ class TestRowRefreshAndNaming(RowCtxHelpers):
     def test_a_named_row_renames_when_RANKING_moves_the_lead_and_the_pools_seed_has_not(
         self, ctx: EngineContext, mock_plextv
     ):
-        """A `{top_seed}` row with more than one seed. `_seed_moved` asks whether the POOL still leads with the
+        """A `{top_seed}` row with more than one seed. `has_seed_moved` asks whether the POOL still leads with the
         named seed; the title renders from the best-ranked DELIVERED pick. Here the pool's top title (10) is
         Fargo's but left the row last night, so it cannot come back, and a Chernobyl newcomer takes the lead.
         The row is refreshed, not rebuilt, and renames itself to follow its lead.
@@ -373,7 +373,7 @@ class TestRowRefreshAndNaming(RowCtxHelpers):
         ctx.tmdb.discover.side_effect = lambda mt, gids, **kw: [item(i, 9.0) for i in (10, 11, 12)]
 
     def test_a_refresh_never_names_a_watch_that_left_the_seed_set(self, ctx: EngineContext, mock_plextv):
-        """Above one seed per library, `_seed_moved` can pass while the title moves onto a dead watch.
+        """Above one seed per library, `has_seed_moved` can pass while the title moves onto a dead watch.
 
         Night one is named after Fargo and carries 12 at rank 3, found as Heat's look-alike. Heat is then
         un-watched. Fargo still leads tonight's pool, so the row refreshes and keeps 12 — which is now a
@@ -612,7 +612,7 @@ class TestRowPickOrder(RowCtxHelpers):
 
         Rotating rather than evicting is what keeps this in the display layer. Dropping the head
         instead would need a persisted position that `rank` (match quality) cannot carry without
-        breaking `render_row_name` and `_seed_moved`.
+        breaking `render_row_name` and `has_seed_moved`.
         """
         prior = self._prior_movies([12, 13, 14, 15, 16])
         sarah = make_profile("sarah", account_id=100)
@@ -698,7 +698,7 @@ class TestRowPickOrder(RowCtxHelpers):
 
         This is the guarantee the two `{top_seed}` bugs came from breaking. `rank` is what
         `render_row_name` names the row from and what `previous_picks` is ordered by — so if it were
-        stamped after ordering, a shuffled row would rename itself nightly and `_seed_moved` would
+        stamped after ordering, a shuffled row would rename itself nightly and `has_seed_moved` would
         compare against an arbitrary pick and rebuild the row every refresh night.
         """
         self._two_seed_named_row_ctx(ctx, pick_order)
@@ -718,7 +718,7 @@ class TestRowPickOrder(RowCtxHelpers):
     def test_a_named_row_carries_forward_whatever_order_it_is_displayed_in(
         self, pick_order, ctx: EngineContext, mock_plextv
     ):
-        """`_seed_moved` compares against the best-RANKED prior pick. In this row the ranking leads with a
+        """`has_seed_moved` compares against the best-RANKED prior pick. In this row the ranking leads with a
         Fargo pick while "rating" and "newest" display a Chernobyl one first, so ranks taken from the displayed
         order would make the second night look reseeded and rebuild it every refresh night.
         """

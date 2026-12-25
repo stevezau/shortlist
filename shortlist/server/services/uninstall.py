@@ -30,6 +30,7 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.privacy import (
     RESTRICTED_FILTER_FIELDS,
+    PartlyRestoredError,
     RestoreVerificationError,
     resolve_restore_targets,
     restore_user_restrictions,
@@ -96,8 +97,10 @@ def _uninstall_message(result: dict, *, dry_run: bool) -> str:
         return " ".join(["Preview only, nothing was changed.", *parts])
     if not parts:
         return "Your server is as we found it."
-    if failed or unreachable or not result["filters_flushed"]:
+    if failed or unreachable:
         return " ".join(["Finished, with some accounts left over:", *parts])
+    if not result["filters_flushed"]:
+        return " ".join(["Finished, but:", *parts])
     return " ".join(["Your server is as we found it, apart from this:", *parts])
 
 
@@ -383,6 +386,10 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
                     per_user_events.append(
                         filters_event(snapshot, e.diff, attempted=attempted, verified=False, error=detail)
                     )
+                elif isinstance(e, PartlyRestoredError):
+                    to_flush(snapshot, e.diff)
+                    now = {name: after for name, (_before, after) in e.diff.items()}
+                    per_user_events.append(filters_event(snapshot, e.diff, restored_to=now, error=detail))
                 emit(f"    ✗ {snapshot.username} could not be restored: {detail}")
 
         # Plex drops the notice for a filter write made seconds after another one (plex-safety rule 3), and no
@@ -432,5 +439,5 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
     # The `internal` keys are for the message above and the audit event, not part of the contract. Response
     # models here are `extra="allow"` on purpose (an undeclared key must never be silently dropped),
     # which means an internal key would ship as a public field unless it is taken out by hand.
-    internal = ("accounts_listed", "collections_unconfirmed", "filters_flushed")
+    internal = ("accounts_listed", "collections_unconfirmed")
     return {**{k: v for k, v in result.items() if k not in internal}, "message": message}

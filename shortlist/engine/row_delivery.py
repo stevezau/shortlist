@@ -333,8 +333,11 @@ def deliver_row(
     stored_labels: dict[str, str],
     order_work: list[tuple] | None,
     on_first_row: Callable[[], None] | None = None,
+    unwritten: dict[str, str] | None = None,
 ) -> bool:
-    """Write one person's row to Plex (`deliver_with_retry`). False when a cancel stopped the write."""
+    """Write one person's row to Plex (`deliver_with_retry`). False when a cancel stopped the write.
+
+    ``unwritten`` collects the libraries delivery left alone, and why (`deliver_rows`)."""
     ctx, user, cfg, user_report = policy.ctx, policy.user, policy.cfg, policy.report
     artist = drawn_posters(ctx, user, picks, cfg, spec, section_picks)
 
@@ -375,6 +378,7 @@ def deliver_row(
             written_details=written_details(ctx, user.slug, spec.slug),
             retry_state=retry_state,
             plex_sort=plex_sort(spec),
+            unwritten=unwritten,
         )
 
     return deliver_with_retry(
