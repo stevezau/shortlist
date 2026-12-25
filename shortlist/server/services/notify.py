@@ -43,7 +43,7 @@ from shortlist.engine.clients.http_retry import redact
 from shortlist.server import notifications
 from shortlist.server.db.models import Job, RequestCandidate, Run
 from shortlist.server.services import jobs
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import DetachedSettings, SettingsStore
 from shortlist.server.version_check import check_for_update
 
 #: Every event the owner can switch on, in the order the settings card lists them.
@@ -182,11 +182,12 @@ def webhook_body(item: dict, *, now: datetime | None = None) -> dict:
     }
 
 
-def deliver(store: SettingsStore, item: dict) -> str:
+def deliver(store: SettingsStore | DetachedSettings, item: dict) -> str:
     """Send one notification to the configured webhook. The single sender; everything reaches here.
 
     Args:
-        store: A store that can decrypt secrets — the webhook address is one.
+        store: Settings that can decrypt secrets (the webhook address is one). A caller with nothing else to do
+            on its session passes `DetachedSettings`, so no database connection is held while the webhook answers.
         item: A notification dict from the registry (or `sample_item`).
 
     Returns:
@@ -464,11 +465,11 @@ def _check_update(sessions, current_version: str) -> None:
     with sessions() as session:
         if not _wanted(session, "update.available"):
             return
-        store = SettingsStore(session)
-        update = check_for_update(current_version)
-        if not update or store.get("notify.webhook.update_sent") == update["latest"]:
-            return
-        item = notifications.update_alert(current_version, update["latest"], update["url"])
+        sent = SettingsStore(session).get("notify.webhook.update_sent")
+    update = check_for_update(current_version)
+    if not update or sent == update["latest"]:
+        return
+    item = notifications.update_alert(current_version, update["latest"], update["url"])
     _queue(sessions, "update.available", item)
     with sessions() as session:
         SettingsStore(session).set("notify.webhook.update_sent", update["latest"])

@@ -453,29 +453,40 @@ class ContextBuilder:
         self._secrets = secrets
         self._bus = bus
 
-    @staticmethod
-    def _connect(session: Session, store: SettingsStore, *, timeout: int | None = None) -> _PlexConnection:
+    def _connect(self, *, timeout: int | None = None, session: Session | None = None) -> _PlexConnection:
         """Connect to the linked Plex server: the one way every read and write here opens it.
+
+        The settings are read and the database connection given back before Plex is called, so a slow server
+        does not hold one.
 
         Args:
             timeout: Seconds to wait on one Plex call; the ``plex.timeout_s`` setting when None.
+            session: Read through this session, which stays open, instead of one of our own.
 
         Raises:
             RuntimeError: Plex isn't set up, or the address now answers as a different server.
             PlexUnreachable: The address did not answer.
         """
-        url, token = store.get("plex.url"), store.get("plex.token")
-        if not url or not token:
-            raise RuntimeError("Plex connection is not configured yet. Finish setup first.")
-        if timeout is None:
-            # A large TV library's collection rebuild legitimately takes 15-20s+; the configured
-            # per-call timeout gives those headroom instead of timing out + retrying.
-            timeout = int(store.get("plex.timeout_s") or DEFAULTS["plex.timeout_s"])
+
+        def opened():
+            return self._sessions() if session is None else nullcontext(session)
+
+        with opened() as reading:
+            store = SettingsStore(reading, self._secrets)
+            url, token = store.get("plex.url"), store.get("plex.token")
+            if not url or not token:
+                raise RuntimeError("Plex connection is not configured yet. Finish setup first.")
+            if timeout is None:
+                # A large TV library's collection rebuild legitimately takes 15-20s+; the configured
+                # per-call timeout gives those headroom instead of timing out + retrying.
+                timeout = int(store.get("plex.timeout_s") or DEFAULTS["plex.timeout_s"])
+            throttle = float(store.get("plextv.throttle_s"))
         # The run page is where this lands, so say where the address is changed.
         with explained(url, fix_hint=" Change the address under Settings → Connections."):
             plex = PlexClient(url, token, timeout=timeout)
-        _refuse_a_different_server(session, plex.machine_id)
-        plextv = PlexTvClient(token, plex.machine_id, min_write_interval=float(store.get("plextv.throttle_s")))
+        with opened() as reading:
+            _refuse_a_different_server(reading, plex.machine_id)
+        plextv = PlexTvClient(token, plex.machine_id, min_write_interval=throttle)
         return _PlexConnection(url, token, timeout, plex, plextv)
 
     def build(
@@ -490,9 +501,9 @@ class ContextBuilder:
         provider_controls: ProviderCallControls | None = None,
         acquisition_guard: AcquisitionGuard | None = None,
     ) -> EngineContext:
+        connection = self._connect(session=session)
         with self._sessions() if session is None else nullcontext(session) as session:
             store = SettingsStore(session, self._secrets)
-            connection = self._connect(session, store)
             plex, plextv = connection.plex, connection.plextv
             tmdb = TmdbClient(store.get("tmdb.apikey"), cache=DbCache(self._sessions))
             trakt = (
@@ -693,10 +704,10 @@ class ContextBuilder:
         both; nothing on these paths calls either. `_refuse_a_different_server` still runs — it is what
         stops a reconcile enumerating a stranger's PMS and concluding every row is gone.
         """
+        connection = self._connect()
+        plex, plextv = connection.plex, connection.plextv
         with self._sessions() as session:
             store = SettingsStore(session, self._secrets)
-            connection = self._connect(session, store)
-            plex, plextv = connection.plex, connection.plextv
             return EngineContext(
                 config=EngineConfig(dry_run=dry_run),
                 plex=plex,
@@ -740,7 +751,7 @@ class ContextBuilder:
             store = SettingsStore(session, self._secrets)
             if not store.get("plex.url") or not store.get("plex.token"):
                 return None
-            return self._connect(session, store, timeout=EDITOR_PLEX_TIMEOUT_S).plex
+        return self._connect(timeout=EDITOR_PLEX_TIMEOUT_S).plex
 
     def build_request_sources_only(self) -> tuple[RequestSources | None, list[UserProfile], dict[int, int]]:
         """What the requests-row setup check reads: the sources, the roster, and each person's DB id.
@@ -761,14 +772,18 @@ class ContextBuilder:
     def profile_with_history(self, session: Session, user_id: int) -> UserProfile:
         """One person's profile with their watch history read the way a run reads it — for authoring a theme.
 
+        Ends ``session``'s transaction before calling Plex, so its connection is not held for the read: the
+        caller must have nothing staged on it.
+
         Raises RuntimeError if Plex isn't configured yet or their history could not be read, LookupError if the
         person is gone.
         """
         user = session.get(User, user_id)
         if user is None:
             raise LookupError("user not found")
-        connection = self._connect(session, SettingsStore(session, self._secrets))
         profile = self._profile(user, {})
+        session.commit()
+        connection = self._connect()
         history = ShareTokenWatchSource(connection.plex, connection.plextv, owner_token=connection.token)
         profile.take_history(history.fetch(profile))
         _require_complete_read(profile)
@@ -781,13 +796,12 @@ class ContextBuilder:
         could not be read.
         """
         with self._sessions() as session:
-            store = SettingsStore(session, self._secrets)
             user = session.get(User, user_id)
             if user is None:
                 return None
             profile = user_profile(user)
-            connection = self._connect(session, store)
-            history = ShareTokenWatchSource(connection.plex, connection.plextv, owner_token=connection.token)
+        connection = self._connect()
+        history = ShareTokenWatchSource(connection.plex, connection.plextv, owner_token=connection.token)
         # Distinct titles, newest first: a show's episodes collapse to the one show (keeping its most
         # recent episode's detail), so a binge shows as one entry and the list reflects real variety —
         # looking back through the whole history to fill `limit` distinct titles.
