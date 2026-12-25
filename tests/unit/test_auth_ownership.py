@@ -378,6 +378,17 @@ class TestLinkRejectsAServerTheAccountDoesNotOwn:
         assert "own" in caught.value.detail
 
     @respx.mock
+    def test_owning_one_server_does_not_let_the_account_link_one_shared_with_it(self, monkeypatch):
+        import shortlist.server.api.setup as setup_module
+
+        monkeypatch.setattr(setup_module, "require_setup_access", lambda request: {"account_id": 99})
+        _resources(OWNED, SHARED)
+        body = LinkRequest(plex_url="http://pms:32400", machine_id="machine-shared", owner_account_id=99)
+        with pytest.raises(HTTPException) as caught:
+            asyncio.run(link_server(body, _link_request(99)))
+        assert caught.value.status_code == 403
+
+    @respx.mock
     def test_rejects_when_plextv_cannot_confirm_ownership(self, monkeypatch):
         import shortlist.server.api.setup as setup_module
 
