@@ -201,4 +201,46 @@ describe("simple assistant owner access", () => {
     expect(screen.getByLabelText("Connection name")).toBeVisible();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
+
+  it("disconnects the connection whose button was pressed, and only once confirmed", async () => {
+    const user = userEvent.setup();
+    revokeAssistantGrant.mockResolvedValue(undefined);
+    getAssistantGrants.mockResolvedValue([grant(), grant({ id: "second-grant", name: "Second assistant" })]);
+    renderPage();
+    const card = (await screen.findByRole("heading", { name: "Second assistant" })).closest("article")!;
+    await user.click(within(card).getByRole("button", { name: "Disconnect" }));
+    const dialog = await screen.findByRole("dialog", { name: "Disconnect Second assistant?" });
+    expect(revokeAssistantGrant).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole("button", { name: "Disconnect" }));
+
+    await waitFor(() => expect(revokeAssistantGrant).toHaveBeenCalledExactlyOnceWith("second-grant"));
+  });
+
+  it("asks for a reload when the connection changed elsewhere, and reads it again", async () => {
+    const user = userEvent.setup();
+    updateAssistantGrant.mockRejectedValue(new ApiError(409, "revision conflict"));
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Change access" }));
+    await user.click(screen.getByRole("radio", { name: /Manage Shortlist/ }));
+    await user.click(screen.getByRole("button", { name: "Save access" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("This connection changed elsewhere.");
+    getAssistantGrants.mockResolvedValue([grant({ name: "Renamed elsewhere", revision: 5 })]);
+
+    await user.click(screen.getByRole("button", { name: "Reload connection" }));
+
+    expect(await screen.findByRole("heading", { name: "Renamed elsewhere" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["Expired", { expires_at: "2026-01-01T00:00:00Z" }, [] as string[]],
+    ["Approval required", { requires_access_approval: true }, ["Change access", "Disconnect"]],
+  ])("labels a connection %s and offers only what still works", async (label, patch, buttons) => {
+    getAssistantGrants.mockResolvedValue([grant(patch)]);
+    renderPage();
+
+    const card = (await screen.findByText(label)).closest("article")!;
+
+    expect(within(card).queryAllByRole("button").map((button) => button.textContent?.trim())).toEqual(buttons);
+  });
 });
