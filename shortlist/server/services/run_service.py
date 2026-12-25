@@ -30,7 +30,7 @@ import shortlist
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.context import EngineContext
-from shortlist.engine.models import RequestConfig, RequestSources, RunReport, UserProfile
+from shortlist.engine.models import EngineConfig, RequestConfig, RequestSources, RunReport, UserProfile
 from shortlist.engine.pipeline import run as engine_run
 from shortlist.engine.provider_calls import ProviderCallControls
 from shortlist.engine.requests import AcquisitionGuard
@@ -45,6 +45,7 @@ from shortlist.server.services.run_log import RunLogBuffer, capture_warnings, pr
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.task_drain import finish_tasks
 from shortlist.server.services.watch_sync import WatchSync
+from shortlist.server.settings_store import SettingsStore
 
 #: How long after it started a scheduled run cut short by a restart is still worth finishing. Past this a
 #: daily row's next scheduled run is closer than the rebuild would be.
@@ -236,6 +237,12 @@ class RunService:
     def build_tmdb_only(self) -> TmdbClient | None:
         """A TMDB client, or None without an API key — for the season editor (issue #137)."""
         return self._ctx.build_tmdb_only()
+
+    def engine_config(
+        self, session: Session, store: SettingsStore, *, dry_run: bool = False, collection_ids: list[int] | None = None
+    ) -> EngineConfig:
+        """The engine config a run of these rows would be given."""
+        return self._ctx.engine_config(session, store, dry_run=dry_run, collection_ids=collection_ids)
 
     def build_plex_reader(self) -> PlexClient | None:
         """The owner's PMS, or None before setup — for the season editor's reads (issue #137). Connects."""
@@ -805,6 +812,12 @@ class RunService:
             run.status = "running"
             run.began_at = datetime.now(UTC)
             session.commit()
+
+    def signal_stop(self, run_id: int) -> None:
+        """Stop the run executing here without recording it as cancelled, for a caller that records its own
+        reason. No-op when the run is not executing here."""
+        if (event := self._cancels.get(run_id)) is not None:
+            event.set()
 
     def cancel_run(self, run_id: int) -> bool:
         """Ask the in-flight run to stop. Returns True if a running run was signalled, False if that

@@ -384,7 +384,7 @@ def seed_source(section_picks: list[Pick], row_picks: list[Pick]) -> list[Pick]:
     """Which picks name a row IN ONE LIBRARY: its own when they carry a seed, else the whole row's.
 
     ONE function because two modules need the identical answer. `delivery._deliver_one` renders the
-    title Plex is given; `rows._run_user` re-renders it to stamp `placement_titles`, which is how the
+    title Plex is given; `rows.run_user` re-renders it to stamp `placement_titles`, which is how the
     promote phase finds the collection it just wrote. Disagree by one character and promote looks up a
     title delivery never created — the row keeps whatever placement it had, or drops to the no-spec
     default. Two copies of a four-value rule (both seeded / this library seedless / row seedless /

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from datetime import UTC, datetime
 from threading import Lock
 from types import SimpleNamespace
@@ -110,7 +111,7 @@ class TestDeliveringASharedRow:
         ctx = SimpleNamespace(
             config=EngineConfig(), history_source=None, season_titles={}, run_day=1, progress=None,
             delivery_sections=[movies], section_index={1: {550: 1550}}, delivered_details={},
-            plex=object(), poster_artist=None,
+            plex=object(), poster_artist=None, write_lock=threading.Lock(), cancelled=lambda: False,
         )  # fmt: skip
         spec = _spec(sorted_by="plex", pick_order="newest", min_watchers=2)
 

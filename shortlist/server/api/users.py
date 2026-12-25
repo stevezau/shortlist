@@ -472,7 +472,7 @@ def fetch_seerr_identity(state, account_id: int) -> dict:
     """
     from shortlist.engine.clients.seerr import SeerrClient
     from shortlist.engine.models import SeerrTarget
-    from shortlist.server.api.settings import _service_error_detail
+    from shortlist.server.api.settings import service_error_detail
 
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
@@ -486,7 +486,7 @@ def fetch_seerr_identity(state, account_id: int) -> dict:
         identities = SeerrClient(SeerrTarget(url=url, api_key=api_key)).user_identities()
     except Exception as e:
         raise HTTPException(
-            status_code=502, detail=f"{_service_error_detail('Overseerr', url, e)} The choice was not saved."
+            status_code=502, detail=f"{service_error_detail('Overseerr', url, e)} The choice was not saved."
         ) from e
     if account_id not in identities:
         raise HTTPException(
