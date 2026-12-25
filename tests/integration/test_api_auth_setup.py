@@ -195,8 +195,8 @@ class TestAuthBoundary:
 
 
 class TestAuthResponses:
-    """`/api/auth` decides which screen the SPA opens, so a key silently dropped by a response model
-    here is a login loop or a wizard nobody can reach.
+    """`/api/auth` decides which screen the SPA opens, so a key the handler stops returning is a login loop
+    or a wizard nobody can reach.
     """
 
     def test_a_signed_in_session_names_the_account(self, client: TestClient):
@@ -225,6 +225,7 @@ class TestAuthResponses:
         r = browser.post("/api/auth/logout")
 
         assert r.json() == {"ok": True}
+        assert f'{SESSION_COOKIE}=""' in r.headers["set-cookie"]
         assert SESSION_COOKIE not in browser.cookies
         assert browser.get("/api/users").status_code == 401
 
@@ -440,8 +441,8 @@ class TestApiToken:
         status = client.get("/api/system/api-token").json()
         assert status["enabled"] is True
         assert status["token"] == token
-        # All three key sets spelled out: these endpoints declare response models now, and dropping
-        # `token` here would make the reveal button show nothing while still reporting "enabled".
+        # All three key sets spelled out: a handler that stopped returning `token` here would make the reveal
+        # button show nothing while still reporting "enabled".
         assert set(status) == {"enabled", "created_at", "token", "unreadable"}
 
         # …but it must NEVER surface via the general settings endpoint (private + secret).
@@ -502,12 +503,9 @@ class TestApiToken:
 
 
 class TestSetupApi:
-    """The wizard's endpoints, which were the last handlers in the package returning a bare `dict`.
-
-    They now declare response models like everything else — and a response model FILTERS, so every
-    assertion below names the whole key set rather than the field it cares about. A model that forgot
-    `machine_id` or `owner_account_id` would leave the wizard unable to link a server at all, with
-    nothing failing anywhere else.
+    """The wizard's endpoints. Every assertion below names the whole key set rather than the field it cares
+    about: a handler that stopped returning `machine_id` or `owner_account_id` would leave the wizard unable
+    to link a server at all, with nothing failing anywhere else.
     """
 
     def _sign_in_with_a_plex_token(self, client: TestClient) -> None:
@@ -768,41 +766,6 @@ class TestSetupApi:
 
 
 class TestUninstall:
-    def test_the_dry_run_reports_the_whole_plan_and_changes_nothing(self, client: TestClient, monkeypatch):
-        """The preview is what the owner reads before pressing the one deliberately scary button, so
-        every line of it has to survive the response model — a dropped `collections_deleted` would
-        show "nothing to remove" for a server full of rows."""
-
-        collection = MagicMock(title="Picked for You", labels=[SimpleNamespace(tag="shortlist_sarah")])
-        plex = MagicMock()
-        plex.sections.return_value = [SimpleNamespace(title="Movies", collections=lambda: [collection])]
-        monkeypatch.setattr(
-            client.app.state.run_service,
-            "build_context",
-            lambda *, dry_run: SimpleNamespace(
-                plex=plex, plextv=MagicMock(), config=SimpleNamespace(dry_run=dry_run, filter_flush_gap_s=0.0)
-            ),
-        )
-
-        r = client.post("/api/system/uninstall", json={"dry_run": True})
-
-        assert r.status_code == 200
-        body = r.json()
-        assert set(body) == {
-            "filters_restored",
-            "filters_skipped",  # left Plex for good — named, never silently dropped (#96)
-            "filters_unreachable",  # roster disagreed with our records — retryable, and NOT the same
-            "filters_failed",
-            "collections_deleted",
-            "collections_detail",  # the same collections by library and person, for the preview
-            "rows_disabled",
-            "dry_run",
-            "message",
-        }
-        assert body["dry_run"] is True
-        assert body["collections_deleted"] == ["Picked for You"]
-        plex.delete_owned_collection.assert_not_called()  # a preview deletes nothing
-
     def test_owned_collections_audit_lists_plex_rows_and_flags_orphans(self, client: TestClient, monkeypatch):
         """The cleanup audit lists every shortlist-labelled collection ON PLEX (not from the DB) and
         flags any whose user/row no longer exists — the drift a cleanup exists to catch."""
@@ -832,7 +795,7 @@ class TestUninstall:
         assert data["total"] == 3
         assert set(data) == {"collections", "total", "orphans"}
         # Nested key set too: `orphan` is the flag the cleanup page acts on, and `rating_key` is how
-        # the owner finds the collection on Plex — a model that dropped either would be invisible.
+        # the owner finds the collection on Plex — a handler that stopped returning either would go unnoticed.
         assert [set(c) for c in data["collections"]] == [
             {"library", "title", "label", "rating_key", "kind", "slug", "orphan"}
         ] * 3

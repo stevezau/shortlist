@@ -79,10 +79,8 @@ class _Recorder:
         self.scope = scope
 
 
-def _call(middleware: BasePathMiddleware, path: str, raw_path: bytes | None = None) -> dict:
+def _call(middleware: BasePathMiddleware, path: str) -> dict:
     scope: dict = {"type": "http", "path": path, "root_path": ""}
-    if raw_path is not None:
-        scope["raw_path"] = raw_path
     asyncio.run(middleware(scope, None, None))
     return middleware.app.scope
 

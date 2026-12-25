@@ -1,7 +1,5 @@
 """Actual outbound run checkpoints retain money/privacy limits across failures and races."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
-
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from threading import Barrier
@@ -20,7 +18,6 @@ from shortlist.server.assistant_auth.repository import require_current_grant_in_
 from shortlist.server.db.models import Collection, Run, Server
 from shortlist.server.services.poster_service import OPENAI_IMAGE_MODEL
 from shortlist.server.settings_store import SettingsStore
-from tests.unit.assistant_fixtures import run_env  # noqa: F401
 
 
 def _paid_run(

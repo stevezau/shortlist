@@ -1,7 +1,7 @@
 """API contract tests: the AI key stays with its server, safe mode covers the inbox, and every Plex write
 the rows API makes goes through the one-writer lock."""
 
-# ruff: noqa: F811 -- a test requests the imported `client` fixture by name, which reads as a redefinition
+# ruff: noqa: F811 -- a test requests an imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 import pytest

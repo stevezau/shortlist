@@ -26,6 +26,7 @@ from shortlist.server.services.on_server import OnServer
 from shortlist.server.services.watch_cache import WatchCache
 from shortlist.server.services.watch_events import scan_plays
 from shortlist.server.services.watching_account import (
+    _copy_play_events,
     candidate_home_users,
     stamp_true_dates,
     take_snapshot,
@@ -121,8 +122,8 @@ class TestTransferredRowsSurviveTheSync:
         assert row.source_viewed_at.replace(tzinfo=UTC) == OLD
 
     def test_a_full_sync_does_not_erase_a_transfer_plex_knows_nothing_about(self, session):
-        """The DEFAULT transfer does not scrobble, so the PMS has never heard of these rows and the
-        full read returns nothing for them. A blind replace deletes the whole transfer, and the only
+        """Versions before 1.8 could copy without scrobbling, so the PMS has never heard of those rows
+        and the full read returns nothing for them. A blind replace deletes the whole transfer, and the only
         symptom is the new account's picks quietly reverting to cold-start."""
         watched(session, 2, "Dune", key=100, viewed_at=OLD, source=OLD)
         watched(session, 2, "Arrival", key=101, viewed_at=NEWER, source=NEWER)  # never scrobbled: one date in both
@@ -475,7 +476,7 @@ class TestCopiedPlayEvents:
         when = datetime(2021, 5, 4, tzinfo=UTC)
         plex = FakePlex(
             {"ADMIN": {100: leaf(100, count=1)}},
-            history=[PlayEvent(10, 100, None, "movie", when, "h1"), PlayEvent(999, 555, None, "movie", when, "h2")],
+            history=[PlayEvent(1, 100, None, "movie", when, "h1"), PlayEvent(999, 555, None, "movie", when, "h2")],
         )
 
         report = replicate(session, plex)
@@ -499,7 +500,7 @@ class TestCopiedPlayEvents:
         """
         plex = FakePlex(
             {"ADMIN": {100: leaf(100, count=1)}},
-            history=[PlayEvent(10, 100, None, "movie", datetime(2021, 5, 4, tzinfo=UTC), "h1")],
+            history=[PlayEvent(1, 100, None, "movie", datetime(2021, 5, 4, tzinfo=UTC), "h1")],
         )
         replicate(session, plex)
         session.commit()
@@ -535,7 +536,7 @@ class TestCopiedPlayEvents:
     def test_re_running_does_not_duplicate_them(self, session):
         plex = FakePlex(
             {"ADMIN": {100: leaf(100, count=1)}},
-            history=[PlayEvent(10, 100, None, "movie", datetime(2021, 5, 4, tzinfo=UTC), "h1")],
+            history=[PlayEvent(1, 100, None, "movie", datetime(2021, 5, 4, tzinfo=UTC), "h1")],
         )
         replicate(session, plex)
         session.commit()
@@ -609,7 +610,7 @@ class TestUndo:
     def _transferred(self, session):
         plex = FakePlex(
             {"ADMIN": {100: leaf(100, count=1)}, "TARGET": {77: leaf(77, count=3, offset=8_000)}},
-            history=[PlayEvent(10, 100, None, "movie", datetime(2021, 5, 4, tzinfo=UTC), "h1")],
+            history=[PlayEvent(1, 100, None, "movie", datetime(2021, 5, 4, tzinfo=UTC), "h1")],
         )
         report = replicate(session, plex)
         session.commit()
@@ -680,7 +681,7 @@ class TestStampingTheTrueDates:
     def _transfer_with_history(self, session):
         plex = FakePlex(
             {"ADMIN": {100: leaf(100, count=1)}},
-            history=[PlayEvent(10, 100, None, "movie", OLD, "h1")],
+            history=[PlayEvent(1, 100, None, "movie", OLD, "h1")],
         )
         report = replicate(session, plex)
         session.commit()
@@ -708,8 +709,8 @@ class TestStampingTheTrueDates:
         plex = FakePlex(
             {"ADMIN": {11: leaf(11, count=1, show=9, kind="episode")}},
             history=[
-                PlayEvent(10, 11, 9, "episode", OLD, "h1"),
-                PlayEvent(10, 12, 9, "episode", NEWER, "h2"),
+                PlayEvent(1, 11, 9, "episode", OLD, "h1"),
+                PlayEvent(1, 12, 9, "episode", NEWER, "h2"),
             ],
         )
         replicate(session, plex)
@@ -777,10 +778,10 @@ class TestDatesWhenThereIsNoPlayLog:
     def test_a_title_the_log_covers_is_not_duplicated(self, session):
         """A play-log row is the stronger fact — an exact play time rather than the latest view — so
         a title the log covers must not also get a weaker synthesised row beside it."""
-        stamp = int(NEWER.timestamp())
+        stamp = int(OLD.timestamp())
         plex = FakePlex(
             {"ADMIN": {100: leaf(100, count=1, at=stamp)}},
-            history=[PlayEvent(10, 100, None, "movie", OLD, "h1")],
+            history=[PlayEvent(1, 100, None, "movie", OLD, "h1")],
         )
 
         replicate(session, plex)
@@ -788,7 +789,21 @@ class TestDatesWhenThereIsNoPlayLog:
 
         rows = session.query(WatchEvent).all()
         assert len(rows) == 1
-        assert rows[0].viewed_at.replace(tzinfo=UTC) == OLD  # the log's exact time, not lastViewedAt
+        assert rows[0].history_key == "transfer:20:h1"
+
+    def test_a_title_marked_watched_after_its_last_logged_play_keeps_the_later_date(self, session):
+        """A bulk "mark as watched" writes no log row, so the log alone would move the title back in time."""
+        plex = FakePlex(
+            {"ADMIN": {100: leaf(100, count=2, at=int(NEWER.timestamp()))}},
+            history=[PlayEvent(1, 100, None, "movie", OLD, "h1")],
+        )
+
+        replicate(session, plex)
+        session.commit()
+        watched(session, 2, "Dune", key=100, viewed_at=utcnow())
+        stamp_true_dates(session, 2)
+
+        assert session.query(WatchedTitle).one().source_viewed_at.replace(tzinfo=UTC) == NEWER
 
     def test_a_title_plex_reported_no_date_for_is_skipped(self, session):
         """`last_viewed_at` is 0 when Plex reported none. Writing epoch 1970 as a watch date would put
@@ -1377,3 +1392,13 @@ class TestUndoLeavesNoPhantomWatchesBehind:
         session.commit()
 
         assert session.query(WatchedTitle).filter(WatchedTitle.user_id == 2).one().source_viewed_at is not None
+
+
+def test_another_source_does_not_pick_up_the_owners_plays(session):
+    """The PMS files the owner's own plays under its local id 1; only a copy FROM the owner reads them."""
+    plex = FakePlex(history=[PlayEvent(1, 100, None, "movie", OLD, "h1")])
+    target = User(id=3, plex_account_id=30, username="spare", slug="spare")
+    session.add(target)
+    session.commit()
+
+    assert _copy_play_events(session, session.get(User, 2), target, plex, WatchState(items={})) == 0

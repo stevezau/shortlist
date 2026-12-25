@@ -1,14 +1,12 @@
-"""The delivery tests' picks, library sections and label-keeping Plex mock."""
+"""The delivery tests' picks, library sections and Plex client mock."""
 
 from __future__ import annotations
 
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-import pytest
-
 from shortlist.engine import delivery
-from shortlist.engine.clients.plex_pms import section_kind
+from shortlist.engine.clients.plex_pms import PlexClient, section_kind
 from shortlist.engine.models import CollectionDiff, MediaType, Pick
 
 
@@ -80,14 +78,20 @@ def _section(title: str, kind: str, key: int) -> MagicMock:
     return section
 
 
-@pytest.fixture
-def movies() -> MagicMock:
-    return _section("Movies", "movie", 1)
+def plex_mock(*sections: MagicMock, owned: tuple = (), matches_section: bool = True) -> MagicMock:
+    """A `PlexClient` over `sections` that keeps the labels written to a collection.
 
-
-@pytest.fixture
-def shows() -> MagicMock:
-    return _section("TV Shows", "show", 2)
+    `owned` is what every library answers for the person's collections; a test where the libraries differ sets
+    `find_owned_collections.side_effect`, and one whose label write fails sets `stored_label.side_effect`.
+    """
+    plex = MagicMock(spec=PlexClient)
+    plex.sections.return_value = list(sections)
+    plex.sections_by_type.return_value = {}
+    for section in sections:
+        plex.sections_by_type.return_value.setdefault(section_kind(section), section)
+    plex.find_owned_collections.return_value = list(owned)
+    plex.matches_section.return_value = matches_section
+    return _labelling_plex_mock(plex)
 
 
 def _labelling_plex_mock(plex: MagicMock) -> MagicMock:

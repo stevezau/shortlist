@@ -261,7 +261,7 @@ class TestPickPoster:
 
         r = app_client.get("/api/picks/575662/poster")
 
-        assert r.status_code in (401, 403)
+        assert r.status_code == 401
         plex.item_thumb_path.assert_not_called()
 
     @pytest.mark.parametrize("sent", ["text/html", "image/svg+xml"])

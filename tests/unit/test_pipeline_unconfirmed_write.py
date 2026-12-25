@@ -1,6 +1,5 @@
 """A share-filter write plex.tv never answered may have been stored: it is audited and flushed as an attempt."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -13,7 +12,6 @@ from shortlist.engine import privacy
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import OwnedRow, RunReport
 from tests.conftest import make_profile, plextv_user
-from tests.unit.pipeline_support import ctx  # noqa: F401
 
 
 def _times_out_for(mock_plextv, account_id: int, *, read_back: bool) -> None:

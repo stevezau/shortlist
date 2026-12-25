@@ -1,6 +1,5 @@
 """What a run reports and logs about itself: its audit when it fails, its counts, and its error text."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 import threading
@@ -27,7 +26,6 @@ from shortlist.engine.themes import ThemeSpec
 from tests.conftest import make_profile, plextv_user
 from tests.log_support import captured_messages
 from tests.unit import hub_enforcement_support as hub_checks
-from tests.unit.pipeline_support import ctx  # noqa: F401 -- a fixture
 
 TOKEN = "tOkEn1234567890abcdXYZ"
 LEAKY = f"HTTP 500 for http://pms.local:32400/library/all?X-Plex-Token={TOKEN}"

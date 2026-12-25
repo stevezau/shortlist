@@ -23,6 +23,7 @@ import { api } from "@/lib/api";
 import { audienceSummary, rowOverrides, themedName } from "@/lib/collections";
 import { DEFAULT_ROW_SLUG } from "@/lib/constants";
 import { describeCron } from "@/lib/cron";
+import { posterImageVersion } from "@/lib/poster-version";
 import { renderRowName, sampleLibraryName, settingNumber, people } from "@/lib/format";
 import { seasonStatusLine } from "@/lib/seasons";
 import { useLibraries, useSettings } from "@/lib/queries";
@@ -49,7 +50,7 @@ function RowCollage({ collection, libraries = [] }: { collection: Collection; li
   const picks = collection.preview_titles;
   const poster = collection.poster;
   const version = poster
-    ? [poster.mode, poster.title, poster.subtitle, poster.style].join("|")
+    ? [poster.mode, poster.title, poster.subtitle, poster.style, posterImageVersion(poster)].join("|")
     : "";
   const [imageFailedFor, setImageFailedFor] = useState<string | null>(null);
   const libraryName = representativeLibraryName(collection, libraries);
@@ -80,7 +81,7 @@ function RowCollage({ collection, libraries = [] }: { collection: Collection; li
     return (
       <img
         // The API only serves existing upload/AI bytes here. It never triggers image generation.
-        src={`${api.posterImageUrl(collection.id)}?v=${encodeURIComponent(version)}`}
+        src={api.posterImageUrl(collection.id, version)}
         alt=""
         aria-hidden="true"
         className={cn(slot, "object-cover")}

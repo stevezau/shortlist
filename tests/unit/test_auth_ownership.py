@@ -59,10 +59,8 @@ def _issued_a_session(response: Response) -> bool:
     return any(header.startswith(f"{SESSION_COOKIE}=") for header in response.headers.getlist("set-cookie"))
 
 
-def _resources(*servers, **kwargs):
-    return respx.get(url__startswith=RESOURCES).mock(
-        return_value=httpx.Response(200, json=list(servers)) if not kwargs else None, **kwargs
-    )
+def _resources(*servers):
+    return respx.get(url__startswith=RESOURCES).mock(return_value=httpx.Response(200, json=list(servers)))
 
 
 class TestOwnedMachineIds:

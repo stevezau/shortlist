@@ -85,7 +85,7 @@ class TestCandidates:
 
     def test_needs_the_owner_session(self, client):
         client.cookies.clear()
-        assert client.get("/api/watching-account/candidates").status_code in (401, 403)
+        assert client.get("/api/watching-account/candidates").status_code == 401
 
 
 class TestTransfer:
@@ -231,7 +231,7 @@ class TestTransfer:
 
     def test_needs_the_owner_session(self, client):
         client.cookies.clear()
-        assert client.post("/api/watching-account/transfer", json={"to_user_id": 1}).status_code in (401, 403)
+        assert client.post("/api/watching-account/transfer", json={"to_user_id": 1}).status_code == 401
 
 
 def _seed_snapshot(client) -> int:
@@ -338,7 +338,7 @@ class TestUndoEndpoint:
 
     def test_needs_the_owner_session(self, client):
         client.cookies.clear()
-        assert client.post("/api/watching-account/undo", json={"snapshot_id": 1}).status_code in (401, 403)
+        assert client.post("/api/watching-account/undo", json={"snapshot_id": 1}).status_code == 401
 
 
 class TestItNoLongerDependsOnAWarmCache:
@@ -556,7 +556,7 @@ class TestTheSnapshotListing:
 
     def test_needs_the_owner_session(self, client):
         client.cookies.clear()
-        assert client.get("/api/watching-account/snapshots").status_code in (401, 403)
+        assert client.get("/api/watching-account/snapshots").status_code == 401
 
 
 class TestTheSourceCanBeAnAccountOtherThanTheOwner:

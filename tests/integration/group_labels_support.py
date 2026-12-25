@@ -15,6 +15,7 @@ from shortlist.engine.context import EngineContext, MemoryFlushDebt
 from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import FLUSH_GAP_S, EngineConfig, RunReport, UserProfile, UserType
 from shortlist.engine.privacy import group_excludes, row_group_labels, row_groups_of
+from tests.conftest import MemorySnapshotStore
 from tests.fakes.fake_plex import (
     FakeCollection,
     FakePlexState,
@@ -23,7 +24,6 @@ from tests.fakes.fake_plex import (
     redirect_plextv,
     seed_state,
 )
-from tests.fakes.file_stores import FileSnapshotStore
 from tests.uvicorn_thread import UvicornThread
 
 CODES = {201: 1, 202: 2, 203: 3}
@@ -36,8 +36,9 @@ ROW_KEYS = {201: 9001, 202: 9002, 203: 9003}
 
 
 class World:
-    def __init__(self, state: FakePlexState, pms_url: str, clock: list[float], tmp_path):
-        self.state, self.url, self.clock, self.tmp_path = state, pms_url, clock, tmp_path
+    def __init__(self, state: FakePlexState, pms_url: str, clock: list[float]):
+        self.state, self.url, self.clock = state, pms_url, clock
+        self.snapshots = MemorySnapshotStore()
 
     def ctx(
         self,
@@ -60,7 +61,7 @@ class World:
             tmdb=MagicMock(),
             history_source=MagicMock(),
             curator=MagicMock(),
-            snapshots=FileSnapshotStore(self.tmp_path / "snapshots"),
+            snapshots=self.snapshots,
             flush_debt=debt or MemoryFlushDebt(),
         )
         ctx.known_slugs = dict(NAMES)
@@ -117,7 +118,7 @@ def _fake_servers():
 
 
 @pytest.fixture
-def world(_fake_servers, tmp_path):
+def world(_fake_servers):
     state, pms_url = _fake_servers
     state.__dict__.clear()
     state.__dict__.update(seed_state().__dict__)
@@ -135,7 +136,7 @@ def world(_fake_servers, tmp_path):
         others = {f"Shortlist_{n}" for a, n in NAMES.items() if a != account_id}
         excludes = f"label!={','.join(sorted(group_excludes(code) | others))}"
         state.users[account_id].filters.update({"filterMovies": excludes, "filterTelevision": excludes})
-    return World(state, pms_url, clock, tmp_path)
+    return World(state, pms_url, clock)
 
 
 def _run_step(

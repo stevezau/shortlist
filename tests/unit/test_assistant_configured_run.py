@@ -1,7 +1,5 @@
 """A saved-configuration run has role authority without a legacy lifetime allowance."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
-
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -22,7 +20,6 @@ from shortlist.server.db.models import Collection, Run, Server
 from shortlist.server.services.poster_service import OPENAI_IMAGE_MODEL
 from shortlist.server.settings_store import SettingsStore
 from tests.conftest import make_profile
-from tests.unit.assistant_fixtures import run_env  # noqa: F401
 
 
 def _configured_run(

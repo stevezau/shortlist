@@ -128,8 +128,8 @@ def link_server(app: FastAPI) -> None:
 
 @pytest.fixture
 def client(tmp_path: Path):
-    """A real app + TestClient, a linked server (so owner checks are active) and two pre-seeded users
-    (sarah, mike). `requests_support.py` wraps it and seeds three request candidates."""
+    """The default `client` fixture (requests_support.py adds queued titles to it): a real app + TestClient,
+    a linked server (so owner checks are active), and two pre-seeded users (sarah, mike)."""
     app = app_for(tmp_path)
     with TestClient(app) as test_client:
         link_server(app)

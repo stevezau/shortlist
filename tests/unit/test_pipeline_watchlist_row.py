@@ -1,6 +1,5 @@
 """The watchlist row in the pipeline: built from the ledger, removed only on a complete read, private."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from dataclasses import replace
@@ -23,10 +22,7 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.watchlist_row import WatchlistLedger, WatchlistTitle
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
-from tests.unit.pipeline_support import (
-    ctx,  # noqa: F401
-    label_collections,
-)
+from tests.unit.pipeline_support import label_collections
 
 SEERR = RequestSources(overseerr=SeerrTarget(url="http://s", api_key="k"))
 

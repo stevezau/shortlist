@@ -10,7 +10,15 @@ import pytest
 from shortlist.engine import candidates as candidates_mod
 from shortlist.engine.candidates import GatherStats, gather_candidates
 from shortlist.engine.models import Candidate, MediaType, Seed
-from tests.unit.candidates_support import FakeCurator, FakeExtractingSearch, TextCurator, make_result, seed, web_profile
+from tests.unit.candidates_support import (
+    DictCache,
+    FakeCurator,
+    FakeExtractingSearch,
+    TextCurator,
+    make_result,
+    seed,
+    web_profile,
+)
 
 
 def _item(tmdb_id: int) -> dict:
@@ -151,9 +159,11 @@ def test_a_missing_genre_list_with_nothing_else_fails_the_gather(mock_tmdb):
         gather_candidates(mock_tmdb, [seed(1)])
 
 
-class _DictCache:
+class _CountingCache(DictCache):
+    """Signals once a second read has arrived."""
+
     def __init__(self):
-        self.store: dict[str, str] = {}
+        super().__init__()
         self.reads = 0
         self.both_read = threading.Event()
 
@@ -161,10 +171,7 @@ class _DictCache:
         self.reads += 1
         if self.reads >= 2:
             self.both_read.set()
-        return self.store.get(key)
-
-    def set(self, key, value, ttl):
-        self.store[key] = value
+        return super().get(key)
 
 
 class _SlowSearch(FakeExtractingSearch):
@@ -228,7 +235,7 @@ def _two_at_once(search, cache, monkeypatch) -> list[GatherStats]:
 def test_two_people_at_once_buy_one_search_between_them(monkeypatch):
     search = _SlowSearch()
 
-    stats = _two_at_once(search, _DictCache(), monkeypatch)
+    stats = _two_at_once(search, _CountingCache(), monkeypatch)
 
     assert search.calls == 1
     assert Counter((s.exa_searches, s.exa_cache_hits) for s in stats) == Counter({(1, 0): 1, (0, 1): 1})
@@ -237,7 +244,7 @@ def test_two_people_at_once_buy_one_search_between_them(monkeypatch):
 def test_a_person_waiting_on_a_search_that_fails_shares_the_failure(monkeypatch):
     search = _SlowSearch(error=RuntimeError("524 Origin Time-out"))
 
-    stats = _two_at_once(search, _DictCache(), monkeypatch)
+    stats = _two_at_once(search, _CountingCache(), monkeypatch)
 
     assert search.calls == 1
     assert [s.trace.get("raised") for s in stats] == [True, True]

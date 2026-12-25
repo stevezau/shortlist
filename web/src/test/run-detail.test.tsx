@@ -1518,6 +1518,38 @@ describe("RunDetailPage — header actions", () => {
     expect(download).toHaveAttribute("download");
   });
 
+  const asked = (requested: { user_ids: number[] | null; collection_ids: number[] | null; dry_run: boolean }) => ({
+    ...run([]),
+    stats: { users_ok: 1, users_error: 0, requested },
+  });
+
+  it.each([
+    ["Run again", { user_ids: null, collection_ids: null, dry_run: false }],
+    ["Run again", { user_ids: [5], collection_ids: [7], dry_run: false }],
+    ["Run again (dry run)", { user_ids: null, collection_ids: [7], dry_run: true }],
+  ])("%s sends back exactly what the run was asked for: %o", async (label, requested) => {
+    getUsers.mockResolvedValue([{ id: 5, slug: "sarah", username: "sarah", display_name: "sarah" }]);
+    listCollections.mockResolvedValue([{ id: 7, slug: "gems", name: "Hidden Gems" }]);
+    getRun.mockResolvedValue(asked(requested));
+    renderDetail();
+
+    const button = await screen.findByRole("button", { name: label });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+
+    expect(startRun).toHaveBeenCalledWith(requested);
+  });
+
+  it("offers every row instead, and says why, when a row the run covered has been deleted", async () => {
+    getRun.mockResolvedValue(asked({ user_ids: null, collection_ids: [7], dry_run: false }));
+    renderDetail();
+
+    expect(await screen.findByText(/no longer exists, so it can.t be run again/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Run all rows now" }));
+
+    expect(startRun).toHaveBeenCalledWith({});
+  });
+
   it("starts a run of everything, labelled as that, and opens it", async () => {
     getRun.mockResolvedValue(run([]));
     renderDetail();

@@ -9,7 +9,6 @@ from shortlist.engine.candidates import GatherStats, gather_candidates
 from shortlist.engine.models import MediaType, Pick, RowSpec
 from tests.conftest import make_profile, plextv_user
 from tests.unit.candidates_support import seed
-from tests.unit.pipeline_support import ctx  # noqa: F401  (fixture)
 
 
 def test_an_unusable_source_is_listed_with_what_it_is_missing(mock_tmdb):
@@ -32,7 +31,7 @@ def test_one_working_source_leaves_nothing_to_hold_back(mock_tmdb):
 
 
 @pytest.mark.parametrize("rewatch", [False, True])
-def test_the_row_is_kept_and_the_person_is_not_failed(ctx, mock_plextv, rewatch):  # noqa: F811
+def test_the_row_is_kept_and_the_person_is_not_failed(ctx, mock_plextv, rewatch):
     mock_plextv.users = [plextv_user(100, "sarah")]
     ctx.config = replace(
         ctx.config,

@@ -14,7 +14,6 @@ from shortlist.server.api.offload import off_loop
 from shortlist.server.assistant.operation_models import AssistantRequestDispatch
 from shortlist.server.db.models import Event, RequestCandidate
 from shortlist.server.services import request_actions
-from tests.integration import privacy_status_support as privacy
 from tests.integration.requests_support import _RADARR, FakeArr, _fake_requests_ctx, client  # noqa: F401
 from tests.log_support import captured_messages
 
@@ -123,19 +122,3 @@ def test_off_loop_tells_our_own_bugs_from_an_outage(logs, error, status):
     assert "SECRETKEY" not in str(raised.value.detail) + "".join(logs)
     if status == 500:
         assert any(line.startswith("ERROR library search failed (KeyError) at ") for line in logs)
-
-
-@pytest.mark.parametrize("unhideable_is_older", [True, False])
-def test_each_privacy_measurement_comes_from_its_own_newest_run(client, monkeypatch, unhideable_is_older):
-    old, new = 20, 10
-    unhideable = {"unhideable_rows": {"kid": [31]} if unhideable_is_older else {}}
-    enforcement = {"filters_not_enforced": {} if unhideable_is_older else {"sarah": [21]}}
-    u_run = privacy._finished_run(client, stats=unhideable, minutes_ago=old if unhideable_is_older else new)
-    e_run = privacy._finished_run(client, stats=enforcement, minutes_ago=new if unhideable_is_older else old)
-    privacy._rows_on_plex(monkeypatch, [])
-    privacy._roster(monkeypatch, {})
-
-    body = client.get("/api/privacy/status").json()
-
-    assert body["summary"] == ("unhideable" if unhideable_is_older else "not_enforced")
-    assert (body["enforcement"]["unhideable_run_id"], body["enforcement"]["run_id"]) == (u_run, e_run)

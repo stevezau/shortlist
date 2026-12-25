@@ -1,7 +1,7 @@
 """Regressions for shortlist/server/api/collections.py: rename previews, safe-mode cleanup, title checks on the
 default row, when a save reads Plex, which poster is served and how theme authoring reports errors."""
 
-# ruff: noqa: F811 -- a test requests the imported `client` fixture by name, which reads as a redefinition
+# ruff: noqa: F811 -- a test requests an imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 import asyncio

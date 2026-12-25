@@ -1,7 +1,5 @@
 """Run plans reject unbudgeted effects and pin explicit execution selectors."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
-
 from unittest.mock import MagicMock
 
 import pytest
@@ -9,7 +7,6 @@ import pytest
 from shortlist.server.assistant.changes import ChangeError
 from shortlist.server.assistant.run_adapter import RunAdapter, RunIntent
 from shortlist.server.db.models import Collection, Theme
-from tests.unit.assistant_fixtures import run_env  # noqa: F401
 
 
 def test_run_requires_explicit_nonempty_selectors():

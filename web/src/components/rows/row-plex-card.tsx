@@ -53,12 +53,15 @@ export function RowPlexCard({
   input,
   collectionId,
   hasImage,
+  imageVersion = "",
   sampleSeason,
   sampleTheme,
 }: {
   input: CollectionInput;
   collectionId: number | null;
   hasImage: boolean;
+  /** When the uploaded image was stored, so a replaced one is fetched again. */
+  imageVersion?: string;
   /** The first season the row follows, to fill `{season}` with a real one; undefined uses a sample. */
   sampleSeason?: Season;
   /** An AI row's theme, to fill `{theme}` with its real name; undefined uses a sample. */
@@ -101,7 +104,7 @@ export function RowPlexCard({
         <div className="float-left mr-3 aspect-[2/3] w-28 max-w-full overflow-hidden rounded-md border bg-muted">
           {mode === "upload" && collectionId !== null && hasImage ? (
             <img
-              src={api.posterImageUrl(collectionId)}
+              src={api.posterImageUrl(collectionId, imageVersion)}
               alt="This row's poster"
               className="size-full object-cover"
             />

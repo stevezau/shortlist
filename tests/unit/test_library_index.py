@@ -8,11 +8,6 @@ from unittest.mock import MagicMock
 
 from shortlist.server.services import library_index
 
-SECTIONS = [
-    SimpleNamespace(key="1", type="movie", title="Movies"),
-    SimpleNamespace(key="2", type="show", title="TV Shows"),
-]
-
 
 class _LockedCache:
     def get(self, key):

@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import User
 from shortlist.server.services.report_cache import invalidate_report_cache
+from shortlist.server.services.report_service import HIT_WINDOW_DAYS
 from tests.integration.api_runs_support import add_run, pick_row
 
 REPORT_KEYS = {
@@ -146,7 +147,7 @@ class TestReportApi:
             "last_status",
             "errors_last",
         }
-        assert set(body["requests"]) == {"sent", "pending", "watched_after_sent"}
+        assert set(body["requests"]) == {"sent", "pending", "watched_after_sent", "old_unwatched"}
         assert set(body["trend"][0]) == {"week", "watched", "finished"}
         assert set(body["per_user"][0]) == {
             # The address, not a display field: the dashboard links each name to that person's page,
@@ -499,6 +500,32 @@ class TestReportApi:
         requests = client.get("/api/report?window=30").json()["requests"]
         assert requests["sent"] == 0, "a request sent 180 days ago is not a send in the last 30"
         assert requests["watched_after_sent"] == 0
+
+    @pytest.mark.parametrize(("window", "old_unwatched"), [("30", 1), ("all", 2)])
+    def test_only_a_request_old_enough_to_judge_counts_as_unwatched(
+        self, client: TestClient, window: str, old_unwatched: int
+    ):
+        """A title sent this morning has had no chance to arrive, let alone be watched. The judged group is
+        the window shifted back by HIT_WINDOW_DAYS, as the landing rate's is."""
+        from shortlist.server.db.models import RequestCandidate
+
+        now = datetime.now(UTC)
+        with client.app.state.sessions() as session:
+            for tmdb_id, days_ago in ((1, 0), (2, HIT_WINDOW_DAYS + 10), (3, 2 * HIT_WINDOW_DAYS + 40)):
+                session.add(
+                    RequestCandidate(
+                        tmdb_id=tmdb_id,
+                        media_type="movie",
+                        title=f"Title {tmdb_id}",
+                        status="sent",
+                        sent_at=now - timedelta(days=days_ago),
+                    )
+                )
+            session.commit()
+
+        requests = client.get(f"/api/report?window={window}").json()["requests"]
+
+        assert requests["old_unwatched"] == old_unwatched
 
     def test_report_still_reads_a_request_sent_before_sent_at_existed(self, client: TestClient):
         """Back-compat: rows written before the column fall back to `updated_at`, which is exactly the

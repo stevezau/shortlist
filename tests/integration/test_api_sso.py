@@ -310,7 +310,7 @@ class TestConnectAndSignIn:
 
 #: Each way a provider's token can be dishonest, as the attributes to set on the fake provider.
 KNOBS: dict[str, Callable[[FakeOidc], dict]] = {
-    "another subject's issuer": lambda provider: {"claims": {"iss": "https://someone-else.example.com"}},
+    "another issuer": lambda provider: {"claims": {"iss": "https://someone-else.example.com"}},
     "another audience": lambda provider: {"claims": {"aud": "another-app"}},
     "another audience naming us as azp": lambda provider: {"claims": {"aud": "another-app", "azp": CLIENT_ID}},
     "no audience": lambda provider: {"claims": {"aud": None}},

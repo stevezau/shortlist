@@ -153,8 +153,9 @@ class TestCollectionsApi:
         assert ok.status_code == 201
         cid = ok.json()["id"]
 
-        patched = client.patch(f"/api/collections/{cid}", json={"audience_user_ids": [999_999]})
+        patched = client.patch(f"/api/collections/{cid}", json={"name": "Ghosts", "audience_user_ids": [999_999]})
         assert patched.status_code == 422
+        assert "999999" in patched.json()["detail"]
         # The refusal rolled back the whole PATCH, so the row still has the audience it started with.
         assert client.get("/api/collections").json()[-1]["audience_user_ids"] == [real]
 

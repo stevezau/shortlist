@@ -203,6 +203,19 @@ export function people(count: number): string {
   return plural(count, "person", "people");
 }
 
+export function sharedRows(count: number): string {
+  return plural(count, "shared row");
+}
+
+/** Who and what failed in a run, e.g. "2 people and 1 shared row failed"; "" when nothing did. */
+export function failedSummary(stats: { users_error?: number; shared_error?: number }): string {
+  const parts = [
+    stats.users_error ? people(stats.users_error) : "",
+    stats.shared_error ? sharedRows(stats.shared_error) : "",
+  ].filter(Boolean);
+  return parts.length > 0 ? `${parts.join(" and ")} failed` : "";
+}
+
 /** "rows" → "Rows". */
 export function capitalise(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);

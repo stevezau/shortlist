@@ -252,7 +252,7 @@ class PeopleAdapter:
             ),
             effects=(convergence_effect(steps, domain="people"),) if steps else (),
             summary={
-                "description": "Update this person's preferences and persist required Plex follow-up work.",
+                "description": "Update this person's preferences and update Plex to match.",
                 "person_id": body.person_id,
                 "configuration_diff": diff,
                 "affected_row_ids": [row.id for row in rows],
@@ -322,7 +322,7 @@ class SeasonsAdapter:
             ),
             effects=(convergence_effect(mutation.steps, domain="seasons"),) if mutation.steps else (),
             summary={
-                "description": f"{body.action.title()} a custom season and persist required visibility work.",
+                "description": f"{body.action.title()} a custom season and show or hide its rows to match.",
                 "slug": mutation.slug,
                 "affected_row_ids": list(mutation.following_ids),
                 "visibility_passes": len(mutation.steps),
