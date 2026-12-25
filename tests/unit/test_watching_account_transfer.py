@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import ClassVar
 
 import httpx
@@ -145,20 +145,6 @@ class TestAFailureAfterTheWritesStillLeavesItsAudit:
             replicate(session, plex, job_id=1)
 
         assert replicate(session, plex, job_id=1, dry_run=True).snapshot_id is None
-
-
-class TestALargeAccountCanBeCopiedAgain:
-    def test_every_chunk_of_the_existing_keys_is_read(self, session, monkeypatch):
-        monkeypatch.setattr(watching_account, "_IN_CHUNK", 2)
-        plex = FakePlex({"ADMIN": {k: leaf(k, count=1, at=WATCHED_AT) for k in range(100, 105)}})
-        replicate(session, plex)
-        session.commit()
-
-        again = replicate(session, plex)
-        session.commit()
-
-        assert again.events_copied == 0
-        assert session.query(WatchEvent).count() == 5
 
 
 class TestAShowClearThatDoesNotHappen:
@@ -411,3 +397,37 @@ class TestACopyStopsWhenPlexStopsAnswering:
             transfer.snapshot_id,
             LIMIT,
         )
+
+
+class TestACopiedDateHoldsOnlyForTheCopiesOwnWrite:
+    def _copy(self, session):
+        plex = FakePlex({"ADMIN": {100: leaf(100, count=1, at=WATCHED_AT)}})
+        replicate(session, plex)
+        session.commit()
+        return plex
+
+    def _row(self, session, viewed_at: datetime) -> WatchedTitle:
+        cached(session, 100, "movie")
+        row = session.query(WatchedTitle).filter(WatchedTitle.user_id == 2).one()
+        row.viewed_at = viewed_at
+        session.commit()
+        return row
+
+    @pytest.mark.parametrize(("after_the_copy", "stamped"), [(timedelta(minutes=2), 1), (timedelta(days=1), 0)])
+    def test_a_later_watch_keeps_its_own_date(self, session, after_the_copy, stamped):
+        self._copy(session)
+        self._row(session, utcnow() + after_the_copy)
+
+        assert stamp_true_dates(session, 2) == stamped
+
+    def test_a_repeat_copy_dates_the_events_from_this_copy(self, session):
+        plex = self._copy(session)
+        session.query(WatchEvent).update({WatchEvent.created_at: utcnow() - timedelta(days=30)})
+        session.commit()
+        self._row(session, utcnow() - timedelta(days=1))
+
+        again = replicate(session, plex)
+        session.commit()
+
+        assert again.titles_cached == 1
+        assert session.query(WatchEvent).count() == 1

@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
 
 import httpx
@@ -67,9 +67,8 @@ ERROR_PREVIEW = 10
 #: More than one or two, so a single slow title does not abandon the rest.
 UNANSWERED_LIMIT = 5
 
-#: How many values go into one `IN (...)`. SQLite's default SQLITE_MAX_VARIABLE_NUMBER is 32766, and
-#: these lists carry one entry per title on the account.
-_IN_CHUNK = 500
+#: How far Plex's clock may be ahead of this host's before a copy's own scrobble reads as a later watch.
+_CLOCK_SKEW = timedelta(minutes=5)
 
 #: The key `watched_titles` files a play under: the show's for an episode, the title's own for a film.
 _CACHE_KEY = func.coalesce(WatchEvent.show_rating_key, WatchEvent.rating_key)
@@ -559,18 +558,14 @@ def _copy_play_events(session: Session, source: User, target: User, plex, source
     # NO early return on an empty log — the fallback below is the path that actually carries the
     # dates on a real server, and returning here skipped it entirely.
     #
-    # Namespaced so the copy is idempotent on a re-run and can never collide with a genuine row from
-    # Plex's own log, whose keys are bare paths.
-    keys = {f"transfer:{target.plex_account_id}:{e.history_key or e.rating_key}" for e in mine}
-    keys |= {f"transfer:{target.plex_account_id}:state:{k}" for k in source_state.items}
-    # CHUNKED. `keys` is one entry per play-log row PLUS one per source leaf, which on a heavy account
-    # passes SQLite's default SQLITE_MAX_VARIABLE_NUMBER (32766).
+    # An earlier copy's events are REPLACED, not skipped: `stamp_true_dates` reads `created_at` as the
+    # time of the copy that wrote the watch to Plex.
+    session.query(WatchEvent).filter(
+        WatchEvent.plex_account_id == target.plex_account_id, WatchEvent.source == "transfer"
+    ).delete(synchronize_session=False)
+    # Namespaced so a copy can never collide with a genuine row from Plex's own log, whose keys are
+    # bare paths.
     already: set[str] = set()
-    ordered = list(keys)
-    for start in range(0, len(ordered), _IN_CHUNK):
-        batch = ordered[start : start + _IN_CHUNK]
-        rows = session.query(WatchEvent.history_key).filter(WatchEvent.history_key.in_(batch)).all()
-        already |= {k for (k,) in rows}
     added = 0
     for event in mine:
         key = f"transfer:{target.plex_account_id}:{event.history_key or event.rating_key}"
@@ -639,8 +634,10 @@ def stamp_true_dates(session: Session, user_id: int) -> int:
     A show is stamped with the newest of its EPISODES: `watched_titles` is keyed at show level, while
     the replica and the play log both work in leaves.
 
-    Returns how many rows were stamped. Idempotent — a row that already has a date is left alone, so
-    a person's own later watching is never overwritten by a copy of somebody else's.
+    Only a row whose Plex date is still the copy's own write is stamped: one Plex dates after the copy
+    (beyond `_CLOCK_SKEW`) is the person watching it themselves, and keeps that date.
+
+    Returns how many rows were stamped. Idempotent — a row that already has a date is left alone.
     """
     # Runs for EVERY user on EVERY watch sync and all but a transferred account have nothing to do, so
     # the cheapest question goes first: one indexed existence check. Gating on un-stamped
@@ -665,8 +662,9 @@ def stamp_true_dates(session: Session, user_id: int) -> int:
     wanted = {row.rating_key for row in rows_to_stamp}
 
     newest: dict[int, datetime] = {}
+    copied_at: dict[int, datetime] = {}
     events = (
-        session.query(_CACHE_KEY, WatchEvent.viewed_at)
+        session.query(_CACHE_KEY, WatchEvent.viewed_at, WatchEvent.created_at)
         .filter(
             WatchEvent.plex_account_id == account_id,
             WatchEvent.source == "transfer",
@@ -675,19 +673,18 @@ def stamp_true_dates(session: Session, user_id: int) -> int:
     )
     # Filtered in Python, not with a giant `IN`: `wanted` is one entry per un-stamped title, which on
     # a fresh transfer is every title the account has — far past SQLite's variable limit.
-    for key, viewed_at in events:
+    for key, viewed_at, created_at in events:
         if key not in wanted:
             continue
-        when = utc(viewed_at)
-        if when > newest.get(key, datetime(1970, 1, 1, tzinfo=UTC)):
-            newest[key] = when
+        newest[key] = max(utc(viewed_at), newest.get(key, utc(viewed_at)))
+        copied_at[key] = max(utc(created_at), copied_at.get(key, utc(created_at)))
     if not newest:
         return 0
 
     stamped = 0
     for row in rows_to_stamp:
         when = newest.get(row.rating_key)
-        if when is None:
+        if when is None or utc(row.viewed_at) > copied_at[row.rating_key] + _CLOCK_SKEW:
             continue
         row.source_viewed_at = when
         stamped += 1
