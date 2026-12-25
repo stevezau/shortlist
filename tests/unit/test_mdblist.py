@@ -15,6 +15,7 @@ from shortlist.engine.clients.mdblist import (
     _BREAKER_TRIP,
     RATING_CACHE_TTL_S,
     MdbListClient,
+    MdbListError,
     MdbListRateLimitError,
 )
 from shortlist.engine.models import MediaType
@@ -121,25 +122,24 @@ class TestMdbListRating:
 
         # 20 titles asked for, but the client stopped CALLING after it was sure — the point is that
         # the caller still gets a clean None for every one, so nothing downstream has to change.
-        assert route.call_count <= 5 * http_retry.DEFAULT_ATTEMPTS, route.call_count
+        assert route.call_count == _BREAKER_TRIP * http_retry.DEFAULT_ATTEMPTS
         assert client.live_lookups == _BREAKER_TRIP, "a title nothing was asked about cost no quota"
 
     @respx.mock
     def test_one_good_answer_clears_the_failures_behind_it(self):
         """A blip must not creep the client toward giving up over a whole run."""
-        route = respx.get("https://api.mdblist.com/tmdb/movie/9")
-        route.side_effect = [
-            httpx.Response(500),
-            httpx.Response(500),
-            httpx.Response(200, json=RATINGS),
-            httpx.Response(500),
-            httpx.Response(500),
-            httpx.Response(200, json=RATINGS),
-        ]
+        down = [httpx.Response(500)] * http_retry.DEFAULT_ATTEMPTS * (_BREAKER_TRIP - 1)
+        route = respx.get(url__regex=r"https://api\.mdblist\.com/tmdb/movie/\d+").mock(
+            side_effect=[*down, httpx.Response(200, json=RATINGS), *down, httpx.Response(200, json=RATINGS)]
+        )
         client = MdbListClient("k", cache=_DictCache())
-        for _ in range(6):
-            client.rating(9, MediaType.MOVIE, "imdb")
-        assert client._circuit_open is False
+
+        # One title each: a repeated id would be served from the cache after the first answer.
+        for tmdb_id in range(1, 2 * _BREAKER_TRIP):
+            client.rating(tmdb_id, MediaType.MOVIE, "imdb")
+
+        assert client.rating(2 * _BREAKER_TRIP, MediaType.MOVIE, "imdb") == (8.2, 102000)
+        assert route.call_count == 2 * len(down) + 2
 
     @respx.mock
     def test_a_429_does_not_trip_the_breaker(self):
@@ -242,11 +242,11 @@ class TestMdbListRating:
         assert route.call_count == 1, "a spent daily quota does not come back in a minute"
 
     @respx.mock
-    def test_missing_source_or_soft_error_returns_none(self):
+    def test_a_missing_source_returns_none(self):
         respx.get("https://api.mdblist.com/tmdb/movie/6").mock(
             return_value=httpx.Response(200, json={"ratings": [{"source": "imdb", "value": 8.0, "votes": 10}]})
         )
-        # letterboxd isn't among the ones we surface -> None; a 500 -> None (soft).
+        # letterboxd isn't among the ones we surface.
         assert MdbListClient("k").rating(6, MediaType.MOVIE, "letterboxd") is None
 
     @respx.mock
@@ -259,6 +259,28 @@ class TestMdbListRating:
         # the daily cap every time someone opens Settings.
         assert "137 of 1000" in MdbListClient("k").ping()
         assert route.call_count == 1
+
+
+class TestAFailedPing:
+    @respx.mock
+    @pytest.mark.parametrize(
+        ("outcome", "message"),
+        [
+            (httpx.ConnectError("no route"), "MDBList unreachable (ConnectError)"),
+            (httpx.Response(401), "MDBList rejected the API key"),
+            (httpx.Response(503), "MDBList returned HTTP 503"),
+        ],
+        ids=["unreachable", "bad-key", "server-error"],
+    )
+    def test_the_test_button_says_what_failed_without_the_key(self, outcome, message):
+        route = respx.get("https://api.mdblist.com/user")
+        route.side_effect = [outcome] * http_retry.DEFAULT_ATTEMPTS
+
+        with pytest.raises(MdbListError) as raised:
+            MdbListClient("SECRETKEY").ping()
+
+        assert str(raised.value) == message
+        assert "SECRETKEY" not in str(raised.value)
 
 
 class TestAnUnreadableReply:

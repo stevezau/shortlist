@@ -39,9 +39,10 @@ class TestGet:
         assert len(calls) == 3 and len(_no_real_sleep) == 2  # two backoffs before the win
 
     def test_gives_up_after_attempts_and_reraises(self, monkeypatch):
-        _responder(monkeypatch, [httpx.ConnectTimeout("down")])
+        calls = _responder(monkeypatch, [httpx.ConnectTimeout("down")])
         with pytest.raises(httpx.ConnectTimeout):
             http_retry.get("http://svc/x", attempts=3)
+        assert len(calls) == 3
 
     def test_retries_429_and_honours_retry_after(self, monkeypatch, _no_real_sleep):
         _responder(monkeypatch, [httpx.Response(429, headers={"Retry-After": "2"}), httpx.Response(200)])
@@ -68,9 +69,10 @@ class TestGet:
 class TestWrite:
     def test_does_not_retry_a_read_timeout(self, monkeypatch):
         # A read timeout on a POST/PUT may mean the mutation already applied — retrying could double it.
-        _responder(monkeypatch, [httpx.ReadTimeout("maybe applied")])
+        calls = _responder(monkeypatch, [httpx.ReadTimeout("maybe applied")])
         with pytest.raises(httpx.ReadTimeout):
             http_retry.request("POST", "http://svc/x", attempts=3)
+        assert len(calls) == 1
 
     def test_retries_a_connect_error(self, monkeypatch, _no_real_sleep):
         # A connect error proves the request never reached the server, so re-sending is safe.

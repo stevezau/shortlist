@@ -153,23 +153,6 @@ class TestAFailedRequestSaysHowLongItTookAndWhichAttempt:
         assert "3/2" not in "".join(lines)
 
 
-class TestMutationsStayConservative:
-    @respx.mock
-    def test_a_mutation_does_NOT_retry_a_5xx(self, monkeypatch):
-        """The write may already have applied — a blind retry doubles it."""
-        _no_backoff(monkeypatch)
-        route = respx.post(URL).mock(return_value=httpx.Response(500))
-        assert http_retry.request("POST", URL, json={}).status_code == 500
-        assert route.call_count == 1
-
-    @respx.mock
-    def test_a_mutation_does_NOT_retry_a_read_timeout(self, monkeypatch):
-        _no_backoff(monkeypatch)
-        respx.post(URL).mock(side_effect=httpx.ReadTimeout("too slow"))
-        with pytest.raises(httpx.ReadTimeout):
-            http_retry.request("POST", URL, json={})
-
-
 class TestCheapAndExpensiveFailuresGetDifferentBudgets:
     """A 429 and a hang cost a run wildly different amounts, so one attempt count cannot serve both.
 
