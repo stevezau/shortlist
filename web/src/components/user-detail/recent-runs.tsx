@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { QueryBoundary, EmptyState } from "@/components/query-boundary";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatDate, runStatusVariant, formatDuration } from "@/lib/format";
+import { formatDate, runStatusVariant, formatDuration, plural } from "@/lib/format";
 import { useUserRuns, useUserRunsSummary } from "@/lib/queries";
 import type { UserRunSummary } from "@/lib/types";
 
@@ -69,7 +69,7 @@ function RunLine({ run, userSlug }: { run: UserRunSummary; userSlug: string }) {
         <p className="mt-1 text-xs text-muted-foreground">{run.reason}</p>
       ) : (
         <p className="mt-1 text-xs text-muted-foreground">
-          +{added} new · −{removed} removed · {run.picks.length} picks
+          +{added} new · −{removed} removed · {plural(run.picks.length, "pick")}
         </p>
       )}
     </li>

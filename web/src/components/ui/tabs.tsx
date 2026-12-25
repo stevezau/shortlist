@@ -7,7 +7,15 @@ export function Tabs<T extends string>({ id, value, onChange, options, ariaLabel
   id: string;
   value: T;
   onChange: (value: T) => void;
-  options: readonly { value: T; label: ReactNode }[];
+  options: readonly {
+    value: T;
+    label: ReactNode;
+    /** The accessible name, where the label and count read badly run together. */
+    ariaLabel?: string;
+    title?: string;
+    /** A pill after the label. Nothing is drawn when undefined. */
+    count?: ReactNode;
+  }[];
   ariaLabel: string;
   className?: string;
 }) {
@@ -18,10 +26,12 @@ export function Tabs<T extends string>({ id, value, onChange, options, ariaLabel
       type="button"
       role="tab"
       id={`${id}-tab-${option.value}`}
+      aria-label={option.ariaLabel}
+      title={option.title}
       aria-controls={`${id}-panel-${option.value}`}
       aria-selected={value === option.value}
       tabIndex={value === option.value ? 0 : -1}
-      className={cn("shrink-0 border-b-2 px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", value === option.value ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
+      className={cn("inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", value === option.value ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
       onClick={() => onChange(option.value)}
       onKeyDown={(event) => {
         const offset = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
@@ -33,7 +43,10 @@ export function Tabs<T extends string>({ id, value, onChange, options, ariaLabel
         onChange(next.value);
         event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[target]?.focus();
       }}
-    >{option.label}</button>)}
+    >
+      {option.label}
+      {option.count !== undefined && <span className={cn("rounded-full px-1.5 py-0.5 text-xs tabular-nums", value === option.value ? "bg-raised text-foreground" : "bg-muted text-muted-foreground")}>{option.count}</span>}
+    </button>)}
   </div>;
 }
 

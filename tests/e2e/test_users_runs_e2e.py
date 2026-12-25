@@ -198,7 +198,7 @@ class TestUsers:
         expect(page.get_by_role("heading", name="sarah")).to_be_visible(timeout=LOAD)
 
         # Pause is a user-level control in the header (switch is "on" when active).
-        paused = page.get_by_role("switch", name="Pause or resume sarah")
+        paused = page.get_by_role("switch", name="Active", exact=True)
         expect(paused).to_be_checked(timeout=LOAD)
         paused.click()
         expect(paused).not_to_be_checked(timeout=LOAD)
@@ -233,7 +233,7 @@ class TestUsers:
         page.goto(f"/users/{sarah_id}")
         expect(page.get_by_role("heading", name="sarah")).to_be_visible(timeout=LOAD)
         # The header pause switch is "on" when active; clicking it pauses this user.
-        paused = page.get_by_role("switch", name="Pause or resume sarah")
+        paused = page.get_by_role("switch", name="Active", exact=True)
         expect(paused).to_be_checked(timeout=LOAD)
         paused.click()
         expect(paused).not_to_be_checked(timeout=LOAD)

@@ -147,7 +147,8 @@ describe("BlockedSeedsList when something fails", () => {
     renderList();
 
     await userEvent.click(await screen.findByRole("button", { name: /The Sports Thing/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t block that title.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("“The Sports Thing” isn’t blocked.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t block that title.");
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     await waitFor(() => expect(blockSeed).toHaveBeenCalledTimes(2));
@@ -163,7 +164,20 @@ describe("BlockedSeedsList when something fails", () => {
     await userEvent.click(screen.getByRole("button", { name: "Search" }));
     await userEvent.click(await screen.findByRole("button", { name: "Block" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t block that title.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("“Older Film” isn’t blocked.");
+  });
+
+  it("searches again for what is in the box now when a failed search is retried", async () => {
+    searchTitles.mockRejectedValueOnce(new Error("boom")).mockResolvedValue([]);
+    renderList();
+
+    await userEvent.type(screen.getByLabelText("Search a title to block"), "oldr");
+    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    await userEvent.type(screen.getByLabelText("Search a title to block"), "{backspace}er");
+    await userEvent.click(retry);
+
+    await waitFor(() => expect(searchTitles).toHaveBeenLastCalledWith("older", "movie"));
   });
 
   it("says so when an unblock is refused", async () => {
@@ -172,7 +186,8 @@ describe("BlockedSeedsList when something fails", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Unblock Kept Out" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t unblock that title.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("“Kept Out” is still blocked.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t unblock that title.");
   });
 
   it("says so, with a retry, when the recent watches can't be read", async () => {

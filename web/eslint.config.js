@@ -4,6 +4,28 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
+const restrictedSyntax = [
+  // `--destructive` is a fill colour; as text it is under 4.5:1 (see index.css).
+  {
+    selector: "Literal[value=/text-destructive(?!-)/]",
+    message: "text-destructive is the fill colour. Use text-destructive-text for words.",
+  },
+  {
+    selector: "TemplateElement[value.raw=/text-destructive(?!-)/]",
+    message: "text-destructive is the fill colour. Use text-destructive-text for words.",
+  },
+  {
+    selector: "JSXAttribute[name.name='type'][value.value='number']",
+    message: "Use NumberInput, which holds what is typed until the box is left.",
+  },
+];
+
+// A key typed twice drifts, and the invalidation that meant to match it stops matching.
+const literalQueryKey = {
+  selector: "Property[key.name='queryKey'] > ArrayExpression[elements.0.type='Literal']",
+  message: "Add the key to queryKeys in lib/queries.ts and use it from there.",
+};
+
 export default tseslint.config(
   { ignores: ["dist", "node_modules"] },
   {
@@ -25,21 +47,7 @@ export default tseslint.config(
       ],
       "@typescript-eslint/no-explicit-any": "error",
       // `--destructive` is a fill colour; as text it is under 4.5:1 (see index.css).
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector: "Literal[value=/text-destructive(?!-)/]",
-          message: "text-destructive is the fill colour. Use text-destructive-text for words.",
-        },
-        {
-          selector: "TemplateElement[value.raw=/text-destructive(?!-)/]",
-          message: "text-destructive is the fill colour. Use text-destructive-text for words.",
-        },
-        {
-          selector: "JSXAttribute[name.name='type'][value.value='number']",
-          message: "Use NumberInput, which holds what is typed until the box is left.",
-        },
-      ],
+      "no-restricted-syntax": ["error", ...restrictedSyntax, literalQueryKey],
       // Honor the `_`-prefix convention for intentionally-unused bindings — e.g. a mock's typed
       // parameter that exists only to satisfy a call signature, or a deliberately-ignored catch var.
       "@typescript-eslint/no-unused-vars": [
@@ -54,6 +62,13 @@ export default tseslint.config(
         "error",
         { prefer: "type-imports" },
       ],
+    },
+  },
+  {
+    // Tests spell a key out to check which one was used.
+    files: ["src/test/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": ["error", ...restrictedSyntax],
     },
   },
   {
