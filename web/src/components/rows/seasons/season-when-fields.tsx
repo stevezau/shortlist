@@ -121,10 +121,7 @@ export function SeasonWhenFields({
               variant="outline"
               aria-pressed={active}
               className={active ? selectedClass : unselectedClass}
-              onClick={() => {
-                set({ kind });
-                if (kind === "month") onTiming({ lead_days: 0, after_days: 0 });
-              }}
+              onClick={() => set({ kind })}
             >
               {label}
             </Button>

@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type ReactNode } from "react";
-import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AiPromptsSection } from "@/components/rows/ai-prompts-section";
@@ -11,7 +10,7 @@ import type * as ApiModule from "@/lib/api";
 import { blankInput } from "@/lib/collections";
 import type { CollectionInput } from "@/lib/types";
 
-const api = vi.hoisted(() => ({ getThemePrompts: vi.fn(), getThemeCapabilities: vi.fn() }));
+const api = vi.hoisted(() => ({ getThemePrompts: vi.fn() }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
@@ -36,11 +35,7 @@ function Harness({ initial }: { initial: CollectionInput }) {
 function renderSection(initial: CollectionInput = blankInput()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   function Wrapper({ children }: { children: ReactNode }) {
-    return (
-      <MemoryRouter>
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      </MemoryRouter>
-    );
+    return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   }
   return render(<Harness initial={initial} />, { wrapper: Wrapper });
 }
@@ -48,9 +43,7 @@ function renderSection(initial: CollectionInput = blankInput()) {
 beforeEach(() => {
   set.mockReset();
   api.getThemePrompts.mockReset();
-  api.getThemeCapabilities.mockReset();
   api.getThemePrompts.mockResolvedValue({ guidance: "You curate themed rows.", mechanics: "Reply with JSON only." });
-  api.getThemeCapabilities.mockResolvedValue({ ai: true });
 });
 
 describe("AiPromptsSection", () => {
@@ -118,11 +111,4 @@ describe("AiPromptsSection", () => {
     expect(screen.queryByLabelText("Your guidance")).not.toBeInTheDocument();
   });
 
-  it("says the prompt only matters with an AI provider, and fetches none without one", async () => {
-    api.getThemeCapabilities.mockResolvedValue({ ai: false });
-    renderSection();
-
-    expect(await screen.findByText(/only used when an AI provider is set/i)).toBeInTheDocument();
-    expect(api.getThemePrompts).not.toHaveBeenCalled();
-  });
 });

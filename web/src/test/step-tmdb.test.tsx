@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { StepTmdb } from "@/pages/setup/step-tmdb";
@@ -121,6 +122,56 @@ describe("StepTmdb settings persistence", () => {
         "tautulli.apikey": "•••••",
       }),
     );
+  });
+});
+
+describe("StepTmdb Tautulli connection", () => {
+  beforeEach(() => {
+    getSettings.mockReset();
+    getSettings.mockResolvedValue(SAVED);
+  });
+
+  function renderStateful() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function Wizard() {
+      const [data, setData] = useState<Record<string, unknown>>({ history_source: "tautulli" });
+      return (
+        <StepTmdb
+          data={data}
+          update={(patch) => setData((current) => ({ ...current, ...patch }))}
+          next={vi.fn()}
+          complete={vi.fn()}
+        />
+      );
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <Wizard />
+      </QueryClientProvider>,
+    );
+  }
+
+  it("drops the Connected badge when a re-test fails, and keeps the section open", async () => {
+    testConnection.mockResolvedValueOnce({ ok: false, message: "Tautulli rejected the key" });
+    renderStateful();
+    await screen.findByDisplayValue("http://taut:8181");
+    expect(screen.getByText("Connected")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Save & test" }));
+
+    expect(await screen.findByText("Tautulli rejected the key")).toBeInTheDocument();
+    expect(screen.queryByText("Connected")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Tautulli URL").closest("details")).toHaveAttribute("open");
+  });
+
+  it.each(["Tautulli URL", "Tautulli API key"])("drops the Connected badge once the %s is edited", async (field) => {
+    renderStateful();
+    await screen.findByDisplayValue("http://taut:8181");
+
+    await userEvent.type(screen.getByLabelText(field), "x");
+
+    expect(screen.queryByText("Connected")).not.toBeInTheDocument();
+    expect(screen.getByLabelText(field).closest("details")).toHaveAttribute("open");
   });
 });
 

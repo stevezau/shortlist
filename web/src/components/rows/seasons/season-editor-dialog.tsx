@@ -12,6 +12,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError, apiErrorMessage } from "@/lib/api";
+import { joinList } from "@/lib/format";
 import {
   useCreateSeason,
   useDeleteSeason,
@@ -49,12 +50,6 @@ export type SeasonEditorTarget =
   | { kind: "create" }
   | { kind: "preset"; preset: SeasonPreset }
   | { kind: "edit"; season: Season };
-
-/** "A, B and C". */
-function andList(names: readonly string[]): string {
-  if (names.length <= 1) return names.join("");
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-}
 
 /** What the sources section is headed, in the row's word for its titles. */
 const SOURCES_HEADING = { movie: "Films", show: "Shows", both: "Titles" } as const;
@@ -205,7 +200,8 @@ export function SeasonEditorDialog({
   };
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    // Closing doesn't cancel a save in flight, so the dialog stays to report how it went.
+    <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
       <DialogContent
         className="max-h-[90vh] w-[calc(100%-2rem)] max-w-[1100px] gap-6 overflow-y-auto p-4 pb-0 sm:p-6 sm:pb-0"
         // A season takes a while to put together; a stray click beside the dialog mustn't lose it.
@@ -361,7 +357,7 @@ export function SeasonEditorDialog({
                 <span className="max-sm:hidden">Delete season</span>
               </Button>
             )}
-            <Button type="button" size="sm" variant="outline" className="sm:h-9 sm:px-4 sm:text-sm" onClick={onClose}>
+            <Button type="button" size="sm" variant="outline" className="sm:h-9 sm:px-4 sm:text-sm" disabled={saving} onClick={onClose}>
               Cancel
             </Button>
             <Button
@@ -425,7 +421,7 @@ function DeleteSeasonDialog({
   const title = reason
     ? `Can't delete “${season.name}” yet`
     : rows.length > 0
-      ? `Remove “${season.name}” from ${andList(rows)} and delete it?`
+      ? `Remove “${season.name}” from ${joinList(rows)} and delete it?`
       : `Delete “${season.name}”?`;
   const consequence =
     rows.length === 1
@@ -435,7 +431,8 @@ function DeleteSeasonDialog({
         : "It's deleted for the whole server, and can't be brought back.";
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onCancel()}>
+    // As above: a delete in flight carries on whether or not the dialog is there.
+    <Dialog open onOpenChange={(open) => !open && !remove.isPending && onCancel()}>
       <DialogContent
         className="w-[calc(100%-2rem)]"
         onCloseAutoFocus={(event) => {
@@ -453,7 +450,7 @@ function DeleteSeasonDialog({
           </p>
         )}
         <DialogFooter className="gap-2">
-          <Button type="button" variant="outline" onClick={onCancel}>
+          <Button type="button" variant="outline" disabled={remove.isPending} onClick={onCancel}>
             {reason ? "Close" : "Cancel"}
           </Button>
           {!blocked && (

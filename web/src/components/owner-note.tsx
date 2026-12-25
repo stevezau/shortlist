@@ -1,20 +1,10 @@
 import { TriangleAlert, X } from "lucide-react";
 import { Link } from "react-router";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
-import { useDismissNotification, useNotifications } from "@/lib/queries";
-
-/** The bell notification's id. Dismissing THAT clears the alert, nothing more. */
-export const OWNER_SHELF_ALERT_ID = "owner-sees-all-rows";
-
-/** This note's own id, deliberately separate from the bell's.
- *
- *  They were one id at first, so that acknowledging the fact anywhere silenced it everywhere. That
- *  was wrong: clearing a bell alert is a light "yep, seen it", while retiring an inline explainer is
- *  a deliberate choice you make once. Coupling them meant one casual bell click permanently deleted
- *  the explanation from the Users page, with no way to bring it back — which is exactly what
- *  happened on a real server within an hour of shipping. */
-export const OWNER_SHELF_NOTE_ID = "owner-sees-all-rows-note";
+import { useNotifications } from "@/lib/queries";
+import { OWNER_SHELF_NOTE_ID, useRetireOwnerNotices } from "@/lib/use-retire-owner-notices";
 
 /**
  * The one caveat that comes with owning the server: Plex cannot hide anyone's row from the admin
@@ -37,12 +27,13 @@ export const OWNER_SHELF_NOTE_ID = "owner-sees-all-rows-note";
  */
 export function OwnerNote({ className }: { className?: string }) {
   const notifications = useNotifications();
-  const dismiss = useDismissNotification();
+  const dismiss = useRetireOwnerNotices();
 
   // Hidden only once the server CONFIRMS the dismissal. Hiding on click would be quicker but would
   // also hide it when the write failed, leaving the owner believing they had silenced something that
   // will be back next reload.
-  if (notifications.data?.dismissed?.includes(OWNER_SHELF_NOTE_ID)) return null;
+  // Not before the answer either, or a dismissed note flashes on every load. A failed read shows it.
+  if (notifications.isPending || notifications.data?.dismissed?.includes(OWNER_SHELF_NOTE_ID)) return null;
 
   return (
     <div
@@ -90,25 +81,7 @@ export function OwnerNote({ className }: { className?: string }) {
             // said they understand. The other direction still does NOT hold: a bell click is a light
             // "seen it", and letting it delete this explainer is what wiped it off a
             // real Users page within an hour of shipping (see OWNER_SHELF_NOTE_ID).
-            //
-            // Sequential, not parallel: the second write reads the dismissed list the first one
-            // wrote, so firing them together loses one to a last-write-wins race.
-            onClick={async () => {
-              // `mutateAsync` REJECTS on failure, unlike `mutate` — so without this the first failed
-              // write becomes an unhandled rejection, which vitest fails the whole run on even
-              // though every test passes. The user-visible handling is already correct without it:
-              // `dismiss.isError` drives the "couldn't save that" line below, and the note stays.
-              //
-              // Both attempted, and the second only after the first resolves: the write reads the
-              // dismissed list the previous one wrote, so firing them together loses one to a
-              // last-write-wins race.
-              try {
-                await dismiss.mutateAsync(OWNER_SHELF_NOTE_ID);
-                await dismiss.mutateAsync(OWNER_SHELF_ALERT_ID);
-              } catch {
-                // Surfaced by `dismiss.isError`, not swallowed silently.
-              }
-            }}
+            onClick={() => dismiss.mutate()}
           >
             <X className="h-3 w-3" aria-hidden="true" />
             Got it, don&rsquo;t show this again
@@ -116,10 +89,7 @@ export function OwnerNote({ className }: { className?: string }) {
         </div>
 
         {dismiss.isError && (
-          <p className="text-xs text-destructive-text">
-            Couldn&rsquo;t save that. The note will be back on the next reload.
-            Try again.
-          </p>
+          <MutationAlert error={dismiss.error} lead="Couldn’t dismiss this note." fallback="Try again." className="text-xs" />
         )}
       </div>
     </div>

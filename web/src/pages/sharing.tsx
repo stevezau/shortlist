@@ -1,5 +1,5 @@
 import { EyeOff, Info, RefreshCw, ScanEye, ShieldCheck, ShieldX } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
@@ -107,6 +107,7 @@ function PolicyPanel() {
   const settings = useSettings();
   const save = useSaveSettings();
   const [saved, setSaved] = useState(false);
+  const policyLabelId = useId();
   const flip = (on: boolean) => {
     setSaved(false);
     save.mutate({ "privacy.hide_shared_from_disabled": on }, { onSuccess: () => setSaved(true) });
@@ -123,7 +124,9 @@ function PolicyPanel() {
         <div className="space-y-2 px-6 py-4">
           <div className="flex items-start justify-between gap-5">
             <div className="min-w-0 space-y-1">
-              <p className="font-medium">Disabled people see no rows at all</p>
+              <p id={policyLabelId} className="font-medium">
+                Disabled people see no rows at all
+              </p>
               <p className="max-w-prose text-sm text-muted-foreground">
                 On: a disabled account also loses &ldquo;Popular on this server&rdquo;. Off: it still sees
                 shared rows. Applies on the next run.
@@ -137,7 +140,7 @@ function PolicyPanel() {
                 checked={settingBool(settings.data, "privacy.hide_shared_from_disabled", true)}
                 onCheckedChange={flip}
                 disabled={save.isPending}
-                aria-label="Hide shared rows from disabled users"
+                aria-labelledby={policyLabelId}
               />
             )}
           </div>
@@ -281,7 +284,7 @@ function Summary({
   );
 }
 
-const BANNER_ICON = { good: ShieldCheck, bad: ShieldX, neutral: Info } as const;
+const BANNER_ICON = { bad: ShieldX, neutral: Info } as const;
 
 function Banner({
   tone,
@@ -289,7 +292,7 @@ function Banner({
   action,
   children,
 }: {
-  tone: "good" | "bad" | "neutral";
+  tone: "bad" | "neutral";
   role?: string;
   /** A button beside the text (a retry), kept out of the paragraph so the sentence reads whole. */
   action?: ReactNode;
@@ -302,7 +305,6 @@ function Banner({
       className={cn(
         "flex flex-col items-start gap-3 rounded-lg border px-3.5 py-3 text-sm sm:flex-row sm:items-center sm:justify-between",
         tone === "bad" && "border-destructive/40 bg-destructive/10",
-        tone === "good" && "border-success/40 bg-success/10",
         tone === "neutral" && "bg-muted/40",
       )}
     >
@@ -311,7 +313,6 @@ function Banner({
           className={cn(
             "mt-0.5 h-4 w-4",
             tone === "bad" && "text-destructive-text",
-            tone === "good" && "text-success",
             tone === "neutral" && "text-muted-foreground",
           )}
           aria-hidden="true"
@@ -522,7 +523,7 @@ function AccountRow({ account, data }: { account: AccountPrivacy; data: PrivacyS
               // beside it may be wrong in the one direction that matters — a parental-profile account
               // would be badged "missing hide rules" when Plex simply refuses them.
               <p className="mt-1.5 text-sm text-muted-foreground">
-                Plex knows this account, Shortlist hasn&rsquo;t synced it yet. Run Sync users on the Users
+                Plex knows this account, Shortlist hasn&rsquo;t synced it yet. Press Add people on the Users
                 page for a reliable answer.
               </p>
             )}

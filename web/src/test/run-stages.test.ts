@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { deliveryPhase, describeCounts, describeStage, personStatus, personSteps, writeChange } from "@/lib/run-stages";
+import {
+  deliveryPhase,
+  describeCounts,
+  describeStage,
+  isTailStage,
+  personStatus,
+  personSteps,
+  writeChange,
+} from "@/lib/run-stages";
 import type { RunLogEntry } from "@/lib/types";
 
 describe("describeCounts", () => {
@@ -62,6 +70,19 @@ describe("describeStage — a person's latest line as one status sentence", () =
   it("falls back to the phase label", () => {
     expect(describeStage("history", {})).toBe("reading watch history");
     expect(describeStage("some_future_stage", {})).toBe("some_future_stage");
+  });
+});
+
+describe("describeCounts", () => {
+  it("uses the singular for a count of one", () => {
+    expect(describeCounts({ candidates: 1, picks: 1, items: 1, wanted: 1, collections: 1, history: 1 })).toBe(
+      "1 candidate · 1 pick · 1 item · 1 missing title · 1 row · 1 watched title",
+    );
+    expect(describeCounts({ candidates: 2 })).toBe("2 candidates");
+  });
+
+  it("says what the watched titles it searches from are, without calling them favourites", () => {
+    expect(describeCounts({ history: 400, seeds: 28 })).toBe("400 watched titles · 28 used to find similar titles");
   });
 });
 
@@ -137,5 +158,15 @@ describe("deliveryPhase and writeChange", () => {
     expect(writeChange({ row: "Picked", library: "Movies", adding: 2, removing: 1 })).toBe(
       "adding 2 titles, removing 1 title",
     );
+  });
+});
+
+describe("server-wide stage names", () => {
+  it("words a library served from cache instead of printing the stage name", () => {
+    expect(describeStage("indexed (cached)")).toBe("library read");
+  });
+
+  it("counts the stranded-row result as part of the run's tail", () => {
+    expect(isTailStage("converged")).toBe(true);
   });
 });

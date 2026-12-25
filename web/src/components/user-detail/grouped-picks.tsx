@@ -2,18 +2,9 @@ import { useState } from "react";
 
 import { TitlePoster } from "@/components/title-poster";
 import { coarseHitArea } from "@/lib/hit-area";
-import { provenanceLabel } from "@/lib/pick-provenance";
+import { pickExplanation } from "@/lib/pick-provenance";
 import type { Pick } from "@/lib/types";
 import { cn } from "@/lib/utils";
-
-/** Why a pick is here, as one short line. The API already says it: the title it was seeded from. */
-function pickReason(pick: Pick): string | null {
-  if (pick.sources?.includes("history")) return "Worth another watch";
-  if (pick.sources?.length === 1 && pick.sources[0] === "requests") return "They asked for these";
-  if (pick.sources?.length === 1 && pick.sources[0] === "watchlist") return "On their watchlist";
-  if (pick.seed_title) return `Because you watched ${pick.seed_title}`;
-  return null;
-}
 
 /**
  * A person's picks as one wrapping poster grid in rank order, the reason for each under its own
@@ -33,7 +24,7 @@ export function GroupedPicks({ picks, collapseAfter }: { picks: Pick[]; collapse
     <div>
       <ul className="flex flex-wrap gap-4">
         {shown.map((pick) => {
-          const reason = pickReason(pick);
+          const { reason, provenance } = pickExplanation(pick);
           return (
             <li key={pick.rank} className="w-[104px] shrink-0 sm:w-[120px]">
               <div className="relative">
@@ -52,9 +43,9 @@ export function GroupedPicks({ picks, collapseAfter }: { picks: Pick[]; collapse
               )}
               <div
                 className="line-clamp-2 min-h-8 text-xs text-muted-foreground"
-                title={provenanceLabel(pick) || undefined}
+                title={provenance || undefined}
               >
-                {provenanceLabel(pick)}
+                {provenance}
               </div>
             </li>
           );

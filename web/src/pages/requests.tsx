@@ -51,6 +51,7 @@ import {
   useUsers,
 } from "@/lib/queries";
 import { useBatchedSend } from "@/lib/use-batched-send";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 import type { RequestCandidate, RequestListParams } from "@/lib/types";
 import { displayNameLookup } from "@/lib/user-names";
 
@@ -98,13 +99,11 @@ export function RequestsPage() {
   // Whose requests to show. Empty = everyone's, so the page opens unfiltered.
   const [people, setPeople] = useState<Set<string>>(new Set());
   // Free text from the search: narrows the list to titles, or wanters, containing it. `query` is what is
-  // typed; `searchText` is what the server is asked, once typing pauses.
+  // typed; `searchText` is what the server is asked, once typing pauses. An emptied box applies at once, so a
+  // cleared search never reaches the next request or leaves its chip behind.
   const [query, setQuery] = useState("");
-  const [searchText, setSearchText] = useState("");
-  useEffect(() => {
-    const timer = setTimeout(() => setSearchText(query.trim()), SEARCH_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [query]);
+  const settledQuery = useDebouncedValue(query, SEARCH_DELAY_MS).trim();
+  const searchText = query.trim() ? settledQuery : "";
   const [pageSize, setPageSizeState] = useState(readPageSize);
   // The rating, vote and language filters live behind one Filters button rather than as always-on
   // dropdowns.
@@ -141,6 +140,11 @@ export function RequestsPage() {
   // What the controls were built from is only trustworthy once the answer is for THIS request; while the
   // previous page is still showing, leave the self-healing below alone.
   const fresh = data !== undefined && !requestsQuery.isPlaceholderData;
+  // The rows on screen during a change are the previous request's. Within a tab they stay, locked; another
+  // tab's rows are not drawn at all, since each tab offers its own actions on them.
+  const [shownStatus, setShownStatus] = useState(listParams.status);
+  if (fresh && shownStatus !== listParams.status) setShownStatus(listParams.status);
+  const otherTab = !fresh && shownStatus !== listParams.status;
 
   const togglePerson = (name: string) =>
     setPeople((prev) => {
@@ -156,7 +160,6 @@ export function RequestsPage() {
     setLanguage(ANY_LANGUAGE);
     setPeople(new Set());
     setQuery("");
-    setSearchText("");
   };
 
   const toggle = (id: number) =>
@@ -255,6 +258,7 @@ export function RequestsPage() {
   const selectedPending = [...selected];
   const allChecked = items.length > 0 && items.every((r) => selected.has(r.id));
   const busy =
+    !fresh ||
     send.isPending ||
     batch.progress?.running === true ||
     reject.isPending ||
@@ -417,7 +421,7 @@ export function RequestsPage() {
                       {(showMediaFilter || total > 1 || filtered) && (
                         <div className="flex flex-wrap items-center gap-2">
                           {(showMediaFilter || media !== "all") && (
-                            <select aria-label="Filter by library" value={media} onChange={(event) => setMedia(event.target.value as MediaFilter)} className="h-9 rounded-md border bg-background px-3 text-xs"><option value="all">All types ({((data?.media.movie ?? 0) + (data?.media.show ?? 0)).toLocaleString()})</option><option value="movie">Movies ({(data?.media.movie ?? 0).toLocaleString()})</option><option value="show">Shows ({(data?.media.show ?? 0).toLocaleString()})</option></select>
+                            <select aria-label="Filter by type" value={media} onChange={(event) => setMedia(event.target.value as MediaFilter)} className="h-9 rounded-md border bg-background px-3 text-xs"><option value="all">All types ({((data?.media.movie ?? 0) + (data?.media.show ?? 0)).toLocaleString()})</option><option value="movie">Movies ({(data?.media.movie ?? 0).toLocaleString()})</option><option value="show">Shows ({(data?.media.show ?? 0).toLocaleString()})</option></select>
                           )}
                           {(total > 1 || filtered) && (
                             <>
@@ -506,10 +510,7 @@ export function RequestsPage() {
                             <FilterChip
                               label={`“${searchText}”`}
                               removeLabel="Clear the search"
-                              onRemove={() => {
-                                setQuery("");
-                                setSearchText("");
-                              }}
+                              onRemove={() => setQuery("")}
                             />
                           )}
                           {peopleOptions
@@ -552,7 +553,8 @@ export function RequestsPage() {
                           </button>
                         </div>
                       )}
-                    {active === "waiting" && (
+                    {otherTab && <RequestsSkeleton />}
+                    {!otherTab && active === "waiting" && (
                       <WaitingSection
                         items={items}
                         total={total}
@@ -560,7 +562,9 @@ export function RequestsPage() {
                         selected={selected}
                         selectedPending={selectedPending}
                         allChecked={allChecked}
-                        requestsEnabled={requestsEnabled}
+                        // It only enables the checkboxes and actions, which `busy` cannot do for the
+                        // checkboxes: they stay usable while a send runs, but not on the last list's rows.
+                        requestsEnabled={requestsEnabled && fresh}
                         busy={busy}
                         viaSeerr={viaSeerr}
                         globalTag={globalTag}
@@ -583,7 +587,7 @@ export function RequestsPage() {
                       />
                     )}
 
-                    {active === "sent" && (
+                    {!otherTab && active === "sent" && (
                       <SentSection
                         items={items}
                         total={total}
@@ -601,7 +605,7 @@ export function RequestsPage() {
                       />
                     )}
 
-                    {active === "rejected" && (
+                    {!otherTab && active === "rejected" && (
                       <RejectedSection
                         items={items}
                         total={total}
@@ -621,7 +625,7 @@ export function RequestsPage() {
                       </p>
                     )}
 
-                    <RequestPager
+                    {!otherTab && <RequestPager
                       total={total}
                       offset={page * pageSize}
                       shown={items.length}
@@ -632,7 +636,7 @@ export function RequestsPage() {
                         savePageSize(size);
                         setPageSizeState(size);
                       }}
-                    />
+                    />}
                       </div>
                     </div>
                   </div>

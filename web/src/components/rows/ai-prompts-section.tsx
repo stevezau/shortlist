@@ -1,10 +1,7 @@
-import { Link } from "react-router";
-
 import { AiModePicker, AiTextFields, PROMPT_CLASS } from "@/components/rows/ai-text-fields";
 import { QueryBoundary } from "@/components/query-boundary";
 import { Skeleton } from "@/components/ui/skeleton";
-import { CONNECTIONS_SETTINGS } from "@/lib/row-kinds";
-import { buildPrompt, themeGuidance, useThemeCapabilities, useThemePrompts } from "@/lib/themes";
+import { buildPrompt, themeGuidance, useThemePrompts } from "@/lib/themes";
 import type { AiInstructions, CollectionInput, ThemePrompts } from "@/lib/types";
 
 function LoadingPrompt() {
@@ -24,33 +21,6 @@ function LoadingPrompt() {
  * the parser can't use. The words are kept in the row's AI instructions, saved with Save changes.
  */
 export function AiPromptsSection({
-  input,
-  set,
-}: {
-  input: CollectionInput;
-  set: (patch: Partial<CollectionInput>) => void;
-}) {
-  const capabilities = useThemeCapabilities();
-  return (
-    <QueryBoundary query={capabilities} skeleton={<LoadingPrompt />}>
-      {({ ai }) =>
-        ai ? (
-          <PromptEditor input={input} set={set} />
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            The prompt is only used when an AI provider is set. Add one in{" "}
-            <Link to={CONNECTIONS_SETTINGS} className="underline underline-offset-2 hover:text-foreground">
-              Settings › Connections
-            </Link>
-            .
-          </p>
-        )
-      }
-    </QueryBoundary>
-  );
-}
-
-function PromptEditor({
   input,
   set,
 }: {
@@ -79,8 +49,8 @@ function Prompt({
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        This is what the AI is told when you press Write the list or Adjust the list. Changing it only affects lists
-        written after you save.
+        This is what the AI is told when you press Write the list or Adjust the list. Both use your changes straight
+        away. Lists Shortlist writes on its own use them once you save the row.
       </p>
       <AiModePicker value={value} onChange={onChange} ariaLabel="AI guidance" />
 

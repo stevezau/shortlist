@@ -1,21 +1,16 @@
 import { ChevronDown } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { PeopleBrowser } from "@/components/rows/people-browser";
 import { Segmented } from "@/components/segmented";
-import { UserAvatar } from "@/components/user-avatar";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import type { CollectionInput, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { personName } from "@/lib/user-names";
 
 type AudiencePatch = Pick<CollectionInput, "audience" | "audience_user_ids">;
 
 /**
- * "Who gets this row?" — Everyone vs a hand-picked subset, and (when subset) the per-user toggle
- * list. The list can be a long scroll on a big server, so it's tucked behind a disclosure: expanded
- * when you first choose "Choose people", collapsed to a one-line summary when you reopen the editor.
+ * "Who gets this row?" — Everyone vs a hand-picked subset, above the people list. The list can be a long
+ * scroll on a big server, so for a subset it's tucked behind a disclosure: expanded when you first choose
+ * "Choose people", collapsed to a one-line summary when you reopen the editor.
  * Emits a patch the row editor merges into its draft.
  */
 export function AudiencePicker({
@@ -29,42 +24,16 @@ export function AudiencePicker({
   audienceUserIds: number[];
   users: User[];
   onChange: (patch: AudiencePatch) => void;
-  /** The row editor supplies its table of actual library and privacy information. */
-  children?: ReactNode;
+  /** The people list: the row editor's table of library and privacy information. */
+  children: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
   const chosen = audienceUserIds.length;
   const enabledCount = users.filter((user) => user.enabled).length;
-  const people = children ?? (
-    <PeopleBrowser users={users}>
-      {(visible) => <ul aria-label="People" className="divide-y">
-        {visible.map((user) => (
-          <li key={user.id} className="flex min-w-0 items-center justify-between gap-3 py-2">
-            <span className="flex min-w-0 items-center gap-2 text-sm">
-              <UserAvatar name={user.username} size="sm" />
-              <span className="min-w-0 break-words">
-                {personName(user)}
-                {!user.enabled && <span className="block text-xs text-muted-foreground">Shortlist disabled</span>}
-              </span>
-            </span>
-            {audience === "subset" && <Switch
-              checked={audienceUserIds.includes(user.id)}
-              onCheckedChange={(checked) => onChange({
-                audience: "subset",
-                audience_user_ids: checked ? [...audienceUserIds, user.id] : audienceUserIds.filter((id) => id !== user.id),
-              })}
-              aria-label={user.username}
-            />}
-          </li>
-        ))}
-      </ul>}
-    </PeopleBrowser>
-  );
-
   return (
     <div className="space-y-2">
-      <Label>Audience</Label>
       <Segmented
+        legend="Audience"
         value={audience}
         onChange={(next) => {
           if (next === "subset") setExpanded(true); // choosing people opens the list to pick them
@@ -117,7 +86,7 @@ export function AudiencePicker({
           {(audience === "everyone" || expanded) && (
             <div className="space-y-3 pt-2">
               {audience === "subset" && <p className="text-xs text-muted-foreground">Disabled or paused people get no row until they are enabled and unpaused.</p>}
-              {people}
+              {children}
             </div>
           )}
       </div>

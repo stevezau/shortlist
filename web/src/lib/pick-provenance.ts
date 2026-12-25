@@ -70,3 +70,17 @@ export function provenanceLabel(pick: Pick): string {
   if (!ranked || pick.affinity == null) return `suggested by ${names}`;
   return `suggested by ${names}, ${STRENGTH_LABELS[matchStrength(pick.affinity)]}`;
 }
+
+/**
+ * The lines under a pick's poster: why it is here (the API already says it, as the title it was seeded
+ * from), then where the suggestion came from. A requested or Watchlist pick has no second line, because
+ * its source is its reason.
+ */
+export function pickExplanation(pick: Pick): { reason: string | null; provenance: string } {
+  const sources = pick.sources ?? [];
+  if (sources.length === 1 && sources[0] === "requests") return { reason: "They asked for this", provenance: "" };
+  if (sources.length === 1 && sources[0] === "watchlist") return { reason: "On their watchlist", provenance: "" };
+  const provenance = provenanceLabel(pick);
+  if (sources.includes("history")) return { reason: "Worth another watch", provenance };
+  return { reason: pick.seed_title ? `Because you watched ${pick.seed_title}` : null, provenance };
+}

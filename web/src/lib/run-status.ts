@@ -1,4 +1,4 @@
-import { runStatusLabel } from "@/lib/format";
+import { plural, runStatusLabel } from "@/lib/format";
 import { hasPrivacyWarning, privacyWarnings } from "@/lib/run-privacy";
 import type { Run, RunsSummary } from "@/lib/types";
 
@@ -15,7 +15,7 @@ export function runHealth(run: { status: string; privacy?: Run["privacy"] }): Ru
   if (run.status === "ok") {
     if (!hasPrivacyWarning(run)) return { tone: "ok", label: "OK", warnings: 0 };
     const warnings = privacyWarnings(run.privacy).length;
-    return { tone: "warn", label: `OK · ${warnings} ${warnings === 1 ? "warning" : "warnings"}`, warnings };
+    return { tone: "warn", label: `OK · ${plural(warnings, "warning")}`, warnings };
   }
   return { tone: "neutral", label: runStatusLabel(run.status), warnings: 0 };
 }

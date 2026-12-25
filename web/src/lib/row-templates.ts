@@ -5,7 +5,7 @@ import {
 } from "@/lib/row-templates.generated";
 import type { CollectionInput } from "@/lib/types";
 
-/** A template's kind: one of the six, or "ai" (#138), which the kind picker never offers. */
+/** A template's kind: a row kind, or "ai" (#138), which the kind picker never offers. */
 type TemplateKind = RowKind | "ai";
 
 export interface RowTemplate {
@@ -21,7 +21,7 @@ export interface RowTemplate {
   values: Partial<CollectionInput>;
 }
 
-/** The gallery's six headings, in the kind picker's order, each with the kind's description. */
+/** The gallery's headings for the row kinds, in the kind picker's order, each with the kind's description. */
 export const ROW_TEMPLATE_GROUPS: {
   kind: RowKind;
   heading: string;
@@ -32,7 +32,7 @@ export const ROW_TEMPLATE_GROUPS: {
   description: KIND_META[kind].description,
 }));
 
-/** The AI group's heading, in the same shape as the six kinds'. */
+/** The AI group's heading, in the same shape as the row kinds'. */
 export const AI_TEMPLATE_GROUP: {
   kind: "ai";
   heading: string;
@@ -43,7 +43,7 @@ export const AI_TEMPLATE_GROUP: {
   description: AI_KIND_META.description,
 };
 
-/** The gallery's headings: the six kinds in the picker's order, then AI. */
+/** The gallery's headings: the row kinds in the picker's order, then AI. */
 export const GALLERY_GROUPS = [...ROW_TEMPLATE_GROUPS, AI_TEMPLATE_GROUP];
 
 /** Ready-made ordinary rows generated from the backend's authoritative catalog. */

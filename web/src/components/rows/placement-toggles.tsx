@@ -173,7 +173,7 @@ export function PlacementToggles({
               "A shared row is a single collection on Plex, so its Recommended shelf setting can't differ per person. It follows Everyone else.",
             )}
             {cell(
-              friendsLibrary,
+              sharedLibrary,
               "Friends Library Recommended",
               setSharedLibrary,
             )}

@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { WhatsNewDialog } from "@/components/layout/whats-new-dialog";
+import { queryKeys } from "@/lib/queries";
 import type { WhatsNew } from "@/lib/types";
 
 const { getWhatsNew, markWhatsNewSeen } = vi.hoisted(() => ({
@@ -27,6 +28,13 @@ function renderDialog() {
       <WhatsNewDialog />
     </QueryClientProvider>,
   );
+  return client;
+}
+
+/** The dialog is also absent while the notes load, so an absence means nothing until they have. */
+async function notesSettled(client: QueryClient, status: "success" | "error") {
+  await waitFor(() => expect(client.getQueryState(queryKeys.whatsNew)?.status).toBe(status));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 }
 
 // The shape of a real release body (`tests/fixtures/github_releases.json`): `###` sections, bold
@@ -88,9 +96,9 @@ describe("WhatsNewDialog", () => {
 
   it("shows nothing when there is nothing unread", async () => {
     getWhatsNew.mockResolvedValue({ version: "1.8.0", releases: [] });
-    renderDialog();
+    const client = renderDialog();
 
-    await waitFor(() => expect(getWhatsNew).toHaveBeenCalled());
+    await notesSettled(client, "success");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -98,9 +106,9 @@ describe("WhatsNewDialog", () => {
     // A pop-up has no business announcing its own failure: the notes are a courtesy, and GitHub
     // being down is not something the owner needs to act on.
     getWhatsNew.mockRejectedValue(new Error("boom"));
-    renderDialog();
+    const client = renderDialog();
 
-    await waitFor(() => expect(getWhatsNew).toHaveBeenCalled());
+    await notesSettled(client, "error");
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 

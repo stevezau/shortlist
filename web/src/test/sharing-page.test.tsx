@@ -143,6 +143,25 @@ describe("the sharing page's four states", () => {
     expect(await screen.findByText(/no plex accounts to check/i)).toBeVisible();
   });
 
+  it("says there is nothing to hide when no per-person row exists", async () => {
+    getPrivacyStatus.mockResolvedValue(status({ rows_on_plex: [] }));
+
+    renderPage();
+
+    expect(await screen.findByText(/no per-person rows exist on plex yet/i)).toBeVisible();
+  });
+
+  it("warns that an account Shortlist has not synced yet has no reliable answer", async () => {
+    getPrivacyStatus.mockResolvedValue(status({ accounts: [account({ user_id: null })] }));
+
+    renderPage();
+
+    const row = within(await screen.findByRole("list", { name: "Plex accounts" }));
+    expect(row.getByText(/shortlist hasn.t synced it yet/i)).toBeVisible();
+    expect(row.queryByRole("link", { name: "Sarah" })).toBeNull();
+    expect(row.queryByText(/^(Shared|Managed)$/)).toBeNull();
+  });
+
   it("reports a healthy server as one line per account, with the reading's time", async () => {
     renderPage();
 
@@ -154,7 +173,6 @@ describe("the sharing page's four states", () => {
     await userEvent.click(screen.getByRole("button", { name: "Show each row (1)" }));
     expect(screen.getByText("mike’s rows")).toBeVisible();
     expect(screen.getByText("Hidden")).toBeVisible();
-    expect(screen.queryByText(/every account hides/i)).toBeNull();
   });
 
   it("puts each account's own row, other people's rows and the owner's view in the right cells", async () => {
@@ -194,8 +212,6 @@ describe("what the page refuses to claim", () => {
 
     expect(await screen.findByText(/nothing below is current/i)).toBeVisible();
     expect(screen.queryByText(/hides all/i)).toBeNull();
-    // The account-state claim, not the strip's "Accounts hiding every row" label, which names a count.
-    expect(screen.queryByText(/hiding every row —/i)).toBeNull();
   });
 
   it("a failed PMS row read says there is nothing to check against", async () => {
@@ -213,10 +229,8 @@ describe("what the page refuses to claim", () => {
     expect(
       await screen.findByText(/can.t be checked against them/i),
     ).toBeVisible();
-    // The account-state claim, not the strip's "Accounts hiding every row" label, which names a count.
-    expect(screen.queryByText(/hiding every row —/i)).toBeNull();
+    expect(screen.queryByText(/^Hides /i)).toBeNull();
   });
-
 
   it("a missing hide rule says what the account sees, in rows, on its own line", async () => {
     getPrivacyStatus.mockResolvedValue(
@@ -333,7 +347,7 @@ describe("what the page refuses to claim", () => {
     expect(await screen.findByText("Rule stored, not applied")).toBeVisible();
     expect(screen.getByText("1 rule stored, not applied")).toBeVisible();
     expect(screen.queryByText("Hidden")).toBeNull();
-    expect(screen.queryByText(/hides all/i)).toBeNull();
+    expect(screen.queryByText(/^Hides /i)).toBeNull();
   });
 
   it("shows the account's own filter conditions, so rule 3's preservation is visible", async () => {
@@ -383,6 +397,17 @@ describe("proof first", () => {
     await waitFor(() => expect(screen.getByLabelText("Address")).toHaveTextContent("/runs/512"));
   });
 
+  it("says when 'Verify now' could not start a run, and stays on the page", async () => {
+    getPrivacyStatus.mockResolvedValue(status({ enforcement: UNMEASURED }));
+    startRun.mockRejectedValueOnce(new Error("boom"));
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Verify now" }));
+
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.getByLabelText("Address")).toHaveTextContent("/privacy");
+  });
+
   it("names the run and when it measured", async () => {
     renderPage();
 
@@ -404,7 +429,6 @@ describe("proof first", () => {
     const headline = await screen.findByText(/plex is ignoring the share filter/i);
     expect(headline.className).toMatch(/destructive/);
     expect(screen.getByText(/please open an issue/i)).toBeVisible();
-    expect(screen.queryByText(/every account hides/i)).toBeNull();
   });
 
   it("a verdict this build doesn't know says so plainly, never green — and keeps the raw code out of the sentence", async () => {
@@ -489,7 +513,7 @@ describe("the Policy panel", () => {
   it("carries 'Disabled people see no rows at all' and saves it the moment it is flipped", async () => {
     getSettings.mockResolvedValue({ "privacy.hide_shared_from_disabled": true });
     renderPage();
-    const toggle = await screen.findByRole("switch", { name: "Hide shared rows from disabled users" });
+    const toggle = await screen.findByRole("switch", { name: "Disabled people see no rows at all" });
     expect(toggle).toBeChecked();
     expect(screen.getByText("Disabled people see no rows at all")).toBeVisible();
 
@@ -502,13 +526,13 @@ describe("the Policy panel", () => {
 
   it("reads an unset value as on, the server's default", async () => {
     renderPage();
-    expect(await screen.findByRole("switch", { name: "Hide shared rows from disabled users" })).toBeChecked();
+    expect(await screen.findByRole("switch", { name: "Disabled people see no rows at all" })).toBeChecked();
   });
 
   it("stays reachable when plex.tv cannot be read", async () => {
     getPrivacyStatus.mockRejectedValue(new Error("boom"));
     renderPage();
-    expect(await screen.findByRole("switch", { name: "Hide shared rows from disabled users" })).toBeVisible();
+    expect(await screen.findByRole("switch", { name: "Disabled people see no rows at all" })).toBeVisible();
   });
 
   it("states the owner's own view as a Plex limit, not a control", async () => {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { PageHeader } from "@/components/page-header";
@@ -13,11 +13,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { apiErrorMessage } from "@/lib/api";
 import { blankInput, OVER_TIME_DEFAULTS } from "@/lib/collections";
 import { describeCron } from "@/lib/cron";
 import { sampleLibraryName } from "@/lib/format";
-import { LIBRARY_NAME } from "@/lib/placeholders";
+import { LIBRARY_NAME, USER } from "@/lib/placeholders";
 import {
   useRequestRowSources,
   useSaveCollection,
@@ -40,7 +41,6 @@ import type { CollectionInput, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { personName } from "@/lib/user-names";
 import { coarseHitArea } from "@/lib/hit-area";
-
 
 /** The templates of one kind, in the gallery's order. */
 function templatesOfKind(kind: string): RowTemplate[] {
@@ -145,6 +145,11 @@ function WhoGetsIt({
                     <span className="flex min-w-0 items-center gap-2 text-sm">
                       <UserAvatar name={user.username} size="sm" />
                       <span className="min-w-0 break-words">{personName(user)}</span>
+                      {(!user.enabled || user.prefs?.paused) && (
+                        <span className="shrink-0 text-xs text-muted-foreground">
+                          {user.enabled ? "Paused" : "Shortlist disabled"}
+                        </span>
+                      )}
                     </span>
                     <Switch
                       checked={chosen.includes(user.id)}
@@ -156,7 +161,7 @@ function WhoGetsIt({
                             : chosen.filter((id) => id !== user.id),
                         })
                       }
-                      aria-label={user.username}
+                      aria-label={personName(user)}
                     />
                   </li>
                 ))}
@@ -182,6 +187,7 @@ export function RowNewPage() {
   const usersQuery = useUsers();
   const users = usersQuery.data ?? [];
   const save = useSaveCollection();
+  const toFillInId = useId();
 
   const initial = findRowTemplate(params.get("template") ?? "") ?? ROW_TEMPLATES[0]!;
   const [template, setTemplate] = useState<RowTemplate>(initial);
@@ -221,7 +227,7 @@ export function RowNewPage() {
           key: `${id}-${library}`,
           who: index === 0 ? who : "",
           name: name
-            .replaceAll("{user}", who || "Sarah")
+            .replaceAll(USER, who || "Sarah")
             .replaceAll(LIBRARY_NAME, library)
             .replace(/\s+/g, " ")
             .trim(),
@@ -230,13 +236,12 @@ export function RowNewPage() {
     : [];
   const variants = templatesOfKind(template.kind);
   const schedule = describeCron(input.schedule) || "At the next scheduled run";
-  const problem = !name.trim()
+  // What to fill in, said by the button. A missing request source has its own note, with a link.
+  const toFillIn = !name.trim()
     ? "Give the row a name."
     : audience === "subset" && chosen.length === 0
       ? "Choose at least one person."
-      : needsRequestSource
-        ? NO_REQUEST_SOURCE
-        : null;
+      : null;
 
   const submit = () => {
     if (isAi) {
@@ -340,6 +345,10 @@ export function RowNewPage() {
                   Try again
                 </button>
               </p>
+            ) : usersQuery.isPending ? (
+              <div role="status" aria-label="Loading people">
+                <Skeleton className="h-28 w-full" />
+              </div>
             ) : (
               <WhoGetsIt
                 users={users}
@@ -377,11 +386,21 @@ export function RowNewPage() {
                 Set every option yourself
               </Link>
             </p>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {toFillIn && (
+                <p id={toFillInId} className="text-sm text-muted-foreground">
+                  {toFillIn}
+                </p>
+              )}
               <Button variant="ghost" onClick={() => navigate("/rows")}>
                 Cancel
               </Button>
-              <Button onClick={submit} loading={save.isPending} disabled={problem !== null}>
+              <Button
+                onClick={submit}
+                loading={save.isPending}
+                disabled={toFillIn !== null || needsRequestSource}
+                aria-describedby={toFillIn ? toFillInId : undefined}
+              >
                 {isAi ? "Continue" : "Add row"}
               </Button>
             </div>
@@ -398,7 +417,13 @@ export function RowNewPage() {
               <div className="flex justify-between gap-4 px-4 py-2.5">
                 <dt className="text-muted-foreground">Gets it</dt>
                 <dd className="text-right">
-                  <ReachList names={reach.map(personName)} />
+                  {usersQuery.isPending ? (
+                    <Skeleton className="h-5 w-24" />
+                  ) : usersQuery.isError ? (
+                    "Unknown"
+                  ) : (
+                    <ReachList names={reach.map(personName)} />
+                  )}
                 </dd>
               </div>
               <div className="flex justify-between gap-4 px-4 py-2.5">

@@ -178,6 +178,38 @@ describe("SeasonEditorDialog", () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith("thanksgiving"));
   });
 
+  it("saves an edit onto the season being edited, without making a new one", async () => {
+    mocks.updateSeason.mockResolvedValue(THANKSGIVING);
+    const { onSaved } = renderEditor({ kind: "edit", season: THANKSGIVING }, { tickedHere: ["thanksgiving"] });
+
+    await userEvent.clear(screen.getByLabelText("Season name"));
+    await userEvent.type(screen.getByLabelText("Season name"), "Harvest");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith("thanksgiving"));
+    expect(mocks.updateSeason).toHaveBeenCalledWith("thanksgiving", expect.objectContaining({ name: "Harvest" }));
+    expect(mocks.updateSeason.mock.calls[0]?.[1]).not.toHaveProperty("preset");
+    expect(mocks.createSeason).not.toHaveBeenCalled();
+  });
+
+  it("does not count a season's own name as a clash", async () => {
+    mocks.getSeasons.mockResolvedValue([...BUILTINS, THANKSGIVING]);
+    mocks.updateSeason.mockResolvedValue(THANKSGIVING);
+    const { onSaved } = renderEditor({ kind: "edit", season: THANKSGIVING }, { tickedHere: ["thanksgiving"] });
+    const name = screen.getByLabelText("Season name");
+
+    // A built-in's name clashes, which shows the list of seasons has arrived.
+    await userEvent.clear(name);
+    await userEvent.type(name, "Christmas");
+    expect(await screen.findByText(/already a season called/)).toBeInTheDocument();
+    await userEvent.clear(name);
+    await userEvent.type(name, "Thanksgiving");
+
+    expect(screen.queryByText(/already a season called/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith("thanksgiving"));
+  });
+
   it("names the rows a delete takes the season out of, and shows why the server refused it", async () => {
     const refusal =
       "“Thanksgiving” is the only season in “Family picks”. Give those rows another season, or delete them, first.";
@@ -239,7 +271,50 @@ describe("SeasonEditorDialog", () => {
     })));
   });
 
-  it("says one row keeps its other seasons, and two rows keep theirs", async () => {
+  it("stays open while a save is in flight, so Cancel and Escape can't pretend to stop it", async () => {
+    let finish: (season: typeof THANKSGIVING) => void = () => undefined;
+    mocks.updateSeason.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const { onClose, onSaved } = renderEditor({ kind: "edit", season: THANKSGIVING });
+
+    await userEvent.click(screen.getByRole("button", { name: "Save and add to this row" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled());
+    await userEvent.keyboard("{Escape}");
+
+    expect(onClose).not.toHaveBeenCalled();
+    finish(THANKSGIVING);
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith("thanksgiving"));
+  });
+
+  it("keeps the delete confirm open while the delete is in flight", async () => {
+    mocks.deleteSeason.mockReturnValue(new Promise(() => undefined));
+    renderEditor({ kind: "edit", season: THANKSGIVING });
+    await userEvent.click(screen.getByRole("button", { name: "Delete season" }));
+    const confirm = await screen.findByRole("dialog", { name: "Delete “Thanksgiving”?" });
+
+    await userEvent.click(within(confirm).getByRole("button", { name: "Delete season" }));
+    await waitFor(() => expect(within(confirm).getByRole("button", { name: "Cancel" })).toBeDisabled());
+    await userEvent.keyboard("{Escape}");
+
+    expect(confirm).toBeInTheDocument();
+  });
+
+  it("keeps a season's days before and after through a look at Full month", async () => {
+    mocks.updateSeason.mockResolvedValue(THANKSGIVING);
+    renderEditor({ kind: "edit", season: { ...THANKSGIVING, lead_days: 12, after_days: 3 } });
+
+    await userEvent.click(screen.getByRole("button", { name: "Full month" }));
+    await userEvent.click(screen.getByRole("button", { name: "A weekday in a month" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save and add to this row" }));
+
+    await waitFor(() =>
+      expect(mocks.updateSeason).toHaveBeenCalledWith(
+        "thanksgiving",
+        expect.objectContaining({ lead_days: 12, after_days: 3 }),
+      ),
+    );
+  });
+
+  it("says that row keeps its other seasons when there is one", async () => {
     renderEditor({ kind: "edit", season: { ...THANKSGIVING, used_by: [{ id: 7, name: "🦃 Thanksgiving picks" }] } });
     await userEvent.click(screen.getByRole("button", { name: "Delete season" }));
     const one = await screen.findByRole("dialog", { name: "Remove “Thanksgiving” from 🦃 Thanksgiving picks and delete it?" });

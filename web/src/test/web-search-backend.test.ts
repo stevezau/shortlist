@@ -126,9 +126,31 @@ describe("sourceBlockedReason names the fix for the chosen backend", () => {
     expect(reason).toMatch(/SearXNG/);
   });
 
-  it("reports the missing AI provider ahead of any backend detail", () => {
-    const reason = sourceBlockedReason(LLM_WEB, settings(SEARX));
-    expect(reason).toMatch(/AI provider/);
+  it.each([
+    [
+      "native, no provider",
+      {},
+      "Needs Claude, GPT or Gemini (add one in Connections), or switch the search backend to Exa.",
+    ],
+    [
+      "native, Ollama",
+      OLLAMA,
+      "Your AI provider can't search the web by itself. Change it to Claude, GPT or Gemini in Connections, or switch the search backend to Exa, Keenable or SearXNG.",
+    ],
+    [
+      "native, OpenAI-compatible",
+      { "curator.provider": "openai_compatible" },
+      "Your AI provider can't search the web by itself. Change it to Claude, GPT or Gemini in Connections, or switch the search backend to Exa, Keenable or SearXNG.",
+    ],
+    ["Exa, no key", { "llm_web.search_provider": "exa" }, "Needs an Exa API key (Connections), or switch the search backend."],
+  ] as const)("%s", (_label, values, expected) => {
+    expect(sourceBlockedReason(LLM_WEB, settings(values as Record<string, string>))).toBe(expected);
+  });
+
+  it("asks for the Trakt key", () => {
+    const trakt = SOURCES.find((source) => source.requires === "trakt")!;
+
+    expect(sourceBlockedReason(trakt, settings({}))).toBe("Needs a Trakt API key (add it in Connections).");
   });
 
   it("is null once the source can actually run", () => {

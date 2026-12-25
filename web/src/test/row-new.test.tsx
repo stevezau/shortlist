@@ -1,16 +1,19 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
+import { queryKeys } from "@/lib/queries";
+import type { RowSources } from "@/lib/types";
 import { RowNewPage } from "@/pages/row-new";
+import { CONNECTED } from "@/test/row-source-fixtures";
 
 const { getUsers, createCollection, getRequestRowSources } = vi.hoisted(() => ({
   getUsers: vi.fn(),
   createCollection: vi.fn(),
-  getRequestRowSources: vi.fn(),
+  getRequestRowSources: vi.fn<() => Promise<RowSources>>(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -54,6 +57,7 @@ function renderPage(url = "/rows/new") {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 describe("RowNewPage", () => {
@@ -63,7 +67,7 @@ describe("RowNewPage", () => {
     getRequestRowSources.mockReset();
     getUsers.mockResolvedValue([person(1, "sarah"), person(2, "mike")]);
     createCollection.mockResolvedValue({ id: 9 });
-    getRequestRowSources.mockResolvedValue({ overseerr: "ok", radarr: "off", sonarr: "off", problems: [] });
+    getRequestRowSources.mockResolvedValue(CONNECTED);
   });
 
   it("adds the starting kind with its template's settings, then opens the row to fine-tune", async () => {
@@ -112,9 +116,12 @@ describe("RowNewPage", () => {
 
   it("shows what each person's row will be called", async () => {
     renderPage();
-    const preview = (await screen.findByText("What each person sees")).closest("div")!;
-    expect(within(preview).getByText("sarah")).toBeInTheDocument();
-    expect(within(preview).getByText("mike")).toBeInTheDocument();
+    const field = await screen.findByRole("textbox", { name: "Row name" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "{{user}'s picks");
+    const preview = within(screen.getByText("What each person sees").closest("div")!);
+    expect(await preview.findByText("sarah's picks")).toBeInTheDocument();
+    expect(preview.getByText("mike's picks")).toBeInTheDocument();
   });
 
   it("fills the library into a shared row's name instead of showing the token", async () => {
@@ -150,17 +157,59 @@ describe("RowNewPage", () => {
     expect(createCollection.mock.calls[0]![0]).toMatchObject({ audience: "subset", audience_user_ids: [2] });
   });
 
-  it("does not add a row without a name", async () => {
+  it("names each switch by the name on screen and marks who gets no copy yet", async () => {
+    getUsers.mockResolvedValue([
+      person(1, "sarah_plex", { display_name: "Sarah" }),
+      person(2, "mike", { enabled: false }),
+      person(3, "jess", { prefs: { paused: true } }),
+    ]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Choose people" }));
+    const people = within(screen.getByRole("list", { name: "People" }));
+
+    expect(people.getByRole("switch", { name: "Sarah" })).toBeInTheDocument();
+    expect(people.getByText("Shortlist disabled")).toBeInTheDocument();
+    expect(people.getByText("Paused")).toBeInTheDocument();
+  });
+
+  it("says by the button why a row without a name cannot be added", async () => {
     renderPage();
     await userEvent.clear(await screen.findByRole("textbox", { name: "Row name" }));
-    expect(screen.getByRole("button", { name: "Add row" })).toBeDisabled();
+    const add = screen.getByRole("button", { name: "Add row" });
+    expect(add).toBeDisabled();
+    expect(add).toHaveAccessibleDescription("Give the row a name.");
+  });
+
+  it("says by the button that nobody is chosen", async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Choose people" }));
+    expect(screen.getByRole("button", { name: "Add row" })).toHaveAccessibleDescription("Choose at least one person.");
   });
 
   it("holds Your requests back when nothing can say who asked for what", async () => {
-    getRequestRowSources.mockResolvedValue({ overseerr: "off", radarr: "off", sonarr: "off", problems: [] });
+    getRequestRowSources.mockResolvedValue({ ...CONNECTED, overseerr: "off" });
     renderPage("/rows/new?template=your-requests");
     expect(await screen.findByText(/Needs Overseerr or Jellyseerr/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add row" })).toBeDisabled();
+    const add = screen.getByRole("button", { name: "Add row" });
+    expect(add).toBeDisabled();
+    // The note above the button says why and links to Settings; the button does not repeat it.
+    expect(add).not.toHaveAccessibleDescription();
+  });
+
+  it.each(["connected", "unreachable"] as const)("adds Your requests while Overseerr is %s", async (overseerr) => {
+    getRequestRowSources.mockResolvedValue({ ...CONNECTED, overseerr });
+    const client = renderPage("/rows/new?template=your-requests");
+    // The button is also enabled while the sources are still being read, so wait for the answer first.
+    await waitFor(() =>
+      expect(client.getQueryState(queryKeys.requestRowSources("", null))?.status).toBe("success"),
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(screen.queryByText(/Needs Overseerr/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Add row" }));
+
+    await waitFor(() => expect(createCollection).toHaveBeenCalledTimes(1));
+    expect(createCollection.mock.calls[0]![0]).toMatchObject({ requests_row: true });
   });
 
   it("sends an AI row to the full editor, where its list is written", async () => {
@@ -168,6 +217,43 @@ describe("RowNewPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
     expect(await screen.findByText("full editor")).toBeInTheDocument();
     expect(createCollection).not.toHaveBeenCalled();
+  });
+
+  it("shows a loading state, not an empty roster, while the people are still loading", async () => {
+    getUsers.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    expect(await screen.findByRole("status", { name: "Loading people" })).toBeInTheDocument();
+    expect(screen.queryByText(/No one is enabled yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText("No one yet")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Everyone with a row/ })).not.toBeInTheDocument();
+  });
+
+  it("says the people could not be loaded, and Try again loads them", async () => {
+    getUsers.mockRejectedValueOnce(new Error("boom"));
+    renderPage();
+    expect(await screen.findByText(/Couldn’t load your users/)).toBeInTheDocument();
+    const preview = within(screen.getByRole("complementary", { name: "Preview" }));
+    expect(preview.getByText("Unknown")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findAllByText(/sarah, mike/)).not.toHaveLength(0);
+    expect(screen.queryByText(/Couldn’t load your users/)).not.toBeInTheDocument();
+  });
+
+  it("shows a failed add and keeps the typed name on the page", async () => {
+    createCollection.mockRejectedValue(new Error("boom"));
+    renderPage();
+    await screen.findAllByText(/sarah, mike/);
+    const name = screen.getByRole("textbox", { name: "Row name" });
+    await userEvent.clear(name);
+    await userEvent.type(name, "Weekend picks");
+
+    await userEvent.click(screen.getByRole("button", { name: "Add row" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t add this row. Try again.");
+    expect(name).toHaveValue("Weekend picks");
+    expect(screen.queryByText("row editor")).not.toBeInTheDocument();
   });
 
   it("keeps the full editor one link away", async () => {

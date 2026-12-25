@@ -11,6 +11,7 @@ import { api } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
 import { isInFlight } from "@/lib/job-activity";
 import { jobDuration, jobStatusLabel, jobStatusTone } from "@/lib/job-status";
+import { queryKeys } from "@/lib/queries";
 import type { Job, JobCatalogEntry } from "@/lib/types";
 
 type Filter = "all" | "failed" | "active";
@@ -140,8 +141,10 @@ function RepeatGroup({ jobs, label, first }: { jobs: Job[]; label: string; first
  * "what has my server actually been doing?" — which no amount of opening nine separate collapsibles
  * gets you. Both views exist because they are genuinely different questions.
  */
-/** How many job rows one page shows, and how many each "Show more" adds. */
+/** How many job rows one page shows, and how many each "Show older" adds. */
 const PAGE = 100;
+/** The most `GET /api/system/jobs` returns; asking for more is refused outright. */
+const MAX_JOBS = 200;
 
 export function ActivityFeed({
   catalog,
@@ -162,16 +165,21 @@ export function ActivityFeed({
   // Nothing has given up — that's the good outcome." underneath a badge reading "8 failed". A
   // confident wrong answer is worse than the dead end it replaced.
   const jobs = useQuery({
-    queryKey: ["jobs", "activity", limit, filter],
+    queryKey: [...queryKeys.jobs, "activity", limit, filter],
     queryFn: () =>
       api.getJobs(undefined, limit, filter === "failed" ? "failed" : undefined),
     // Slow when idle rather than stopping: a feed of "every background job this server has run" that
     // never refetches shows a job appearing only if you happen to reload.
     refetchInterval: (query) =>
       (query.state.data ?? []).some(isInFlight) ? 3_000 : 15_000,
+    // Keep the list on screen while the older jobs load. Not across filters, where the previous
+    // rows would answer a different question.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey.at(-1) === filter ? previous : undefined,
   });
-  // A full page back means there is probably more; a short one means we reached the end.
-  const maybeMore = (jobs.data ?? []).length >= limit;
+  // A full page back means there is probably more; a short one means we reached the end. The button
+  // stays, spinning, while the older jobs are still on their way.
+  const maybeMore = jobs.isPlaceholderData || (limit < MAX_JOBS && (jobs.data ?? []).length >= limit);
 
   const labels = Object.fromEntries(catalog.map((e) => [e.kind, e.label]));
 
@@ -237,7 +245,7 @@ export function ActivityFeed({
                     variant="outline"
                     size="sm"
                     loading={jobs.isFetching}
-                    onClick={() => setLimit((n) => n + PAGE)}
+                    onClick={() => setLimit(Math.min(limit + PAGE, MAX_JOBS))}
                   >
                     Show older
                   </Button>

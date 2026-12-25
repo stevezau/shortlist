@@ -2,7 +2,8 @@ import { ArrowUp } from "lucide-react";
 
 import { SaveStatus } from "@/components/save-status";
 import { Switch } from "@/components/ui/switch";
-import { EVENT_GROUPS, useWebhookAlerts, type WebhookAlerts } from "@/components/settings/webhook-alerts";
+import { EVENT_GROUPS, type WebhookAlerts } from "@/components/settings/webhook-alerts";
+import { plural } from "@/lib/format";
 import type { Settings } from "@/lib/types";
 
 /** The alerts switch, for the Webhook card's header: the switch sits with the webhook it sends to. */
@@ -20,37 +21,16 @@ export function WebhookAlertsSwitch({ alerts }: { alerts: WebhookAlerts }) {
   );
 }
 
-/**
- * The events to send, and the readout under the switch. Alone on a page it carries the switch too;
- * inside Connections the Webhook card owns the switch and passes `alerts` in.
- */
-export function NotificationsSection({ settings, alerts }: { settings: Settings; alerts?: WebhookAlerts }) {
-  const own = useWebhookAlerts(settings);
-  const { save, enabled, toggle, events, toggleEvent, hasAddress, retry } = alerts ?? own;
+/** The events to send, and the readout under the Webhook card's switch. */
+export function NotificationsSection({ alerts }: { settings: Settings; alerts: WebhookAlerts }) {
+  const { save, enabled, events, toggleEvent, hasAddress, retry } = alerts;
 
   return (
     <div className="space-y-4 px-4 py-4 sm:pl-16 sm:pr-5">
-      {!alerts && (
-        <div className="flex items-start justify-between gap-4">
-          <div className="space-y-0.5">
-            <p className="text-sm font-medium">Send alerts to a webhook</p>
-            <p className="text-sm text-muted-foreground">
-              Posts one message per event ticked below. Messages never include names.
-            </p>
-          </div>
-          <Switch
-            checked={enabled && hasAddress}
-            disabled={!hasAddress}
-            onCheckedChange={toggle}
-            aria-label="Send alerts to a webhook"
-          />
-        </div>
-      )}
-
       {/* The save readout shares the status line: on a line of its own its idle (empty, fixed-height)
           slot left a blank band in the middle of the block. A failure wraps onto its own line. */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 [&>[role=alert]]:basis-full">
-        <p className="text-sm text-muted-foreground">{hasAddress ? `${events.length} events selected · webhook configured` : "Webhook address missing"}</p>
+        <p className="text-sm text-muted-foreground">{hasAddress ? `${plural(events.length, "event")} selected · webhook configured` : "Webhook address missing"}</p>
         {(save.isPending || save.isError || save.isSuccess) && (
           <SaveStatus fallback="Couldn’t save that. Try again." isPending={save.isPending} isError={save.isError} error={save.error} saved={save.isSuccess} onRetry={retry} />
         )}
