@@ -16,7 +16,7 @@ from shortlist.engine.candidates import GatherStats, gather_candidates
 from shortlist.engine.clients.search import TitleCandidate
 from shortlist.engine.curator.openai_compatible import OpenAICompatibleCurator, ollama_context_warning
 from tests.unit.candidates_support import FakeExtractingSearch, TextCurator, make_result, seed, web_profile
-from tests.unit.log_support import captured_logs
+from tests.unit.log_support import captured_messages
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 ROOT = "http://ollama.test:11434"
@@ -52,7 +52,7 @@ class _LocalCurator(TextCurator):
 
 def _run(curator):
     stats = GatherStats()
-    with captured_logs() as lines:
+    with captured_messages() as lines:
         _gather(curator, stats)
     return stats.trace["web"], "".join(lines)
 

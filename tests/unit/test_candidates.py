@@ -35,7 +35,7 @@ from tests.unit.candidates_support import (
     seed,
     web_profile,
 )
-from tests.unit.log_support import captured_logs
+from tests.unit.log_support import captured_messages
 
 # test_web_search_outage.py imports these two from here under these names.
 _DictCache = DictCache
@@ -1049,7 +1049,7 @@ class TestParseWebTitles:
 
 def _warnings(fn) -> str:
     """What ``fn`` logged at WARNING or above, as one string."""
-    with captured_logs() as lines:
+    with captured_messages() as lines:
         fn()
     return "".join(lines)
 
