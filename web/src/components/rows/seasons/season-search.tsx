@@ -2,11 +2,11 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { Search, X } from "lucide-react";
 import { useId, type ReactNode, type Ref } from "react";
 
+import { ErrorState } from "@/components/query-boundary";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { apiErrorMessage } from "@/lib/api";
 
 /** The editor's searches answer nothing under this many characters (`api/seasons.py` `_MIN_QUERY`). */
 const MIN_QUERY = 2;
@@ -58,12 +58,12 @@ export function SeasonSearch<T>({
       );
     } else if (search.isError) {
       results = (
-        <div className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/40 p-3 text-sm">
-          <p>{apiErrorMessage(search.error, "The search didn’t answer. Try again in a moment.")}</p>
-          <Button type="button" variant="outline" size="sm" onClick={() => void search.refetch()}>
-            Retry
-          </Button>
-        </div>
+        <ErrorState
+          compact
+          error={search.error}
+          message="The search didn’t answer. Try again in a moment."
+          onRetry={() => void search.refetch()}
+        />
       );
     } else if (search.data.length === 0) {
       results = <p className="rounded-md bg-muted/60 p-3 text-sm">{empty(query)}</p>;

@@ -8,6 +8,7 @@ from loguru import logger
 
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.curator.base import (
+    CuratorError,
     ThreadLocalTokenCounts,
     build_web_prompt,
     parse_web_titles,
@@ -228,12 +229,13 @@ class OpenAICurator(ThreadLocalTokenCounts):
     ) -> list[dict]:
         """Propose up to k titles to watch next via the Responses API web-search tool (``llm_web``).
 
-        Returns ``[{title, year, media}]`` for the caller to resolve against TMDB. Degrades to an
-        empty list on a provider error; the source's own try/except in candidates.py is the backstop
-        for any other failure, so a run never fails here.
+        Returns ``[{title, year, media}]`` for the caller to resolve against TMDB.
 
         ``guidance`` is the row's AI instructions (#138); None sends the built-in prompt. ``taste`` is the
         history text (#152); only a wide one changes the prompt.
+
+        Raises:
+            CuratorError: the provider call failed.
         """
         import openai
 
@@ -244,17 +246,17 @@ class OpenAICurator(ThreadLocalTokenCounts):
         except openai.OpenAIError as e:
             if self._provider_controls is not None:
                 logger.warning("llm_web (openai) failed ({})", type(e).__name__)
-                return []
+                raise CuratorError(type(e).__name__) from None
             # Already schema-less, or the failure says nothing about the schema: dropping it cannot help.
             if not self._schema_supported or self._says_nothing_about_schema(e):
                 logger.warning("llm_web (openai): {}", describe_error(e))
-                return []
+                raise CuratorError(type(e).__name__) from None
             logger.debug("llm_web (openai) structured attempt failed ({}); retrying without a schema", type(e).__name__)
             try:
                 r = self._web_search_call(system, user, with_schema=False)
             except openai.OpenAIError as retry_error:
-                logger.warning("llm_web (openai): {}", retry_error)
-                return []
+                logger.warning("llm_web (openai): {}", describe_error(retry_error))
+                raise CuratorError(type(retry_error).__name__) from None
             # Only a reply without the schema shows the schema was the fault: a request rejected for its own
             # content fails both ways. A model that rejects it does so every time, so it is remembered.
             self._schema_supported = False
@@ -374,7 +376,7 @@ class OpenAICurator(ThreadLocalTokenCounts):
                 )
         except openai.OpenAIError as e:
             logger.warning("complete (openai): {}", describe_error(e))
-            return ""
+            raise CuratorError(type(e).__name__) from None
         usage = getattr(r, "usage", None)
         self._record_tokens(getattr(usage, "total_tokens", 0) or 0, getattr(usage, "completion_tokens", 0) or 0)
         return r.choices[0].message.content or ""

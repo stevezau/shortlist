@@ -41,6 +41,13 @@ class TestReasonGenres:
 
         assert reason_for(pick) == "Because you watched Dune: more adventure and science fiction"
 
+    def test_at_most_two_shared_genres_are_named(self, mock_tmdb):
+        _tmdb(mock_tmdb, {1: [3, 4, 6]}, {1: [6, 4, 3]})
+
+        (pick,) = gather_candidates(mock_tmdb, [_seed(1, "Dune")])
+
+        assert reason_for(pick) == "Because you watched Dune: more drama and adventure"
+
     def test_the_comparison_is_with_the_watch_the_sentence_names(self, mock_tmdb):
         _tmdb(mock_tmdb, {1: [1], 2: [5]})
         mock_tmdb.suggestions.side_effect = lambda tmdb_id, media_type: [
@@ -72,7 +79,7 @@ class TestReasonGenres:
 
 def _penalties(mock_tmdb, seeds: list[Seed], library: dict[str, int], *genres: str) -> float:
     candidate = Candidate(tmdb_id=900, title="Candidate", media_type=MediaType.MOVIE, genres=list(genres))
-    stamp_genre_penalties(mock_tmdb, [candidate], seeds, library)
+    stamp_genre_penalties(mock_tmdb, [candidate], seeds, {MediaType.MOVIE: library})
     return candidate.genre_penalty
 
 

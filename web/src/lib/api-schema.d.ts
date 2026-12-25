@@ -3407,6 +3407,53 @@ export interface components {
             [key: string]: unknown;
         };
         /**
+         * AcquisitionClaimOut
+         * @description One send of unknown outcome, waiting for the owner to check the destination.
+         */
+        AcquisitionClaimOut: {
+            /** Candidate Id */
+            candidate_id: number | null;
+            /** Created At */
+            created_at: string;
+            /** Destination */
+            destination: string;
+            /** External Started At */
+            external_started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Id */
+            id: number;
+            /**
+             * Media Type
+             * @enum {string}
+             */
+            media_type: "movie" | "show";
+            /** Origin */
+            origin: string;
+            /** Review Token */
+            review_token: string;
+            /**
+             * Status
+             * @constant
+             */
+            status: "outcome_unknown";
+            /** Title */
+            title: string;
+            /** Tmdb Id */
+            tmdb_id: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AcquisitionClaimsOut */
+        AcquisitionClaimsOut: {
+            /** Items */
+            items: components["schemas"]["AcquisitionClaimOut"][];
+            /** Next Offset */
+            next_offset: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
          * AcquisitionReleaseIn
          * @description One owner-confirmed decision on an exact terminal acquisition record.
          */
@@ -3498,6 +3545,28 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** ApprovedChangeOut */
+        ApprovedChangeOut: {
+            authorization: components["schemas"]["ChangeAuthorizationOut"];
+            /** Change Id */
+            change_id: string;
+            /** Expires At */
+            expires_at: string;
+            /** Kind */
+            kind: string;
+            /** Operation Id */
+            operation_id: string | null;
+            /** Required Capabilities */
+            required_capabilities: string[];
+            /** Revision */
+            revision: string;
+            /** Summary */
+            summary: {
+                [key: string]: unknown;
+            };
+        } & {
+            [key: string]: unknown;
+        };
         /** ArrOptionsOut */
         ArrOptionsOut: {
             /** Quality Profiles */
@@ -3535,6 +3604,27 @@ export interface components {
             statuses: {
                 [key: string]: string | null;
             };
+        } & {
+            [key: string]: unknown;
+        };
+        /** AssistantStatusOut */
+        AssistantStatusOut: {
+            /** Configuration Error */
+            configuration_error: string | null;
+            /** Configuration Hint */
+            configuration_hint: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Issuer */
+            issuer: string | null;
+            /** Presets */
+            presets: {
+                [key: string]: components["schemas"]["Capability"][];
+            };
+            /** Resource */
+            resource: string | null;
+            /** Setting Groups */
+            setting_groups: string[];
         } & {
             [key: string]: unknown;
         };
@@ -3651,6 +3741,51 @@ export interface components {
          * @enum {string}
          */
         Capability: "instance.read" | "config.read" | "catalog.read" | "people.read" | "activity.read" | "changes.prepare" | "history.use" | "history.providers" | "history.export" | "rows.create" | "rows.update" | "rows.activate" | "rows.delete" | "audiences.write" | "themes.write" | "seasons.write" | "config.write" | "people.write" | "schedules.write" | "connections.manage" | "runs.preview" | "runs.execute" | "jobs.cancel" | "ai.generate" | "requests.read" | "requests.manage" | "requests.send" | "maintenance.execute" | "secrets.read" | "grants.manage";
+        /** ChangeAuthorizationOut */
+        ChangeAuthorizationOut: {
+            /** Approved */
+            approved: boolean;
+            /** Can Apply */
+            can_apply: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * ChangeReviewOut
+         * @description The stored plan the owner is asked to approve.
+         */
+        ChangeReviewOut: {
+            /** Approved */
+            approved: boolean;
+            /** Change Id */
+            change_id: string;
+            /** Client Id */
+            client_id: string;
+            /** Content Hash */
+            content_hash: string;
+            /** Effects */
+            effects: {
+                [key: string]: unknown;
+            }[];
+            /** Expires At */
+            expires_at: string;
+            /** Grant Id */
+            grant_id: string;
+            /** Kind */
+            kind: string;
+            /** Operation Id */
+            operation_id: string | null;
+            /** Requirements */
+            requirements: {
+                [key: string]: unknown;
+            };
+            /** Summary */
+            summary: {
+                [key: string]: unknown;
+            };
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * CleanupOut
          * @description What `POST /collections/{id}/cleanup` removed (or would remove, on a dry run).
@@ -4382,6 +4517,15 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** ConsentClientOut */
+        ConsentClientOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * ConsentDecisionIn
          * @description One exact browser consent decision protected by an independent CSRF token.
@@ -4400,6 +4544,37 @@ export interface components {
         ConsentDecisionOut: {
             /** Redirect To */
             redirect_to: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ConsentFlowOut */
+        ConsentFlowOut: {
+            client: components["schemas"]["ConsentClientOut"];
+            /** Csrf Token */
+            csrf_token: string;
+            /** Expires At */
+            expires_at: string;
+            /** Flow Id */
+            flow_id: string;
+            /** Read Only Scopes */
+            read_only_scopes: components["schemas"]["Capability"][];
+            redirect: components["schemas"]["ConsentRedirectOut"];
+            /** Requested Scopes */
+            requested_scopes: components["schemas"]["Capability"][];
+            /** Resource */
+            resource: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * ConsentRedirectOut
+         * @description Where approving sends the access.
+         */
+        ConsentRedirectOut: {
+            /** Host */
+            host: string;
+            /** Loopback */
+            loopback: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -4492,6 +4667,18 @@ export interface components {
             users_watched_delta: number | null;
             /** Users With Picks */
             users_with_picks: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * CredentialOut
+         * @description A local credential, shown once.
+         */
+        CredentialOut: {
+            /** Credential */
+            credential: string;
+            /** Expires At */
+            expires_at: string;
         } & {
             [key: string]: unknown;
         };
@@ -5454,6 +5641,11 @@ export interface components {
             [key: string]: unknown;
         };
         /**
+         * MediaType
+         * @enum {string}
+         */
+        MediaType: "movie" | "show";
+        /**
          * NotificationOut
          * @description One alert as the bell in the UI shows it. Plain text, no HTML.
          */
@@ -6167,6 +6359,18 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** ReleasedClaimOut */
+        ReleasedClaimOut: {
+            /** Id */
+            id: number;
+            /**
+             * Status
+             * @constant
+             */
+            status: "released";
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * RemovedOut
          * @description What `DELETE /users/{id}` dropped. `user_id` is still valid: the person is archived, not deleted.
@@ -6236,6 +6440,18 @@ export interface components {
             dry_run: boolean;
             /** Ids */
             ids: number[];
+        };
+        /** RequestAgainOut */
+        RequestAgainOut: {
+            /** Id */
+            id: number;
+            /**
+             * Status
+             * @constant
+             */
+            status: "pending";
+        } & {
+            [key: string]: unknown;
         };
         /** RequestCandidateOut */
         RequestCandidateOut: {
@@ -7543,6 +7759,249 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** SupportHealthCheckOut */
+        SupportHealthCheckOut: {
+            /** Detail */
+            detail: string;
+            /** Name */
+            name: string;
+            /** Ok */
+            ok: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SupportHealthOut */
+        SupportHealthOut: {
+            /** Checks */
+            checks: components["schemas"]["SupportHealthCheckOut"][];
+            /** Text */
+            text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SupportLibrariesOut */
+        SupportLibrariesOut: {
+            /** Error */
+            error: string | null;
+            /** Libraries */
+            libraries: components["schemas"]["SupportLibraryOut"][];
+            /** Text */
+            text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SupportLibraryOut */
+        SupportLibraryOut: {
+            /** Items */
+            items: number;
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+            /** Type */
+            type: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SupportPastDeliveryOut */
+        SupportPastDeliveryOut: {
+            /** Row */
+            row: string;
+            /** Until */
+            until: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SupportPersonLibraryOut */
+        SupportPersonLibraryOut: {
+            /** Ever Read */
+            ever_read: boolean;
+            /** Last Full At */
+            last_full_at: string | null;
+            /** Last Incremental At */
+            last_incremental_at: string | null;
+            /** Library */
+            library: string;
+            /** Section Key */
+            section_key: string;
+            /** Titles Known */
+            titles_known: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SupportPersonOut */
+        SupportPersonOut: {
+            /** Cold Start */
+            cold_start: boolean;
+            /** Display Name */
+            display_name: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Error */
+            error: string | null;
+            /** Libraries */
+            libraries: components["schemas"]["SupportPersonLibraryOut"][];
+            /** Muted Rows */
+            muted_rows: number[];
+            /** Never Read */
+            never_read: string[];
+            /** Restricted */
+            restricted: boolean;
+            /** Restriction Profile */
+            restriction_profile: string;
+            /** Slug */
+            slug: string;
+            /** Text */
+            text: string;
+            /** User Type */
+            user_type: string;
+            /** Watched Movies */
+            watched_movies: number;
+            /** Watched Shows */
+            watched_shows: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SupportRowSettingOut */
+        SupportRowSettingOut: {
+            /** Enabled */
+            enabled: boolean;
+            /** Idle Hold Days */
+            idle_hold_days: number;
+            /** Idle Hold Source */
+            idle_hold_source: string;
+            /** Media */
+            media: string;
+            /** Name */
+            name: string;
+            /** Refresh Days */
+            refresh_days: number;
+            /** Refresh Days Source */
+            refresh_days_source: string;
+            /** Rewatch */
+            rewatch: boolean;
+            /** Size */
+            size: number;
+            /** Slug */
+            slug: string;
+            /** Unstarted Only */
+            unstarted_only: boolean;
+            /** Watched Pct */
+            watched_pct: number;
+            /** Watched Pct Source */
+            watched_pct_source: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SupportRowSettingsOut */
+        SupportRowSettingsOut: {
+            /** Global Watched Pct */
+            global_watched_pct: number;
+            /** Rows */
+            rows: components["schemas"]["SupportRowSettingOut"][];
+            /** Text */
+            text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SupportSuggestedPersonOut */
+        SupportSuggestedPersonOut: {
+            /** Display Name */
+            display_name: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Slug */
+            slug: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SupportSuggestionsOut */
+        SupportSuggestionsOut: {
+            /** People */
+            people: components["schemas"]["SupportSuggestedPersonOut"][];
+            /** Titles */
+            titles: string[];
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * SupportTitleDeliveryOut
+         * @description One row the title is in right now, judged by that row's own cap.
+         */
+        SupportTitleDeliveryOut: {
+            /** Cap Pct */
+            cap_pct: number;
+            /** Cap Source */
+            cap_source: string;
+            /** Counts As Watched */
+            counts_as_watched: boolean;
+            /** Library */
+            library: string;
+            /** Problem */
+            problem: boolean;
+            /** Rank */
+            rank: number;
+            /** Rewatch */
+            rewatch: boolean;
+            /** Row */
+            row: string;
+            /** Watched Since Delivery */
+            watched_since_delivery: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SupportTitleLookupOut */
+        SupportTitleLookupOut: {
+            /** Capped */
+            capped: boolean;
+            /** Flagged */
+            flagged: string[];
+            /** Flagged Detail */
+            flagged_detail: string[];
+            /** Query */
+            query: string;
+            /** Rows */
+            rows: components["schemas"]["SupportTitleRowOut"][];
+            /** Text */
+            text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * SupportTitleRowOut
+         * @description One person and one title: the watched record, the verdict and where it was delivered.
+         */
+        SupportTitleRowOut: {
+            /** Cap Pct */
+            cap_pct: number;
+            /** Cap Source */
+            cap_source: string;
+            /** Counts As Watched */
+            counts_as_watched: boolean;
+            /** Delivered */
+            delivered: components["schemas"]["SupportTitleDeliveryOut"][];
+            delivered_before: components["schemas"]["SupportPastDeliveryOut"] | null;
+            /** Leaf Count */
+            leaf_count: number | null;
+            /** Media Type */
+            media_type: string;
+            /** Problem */
+            problem: boolean;
+            /** Rewatch */
+            rewatch: boolean;
+            /** Title */
+            title: string;
+            /** Tmdb Id */
+            tmdb_id: number | null;
+            /** User */
+            user: string;
+            /** Viewed Leaf Count */
+            viewed_leaf_count: number | null;
+            /** Watched Record */
+            watched_record: boolean;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * SyncFinishedEvent
          * @description Event `sync.finished`: a Tools page sync ended.
@@ -8600,10 +9059,13 @@ export interface components {
         };
         /**
          * WebPromptPreviewIn
-         * @description What to preview: a row's instructions and/or unsaved server-wide text; either may be omitted.
+         * @description What to preview: a row's instructions and Recent releases, and/or unsaved server-wide text; any may be
+         *     omitted.
          */
         WebPromptPreviewIn: {
             ai_instructions?: components["schemas"]["AiInstructionsIn"] | null;
+            /** Recency */
+            recency?: number | null;
             /** Server Text */
             server_text?: string | null;
         };
@@ -8778,9 +9240,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ChangeReviewOut"];
                 };
             };
             /** @description Validation Error */
@@ -8811,9 +9271,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ApprovedChangeOut"];
                 };
             };
             /** @description Validation Error */
@@ -8842,9 +9300,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["AssistantStatusOut"];
                 };
             };
         };
@@ -10021,9 +10477,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["AcquisitionClaimsOut"];
                 };
             };
             /** @description Validation Error */
@@ -10058,9 +10512,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ReleasedClaimOut"];
                 };
             };
             /** @description Validation Error */
@@ -10420,9 +10872,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["RequestAgainOut"];
                 };
             };
             /** @description Validation Error */
@@ -11619,9 +12069,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SupportHealthOut"];
                 };
             };
         };
@@ -11663,9 +12111,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SupportLibrariesOut"];
                 };
             };
         };
@@ -11721,9 +12167,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SupportPersonOut"];
                 };
             };
             /** @description Validation Error */
@@ -11863,9 +12307,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SupportRowSettingsOut"];
                 };
             };
         };
@@ -11971,9 +12413,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SupportSuggestionsOut"];
                 };
             };
         };
@@ -12050,9 +12490,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SupportTitleLookupOut"];
                 };
             };
             /** @description Validation Error */
@@ -12740,7 +13178,7 @@ export interface operations {
         parameters: {
             query: {
                 q: string;
-                media_type?: "movie" | "show";
+                media_type?: components["schemas"]["MediaType"];
             };
             header?: never;
             path?: never;
@@ -13485,9 +13923,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["CredentialOut"];
                 };
             };
             /** @description Validation Error */
@@ -13571,9 +14007,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ConsentFlowOut"];
                 };
             };
             /** @description Validation Error */

@@ -10,6 +10,7 @@ import {
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { RunPrivacyCallout } from "@/components/runs/run-privacy-callout";
 import { hasPrivacyWarning, nameList, privacyWarnings } from "@/lib/run-privacy";
 import { ErrorState, QueryBoundary } from "@/components/query-boundary";
@@ -20,7 +21,7 @@ import { TitlePoster } from "@/components/title-poster";
 import { runOutcome } from "@/lib/run-outcome";
 import { runHealth } from "@/lib/run-status";
 import type { RunFinishedEvent } from "@/lib/types";
-import { api, apiErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useRun, useUsers } from "@/lib/queries";
 import { describeCounts, isTerminalStage, RUN_STAGES, STAGE_LABELS } from "@/lib/run-stages";
 import { TOTAL_STEPS } from "@/lib/wizard";
@@ -29,7 +30,7 @@ import type { Pick, RunUserStageEvent, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import type { StepProps } from "./step-props";
-import { personName } from "@/lib/user-names";
+import { displayNameLookup, personName } from "@/lib/user-names";
 import { plural, people } from "@/lib/format";
 
 function durationInWords(seconds: number): string {
@@ -259,8 +260,8 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
   const writeFailed = privacy?.write_failed ?? [];
   const unchecked = privacy?.unchecked ?? [];
   const privacyWarned = hasPrivacyWarning({ status: finishedStatus ?? "", privacy });
-  const nameOf = (username: string) =>
-    (usersQuery.data ?? []).find((user) => user.username.toLowerCase() === username.toLowerCase())?.display_name || username;
+  // The run's own people come first, so names still show while the users list is loading or has failed.
+  const nameOf = displayNameLookup([...(savedRun.data?.users ?? []), ...(usersQuery.data ?? [])]);
 
   // The finished run replaces the step's "First run" title in the shell's page header.
   const began = savedRun.data?.began_at;
@@ -359,9 +360,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
       )}
 
       {run.isError && (
-        <p role="alert" className="text-sm text-destructive-text">
-          {apiErrorMessage(run.error, "Couldn’t start the run. Check the server log, then try again.")}
-        </p>
+        <MutationAlert error={run.error} fallback="Couldn’t start the run. Check the server log, then try again." />
       )}
 
       {started && (
@@ -491,9 +490,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
       )}
 
       {finish.isError && (
-        <p role="alert" className="text-sm text-destructive-text">
-          {apiErrorMessage(finish.error, "Couldn’t finish setup. Try again.")}
-        </p>
+        <MutationAlert error={finish.error} fallback="Couldn’t finish setup. Try again." />
       )}
     </div>
   );

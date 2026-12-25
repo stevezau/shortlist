@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ApiError, api, apiErrorMessage } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import { formatDate, plural, timeAgo } from "@/lib/format";
 import { DOCS_ASSISTANT_URL } from "@/lib/support";
 import type { AssistantGrant } from "@/lib/types";
@@ -223,13 +223,13 @@ export function AssistantAccessPage() {
     {!status.data.enabled ? <AssistantsOff error={status.data.configuration_error} /> : creating ? <form onSubmit={submitCreate} className="max-w-2xl space-y-5 rounded-lg border bg-card p-5 sm:p-6">
       <div className="space-y-2"><label htmlFor="assistant-name" className="block font-semibold">Connection name</label><Input id="assistant-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="My assistant" autoFocus maxLength={255} required /><p className="text-xs text-muted-foreground">Name the app or device so you can recognize it later.</p></div>
       <AssistantPermissionFields role={role} setRole={setRole} />
-      {create.isError && <p role="alert" className="text-sm text-destructive-text">{apiErrorMessage(create.error, "Couldn’t create this connection. Try again.")}</p>}
+      {create.isError && <MutationAlert error={create.error} fallback="Couldn’t create this connection. Try again." />}
       <div className="flex flex-wrap justify-end gap-2 border-t pt-4"><Button type="button" variant="outline" onClick={() => setCreating(false)}>Cancel</Button><Button type="submit" loading={create.isPending} disabled={!name.trim()}><ShieldCheck aria-hidden="true" /> Connect</Button></div>
     </form> : grants.isPending ? <Skeleton className="h-64" /> : grants.isError ? <ErrorState error={grants.error} onRetry={() => void grants.refetch()} /> : grants.data.length === 0 ? <EmptyState icon={Link2} title="No assistant connections" hint="Connect an assistant, then issue a local credential or approve its sign-in." action={<Button onClick={beginCreate}><Plus aria-hidden="true" /> New connection</Button>} /> : <div className="space-y-3">
       {grants.data.map((grant) => editing?.id === grant.id ? <form key={grant.id} onSubmit={submitEdit} className="space-y-5 rounded-lg border bg-card px-4 py-5 sm:px-5">
         <div className="space-y-1"><h2 className="font-semibold">Change access for {grant.name}</h2><p className="text-sm text-muted-foreground">Saving grants the selected level's current permissions, even if this connection has limited client access. Expiry and past usage stay as they are. OAuth clients must reconnect to request newly available permissions.</p></div>
         <AssistantPermissionFields role={role} setRole={setRole} />
-        {update.isError && (update.error instanceof ApiError && update.error.status === 409 ? <div role="alert" className="space-y-2 text-sm text-destructive-text"><p>This connection changed elsewhere. Reload it before continuing.</p><Button type="button" variant="outline" onClick={() => { setEditing(null); void grants.refetch(); }}>Reload connection</Button></div> : <p role="alert" className="text-sm text-destructive-text">{apiErrorMessage(update.error, "Couldn’t update this connection. Try again.")}</p>)}
+        {update.isError && (update.error instanceof ApiError && update.error.status === 409 ? <div role="alert" className="space-y-2 text-sm text-destructive-text"><p>This connection changed elsewhere. Reload it before continuing.</p><Button type="button" variant="outline" onClick={() => { setEditing(null); void grants.refetch(); }}>Reload connection</Button></div> : <MutationAlert error={update.error} fallback="Couldn’t update this connection. Try again." />)}
         <div className="flex flex-wrap justify-end gap-2 border-t pt-4"><Button type="button" variant="outline" onClick={() => setEditing(null)} disabled={update.isPending}>Cancel</Button><Button type="submit" loading={update.isPending} disabled={!role || (role === grant.access_role && grant.full_management)}>Save access</Button></div>
       </form> : <GrantRow key={grant.id} grant={grant} issuing={issue.isPending && issue.variables?.id === grant.id} onCredential={(value) => issue.mutate(value)} onEdit={beginEdit} onRevoke={beginRevoke} onRemove={beginRemove} />)}
     </div>}

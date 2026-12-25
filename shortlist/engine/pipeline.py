@@ -215,10 +215,8 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
         _group_label_step(group_labels.backfill_group_labels, ctx, report)
     # Every watched read of the run is over — the server's pre-fill and any the engine made itself — so
     # the history source's tally of titles dropped for want of a tmdb:// guid is complete. Said here,
-    # before anything that can end the run early. Not on the protocol: only the share-token source reads.
-    summarise_unmatched = getattr(ctx.history_source, "log_unmatched_summary", None)
-    if summarise_unmatched is not None:
-        summarise_unmatched()
+    # before anything that can end the run early.
+    ctx.history_source.log_unmatched_summary()
 
     # The hinge of the whole run: after this line every per-user card is terminal, and everything
     # that follows is server-wide. Without it the activity feed's last line is whichever person
@@ -464,7 +462,7 @@ def build_indexes(
     want_genres = ctx.config.genre_avoidance > 0
     for section in index_sections:
         kind = section_kind(section)
-        index = _library_index(ctx, section, ctx.library_genre_counts if want_genres else None)
+        index = _library_index(ctx, section, ctx.library_genre_counts[kind] if want_genres else None)
         seed_index.update({rating_key: tmdb_id for tmdb_id, rating_key in index.items()})
         # Every library of a deliverable type is both a recommendation source (union) and a possible
         # delivery target (its own per-section index) — a row picks which ones under library_keys.
@@ -685,7 +683,7 @@ def _read_server(
         ctx.discover_watched = DiscoverWatched()
     # What the delivery libraries now hold — so the server can drop inbox candidates that have since
     # arrived on the server (grabbed elsewhere) instead of leaving them to linger forever.
-    report.library_present = {(tmdb_id, media_type) for media_type, idx in library_index.items() for tmdb_id in idx}
+    report.library_present = {(media_type, tmdb_id) for media_type, idx in library_index.items() for tmdb_id in idx}
     return seed_index, library_index, ctx.plex.owned_collections()
 
 

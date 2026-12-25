@@ -451,6 +451,7 @@ export const api = {
     limit = 25,
     status?: JobStatus | "active",
     excludeRoutine = false,
+    /** A cursor: the id of the oldest job already held, to get the page older than it. */
     beforeId?: number,
   ): Promise<Job[]> =>
     request(
@@ -496,8 +497,9 @@ export const api = {
   unblockSeed: (
     userId: number,
     tmdbId: number,
+    mediaType?: string,
   ): Promise<BlockedSeedsResult> =>
-    request(`/api/users/${userId}/blocked-seeds/${tmdbId}`, {
+    request(`/api/users/${userId}/blocked-seeds/${tmdbId}${mediaType ? `?media_type=${mediaType}` : ""}`, {
       method: "DELETE",
     }),
 
@@ -683,6 +685,13 @@ export const api = {
     request("/api/settings", {
       method: "PUT",
       body: JSON.stringify({ values }),
+    }),
+
+  /** PUT /api/settings — put these keys back on their built-in default, removing what was saved. */
+  resetSettings: (keys: string[]): Promise<Settings> =>
+    request("/api/settings", {
+      method: "PUT",
+      body: JSON.stringify({ values: {}, resets: keys }),
     }),
 
   testConnection: (service: TestableService): Promise<ConnectionTestResult> =>

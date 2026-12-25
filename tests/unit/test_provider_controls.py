@@ -27,6 +27,7 @@ from shortlist.engine.clients.search import (
     SearxngClient,
 )
 from shortlist.engine.curator import make_curator
+from shortlist.engine.curator.base import CuratorError
 from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, ProviderCallRefused, provider_call
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.poster_service import PosterStudio, _GoogleArtist, _OpenAIArtist
@@ -349,9 +350,8 @@ def test_openai_artist_is_one_image_call_and_guarded(monkeypatch):
 
 def test_google_artist_is_one_image_call_and_guarded(monkeypatch):
     fake_genai = MagicMock()
-    image = MagicMock()
-    image.image.image_bytes = b"IMAGE"
-    fake_genai.Client.return_value.models.generate_images.return_value = MagicMock(generated_images=[image])
+    image = MagicMock(data=base64.b64encode(b"IMAGE").decode())
+    fake_genai.Client.return_value.interactions.create.return_value = MagicMock(output_image=image)
     google_pkg = MagicMock(genai=fake_genai)
     monkeypatch.setitem(sys.modules, "google", google_pkg)
     monkeypatch.setitem(sys.modules, "google.genai", fake_genai)
@@ -363,13 +363,11 @@ def test_google_artist_is_one_image_call_and_guarded(monkeypatch):
         )
         == b"IMAGE"
     )
-    config = fake_genai.types.GenerateImagesConfig.call_args.kwargs
-    assert config["number_of_images"] == 1
     client_kwargs = fake_genai.Client.call_args.kwargs
     assert client_kwargs["vertexai"] is False
     http_options = client_kwargs["http_options"]
     assert http_options["base_url"] == "https://generativelanguage.googleapis.com"
-    assert http_options["retry_options"] == {"attempts": 1}
+    assert fake_genai.Client.return_value.interactions.sdk_configuration.retry_config.max_retries == 0
     assert http_options["client_args"] == {"follow_redirects": False}
     assert http_options["async_client_args"] == {"follow_redirects": False}
     assert calls[0].kind == "image"
@@ -467,7 +465,8 @@ def test_controlled_openai_native_schema_failure_does_not_make_a_second_paid_cal
     curator._client.base_url = "https://api.openai.com/v1"
     curator._client.responses.create.side_effect = openai.OpenAIError("schema rejected")
 
-    assert curator.recommend_web(make_profile(), [], k=1) == []
+    with pytest.raises(CuratorError):
+        curator.recommend_web(make_profile(), [], k=1)
     assert curator._client.responses.create.call_count == 1
     assert len(calls) == 1
 
@@ -483,7 +482,8 @@ def test_controlled_google_native_failure_does_not_make_a_second_paid_call():
     curator._client = MagicMock()
     curator._client.models.generate_content.side_effect = RuntimeError("schema rejected")
 
-    assert curator.recommend_web(make_profile(), [], k=1) == []
+    with pytest.raises(CuratorError):
+        curator.recommend_web(make_profile(), [], k=1)
     assert curator._client.models.generate_content.call_count == 1
     assert len(calls) == 1
 
@@ -562,7 +562,7 @@ def test_denied_guard_prevents_the_image_call(artist, monkeypatch):
         )
 
     fake_openai.OpenAI.return_value.images.generate.assert_not_called()
-    fake_genai.Client.return_value.models.generate_images.assert_not_called()
+    fake_genai.Client.return_value.interactions.create.assert_not_called()
 
 
 def test_poster_cache_hit_does_not_invoke_the_guarded_artist_again(sessions):
@@ -598,7 +598,8 @@ def test_real_sdk_controlled_completion_sends_one_request_to_the_configured_dest
         provider, api_key=api_key, base_url=configured, provider_controls=_controls(guard=_recording_guard(calls))
     )
 
-    assert curator.complete("system", "user") == ""
+    with pytest.raises(CuratorError):
+        curator.complete("system", "user")
     assert len(route.calls) == 1
     assert target.calls == []
     assert calls[0].destination == configured.rstrip("/")

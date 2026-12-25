@@ -33,7 +33,7 @@ const READ_ONLY: AssistantConsentFlow["read_only_scopes"] = [
   "history.use", "history.export", "requests.read",
 ];
 function flow(requested_scopes: AssistantConsentFlow["requested_scopes"]): AssistantConsentFlow {
-  return { flow_id: "flow", csrf_token: "csrf", client: { id: "client", name: "Claude" }, requested_scopes, read_only_scopes: READ_ONLY, resource: "https://shortlist.example/mcp", expires_at: "2026-10-10T00:00:00Z" };
+  return { flow_id: "flow", csrf_token: "csrf", client: { id: "client", name: "Claude" }, requested_scopes, read_only_scopes: READ_ONLY, redirect: { host: "localhost", loopback: true }, resource: "https://shortlist.example/mcp", expires_at: "2026-10-10T00:00:00Z" };
 }
 const savedGrant = {
   id: "existing", client_id: "client", name: "Restricted Claude", access_role: null, capabilities: ["instance.read"],

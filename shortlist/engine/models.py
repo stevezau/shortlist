@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Set
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
@@ -38,6 +38,15 @@ LABEL_PREFIX = "shortlist"
 # owner from a `shortlist_` label can read one as a person (plex-safety rule 4).
 GROUP_LABEL_PREFIX = "shortlistgroup"
 GROUP_BITS = 7
+
+
+#: A title someone asked never to seed from: a TMDB id with its media type, or the bare id when the type was
+#: not recorded, which covers both (TMDB numbers movies and shows separately).
+BlockedSeed = int | tuple[int, MediaType]
+
+
+def is_blocked(blocked: Set[BlockedSeed], tmdb_id: int | None, media_type: MediaType) -> bool:
+    return tmdb_id in blocked or (tmdb_id, media_type) in blocked
 
 
 def is_group_label(value: str) -> bool:
@@ -146,13 +155,6 @@ class WatchedItem:
     # fraction from play counts. None for movies and for sources that don't report episode totals.
     viewed_leaf_count: int | None = None
     leaf_count: int | None = None
-    # For a show watch, the specific episode behind it (the show name is `title`). Display only, never
-    # used for seeding. Always None from ShareTokenWatchSource, which reads watched STATE at the show
-    # level (viewedLeafCount), not per-episode play events — the recent-watches panel renders these
-    # only when present, so it degrades to the show name. A seam for any future per-episode source.
-    season: int | None = None
-    episode: int | None = None
-    episode_title: str | None = None
     # What THIS person rated the title in Plex, 0..10 (5 stars x 2), or None if they haven't rated it
     # — which is 99.7% of watches on a real server, so None is the case to optimise for. Per-account:
     # the share-token read returns the rating belonging to the token it was read with, never the
@@ -245,7 +247,7 @@ class Attribution:
 
 TitleKey = tuple[MediaType, int]  # (media, tmdb_id)
 
-_KEEP_FRACTION = 2 / 3  # on a refresh night, keep the strongest ~two-thirds; swap the weakest third
+KEEP_FRACTION = 2 / 3  # on a refresh night, keep the strongest ~two-thirds; swap the weakest third
 
 
 @dataclass(frozen=True)
@@ -273,7 +275,7 @@ class OverTime:
 
     def keep_fraction(self) -> float:
         """The share of a row kept on a refresh night; the pre-existing two-thirds when unset."""
-        return _KEEP_FRACTION if self.refresh_share is None else 1 - min(1.0, max(0.0, self.refresh_share))
+        return KEEP_FRACTION if self.refresh_share is None else 1 - min(1.0, max(0.0, self.refresh_share))
 
 
 @dataclass
@@ -313,12 +315,12 @@ class Candidate:
     # llm_web) would otherwise be crowded out wholesale by the seeded ones — see ranking.pre_rank,
     # which gives each source a fair share of the pool it draws the row from.
     sources: set[str] = field(default_factory=set)
-    # How strongly the source that produced it vouched for it, 0..1. TMDB sets this from which
-    # endpoint suggested the title and how near the top of that list it sat — the similarity signal.
-    # Sources with no ranking of their own (discover, Trakt, the web
-    # source) keep the neutral 1.0: they are deliberate picks, not the tail of a list, and
-    # penalising them for lacking a signal they never had is what `pre_rank`'s round-robin exists to
-    # prevent. A title several seeds suggested keeps the strongest claim any of them made.
+    # How strongly the source that produced it vouched for it, 0..1. A title `tmdb_similar` suggested gets its
+    # place in TMDB's list times how far it stays in that watch's genres. A title only the web search found
+    # and credited to watches gets genre coherence times `ranking.WEB_ONLY_SCALE`; a season's or theme's title
+    # gets 0.5..1.0 for how well it fits the person's genres. A source with nothing to measure (discover, Trakt,
+    # a web title credited to no watch) leaves the neutral 1.0: penalising it for lacking a signal it never had
+    # is what `pre_rank`'s round-robin exists to prevent. Several measures keep the strongest.
     affinity: float = 1.0
     # This candidate's measured genre-avoidance signal: the mean of its genres' shrunk log ratios,
     # negative half only (see `candidates.candidate_genre_penalty`). 0.0 = no opinion, which is what
@@ -335,6 +337,10 @@ class Candidate:
     # Every signal that fired for this candidate, for the "why you're seeing this" line. Empty until
     # a signal beyond the plain seed match actually has something to add.
     attributions: list[Attribution] = field(default_factory=list)
+
+    @property
+    def key(self) -> TitleKey:
+        return (self.media_type, self.tmdb_id)
 
     @property
     def seed_frequency(self) -> int:
@@ -457,7 +463,7 @@ class UserProfile:
     #: `HistorySource.fetch`; an account that can never be read is not a failed read.
     history_read_failed: bool = False
     excluded_genres: set[str] = field(default_factory=set)
-    blocked_seeds: set[int] = field(default_factory=set)
+    blocked_seeds: set[BlockedSeed] = field(default_factory=set)
     row_name_template: str | None = None
     request_tag: str = ""  # tag added to titles requested for this user (layered onto global + row tags)
     # Per-row overrides keyed by collection slug; a slug absent here uses the row's own settings.
@@ -655,7 +661,7 @@ class RowSpec:
     # old favourites rather than last night's film. 0 = no cooldown.
     rewatch_cooldown_days: int = 30
     # Shows only: drop any series this person has STARTED, however little of it. Stricter than the
-    # normal watched filter, which only drops shows they have FINISHED (>= watched_show_pct) — one they
+    # normal watched filter, which only drops shows they have FINISHED (`rows.watched_titles`) — one they
     # are three episodes into is otherwise still eligible. This is what makes "a series to start" true.
     # Meaningless for movies (a movie with any view is already finished), so it applies to shows only.
     unstarted_only: bool = False
@@ -1335,6 +1341,10 @@ class MissingTitle:
     # surfaced for the owner but never auto-sent, since the Arr would refuse it until un-excluded.
     excluded: bool = False
 
+    @property
+    def key(self) -> TitleKey:
+        return (self.media_type, self.tmdb_id)
+
 
 @dataclass
 class RequestOutcome:
@@ -1351,6 +1361,10 @@ class RequestOutcome:
     # straight to the series/movie page: Sonarr has no id-based URL, only `/series/<slug>`. None when
     # the arr didn't resolve it (error) or for a source that doesn't report one.
     arr_slug: str | None = None
+
+    @property
+    def key(self) -> TitleKey:
+        return (self.media_type, self.tmdb_id)
 
 
 @dataclass
@@ -1404,7 +1418,7 @@ class RequestReport:
     # in Plex while it downloads — or ever, if unaired — so the Plex-presence prune never catches
     # it and the row would sit pending forever. Best-effort: empty when the reconcile skipped a
     # media type (none in this run's pool) or an Arr fetch failed (fail-open) — no drops that run.
-    arr_present: set[tuple[int, str]] = field(default_factory=set)
+    arr_present: set[TitleKey] = field(default_factory=set)
     # True when MDBList hit its daily request cap mid-run: the rating gate fell back to TMDB for the
     # rest, and the server raises a notification so the owner knows some ratings weren't the chosen
     # source tonight.
@@ -1528,19 +1542,15 @@ class EngineConfig:
     # applied at the per-person seed derivation only.
     dislike_threshold: float | None = 2.0
     # Cap on already-watched titles in a row, as a fraction of the row. 0.0 (default): all fresh —
-    # drop every finished title (a movie you watched, or a show you've seen >= watched_show_pct of;
-    # a partly-watched show or one with a new season stays eligible). 1.0: no filtering. Between:
+    # drop every finished title (a movie you watched, or a show `rows.watched_titles` counts as finished;
+    # one only just started stays eligible). 1.0: no filtering. Between:
     # at most that fraction of the row may be things already finished. Overridable per row.
     watched_pct: float = 0.0
-    # A show counts as finished once its watched episodes reach the LOWER of this fraction of its total and
-    # the engaged floor in rows.py (`_engaged_floor`, at least 3 episodes). The floor is the lower one for
-    # any show of four episodes or more, so at 0.8 this fraction decides only shorter ones.
-    watched_show_pct: float = 0.8
     # Refresh cadence in DAYS: 0 (the dataclass default) = frozen, never rebuilt once built; 1 =
     # every night; N = every N days. Overridable per row. `settings_store` defaults the PRODUCT to 8.
     #
     # It sets HOW OFTEN a row rebuilds, never how much of it turns over: a refresh keeps the strongest
-    # ~two-thirds and swaps the weakest third (`_KEEP_FRACTION`, above), at every cadence including
+    # ~two-thirds and swaps the weakest third (`KEEP_FRACTION`, above), at every cadence including
     # nightly, unless an AI row sets its own share (`OverTime.refresh_share`). Folding turnover in here
     # would tie more variety to worse picks, since the only way to swap more of a row is to reach further
     # down the ranked list.
@@ -1800,9 +1810,12 @@ class UserRunReport:
     # Exa web searches run for this user (the llm_web external backend). Tracked apart from tokens:
     # Exa bills per search request, not per token, so the two must never be summed together.
     exa_searches: int = 0
-    # Searches served from the shared 14-day cache instead of billed. Reported alongside exa_searches
-    # so a fully-cached run reads "1 searched · N from cache", not a bare "1" that looks like nothing ran.
+    # Searches served from the shared web-search cache (`WEB_SEARCH_CACHE_TTL_S`) instead of billed. Reported
+    # alongside exa_searches so a fully-cached run reads "1 searched · N from cache", not a bare "1" that looks
+    # like nothing ran.
     exa_cache_hits: int = 0
+    # The candidate sources that failed for this person tonight, including an AI that did not answer.
+    failed_sources: set[str] = field(default_factory=set)
     # A per-user, JSON-serializable record of the whole pipeline — seeds derived, each source's queries
     # and returns, the LLM/Exa prompts, and the ranked pool — so the UI can show "exactly what happened
     # for this person" without re-running anything. Purely diagnostic; the engine never reads it back.
@@ -1925,12 +1938,12 @@ class RunReport:
     requests: RequestReport | None = None
     # (tmdb_id, media_type) the delivery libraries now hold. Lets the server prune inbox candidates
     # that have since arrived on the server (bought/grabbed elsewhere) so they stop lingering.
-    library_present: set[tuple[int, MediaType]] = field(default_factory=set)
+    library_present: set[TitleKey] = field(default_factory=set)
     error: str | None = None  # a run-level failure (e.g. the sweep itself could not run)
     # Why promotion was blocked this run, one entry per account whose share filter could not be
     # written — the accounts a row would otherwise be visible to. Without these the operator sees
     # only "promotion skipped — a privacy sync failed", which names neither the account nor the
-    # reason and sends them to the container logs (issue #1, mrjohnpoz).
+    # reason and sends them to the container logs (issue #1).
     promotion_blockers: list[str] = field(default_factory=list)
     # {username: [ratingKey, ...]} — rows this account can SEE that are not its own, on an account
     # Plex will not accept a hide-list for. Not a blocker: nothing we do can hide these, so stopping

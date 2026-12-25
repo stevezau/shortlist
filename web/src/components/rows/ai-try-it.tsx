@@ -2,10 +2,10 @@ import { useId, useState } from "react";
 
 import { ErrorState } from "@/components/query-boundary";
 import { PickList } from "@/components/pick-list";
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { SELECT_CLASS } from "@/components/rows/seasons/select-class";
 import { useRun, useStartRun } from "@/lib/queries";
 import type { Collection, RunDetail, User } from "@/lib/types";
 import { personName } from "@/lib/user-names";
@@ -65,9 +65,8 @@ export function AiTryIt({
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-2">
           <Label htmlFor={selectId}>Try it for</Label>
-          <select
+          <Select
             id={selectId}
-            className={SELECT_CLASS}
             value={person.id}
             onChange={(event) => setPersonId(Number(event.target.value))}
           >
@@ -76,7 +75,7 @@ export function AiTryIt({
                 {personName(user)}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         <Button type="button" variant="outline" onClick={go} loading={waiting} disabled={unsaved}>
           Try it

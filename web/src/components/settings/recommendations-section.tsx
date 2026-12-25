@@ -12,7 +12,7 @@ import { InlineKeyField } from "@/components/settings/inline-key-field";
 import { RecencySlider } from "@/components/settings/recency-slider";
 import { WatchedSlider } from "@/components/settings/watched-slider";
 import { SettingDisclosure } from "@/components/settings/setting-disclosure";
-import { SettingsNumberField } from "@/components/settings/number-field";
+import { NumberInput } from "@/components/number-input";
 import { countModified, useModifiedMarks, useReportModifiedCount } from "@/components/settings/modified-marks";
 import { ModifiedBadge, ModifiedDefault } from "@/components/settings/modified";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
@@ -22,6 +22,7 @@ import {
   SettingsPanel,
   SettingsSection,
 } from "@/components/settings/section-layout";
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -415,7 +416,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
               </p>
               <ModifiedDefault modified={mMaxSeeds} name={MAX_SEEDS_LABEL} />
               <div className="flex items-center gap-2">
-                <SettingsNumberField
+                <NumberInput
                   id="max-seeds"
                   min={5}
                   max={100}
@@ -438,7 +439,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 </p>
                 <ModifiedDefault modified={mRecentCount} name={RECENT_COUNT_LABEL} />
                 <div className="flex items-center gap-2">
-                  <SettingsNumberField
+                  <NumberInput
                     id="recent-count"
                     min={1}
                     max={25}
@@ -477,18 +478,18 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                   always count.
                 </p>
                 <ModifiedDefault modified={mLookback} name="Older watches from" />
-                <select
+                <Select
                   id="older-lookback"
                   value={olderLookback}
                   onChange={(e) => setOlderLookback(Number(e.target.value))}
-                  className="h-9 w-full max-w-md rounded-md border bg-background px-3 text-sm"
+                  className="max-w-md"
                 >
                   {[0, 5, 3, 1].map((years) => (
                     <option key={years} value={years}>
                       {LOOKBACK_LABELS[years]}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </div>
             {/* The switch and the line it draws stay in one block: "respect ratings" says nothing
@@ -530,7 +531,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                   </p>
                   <ModifiedDefault modified={mDislike} name="Treat as didn’t like it" />
                   <div className="flex items-center gap-2">
-                    <SettingsNumberField
+                    <NumberInput
                       id="dislike-threshold"
 
                       min={0.5}
@@ -564,7 +565,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
               </p>
               <ModifiedDefault modified={mMinHistory} name="Enough watch history" />
               <div className="flex items-center gap-2">
-                <SettingsNumberField
+                <NumberInput
                   id="min-history"
 
                   min={1}
@@ -589,18 +590,18 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 watch to name itself after.
               </p>
               <ModifiedDefault modified={mColdStart} name="Fallback for new people" />
-              <select
+              <Select
                 id="cold-start"
                 value={coldStart}
                 onChange={(e) => setColdStart(asColdStart(e.target.value))}
-                className="h-9 w-full max-w-md rounded-md border bg-background px-3 text-sm"
+                className="max-w-md"
               >
                 {COLD_STARTS.map((choice) => (
                   <option key={choice} value={choice}>
                     {COLD_START_LABELS[choice]}
                   </option>
                 ))}
-              </select>
+              </Select>
               <p className="text-sm text-muted-foreground">
                 {COLD_START_HINTS[coldStart]}
               </p>
@@ -622,20 +623,20 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 , and falls back to TMDB without one.
               </p>
               <ModifiedDefault modified={mRatingSource} name="Rate titles using" />
-              <select
+              <Select
                 id="rating-source"
                 value={ratingSource}
                 onChange={(e) =>
                   setRatingSource(asRatingSource(e.target.value))
                 }
-                className="h-9 w-56 rounded-md border bg-background px-3 text-sm"
+                className="w-56"
               >
                 {RATING_SOURCES.map((source) => (
                   <option key={source} value={source}>
                     {RATING_LABELS[source]}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
           </SettingDisclosure>
         </SettingsPanel>

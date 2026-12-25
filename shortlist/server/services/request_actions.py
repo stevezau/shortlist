@@ -511,19 +511,19 @@ class AutomaticRequestGuard:
         return claim()
 
 
-def durable_handled_requests(session: Session) -> set[tuple[int, str]]:
+def durable_handled_requests(session: Session) -> set[tuple[str, int]]:
     from shortlist.server.assistant.operation_models import AssistantRequestDispatch
 
     bodies = session.scalars(
         select(AssistantRequestDispatch.request_body).where(AssistantRequestDispatch.status.in_(_CLAIM_STATUS_PRIORITY))
     )
-    return {(body["title"]["tmdb_id"], body["title"]["media_type"]) for body in bodies}
+    return {(body["title"]["media_type"], body["title"]["tmdb_id"]) for body in bodies}
 
 
 REFUSAL_HOLD = timedelta(days=7)
 
 
-def recently_refused_requests(session: Session) -> dict[tuple[int, str], Refusal]:
+def recently_refused_requests(session: Session) -> dict[tuple[str, int], Refusal]:
     """Titles whose latest send in the last week was refused in a way that will repeat, with the reason.
 
     A refused claim releases the title, which is right for a blip; but a refusal that will say the same
@@ -540,11 +540,11 @@ def recently_refused_requests(session: Session) -> dict[tuple[int, str], Refusal
         .where(AssistantRequestDispatch.finished_at >= cutoff - timedelta(days=1))
         .order_by(AssistantRequestDispatch.finished_at)
     )
-    latest: dict[tuple[int, str], AssistantRequestDispatch] = {}
+    latest: dict[tuple[str, int], AssistantRequestDispatch] = {}
     for claim in claims:
         if as_utc(claim.finished_at) >= cutoff:
             title = claim.request_body["title"]
-            latest[(title["tmdb_id"], title["media_type"])] = claim
+            latest[(title["media_type"], title["tmdb_id"])] = claim
     return {
         key: Refusal(
             (claim.result or {}).get("detail") or "",

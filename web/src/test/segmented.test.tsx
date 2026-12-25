@@ -11,7 +11,7 @@ const OPTIONS = [
 
 describe("Segmented", () => {
   it("marks the active option pressed and the rest not", () => {
-    render(<Segmented value="a" options={OPTIONS} onChange={() => {}} />);
+    render(<Segmented ariaLabel="Fruit" value="a" options={OPTIONS} onChange={() => {}} />);
 
     expect(screen.getByRole("button", { name: "Apple" })).toHaveAttribute(
       "aria-pressed",
@@ -25,7 +25,7 @@ describe("Segmented", () => {
 
   it("calls onChange with the clicked option's value", async () => {
     const onChange = vi.fn();
-    render(<Segmented value="a" options={OPTIONS} onChange={onChange} />);
+    render(<Segmented ariaLabel="Fruit" value="a" options={OPTIONS} onChange={onChange} />);
 
     await userEvent.click(screen.getByRole("button", { name: "Banana" }));
 

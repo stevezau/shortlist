@@ -1708,6 +1708,18 @@ class TestBlockedSeedsApi:
         assert set(after) == {"blocked_seeds"}
         assert {e["tmdb_id"] for e in after["blocked_seeds"]} == {222, 333}
 
+    def test_a_movie_and_a_show_sharing_a_number_are_blocked_and_unblocked_apart(self, client: TestClient):
+        uid = self._uid(client)
+        url = f"/api/users/{uid}/blocked-seeds"
+        client.post(url, json={"tmdb_id": 5, "title": "The Film", "media_type": "movie"})
+        both = client.post(url, json={"tmdb_id": 5, "title": "The Series", "media_type": "show"}).json()
+
+        left = client.delete(f"{url}/5?media_type=movie").json()
+
+        assert [e["title"] for e in both["blocked_seeds"]] == ["The Film", "The Series"]
+        assert [e["title"] for e in left["blocked_seeds"]] == ["The Series"]
+        assert client.delete(f"{url}/5").json()["blocked_seeds"] == []
+
     def test_unknown_user_404s_rather_than_writing_nothing_silently(self, client: TestClient):
         assert client.post("/api/users/9999/blocked-seeds", json={"tmdb_id": 1}).status_code == 404
         assert client.delete("/api/users/9999/blocked-seeds/1").status_code == 404
