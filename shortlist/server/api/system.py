@@ -482,8 +482,8 @@ def _uninstall_message(result: dict, *, dry_run: bool) -> str:
 
 @_authed.post("/uninstall", response_model=UninstallOut)
 async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
-    """Restore every share filter snapshot, delete every Shortlist collection, disable every row and clear its
-    schedule so nothing rebuilds, and report.
+    """Delete every Shortlist collection, take Shortlist's entries out of every share filter, disable every row
+    and clear its schedule so nothing rebuilds, and report.
 
     `dry_run=true` previews the plan. The real run requires the confirmation string `UNINSTALL`.
     """
@@ -663,7 +663,7 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
         except Exception as e:
             return report(), per_user_events, e
 
-        # PHASE 3: put every account's share filters back.
+        # PHASE 3: take Shortlist's entries back out of every account's share filters.
         with state.sessions() as session:
             users = {u.id: u for u in session.query(User).all()}
             snapshots = [
@@ -723,14 +723,20 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
 
         written = RunReport(started_at=datetime.now(UTC), dry_run=body.dry_run)
 
-        def to_flush(snapshot: FilterSnapshot, remote) -> None:
+        def to_flush(snapshot: FilterSnapshot, diff: dict[str, tuple[str, str]]) -> None:
             # Both fields the flush can re-send, changed or not: the re-send is what makes Plex read them all again.
+            # A field left alone has nothing for the flush to put back.
             user = UserProfile(snapshot.username, snapshot.plex_account_id, UserType.SHARED)
-            fields = {
-                name: (remote.filters.get(name, ""), snapshot.filters.get(name, ""))
-                for name in RESTRICTED_FILTER_FIELDS
-            }
+            fields = {name: diff.get(name, ("", "")) for name in RESTRICTED_FILTER_FIELDS}
             filter_flush.record_filter_write(ctx, written, user, fields)
+
+        def filters_event(snapshot: FilterSnapshot, diff: dict[str, tuple[str, str]], **extra) -> dict:
+            return {
+                "user": snapshot.username,
+                "before": {name: before for name, (before, _after) in diff.items()},
+                **extra,
+                "dry_run": body.dry_run,
+            }
 
         total = len(targets)
         if total:
@@ -755,12 +761,12 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
         for i, (snapshot, remote) in enumerate(targets, 1):
             emit(f"[{i}/{total}] Restoring {snapshot.username}'s share filter on plex.tv…")
             try:
-                if restore_user_restrictions(ctx.plextv, snapshot, remote, dry_run=body.dry_run):
+                diff = restore_user_restrictions(ctx.plextv, snapshot, remote, dry_run=body.dry_run)
+                if diff:
                     restored += 1
-                    to_flush(snapshot, remote)
-                    per_user_events.append(
-                        {"user": snapshot.username, "restored_to": snapshot.filters, "dry_run": body.dry_run}
-                    )
+                    to_flush(snapshot, diff)
+                    now = {name: after for name, (_before, after) in diff.items()}
+                    per_user_events.append(filters_event(snapshot, diff, restored_to=now))
                     emit(f"    ✓ {snapshot.username} restored", done=restored, total=total)
             except Exception as e:
                 # One account must never abort the rest. The operator has already typed UNINSTALL, and
@@ -773,15 +779,10 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
                 # (rule 10). Only RestoreVerificationError means the write may have reached plex.tv;
                 # a failure before the PUT changed nothing and has nothing to record.
                 if isinstance(e, RestoreVerificationError):
-                    to_flush(snapshot, remote)
+                    to_flush(snapshot, e.diff)
+                    attempted = {name: after for name, (_before, after) in e.diff.items()}
                     per_user_events.append(
-                        {
-                            "user": snapshot.username,
-                            "attempted": e.attempted,
-                            "verified": False,
-                            "error": detail,
-                            "dry_run": body.dry_run,
-                        }
+                        filters_event(snapshot, e.diff, attempted=attempted, verified=False, error=detail)
                     )
                 emit(f"    ✗ {snapshot.username} could not be restored: {detail}")
 

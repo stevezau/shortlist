@@ -104,7 +104,7 @@ nobody sees anyone else's.
 - Plex can't hide rows from the server owner. The owner sees every row in each library's Collections
   tab and Recommended shelf, though not on their own Home screen.
 - Shortlist adds to each account's existing share filter and leaves the rest alone. It saves the
-  original filters first, and uninstall restores them.
+  original filters first, and uninstall removes only what Shortlist added.
 - It only changes collections it created (labelled `shortlist_*`), so Kometa collections and your own
   stay as they are.
 

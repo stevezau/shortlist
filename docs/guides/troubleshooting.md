@@ -175,8 +175,8 @@ play-history entry with one is skipped. Check that this machine's clock matches 
 
 ### Everything broke, get me out
 
-Settings → System → Danger zone → **Uninstall** restores every user's share filters from the
-pre-Shortlist snapshots and deletes every shortlist-labeled collection. Kometa's and other tools'
+Settings → System → Danger zone → **Uninstall** removes Shortlist's entries from every user's
+share filters, keeping your own, and deletes every shortlist-labeled collection. Kometa's and other tools'
 collections are never touched.
 
 ### Did anything drift out of sync?
@@ -191,7 +191,7 @@ Shortlist copies its whole database to `/config/backups` nightly at 3 AM by defa
 
 A backup holds settings and connections, rows and their audiences, the people Shortlist tracks, run
 history and each run's picks, the request inbox, and the copies of each person's original Plex share
-filters that Uninstall restores from. Those copies are the only record of how your server's sharing
+filters that Uninstall reads. Those copies are the only record of how your server's sharing
 looked before Shortlist touched it. Everything else you could rebuild by hand.
 
 - A restore takes effect when you restart the container. Shortlist saves a copy of the current
