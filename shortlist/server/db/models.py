@@ -738,6 +738,11 @@ class PickRow(Base):
     # not watch them watch it" and "they bailed immediately" are different facts.
     max_percent: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
+    @property
+    def source_list(self) -> list[str]:
+        """The source ids in `sources`; empty when none were recorded."""
+        return [source for source in (self.sources or "").split(",") if source]
+
 
 class RestrictionSnapshotRow(Base):
     __tablename__ = "restriction_snapshots"
