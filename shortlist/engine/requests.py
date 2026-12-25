@@ -1452,9 +1452,11 @@ def _request_one_seerr(
     except SeerrError as e:
         # A request failing is a footnote, never a run failure — the *seerr is optional plumbing.
         logger.warning("request for {!r} failed: {}", title.title, e)
-        status = {SeerrNotSentError: "skipped_not_sent", SeerrRefusedError: "skipped_refused"}.get(type(e), "error")
-        detail, slug = str(e), None
-        return _outcome(title, status, detail, slug, send_failed=True)
+        statuses: dict[type[SeerrError], RequestStatus] = {
+            SeerrNotSentError: "skipped_not_sent",
+            SeerrRefusedError: "skipped_refused",
+        }
+        return _outcome(title, statuses.get(type(e), "error"), str(e), send_failed=True)
     return _outcome(title, status, detail, slug)
 
 
