@@ -7,10 +7,14 @@ from urllib.parse import urlsplit
 
 from sqlalchemy import text
 
+from shortlist.engine.clients.search import EXA_SEARCH_URL
 from shortlist.server.db.models import Job
 from shortlist.server.settings_store import SettingsStore
 
 from .operation_models import AssistantChange, AssistantOperation
+
+# The engine names only Exa's search URL; approval compares hosts' base addresses.
+EXA_DESTINATION = EXA_SEARCH_URL.removesuffix("/search")
 
 
 def provider_destination(store: SettingsStore) -> str:

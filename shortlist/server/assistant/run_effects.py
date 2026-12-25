@@ -2,13 +2,13 @@
 
 from dataclasses import asdict
 
-from shortlist.engine.clients.search import DEFAULT_EXA_SEARCH_TYPE, EXA_SEARCH_TYPES
+from shortlist.engine.clients.search import DEFAULT_EXA_SEARCH_TYPE, EXA_SEARCH_TYPES, KEENABLE_DESTINATION
 from shortlist.engine.provider_calls import ProviderCall
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.rows import effective_row_sources
 from shortlist.server.services.request_actions import service_destination, target_snapshot
 
-from .generation import provider_destination
+from .generation import EXA_DESTINATION, provider_destination
 from .policy import ChangeError
 
 
@@ -40,9 +40,9 @@ def paid_effect_contract(config, store, intent, *, config_hash, configured: bool
                     raise ChangeError("invalid_selection", "Configure the selected Exa connection before a paid run.")
                 search_type = str(store.get("exa.search_type") or DEFAULT_EXA_SEARCH_TYPE)
                 search_type = search_type if search_type in EXA_SEARCH_TYPES else DEFAULT_EXA_SEARCH_TYPE
-                append("external_search", "exa", "https://api.exa.ai", search_type)
+                append("external_search", "exa", EXA_DESTINATION, search_type)
             elif mode == "keenable":
-                append("external_search", "keenable", "https://api.keenable.ai")
+                append("external_search", "keenable", KEENABLE_DESTINATION)
                 if provider in {"none", "null", ""}:
                     raise ChangeError("invalid_selection", "Keenable recommendations also require a configured model.")
             else:

@@ -10,6 +10,9 @@ from loguru import logger
 from pydantic import Field
 from sqlalchemy import select, text
 
+from shortlist.engine.clients.mdblist import API as MDBLIST_API
+from shortlist.engine.clients.tmdb import API as TMDB_API
+from shortlist.engine.clients.trakt import TRAKT_API
 from shortlist.server.assistant_auth import AuthorizationDenied, Capability, ResourceSelection, require_authorized
 from shortlist.server.assistant_auth.repository import require_current_grant_in_session
 from shortlist.server.db.models import CacheRow, Server, Setting
@@ -228,9 +231,9 @@ class ConnectionService:
                 )
             store = SettingsStore(session, self.state.secrets)
             fixed = {
-                "tmdb": "https://api.themoviedb.org/3",
-                "trakt": "https://api.trakt.tv",
-                "mdblist": "https://api.mdblist.com",
+                "tmdb": TMDB_API,
+                "trakt": TRAKT_API,
+                "mdblist": MDBLIST_API,
             }
             url_key = next((key for key in _CONNECTIONS[service][1] if key.endswith(".url")), None)
             destination = str(store.get(url_key) or "").rstrip("/") if url_key else fixed[service]

@@ -8,6 +8,10 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
+from shortlist.engine.clients.mdblist import API as MDBLIST_API
+from shortlist.engine.clients.search import KEENABLE_DESTINATION
+from shortlist.engine.clients.tmdb import API as TMDB_API
+from shortlist.engine.clients.trakt import TRAKT_API
 from shortlist.server.schema_base import PassthroughModel
 
 
@@ -44,7 +48,7 @@ def _has_secret(session: Session, key: str) -> bool:
 
 def configured_destinations(session: Session) -> list[ConfiguredDestination]:
     """List only supported services with exact current authorization destinations."""
-    from shortlist.server.assistant.generation import provider_destination
+    from shortlist.server.assistant.generation import EXA_DESTINATION, provider_destination
     from shortlist.server.services.request_actions import service_destination
     from shortlist.server.settings_store import SettingsStore
 
@@ -76,13 +80,13 @@ def configured_destinations(session: Session) -> list[ConfiguredDestination]:
         with suppress(ValueError):
             add("curator", "AI provider", ["ai", "image", "search"], provider_destination(store))
     if _has_secret(session, "exa.apikey"):
-        add("exa", "Exa search", ["search"], "https://api.exa.ai")
+        add("exa", "Exa search", ["search"], EXA_DESTINATION)
     if _has_secret(session, "tmdb.apikey"):
-        add("tmdb", "TMDB", ["connection check"], "https://api.themoviedb.org/3")
+        add("tmdb", "TMDB", ["connection check"], TMDB_API)
     if _has_secret(session, "trakt.client_id"):
-        add("trakt", "Trakt", ["connection check"], "https://api.trakt.tv")
+        add("trakt", "Trakt", ["connection check"], TRAKT_API)
     if _has_secret(session, "requests.mdblist.apikey"):
-        add("mdblist", "MDBList", ["connection check"], "https://api.mdblist.com")
+        add("mdblist", "MDBList", ["connection check"], MDBLIST_API)
     for service_id, label in (("plex", "Plex"), ("tautulli", "Tautulli")):
         url = str(store.get(f"{service_id}.url") or "")
         credential = "plex.token" if service_id == "plex" else "tautulli.apikey"
@@ -90,7 +94,7 @@ def configured_destinations(session: Session) -> list[ConfiguredDestination]:
             with suppress(ValueError):
                 add(service_id, label, ["connection check"], service_destination(url))
     if store.get("llm_web.search_provider") == "keenable":
-        add("keenable", "Keenable search", ["search"], "https://api.keenable.ai")
+        add("keenable", "Keenable search", ["search"], KEENABLE_DESTINATION)
     if store.get("searxng.url"):
         with suppress(ValueError):
             add("searxng", "SearXNG search", ["search"], service_destination(str(store.get("searxng.url"))))
