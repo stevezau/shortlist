@@ -3223,3 +3223,38 @@ class TestHealthJudgesAiAndTmdb:
         cell = _health(client, "TMDB")
 
         assert (cell["ok"], cell["detail"]) == (False, "not set")
+
+
+class TestRowScheduleAcrossPeople:
+    """Each person's copy of a row rebuilds on its own night, so one person's recent build says nothing
+    about another's."""
+
+    def _copy(self, client, slug: str, days_old: int) -> None:
+        built = datetime.now(UTC) - timedelta(days=days_old)
+        _pick(client.app, slug, built_at=built, tmdb_id=days_old + 1)
+        _on_plex(client.app, slug)
+
+    def _picked(self, client) -> dict:
+        rows = client.get("/api/support/row-schedule").json()["rows"]
+        return next(r for r in rows if r["slug"] == "picked")
+
+    def test_the_oldest_copy_on_plex_decides_the_age_and_whether_one_is_due(self, client):
+        with client.app.state.sessions() as session:
+            session.query(Collection).filter(Collection.slug == "picked").one().refresh_days = 8
+            session.query(User).filter(User.slug == "mike").one().enabled = True
+            session.commit()
+        self._copy(client, "sarah", 0)
+        self._copy(client, "mike", 20)
+        _enable(client)
+
+        row = self._picked(client)
+
+        assert (row["days_since_built"], row["due"]) == (20, True)
+        assert row["oldest_built_at"] < row["last_built_at"]
+
+    def test_a_switched_off_persons_old_copy_is_not_counted(self, client):
+        self._copy(client, "sarah", 0)
+        self._copy(client, "mike", 20)  # mike is not enabled
+        _enable(client)
+
+        assert self._picked(client)["days_since_built"] == 0

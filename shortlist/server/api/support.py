@@ -1221,6 +1221,27 @@ def _last_built(session) -> dict[str, datetime]:
     return dict(session.query(PickRow.collection_slug, built_at).group_by(PickRow.collection_slug).all())
 
 
+def _copy_build_dates(session) -> dict[str, tuple[datetime, datetime]]:
+    """Per row, when the oldest and the newest copy now on Plex had its contents chosen.
+
+    Each person's copy rebuilds on its own night, so the newest build alone hides a copy that is days older.
+    Only enabled people's live picks count: a copy that left Plex will never rebuild. A row with none (shared
+    rows have no personal picks) answers with its newest build for both.
+    """
+    enabled = {uid for (uid,) in session.query(User.id).filter(User.enabled.is_(True), CURRENT_PERSON)}
+    live = [pick_id for uid, ids in live_pick_ids(session).items() if uid in enabled for pick_id in ids]
+    built_at = func.max(func.coalesce(PickRow.built_at, PickRow.created_at))
+    copies: dict[str, list[datetime]] = {}
+    for slug, _user_id, built in (
+        session.query(PickRow.collection_slug, PickRow.user_id, built_at)
+        .filter(PickRow.id.in_(live))
+        .group_by(PickRow.collection_slug, PickRow.user_id)
+    ):
+        copies.setdefault(slug, []).append(built)
+    newest_anywhere = {slug: (built, built) for slug, built in _last_built(session).items()}
+    return newest_anywhere | {slug: (min(dates), max(dates)) for slug, dates in copies.items()}
+
+
 @_diagnostic("/support/row-schedule")
 def row_schedule(request: Request) -> dict:
     """When each row last rebuilt, and when it is next due.
@@ -1236,21 +1257,19 @@ def row_schedule(request: Request) -> dict:
         global_days = int(store.get("recommendations.refresh_days") or 0)
         global_hold = int(store.get("recommendations.idle_hold_days") or 0)
         global_template = str(store.get("row.name_template") or "")
-        last_built = _last_built(session)
+        build_dates = _copy_build_dates(session)
         out: list[dict] = []
         for c in session.query(Collection).order_by(Collection.sort_order, Collection.id).all():
             # 0 is "never refresh once built" — a frozen, pinned row, not a broken one.
             period, period_from = _effective_cadence(c, global_days, global_template)
             hold, hold_from = _effective_hold(c, global_hold)
-            built = last_built.get(c.slug)
+            oldest, newest = build_dates.get(c.slug, (None, None))
             # CALENDAR days, the unit `_held_for_idle` and `_is_refresh_night` both count in.
             # `(now - built).days` floors on elapsed 24h periods instead, so a row built later in the
             # UTC day than the moment this is read prints one day younger than the engine believes —
             # a row showing `age 27d` against `hold 28d` reads as "still held" on the night it in
             # fact rebuilds, in the one readout whose job is explaining why nothing happened.
-            days_since = (
-                (datetime.now(UTC).date() - built.replace(tzinfo=built.tzinfo or UTC).date()).days if built else None
-            )
+            days_since = (datetime.now(UTC).date() - utc(oldest).date()).days if oldest else None
             out.append(
                 {
                     "slug": c.slug,
@@ -1263,11 +1282,12 @@ def row_schedule(request: Request) -> dict:
                     # answer here rather than only in that user's run trace.
                     "idle_hold_days": hold,
                     "idle_hold_source": hold_from,
-                    "last_built_at": iso_utc(built),
+                    "last_built_at": iso_utc(newest),
+                    "oldest_built_at": iso_utc(oldest),
                     "days_since_built": days_since,
-                    # The actionable bit: a setting change does not reach the row until this is true.
+                    # Judged on the oldest copy: its owner is the one waiting longest.
                     "due": bool(period and days_since is not None and days_since >= period),
-                    "never_built": built is None,
+                    "never_built": newest is None,
                 }
             )
         _audit(session, "row-schedule", {"rows": len(out)})
@@ -1275,7 +1295,7 @@ def row_schedule(request: Request) -> dict:
     block = _stamp(_Block("row schedule"))
     block.rule()
     block.table(
-        ["row", "rebuilds", "hold", "last built", "age", "due"],
+        ["row", "rebuilds", "hold", "oldest", "newest", "age", "due"],
         [
             [
                 r["slug"],
@@ -1283,18 +1303,20 @@ def row_schedule(request: Request) -> dict:
                 # The column exists so "due but nothing happened" is answerable from the pasted
                 # block, not only from that one person's run trace.
                 "-" if not r["idle_hold_days"] else f"{r['idle_hold_days']}d",
+                (r["oldest_built_at"] or "never")[:10],
                 (r["last_built_at"] or "never")[:10],
                 "-" if r["days_since_built"] is None else f"{r['days_since_built']}d",
                 "YES" if r["due"] else "no",
             ]
             for r in out
         ],
-        [16, 15, 6, 12, 6, 5],
+        [14, 14, 4, 10, 10, 4, 3],
     )
     stale = [r["slug"] for r in out if r["rebuild_every_days"] and not r["due"] and r["days_since_built"] is not None]
     if stale:
         block.rule()
-        block.line("NOTE: a setting change does not affect a row until it next rebuilds.")
+        block.line("NOTE: each person's copy rebuilds on its own night. Some changes to a row's")
+        block.line("settings rebuild it on its next run; the rest wait for that night.")
     # A row is rebuilt on its due night, so at its NEXT due night its age is exactly its cadence —
     # and the ceiling releases at >=. A hold therefore only ever bites when it is strictly GREATER
     # than the cadence, and `hold == cadence` is a plausible thing to configure (both controls offer
