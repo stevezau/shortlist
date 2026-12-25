@@ -257,7 +257,7 @@ export function StepCurator({ data, update }: StepProps) {
                 placeholder={selected.defaultModel}
                 models={modelOptions}
                 loading={models.isFetching}
-                error={models.isError}
+                error={models.isError || models.data?.availability === "unavailable"}
                 onChange={edit("model", setModel)}
               />
             </div>

@@ -478,7 +478,7 @@ export function ConnectionCard({
                       placeholder={field.placeholder}
                       models={modelOptions}
                       loading={models.isLoading}
-                      error={models.isError}
+                      error={models.isError || models.data?.availability === "unavailable"}
                       onChange={(v) =>
                         setValues((prev) => ({ ...prev, [field.key]: v }))
                       }

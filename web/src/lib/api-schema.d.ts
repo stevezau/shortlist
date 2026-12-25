@@ -1550,8 +1550,8 @@ export interface paths {
          *     setting, and a redacted key means use the saved key. The saved key is used only for the saved provider and
          *     server address. The key builds the client in memory only and is never logged.
          *
-         *     Best effort: no key yet, an offline Ollama, or a provider without a models endpoint returns an empty
-         *     list, and the UI falls back to a free-text field.
+         *     Best effort: a list that can't be read still answers 200 with no models and `availability: "unavailable"`,
+         *     and the model can be typed. `disabled` means there is no AI provider to ask.
          */
         post: operations["curator_models_api_settings_curator_models_post"];
         delete?: never;
@@ -4857,6 +4857,11 @@ export interface components {
          *     and its model ids. Best-effort: `models` is empty when the provider cannot be asked.
          */
         CuratorModelsOut: {
+            /**
+             * Availability
+             * @enum {string}
+             */
+            availability: "available" | "disabled" | "unavailable";
             /** Models */
             models: string[];
             /** Provider */
