@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from shortlist.engine.models import RequestConfig
 from shortlist.server.api.offload import off_loop
-from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+from shortlist.server.db.assistant_models import AssistantRequestDispatch
 from shortlist.server.db.models import Event, RequestCandidate
 from shortlist.server.services import request_actions
 from tests.integration.requests_support import _RADARR, FakeArr, _fake_requests_ctx, client  # noqa: F401

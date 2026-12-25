@@ -13,13 +13,13 @@ from shortlist.engine.models import ArrTarget, RequestConfig
 from shortlist.server.assistant.changes import ChangeError, ChangeService
 from shortlist.server.assistant.maintenance_adapter import MaintenanceAdapter, MaintenanceIntent
 from shortlist.server.assistant.monitoring import MonitoringService
-from shortlist.server.assistant.operation_models import AssistantChange
 from shortlist.server.assistant.request_adapter import RequestAdapter, RequestIntent
 from shortlist.server.assistant.row_adapter import RowAdapter
 from shortlist.server.assistant.settings_adapter import SettingsAdapter, SettingsIntent, validate_assistant_values
 from shortlist.server.assistant.setup_adapter import SetupAdapter, ThemeRowIntent
 from shortlist.server.assistant.theme_adapter import ThemeAdapter, ThemeIntent
 from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantContext, GrantPreset
+from shortlist.server.db.assistant_models import AssistantChange
 from shortlist.server.db.models import (
     CacheRow,
     Collection,

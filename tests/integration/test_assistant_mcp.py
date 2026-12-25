@@ -767,8 +767,8 @@ def test_rich_discovery_tools_serialize_and_enforce_the_settings_group(tmp_path,
 
 @pytest.mark.parametrize("credential_kind", ["local", "oauth"])
 def test_created_row_is_available_with_same_bearer_and_without_scope_widening(tmp_path, monkeypatch, credential_kind):
-    from shortlist.server.assistant.operation_models import AssistantOperation
     from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES
+    from shortlist.server.db.assistant_models import AssistantOperation
     from shortlist.server.db.models import User
 
     constraints = GrantConstraints(person_ids=frozenset({10}), library_keys=frozenset({"1"}))

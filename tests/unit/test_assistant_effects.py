@@ -9,7 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from shortlist.server.assistant import run_effects
-from shortlist.server.assistant.budgets import AssistantBudget, reserve_provider_calls
+from shortlist.server.assistant.budgets import reserve_provider_calls
 from shortlist.server.assistant.policy import ChangeError
 from shortlist.server.assistant.row_effects import (
     convergence_effect,
@@ -24,6 +24,7 @@ from shortlist.server.assistant.row_effects import (
 from shortlist.server.assistant.run_effects import paid_effect_contract
 from shortlist.server.assistant.runtime import settings_from_environment
 from shortlist.server.assistant_auth.destinations import provider_destination
+from shortlist.server.db.assistant_models import AssistantBudget
 from shortlist.server.db.models import Collection, Job
 from shortlist.server.services import collection_reconcile, jobs, user_sync
 

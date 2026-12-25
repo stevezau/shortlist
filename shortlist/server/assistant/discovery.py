@@ -16,10 +16,8 @@ from sqlalchemy import select
 
 from shortlist import __version__
 from shortlist.engine.clients.http_retry import without_url_credentials
-from shortlist.server.assistant.budgets import AssistantBudget
 from shortlist.server.assistant.contracts import ToolResult
 from shortlist.server.assistant.guides import GUIDES
-from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
 from shortlist.server.assistant.snapshots import audience_ids, column_values
 from shortlist.server.assistant_auth import (
     AuthorizationDenied,
@@ -34,6 +32,7 @@ from shortlist.server.catalogs.templates import (
     ROW_FIELD_DEFINITIONS,
     get_template_catalog,
 )
+from shortlist.server.db.assistant_models import AssistantBudget, AssistantChange, AssistantOperation
 from shortlist.server.db.models import Collection, Setting, Theme, ThemeHistory, User
 from shortlist.server.services.person_row_overrides import read_person_row_override_in_session
 from shortlist.server.services.row_views import ai_instructions_view, live_avoid_rows

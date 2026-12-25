@@ -1,4 +1,8 @@
-"""Durable assistant proposals and receipts; execution uses the existing jobs table."""
+"""The assistant's tables: proposals, receipts, acquisition claims and provider budgets.
+
+They live with the schema rather than in `assistant/` because the core reads the claims whether or not the
+assistant is on.
+"""
 
 from __future__ import annotations
 
@@ -117,3 +121,12 @@ class AssistantRunCall(Base):
     status: Mapped[str] = mapped_column(String(32), default="external_started")
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AssistantBudget(Base):
+    """Lifetime reservations; an uncertain external result consumes its reservation."""
+
+    __tablename__ = "assistant_budgets"
+
+    grant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    provider_calls_reserved: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

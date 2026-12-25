@@ -15,7 +15,6 @@ from sqlalchemy import event, func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine.timestamps import as_utc
-from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation, AssistantOperationKey
 from shortlist.server.assistant.policy import (
     AccessRequirements,
     AuthGrantPolicy,
@@ -25,6 +24,7 @@ from shortlist.server.assistant.policy import (
     owns,
 )
 from shortlist.server.assistant_auth import Capability, StoredGrantIdentity
+from shortlist.server.db.assistant_models import AssistantChange, AssistantOperation, AssistantOperationKey
 from shortlist.server.db.models import Collection, Job, Run, iso_utc
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.local_effects import LOCAL_STEP_KINDS, without_local_steps

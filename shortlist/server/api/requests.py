@@ -1050,7 +1050,7 @@ async def send_requests(body: RequestAction, request: Request, auth: Annotated[d
             failed_statuses = ("error", "skipped_not_sent", "skipped_refused")
             failed = any(outcome["status"] in failed_statuses for outcome in outcomes)
             with state.sessions() as session:
-                from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+                from shortlist.server.db.assistant_models import AssistantRequestDispatch
 
                 settle_unfinished_claims(
                     session,
@@ -1124,7 +1124,7 @@ def acquisition_claims(
     offset: Annotated[int, Query(ge=0, le=100000)] = 0,
 ) -> dict:
     """Show the uncertain acquisition outcomes the owner must check."""
-    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+    from shortlist.server.db.assistant_models import AssistantRequestDispatch
     from shortlist.server.services.request_actions import acquisition_review_token
 
     with request.app.state.sessions() as session:
@@ -1164,7 +1164,7 @@ def release_acquisition_claim(
     owner: BrowserOwnerDep,
 ) -> dict:
     """Release an exact terminal claim after the owner has checked the remote destination."""
-    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+    from shortlist.server.db.assistant_models import AssistantRequestDispatch
     from shortlist.server.services.request_actions import acquisition_review_token
 
     with request.app.state.sessions() as session:
@@ -1210,7 +1210,7 @@ def request_again(candidate_id: int, request: Request, owner: BrowserOwnerDep) -
     request of its title. A claim still in flight or of unknown outcome keeps its own review, so the
     request is refused while one exists. Shortlist's own auto-send may send the title on the next run.
     """
-    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+    from shortlist.server.db.assistant_models import AssistantRequestDispatch
 
     with request.app.state.sessions() as session:
         session.execute(text("BEGIN IMMEDIATE"))

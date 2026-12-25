@@ -21,9 +21,9 @@ from shortlist.server.assistant.changes import (
     EffectIntent,
     fingerprint,
 )
-from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
 from shortlist.server.assistant.runtime import build_change_service
 from shortlist.server.assistant_auth import GrantConstraints
+from shortlist.server.db.assistant_models import AssistantChange, AssistantOperation
 from shortlist.server.db.models import Collection, Event, Job, Run, Setting
 from tests.db_helpers import create_schema, disposing_engine
 

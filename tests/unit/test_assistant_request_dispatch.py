@@ -7,8 +7,8 @@ from sqlalchemy import select
 
 from shortlist.server.assistant import request_adapter
 from shortlist.server.assistant.changes import ChangeError
-from shortlist.server.assistant.operation_models import AssistantOperation, AssistantRequestDispatch
 from shortlist.server.assistant.request_adapter import dispatch_assistant_requests
+from shortlist.server.db.assistant_models import AssistantOperation, AssistantRequestDispatch
 from shortlist.server.db.models import Collection, Event, Job, RequestCandidate, Server
 from shortlist.server.services.request_actions import recently_refused_requests
 from shortlist.server.settings_store import SettingsStore

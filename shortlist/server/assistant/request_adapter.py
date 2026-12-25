@@ -13,11 +13,11 @@ from sqlalchemy import select, text
 from shortlist.engine.requests import request_titles_by_row
 from shortlist.server.assistant.changes import AccessRequirements, DomainPlan, DomainResult, EffectIntent, fingerprint
 from shortlist.server.assistant.contracts import StrictModel
-from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation, AssistantRequestDispatch
 from shortlist.server.assistant.policy import AuthGrantPolicy, ChangeError
 from shortlist.server.assistant.snapshots import settings_revision, table_snapshot
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.repository import StoredGrantIdentity, require_current_grant_in_session
+from shortlist.server.db.assistant_models import AssistantChange, AssistantOperation, AssistantRequestDispatch
 from shortlist.server.db.models import Job, RequestCandidate
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit

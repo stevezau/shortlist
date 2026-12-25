@@ -7,8 +7,8 @@ from datetime import datetime, timedelta
 from sqlalchemy import delete, exists
 from sqlalchemy.orm import Session
 
-from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
 from shortlist.server.assistant_auth.retention import prune_oauth_state
+from shortlist.server.db.assistant_models import AssistantChange, AssistantOperation
 
 #: How long an expired, never-applied plan stays inspectable before it is dropped.
 UNAPPLIED_CHANGE_RETENTION = timedelta(days=7)

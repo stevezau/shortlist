@@ -5,7 +5,6 @@ from datetime import UTC, datetime, timedelta, timezone
 import pytest
 from sqlalchemy import event
 
-from shortlist.server.assistant.budgets import AssistantBudget
 from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset, StoredGrantIdentity
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.models import (
@@ -22,6 +21,7 @@ from shortlist.server.assistant_auth.repository import (
     GrantUpdateNotFound,
     require_current_grant_in_session,
 )
+from shortlist.server.db.assistant_models import AssistantBudget
 from shortlist.server.db.models import Event
 
 NOW = datetime(2026, 10, 5, tzinfo=UTC)

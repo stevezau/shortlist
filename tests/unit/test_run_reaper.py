@@ -325,7 +325,7 @@ def test_a_send_job_that_boot_gives_up_on_frees_the_titles_it_had_reserved(
     tmp_path: Path, boot: Callable[[Path], TestClient]
 ):
     """Stale jobs are failed before claims are recovered, or the claim waits for the restart after this one."""
-    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+    from shortlist.server.db.assistant_models import AssistantRequestDispatch
     from shortlist.server.db.models import Job
 
     first = boot(tmp_path)

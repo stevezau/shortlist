@@ -1153,8 +1153,8 @@ def _keep_assistant_outcomes(session: Session, runs: list[Run]) -> None:
     if not runs:
         return
     # Imported here: the assistant package imports this module.
-    from shortlist.server.assistant.operation_models import AssistantOperation
     from shortlist.server.assistant.run_spend import run_outcome_status, run_usages
+    from shortlist.server.db.assistant_models import AssistantOperation
 
     operation_ids = {run.id: (run.stats or {}).get("assistant_actor", {}).get("operation_id") for run in runs}
     usages = run_usages(session, operation_ids)

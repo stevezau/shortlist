@@ -20,10 +20,10 @@ import pytest
 from fastapi import FastAPI, Request
 
 from shortlist.engine.delivery import row_marker
-from shortlist.server.assistant.operation_models import AssistantChange
 from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
+from shortlist.server.db.assistant_models import AssistantChange
 from shortlist.server.db.models import (
     CacheRow,
     Collection,
@@ -1269,7 +1269,7 @@ def test_mcp_sdk_person_row_mute_removes_only_the_selected_persons_row(tmp_path,
 
 def test_mcp_sdk_verified_paused_theme_setup_needs_no_ai_provider_or_capability(tmp_path, monkeypatch):
     """A supplied fixed theme is not provider authoring, and pausing prevents later top-ups."""
-    from shortlist.server.assistant.budgets import AssistantBudget
+    from shortlist.server.db.assistant_models import AssistantBudget
     from shortlist.server.db.models import Job
 
     delegated_without_generation = ASSISTANT_CAPABILITIES - {Capability.AI_GENERATE}
