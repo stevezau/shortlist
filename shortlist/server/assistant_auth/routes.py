@@ -6,13 +6,15 @@ import json
 import secrets
 import time
 from collections import deque
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from authlib.oauth2.rfc6749 import OAuth2Error
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from shortlist.server.auth import BrowserOwnerDep
@@ -582,19 +584,31 @@ def create_oauth_router(
             location = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(query), parsed.fragment))
         return {"redirect_to": location}
 
-    @router.post("/token")
-    async def token(request: Request) -> JSONResponse:
+    async def answer_form(
+        request: Request,
+        endpoint: str,
+        respond: Callable[[ASGIAuthorizationServer, PreparedOAuthRequest], Response],
+    ) -> Response:
         current_oauth = oauth or _runtime(request).oauth
         authorization_server = ASGIAuthorizationServer(current_oauth)
-        prepared = await PreparedOAuthRequest.from_starlette(request, canonical_url=f"{current_oauth.issuer}/token")
-        return await run_in_threadpool(authorization_server.create_token_response, prepared)
+        try:
+            prepared = await PreparedOAuthRequest.from_starlette(
+                request, canonical_url=f"{current_oauth.issuer}/{endpoint}"
+            )
+        except OAuth2Error as error:
+            # Raised before Authlib's own error handling starts, which would otherwise make this a 500.
+            return authorization_server.handle_response(*error())
+        return await run_in_threadpool(respond, authorization_server, prepared)
+
+    @router.post("/token")
+    async def token(request: Request) -> JSONResponse:
+        return await answer_form(request, "token", lambda server, form: server.create_token_response(form))
 
     @router.post("/revoke")
     async def revoke(request: Request) -> JSONResponse:
-        current_oauth = oauth or _runtime(request).oauth
-        authorization_server = ASGIAuthorizationServer(current_oauth)
-        prepared = await PreparedOAuthRequest.from_starlette(request, canonical_url=f"{current_oauth.issuer}/revoke")
-        return await run_in_threadpool(authorization_server.create_endpoint_response, "revocation", prepared)
+        return await answer_form(
+            request, "revoke", lambda server, form: server.create_endpoint_response("revocation", form)
+        )
 
     @router.post("/register", status_code=201)
     def register(request: Request, body: DynamicClientRegistrationIn) -> dict[str, Any]:

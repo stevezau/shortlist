@@ -1,6 +1,7 @@
 """Browser-facing assistant auth route behavior."""
 
 from collections.abc import Iterator
+from types import SimpleNamespace
 from urllib.parse import urljoin
 
 import pytest
@@ -132,3 +133,22 @@ def test_authorize_redirect_resolves_to_spa_consent_under_the_same_base_path(bas
     assert response.status_code == 303
     resolved = urljoin(str(response.request.url), response.headers["location"])
     assert resolved == f"https://media.example{base_path}/assistant/consent?{query}"
+
+
+@pytest.mark.parametrize("path", ["/assistant/oauth/token", "/assistant/oauth/revoke"])
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(b"grant_type=" + b"a" * 17_000, id="too-large"),
+        pytest.param("grant_type=caf\u00e9".encode(), id="not-ascii"),
+        pytest.param("&".join(f"field{n}=1" for n in range(21)).encode(), id="too-many-fields"),
+    ],
+)
+def test_a_form_that_cannot_be_read_is_an_oauth_error(path: str, body: bytes) -> None:
+    app = FastAPI()
+    app.include_router(create_oauth_router(oauth=SimpleNamespace(issuer="http://testserver/assistant/oauth")))
+    with TestClient(app) as client:
+        response = client.post(path, content=body, headers={"content-type": "application/x-www-form-urlencoded"})
+
+    assert response.status_code == 400
+    assert response.json()["error"] == "invalid_request"
