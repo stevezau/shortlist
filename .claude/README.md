@@ -71,7 +71,8 @@ Each agent uses the cheapest model that does its job well.
 - **Who's waiting:** `needs reply` means someone is waiting on the owner; `waiting response` means the bot asked
   the author for details. Unanswered requests close after three weeks.
 - **`@claude`:** the owner can comment `@claude` on any issue or PR to plan or build it on a fresh runner.
-  A run is read-only unless the comment starts with `go`. Nobody else's comment starts it ([claude.yml](../.github/workflows/claude.yml)).
+  A run is read-only unless `@claude` is followed by `go`, alone or with punctuation (`@claude go, answers: 1 yes`).
+  Nobody else's comment starts it ([claude.yml](../.github/workflows/claude.yml)).
 
 ### What keeps the bots safe
 
