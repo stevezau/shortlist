@@ -60,7 +60,7 @@ updates:
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
 
-  # The Claude Code CLI the issue bot runs (.github/workflows/triage.yml), pinned by its lockfile.
+  # The Claude Code CLI the issue bot (triage.yml) and ai-review.yml run, pinned by its lockfile.
   - package-ecosystem: npm
     directory: /.github/issue-bot
     schedule:
