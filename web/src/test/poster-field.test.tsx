@@ -5,6 +5,8 @@ import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PosterField } from "@/components/rows/poster-field";
+import type * as ApiModule from "@/lib/api";
+import { queryKeys } from "@/lib/queries";
 import type { PosterInput } from "@/lib/types";
 
 const getImageProvider = vi.fn(() =>
@@ -19,16 +21,19 @@ const uploadPosterImage = vi.fn();
 const deletePosterImage = vi.fn();
 const previewPoster = vi.fn();
 
-vi.mock("@/lib/api", () => ({
-  api: {
-    getImageProvider: () => getImageProvider(),
-    uploadPosterImage: (id: number, file: File) => uploadPosterImage(id, file),
-    deletePosterImage: (id: number) => deletePosterImage(id),
-    previewPoster: (id: number, body: PosterInput) => previewPoster(id, body),
-    posterImageUrl: (id: number) => `/img/${id}`,
-  },
-  apiErrorMessage: (_e: unknown, fallback: string) => fallback,
-}));
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof ApiModule>();
+  return {
+    ...actual,
+    api: {
+      getImageProvider: () => getImageProvider(),
+      uploadPosterImage: (id: number, file: File) => uploadPosterImage(id, file),
+      deletePosterImage: (id: number) => deletePosterImage(id),
+      previewPoster: (id: number, body: PosterInput) => previewPoster(id, body),
+      posterImageUrl: (id: number) => `/img/${id}`,
+    },
+  };
+});
 
 function renderField(
   poster: Partial<PosterInput>,
@@ -56,6 +61,7 @@ function renderField(
       />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 describe("PosterField", () => {
@@ -67,11 +73,14 @@ describe("PosterField", () => {
     expect(screen.getByText("AI image")).toBeInTheDocument();
   });
 
-  it("shows the text fields for the built-in text poster (no provider gate)", () => {
-    renderField({ mode: "text" });
+  it("shows the text fields for the built-in text poster (no provider gate)", async () => {
+    const client = renderField({ mode: "text" });
+    // The warning can only appear once the provider has answered that it can't make images.
+    await waitFor(() => expect(client.getQueryState(queryKeys.imageProvider)?.status).toBe("success"));
+
     expect(screen.getByLabelText("Title text")).toBeInTheDocument();
     expect(screen.getByLabelText("Art style")).toBeInTheDocument();
-    expect(screen.queryByText("no images here")).not.toBeInTheDocument();
+    expect(screen.queryByText(/no images here/)).not.toBeInTheDocument();
   });
 
   it("lists the season placeholders beside a seasonal row's poster text", () => {
