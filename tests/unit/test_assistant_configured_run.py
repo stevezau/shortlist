@@ -109,12 +109,9 @@ def test_manage_configured_run_uses_saved_effects_without_spending_legacy_quota(
             "include_shared": False,
         }
         assert session.get(AssistantBudget, "configured-grant") is None
-    call = ProviderCall(
-        kind="native_search", provider="openai", destination="https://api.openai.com/v1", model=OPENAI_DEFAULT_MODEL
-    )
-    with guard(call):
+    with guard(_planned_call()):
         pass
-    with guard(call):
+    with guard(_planned_call()):
         pass
     with run_env.sessions() as session:
         assert session.get(AssistantBudget, "configured-grant") is None
@@ -196,29 +193,66 @@ def test_configured_image_and_acquisition_follow_saved_descriptors_and_per_run_c
         assert len(list(session.scalars(select(AssistantRequestDispatch)))) == 2
 
 
-@pytest.mark.parametrize("mutation", ["role", "revoke", "model"])
-def test_configured_guard_rechecks_current_role_and_settings_before_each_effect(run_env, mutation):
+def _planned_call(**change) -> ProviderCall:
+    """The one call the saved configuration permits."""
+    planned = {
+        "kind": "native_search",
+        "provider": "openai",
+        "destination": "https://api.openai.com/v1",
+        "model": OPENAI_DEFAULT_MODEL,
+    }
+    return ProviderCall(**planned | change)
+
+
+def _grant_constraints(session, **change) -> None:
+    grant = session.get(AssistantGrant, "configured-grant")
+    constraints = {**grant.constraints, **change}
+    grant.constraints = {key: value for key, value in constraints.items() if value is not None}
+
+
+@pytest.mark.parametrize(
+    ("mutation", "refusal"),
+    [
+        ("role-view", "access role does not permit|Manage Shortlist access"),
+        ("role-removed", "require current Manage Shortlist access"),
+        ("revoke", "revoked or missing"),
+        ("settings", "configuration or resolved scope changed"),
+    ],
+)
+def test_configured_guard_rechecks_current_role_and_settings_before_each_effect(run_env, mutation, refusal):
     _receipt, guard = _configured_run(run_env)
+    with guard(_planned_call()):
+        pass
     with run_env.sessions() as session:
-        grant = session.get(AssistantGrant, "configured-grant")
-        if mutation == "role":
-            grant.constraints = {**grant.constraints, "basic_access_v1": "view"}
+        if mutation == "role-view":
+            _grant_constraints(session, basic_access_v1="view")
+        elif mutation == "role-removed":
+            # A grant with no role marker passes every other check: only the configured-run one refuses it.
+            _grant_constraints(session, basic_access_v1=None)
         elif mutation == "revoke":
-            grant.revoked_at = datetime.now(UTC)
+            session.get(AssistantGrant, "configured-grant").revoked_at = datetime.now(UTC)
         else:
             SettingsStore(session, run_env.secrets).set_in_transaction("curator.model", "different-model")
         session.commit()
-    call = ProviderCall(
-        kind="native_search", provider="openai", destination="https://api.openai.com/v1", model="gpt-4o-mini"
-    )
-    with pytest.raises((ChangeError, PermissionError)), guard(call):
+
+    with pytest.raises((ChangeError, PermissionError), match=refusal), guard(_planned_call()):
         pytest.fail("a changed grant or provider setting entered external I/O")
 
 
-@pytest.mark.parametrize("mutation", ["token", "destination", "model"])
-def test_configured_guard_keeps_token_ceiling_and_exact_provider_identity(run_env, mutation):
+@pytest.mark.parametrize(
+    ("change", "refusal"),
+    [
+        ("token", "missing permission: history.providers"),
+        ("destination", "destination was not approved"),
+        ("model", "model, or destination was not approved"),
+    ],
+)
+def test_configured_guard_keeps_token_ceiling_and_exact_provider_identity(run_env, change, refusal):
     receipt, guard = _configured_run(run_env)
-    if mutation == "token":
+    with guard(_planned_call()):
+        pass
+    call = _planned_call()
+    if change == "token":
         with run_env.sessions() as session:
             run = session.get(Run, receipt["result"]["run_id"])
             actor = dict(run.stats["assistant_actor"])
@@ -229,11 +263,10 @@ def test_configured_guard_keeps_token_ceiling_and_exact_provider_identity(run_en
             ]
             run.stats = {**run.stats, "assistant_actor": actor}
             session.commit()
-    call = ProviderCall(
-        kind="native_search",
-        provider="openai",
-        destination="https://elsewhere.invalid" if mutation == "destination" else "https://api.openai.com/v1",
-        model="different-model" if mutation == "model" else "gpt-4o-mini",
-    )
-    with pytest.raises((ChangeError, PermissionError)), guard(call):
+    elif change == "destination":
+        call = _planned_call(destination="https://elsewhere.invalid")
+    else:
+        call = _planned_call(model="different-model")
+
+    with pytest.raises((ChangeError, PermissionError), match=refusal), guard(call):
         pytest.fail("token scope or exact provider identity was bypassed")

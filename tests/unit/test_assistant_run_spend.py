@@ -4,6 +4,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from threading import Barrier
 
 import pytest
 from sqlalchemy import select
@@ -178,7 +179,10 @@ def test_runtime_descriptor_cannot_exceed_the_exact_contract(run_env, change):
 def test_parallel_calls_cannot_overrun_one_remaining_reservation(run_env):
     _principal, _service, _receipt, guard = _paid_run(run_env, calls=1)
 
+    together = Barrier(2, timeout=5)
+
     def call():
+        together.wait()
         try:
             with guard(_call()):
                 return "entered"
