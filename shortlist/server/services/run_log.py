@@ -11,7 +11,7 @@ from __future__ import annotations
 import threading
 from collections import OrderedDict, deque
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from datetime import UTC, datetime
 
 from loguru import logger
@@ -89,10 +89,7 @@ def capture_warnings(run_id: int, sink: Callable[[dict], None]) -> Iterator[None
         with logger.contextualize(**{_RUN_KEY: run_id}):
             yield
     finally:
-        # A live log-level change mid-run rebuilds loguru's sinks with a blanket `logger.remove()`,
-        # which takes this handler with it; the rest of that run's warnings reach the container only.
-        with suppress(ValueError):
-            logger.remove(handler_id)
+        logger.remove(handler_id)
 
 
 def _parse_ts(value: str | None) -> datetime:

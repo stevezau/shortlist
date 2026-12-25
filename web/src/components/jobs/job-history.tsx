@@ -1,7 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { ChevronRight, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
@@ -10,6 +12,7 @@ import { isInFlight } from "@/lib/job-activity";
 import { fieldRows } from "@/lib/job-fields";
 import { jobDuration, jobStatusLabel, jobStatusTone } from "@/lib/job-status";
 import type { Job } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 /** What it was asked to do, what came back, and why it failed — so a failure is diagnosable here
  *  rather than in the container log. */
@@ -54,48 +57,65 @@ export function JobDetail({ job }: { job: Job }) {
   );
 }
 
-/** One expandable row per past run of a single job kind. */
-function HistoryRow({ job, first }: { job: Job; first: boolean }) {
+/**
+ * One job run as an expandable line, for the activity feed and for one kind's history.
+ *
+ * `label` names the job where the list mixes kinds. With it the line carries an extra column, so its
+ * status drops to a second line on a phone and its detail and duration wait for a wider screen.
+ */
+export function JobOutcomeRow({ job, label, first }: { job: Job; label?: string; first: boolean }) {
   const [open, setOpen] = useState(false);
+  const labelled = label !== undefined;
   return (
     <div className={first ? "" : "border-t"}>
       <button
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        className="flex w-full items-center gap-3 px-4 py-2 text-left text-sm hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 text-left text-sm hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <ChevronRight
           aria-hidden="true"
           className={`size-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`}
         />
         {job.status === "failed" && (
-          <TriangleAlert
-            aria-hidden="true"
-            className="size-4 shrink-0 text-destructive-text"
-          />
+          <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-destructive-text" />
         )}
         {job.status === "running" && (
-          <span
-            aria-hidden="true"
-            className="size-2 shrink-0 animate-pulse rounded-full bg-primary"
-          />
+          <span aria-hidden="true" className="size-2 shrink-0 animate-pulse rounded-full bg-primary" />
         )}
+        {/* Which JOB this was, in the same words as the Jobs tab — the raw kind (`sync.check`) means
+            nothing to someone reading their own server's history. */}
+        {labelled && <span className="min-w-0 flex-1 font-medium sm:w-36 sm:flex-none lg:w-48">{label}</span>}
+        {/* w-44, not w-32: the longest status ("Failed after 3 attempts", 146px) was clipped to
+            "Failed after 3 atte…" at EVERY width — the one column here whose text must survive. */}
         <span
-          className={`w-40 shrink-0 truncate ${jobStatusTone(job.status)}`}
-          data-testid="history-status"
+          className={cn(
+            labelled ? "order-1 w-full pl-7 sm:order-none sm:w-44 sm:shrink-0 sm:pl-0" : "w-40 shrink-0 truncate",
+            jobStatusTone(job.status),
+          )}
+          data-testid={labelled ? undefined : "history-status"}
         >
           {jobStatusLabel(job)}
         </span>
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">
+        {/* In the feed, detail and duration only from `lg`: below it, five columns plus a 240px nav rail
+            leave the detail ~30px, which truncates to nothing while pushing the row past the viewport. */}
+        <span className={cn("min-w-0 flex-1 truncate text-muted-foreground", labelled && "hidden lg:block")}>
           {job.detail || job.error || "—"}
         </span>
         {jobDuration(job) && (
-          <span className="hidden shrink-0 tabular-nums text-muted-foreground sm:block">
+          <span
+            className={cn(
+              "hidden shrink-0 tabular-nums text-muted-foreground",
+              labelled ? "ml-auto lg:ml-0 lg:block" : "sm:block",
+            )}
+          >
             {jobDuration(job)}
           </span>
         )}
-        <span className="shrink-0 whitespace-nowrap text-muted-foreground">
+        {/* `ml-auto` keeps the time hard right on the narrow layout, where the flex-1 detail that
+            normally does the pushing is hidden. */}
+        <span className={cn("shrink-0 whitespace-nowrap text-muted-foreground", labelled && "ml-auto lg:ml-0")}>
           {job.created_at ? timeAgo(job.created_at) : "—"}
         </span>
       </button>
@@ -103,6 +123,9 @@ function HistoryRow({ job, first }: { job: Job; first: boolean }) {
     </div>
   );
 }
+
+/** How many past runs one page of a job's history holds. */
+const HISTORY_PAGE = 50;
 
 /**
  * Every previous run of ONE job kind.
@@ -112,15 +135,22 @@ function HistoryRow({ job, first }: { job: Job; first: boolean }) {
  * other one off the end of it.
  */
 export function JobHistory({ kind }: { kind: string }) {
-  const jobs = useQuery({
+  const jobs = useInfiniteQuery({
     queryKey: queryKeys.jobsOfKind(kind),
-    queryFn: () => api.getJobs(kind, 50),
+    queryFn: ({ pageParam }) =>
+      pageParam === undefined
+        ? api.getJobs(kind, HISTORY_PAGE)
+        : api.getJobs(kind, HISTORY_PAGE, undefined, false, pageParam),
+    initialPageParam: undefined as number | undefined,
+    // A short page is the end of the history.
+    getNextPageParam: (page) => (page.length < HISTORY_PAGE ? undefined : page.at(-1)?.id),
     refetchInterval: (query) =>
-      (query.state.data ?? []).some(isInFlight) ? 3_000 : false,
+      (query.state.data?.pages.flat() ?? []).some(isInFlight) ? 3_000 : false,
   });
 
   if (jobs.isPending) return <Skeleton className="h-16 w-full" />;
-  if (jobs.isError) {
+  // A failed older page keeps the runs already listed; its message sits under them.
+  if (jobs.isError && !jobs.isFetchNextPageError) {
     return (
       <p role="alert" className="px-1 py-2 text-sm text-destructive-text">
         Couldn&rsquo;t load this job&rsquo;s history.{" "}
@@ -134,7 +164,8 @@ export function JobHistory({ kind }: { kind: string }) {
       </p>
     );
   }
-  if (jobs.data.length === 0) {
+  const runs = jobs.data.pages.flat();
+  if (runs.length === 0) {
     return (
       <p className="px-1 py-2 text-sm text-muted-foreground">
         This job hasn&rsquo;t run yet.
@@ -142,10 +173,22 @@ export function JobHistory({ kind }: { kind: string }) {
     );
   }
   return (
-    <div className="overflow-hidden rounded-md border">
-      {jobs.data.map((job, index) => (
-        <HistoryRow key={job.id} job={job} first={index === 0} />
-      ))}
+    <div className="space-y-2">
+      <div className="overflow-hidden rounded-md border">
+        {runs.map((job, index) => (
+          <JobOutcomeRow key={job.id} job={job} first={index === 0} />
+        ))}
+      </div>
+      {jobs.isFetchNextPageError && (
+        <MutationAlert error={jobs.error} fallback="Couldn’t load older runs." />
+      )}
+      {jobs.hasNextPage && (
+        <div className="flex justify-center">
+          <Button variant="outline" size="sm" loading={jobs.isFetchingNextPage} onClick={() => void jobs.fetchNextPage()}>
+            Show older
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import {
   watchedBadgeLabel,
 } from "@/lib/constants";
 import { effectiveSources } from "@/components/rows/row-sources-field";
+import { THEME, THEME_EMOJI } from "@/lib/placeholders";
 import { placementLabel } from "@/lib/placement";
 import { PICK_ORDER_LABELS, SORTED_BY_LABELS, visibleSettings } from "@/lib/row-kinds";
 import {
@@ -186,6 +187,20 @@ function asStored(input: CollectionInput): CollectionInput {
     ...input,
     ai_instructions: { mode, text: mode === "default" ? "" : text.trim() },
   };
+}
+
+/** A row's name template with its fixed theme filled in. A row with no one theme (Explore, or an ordinary row)
+ *  keeps its template, which `rowDisplayName` then reads as "AI row". */
+export function themedName(
+  row: Pick<Collection, "theme_name" | "theme_emoji">,
+  template: string,
+): string {
+  if (!row.theme_name) return template;
+  return template
+    .replaceAll(THEME_EMOJI, row.theme_emoji ?? "")
+    .replaceAll(THEME, row.theme_name)
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 /** One-line "who sees this row" summary for a row card. */

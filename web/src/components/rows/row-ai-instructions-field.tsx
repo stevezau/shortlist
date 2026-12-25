@@ -2,8 +2,8 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 
+import { ErrorState } from "@/components/query-boundary";
 import { AiModePicker, AiTextFields, PROMPT_CLASS } from "@/components/rows/ai-text-fields";
-import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { joinList, settingString } from "@/lib/format";
@@ -157,7 +157,9 @@ function DefaultInstructions({ backend, recency }: { backend: string; recency: n
   let body;
   if (settings.isError || (needsBuiltin && builtin.isError)) {
     body = (
-      <LoadError
+      <ErrorState
+        compact
+        error={settings.error ?? builtin.error}
         message="Couldn't load the default instructions."
         onRetry={() => void (settings.isError ? settings.refetch() : builtin.refetch())}
       />
@@ -205,7 +207,14 @@ function PromptPreview({
   });
 
   if (preview.isError) {
-    return <LoadError message="Couldn't load the preview." onRetry={() => void preview.refetch()} />;
+    return (
+      <ErrorState
+        compact
+        error={preview.error}
+        message="Couldn't load the preview."
+        onRetry={() => void preview.refetch()}
+      />
+    );
   }
   if (preview.isPending) return <Skeleton className="h-4 w-full" />;
   // The server drops that line when guidance replaces the default: a row's own text, or the server-wide text.
@@ -219,17 +228,6 @@ function PromptPreview({
         {preview.data.backend === "native" ? NATIVE_FOOTNOTE : RESULTS_FOOTNOTE}
         {sendsRecency && effective !== null && <span>{recencyLine(effective)}</span>}
       </p>
-    </div>
-  );
-}
-
-function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
-  return (
-    <div role="alert" className="flex flex-wrap items-center gap-3">
-      <p className="text-sm text-destructive-text">{message}</p>
-      <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-        Retry
-      </Button>
     </div>
   );
 }

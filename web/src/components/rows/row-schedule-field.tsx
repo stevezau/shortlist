@@ -61,10 +61,9 @@ export function RowScheduleField({
     <div className="space-y-3">
       {/* "Runs on…", never "rebuilds": the titles' own cadence is "Titles refresh every…" just
           below, and one word for both read as one setting. */}
-      <Label>Runs on…</Label>
       <div className="flex flex-wrap items-end gap-4">
         <Segmented
-          ariaLabel="Runs on"
+          legend="Runs on…"
           value={mode}
           options={MODES}
           onChange={(next) => {

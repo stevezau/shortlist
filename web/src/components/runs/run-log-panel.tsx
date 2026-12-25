@@ -2,6 +2,7 @@ import { Download } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Segmented } from "@/components/segmented";
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -131,11 +132,11 @@ export function RunLogPanel({
           ariaLabel="Filter the activity log"
         />
         {people.length > 1 && (
-          <select
+          <Select
             value={person}
             onChange={(event) => setPerson(event.target.value)}
             aria-label="Filter by person"
-            className="h-8 rounded-md border bg-background px-2 text-sm"
+            compact className="text-sm"
           >
             <option value="">Everyone</option>
             {options.map((slug) => (
@@ -143,7 +144,7 @@ export function RunLogPanel({
                 {nameOf(slug)}
               </option>
             ))}
-          </select>
+          </Select>
         )}
         <Input
           value={search}

@@ -77,7 +77,7 @@ export const REFRESH_DAYS_DEFAULT = 8;
 /**
  * The IDLE CEILING, in days — how long a row may wait when the person it belongs to has watched
  * nothing since it was last built. 0 = off, which is what every install ships with and what an owner
- * comes back to set it to. Shares `MAX_REFRESH_DAYS` and `clampRefreshDays` with the cadence above:
+ * comes back to set it to. Shares `MAX_REFRESH_DAYS` with the cadence above:
  * same units, same bounds, same server-side validator.
  *
  * MUST equal `recommendations.idle_hold_days` in settings_store.py — pinned by
@@ -91,12 +91,6 @@ export const IDLE_HOLD_DAYS_DEFAULT = 0;
  * slower than a fortnight; a monthly row is now simply "30".
  */
 export const MAX_REFRESH_DAYS = 365;
-
-/** Clamp a typed cadence to the allowed range and to a whole number. */
-export function clampRefreshDays(value: number): number {
-  if (!Number.isFinite(value)) return REFRESH_DAYS_DEFAULT;
-  return Math.max(0, Math.min(MAX_REFRESH_DAYS, Math.round(value)));
-}
 
 /** Human sentence describing a cadence in days, for helper text under the control. */
 export function refreshDaysDescription(days: number): string {

@@ -2,12 +2,13 @@ import { useMutation } from "@tanstack/react-query";
 import { ArrowUpRight, CheckCircle2, Loader2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { TestResult } from "@/components/test-result";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api, apiErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import { settingString } from "@/lib/format";
 import { useSettings } from "@/lib/queries";
 
@@ -143,9 +144,7 @@ export function StepTmdb({ data, update }: StepProps) {
           </p>
         )}
         {saveTmdb.isError && (
-          <p role="alert" className="text-sm text-destructive-text">
-            {apiErrorMessage(saveTmdb.error, "Couldn’t save that TMDB key. Try again.")}
-          </p>
+          <MutationAlert error={saveTmdb.error} fallback="Couldn’t save that TMDB key. Try again." />
         )}
       </div>
 

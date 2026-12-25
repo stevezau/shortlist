@@ -29,7 +29,6 @@ export function makeUser(patch: Partial<User> = {}): User {
     restriction_profile: "",
     unhidden_rows: 0,
     departed: false,
-    preview_titles: [],
     prefs: {},
     ...patch,
   };

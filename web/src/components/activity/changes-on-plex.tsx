@@ -43,6 +43,7 @@ import {
   useSettings,
   useUsers,
 } from "@/lib/queries";
+import { themedName } from "@/lib/collections";
 import { rowDisplayName } from "@/lib/run-rows";
 import type { AuditEvent, Run } from "@/lib/types";
 import { personName } from "@/lib/user-names";
@@ -212,7 +213,7 @@ export function ChangesOnPlex() {
   const [opened, setOpened] = useState<ChangeLine | null>(null);
 
   const names = useMemo<NameLookup>(() => {
-    const rows = new Map((collections.data ?? []).map((c) => [c.slug, rowDisplayName(c.name || c.fallback_name)]));
+    const rows = new Map((collections.data ?? []).map((c) => [c.slug, rowDisplayName(themedName(c, c.name || c.fallback_name))]));
     const people = new Map((users.data ?? []).map((u) => [u.slug, personName(u)]));
     return { row: (slug) => rows.get(slug) || undefined, person: (slug) => people.get(slug) || undefined };
   }, [collections.data, users.data]);

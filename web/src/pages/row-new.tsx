@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { PeopleBrowser } from "@/components/rows/people-browser";
 import { RowName } from "@/components/rows/row-name";
@@ -14,7 +15,6 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { apiErrorMessage } from "@/lib/api";
 import { blankInput, OVER_TIME_DEFAULTS } from "@/lib/collections";
 import { describeCron } from "@/lib/cron";
 import { sampleLibraryName, people } from "@/lib/format";
@@ -372,9 +372,7 @@ export function RowNewPage() {
             </p>
           )}
           {save.isError && (
-            <p role="alert" className="text-sm text-destructive-text">
-              {apiErrorMessage(save.error, "Couldn’t add this row. Try again.")}
-            </p>
+            <MutationAlert error={save.error} fallback="Couldn’t add this row. Try again." />
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-4 border-t pt-5">

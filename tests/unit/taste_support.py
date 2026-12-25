@@ -79,13 +79,14 @@ class _NativeCurator:
 
     name = "native"
     supports_native_web_search = True
+    can_complete = True
     last_tokens = 0
     last_output_tokens = 0
 
     def __init__(self):
         self.guidance_seen: list = []
 
-    def recommend_web(self, profile, seeds, k, *, guidance=None):
+    def recommend_web(self, profile, seeds, k, *, guidance=None, taste=None):
         self.guidance_seen.append(guidance)
         return []
 

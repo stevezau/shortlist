@@ -140,7 +140,7 @@ def test_the_native_path_ignores_older_seeds(mock_tmdb):
         older_count=1,
     )
     assert [s.title for s in curator.seeds] == ["R1"]
-    assert curator.kwargs == {"guidance": None}
+    assert curator.kwargs == {"guidance": None, "taste": None}
 
 
 def test_recents_share_goes_to_the_next_kind_when_recent_searches_found_nothing(mock_tmdb):

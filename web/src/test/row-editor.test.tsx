@@ -1733,7 +1733,7 @@ describe("RowEditor — one page of sections, one way around it", () => {
     expect(within(section("What goes in")).getByText("How many titles")).toBeInTheDocument();
     expect(within(section("What goes in")).getByRole("button", { name: "Best match" })).toBeInTheDocument();
     expect(within(section("What goes in")).getByText("Row type: Picked for You")).toBeInTheDocument();
-    expect(within(section("Schedule")).getByText("Runs on…", { selector: "label" })).toBeInTheDocument();
+    expect(within(section("Schedule")).getByRole("group", { name: "Runs on…" })).toBeInTheDocument();
     expect(within(section("What goes in")).getByText("Titles refresh every…")).toBeInTheDocument();
     expect(within(section("Placement")).getByLabelText("Sort title prefix")).toBeInTheDocument();
     expect(within(section("Placement")).getByRole("button", { name: "Every day" })).toBeInTheDocument();
@@ -1936,7 +1936,7 @@ describe("RowEditor — history mix", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: overrideName(/history for ai web search/i) }),
     );
-    await userEvent.click(screen.getByRole("radio", { name: "Deep" }));
+    await userEvent.click(screen.getByRole("button", { name: "Deep" }));
     await userEvent.click(screen.getByRole("button", { name: /Save changes/i }));
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
@@ -2316,7 +2316,7 @@ describe("RowEditor — audience availability", () => {
     expect(screen.queryByText(/No users yet/)).not.toBeInTheDocument();
     const audience = within(screen.getByRole("region", { name: "Who gets it" }));
     expect(audience.getByRole("alert")).toHaveTextContent("Couldn’t load the audience. Your saved audience is unchanged.");
-    await userEvent.click(audience.getByRole("button", { name: "Retry audience" }));
+    await userEvent.click(audience.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledOnce();
   });
 });

@@ -376,13 +376,13 @@ describe("SeasonEditorDialog", () => {
     ).toBeInTheDocument();
   });
 
-  it("offers Retry when the count fails in a way that may pass next time, with the server's reason", async () => {
+  it("offers Try again when the count fails in a way that may pass next time, with the server's reason", async () => {
     mocks.previewSeason.mockRejectedValueOnce(new ApiError(502, "HTTPError: TMDB timed out"));
     renderEditor({ kind: "preset", preset: THANKSGIVING_US });
     expect(await screen.findByText("HTTPError: TMDB timed out")).toBeInTheDocument();
 
     mocks.previewSeason.mockResolvedValue(preview({ total: 150, from_tags: 150 }));
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Enough matches before row filters")).toBeInTheDocument();
   });
 
@@ -430,12 +430,12 @@ describe("SeasonEditorDialog", () => {
     expect(await screen.findByText("TV · 4 shows")).toBeInTheDocument();
   });
 
-  it("sends the owner to Settings, not Retry, when there is no TMDB key", async () => {
+  it("sends the owner to Settings, not Try again, when there is no TMDB key", async () => {
     mocks.previewSeason.mockRejectedValue(new ApiError(503, "Add a TMDB API key in Settings first."));
     renderEditor({ kind: "preset", preset: THANKSGIVING_US });
     expect(await screen.findByText("Add a TMDB API key in Settings first.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open Settings in a new tab" })).toHaveAttribute("href", "/settings#connections");
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   it("opens with the cursor in Season name", async () => {

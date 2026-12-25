@@ -12,7 +12,8 @@ import type { LucideIcon } from "lucide-react";
 
 import { StatusCell, StatusRow, StatusStrip } from "@/components/status-strip";
 import { Badge } from "@/components/ui/badge";
-import { formatDuration, runElapsedMs, runStatusLabel, people } from "@/lib/format";
+import { formatDuration, people, runElapsedMs, runStatusLabel } from "@/lib/format";
+import { sourceLabel } from "@/lib/pick-provenance";
 import { nameList, runPrivacyVerdict } from "@/lib/run-privacy";
 import { builtRowSlugs } from "@/lib/run-rows";
 import { tokenSteps } from "@/lib/run-format";
@@ -107,6 +108,9 @@ export function RunStatTiles({ run, displayName }: { run: RunDetail; displayName
   // Absent on a run recorded before the figure existed, null when the run did not use the AI search.
   const webAll = run.web_share?.all ?? null;
   const webPicked = run.web_share?.picked ?? null;
+  const failedSources = Object.entries(s.failed_sources ?? {})
+    .map(([source, count]) => `${sourceLabel(source)} for ${people(count)}`)
+    .join(", ");
   const showTokens = tokens > 0;
   const showExa = exa > 0 || exaCacheHits > 0;
   // Only a warning or a failure earns a dot in place of the icon: a green dot on every healthy
@@ -198,6 +202,7 @@ export function RunStatTiles({ run, displayName }: { run: RunDetail; displayName
                 : requestHint(s)
           }
         />
+        {failedSources && <MetaFact warn label="Sources that failed:" value={failedSources} />}
         {webAll != null && (
           <MetaFact
             icon={Search}

@@ -87,6 +87,18 @@ function renderTiles(stats: Record<string, unknown>) {
   render(<RunStatTiles run={makeTilesRun({}, stats)} displayName={sameName} />);
 }
 
+describe("sources that failed", () => {
+  it("names each one and how many people it failed for", () => {
+    renderTiles({ failed_sources: { llm_web: 12, trakt: 1 } });
+    expect(screen.getByText("AI web search for 12 people, Trakt for 1 person")).toBeInTheDocument();
+  });
+
+  it("says nothing when none failed", () => {
+    renderTiles({ failed_sources: {} });
+    expect(screen.queryByText(/Sources that failed/)).not.toBeInTheDocument();
+  });
+});
+
 describe("the REQUESTED tile", () => {
   it("names the floors when they emptied the pool", () => {
     renderTiles({ requests_pool: 0 });

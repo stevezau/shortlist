@@ -7,8 +7,9 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback } from "react";
+import { toast } from "sonner";
 
-import { api } from "./api";
+import { api, apiErrorMessage } from "./api";
 import { dailyCronTime, describeCron } from "./cron";
 import { inChunks } from "./request-batches";
 import { runRefetchIntervalMs, runsListRefetchIntervalMs } from "./run-format";
@@ -268,7 +269,8 @@ export function useBlockSeed(userId: number) {
 export function useUnblockSeed(userId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (tmdbId: number) => api.unblockSeed(userId, tmdbId),
+    mutationFn: ({ tmdbId, mediaType }: { tmdbId: number; mediaType?: string }) =>
+      api.unblockSeed(userId, tmdbId, mediaType),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: queryKeys.users }),
   });
@@ -482,22 +484,36 @@ const CONNECTION_DEPENDENTS = [
   { setting: /^curator\./, queries: [queryKeys.themeCapabilities, queryKeys.imageProvider] },
 ];
 
-export function useSaveSettings() {
+/** Refetches whatever was read from the settings `keys`, after they change. */
+function useSettingsChanged() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (settings: Settings) => api.putSettings(settings),
+  return (keys: string[]) => {
     // The rows too: the default row's name and size are settings (`row.*`), and an editor opened
     // from a stale row list sends the old name on Save, which the server writes back into Settings.
-    onSuccess: (_saved, patch) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.settings });
-      queryClient.invalidateQueries({ queryKey: queryKeys.collections });
-      // Only for a connection key: every auto-saving section saves through here, and these reads
-      // are slow calls to other apps.
-      for (const { setting, queries } of CONNECTION_DEPENDENTS) {
-        if (!Object.keys(patch).some((key) => setting.test(key))) continue;
-        queries.forEach((queryKey) => void queryClient.invalidateQueries({ queryKey }));
-      }
-    },
+    queryClient.invalidateQueries({ queryKey: queryKeys.settings });
+    queryClient.invalidateQueries({ queryKey: queryKeys.collections });
+    // Only for a connection key: every auto-saving section saves through here, and these reads
+    // are slow calls to other apps.
+    for (const { setting, queries } of CONNECTION_DEPENDENTS) {
+      if (!keys.some((key) => setting.test(key))) continue;
+      queries.forEach((queryKey) => void queryClient.invalidateQueries({ queryKey }));
+    }
+  };
+}
+
+export function useSaveSettings() {
+  const changed = useSettingsChanged();
+  return useMutation({
+    mutationFn: (settings: Settings) => api.putSettings(settings),
+    onSuccess: (_saved, patch) => changed(Object.keys(patch)),
+  });
+}
+
+export function useResetSettings() {
+  const changed = useSettingsChanged();
+  return useMutation({
+    mutationFn: (keys: string[]) => api.resetSettings(keys),
+    onSuccess: (_saved, keys) => changed(keys),
   });
 }
 
@@ -1064,10 +1080,7 @@ export function arrStatusInterval(
   // real 26,941-row instance, against Radarr's one. An unreachable
   // instance still earns the recovery timer below, because that is the state that cannot clear
   // itself.
-  // Tested against the live values, never `!== "off"`: the field is absent from a response
-  // predating it, and `undefined !== "off"` would silently stop the fast poll on every Arr install.
-  const viaSeerr =
-    status.overseerr === "ok" || status.overseerr === "unreachable";
+  const viaSeerr = status.overseerr !== "off";
   if (
     !viaSeerr &&
     Object.values(status.statuses ?? {}).some(
@@ -1126,6 +1139,8 @@ export function useDismissNotification() {
     mutationFn: (id: string) => api.dismissNotification(id),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: queryKeys.notifications }),
+    // A toast, because the panel has no room for a message and may be closed by the time it fails.
+    onError: (error) => toast.error(apiErrorMessage(error, "Couldn’t dismiss that notification. Try again.")),
   });
 }
 

@@ -222,7 +222,3 @@ export function needsSetup(error: unknown): boolean {
     error instanceof ApiError && error.status === 503 && (NO_TMDB_KEY.test(error.message) || NO_PLEX.test(error.message))
   );
 }
-
-export function clampDays(raw: string, max: number): number {
-  return Math.min(max, Math.max(0, Math.round(Number(raw) || 0)));
-}
