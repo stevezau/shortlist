@@ -1,4 +1,5 @@
 import type { RunDetail, RunLogEntry } from "@/lib/types";
+import { personName } from "@/lib/user-names";
 import {
   isServerStage,
   isTailStage,
@@ -254,7 +255,7 @@ export function inFlight(run: RunDetail, entries: RunLogEntry[]): InFlightPerson
     .filter((user) => user.status === "pending" && latest.has(user.slug))
     .map((user) => ({
       slug: user.slug,
-      name: user.display_name || user.username || user.slug,
+      name: personName(user) || user.slug,
       entry: latest.get(user.slug)!,
     }))
     .sort((a, b) => a.name.localeCompare(b.name));

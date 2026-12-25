@@ -316,3 +316,14 @@ describe("the people list in a row", () => {
     expect(screen.getAllByRole("tab", { name: /sarah|mike|jess|kid/ })).toHaveLength(4);
   });
 });
+
+describe("the privacy callout's names", () => {
+  it("shows the display name of a flagged account this run built nothing for", async () => {
+    getUsers.mockResolvedValue([{ id: 9, slug: "lounge_tv", username: "Lounge_TV", display_name: "Living room" }]);
+    getRun.mockResolvedValue(run({ privacy: { can_see_others: ["lounge_tv"], unreadable_filters: [], filters_not_enforced: [], ...VOUCHED } }));
+    renderDetail();
+
+    const callout = await screen.findByTestId("run-privacy-callout");
+    expect(await within(callout).findByText(/Living room can see everyone else/)).toBeInTheDocument();
+  });
+});

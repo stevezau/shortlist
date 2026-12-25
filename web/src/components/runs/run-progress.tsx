@@ -10,6 +10,7 @@ import { currentPhase, inFlight, peopleProgress } from "@/lib/run-format";
 import { personStatus, sentenceCase, writeChange } from "@/lib/run-stages";
 import type { RunDetail, RunLogEntry } from "@/lib/types";
 import { useLiveClock } from "@/lib/use-live-clock";
+import { personName } from "@/lib/user-names";
 import { cn } from "@/lib/utils";
 import { clockTime } from "@/lib/when";
 
@@ -158,7 +159,7 @@ export function RunProgress({ run, entries }: { run: RunDetail; entries: RunLogE
                     ) : (
                       <Check aria-hidden="true" className="size-3.5 text-success" />
                     )}
-                    {person.display_name || person.username || person.slug}
+                    {personName(person) || person.slug}
                     {outcome && <>{" "}<span className="text-muted-foreground">· {outcome}</span></>}
                   </Link>
                 </li>

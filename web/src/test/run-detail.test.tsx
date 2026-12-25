@@ -8,8 +8,9 @@ import type * as ApiModule from "@/lib/api";
 import { RunDetailPage } from "@/pages/run-detail";
 import type { RunLogEntry, RunDetail } from "@/lib/types";
 
-const { getRun, getUsers, getRunLog, listCollections, startRun } = vi.hoisted(() => ({
+const { getRun, getUsers, getRunLog, listCollections, startRun, cancelRun } = vi.hoisted(() => ({
   startRun: vi.fn(),
+  cancelRun: vi.fn(),
   // The Rows tab names a row from the collections config. Unmocked, that query never settles and no
   // row finishes rendering — which looks exactly like a row needing to be expanded.
   listCollections: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       listCollections: () => listCollections(),
       getRunLog: (id: number) => getRunLog(id),
       startRun: (body: unknown) => startRun(body),
+      cancelRun: (id: number) => cancelRun(id),
     },
   };
 });
@@ -1675,5 +1677,47 @@ describe("RunDetailPage — header actions", () => {
     const header = (await screen.findByRole("heading", { level: 1 })).closest("header")!;
     expect(within(header).queryByRole("button", { name: /Run again/ })).toBeNull();
     expect(within(header).getByRole("button", { name: /Stop run/ })).toBeInTheDocument();
+  });
+});
+
+describe("RunDetailPage — Run again starts the new run's page from nothing", () => {
+  const line = (run_id: number, seq: number, user: string) => ({
+    seq,
+    run_id,
+    ts: "2026-07-15T04:18:05Z",
+    user,
+    stage: "curating",
+    counts: {},
+  });
+
+  beforeEach(() => {
+    resetWithTwoRows();
+    startRun.mockReset().mockResolvedValue({ run_id: 42 });
+    cancelRun.mockReset().mockResolvedValue({});
+    getRunLog.mockImplementation(async (id: number) =>
+      id === 2 ? [line(2, 0, "oldperson"), line(2, 1, "oldperson")] : [line(42, 0, "newperson")],
+    );
+  });
+
+  it("drops the old run's log and its Stop state", async () => {
+    let oldFinished = false;
+    getRun.mockImplementation(async (id: number) =>
+      id === 2
+        ? { ...run([]), finished_at: oldFinished ? "2026-07-15T04:24:00Z" : null, status: oldFinished ? "cancelled" : "running" }
+        : { ...run([]), id, finished_at: null, status: "running" },
+    );
+    cancelRun.mockImplementation(async () => {
+      oldFinished = true;
+      return {};
+    });
+    renderDetail();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Stop run" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Run again/ }));
+
+    expect(await screen.findByRole("button", { name: "Stop run" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("tab", { name: /Log/ }));
+    expect((await screen.findAllByText(/newperson/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/oldperson/)).not.toBeInTheDocument();
   });
 });

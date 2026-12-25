@@ -10,7 +10,7 @@ import type { RunDetail } from "@/lib/types";
  * Amber, not red: the run still built everyone's rows, and for the commonest case (a managed account
  * with a Restriction Profile) the fix is a Plex setting only the owner can change. Reporting only —
  * every sentence restates a list the run persisted; a list the run did not measure says nothing.
- * `displayName` names accounts the run built nothing for. `onFix` replaces the link with a button for callers that must do something before leaving the page.
+ * `displayName` names each account, including ones the run built nothing for. `onFix` replaces the link with a button for callers that must do something before leaving the page.
  */
 export function RunPrivacyCallout({
   run,
@@ -19,14 +19,10 @@ export function RunPrivacyCallout({
 }: {
   run: RunDetail;
   onFix?: () => void;
-  displayName?: (username: string) => string;
+  displayName: (username: string) => string;
 }) {
   const privacy = run.privacy;
   if (!privacy) return null;
-  const nameOf = (username: string) =>
-    displayName?.(username) ||
-    run.users.find((user) => user.username.toLowerCase() === username.toLowerCase())?.display_name ||
-    username;
   const canSee = privacy.can_see_others;
   const unreadable = privacy.unreadable_filters ?? [];
   const notEnforced = privacy.filters_not_enforced ?? [];
@@ -50,9 +46,9 @@ export function RunPrivacyCallout({
             <strong className="font-semibold">
               {onlyCanSee
                 ? builtFor(onlyCanSee)
-                  ? `${nameOf(onlyCanSee)}’s row was built, but ${nameOf(onlyCanSee)} can see everyone else’s.`
-                  : `${nameOf(onlyCanSee)} can see everyone else’s rows.`
-                : `${nameList(canSee.map(nameOf))} can see everyone else’s rows.`}
+                  ? `${displayName(onlyCanSee)}’s row was built, but ${displayName(onlyCanSee)} can see everyone else’s.`
+                  : `${displayName(onlyCanSee)} can see everyone else’s rows.`
+                : `${nameList(canSee.map(displayName))} can see everyone else’s rows.`}
             </strong>{" "}
             Plex rejects share filters for accounts with a Restriction Profile, so other people’s rows show on{" "}
             {onlyCanSee ? "that account’s" : "their"} Home.
@@ -62,7 +58,7 @@ export function RunPrivacyCallout({
         {unreadable.length > 0 && (
           <p>
             <strong className="font-semibold">
-              Plex can’t read the share filter on {nameList(unreadable.map(nameOf))}, so Shortlist can’t hide
+              Plex can’t read the share filter on {nameList(unreadable.map(displayName))}, so Shortlist can’t hide
               rows from {unreadable.length === 1 ? "that account" : "them"}.
             </strong>{" "}
             A label there has an “&amp;” in its name. Rename it in Plex and the next run hides the rows.
@@ -71,7 +67,7 @@ export function RunPrivacyCallout({
         {notEnforced.length > 0 && (
           <p>
             <strong className="font-semibold">
-              Plex isn’t applying the share filter on {nameList(notEnforced.map(nameOf))}.
+              Plex isn’t applying the share filter on {nameList(notEnforced.map(displayName))}.
             </strong>{" "}
             Shortlist wrote it and Plex stored it, but this run still saw other people’s rows on{" "}
             {notEnforced.length === 1 ? "that account’s" : "their"} Home.

@@ -44,7 +44,7 @@ import { RunProgress } from "@/components/runs/run-progress";
 import { useHashScroll } from "@/lib/use-hash-scroll";
 import { useSSE } from "@/lib/sse";
 import type { RunDetail, RunLogEntry, RunUserStageEvent } from "@/lib/types";
-import { personName } from "@/lib/user-names";
+import { displayNameLookup, personName } from "@/lib/user-names";
 
 /** The people a run failed for, grouped by the reason — because 45 people can share one cause.
  *
@@ -162,12 +162,34 @@ type RunTab = "rows" | "log";
 export function RunDetailPage() {
   const { id } = useParams();
   const runId = Number(id);
-  const runQuery = useRun(runId, Number.isFinite(runId));
+  if (!Number.isFinite(runId)) {
+    return (
+      <EmptyState
+        title="That run doesn’t exist"
+        hint="Run not found."
+        action={
+          <Button asChild variant="outline">
+            <Link to="/runs">Back to all runs</Link>
+          </Button>
+        }
+      />
+    );
+  }
+  // Keyed, because "Run again" moves to another run on the same route: the log, the Stop and Run
+  // again results and the log filters all belong to one run and must go with it.
+  return <RunDetailView key={runId} runId={runId} />;
+}
+
+function RunDetailView({ runId }: { runId: number }) {
+  const runQuery = useRun(runId, true);
   const usersQuery = useUsers();
   const queryClient = useQueryClient();
   const cancel = useCancelRun();
   const startRun = useStartRun();
   const navigate = useNavigate();
+  // Built from the run's own people first, so names still show while the users list is loading or
+  // has failed; the list adds the accounts this run built nothing for.
+  const displayName = displayNameLookup([...(runQuery.data?.users ?? []), ...(usersQuery.data ?? [])]);
   // From the RUN, not just this component's mutation state: a refresh threw that away, so the
   // button came back looking live on a run that was already stopping — and every press after that
   // returned "this run isn't currently running" about a run that was.
@@ -205,7 +227,6 @@ export function RunDetailPage() {
   const logQuery = useQuery({
     queryKey: queryKeys.runLog(runId),
     queryFn: () => api.getRunLog(runId),
-    enabled: Number.isFinite(runId),
   });
   const [liveLog, setLiveLog] = useState<RunLogEntry[]>([]);
   // Seed from the server snapshot; mergeRunLog dedups, so re-merging the same data is a no-op and an
@@ -263,198 +284,186 @@ export function RunDetailPage() {
 
   return (
     <div className="space-y-6">
-      {!Number.isFinite(runId) ? (
-        <EmptyState
-          title="That run doesn’t exist"
-          hint="Run not found."
-          action={
-            <Button asChild variant="outline">
-              <Link to="/runs">Back to all runs</Link>
-            </Button>
-          }
-        />
-      ) : (
-        <QueryBoundary
-          query={runQuery}
-          skeleton={<Skeleton className="h-64 w-full" />}
-        >
-          {(run) => (
-            <div className="space-y-6">
-              <PageHeader
-                className="mb-0"
-                title={
-                  // The breadcrumb is part of the title line, so this page's title sits at the same
-                  // height as every other page's.
+      <QueryBoundary
+        query={runQuery}
+        skeleton={<Skeleton className="h-64 w-full" />}
+      >
+        {(run) => (
+          <div className="space-y-6">
+            <PageHeader
+              className="mb-0"
+              title={
+                // The breadcrumb is part of the title line, so this page's title sits at the same
+                // height as every other page's.
+                <>
+                  <Link to="/runs" className="font-normal text-muted-foreground hover:text-foreground">
+                    Runs
+                  </Link>
+                  <span className="font-normal text-faint-foreground">{" / "}</span>
+                  Run #{run.id}
+                  {run.finished_at && (
+                    <Badge
+                      variant={runHealth(run).tone === "warn" ? "warning" : runStatusVariant(run.status)}
+                      className="ml-3 align-middle"
+                    >
+                      {runHealth(run).label}
+                    </Badge>
+                  )}
+                </>
+              }
+              // `runs.started_at` is stamped at INSERT — when the run was ASKED for, not when it
+              // began — so a run still waiting on the writer lock read "started 03:30 · still
+              // running" directly under a badge saying "Queued". This is also the page the Rows
+              // page's Run button lands on, which made it the first thing you saw after pressing
+              // it. Same rule as RunDuration: don't claim it started until it has.
+              subtitle={
+                run.status === "queued" ? (
                   <>
-                    <Link to="/runs" className="font-normal text-muted-foreground hover:text-foreground">
-                      Runs
-                    </Link>
-                    <span className="font-normal text-faint-foreground">{" / "}</span>
-                    Run #{run.id}
-                    {run.finished_at && (
-                      <Badge
-                        variant={runHealth(run).tone === "warn" ? "warning" : runStatusVariant(run.status)}
-                        className="ml-3 align-middle"
-                      >
-                        {runHealth(run).label}
-                      </Badge>
-                    )}
+                    {triggerLabel(run.trigger)}, queued {formatDate(run.started_at)}, waiting to start
                   </>
-                }
-                // `runs.started_at` is stamped at INSERT — when the run was ASKED for, not when it
-                // began — so a run still waiting on the writer lock read "started 03:30 · still
-                // running" directly under a badge saying "Queued". This is also the page the Rows
-                // page's Run button lands on, which made it the first thing you saw after pressing
-                // it. Same rule as RunDuration: don't claim it started until it has.
-                subtitle={
-                  run.status === "queued" ? (
-                    <>
-                      {triggerLabel(run.trigger)}, queued {formatDate(run.started_at)}, waiting to start
-                    </>
-                  ) : !run.began_at ? (
-                    // Cancelled or reaped while still queued. Its status is no longer "queued", so
-                    // without this branch it would claim "started 03:30 · finished 03:39" — the same
-                    // nine minutes the list row calls "never ran", directly above a Duration cell
-                    // reading "—".
-                    <>
-                      {triggerLabel(run.trigger)}, queued {formatDate(run.started_at)}, never started
-                    </>
-                  ) : (
-                    // Absolute AND relative: "finished 3 Oct, 02:39" answers which night, "2m ago"
-                    // answers whether this is the run you just started. The start time is in the
-                    // summary's Duration cell.
-                    <>
-                      {triggerLabel(run.trigger)},{" "}
-                      {/* A no-break space keeps "(2h ago)" on the line with its time on a phone. */}
-                      {run.finished_at
-                        ? `finished ${formatDate(run.finished_at)}\u00a0(${timeAgo(run.finished_at)})`
-                        : `started ${formatDate(run.began_at)}\u00a0(${timeAgo(run.began_at)}), still running`}
-                    </>
-                  )
-                }
-                actions={
+                ) : !run.began_at ? (
+                  // Cancelled or reaped while still queued. Its status is no longer "queued", so
+                  // without this branch it would claim "started 03:30 · finished 03:39" — the same
+                  // nine minutes the list row calls "never ran", directly above a Duration cell
+                  // reading "—".
                   <>
-                    {/* The finished run's result lives in the summary's Result cell. While it is still
-                        going there is no summary yet, so the status rides here. */}
-                    {run.dry_run && (
-                      <Badge variant="outline">
-                        Dry run. Nothing was written to Plex.
-                      </Badge>
-                    )}
-                    {/* The same file the Log tab's Download gives, without opening the tab first. */}
-                    <Button asChild variant="outline">
-                      <a href={apiUrl(`/api/runs/${run.id}/log?format=text`)} download>
-                        <Download aria-hidden="true" />
-                        Download log
-                      </a>
-                    </Button>
-                    {!run.finished_at && (
-                        <>
-                          <Badge variant={run.status === "running" ? "warning" : runStatusVariant(run.status)}>
-                            {runStatusLabel(run.status)}
-                          </Badge>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            loading={cancel.isPending}
-                            disabled={cancel.isPending || stopping}
-                            onClick={() => cancel.mutate(run.id)}
-                            title="Finishes the current person, then stops. Everyone already done stays."
-                          >
-                            {stopping ? "Stopping…" : "Stop run"}
-                          </Button>
-                        </>
-                      )}
-                    {/* Outline, not amber: a past run is a record, and re-running it is the same mutation
-                        the Runs page uses, then straight to the new run, as the Rows page does. */}
-                    {run.finished_at && (
-                      <Button
-                        variant="outline"
-                        loading={startRun.isPending}
-                        onClick={() =>
-                          startRun.mutate({}, { onSuccess: (created) => void navigate(`/runs/${created.run_id}`) })
-                        }
-                      >
-                        {!startRun.isPending && <Play aria-hidden="true" />}
-                        Run again
-                      </Button>
-                    )}
+                    {triggerLabel(run.trigger)}, queued {formatDate(run.started_at)}, never started
                   </>
-                }
-              />
-
-              {/* A refused start says why in plain English (PMS too old, Plex unreachable). */}
-              {startRun.isError && (
-                <MutationAlert
-                  error={startRun.error}
-                  fallback="Couldn’t start that run. Check the server log, then try again."
-                />
-              )}
-
-              <RunProgress run={run} entries={liveLog} />
-
-              <RunFailureBanner run={run} />
-
-              {/* The summary is the answer to "how did this run go", so it sits above the tabs and
-                  stays on both: the rows and the log are two views of the detail, not of the result.
-                  Stats are only final once a run ends; while it is live the progress above says why
-                  it is taking the time it is. */}
-              {run.finished_at && <RunStatTiles run={run} />}
-              {run.finished_at && <RunPrivacyCallout run={run} />}
-              {run.finished_at && (
-                <RunSlowPlexCallout found={run.stats.slow_smart_collections} />
-              )}
-
-              <Tabs id="run-detail"
-                value={tab}
-                onChange={setTab}
-                ariaLabel="Run detail sections"
-                options={[
-                  { value: "rows", label: "Rows" },
-                  {
-                    value: "log",
-                    label: liveLog.length ? `Log (${liveLog.length})` : "Log",
-                  },
-                ]}
-              />
-
-              {/* No log peek here. It duplicated the Log tab sitting one click away, and on a live
-                  run it churned under the header while you were trying to read the people list —
-                  the Log tab is the place to watch a run, not this one. The phase breakdown lives on
-                  the Log tab too: "where the time went" is read off the log's own timings. */}
-
-              {tab === "rows" && (
-                <TabPanel id="run-detail" value="rows"><div id="run-rows" className="scroll-mt-20"><RunRowsTab
-                  run={run}
-                  titles={rowTitles}
-                  idBySlug={idBySlug}
-                  liveLog={liveLog}
-                  focusUser={focusUser}
-                  notPrivate={notPrivate}
-                /></div></TabPanel>
-              )}
-
-              {tab === "log" &&
-                <TabPanel id="run-detail" value="log">{logFailed ? (
-                  <ErrorState
-                    error={logQuery.error}
-                    onRetry={() => void logQuery.refetch()}
-                  />
                 ) : (
-                  <div className="space-y-4">
-                    {run.finished_at && <RunPhaseTimeline entries={liveLog} />}
-                    <RunLogPanel
-                      runId={run.id}
-                      entries={liveLog}
-                      running={!run.finished_at}
-                      people={[...new Set(run.users.map((u) => u.slug))].sort()}
-                    />
-                  </div>
-                )}</TabPanel>}
-            </div>
-          )}
-        </QueryBoundary>
-      )}
+                  // Absolute AND relative: "finished 3 Oct, 02:39" answers which night, "2m ago"
+                  // answers whether this is the run you just started. The start time is in the
+                  // summary's Duration cell.
+                  <>
+                    {triggerLabel(run.trigger)},{" "}
+                    {/* A no-break space keeps "(2h ago)" on the line with its time on a phone. */}
+                    {run.finished_at
+                      ? `finished ${formatDate(run.finished_at)}\u00a0(${timeAgo(run.finished_at)})`
+                      : `started ${formatDate(run.began_at)}\u00a0(${timeAgo(run.began_at)}), still running`}
+                  </>
+                )
+              }
+              actions={
+                <>
+                  {/* The finished run's result lives in the summary's Result cell. While it is still
+                      going there is no summary yet, so the status rides here. */}
+                  {run.dry_run && (
+                    <Badge variant="outline">
+                      Dry run. Nothing was written to Plex.
+                    </Badge>
+                  )}
+                  {/* The same file the Log tab's Download gives, without opening the tab first. */}
+                  <Button asChild variant="outline">
+                    <a href={apiUrl(`/api/runs/${run.id}/log?format=text`)} download>
+                      <Download aria-hidden="true" />
+                      Download log
+                    </a>
+                  </Button>
+                  {!run.finished_at && (
+                      <>
+                        <Badge variant={run.status === "running" ? "warning" : runStatusVariant(run.status)}>
+                          {runStatusLabel(run.status)}
+                        </Badge>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          loading={cancel.isPending}
+                          disabled={cancel.isPending || stopping}
+                          onClick={() => cancel.mutate(run.id)}
+                          title="Finishes the current person, then stops. Everyone already done stays."
+                        >
+                          {stopping ? "Stopping…" : "Stop run"}
+                        </Button>
+                      </>
+                    )}
+                  {/* Outline, not amber: a past run is a record, and re-running it is the same mutation
+                      the Runs page uses, then straight to the new run, as the Rows page does. */}
+                  {run.finished_at && (
+                    <Button
+                      variant="outline"
+                      loading={startRun.isPending}
+                      onClick={() =>
+                        startRun.mutate({}, { onSuccess: (created) => void navigate(`/runs/${created.run_id}`) })
+                      }
+                    >
+                      {!startRun.isPending && <Play aria-hidden="true" />}
+                      Run again
+                    </Button>
+                  )}
+                </>
+              }
+            />
+
+            {/* A refused start says why in plain English (PMS too old, Plex unreachable). */}
+            {startRun.isError && (
+              <MutationAlert
+                error={startRun.error}
+                fallback="Couldn’t start that run. Check the server log, then try again."
+              />
+            )}
+
+            <RunProgress run={run} entries={liveLog} />
+
+            <RunFailureBanner run={run} />
+
+            {/* The summary is the answer to "how did this run go", so it sits above the tabs and
+                stays on both: the rows and the log are two views of the detail, not of the result.
+                Stats are only final once a run ends; while it is live the progress above says why
+                it is taking the time it is. */}
+            {run.finished_at && <RunStatTiles run={run} />}
+            {run.finished_at && <RunPrivacyCallout run={run} displayName={displayName} />}
+            {run.finished_at && (
+              <RunSlowPlexCallout found={run.stats.slow_smart_collections} />
+            )}
+
+            <Tabs id="run-detail"
+              value={tab}
+              onChange={setTab}
+              ariaLabel="Run detail sections"
+              options={[
+                { value: "rows", label: "Rows" },
+                {
+                  value: "log",
+                  label: liveLog.length ? `Log (${liveLog.length})` : "Log",
+                },
+              ]}
+            />
+
+            {/* No log peek here. It duplicated the Log tab sitting one click away, and on a live
+                run it churned under the header while you were trying to read the people list —
+                the Log tab is the place to watch a run, not this one. The phase breakdown lives on
+                the Log tab too: "where the time went" is read off the log's own timings. */}
+
+            {tab === "rows" && (
+              <TabPanel id="run-detail" value="rows"><div id="run-rows" className="scroll-mt-20"><RunRowsTab
+                run={run}
+                titles={rowTitles}
+                idBySlug={idBySlug}
+                liveLog={liveLog}
+                focusUser={focusUser}
+                notPrivate={notPrivate}
+              /></div></TabPanel>
+            )}
+
+            {tab === "log" &&
+              <TabPanel id="run-detail" value="log">{logFailed ? (
+                <ErrorState
+                  error={logQuery.error}
+                  onRetry={() => void logQuery.refetch()}
+                />
+              ) : (
+                <div className="space-y-4">
+                  {run.finished_at && <RunPhaseTimeline entries={liveLog} />}
+                  <RunLogPanel
+                    runId={run.id}
+                    entries={liveLog}
+                    running={!run.finished_at}
+                    people={[...new Set(run.users.map((u) => u.slug))].sort()}
+                  />
+                </div>
+              )}</TabPanel>}
+          </div>
+        )}
+      </QueryBoundary>
     </div>
   );
 }
