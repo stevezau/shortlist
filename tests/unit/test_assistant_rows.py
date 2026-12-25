@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import create_engine
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.assistant.changes import ChangeService
 from shortlist.server.assistant.row_adapter import _COSMETIC_FIELDS, RowAdapter, RowIntent, _affects_recurrence
@@ -28,39 +28,35 @@ def test_row_intent_rejects_ambiguous_or_unknown_shapes():
         RowIntent.model_validate({"action": "create", "template_id": "picked-for-you", "values": {"mystery": 1}})
 
 
-def test_catalog_create_defaults_disabled_and_is_rollback_safe():
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        adapter = RowAdapter(SimpleNamespace(secrets=None))
-        intent = {"action": "create", "template_id": "picked-for-you", "values": {"name": "Quiet picks"}}
-        with Session(engine) as session:
-            plan = adapter.prepare(session, intent)
-            assert plan.normalized_intent["values"]["enabled"] is False
-            assert "rows.create" in plan.requirements.capabilities
-            assert session.query(Collection).count() == 0
-            result = adapter.apply(session, plan.normalized_intent)
-            assert session.get(Collection, result.created_row_ids[0]).enabled is False
-            session.rollback()
-        with Session(engine) as session:
-            assert session.query(Collection).count() == 0
+def test_catalog_create_defaults_disabled_and_is_rollback_safe(app_sessions):
+    adapter = RowAdapter(SimpleNamespace(secrets=None))
+    intent = {"action": "create", "template_id": "picked-for-you", "values": {"name": "Quiet picks"}}
+    with app_sessions() as session:
+        plan = adapter.prepare(session, intent)
+        assert plan.normalized_intent["values"]["enabled"] is False
+        assert "rows.create" in plan.requirements.capabilities
+        assert session.query(Collection).count() == 0
+        result = adapter.apply(session, plan.normalized_intent)
+        assert session.get(Collection, result.created_row_ids[0]).enabled is False
+        session.rollback()
+    with app_sessions() as session:
+        assert session.query(Collection).count() == 0
 
 
-def test_delete_declares_exact_row_and_ordered_cleanup():
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        adapter = RowAdapter(SimpleNamespace(secrets=None))
-        with Session(engine) as session:
-            row = Collection(slug="shared-picks", name="Shared picks", build="shared")
-            session.add(row)
-            session.commit()
-            plan = adapter.prepare(session, {"action": "delete", "row_id": row.id})
-            assert plan.requirements.row_ids == (row.id,)
-            assert {"rows.delete", "runs.execute", "audiences.write"} <= set(plan.requirements.capabilities)
-            assert [step["kind"] for step in plan.effects[0].payload["steps"]] == [
-                "row.reconcile",
-                "privacy.sync",
-                "schedule.rebuild",
-            ]
+def test_delete_declares_exact_row_and_ordered_cleanup(app_sessions):
+    adapter = RowAdapter(SimpleNamespace(secrets=None))
+    with app_sessions() as session:
+        row = Collection(slug="shared-picks", name="Shared picks", build="shared")
+        session.add(row)
+        session.commit()
+        plan = adapter.prepare(session, {"action": "delete", "row_id": row.id})
+        assert plan.requirements.row_ids == (row.id,)
+        assert {"rows.delete", "runs.execute", "audiences.write"} <= set(plan.requirements.capabilities)
+        assert [step["kind"] for step in plan.effects[0].payload["steps"]] == [
+            "row.reconcile",
+            "privacy.sync",
+            "schedule.rebuild",
+        ]
 
 
 @pytest.fixture
@@ -129,18 +125,16 @@ def test_nested_row_updates_are_plannable_and_auditable_json(row_change_service,
 
 
 @pytest.fixture
-def recurring_row():
+def recurring_row(app_sessions):
     from shortlist.server.settings_store import SettingsStore
 
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        with Session(engine) as session:
-            row = Collection(slug="paid-picks", name="Paid picks", enabled=True, candidate_sources=["llm_web"])
-            session.add(row)
-            store = SettingsStore(session)
-            store.set_in_transaction("curator.provider", "openai")
-            session.commit()
-            yield session, row, RowAdapter(SimpleNamespace(secrets=None)), store
+    with app_sessions() as session:
+        row = Collection(slug="paid-picks", name="Paid picks", enabled=True, candidate_sources=["llm_web"])
+        session.add(row)
+        store = SettingsStore(session)
+        store.set_in_transaction("curator.provider", "openai")
+        session.commit()
+        yield session, row, RowAdapter(SimpleNamespace(secrets=None)), store
 
 
 @pytest.mark.parametrize(

@@ -9,9 +9,7 @@ import pytest
 from authlib.oauth2.rfc6749 import InvalidRequestError
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 from starlette.requests import Request
 
 from shortlist.server.assistant_auth.authlib_adapter import PreparedOAuthRequest
@@ -20,22 +18,16 @@ from shortlist.server.assistant_auth.models import AssistantGrant, AssistantOAut
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
 from shortlist.server.assistant_auth.routes import ConstraintsIn, ConstraintsPatchIn, create_oauth_router
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES
-from tests.db_helpers import create_schema, disposing_engine
 
 
 @pytest.fixture
-def oauth_registration_client() -> Iterator[tuple[TestClient, AssistantAuthRepository, sessionmaker]]:
+def oauth_registration_client(app_sessions) -> Iterator[tuple[TestClient, AssistantAuthRepository, sessionmaker]]:
     """Build the real registration router against a disposable repository."""
-    with disposing_engine(
-        create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    ) as engine:
-        create_schema(engine)
-        sessions = sessionmaker(bind=engine, expire_on_commit=False)
-        repository = AssistantAuthRepository(sessions, CredentialHasher(b"r" * 32))
-        app = FastAPI()
-        app.include_router(create_oauth_router(repository=repository))
-        with TestClient(app) as client:
-            yield client, repository, sessions
+    repository = AssistantAuthRepository(app_sessions, CredentialHasher(b"r" * 32))
+    app = FastAPI()
+    app.include_router(create_oauth_router(repository=repository))
+    with TestClient(app) as client:
+        yield client, repository, app_sessions
 
 
 def _registration_payload(**metadata: object) -> dict[str, object]:
