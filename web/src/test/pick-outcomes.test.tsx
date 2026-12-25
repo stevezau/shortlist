@@ -90,8 +90,8 @@ describe("PickOutcomes", () => {
     getUserOutcomes.mockResolvedValue([pick()]);
     renderIt();
 
-    expect((await screen.findByText(/picks played/)).textContent).toMatch(
-      /1\s*picks played/,
+    expect((await screen.findByText(/played/)).textContent).toMatch(
+      /1\s*pick played/,
     );
     expect(screen.queryByText(/not finished/)).toBeNull();
   });

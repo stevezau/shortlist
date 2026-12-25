@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import type { Job } from "@/lib/types";
 
 /** How long a job took, or null unless it has actually finished.
@@ -35,7 +36,7 @@ export function jobStatusLabel(job: {
   attempts: number;
 }): string {
   if (job.status === "done") return "Done";
-  if (job.status === "failed") return `Failed after ${job.attempts} attempts`;
+  if (job.status === "failed") return `Failed after ${plural(job.attempts, "attempt")}`;
   if (job.status === "running") return "Running…";
   return job.attempts > 0 ? `Retrying (attempt ${job.attempts})` : "Queued";
 }
