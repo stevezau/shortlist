@@ -369,6 +369,20 @@ class TestRefusals:
         assert response.headers["location"] == REFUSED
         assert SESSION_COOKIE not in response.cookies
 
+    def test_the_same_subject_under_a_differently_written_issuer_is_refused(
+        self, client: TestClient, provider: FakeOidc
+    ):
+        """A subject only names a person together with its issuer, and both must be the ones connected."""
+        _connected(client, provider)
+        renamed = provider.issuer.removesuffix("/")  # it was connected with the slash
+        provider.metadata = {"issuer": renamed}
+        provider.claims = {"iss": renamed}
+
+        response = _login(client)
+
+        assert response.headers["location"] == REFUSED
+        assert SESSION_COOKIE not in response.cookies
+
     def test_a_callback_from_another_browsers_flow_is_refused(self, client: TestClient, provider: FakeOidc):
         _connected(client, provider)
         client.cookies.clear()

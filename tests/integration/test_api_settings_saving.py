@@ -101,3 +101,17 @@ class TestAStoredAddressWithABadPort:
 
         assert r.status_code == 502, r.text
         assert "the address you entered" in r.json()["detail"]
+
+
+def test_a_save_that_fails_part_way_stores_none_of_the_form(client: TestClient, monkeypatch):
+    before = client.get("/api/settings").json()
+
+    def refuse(*_args, **_kwargs):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr("shortlist.server.services.convergence.queue_convergence_in_session", refuse)
+
+    with pytest.raises(RuntimeError):
+        client.put("/api/settings", json={"values": {"row.size": 21, "privacy.group_labels": "off"}})
+
+    assert client.get("/api/settings").json() == before
