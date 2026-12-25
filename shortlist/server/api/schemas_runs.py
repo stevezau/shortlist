@@ -48,6 +48,8 @@ class RunUserOut(PassthroughModel):
     slug: str
     status: str
     error: str | None
+    #: `error` with credentials, addresses and the machine id masked, for pasting somewhere public.
+    shareable_error: str | None
     reason: str | None  # why a `skipped` result happened — an explanation, not a failure
     duration_ms: int | None  # null while the user is still pending
     llm_tokens: int
@@ -82,6 +84,7 @@ class RunSharedRowOut(PassthroughModel):
     row_title: str  # as rendered at run time — a later rename must not rewrite a past run
     status: str
     error: str | None
+    shareable_error: str | None  # `error`, masked as `RunUserOut.shareable_error` is
     reason: str | None
     duration_ms: int
     llm_tokens: int

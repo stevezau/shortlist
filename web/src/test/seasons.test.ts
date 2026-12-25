@@ -1,5 +1,5 @@
-import seasonRules from "../../../shortlist/server/services/season_rules.py?raw";
-import editorDialog from "@/components/rows/seasons/season-editor-dialog.tsx?raw";
+import codedError from "../../../shortlist/server/coded_error.py?raw";
+import { ERROR_CODE } from "@/lib/api";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -177,24 +177,14 @@ describe("isNightly", () => {
   });
 });
 
-// The editor tells a name clash by its words, to show it under the Name field. A reworded server sentence
-// would change that with nothing failing. The setup refusals are pinned by
-// tests/unit/test_web_constant_parity_season_draft.py.
-describe("the season editor's patterns for the server's refusals", () => {
-  const pattern = (source: string, name: string) => {
-    const literal = source.match(new RegExp(`const ${name} = /(.+)/;`))?.[1];
-    expect(literal, name).toBeDefined();
-    return new RegExp(literal!);
-  };
-  const message = (source: string, found: RegExp) => {
-    const text = source.match(found)?.[1];
-    expect(text, String(found)).toBeDefined();
-    return text!;
-  };
-
-  it("still match what the server sends", () => {
-    expect(message(seasonRules, /detail=f"(There's already a season[^"]+)"/)).toMatch(
-      pattern(editorDialog, "NAME_CLASH"),
-    );
+// The editor tells these refusals apart by their code: which get a Settings link instead of Retry, and which
+// belong under the Name field. A code renamed on one side only would change that with nothing failing.
+describe("the server's refusal codes", () => {
+  it.each([
+    ["PLEX_NOT_CONNECTED", ERROR_CODE.plexNotConnected],
+    ["TMDB_KEY_MISSING", ERROR_CODE.tmdbKeyMissing],
+    ["SEASON_NAME_TAKEN", ERROR_CODE.seasonNameTaken],
+  ])("%s is the code the web app reads", (name, code) => {
+    expect(codedError).toContain(`\n${name} = "${code}"\n`);
   });
 });

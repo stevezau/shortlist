@@ -767,7 +767,7 @@ class TestRowsWeCannotHide:
             finished_at=datetime.now(UTC) + timedelta(minutes=1),
         )
         session.add(run2)
-        _finalize_run(run2, died_early, None, "plex unreachable", ok=0, errors=1)
+        _finalize_run(run2, died_early, None, ok=0, errors=1)
         session.commit()
 
         assert "unhideable_rows" not in (run2.stats or {}), "a run that never measured must not publish a finding"
@@ -791,7 +791,7 @@ class TestRowsWeCannotHide:
             finished_at=datetime.now(UTC) + timedelta(minutes=1),
         )
         session.add(run2)
-        _finalize_run(run2, measured, None, None, ok=1, errors=0)
+        _finalize_run(run2, measured, None, ok=1, errors=0)
         session.commit()
 
         assert (run2.stats or {}).get("unhideable_rows") == {}

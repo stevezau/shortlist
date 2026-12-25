@@ -46,6 +46,7 @@ from shortlist.engine.models import (
 from shortlist.engine.placeholders import (
     fill_season,
     fill_theme,
+    names_a_person,
     names_a_seed,
     needs_a_run,
     season_renderings,
@@ -452,10 +453,13 @@ def season_poster(spec: RowSpec) -> PosterSpec | None:
     """The row's poster with its season filled into the text lines; None when the row has no poster."""
     if spec.poster is None or (spec.season is None and spec.theme is None):
         return spec.poster
+    # An Explore theme is written from one person's watching.
+    own_theme = any(spec.theme == theme for _slug, theme in spec.person_themes)
     return replace(
         spec.poster,
         title=fill_theme(fill_season(spec.poster.title, spec.season), spec.theme),
         subtitle=fill_theme(fill_season(spec.poster.subtitle, spec.season), spec.theme),
+        personal=own_theme and (uses_theme(spec.poster.title) or uses_theme(spec.poster.subtitle)),
     )
 
 
@@ -479,24 +483,30 @@ def render_poster_text(field_value: str, profile: UserProfile, picks: list[Pick]
 _POSTER_TEXT_ENGINES = {"text": "text", "ai": "ai", "generate": "ai"}
 
 
-def _poster_request(poster: PosterSpec, profile: UserProfile, picks: list[Pick], library_name: str) -> dict[str, str]:
+def _poster_request(poster: PosterSpec, profile: UserProfile, picks: list[Pick], library_name: str) -> dict:
     """What the artist is asked to draw for one person's row in one library: `PosterArtist.render`'s arguments."""
-    return {
+    request: dict = {
         "title": render_poster_text(poster.title, profile, picks, library_name),
         "subtitle": render_poster_text(poster.subtitle, profile, picks, library_name),
         "style": poster.style,
         "engine": _POSTER_TEXT_ENGINES[poster.mode],
     }
+    # Asked of the template: the filled text no longer says where a name or a title came from.
+    if request["engine"] == "ai" and (
+        poster.personal or names_a_person(poster.title) or names_a_person(poster.subtitle)
+    ):
+        request["personal"] = True
+    return request
 
 
 class _DrawnPosters:
     """The posters one row's delivery uploads, drawn beforehand: `render` only looks one up."""
 
     def __init__(self) -> None:
-        self.images: dict[tuple[str, str, str, str], bytes | None] = {}
+        self.images: dict[tuple[str, str, str, str, bool], bytes | None] = {}
 
-    def render(self, *, title: str, subtitle: str, style: str, engine: str) -> bytes | None:
-        return self.images.get((title, subtitle, style, engine))
+    def render(self, *, title: str, subtitle: str, style: str, engine: str, personal: bool = False) -> bytes | None:
+        return self.images.get((title, subtitle, style, engine, personal))
 
 
 def draw_posters(
@@ -533,7 +543,13 @@ def draw_posters(
         ):
             continue  # delivery writes no row here
         request = _poster_request(poster, profile, own, library_name)
-        key = (request["title"], request["subtitle"], request["style"], request["engine"])
+        key = (
+            request["title"],
+            request["subtitle"],
+            request["style"],
+            request["engine"],
+            request.get("personal", False),
+        )
         if key in drawn.images:
             continue
         try:

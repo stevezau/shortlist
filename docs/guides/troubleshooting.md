@@ -23,8 +23,8 @@ If someone can see a row or watch history that isn't theirs, don't open a public
 - The last section opens a pre-filled GitHub issue and gives you the full diagnostic to attach, as a
   paste or as a file when a chat app would truncate it.
 
-Masked in the report and in every log file: passwords, Plex tokens, API keys, IP addresses and your
-server's machine id. A URL keeps only its scheme and port (`https://<host>:32400`).
+Masked in the report, in every log file and in a run's **Copy for GitHub issue**: passwords, Plex
+tokens, API keys, IP addresses and your server's machine id. A URL keeps only its scheme and port (`https://<host>:32400`).
 
 Kept: library, row and title names, error messages, counts, timings, settings values, migration
 state and Plex usernames. Replace usernames yourself before posting if you'd rather not publish them.

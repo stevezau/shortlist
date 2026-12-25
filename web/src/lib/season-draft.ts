@@ -1,4 +1,4 @@
-import { ApiError } from "@/lib/api";
+import { ApiError, ERROR_CODE } from "@/lib/api";
 import { titleNoun, type RowMedia, type SeasonRow } from "@/lib/season-verdict";
 import { MONTH_NAMES } from "@/lib/seasons";
 import type {
@@ -210,15 +210,12 @@ export function draftProblems(
   return problems;
 }
 
-/** The server's 503s for a missing setup step (`services/setup_messages.py` `NO_TMDB` / `NO_PLEX`). */
-export const NO_TMDB_KEY = /TMDB API key/;
-const NO_PLEX = /Plex isn't connected/;
-
 /** A count or search refused for a missing setup step: trying again can't help until the owner does
  *  something, so the editor offers no Retry for it, and `useSeasonPreview` counts again by itself when
  *  the owner comes back to the tab. */
 export function needsSetup(error: unknown): boolean {
   return (
-    error instanceof ApiError && error.status === 503 && (NO_TMDB_KEY.test(error.message) || NO_PLEX.test(error.message))
+    error instanceof ApiError &&
+    (error.code === ERROR_CODE.tmdbKeyMissing || error.code === ERROR_CODE.plexNotConnected)
   );
 }

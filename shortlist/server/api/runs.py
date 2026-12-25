@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import functools
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 from loguru import logger
 from sqlalchemy import ColumnElement, String, func, select
-from sqlalchemy.orm import InstrumentedAttribute, joinedload, undefer
+from sqlalchemy.orm import InstrumentedAttribute, Session, joinedload, undefer
 
+from shortlist.engine.clients.http_retry import redact
 from shortlist.server.api.schemas_runs import (
     RunCancelledOut,
     RunCreatedOut,
@@ -36,8 +38,11 @@ from shortlist.server.db.models import (
 from shortlist.server.run_measurements import findings_by_username
 from shortlist.server.schema_base import StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
+from shortlist.server.services.redaction import known_identifiers, redact_all
 from shortlist.server.services.report_cache import invalidate_report_cache
+from shortlist.server.services.report_service import shared_delivery_filters_for
 from shortlist.server.services.run_persistence import delete_runs
+from shortlist.server.services.secrets import SecretBox
 
 router = APIRouter(prefix="/runs", tags=["runs"], dependencies=[Depends(require_owner)])
 
@@ -121,19 +126,11 @@ def _run_summary(run: Run) -> dict:
 def _built_row(slug: str) -> ColumnElement[bool]:
     """Matches the runs that built a row: a per-person row leaves picks, a shared row its own run record.
 
-    The shared-row conditions match the count in `report_service.row_effectiveness`, so a skipped, failed or
-    dry run is not listed.
+    A shared row's skipped, failed or dry run is not listed, as `row_effectiveness` does not count it.
     """
     with_picks = select(PickRow.run_id).where(PickRow.collection_slug == slug)
     shared = (
-        select(RunSharedRow.run_id)
-        .join(Run, Run.id == RunSharedRow.run_id)
-        .where(
-            RunSharedRow.collection_slug == slug,
-            RunSharedRow.status == "ok",
-            RunSharedRow.delivered_at.isnot(None),
-            Run.dry_run.is_(False),
-        )
+        select(RunSharedRow.run_id).join(Run, Run.id == RunSharedRow.run_id).where(*shared_delivery_filters_for([slug]))
     )
     return Run.id.in_(with_picks.union(shared))
 
@@ -361,6 +358,19 @@ def _has_trace(column: InstrumentedAttribute) -> ColumnElement[bool]:
     return func.coalesce(func.json_remove(column, "$.picks"), "{}", type_=String).notin_(("{}", "null"))
 
 
+def _shareable_errors(session: Session, secrets: SecretBox) -> Callable[[str | None], str | None]:
+    """Masks a stored failure for a public report, the way the support page and log download do.
+
+    This server's identifiers are read once, and only when there is a failure to mask.
+    """
+    known = functools.cache(lambda: known_identifiers(session, secrets))
+
+    def shareable(error: str | None) -> str | None:
+        return None if error is None else redact_all(redact(error), known())
+
+    return shareable
+
+
 @router.get("/{run_id}", response_model=RunDetailOut)
 def get_run(run_id: int, request: Request) -> dict:
     with request.app.state.sessions() as session:
@@ -378,6 +388,7 @@ def get_run(run_id: int, request: Request) -> dict:
         picks_by_user: defaultdict[int, list[PickRow]] = defaultdict(list)
         for pick in session.query(PickRow).filter_by(run_id=run_id).order_by(PickRow.rank):
             picks_by_user[pick.user_id].append(pick)
+        shareable = _shareable_errors(session, request.app.state.secrets)
         users = []
         completed_slugs = set()
         for run_user, has_trace in run_users:
@@ -392,6 +403,7 @@ def get_run(run_id: int, request: Request) -> dict:
                     "slug": run_user.user.slug,
                     "status": run_user.status,
                     "error": run_user.error,
+                    "shareable_error": shareable(run_user.error),
                     # Why a `skipped` result happened — an explanation, not a failure (NULL on
                     # legacy rows and on every non-skipped result).
                     "reason": run_user.reason,
@@ -426,6 +438,7 @@ def get_run(run_id: int, request: Request) -> dict:
                 "slug": u["slug"],
                 "status": "pending",
                 "error": None,
+                "shareable_error": None,
                 "reason": None,
                 "duration_ms": None,
                 "llm_tokens": 0,
@@ -454,6 +467,7 @@ def get_run(run_id: int, request: Request) -> dict:
                 "row_title": row.row_title or row.collection_slug,
                 "status": row.status,
                 "error": row.error,
+                "shareable_error": shareable(row.error),
                 "reason": row.reason,
                 "duration_ms": row.duration_ms,
                 "llm_tokens": row.llm_tokens,
@@ -590,7 +604,8 @@ async def cancel_run(run_id: int, request: Request) -> dict:
     filters and promotes every row delivered so far. It sends no requests to Radarr, Sonarr or Overseerr
     from then on.
 
-    Asking twice succeeds. Answers 409 only when this server is not executing that run.
+    Asking twice succeeds. A queued run is cancelled at once. Answers 409 only when the run is neither queued
+    nor executing on this server.
     """
     if not request.app.state.run_service.cancel_run(run_id):
         raise HTTPException(status_code=409, detail="This run isn't currently running.")

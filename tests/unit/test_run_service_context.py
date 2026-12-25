@@ -1916,7 +1916,7 @@ class TestSyncWatched:
 
         monkeypatch.setattr(service, "build_context", boom)
 
-        asyncio.run(service.sync_watched())  # must not raise — the scheduler relies on this
+        asyncio.run(service.sync_watched())  # an unconnected Plex is a skip, not a failed job
 
         finished = [d for e, d in published if e == "sync.finished"]
         assert finished == [{"kind": "watched", "ok": False, "error": "RuntimeError"}]

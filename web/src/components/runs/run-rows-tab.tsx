@@ -349,7 +349,12 @@ function RowCard({
         <div className="border-t px-4 py-3">
           <FailureDetails
             run={run}
-            failure={{ slug: shared.collection_slug, status: shared.status, error: shared.error }}
+            failure={{
+              slug: shared.collection_slug,
+              status: shared.status,
+              error: shared.error,
+              shareable_error: shared.shareable_error,
+            }}
             kind="shared"
           />
         </div>

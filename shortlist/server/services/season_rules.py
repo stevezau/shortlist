@@ -21,9 +21,12 @@ from shortlist.engine.models import RowSeason
 from shortlist.engine.placeholders import fill_season, naming_season, uses_season
 from shortlist.engine.rows import row_shown_today
 from shortlist.engine.seasons import BUILTIN_SEASONS, DateRule, Season
+from shortlist.server.coded_error import SEASON_NAME_TAKEN, CodedError
 from shortlist.server.db.models import Collection, SeasonDef
 from shortlist.server.services import collection_reconcile as reconcile
 from shortlist.server.services.row_views import row_display_name
+from shortlist.server.services.season_catalogue import rule_from_body, rule_from_row
+from shortlist.server.text import join_names
 
 
 def checked_rule(session: Session, body: BaseModel, *, editing: str | None) -> DateRule:
@@ -34,14 +37,7 @@ def checked_rule(session: Session, body: BaseModel, *, editing: str | None) -> D
         body: The season as sent (a `SeasonIn`).
         editing: The slug being replaced, whose own name is not a clash; None for a new season.
     """
-    rule = DateRule(
-        kind=body.rule.kind,
-        month=body.rule.month,
-        day=body.rule.day,
-        nth=body.rule.nth,
-        weekday=body.rule.weekday,
-        offset=body.rule.offset,
-    )
+    rule = rule_from_body(body.rule)
     try:
         rule.validate()
     except ValueError as e:
@@ -57,7 +53,7 @@ def checked_rule(session: Session, body: BaseModel, *, editing: str | None) -> D
     wanted = body.name.casefold()
     clash = next((name for slug, name in names if slug != editing and name.casefold() == wanted), None)
     if clash is not None:
-        raise HTTPException(status_code=422, detail=f"There's already a season called “{clash}”.")
+        raise CodedError(422, f"There's already a season called “{clash}”.", SEASON_NAME_TAKEN)
     return rule
 
 
@@ -99,7 +95,7 @@ def unique_by[T](items: list[T], key: Callable[[T], object]) -> list[T]:
 def calendar_of(row: SeasonDef) -> tuple[DateRule, int, int]:
     """Everything that decides which days a season's rows are shown on. Normalised, so a field the rule's kind
     ignores never reads as a move."""
-    rule = DateRule(row.rule_kind, row.month, row.day, row.nth, row.weekday, row.easter_offset)
+    rule = rule_from_row(row)
     return (
         rule.normalised(),
         0 if rule.kind == "month" else row.lead_days,
@@ -233,6 +229,7 @@ def season_view(season: Season, stored: SeasonDef | None, used_by: dict[str, lis
         "rule_label": season.rule.label(),
         "next_dates": [day.isoformat() for day in seasons_mod.next_anchors(season, today)],
         "next_windows": month_windows(season, today),
+        "today": today.isoformat(),
         "lead_days": season.lead_days,
         "after_days": season.after_days,
         "preset": None,
@@ -257,5 +254,4 @@ def season_view(season: Season, stored: SeasonDef | None, used_by: dict[str, lis
 
 def and_list(names: list[str]) -> str:
     """“A”, “A” and “B”, “A”, “B” and “C”."""
-    quoted = [f"“{name}”" for name in names]
-    return quoted[0] if len(quoted) == 1 else f"{', '.join(quoted[:-1])} and {quoted[-1]}"
+    return join_names([f"“{name}”" for name in names])

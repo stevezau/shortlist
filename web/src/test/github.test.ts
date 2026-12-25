@@ -9,7 +9,13 @@ const failedRun = (patch: Partial<RunDetail> = {}) =>
   makeRun({ id: 12, trigger: "schedule", status: "error", stats: { users_ok: 4, users_error: 1 }, ...patch });
 
 const failedResult = (patch: Partial<RunUserResult> = {}) =>
-  makeRunUser({ username: "Sarah", status: "error", error: "TMDB 401 Unauthorized", ...patch });
+  makeRunUser({
+    username: "Sarah",
+    status: "error",
+    error: "TMDB 401 Unauthorized",
+    shareable_error: "TMDB 401 Unauthorized",
+    ...patch,
+  });
 
 describe("githubIssueSnippet", () => {
   it("includes the run id, trigger, user, status, and error body", () => {
@@ -37,7 +43,17 @@ describe("githubIssueSnippet", () => {
   });
 
   it("substitutes a placeholder when the result carries no error message", () => {
-    const snippet = githubIssueSnippet(failedRun(), failedResult({ error: null }));
+    const snippet = githubIssueSnippet(failedRun(), failedResult({ error: null, shareable_error: null }));
     expect(snippet).toContain("(no error message)");
+  });
+
+  it("pastes the masked copy of the error, never the raw one with the server's address", () => {
+    const snippet = githubIssueSnippet(
+      failedRun(),
+      failedResult({ error: "404 http://192.168.1.50:32400/library", shareable_error: "404 http://<host>:32400/library" }),
+    );
+
+    expect(snippet).toContain("http://<host>:32400/library");
+    expect(snippet).not.toContain("192.168.1.50");
   });
 });

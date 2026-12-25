@@ -679,25 +679,22 @@ class ChangeService:
                 if run is None:
                     # History is cleared or pruned only after a run ends, and the ledgers outlive it.
                     receipt["run_record"] = "removed"
-                    receipt["status"] = (
-                        "outcome_unknown"
-                        if usage["outcome_unknown"]
-                        else "partially_applied"
-                        if usage["stopped"]
-                        else "completed"
-                    )
+                    # The status kept as the record was removed. History removed by an earlier version kept none.
+                    status = operation.result.get("_run_status") or ("partially_applied" if usage["stopped"] else "ok")
+                    if usage["outcome_unknown"]:
+                        status = "outcome_unknown"
                 elif (run.stats or {}).get("assistant_actor", {}).get("operation_id") != operation.id:
-                    receipt["status"] = "outcome_unknown"
+                    status = "outcome_unknown"
                 else:
                     status = run_outcome_status(run, usage)
-                    receipt["status"] = {
-                        "queued": "queued",
-                        "running": "running",
-                        "ok": "completed",
-                        "error": "partially_applied",
-                        "aborted": "cancelled",
-                        "partially_applied": "partially_applied",
-                    }.get(status, "outcome_unknown")
+                receipt["status"] = {
+                    "queued": "queued",
+                    "running": "running",
+                    "ok": "completed",
+                    "error": "partially_applied",
+                    "aborted": "cancelled",
+                    "partially_applied": "partially_applied",
+                }.get(status, "outcome_unknown")
             return receipt
 
     def _can_disclose_receipt(self, session: Session, operation: AssistantOperation, grant) -> bool:

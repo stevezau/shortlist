@@ -1,7 +1,6 @@
-"""The season form's limits and setup-error matching, copied into `season-draft.ts`, pinned to the server.
+"""The season form's limits, copied into `season-draft.ts`, pinned to the server.
 
-A limit that moves on one side makes the form block valid input or let through input the API refuses. A
-reworded setup error makes the editor offer Retry where it should link to Settings.
+A limit that moves on one side makes the form block valid input or let through input the API refuses.
 """
 
 from __future__ import annotations
@@ -13,7 +12,6 @@ import pytest
 
 from shortlist.engine.seasons import MAX_AFTER_DAYS, MAX_EASTER_OFFSET, MAX_LEAD_DAYS
 from shortlist.server.api.seasons import SeasonIn
-from shortlist.server.services.setup_messages import NO_PLEX, NO_TMDB
 
 SEASON_DRAFT_TS = Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "season-draft.ts"
 
@@ -48,10 +46,3 @@ def _season_field(name: str) -> dict:
 )
 def test_the_season_form_limit_is_the_servers(ts_source: str, ts_name: str, python_value: int) -> None:
     assert int(_ts_constant(ts_source, r"(\d+)", ts_name)) == python_value
-
-
-@pytest.mark.parametrize(("ts_name", "sentence"), [("NO_TMDB_KEY", NO_TMDB), ("NO_PLEX", NO_PLEX)])
-def test_the_form_recognises_the_servers_setup_error(ts_source: str, ts_name: str, sentence: str) -> None:
-    pattern = _ts_constant(ts_source, r"/(.+)/", ts_name)
-
-    assert re.search(pattern, sentence)
