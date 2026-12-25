@@ -10,8 +10,8 @@ import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from .repository import AssistantAuthRepository
-from .types import ASSISTANT_CAPABILITIES, Capability, VerifiedOAuthToken
+from shortlist.server.assistant_auth.repository import AssistantAuthRepository
+from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES, Capability, VerifiedOAuthToken
 
 
 @dataclass(frozen=True, slots=True)

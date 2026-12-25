@@ -14,15 +14,21 @@ from enum import Enum
 from pydantic import ConfigDict, Field
 from sqlalchemy import select
 
+from shortlist.server.assistant.changes import (
+    AccessRequirements,
+    ChangeError,
+    DomainPlan,
+    DomainResult,
+    EffectIntent,
+    fingerprint,
+)
+from shortlist.server.assistant.contracts import StrictModel
+from shortlist.server.assistant.policy import AuthGrantPolicy, owns
+from shortlist.server.assistant.snapshots import configuration_dependencies, snapshot, table_snapshot
 from shortlist.server.assistant_auth import Capability, StoredGrantIdentity, require_authorized
 from shortlist.server.db.models import Collection, Run, Server, Theme, User
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.settings_store import SettingsStore
-
-from .changes import AccessRequirements, ChangeError, DomainPlan, DomainResult, EffectIntent, fingerprint
-from .contracts import StrictModel
-from .policy import AuthGrantPolicy, owns
-from .snapshots import configuration_dependencies, snapshot, table_snapshot
 
 
 class RunLimits(StrictModel):
@@ -151,7 +157,7 @@ class RunAdapter:
         config = service.engine_config(
             session, SettingsStore(session, self.state.secrets), dry_run=effective_dry, collection_ids=body.row_ids
         )
-        from .run_effects import paid_effect_contract
+        from shortlist.server.assistant.run_effects import paid_effect_contract
 
         spend = paid_effect_contract(
             config,
@@ -392,9 +398,8 @@ def get_assistant_run_report(state, principal, run_id: int) -> dict:
     """Project aggregate progress for one owned run, without traces, titles or watch history."""
     from collections import Counter
 
+    from shortlist.server.assistant.monitoring import shared_outcome_view
     from shortlist.server.db.models import RunSharedRow, RunUser, iso_utc
-
-    from .monitoring import shared_outcome_view
 
     policy = AuthGrantPolicy()
     with state.sessions() as session:
@@ -410,7 +415,7 @@ def get_assistant_run_report(state, principal, run_id: int) -> dict:
         if not set(actor["effective_capabilities"]).issubset(grant.capabilities):
             raise ChangeError("missing_permission", "This token has fewer permissions than the run's original token.")
         results = list(session.scalars(select(RunUser).where(RunUser.run_id == run_id)))
-        from .run_spend import run_outcome_status, run_usage
+        from shortlist.server.assistant.run_spend import run_outcome_status, run_usage
 
         usage = run_usage(session, run_id, actor["operation_id"])
         contract = (run.stats or {}).get("assistant_contract") or {}

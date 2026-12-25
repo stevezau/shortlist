@@ -44,7 +44,6 @@ export function AssistantConsentPage() {
   const [role, setRole] = useState<AssistantAccessRole | null>("manage");
   const params = useMemo(() => Object.fromEntries(new URLSearchParams(window.location.search)), []);
   const grants = useQuery({ queryKey: queryKeys.assistantGrantsFor(flow?.client.id), queryFn: api.getAssistantGrants, enabled: flow !== null });
-  const status = useQuery({ queryKey: queryKeys.assistantStatus, queryFn: api.getAssistantStatus, enabled: flow !== null });
   const begin = useMutation({ mutationFn: () => api.beginAssistantConsent(params), onSuccess: (nextFlow) => {
     setFlow(nextFlow);
     const readOnly = new Set(nextFlow.read_only_scopes);
@@ -54,22 +53,15 @@ export function AssistantConsentPage() {
     mutationFn: async (approved: boolean) => {
       if (!flow) throw new Error("The authorization request is not ready.");
       const compatible = compatibleGrants(grants.data, flow.client.id);
-      let grantId = selectedGrant ?? compatible[0]?.id ?? "new";
-      if (approved && grantId === "new") {
-        const created = await api.createAssistantGrant({
-          client_id: flow.client.id,
-          name: flow.client.name,
-          preset: "owner_automation",
-          access_role: role ?? "view",
-          capabilities: flow.requested_scopes,
-        });
-        grantId = created.id;
-      }
+      const grantId = selectedGrant ?? compatible[0]?.id ?? "new";
+      const creating = approved && grantId === "new";
       return api.decideAssistantConsent({
         flow_id: flow.flow_id,
         csrf_token: flow.csrf_token,
         approved,
-        grant_id: approved ? grantId : null,
+        grant_id: approved && !creating ? grantId : null,
+        // One call creates the connection and approves the sign-in, so a failure leaves nothing behind.
+        ...(creating ? { new_connection: { name: flow.client.name, access_role: role ?? "view" } } : {}),
       });
     },
     onSuccess: ({ redirect_to }) => window.location.assign(redirect_to),
@@ -94,18 +86,14 @@ export function AssistantConsentPage() {
   const compatible = compatibleGrants(grants.data, flow.client.id);
   const effectiveGrant = selectedGrant ?? compatible[0]?.id ?? "new";
   const selectedExisting = compatible.find((grant) => grant.id === effectiveGrant);
-  const baseProfileScopes = new Set<AssistantConsentFlow["requested_scopes"][number]>([
-    ...(status.data?.presets.owner_automation ?? []),
-    "history.export", "history.providers", "requests.send", "maintenance.execute",
-  ]);
-  const limitedScopes = [...baseProfileScopes].some((scope) => !flow.requested_scopes.includes(scope));
+  const limitedScopes = flow.manage_scopes.some((scope) => !flow.requested_scopes.includes(scope));
   const viewScopes = new Set(flow.read_only_scopes);
   const readOnlyScopes = flow.requested_scopes.every((scope) => viewScopes.has(scope));
-  const profileScopes = role === "view" ? viewScopes : baseProfileScopes;
+  const profileScopes = role === "view" ? viewScopes : new Set(flow.manage_scopes);
   const approvedScopes = flow.requested_scopes.filter((scope) =>
     selectedExisting ? selectedExisting.capabilities.includes(scope) : profileScopes.has(scope),
   );
-  const ready = !grants.isPending && !status.isPending && !grants.isError && !status.isError;
+  const ready = !grants.isPending && !grants.isError;
   return <ConsentFrame><Card>
     <CardHeader><div className="flex items-start gap-3"><ShieldAlert aria-hidden="true" className="mt-0.5 h-5 w-5 text-warning" /><div><CardTitle>{flow.client.name} wants to connect</CardTitle><CardDescription className="mt-1">Review its access before you allow it.</CardDescription></div></div></CardHeader>
     <CardContent><form className="space-y-5" onSubmit={(event) => { event.preventDefault(); decide.mutate(true); }}>
@@ -115,7 +103,7 @@ export function AssistantConsentPage() {
       </section>}
       {selectedExisting ? <p className="text-sm text-muted-foreground">{readOnlyScopes ? "This sign-in is read-only. Your saved connection keeps its existing access." : "This sign-in can use only the permissions the client requested. Your saved connection keeps its existing access."}</p> : <AssistantPermissionFields role={role} setRole={setRole} manageAvailable={!readOnlyScopes} limitedScopes={limitedScopes} readOnlyScopes={readOnlyScopes} />}
       {approvedScopes.length === 0 && <p className="text-xs text-muted-foreground">This connection cannot use any permission it requested.</p>}
-      {(status.isError || grants.isError) && <p role="alert" className="text-sm text-destructive-text">Couldn’t load your current connection choices. Reload the page to try again.</p>}
+      {grants.isError && <p role="alert" className="text-sm text-destructive-text">Couldn’t load your current connection choices. Reload the page to try again.</p>}
       {decide.isError && <MutationAlert error={decide.error} fallback="Couldn’t finish this authorization request. Try again." />}
       <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
         Allowing this sends access to <strong className="break-all">{flow.redirect.loopback ? "this computer" : flow.redirect.host}</strong>. The app chose its own name, so check that this is where you expect access to go.

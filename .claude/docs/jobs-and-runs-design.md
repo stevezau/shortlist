@@ -157,6 +157,9 @@ ledger's ratingKey (`delivered_key`); then `sole_row`, a count that is only safe
 - **Another row's collection is never a match**, even when it wears this row's title: `_deliver_one` leaves out the
   keys the ledger and this run give the person's other rows. A row with no collection of its own is then skipped in
   that library, because creating a second collection under the title would share its Plex tag.
+- **A ledger key never selects another row's name.** When the collection it points at wears a name only another of the
+  person's rows builds under, delivery does not retitle it (if that row records no collection there) and removal does
+  not delete it (`titles_only_others_build`).
 - **A key two rows claim is dropped**, and a key this run already delivered to is withheld, because Plex reuses
   ratingKeys.
 

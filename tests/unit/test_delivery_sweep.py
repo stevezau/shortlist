@@ -849,6 +849,72 @@ class TestTheLedgerRemovesAnUnrenderableRow:
         assert deleted == []
 
 
+class TestALedgerKeyNeverSelectsAnotherRowsName:
+    """A ledger key that names a collection wearing another of this person's rows' names is not believed:
+    ratingKeys are rowids Plex reuses, and both removal paths delete what they select.
+    """
+
+    def test_remove_row_leaves_it(self):
+        sibling = SimpleNamespace(title="Hidden Gems" + row_marker(100), ratingKey=4242)
+        plex, sections, deleted = _remove_row_plex([sibling])
+        because = RowSpec(slug="because", name_template="Because you watched {top_seed}", size=5)
+        gems = RowSpec(slug="gems", name_template="Hidden Gems", size=5)
+
+        remove_row(
+            plex,
+            UserProfile(username="sarah", plex_account_id=100, user_type=UserType.SHARED, slug="sarah"),
+            EngineConfig(),
+            because,
+            dry_run=False,
+            diff=CollectionDiff(),
+            sections=sections,
+            delivered_keys={"1": 4242},
+            other_rows=[because, gems],
+        )
+
+        assert deleted == []
+
+    def test_remove_row_still_takes_a_season_name_two_rows_share(self):
+        own = SimpleNamespace(title="Hidden Gems" + row_marker(100), ratingKey=4242)
+        plex, sections, deleted = _remove_row_plex([own])
+        mine = RowSpec(slug="mine", name_template="Because you watched {top_seed}", fallback_name="Hidden Gems", size=5)
+        gems = RowSpec(slug="gems", name_template="Hidden Gems", size=5)
+
+        remove_row(
+            plex,
+            UserProfile(username="sarah", plex_account_id=100, user_type=UserType.SHARED, slug="sarah"),
+            EngineConfig(),
+            mine,
+            dry_run=False,
+            diff=CollectionDiff(),
+            sections=sections,
+            delivered_keys={"1": 4242},
+            other_rows=[mine, gems],
+        )
+
+        assert deleted == [own.title]
+
+    @pytest.mark.parametrize(("title", "removed"), [("Hidden Gems", []), ("Because you watched Heat", ["gone"])])
+    def test_remove_row_collections_checks_the_name_the_key_points_at(self, movies, title, removed):
+        from shortlist.engine.delivery import remove_row_collections
+
+        keyed = MagicMock(title=title + row_marker(100), ratingKey=4242)
+        plex = MagicMock(spec=PlexClient)
+        plex.sections.return_value = [movies]
+        plex.find_owned_collections.side_effect = lambda section, label: [keyed]
+
+        result = remove_row_collections(
+            plex,
+            label="shortlist_sarah",
+            displays=set(),
+            claimed_titles={(str(movies.key), "Hidden Gems")},
+            rating_keys={4242},
+            dry_run=False,
+        )
+
+        assert result == ([title] if removed else [])
+
+
 class TestARemovalThatFailsPartWayKeepsItsRecord:
     """Plex deletes in one library and fails in the next: the caller still knows what went (rule 10)."""
 

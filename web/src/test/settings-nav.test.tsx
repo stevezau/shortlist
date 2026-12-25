@@ -67,7 +67,7 @@ describe("searchSettings", () => {
 
   it("finds a setting that moved off Settings, and says where it went", () => {
     const [hit] = searchSettings("disabled users");
-    expect(hit).toMatchObject({ label: "Disabled users see nothing", to: "/privacy", moved: true });
+    expect(hit).toMatchObject({ label: "Disabled people see no rows at all", to: "/privacy", moved: true });
   });
 
   it("finds nothing for an empty query", () => {

@@ -12,6 +12,11 @@ from sqlalchemy import select, text
 
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.requests import request_titles_by_row
+from shortlist.server.assistant.changes import AccessRequirements, DomainPlan, DomainResult, EffectIntent, fingerprint
+from shortlist.server.assistant.contracts import StrictModel
+from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation, AssistantRequestDispatch
+from shortlist.server.assistant.policy import AuthGrantPolicy, ChangeError
+from shortlist.server.assistant.snapshots import settings_revision, table_snapshot
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.repository import StoredGrantIdentity, require_current_grant_in_session
 from shortlist.server.db.models import Collection, Job, RequestCandidate, Server
@@ -30,14 +35,9 @@ from shortlist.server.services.request_actions import (
     normalize_candidate_ids,
     request_candidates_in_session,
     reserve_request_dispatches,
+    settle_unfinished_claims,
 )
 from shortlist.server.settings_store import SettingsStore
-
-from .changes import AccessRequirements, DomainPlan, DomainResult, EffectIntent, fingerprint
-from .contracts import StrictModel
-from .operation_models import AssistantChange, AssistantOperation, AssistantRequestDispatch
-from .policy import AuthGrantPolicy, ChangeError
-from .snapshots import settings_revision, table_snapshot
 
 
 class RequestIntent(StrictModel):
@@ -299,8 +299,22 @@ async def dispatch_assistant_requests(state, payload: dict, *, job_id: int) -> d
         return {"candidate_id": entry["candidate_id"], "status": status}
 
     outcomes = []
-    for entry in payload.get("entries", []):
-        outcomes.append(await send(entry))
+    try:
+        for entry in payload.get("entries", []):
+            outcomes.append(await send(entry))
+    except Exception:
+        # The job gets no second attempt, so the titles it never reached must not stay reserved. A cancellation
+        # (shutdown) is left out: the restart requeues the job, which then sends them.
+        with state.sessions() as session:
+            job = session.get(Job, job_id)
+            if job is not None and job.operation_id:
+                settle_unfinished_claims(
+                    session,
+                    AssistantRequestDispatch.operation_id == job.operation_id,
+                    detail="The send stopped before a final outcome was recorded.",
+                )
+                session.commit()
+        raise
     with state.sessions() as session:
         job = session.get(Job, job_id)
         operation = session.get(AssistantOperation, job.operation_id)

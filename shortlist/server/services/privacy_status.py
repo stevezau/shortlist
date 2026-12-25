@@ -37,10 +37,10 @@ from shortlist.server.settings_store import SettingsStore
 #: row on the server would classify as an orphan.
 PER_PERSON_LABEL_PREFIX = f"{LABEL_PREFIX}_".lower()
 
-#: A short PMS timeout, matching `support._PROBE_TIMEOUT_S`: every caller here is a screen someone is
-#: waiting in front of, not a run. Past a few seconds the tab reads as broken and the person
-#: retries, which is the worst thing to do to an already-slow server.
-_PROBE_TIMEOUT_S = 8
+#: A short PMS timeout: every caller, Support's tools included, is a screen someone is waiting in front of,
+#: not a run. Past a few seconds the tab reads as broken and the person retries, which is the worst thing to
+#: do to an already-slow server.
+PROBE_TIMEOUT_S = 8
 
 
 @dataclass
@@ -196,7 +196,7 @@ def read_sharing_status(
     Returns:
         The whole server's sharing state as of now.
     """
-    fail = fail or _failure_scrubber(session)
+    fail = fail or _failure_scrubber(session, store)
     plex_factory = plex_factory or _plex_client
     plextv_factory = plextv_factory or _plextv_client
     status = SharingStatus(read_at=datetime.now(UTC).isoformat(timespec="seconds"))
@@ -341,7 +341,6 @@ def read_sharing_status(
                 # The subset Plex actually APPLIES (#116) — what "hides N of M" may count.
                 "shortlist_excludes_enforced": hides,
                 "unreadable_filter": unreadable,
-                "shortlist_excludes_by_filter": {k: sorted(set(v)) for k, v in ours.items()},
                 "other_conditions": theirs,
                 "filters": {k: v for k, v in account.filters.items() if v},
                 # Every row that should be hidden from THIS person: all labelled people bar
@@ -356,13 +355,13 @@ def read_sharing_status(
     return status
 
 
-def _failure_scrubber(session: Session):
+def _failure_scrubber(session: Session, store: SettingsStore):
     """An exception-to-string conversion with this install's identity and credentials stripped.
 
     Built once per call rather than per failure: `known_identifiers` is a query, and a roster read
     that fails fails once.
     """
-    literals = known_identifiers(session)
+    literals = known_identifiers(session, store.secret_box)
 
     def fail(e: BaseException) -> str:
         return redact_all(redact(f"{type(e).__name__}: {e}"), literals)
@@ -371,18 +370,21 @@ def _failure_scrubber(session: Session):
 
 
 def _plex_client(store: SettingsStore):
-    """A short-timeout PlexClient, or None when Plex isn't connected. Never raises: every caller is a
-    read that has to report the failure rather than become it."""
+    """A short-timeout PlexClient, or None when Plex isn't connected.
+
+    The constructor connects to the server, so this raises when Plex is unreachable. Call it inside a `try`:
+    every caller is a read that has to report that failure rather than become it.
+    """
     from shortlist.engine.clients.plex_pms import PlexClient
 
     url, token = store.get("plex.url"), store.get("plex.token")
     if not url or not token:
         return None
-    return PlexClient(str(url), str(token), timeout=_PROBE_TIMEOUT_S)
+    return PlexClient(str(url), str(token), timeout=PROBE_TIMEOUT_S)
 
 
 def _plextv_client(store: SettingsStore, machine_id: str):
-    """A plex.tv client, or None when Plex isn't linked. Never raises, for the same reason."""
+    """A plex.tv client, or None when Plex isn't linked. Building it makes no request."""
     from shortlist.engine.clients.plextv import PlexTvClient
 
     token = store.get("plex.token")

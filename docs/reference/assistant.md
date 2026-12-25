@@ -311,6 +311,8 @@ The legacy owner API bearer and an assistant bearer cannot substitute for that s
 - `POST /assistant/oauth/register` registers a public PKCE client with validated redirect URIs.
 - `GET /assistant/oauth/authorize` opens browser consent; its `POST` form starts a bound consent
   flow. `POST /assistant/oauth/consent` finishes the owner's decision and returns the callback URL.
+  An approval names a saved connection, or carries `new_connection` (name and access role) to create
+  one in the same step.
 - `POST /assistant/oauth/token` exchanges authorization codes or refresh tokens;
   `POST /assistant/oauth/revoke` revokes supported OAuth credentials.
 

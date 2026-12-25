@@ -22,12 +22,9 @@ from pydantic import Field, ValidationError, model_validator
 from sqlalchemy import text
 
 from shortlist.engine.models import MAX_TITLE_YEAR, MIN_TITLE_YEAR
-from shortlist.server.assistant_auth import AuthorizationDenied, Capability, require_authorized
-from shortlist.server.assistant_auth.verifier import resolve_mcp_principal
-
-from .changes import ChangeError
-from .connections import ConnectionInput, ConnectionService, ConnectionStatusInput
-from .contracts import (
+from shortlist.server.assistant.changes import ChangeError
+from shortlist.server.assistant.connections import ConnectionInput, ConnectionService, ConnectionStatusInput
+from shortlist.server.assistant.contracts import (
     ApplyInput,
     CatalogInput,
     ChangeInput,
@@ -37,17 +34,19 @@ from .contracts import (
     StrictModel,
     ToolResult,
 )
-from .discovery import DiscoveryService
-from .maintenance_adapter import MaintenanceIntent
-from .monitoring import MonitoringService
-from .people_seasons import PeopleIntent, SeasonsIntent
-from .policy import AuthGrantPolicy
-from .request_adapter import RequestIntent
-from .row_adapter import RowIntent
-from .run_adapter import ConfiguredRunIntent
-from .settings_adapter import SettingsIntent
-from .setup_adapter import ThemeRowIntent
-from .theme_adapter import ThemeIntent
+from shortlist.server.assistant.discovery import DiscoveryService
+from shortlist.server.assistant.maintenance_adapter import MaintenanceIntent
+from shortlist.server.assistant.monitoring import MonitoringService
+from shortlist.server.assistant.people_seasons import PeopleIntent, SeasonsIntent
+from shortlist.server.assistant.policy import AuthGrantPolicy
+from shortlist.server.assistant.request_adapter import RequestIntent
+from shortlist.server.assistant.row_adapter import RowIntent
+from shortlist.server.assistant.run_adapter import ConfiguredRunIntent
+from shortlist.server.assistant.settings_adapter import SettingsIntent
+from shortlist.server.assistant.setup_adapter import ThemeRowIntent
+from shortlist.server.assistant.theme_adapter import ThemeIntent
+from shortlist.server.assistant_auth import AuthorizationDenied, Capability, require_authorized
+from shortlist.server.assistant_auth.verifier import resolve_mcp_principal
 
 
 class GuideInput(StrictModel):
@@ -689,7 +688,7 @@ def register_tools(server: MCPServer, state) -> None:
         read_only=False,
     )
     async def cancel_operation(request: OperationInput) -> ToolResult:
-        from .run_adapter import record_assistant_cancellation, signal_assistant_cancellation
+        from shortlist.server.assistant.run_adapter import record_assistant_cancellation, signal_assistant_cancellation
 
         def record() -> tuple[int, dict | None]:
             who = principal()
@@ -726,9 +725,8 @@ def register_tools(server: MCPServer, state) -> None:
         ),
     )
     def get_run_report(request: ObjectInput) -> ToolResult:
+        from shortlist.server.assistant.run_adapter import get_assistant_run_report
         from shortlist.server.db.models import Run
-
-        from .run_adapter import get_assistant_run_report
 
         who = principal()
         with state.sessions() as session:
