@@ -363,6 +363,9 @@ class TestRunExecution:
             "users_ok": 1,
             "users_error": 1,
             "users_skipped": 0,
+            "shared_ok": 0,
+            "shared_error": 0,
+            "shared_skipped": 0,
             "dry_run": False,
             "rows_swept": 0,
             "shares_updated": 0,
@@ -746,8 +749,9 @@ class TestRunExecution:
 
         run = run_to_completion(service, sessions)
 
-        assert run.stats["users_skipped"] == 1
-        assert run.stats["users_ok"] == 0 and run.stats["users_error"] == 0
+        assert run.stats["shared_skipped"] == 1
+        # A shared row is nobody: none of the three counts of people may move for it.
+        assert [run.stats[f"users_{kind}"] for kind in ("ok", "error", "skipped")] == [0, 0, 0]
         with sessions() as session:
             events = session.query(Event).filter_by(scope="run.shared").all()
             assert len(events) == 1, "a shared row's outcome must still be audited"
@@ -767,7 +771,8 @@ class TestRunExecution:
 
         run = run_to_completion(service, sessions)
 
-        assert run.stats["users_error"] == 1  # it used to be 0 — an errored run naming nobody
+        # Counted, so an errored run still names its cause, but as a row and not as a person.
+        assert (run.status, run.stats["shared_error"], run.stats["users_error"]) == ("error", 1, 0)
         with sessions() as session:
             event = session.query(Event).filter_by(scope="run.shared").one()
             assert event.level == "error"

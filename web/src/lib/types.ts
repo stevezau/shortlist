@@ -668,6 +668,10 @@ export interface RunStats {
   users_error: number;
   /** Built nothing, but nothing went wrong (no row was due for them). Absent on legacy runs. */
   users_skipped?: number;
+  /** Shared rows, which the three counts of people leave out. Absent on legacy runs. */
+  shared_ok?: number;
+  shared_error?: number;
+  shared_skipped?: number;
   /** Titles added to rows across all users this run. */
   titles_added?: number;
   /** Titles rotated out of rows across all users this run. */

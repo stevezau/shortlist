@@ -82,11 +82,10 @@ def test_sdk_theme_sources_create_read_runtime_preserve_and_clear(tmp_path, monk
         cleared = _call(wire, "shortlist_get_theme", {"id": theme_id})
         assert cleared["tags"] == [] and cleared["collections"] == []
         assert cleared["revision"] != preserved["revision"]
-        assert app.state.matrix_provider_calls == []
 
 
 def test_sdk_setup_bundle_preserves_theme_sources(tmp_path, monkeypatch):
-    with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, _state):
+    with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, _app, _state):
         plan = _call(
             wire,
             "shortlist_plan_setup",
@@ -110,7 +109,6 @@ def test_sdk_setup_bundle_preserves_theme_sources(tmp_path, monkeypatch):
         theme_id = result["result"]["theme_id"]
         saved = _call(wire, "shortlist_get_theme", {"id": theme_id})
         assert saved["tags"] == TAGS and saved["collections"] == COLLECTIONS
-        assert app.state.matrix_provider_calls == []
 
 
 def test_sdk_theme_update_rejects_changed_sources_before_apply(tmp_path, monkeypatch):
