@@ -765,6 +765,12 @@ class TestPytestSerialize:
         with self._running(project, ("bash", "-c", "sleep 30; :", "claude", "--allowedTools", "Bash(pytest *)")):
             assert self._hook(project, tmp_path) == ""
 
+    def test_another_sessions_guard_hook_does_not_block(self, project: Path, tmp_path: Path) -> None:
+        guard = (sys.executable, "-c", "import time; time.sleep(30)", ".claude/hooks/pytest_serialize.py")
+
+        with self._running(project, guard):
+            assert self._hook(project, tmp_path) == ""
+
     def test_a_pytest_in_another_checkout_of_this_project_blocks(self, project: Path, tmp_path: Path) -> None:
         """A worktree or a clone: another folder whose pyproject.toml names the same project."""
         self._name(project, tmp_path.name)
