@@ -16,7 +16,7 @@ from shortlist.engine.models import (
 )
 
 
-def _sections_of(ctx: EngineContext) -> dict[int, str]:
+def sections_of(ctx: EngineContext) -> dict[int, str]:
     """ratingKey -> section key, inverted from the per-section tmdb->ratingKey index the run already holds.
 
     One ratingKey per TMDB id per library, so it misses a second copy; `_section_of` asks the watch first.
@@ -26,12 +26,19 @@ def _sections_of(ctx: EngineContext) -> dict[int, str]:
     }
 
 
-def _section_of(watch: WatchedItem, by_rating_key: dict[int, str]) -> str:
+def _section_of(watch: WatchedItem, by_rating_key: Mapping[int, str]) -> str:
     """The key of the library a watch lives in, or "" when neither it nor the index says."""
     return watch.section_key or by_rating_key.get(watch.rating_key or -1, "")
 
 
 def history_for_row(ctx: EngineContext, history: list[WatchedItem], spec: RowSpec) -> list[WatchedItem]:
+    """`history_in_libraries` with the run's ratingKey index."""
+    return history_in_libraries(history, spec, sections_of(ctx) if spec.library_keys else {})
+
+
+def history_in_libraries(
+    history: list[WatchedItem], spec: RowSpec, by_rating_key: Mapping[int, str]
+) -> list[WatchedItem]:
     """The watches that should SEED this row: the ones from the libraries it delivers into.
 
     Filtering BEFORE `derive_seeds` fills the seed budget from watches the row can deliver, looking as
@@ -45,7 +52,6 @@ def history_for_row(ctx: EngineContext, history: list[WatchedItem], spec: RowSpe
     if not spec.library_keys:
         return by_media
     wanted = {str(k) for k in spec.library_keys}
-    by_rating_key = _sections_of(ctx)
     in_library = [w for w in by_media if _section_of(w, by_rating_key) in wanted]
     if in_library:
         return in_library
@@ -141,7 +147,7 @@ def library_resolvers(ctx: EngineContext) -> tuple[Callable[[WatchedItem], str],
     resolvers for anything unknown, which the UI falls back to a media-type label for.
     """
     section_titles = {str(s.key): getattr(s, "title", "") or "" for s in ctx.delivery_sections}
-    rating_key_to_section = _sections_of(ctx)
+    rating_key_to_section = sections_of(ctx)
     kinds = {str(s.key): section_kind(s) for s in ctx.delivery_sections}
     # (tmdb_id, media type) -> section key of the first library holding it. Films and shows number their
     # TMDB ids separately, so the id alone can name the wrong one.

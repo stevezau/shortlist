@@ -198,7 +198,9 @@ Plex and flags any whose person or row no longer exists in Shortlist.
 ## Backups
 
 Shortlist copies its whole database to `/config/backups` nightly at 3 AM by default (Activity → Jobs
-→ Back up the database), before every upgrade and before any restore. It keeps the newest 10.
+→ Back up the database), before every upgrade and before any restore. It keeps the newest 10, or the
+number you choose there. The copy made before the latest upgrade is also kept for 7 days, even when
+that number is 1 or 2.
 
 A backup holds settings and connections, rows and their audiences, the people Shortlist tracks, run
 history and each run's picks, the request inbox, and the copies of each person's original Plex share
@@ -218,14 +220,27 @@ looked before Shortlist touched it. Everything else you could rebuild by hand.
 - Older backups are removed before an upgrade only once the upgrade has succeeded. If it keeps failing,
   Shortlist keeps the first and the newest copy it took before upgrading that version, and no copies
   between them.
-- A database made by a newer Shortlist is refused at start, and nothing in it is changed. Start the newer
-  version again. To stay on the older one, stop the container, copy a `pre-migration` backup over
-  `shortlist.db`, delete `shortlist.db-wal` and `shortlist.db-shm`, then start it.
 - A backup made by a newer Shortlist can't be restored. Update Shortlist, then restore it.
 - Restoring a backup disconnects [single sign-on](single-sign-on.md). Sign in with Plex and connect your account
   again.
 - Backups sit beside the database in the `/config` volume. They survive recreating the container but
   not losing the volume. Copy them off the host if that matters to you.
+
+### Go back to an older version
+
+An older version can't read the database after an upgrade. Put the old database back before you start
+it. Shortlist 1.18.1 and earlier, started on the upgraded database, back it up and crash at every
+restart, keep only 10 backups and so delete the copy you need.
+
+1. Copy the `pre-migration` file dated when you upgraded (the earliest, if there are several) out of
+   `/config/backups` to somewhere safe.
+2. Stop the container.
+3. Copy that file over `/config/shortlist.db`.
+4. Delete `/config/shortlist.db-wal` and `/config/shortlist.db-shm`.
+5. Start the older version.
+
+Versions after 1.18.1 refuse a newer database at start and change nothing in it. To stay on the newer
+one, start it again.
 - `/config/secret.key` is not in a backup. It encrypts your Plex token, AI keys and the other passwords and
   keys you saved, so restoring a database without that same file leaves them unreadable and you have to re-enter them.
   Keep a copy of it alongside your backups.

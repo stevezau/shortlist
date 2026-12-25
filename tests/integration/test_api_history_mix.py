@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -14,6 +15,7 @@ from shortlist.engine.models import EngineConfig, MediaType, RowSpec, UserProfil
 from shortlist.engine.row_pools import RowPolicy
 from shortlist.server.db.models import Collection, User
 from shortlist.server.services.history_mix import row_history_mix
+from shortlist.server.settings_store import SettingsStore
 
 NOW = datetime.now(UTC)
 
@@ -205,6 +207,8 @@ class TestHistoryMixEndpoint:
                 profile_for=service.profile_with_history,
                 user_id=uid,
                 collection_id=cid,
+                config_for=service.engine_config,
+                libraries_for=service.libraries,
                 now=NOW,
             )
             slug = session.get(Collection, cid).slug
@@ -251,6 +255,62 @@ class TestHistoryMixEndpoint:
         older = [t["title"] for t in body["older"]]
         assert len(older) == 4 and not [title for title in older if title.startswith("Old ")], older
         assert 101 not in [t["tmdb_id"] for t in body["recent"]], "a title rated low still seeds"
+
+    @pytest.mark.parametrize("library", [("1", "Movies"), ("2", "4K Movies")])
+    def test_each_library_of_one_type_shows_the_mix_a_run_searches_there(
+        self, client: TestClient, history, monkeypatch, library
+    ):
+        """#162: a row filling two movie libraries seeds each from that library's own watches."""
+        service = client.app.state.run_service
+        items = service.profile_with_history(None, 0).history
+        items[:] = [replace(item, section_key="1" if n % 2 else "2") for n, item in enumerate(items)]
+        sections = [
+            SimpleNamespace(key=key, type="movie", title=title) for key, title in (("1", "Movies"), ("2", "4K Movies"))
+        ]
+        monkeypatch.setattr(service, "libraries", lambda: sections)
+        self._web(client)
+        client.put("/api/settings", json={"values": {"recommendations.older_count": 3}})
+        uid, cid = self._ids(client)
+
+        response = client.get(f"/api/users/{uid}/history-mix", params={"collection_id": cid, "section_key": library[0]})
+
+        assert response.status_code == 200, response.text
+        with client.app.state.sessions() as session:
+            store = SettingsStore(session, client.app.state.secrets)
+            config = service.engine_config(session, store, dry_run=True, collection_ids=[cid])
+            slug = session.get(Collection, cid).slug
+        spec = next(s for s in config.rows if s.slug == slug)
+        ctx = EngineContext(
+            config=config,
+            plex=MagicMock(),
+            plextv=MagicMock(),
+            tmdb=MagicMock(),
+            history_source=MagicMock(),
+            curator=MagicMock(),
+            snapshots=MagicMock(),
+            run_at=datetime.now(UTC),
+            run_day=datetime.now(UTC).toordinal(),
+        )
+        person = service.profile_with_history(None, uid)
+        person.slug = "sarah"
+        policy = RowPolicy(
+            ctx=ctx,
+            user=person,
+            cfg=config,
+            specs=[spec],
+            library_index={},
+            report=MagicMock(),
+            resolve=lambda item: item.tmdb_id,
+        )
+        searched = next(
+            part for part, targets in policy.library_groups(spec, sections) if [t.key for t in targets] == [library[0]]
+        )
+        recent = policy.seeds_for(searched)[: policy.effective_recent_count(searched)]
+        body = response.json()
+        assert [t["tmdb_id"] for t in body["recent"]] == [s.tmdb_id for s in recent]
+        assert [t["tmdb_id"] for t in body["older"]] == [s.tmdb_id for s in policy.taste_for(searched).older_seeds[:3]]
+        here = {item.tmdb_id for item in items if item.section_key == library[0]}
+        assert {t["tmdb_id"] for t in body["recent"]} <= here
 
     def _no_widening(self, client: TestClient, **row) -> dict:
         client.put("/api/settings", json={"values": {"recommendations.favourite_count": 2}})

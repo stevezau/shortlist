@@ -1344,6 +1344,9 @@ class RequestWhy:
     so it identifies nothing stable. Resolving which row's Sonarr/Radarr target a title should be
     sent under — months later, when the owner approves it from the inbox — needs the slug.
     Empty for candidates queued before per-row settings existed; those fall back to the global config.
+
+    ``account_id`` is the person's Plex account, because ``user`` is a name two people can share and either
+    can change. 0 on reasons recorded without it.
     """
 
     user: str
@@ -1351,6 +1354,7 @@ class RequestWhy:
     seed: str = ""
     source: str = ""
     row_slug: str = ""
+    account_id: int = 0
 
 
 @dataclass
