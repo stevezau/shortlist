@@ -381,6 +381,8 @@ function uninstallSummary(message: Message, dry: boolean): string {
   const deleted = strings(message.collections_deleted).length;
   const disabled = num(message.rows_disabled);
   const failed = records(message.filters_failed).length;
+  // A delete that raised may still have reached Plex, so it is neither deleted nor kept.
+  const unconfirmed = records(message.collections_unconfirmed).map((c) => str(c.title));
   const unreachable = records(message.filters_unreachable).length;
   const done = dry
     ? `Would ${joinList([
@@ -394,6 +396,7 @@ function uninstallSummary(message: Message, dry: boolean): string {
         `${plural(disabled, "row")} switched off`,
       ])}`;
   const problems = [
+    unconfirmed.length ? `may not have deleted ${joinList(unconfirmed)}` : "",
     failed ? `${plural(failed, "share filter")} couldn't be restored` : "",
     unreachable ? `${plural(unreachable, "account")} couldn't be reached` : "",
     str(message.stopped_by) ? `stopped partway: ${str(message.stopped_by)}` : "",

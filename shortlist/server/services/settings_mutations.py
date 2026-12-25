@@ -102,10 +102,10 @@ def plan_settings_in_session(
             built_in = DEFAULT_CRONS.get(key, DEFAULTS.get(key))
             changed[key] = {**audit_change(key, stored_value(store, key), built_in), "reset": True}
 
+    default_row = session.query(Collection).filter_by(slug=DEFAULT_SLUG).first()
     old_name = str(store.get("row.name_template") or "")
     new_name = str(proposed("row.name_template") or "")
     if new_name and new_name != old_name:
-        default_row = session.query(Collection).filter_by(slug=DEFAULT_SLUG).first()
         clashes = reconcile.rows_titled_from(
             session,
             new_name,
@@ -127,7 +127,13 @@ def plan_settings_in_session(
         steps.append(privacy_sync_step("the group labels setting changed"))
     if new_name != old_name:
         steps.append(
-            row_rename_step(DEFAULT_SLUG, new_template=new_name, old_template=old_name, scope="settings.rename")
+            row_rename_step(
+                DEFAULT_SLUG,
+                build=default_row.build if default_row else "per_person",
+                new_template=new_name,
+                old_template=old_name,
+                scope="settings.rename",
+            )
         )
     if set(changed) & set(DEFAULT_CRONS):
         steps.append(schedule_rebuild_step())

@@ -32,6 +32,7 @@ import re
 import time
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 from loguru import logger
@@ -105,6 +106,13 @@ def redact(text: str) -> str:
     for pattern, replacement in _EXTRA_SECRETS:
         cleaned = pattern.sub(replacement, cleaned)
     return cleaned
+
+
+def without_url_credentials(url: str) -> str:
+    """``url`` without any `user:password@`, for publishing an address that was stored with one (rule 9)."""
+    parts = urlsplit(url.strip())
+    host = parts.netloc.rpartition("@")[2]
+    return urlunsplit(parts._replace(netloc=host)) if host != parts.netloc else url
 
 
 def describe_error(exc: BaseException) -> str:

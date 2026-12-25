@@ -1447,7 +1447,12 @@ class TestRunRowRenameFromPlexAudit:
 
         result = asyncio.run(
             rec.run_row_rename_from_plex(
-                state, slug="comedy", new_template="New Name", old_template="Old Name", scope="row.rename"
+                state,
+                slug="comedy",
+                build="per_person",
+                new_template="New Name",
+                old_template="Old Name",
+                scope="row.rename",
             )
         )
         entries, error = result.renames, result.error
@@ -1471,7 +1476,12 @@ class TestRunRowRenameFromPlexAudit:
 
         asyncio.run(
             rec.run_row_rename_from_plex(
-                state, slug="comedy", new_template="New Name", old_template="Old Name", scope="row.rename"
+                state,
+                slug="comedy",
+                build="per_person",
+                new_template="New Name",
+                old_template="Old Name",
+                scope="row.rename",
             )
         )
 
@@ -1491,7 +1501,12 @@ class TestRunRowRenameFromPlexAudit:
 
         result = asyncio.run(
             rec.run_row_rename_from_plex(
-                state, slug="comedy", new_template="New Name", old_template="Old Name", scope="row.rename"
+                state,
+                slug="comedy",
+                build="per_person",
+                new_template="New Name",
+                old_template="Old Name",
+                scope="row.rename",
             )
         )
         entries, error = result.renames, result.error
@@ -1519,6 +1534,7 @@ class TestRunRowRenameFromPlexAudit:
             rec.run_row_rename_from_plex(
                 _state(app_sessions, plex),
                 slug="comedy",
+                build="per_person",
                 new_template="New Name",
                 old_template="Old Name",
                 scope="row.rename",

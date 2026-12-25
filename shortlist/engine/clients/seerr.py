@@ -24,6 +24,7 @@ from loguru import logger
 
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.arr import json_shape
+from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.keyed_api import KeyedApiClient, NotSentError, RefusedError
 from shortlist.engine.models import MediaType, SeerrTarget
 from shortlist.engine.show_seasons import describe_seasons
@@ -165,6 +166,8 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
     _media_state: dict[tuple[str, int], str] | None = None
     _media_error: SeerrError | None = None
     _blocklist: set[tuple[str, int]] | None = None
+    #: Why the blocklist could not be read, for the run to report; None when it was, or the app has none.
+    blocklist_error: str | None = None
 
     @property
     def target(self) -> SeerrTarget:
@@ -589,6 +592,7 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
                     out.add((kind, tmdb_id))
             return out
         if failure:
+            self.blocklist_error = describe_error(failure)
             logger.warning(
                 "{}: could not read the blocklist ({}) — a blocklisted title may be requested", self.app_name, failure
             )
