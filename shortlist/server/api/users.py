@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session, defer
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE, MediaType
 from shortlist.engine.timestamps import as_utc
-from shortlist.server.api.offload import MAX_SEARCH_CHARS, off_loop, service_error_detail, tmdb_or_503
+from shortlist.server.api.offload import MAX_SEARCH_CHARS, SearchText, off_loop, service_error_detail, tmdb_or_503
 from shortlist.server.api.schemas_users import BlockSeedBody, UserPatch, UserPrefs
 from shortlist.server.api.serializers import UserOut, UserPickOut, pick_dict, user_dict
 from shortlist.server.auth import require_owner
@@ -507,7 +507,7 @@ def unblock_seed(user_id: int, tmdb_id: int, request: Request, media_type: Media
 @router.get("/search/titles", response_model=list[TitleMatchOut])
 async def search_titles(
     request: Request,
-    q: str = Query(..., max_length=MAX_SEARCH_CHARS),
+    q: SearchText,
     media_type: MediaType = MediaType.MOVIE,
 ) -> list[dict]:
     """Look a title up on TMDB, for the "block a seed" picker.
@@ -709,7 +709,7 @@ async def user_history_mix(user_id: int, request: Request, collection_id: int = 
 async def user_watched(
     user_id: int,
     request: Request,
-    q: str = Query("", max_length=200, description="Case-insensitive substring of the title."),
+    q: str = Query("", max_length=MAX_SEARCH_CHARS, description="Case-insensitive substring of the title."),
     media_type: str = Query("", pattern="^(movie|show)?$"),
     library: str = Query("", max_length=255, description="Display name of a Plex library; empty for all."),
     limit: int = Query(25, ge=1, le=200),
@@ -741,7 +741,7 @@ async def sync_users(request: Request) -> dict:
     from shortlist.server.services.jobs import enqueue, run_pending
 
     state = request.app.state
-    job_id = enqueue(state.sessions, "sync.users")
+    job_id = await asyncio.to_thread(enqueue, state.sessions, "sync.users")
     await run_pending(state)
     with state.sessions() as session:
         job = session.get(Job, job_id)
@@ -820,7 +820,7 @@ class RemovedOut(PassthroughModel):
 
 
 @router.delete("/{user_id}", response_model=RemovedOut)
-async def remove_departed_user(user_id: int, request: Request) -> dict:
+def remove_departed_user(user_id: int, request: Request) -> dict:
     """Archive someone Plex no longer has: drop their picks and run history and hide them from the list.
 
     The person's record stays, because it anchors their saved share filter snapshot, which uninstall
@@ -833,6 +833,7 @@ async def remove_departed_user(user_id: int, request: Request) -> dict:
     # sync_user_restrictions.
     state = request.app.state
     with state.sessions() as session:
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # checked as departed, then erased
         user = session.get(User, user_id)
         if user is None:
             raise HTTPException(status_code=404, detail="user not found")

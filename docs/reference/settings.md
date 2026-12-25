@@ -44,7 +44,7 @@ Plex, Tautulli and the services titles come from.
 
 | Key | Default | Notes |
 | --- | --- | --- |
-| <span id="key-plex-url"></span><span id="key-plex-token"></span>`plex.url` / `plex.token` | none | Token is stored encrypted and redacted in the API. A URL and token that answer with a different machine id are refused (409). To switch servers, uninstall and run setup again. |
+| <span id="key-plex-url"></span><span id="key-plex-token"></span>`plex.url` / `plex.token` | none | Token is stored encrypted and redacted in the API. A URL and token that answer with a different machine id are refused (409). To switch servers, uninstall if the old server is still running, then start Shortlist with a new, empty config folder. |
 | <span id="key-tautulli-url"></span><span id="key-tautulli-apikey"></span>`tautulli.url` / `tautulli.apikey` | none | Optional. |
 | <span id="key-tmdb-apikey"></span>`tmdb.apikey` | none | Required. Stored encrypted and redacted in the API. |
 | <span id="key-trakt-client-id"></span>`trakt.client_id` | none | Trakt API key, required for the `trakt` source. Encrypted. Trakt requires a VIP subscription to create an API key, so this source is unavailable on a free Trakt account. Everything else works without it. |

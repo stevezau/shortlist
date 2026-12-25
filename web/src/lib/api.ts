@@ -139,16 +139,30 @@ import { basePath } from "./base-path";
  * Error thrown for any failed API call, normalized so the UI can always show
  * a plain-English message. `status` is 0 when the server was unreachable.
  */
+/** The refusals the pages treat differently from any other (`server/coded_error.py`). */
+export const ERROR_CODE = {
+  plexNotConnected: "plex_not_connected",
+  tmdbKeyMissing: "tmdb_key_missing",
+  seasonNameTaken: "season_name_taken",
+} as const;
+
 export class ApiError extends Error {
   readonly status: number;
   /** The server accepted the work and will finish it later, so this is not a failure. */
   readonly queued: boolean;
+  /** One of {@link ERROR_CODE} when the server sent one. */
+  readonly code: string | null;
 
-  constructor(status: number, message: string, { queued = false }: { queued?: boolean } = {}) {
+  constructor(
+    status: number,
+    message: string,
+    { queued = false, code = null }: { queued?: boolean; code?: string | null } = {},
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.queued = queued;
+    this.code = code;
   }
 }
 
@@ -199,14 +213,18 @@ function validationMessage(detail: unknown[]): string {
     .join("; ");
 }
 
-/** Whether a refusal's body says the work is queued. Read from the body: a proxy sends 503 too. */
-async function saysQueued(response: Response): Promise<boolean> {
+/** What a refusal's body says beside `detail`. Read from the body: a proxy sends 503 too. */
+async function refusalFlags(response: Response): Promise<{ queued: boolean; code: string | null }> {
   try {
     const body: unknown = await response.clone().json();
-    return typeof body === "object" && body !== null && (body as Record<string, unknown>).queued === true;
+    if (typeof body === "object" && body !== null) {
+      const { queued, code } = body as Record<string, unknown>;
+      return { queued: queued === true, code: typeof code === "string" ? code : null };
+    }
   } catch {
-    return false;
+    // Not ours: a proxy's error page says neither.
   }
+  return { queued: false, code: null };
 }
 
 async function errorMessageFrom(response: Response): Promise<string> {
@@ -272,8 +290,8 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   }
 
   if (!response.ok) {
-    const queued = await saysQueued(response);
-    throw new ApiError(response.status, await errorMessageFrom(response), { queued });
+    const flags = await refusalFlags(response);
+    throw new ApiError(response.status, await errorMessageFrom(response), flags);
   }
   return response;
 }

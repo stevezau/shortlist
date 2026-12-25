@@ -66,6 +66,7 @@ from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import plex_reachability, privacy_status
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.context_builder import BUILT_FOR, curator_kwargs
+from shortlist.server.services.linked_server import linked_server
 from shortlist.server.services.redaction import known_identifiers, redact_all
 from shortlist.server.services.run_persistence import live_pick_ids
 from shortlist.server.settings_store import SettingsStore
@@ -2160,9 +2161,8 @@ def _plextv_client(store: SettingsStore, machine_id: str):
 
 
 def _machine_id(session) -> str:
-    from shortlist.server.db.models import Server
 
-    server = session.query(Server).first()
+    server = linked_server(session)
     return server.machine_id if server else ""
 
 

@@ -135,7 +135,7 @@ export type WebPromptPreviewInput = Schemas["WebPromptPreviewIn"] & { recency?: 
 /** The system prompt AI web search would send, the built-in wording, and whether instructions apply. */
 export type WebPromptPreview = Schemas["WebPromptPreviewOut"];
 /** A season a row can follow (GET /api/seasons): a built-in, or one of the owner's own (#137). */
-export type Season = Schemas["SeasonOut"];
+export type Season = Schemas["SeasonOut"] & { today: string };
 /** Where a seasonal row is today. */
 export type SeasonStatus = Schemas["SeasonStatusOut"];
 /** A ready-made season not added yet (GET /api/seasons/presets). */

@@ -13,7 +13,6 @@ from pydantic import Field
 from shortlist.engine.clients.search import EXA_SEARCH_TYPES
 from shortlist.server.api.offload import service_error_detail
 from shortlist.server.auth import require_owner
-from shortlist.server.db.models import Server
 from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs
@@ -25,6 +24,7 @@ from shortlist.server.services.connection_choices import (
     read_arr_choices,
     read_curator_models,
 )
+from shortlist.server.services.linked_server import linked_server
 from shortlist.server.services.local_effects import apply_local_steps
 from shortlist.server.services.plex_reachability import error_text
 from shortlist.server.services.settings_mutations import (
@@ -32,7 +32,7 @@ from shortlist.server.services.settings_mutations import (
     apply_settings_in_session,
     plan_settings_in_session,
 )
-from shortlist.server.services.settings_validation import check_settings_change
+from shortlist.server.services.settings_validation import check_settings_change, reject_blocked_urls
 from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, REDACTED_PLACEHOLDER, SECRET_KEYS, SettingsStore
 
 router = APIRouter(prefix="/settings", tags=["settings"], dependencies=[Depends(require_owner)])
@@ -66,14 +66,14 @@ async def _reject_a_different_server(state, values: dict[str, object]) -> None:
     Silently repointing at another server leaves all of that describing a machine nobody is talking to
     — and the next reconcile would go looking for those collections on a server that never had them.
 
-    Changing servers is a re-link (setup), not a settings edit, so this says so instead of guessing.
+    Changing servers takes a new config folder, not a settings edit, so this says so instead of guessing.
     A read failure is NOT a rejection: the box may simply be down or the URL not reachable yet, and
     refusing to save a URL because it does not answer would make a broken connection unfixable.
     """
     if not (set(values) & {"plex.url", "plex.token"}):
         return
     with state.sessions() as session:
-        server = session.query(Server).first()
+        server = linked_server(session)
         if server is None:
             return  # not linked yet — this IS the link, and setup owns that path
         store = SettingsStore(session, state.secrets)
@@ -92,7 +92,8 @@ async def _reject_a_different_server(state, values: dict[str, object]) -> None:
         from shortlist.engine.clients.plex_pms import PlexClient
 
         try:
-            return PlexClient(url, token).machine_id
+            # No redirects: the address guard passed this host, not wherever it might send us.
+            return PlexClient(url, token, follow_redirects=False).machine_id
         except Exception as e:
             logger.info("could not read the machine id while saving Plex settings ({})", type(e).__name__)
             return None
@@ -102,8 +103,8 @@ async def _reject_a_different_server(state, values: dict[str, object]) -> None:
         raise HTTPException(
             status_code=409,
             detail=(
-                "That is a different Plex server. To switch servers, uninstall from Settings → Danger Zone, "
-                "then set up again."
+                "That is a different Plex server. To switch servers, uninstall if the old server is still running, "
+                "then start Shortlist with a new, empty config folder."
             ),
         )
 
@@ -149,7 +150,9 @@ async def put_settings(
 
     def checked() -> dict:
         with state.sessions() as session:
-            return check_settings_change(SettingsStore(session, state.secrets), update.values, resets)
+            values = check_settings_change(SettingsStore(session, state.secrets), update.values, resets)
+        reject_blocked_urls(values)
+        return values
 
     # In a thread: the address guard resolves host names, and a slow resolver must not stall the loop. Checked
     # before the probe below, which fetches the address.

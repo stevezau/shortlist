@@ -1,8 +1,8 @@
 import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
-import { apiErrorMessage } from "@/lib/api";
-import { NO_TMDB_KEY, needsSetup } from "@/lib/season-draft";
+import { ApiError, ERROR_CODE, apiErrorMessage } from "@/lib/api";
+import { needsSetup } from "@/lib/season-draft";
 
 const LINK =
   "rounded-sm font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -27,7 +27,7 @@ export function SeasonPreviewError({
 }) {
   const message = apiErrorMessage(error, `Couldn’t count the ${titles}. Check Shortlist is running, then try again.`);
   const setup = needsSetup(error);
-  const settingsLink = setup && NO_TMDB_KEY.test(message) && (
+  const settingsLink = error instanceof ApiError && error.code === ERROR_CODE.tmdbKeyMissing && (
     <Link to="/settings#connections" target="_blank" rel="noreferrer" className={LINK}>
       Open Settings in a new tab
     </Link>

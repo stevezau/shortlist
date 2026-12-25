@@ -120,6 +120,20 @@ def test_a_change_names_every_host_that_starts_receiving_prompts_or_queries(valu
     assert plan.requirements.destination_ids == destinations
 
 
+def test_planning_a_settings_change_looks_nothing_up(app_sessions, monkeypatch):
+    """The plan is made under SQLite's write lock, which a slow resolver must not hold."""
+
+    def lookup(*args, **kwargs):
+        raise AssertionError("a host was resolved inside the transaction")
+
+    monkeypatch.setattr("socket.getaddrinfo", lookup)
+
+    with app_sessions() as session:
+        mutation = prepare_settings_in_session(session, None, {"searxng.url": "http://searx.test:8080"})
+
+    assert mutation.values == {"searxng.url": "http://searx.test:8080"}
+
+
 @pytest.mark.parametrize("key", sorted(FETCHED_URL_KEYS))
 def test_an_address_the_server_fetches_is_only_ever_set_in_the_browser(key):
     for intent in (SettingsIntent(values={key: "http://service.test"}), SettingsIntent(resets=[key])):

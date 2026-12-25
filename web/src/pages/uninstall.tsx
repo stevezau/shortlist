@@ -220,7 +220,7 @@ export function UninstallPage() {
             <p className="text-sm text-muted-foreground">
               {plural(done.filters_restored, "share filter")} restored ·{" "}
               {plural(done.collections_deleted.length, "collection")} deleted ·{" "}
-              {plural(done.rows_disabled, "row")} switched off. {done.message} Set Shortlist up again later to start fresh.
+              {plural(done.rows_disabled, "row")} switched off. {done.message} To switch to a different Plex server, start Shortlist with a new, empty config folder.
             </p>
             <AccountsNotRestored result={done} />
             {log.length > 0 && <LogBox lines={log} />}

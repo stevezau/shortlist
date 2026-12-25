@@ -616,11 +616,11 @@ def check_settings_change(
 ) -> dict[str, object]:
     """Refuse a change that may not be saved, and return its values as they will be stored.
 
-    Writes nothing. Resolves host names (`reject_blocked_urls`), so call it off the event loop.
+    Writes nothing and does no network I/O, so it can run inside a transaction. A caller that accepts addresses
+    must also call `reject_blocked_urls` on the result, outside one.
 
     Raises:
-        HTTPException: 422 for an unknown key, a key both set and reset, a value a setting may not hold or an
-            address the server must not fetch.
+        HTTPException: 422 for an unknown key, a key both set and reset, or a value a setting may not hold.
     """
     unknown = (set(values) | set(resets)) - KNOWN_KEYS
     if unknown:
@@ -629,7 +629,6 @@ def check_settings_change(
         raise HTTPException(status_code=422, detail="A setting cannot be assigned and reset in the same change.")
     stored = {key: store.get(key) for key in values if key not in SECRET_KEYS and store.has_row(key)}
     validate_values(dict(values), stored=stored)
-    reject_blocked_urls(dict(values))
     return {
         key: value.strip() if key in FETCHED_URL_KEYS and isinstance(value, str) else value
         for key, value in values.items()

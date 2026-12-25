@@ -14,10 +14,11 @@ from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.requests import request_titles_by_row
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.repository import StoredGrantIdentity, require_current_grant_in_session
-from shortlist.server.db.models import Collection, Job, RequestCandidate, Server
+from shortlist.server.db.models import Collection, Job, RequestCandidate
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.context_builder import ContextBuilder, row_request_overrides
+from shortlist.server.services.linked_server import linked_server
 from shortlist.server.services.request_actions import (
     MAX_ASSISTANT_REQUESTS,
     apply_request_action_in_session,
@@ -161,7 +162,8 @@ def _authorized_operation(session, job_id: int) -> tuple[Job, AssistantOperation
     change = session.get(AssistantChange, operation.change_id) if operation else None
     if operation is None or change is None or change.kind != "requests":
         raise RuntimeError("Request dispatch has no saved request plan.")
-    owner = session.scalar(select(Server.owner_account_id).limit(1))
+    server = linked_server(session)
+    owner = server.owner_account_id if server else None
     if owner is None:
         raise PermissionError("The verified owner is no longer available.")
     identity = StoredGrantIdentity(

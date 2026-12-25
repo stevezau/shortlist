@@ -26,6 +26,7 @@ from shortlist.server.auth import owned_machine_ids, require_setup_access
 from shortlist.server.db.models import Server
 from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
+from shortlist.server.services.linked_server import linked_server
 from shortlist.server.services.plex_reachability import (
     address_kind,
     describe_address,
@@ -319,9 +320,9 @@ async def link_server(body: LinkRequest, request: Request) -> dict:
 
 def _save_link(db, secrets, body: LinkRequest, token: str) -> None:
     store = SettingsStore(db, secrets)
-    # Every reader takes the first server row, and the ledger, watch cache and filter snapshots belong to that
+    # Every reader takes `linked_server`, and the ledger, watch cache and filter snapshots belong to that
     # machine. A second row would be read by nothing while plex.url pointed at it, so every run would refuse.
-    server = db.query(Server).first()
+    server = linked_server(db)
     if server is not None and server.machine_id != body.machine_id:
         raise HTTPException(
             status_code=409,
