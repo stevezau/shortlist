@@ -44,6 +44,9 @@ from shortlist.engine.web_guidance import Guidance
 # Undated on purpose (see the note on the Anthropic default).
 DEFAULT_MODEL = "gpt-6-luna"
 
+# The provider's own API. A bounded run is pinned to it, and the server names it as the destination to approve.
+BASE_URL = "https://api.openai.com/v1"
+
 # Web search on the gpt-6 family runs at effort "low", never "none". At "none" the model searches in a
 # loop (search, open a page, find in the page) and never stops to answer: gpt-6-luna made 24 search
 # calls in 150s without writing a word, on 3 runs of 3, so every request ran into the 60s timeout
@@ -119,7 +122,7 @@ class OpenAICurator(ThreadLocalTokenCounts):
         except ImportError as e:
             raise ImportError("OpenAI provider needs `pip install shortlist[openai]`") from e
         if provider_controls is not None and base_url is None:
-            base_url = "https://api.openai.com/v1"
+            base_url = BASE_URL
         # `base_url` points the same client at any server speaking the OpenAI API — llama.cpp,
         # LM Studio, vLLM, LocalAI, OpenRouter (issue #7). None keeps OpenAI's own endpoint.
         self._client = openai.OpenAI(
@@ -134,7 +137,7 @@ class OpenAICurator(ThreadLocalTokenCounts):
             ),
         )
         self._provider_controls = provider_controls
-        self._destination = (base_url or "https://api.openai.com/v1").rstrip("/")
+        self._destination = (base_url or BASE_URL).rstrip("/")
         self._model = model
         # Whether this model takes a response schema alongside web search. Measured true on
         # gpt-4o-mini and gpt-4.1-mini; assumed true until a call proves otherwise, then remembered

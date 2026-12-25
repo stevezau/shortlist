@@ -314,7 +314,7 @@ def ctx(engine_config: EngineConfig, mock_plextv, mock_tmdb, mock_curator) -> En
     plex.build_library_index.return_value = {900: 999, 10: 1010, 20: 1020, 30: 1030, 31: 1031}
     plex.owned_collections.return_value = {}
     plex.find_owned_collections.return_value = []
-    plex.stored_label.side_effect = lambda collection, label, *, extra=None: label
+    plex.stored_label.side_effect = lambda collection, label, *, extra=None, required=(): label
     plex.fetch_items.side_effect = lambda keys: ([fake_media_item(k, f"item{k}") for k in keys], [])
 
     history = MagicMock()
@@ -828,6 +828,23 @@ class TestColdStartOnASeasonalRow:
         sources = [g["sources"][0] for g in sarah.trace["gathers"]]
         assert [s["drawn_from"] for s in sources] == [["popular", "season"]]
         assert {tuple(e["drawn_from"]) for e in sarah.trace["selection"]} == {("popular",)}
+
+
+class TestAColdSeasonalRowKeepsThePersonsRules:
+    def test_a_watched_title_and_an_excluded_genre_stay_out(self, ctx):
+        listed = ctx.tmdb.discover_all.side_effect
+        genres = {20: [27], 30: [28], 31: [28]}
+        ctx.tmdb.discover_all.side_effect = lambda media_type, params: [
+            {**item, "genre_ids": genres.get(item["id"], [])} for item in listed(media_type, params)
+        ]
+        ctx.tmdb.genre_names.return_value = {27: "Horror", 28: "Action"}
+        ctx.history_source.fetch.return_value = [make_watched("Elf", days_ago=1, tmdb_id=30, rating_key=1030)]
+        ctx.config.rows = [seasonal_spec()]
+        profile = make_profile("sarah", account_id=100, excluded_genres={"horror"})
+
+        report = pipeline_mod.run(ctx, [profile])
+
+        assert _picks(report, "sarah", "seasonal") == [31]
 
 
 class TestARewatchSeasonalRow:

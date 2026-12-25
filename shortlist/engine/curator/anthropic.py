@@ -35,6 +35,9 @@ from shortlist.engine.web_guidance import Guidance
 # Pinned by tests/unit/test_curator_defaults.py.
 DEFAULT_MODEL = "claude-haiku-4-5"
 
+# The provider's own API. A bounded run is pinned to it, and the server names it as the destination to approve.
+BASE_URL = "https://api.anthropic.com"
+
 
 class AnthropicCurator(ThreadLocalTokenCounts):
     name = "anthropic"
@@ -56,7 +59,7 @@ class AnthropicCurator(ThreadLocalTokenCounts):
         except ImportError as e:
             raise ImportError("Anthropic provider needs `pip install shortlist[anthropic]`") from e
         if provider_controls is not None and base_url is None:
-            base_url = "https://api.anthropic.com"
+            base_url = BASE_URL
         self._client = anthropic.Anthropic(
             api_key=api_key,
             timeout=timeout,
@@ -69,7 +72,7 @@ class AnthropicCurator(ThreadLocalTokenCounts):
             ),
         )
         self._provider_controls = provider_controls
-        self._destination = (base_url or "https://api.anthropic.com").rstrip("/")
+        self._destination = (base_url or BASE_URL).rstrip("/")
         self._model = model
 
     def ping(self) -> str:

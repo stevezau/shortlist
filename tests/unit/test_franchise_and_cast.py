@@ -204,7 +204,7 @@ class TestScoreStaysBackwardsCompatible:
 class TestReasonFor:
     def test_a_single_signal_reads_exactly_as_before(self):
         c = candidate(10, title="Arrival")
-        c.genres = ["Sci-Fi"]
+        c.attributions.append(Attribution("genre", "Dune", 1, "sci-fi"))
 
         assert reason_for(c) == "Because you watched Dune: more sci-fi"
 

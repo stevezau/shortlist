@@ -1247,6 +1247,7 @@ def _persist_shared_row_report(session: Session, run_id: int, user_report, dry_r
     row.status = user_report.status
     row.error = _masked(user_report.error)
     row.reason = user_report.reason
+    row.reason_code = user_report.reason_code
     row.duration_ms = int(user_report.duration_s * 1000)
     row.llm_tokens = user_report.llm_tokens
     row.llm_tokens_by_step = dict(user_report.llm_tokens_by_step)
@@ -1524,6 +1525,8 @@ def audit_filter_writes(
     """
     origin = {"job": job} if job is not None else {}
     for account_id, write in report.filter_writes.items():
+        # A write plex.tv never answered may or may not be stored: say so, as the uninstall audit does.
+        unconfirmed = {"verified": False} if write.get("unconfirmed") else {}
         _add_event(
             session,
             "run.privacy_sync",
@@ -1533,6 +1536,7 @@ def audit_filter_writes(
             plex_account_id=account_id,
             username=write["username"],
             fields={field: {"before": before, "after": after} for field, (before, after) in write["fields"].items()},
+            **unconfirmed,
             **origin,
         )
 
@@ -1875,7 +1879,7 @@ def _finalize_run(
         "rows_swept": sum(
             len(titles) for key, titles in report.swept_rows.items() if not key.startswith(FREED_NAME_HELPER_KEY)
         ),
-        "shares_updated": len(report.filter_writes),
+        "shares_updated": sum(1 for write in report.filter_writes.values() if not write.get("unconfirmed")),
         "titles_added": titles_added,
         "titles_removed": titles_removed,
         "titles_requested": report.requests.requested if report.requests else 0,

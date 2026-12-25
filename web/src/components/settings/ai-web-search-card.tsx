@@ -71,70 +71,70 @@ export function AiWebSearchCard({
     // Plain, not a card: it sits inside the Title sources panel, and a card inside a card is two
     // depths for one setting.
     <div className="space-y-4">
-        <div className="flex items-start justify-between gap-4">
-          <div className="space-y-0.5">
-            {/* Not "AI — web search": the AI is optional here now that Exa extracts titles itself,
-                and a title claiming otherwise is what sent Exa owners looking for a key. */}
-            <p className="text-sm font-medium">
-              Search the web for titles
-            </p>
-            <p className="text-sm text-muted-foreground">
-              Finds well-reviewed titles and keeps those in your library.
-            </p>
-          </div>
-          <Switch
-            checked={enabled}
-            onCheckedChange={onToggle}
-            aria-label="Enable AI web search"
-          />
+      <div className="flex items-start justify-between gap-4">
+        <div className="space-y-0.5">
+          {/* Not "AI — web search": the AI is optional here now that Exa extracts titles itself,
+              and a title claiming otherwise is what sent Exa owners looking for a key. */}
+          <p className="text-sm font-medium">
+            Search the web for titles
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Finds well-reviewed titles and keeps those in your library.
+          </p>
         </div>
+        <Switch
+          checked={enabled}
+          onCheckedChange={onToggle}
+          aria-label="Enable AI web search"
+        />
+      </div>
 
-        {enabled && (
-          <div className="space-y-3 border-t pt-4">
-            <p className="text-sm text-muted-foreground">
-              Searching with{" "}
-              <strong className="text-foreground">
-                {BACKEND_LABELS[backend] ?? backend}
-              </strong>
-              .{" "}
+      {enabled && (
+        <div className="space-y-3 border-t pt-4">
+          <p className="text-sm text-muted-foreground">
+            Searching with{" "}
+            <strong className="text-foreground">
+              {BACKEND_LABELS[backend] ?? backend}
+            </strong>
+            .{" "}
+            <a href="#connections" className="font-medium underline">
+              Change it in Connections
+            </a>
+            .
+          </p>
+
+          {problem && (
+            <p className="text-sm text-warning">
+              {problem}{" "}
               <a href="#connections" className="font-medium underline">
-                Change it in Connections
+                Set it up in Connections
               </a>
               .
             </p>
+          )}
 
-            {problem && (
-              <p className="text-sm text-warning">
-                {problem}{" "}
-                <a href="#connections" className="font-medium underline">
-                  Set it up in Connections
-                </a>
-                .
-              </p>
-            )}
+          {backend === "searxng" && (
+            <p className="text-xs text-muted-foreground">
+              SearXNG must be serving JSON: add{" "}
+              <code className="font-mono">json</code> to{" "}
+              <code className="font-mono">search.formats</code> in its{" "}
+              <code className="font-mono">settings.yml</code> and restart, or
+              it will refuse Shortlist with a 403.
+            </p>
+          )}
 
-            {backend === "searxng" && (
-              <p className="text-xs text-muted-foreground">
-                SearXNG must be serving JSON: add{" "}
-                <code className="font-mono">json</code> to{" "}
-                <code className="font-mono">search.formats</code> in its{" "}
-                <code className="font-mono">settings.yml</code> and restart, or
-                it will refuse Shortlist with a 403.
-              </p>
-            )}
-
-            {/* Native search's cost is said on Connections; only the external backends add searches. */}
-            {backend !== "native" && (
-              <p className="text-xs text-muted-foreground">
-                On a row&rsquo;s refresh night it runs one search per recent watch, as many as{" "}
-                <a href="#recent-count" className="font-medium underline">
-                  {RECENT_COUNT_LABEL}
-                </a>{" "}
-                allows (default 10).
-              </p>
-            )}
-          </div>
-        )}
+          {/* Native search's cost is said on Connections; only the external backends add searches. */}
+          {backend !== "native" && (
+            <p className="text-xs text-muted-foreground">
+              On a row&rsquo;s refresh night it runs one search per recent watch, as many as{" "}
+              <a href="#recent-count" className="font-medium underline">
+                {RECENT_COUNT_LABEL}
+              </a>{" "}
+              allows (default 10).
+            </p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

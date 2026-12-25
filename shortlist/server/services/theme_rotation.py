@@ -25,6 +25,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from shortlist.engine.breaker import Breaker
+from shortlist.engine.curator import provider_configured
 from shortlist.engine.models import MediaType, TitleKey, UserProfile
 from shortlist.engine.web_guidance import AiInstructions
 from shortlist.server.db.models import (
@@ -45,7 +46,6 @@ from shortlist.server.services.setup_messages import NO_PLEX, NO_TMDB
 from shortlist.server.services.theme_author import (
     BUILD_SYSTEM_GUIDANCE,
     NO_AI_PROVIDER,
-    NO_PROVIDERS,
     ThemeAuthorError,
     ThemeDraft,
     author_theme,
@@ -221,7 +221,7 @@ def authoring_tools(state) -> AuthoringTools:
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
         provider = str(store.get("curator.provider") or "").strip().lower()
-        if provider in NO_PROVIDERS:
+        if not provider_configured(provider):
             return AuthoringTools(unavailable=NO_AI_PROVIDER, status=422)
         try:
             curator = make_curator(provider, **curator_kwargs(store.get))

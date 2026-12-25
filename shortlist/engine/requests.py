@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
@@ -43,6 +43,7 @@ from shortlist.engine.models import (
     RequestConfig,
     RequestOutcome,
     RequestReport,
+    RequestStatus,
     RequestWhy,
     SeerrTarget,
     TitleKey,
@@ -129,6 +130,19 @@ DemandMap = dict[TitleKey, MissingTitle]
 # One demand map PER ROW, keyed by row slug, in run order. `min_demand` is a per-row floor, so a
 # single flat map would have a row set to "3 people" counting wanters from other rows entirely.
 RowDemand = dict[str, DemandMap]
+
+
+def wanted_count(row_demands: Iterable[DemandMap], handled: set[TitleKey]) -> int:
+    """How many titles the owner is missing: distinct across rows, and net of the ones already handled.
+
+    DISTINCT, not a sum over rows: a title two rows want is one title the owner does not have. The live
+    progress line and `RequestReport.wanted` both come from here, so they cannot disagree.
+
+    Args:
+        row_demands: Each row's demand map.
+        handled: Titles already requested or turned down.
+    """
+    return len({key for demand in row_demands for key in demand if key not in handled})
 
 
 def collect_missing(pool: list[Candidate], library_index: dict[MediaType, dict[int, int]]) -> list[Candidate]:
@@ -542,7 +556,7 @@ def request_missing(
     budget = _lookup_budget(base_cfg.max_per_run)
     # Before any floor, deduplicated across rows and net of handled titles: it tells "nothing was
     # missing" apart from "plenty was missing and your floors rejected all of it".
-    report.wanted = len({key for row in rows for key in row.demand if key not in handled})
+    report.wanted = wanted_count((row.demand for row in rows), handled)
 
     # Before any gate: "only" mode drops at the base gate, so a row holding a copy with no language
     # would otherwise request a title another row knows is excluded.
@@ -891,7 +905,7 @@ class RequestBatch:
     clocks: dict[str, list[float]] = field(default_factory=dict)
 
 
-def _outcome(title: MissingTitle, status: str, detail: str, slug: str | None = None) -> RequestOutcome:
+def _outcome(title: MissingTitle, status: RequestStatus, detail: str, slug: str | None = None) -> RequestOutcome:
     """What happened to one title's send."""
     return RequestOutcome(
         tmdb_id=title.tmdb_id,
@@ -1164,11 +1178,14 @@ def _shows_without_tvdb(tmdb: TmdbClient, titles: list[MissingTitle]) -> set[Tit
     so that one still goes to the send, which retries the lookup and records the failure as a failure.
     The lookup is TMDB's cached external-ids payload, which `_enrich` has just read for the IMDb id.
     """
-    return {
-        m.key
-        for m in titles
-        if m.media_type is not MediaType.MOVIE and _tvdb_for_sonarr(m, tmdb)[1][0] == "skipped_no_tvdb"
-    }
+    unmapped: set[TitleKey] = set()
+    for m in titles:
+        if m.media_type is MediaType.MOVIE:
+            continue
+        found = _tvdb_for_sonarr(m, tmdb)
+        if isinstance(found, RequestOutcome) and found.status == "skipped_no_tvdb":
+            unmapped.add(m.key)
+    return unmapped
 
 
 def _resolve_tvdb(tmdb: TmdbClient, m: MissingTitle) -> int | None:
@@ -1269,8 +1286,8 @@ def _gate_by_source(
     return [title for title, _, _ in scored]
 
 
-def _tvdb_for_sonarr(title: MissingTitle, tmdb: TmdbClient) -> tuple[int | None, tuple[str, str]]:
-    """A show's TheTVDB id for Sonarr, or ``(None, (status, detail))`` saying why it cannot be sent.
+def _tvdb_for_sonarr(title: MissingTitle, tmdb: TmdbClient) -> int | RequestOutcome:
+    """A show's TheTVDB id for Sonarr, or the outcome saying why it cannot be sent.
 
     Both routes need this. The Arr route names the show to Sonarr by TVDB id itself; a *seerr is asked
     by TMDB id but hands the show to Sonarr by TVDB id, and Seerr 3.4.1 DELETES a request it cannot map
@@ -1280,7 +1297,7 @@ def _tvdb_for_sonarr(title: MissingTitle, tmdb: TmdbClient) -> tuple[int | None,
     Reuses the id if the reconcile or the auto-send bar already resolved it this run.
     """
     if title.tvdb_id is not None:
-        return title.tvdb_id, ("", "")
+        return title.tvdb_id
     try:
         title.tvdb_id = tmdb.tvdb_id(title.tmdb_id, title.media_type)
     except Exception as e:
@@ -1290,9 +1307,8 @@ def _tvdb_for_sonarr(title: MissingTitle, tmdb: TmdbClient) -> tuple[int | None,
         logger.warning("TVDB lookup for {!r} failed: {}", title.title, e)
         # Distinct from the skip below on purpose: THIS one is a lookup that failed (TMDB down, a
         # timeout), so retrying may well work. The skip is a settled fact about the data and never will.
-        return None, (
-            "skipped_not_sent",
-            "couldn't reach TMDB to look up this show's TheTVDB id. It may work next run",
+        return _outcome(
+            title, "skipped_not_sent", "couldn't reach TMDB to look up this show's TheTVDB id. It may work next run"
         )
     if title.tvdb_id is None:
         # Says what to DO, because nothing here can. Sonarr identifies shows by TheTVDB id and TMDB is
@@ -1302,11 +1318,12 @@ def _tvdb_for_sonarr(title: MissingTitle, tmdb: TmdbClient) -> tuple[int | None,
         #
         # A bare "no TheTVDB id" reads like a fault report, so the reason says whose data is missing
         # and the one thing that fixes it.
-        return None, (
+        return _outcome(
+            title,
             "skipped_no_tvdb",
             "TMDB has no TheTVDB id for this show, and Sonarr needs one. Add it in Sonarr yourself",
         )
-    return title.tvdb_id, ("", "")
+    return title.tvdb_id
 
 
 # Skips the inbox should still show. They are `skipped_*` rather than "error" because the request
@@ -1442,9 +1459,9 @@ def _request_one_seerr(
             title, "skipped_no_target", "Overseerr is the chosen request target but has no address or API key"
         )
     if title.media_type is not MediaType.MOVIE:
-        tvdb_id, blocked = _tvdb_for_sonarr(title, tmdb)
-        if tvdb_id is None:
-            return _outcome(title, *blocked)
+        found = _tvdb_for_sonarr(title, tmdb)
+        if isinstance(found, RequestOutcome):
+            return found
     seasons: list[int] | None = None
     if title.media_type is not MediaType.MOVIE:
         if monitor in _OVERSEERR_UNSUPPORTED_MODES:
@@ -1525,9 +1542,9 @@ def _request_one(
             return _outcome(
                 title, "skipped_no_target", "Sonarr not fully configured (check quality profile and root folder)"
             )
-        tvdb_id, blocked = _tvdb_for_sonarr(title, tmdb)
-        if tvdb_id is None:
-            return _outcome(title, *blocked)
+        tvdb_id = _tvdb_for_sonarr(title, tmdb)
+        if isinstance(tvdb_id, RequestOutcome):
+            return tvdb_id
         status, detail, slug = sonarr.add_series(
             tvdb_id,
             dry_run=dry_run,

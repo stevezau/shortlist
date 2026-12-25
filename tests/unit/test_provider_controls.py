@@ -648,15 +648,19 @@ def test_controlled_searxng_preserves_configured_destination_but_httpx_normalize
 
 
 def test_context_builder_forwards_controls_and_uses_reviewed_native_endpoints():
+    from shortlist.engine.curator import make_curator
     from shortlist.server.services.context_builder import curator_kwargs
 
     controls = _controls()
     values = {"curator.provider": "openai", "curator.api_key": "sk-test", "curator.model": "gpt-test"}
     kwargs = curator_kwargs(values.get, provider_controls=controls)
     assert kwargs["provider_controls"] is controls
-    assert kwargs["base_url"] == "https://api.openai.com/v1"
-    assert kwargs["max_retries"] == 0
-    assert kwargs["follow_redirects"] is False
+
+    # The curator, not this layer, pins the address, one attempt and no redirects for a bounded run.
+    client = make_curator("openai", **kwargs)._client
+    assert str(client.base_url).rstrip("/") == "https://api.openai.com/v1"
+    assert client.max_retries == 0
+    assert client._client.follow_redirects is False
 
     compatible = {
         "curator.provider": "openai_compatible",

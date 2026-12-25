@@ -519,7 +519,7 @@ describe("the Policy panel", () => {
 
     await userEvent.click(toggle);
 
-    // Same key and body the Settings › Advanced switch sent before it moved here.
+    // Same key and body the Settings → Advanced switch sent before it moved here.
     await waitFor(() => expect(putSettings).toHaveBeenCalledWith({ "privacy.hide_shared_from_disabled": false }));
     expect(putSettings).toHaveBeenCalledTimes(1);
   });

@@ -6,6 +6,7 @@ import {
   hasLibrary,
   othersCount,
   ownerName,
+  placementColumns,
   placementLabel,
   placementSummary,
 } from "@/lib/placement";
@@ -15,12 +16,12 @@ import { makeUser } from "@/test/user-fixtures";
 describe("placementLabel — every value of the enum", () => {
   it("names all four, including the one that was missing", () => {
     // `Placement` is a FOUR-value union and only three had a branch, so a row hidden from every
-    // shelf fell through to the default and was badged "Shows on: Home & Library" — a confident,
+    // shelf fell through to the default and was badged "Shows on: Home screen and Recommended shelf" — a confident,
     // specific, false claim about who can see it. A fifth value fails the type check, because the
     // switch has no default.
-    expect(placementLabel("both")).toBe("Home & Library");
-    expect(placementLabel("home")).toBe("Home");
-    expect(placementLabel("library")).toBe("Library");
+    expect(placementLabel("both")).toBe("Home screen and Recommended shelf");
+    expect(placementLabel("home")).toBe("Home screen");
+    expect(placementLabel("library")).toBe("Recommended shelf");
     expect(placementLabel("off")).toBe("Nowhere");
   });
 });
@@ -68,6 +69,36 @@ describe("placementSummary", () => {
 function user(patch: Partial<User> = {}): User {
   return makeUser({ history_depth: 10, ...patch });
 }
+
+describe("placementColumns", () => {
+  it("describes a shared row as one row, each side's Home its own and the shelf shared by both", () => {
+    expect(placementColumns("home", "library", true)).toEqual({
+      theirs: "The shared row on the Recommended shelf.",
+      yours: "The shared row on the Home screen and the Recommended shelf.",
+    });
+  });
+
+  it("says a shared row claims the shelf when only the owner's half of it is on", () => {
+    expect(placementColumns("library", "home", true).theirs).toBe(
+      "The shared row on the Home screen and the Recommended shelf.",
+    );
+  });
+
+  it("says a shared row with everything off sits in the Collections tab, on both sides", () => {
+    const off = "The shared row doesn’t claim a shelf. It sits in the library’s Collections tab.";
+    expect(placementColumns("off", "off", true)).toEqual({ theirs: off, yours: off });
+  });
+
+  it("describes per-person rows one per side, with everyone else's on the owner's shelf", () => {
+    const columns = placementColumns("off", "library", false);
+
+    expect(columns.theirs).toBe("Their own row on the Recommended shelf.");
+    expect(columns.yours).toBe(
+      "Your row doesn’t claim a shelf. Everyone else’s rows show on your Recommended shelf too. " +
+        "Plex shows you every person’s row in the library’s Collections tab, and never on your Home screen.",
+    );
+  });
+});
 
 describe("ownerName / othersCount", () => {
   it("names the owner and counts everyone else", () => {

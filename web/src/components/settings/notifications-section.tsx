@@ -4,7 +4,6 @@ import { SaveStatus } from "@/components/save-status";
 import { Switch } from "@/components/ui/switch";
 import { EVENT_GROUPS, type WebhookAlerts } from "@/components/settings/webhook-alerts";
 import { plural } from "@/lib/format";
-import type { Settings } from "@/lib/types";
 
 /** The alerts switch, for the Webhook card's header: the switch sits with the webhook it sends to. */
 export function WebhookAlertsSwitch({ alerts }: { alerts: WebhookAlerts }) {
@@ -22,7 +21,7 @@ export function WebhookAlertsSwitch({ alerts }: { alerts: WebhookAlerts }) {
 }
 
 /** The events to send, and the readout under the Webhook card's switch. */
-export function NotificationsSection({ alerts }: { settings: Settings; alerts: WebhookAlerts }) {
+export function NotificationsSection({ alerts }: { alerts: WebhookAlerts }) {
   const { save, enabled, events, toggleEvent, hasAddress, retry } = alerts;
 
   return (

@@ -118,7 +118,7 @@ export function RowAudienceTable({
       <PeopleBrowser users={people} empty={
         <p className={cn("text-sm", reached.length === 0 ? "text-warning" : "text-muted-foreground")}>
           {users.length === 0
-            ? "No users yet. Run “Sync users” on the Users page first."
+            ? "No users yet. Press Add people on the Users page."
             : reached.length === 0
             ? "Nobody enabled is in this audience."
             : "Only you get this row: no one else enabled is in its audience."}

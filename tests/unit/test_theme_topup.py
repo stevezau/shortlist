@@ -53,7 +53,7 @@ class _Author:
 
 
 class _Tmdb:
-    def search_keywords(self, query, limit=10):
+    def match_keywords(self, query, limit=10):
         return []
 
 

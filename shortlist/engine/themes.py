@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 
 from loguru import logger
 
-from shortlist.engine.clients.tmdb import TmdbClient
+from shortlist.engine.clients.tmdb import TmdbClient, release_year
 from shortlist.engine.limits import apply_limits, apply_runtime_limit
 from shortlist.engine.models import Candidate, MediaType, RowLimits, TitleKey
 from shortlist.engine.seasons import (
@@ -26,7 +26,6 @@ from shortlist.engine.seasons import (
 
 __all__ = [
     "GENRE_IDS_BY_NAME",
-    "ThemeCollection",
     "ThemePick",
     "ThemeSpec",
     "ThemeTitles",
@@ -74,14 +73,6 @@ class ThemePick:
 
 
 @dataclass(frozen=True)
-class ThemeCollection:
-    """A Plex collection a theme reads, by library section key and title (never ratingKey)."""
-
-    section_key: str
-    title: str
-
-
-@dataclass(frozen=True)
 class ThemeSpec:
     """Everything that defines a theme. ``genres`` and ``excluded_genres`` are TMDB genre names."""
 
@@ -92,7 +83,7 @@ class ThemeSpec:
     tags: tuple[int, ...]
     genres: tuple[str, ...]
     excluded_genres: tuple[str, ...]
-    collections: tuple[ThemeCollection, ...]
+    collections: tuple[CollectionRef, ...]
     picks: tuple[ThemePick, ...]
     rules: RowLimits
     min_votes: int | None
@@ -167,14 +158,9 @@ def theme_as_season(spec: ThemeSpec) -> Season:
         keywords=spec.tags,
         movie_genres=_genre_ids(spec.genres),
         keyword_excluded_genres=_genre_ids(spec.excluded_genres),
-        collections=tuple(CollectionRef(section_key=ref.section_key, title=ref.title) for ref in spec.collections),
+        collections=spec.collections,
         picks=tuple((pick.tmdb_id, pick.media) for pick in spec.picks),
     )
-
-
-def _year(item: dict) -> int | None:
-    stamp = str(item.get("release_date") or item.get("first_air_date") or "")
-    return int(stamp[:4]) if stamp[:4].isdigit() else None
 
 
 def _candidate(media_type: MediaType, item: dict) -> Candidate:
@@ -182,7 +168,7 @@ def _candidate(media_type: MediaType, item: dict) -> Candidate:
         tmdb_id=int(item["id"]),
         title=str(item.get("title") or item.get("name") or ""),
         media_type=media_type,
-        year=_year(item),
+        year=release_year(item),
         rating=float(item.get("vote_average") or 0.0),
         vote_count=int(item.get("vote_count") or 0),
     )

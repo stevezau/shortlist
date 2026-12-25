@@ -16,9 +16,18 @@ from dataclasses import dataclass, field
 
 from loguru import logger
 
-from shortlist.engine.clients.tmdb import TmdbClient
+from shortlist.engine.clients.tmdb import TmdbClient, release_year
 from shortlist.engine.curator.base import Curator, taste_summary
-from shortlist.engine.models import MediaType, RowLimits, TitleKey, UserProfile, slugify
+from shortlist.engine.models import (
+    MAX_RUNTIME_MINUTES,
+    MAX_TITLE_YEAR,
+    MIN_TITLE_YEAR,
+    MediaType,
+    RowLimits,
+    TitleKey,
+    UserProfile,
+    slugify,
+)
 from shortlist.engine.picker import sanitise_ai_reason
 from shortlist.engine.seasons import CollectionReader
 from shortlist.engine.taste import RECENT_TITLES_MAX
@@ -31,8 +40,6 @@ from shortlist.server.services.theme_models import (
     PICKS_MAX,
     REASON_MAX,
     TAGS_MAX,
-    YEAR_MAX,
-    YEAR_MIN,
 )
 
 __all__ = [
@@ -82,12 +89,9 @@ PREVIEW_MAX_DETAILS = 400
 _MAX_TITLES = 60
 _MAX_TAGS = 10
 _MAX_PHRASE = 120
-_MAX_RUNTIME = 600
 _MEDIA_NAMES = {"movie": MediaType.MOVIE, "show": MediaType.SHOW}
 
 
-#: The `curator.provider` values that mean no AI provider is set.
-NO_PROVIDERS = ("", "none", "null")
 NO_AI_PROVIDER = "Writing a theme needs an AI provider. Add one in Settings, then try again."
 
 
@@ -546,12 +550,12 @@ def _rules(value: object) -> RowLimits:
     """
     raw = value if isinstance(value, dict) else {}
     runtime = _number(raw.get("max_runtime"), int)
-    min_year = _bounded(_number(raw.get("min_year"), int), YEAR_MIN, YEAR_MAX)
-    max_year = _bounded(_number(raw.get("max_year"), int), YEAR_MIN, YEAR_MAX)
+    min_year = _bounded(_number(raw.get("min_year"), int), MIN_TITLE_YEAR, MAX_TITLE_YEAR)
+    max_year = _bounded(_number(raw.get("max_year"), int), MIN_TITLE_YEAR, MAX_TITLE_YEAR)
     if min_year is not None and max_year is not None and min_year > max_year:
         min_year = max_year = None
     return RowLimits(
-        max_runtime=None if runtime is None or runtime <= 0 else min(runtime, _MAX_RUNTIME),
+        max_runtime=None if runtime is None or runtime <= 0 else min(runtime, MAX_RUNTIME_MINUTES),
         min_year=min_year,
         max_year=max_year,
         min_rating=_bounded(_number(raw.get("min_rating"), float), 0, 10),
@@ -654,8 +658,7 @@ def _match_rank(asked: str, year: int | None, hit: dict) -> tuple[int, int] | No
     )
     if closeness == 0:
         return None
-    date = str(hit.get("release_date") or hit.get("first_air_date") or "")
-    hit_year = int(date[:4]) if date[:4].isdigit() else None
+    hit_year = release_year(hit)
     if year is None or hit_year is None:
         return (-closeness, 0) if closeness == 3 else None
     gap = abs(hit_year - year)
@@ -671,7 +674,7 @@ def _resolve_tags(proposal: dict, tmdb: TmdbClient) -> tuple[int, ...]:
     ids: list[int] = []
     for phrase in _strings(proposal.get("tags"))[:_MAX_TAGS]:
         try:
-            found = tmdb.search_keywords(phrase, limit=5)
+            found = tmdb.match_keywords(phrase, limit=5)
         except Exception:
             logger.warning("theme author: TMDB keyword search failed")
             continue

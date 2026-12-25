@@ -139,15 +139,9 @@ def curator_kwargs(get: Callable[[str], object], *, provider_controls: ProviderC
     if get("curator.model"):
         kwargs["model"] = get("curator.model")
     if provider_controls is not None:
-        kwargs.update(provider_controls=provider_controls, max_retries=0, follow_redirects=False)
-        endpoints = {
-            "openai": "https://api.openai.com/v1",
-            "anthropic": "https://api.anthropic.com",
-            "google": "https://generativelanguage.googleapis.com",
-        }
-        if provider in endpoints:
-            kwargs["base_url"] = endpoints[provider]
-        elif provider in ("openai_compatible", "ollama"):
+        # With controls each curator pins its own API address, one attempt and no redirects.
+        kwargs["provider_controls"] = provider_controls
+        if provider in ("openai_compatible", "ollama"):
             # Bounded runs use the reviewed model, never a later model-list discovery.
             kwargs["model"] = str(get("curator.model") or "")
     return kwargs
