@@ -21,6 +21,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from shortlist.engine.clients.http_retry import redact
 from shortlist.server.net_guard import is_loopback
 
 if TYPE_CHECKING:
@@ -154,6 +155,15 @@ def redact_all(s: str, literals: Mapping[str, str]) -> str:
     and leaves the patterns nothing to break.
     """
     return shape_hosts(redact_literals(s, literals))
+
+
+def describe_failure(error: BaseException, literals: Mapping[str, str]) -> str:
+    """An exception as text that is safe to hand a client: credentials and this install's identity stripped.
+
+    Args:
+        literals: What this install is known to be called (`known_identifiers`).
+    """
+    return redact_all(redact(f"{type(error).__name__}: {error}"), literals)
 
 
 def _hostname(url: str) -> str:
