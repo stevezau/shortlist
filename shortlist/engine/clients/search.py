@@ -44,7 +44,7 @@ _KEENABLE_HOURLY_CAP = (
     "A free Keenable API key removes it."
 )
 _DEFAULT_RESULTS = 8
-_DEFAULT_MAX_CHARS = 800  # per-result text budget — enough to name titles, small enough to stay cheap
+SNIPPET_MAX_CHARS = 800  # per-result text budget — enough to name titles, small enough to stay cheap
 
 # Exa's search modes, cheapest first: the ones the settings dropdown offers. Measured live against the API on one
 # query, with the `outputSchema` this client always sends:
@@ -296,7 +296,7 @@ class ExaClient:
                 "query": query,
                 "numResults": min(num_results, self.results_per_query) if bounded else num_results,
                 "type": self._search_type,
-                "contents": {"text": {"maxCharacters": _DEFAULT_MAX_CHARS}},
+                "contents": {"text": {"maxCharacters": SNIPPET_MAX_CHARS}},
                 "outputSchema": _EXA_TITLE_SCHEMA,
                 "systemPrompt": _EXA_SYSTEM_PROMPT,
             },
@@ -612,7 +612,7 @@ class KeenableClient:
             json={
                 "query": query,
                 "max_results": max(1, min(num_results, 50, self.results_per_query if bounded else 50)),
-                "snippet_max_length": _DEFAULT_MAX_CHARS,
+                "snippet_max_length": SNIPPET_MAX_CHARS,
                 "moderation": "moderate",
             },
             timeout=self._timeout,

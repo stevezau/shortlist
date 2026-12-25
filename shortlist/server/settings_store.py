@@ -28,6 +28,8 @@ DEFAULTS: dict[str, Any] = {
     "tmdb.apikey": "",
     "curator.provider": "none",
     "curator.model": "",
+    # The model that draws AI posters. "" = the provider's built-in one (`poster_service`).
+    "curator.image_model": "",
     "curator.ollama_url": "http://localhost:11434",  # Ollama needs a URL, not a key
     # Any server speaking the OpenAI API (llama.cpp, LM Studio, vLLM, LocalAI, OpenRouter): its
     # root, usually ending in /v1. Used only when curator.provider is openai_compatible.

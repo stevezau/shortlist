@@ -195,6 +195,28 @@ def effective_seed_window(spec: RowSpec) -> int:
     return max(1, spec.seed_window or 1)
 
 
+def follows_a_watch(spec: RowSpec, template: str) -> bool:
+    """Whether this row is about one watch: its title names it (``{top_seed}``), or it cycles between
+    several. ``template`` is the title template the row resolves to."""
+    return names_a_seed(template) or effective_seed_window(spec) > 1
+
+
+def effective_refresh_days(spec: RowSpec, template: str, cfg: EngineConfig) -> int:
+    """How often this row re-selects its titles, in days — forced to nightly for a row that follows a watch.
+
+    Such a row is ABOUT recency: at the default of 8 days it re-checks its seed barely once a week, so it goes
+    on claiming "Because you watched X" long after the person moved on, and a cycling row advances a step a
+    fortnight instead of a day.
+
+    Forced rather than merely defaulted, and forced over an explicit stored value too, because the row editor
+    HIDES the cadence control for these rows — honouring a slow value someone saved before that would leave a
+    row stuck with nothing in the UI to explain it or undo it.
+    """
+    if follows_a_watch(spec, template):
+        return 1
+    return spec.refresh_days if spec.refresh_days is not None else cfg.refresh_days
+
+
 def effective_idle_hold_days(spec: RowSpec, cfg: EngineConfig) -> int:
     """How long this row may wait out an idle owner, in days: its own ceiling, else the run's.
 
@@ -2232,7 +2254,8 @@ def _remove_row_and_forget(
     removed_in: list[str] = []
     try:
         with _timed_lock(ctx, report):
-            remove_row(
+            # The same list as `removed_in`, which is what is left to read when a later library fails.
+            removed_in = remove_row(
                 ctx.plex,
                 user,
                 cfg,
@@ -2550,22 +2573,8 @@ class RowPolicy:
         return max((w.watched_at for w in self.user.history if w.watched_at), default=None)
 
     def effective_refresh_days(self, spec: RowSpec) -> int:
-        """How often this row re-selects its titles, in days — forced to nightly for a row that
-        follows a watch.
-
-        A row whose title names a watch (or that cycles between several) is ABOUT recency: at the
-        default of 8 days it re-checks its seed barely once a week, so it goes on claiming "Because
-        you watched X" long after the person moved on, and a cycling row advances a step a fortnight
-        instead of a day. Reported as broken twice on issue #57, because from the outside it is
-        indistinguishable from broken.
-
-        Forced rather than merely defaulted, and forced over an explicit stored value too, because the
-        row editor HIDES the cadence control for these rows — honouring a slow value someone saved
-        before that would leave a row stuck with nothing in the UI to explain it or undo it.
-        """
-        if _names_a_seed(spec, self.user, self.cfg) or effective_seed_window(spec) > 1:
-            return 1
-        return spec.refresh_days if spec.refresh_days is not None else self.cfg.refresh_days
+        """`effective_refresh_days` for this person's title of the row."""
+        return effective_refresh_days(spec, resolve_row_template(spec, self.user, self.cfg), self.cfg)
 
     def effective_recency(self, spec: RowSpec) -> float:
         """How much this row weights a title's release date. Row's own value, else the global.

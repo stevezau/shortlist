@@ -280,6 +280,7 @@ class TestRunExecution:
             "titles_added": 2,  # the fake_report's ok user has a 2-title diff.added
             "titles_removed": 0,
             "titles_requested": 0,
+            "requests_ratings_unavailable": False,
             "requests_warnings": [],
             # Beside the count, because "0 requested" cannot be read without them: how many titles
             # cleared the base floors, how many the rating gate rated, what that cost MDBList.

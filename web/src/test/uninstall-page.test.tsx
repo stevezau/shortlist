@@ -35,7 +35,7 @@ function answer(preview: unknown, real: unknown = preview) {
 
 async function confirmAndUninstall() {
   // The confirm button is locked until the preview has loaded, so wait for its counts first.
-  await screen.findByText(/^Restores /);
+  await screen.findByText(/^Removes /);
   await userEvent.type(screen.getByLabelText(/type/i), "uninstall shortlist");
   await userEvent.click(screen.getByRole("button", { name: /uninstall and restore server/i }));
   expect(uninstall).toHaveBeenLastCalledWith(false);
@@ -72,7 +72,7 @@ describe("UninstallPage", () => {
   it("gates the destructive action behind the exact confirm phrase", async () => {
     answer(PREVIEW);
     renderPage();
-    await screen.findByText(/^Restores /);
+    await screen.findByText(/^Removes /);
     const button = screen.getByRole("button", {
       name: /uninstall and restore server/i,
     });
@@ -109,10 +109,10 @@ describe("UninstallPage", () => {
     renderPage();
 
     expect(uninstall).toHaveBeenCalledWith(true);
-    const counts = await screen.findByText(/^Restores /);
+    const counts = await screen.findByText(/^Removes /);
     expect(screen.queryByRole("button", { name: /preview/i })).not.toBeInTheDocument();
     expect(counts).toHaveTextContent(
-      "Restores 48 share filters from their snapshots, deletes 2 collections and switches off 3 rows.",
+      "Removes Shortlist’s entries from 48 share filters, deletes 2 collections and switches off 3 rows.",
     );
     expect(screen.getByText(/Preview only/i)).toBeInTheDocument();
     // The counts come before the controls that act on them.
@@ -132,7 +132,7 @@ describe("UninstallPage", () => {
     });
     renderPage();
 
-    await screen.findByText(/^Restores /);
+    await screen.findByText(/^Removes /);
     expect(screen.getByRole("heading", { name: "Movies" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "TV" })).toBeInTheDocument();
     expect(screen.getAllByText("sarah")).toHaveLength(2);
@@ -150,7 +150,7 @@ describe("UninstallPage", () => {
     });
     renderPage();
 
-    await screen.findByText(/^Restores /);
+    await screen.findByText(/^Removes /);
     const summary = screen.getByText(/Show the 2 collections it will delete/i);
     expect(summary.closest("details")).not.toHaveAttribute("open");
     expect(screen.getByLabelText(/to confirm/i)).toBeInTheDocument();
@@ -160,8 +160,8 @@ describe("UninstallPage", () => {
     answer({ ...PREVIEW, filters_restored: 1, collections_deleted: ["✨ Picked for You"], rows_disabled: 1 });
     renderPage();
 
-    expect(await screen.findByText(/^Restores /)).toHaveTextContent(
-      "Restores 1 share filter from its snapshot, deletes 1 collection and switches off 1 row.",
+    expect(await screen.findByText(/^Removes /)).toHaveTextContent(
+      "Removes Shortlist’s entries from 1 share filter, deletes 1 collection and switches off 1 row.",
     );
   });
 

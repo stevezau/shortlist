@@ -15,8 +15,8 @@ Every run does this in the same order:
 
 {% include privacy-order.html %}
 
-Your existing share filters are saved first. The in-app **Uninstall** flow previews restoring that
-saved copy and reports any accounts it cannot restore.
+Your existing share filters are saved first. The in-app **Uninstall** flow previews taking Shortlist's
+entries back out of them and reports any accounts it cannot change.
 
 This needs **Plex Pass** on the admin account and a recent Plex Media Server. See
 [Requirements](getting-started.md#requirements).
@@ -37,7 +37,7 @@ with needs the exclude, or they would see those private rows. You can leave one 
 in Users if their own Plex restrictions clash with Shortlist's.
 
 Shortlist reads each filter, adds only its own entries and leaves the rest as it was. The original is
-saved first, and [the in-app Uninstall flow](#what-if-i-uninstall) previews restoring it.
+saved first, and [the in-app Uninstall flow](#what-if-i-uninstall) removes what Shortlist added.
 
 ## Someone has an "allow only" label or rating list. Do they still get a row?
 
@@ -113,11 +113,12 @@ Account IDs, email addresses and the dates or times something was watched are no
 ## What if I uninstall?
 
 Open **Settings → System → Danger zone → Uninstall** before removing the container. Review the preview,
-then confirm the cleanup. It restores the saved share filters and deletes Shortlist's collections, and
-reports what succeeded and what needs attention. Deleting the Docker container alone does not remove its
+then confirm the cleanup. It removes Shortlist's entries from each share filter, keeping everything you
+set yourself, including changes made after installing. It deletes Shortlist's collections and reports what
+succeeded and what needs attention. Deleting the Docker container alone does not remove its
 rows or share filters from Plex.
 
-An account that has left your server can't be restored, because Shortlist can no longer reach its
+An account that has left your server can't be changed, because Shortlist can no longer reach its
 settings on plex.tv. The report lists those accounts and the uninstall finishes regardless.
 
 To preview a run, start the container with `SHORTLIST_DRY_RUN=1`. Every run then logs what it would
