@@ -122,11 +122,20 @@ class TestKnownIdentifiers:
             session.commit()
             return known_identifiers(session)
 
-    def test_returns_machine_id_and_host_longest_first(self, tmp_path):
-        found = self._with_server(tmp_path, "http://192.168.1.10:32400")
+    def test_a_machine_id_inside_the_hostname_is_replaced_after_the_hostname(self, tmp_path):
+        """Longest first: replacing the id first would leave the LAN address on the front of the hostname."""
+        embedded = MACHINE_ID[:32]
+        host = f"192-168-1-5.{embedded}.plex.direct"
+        from shortlist.server.db.models import Server
 
-        assert found == {MACHINE_ID: "<machine-id>", "192.168.1.10": "<host>"}
-        assert list(found) == [MACHINE_ID, "192.168.1.10"], "longest first"
+        with self._sessions(tmp_path) as sessions, sessions() as session:
+            session.query(Server).delete()
+            session.add(Server(machine_id=embedded, url=f"https://{host}:32400", name="Home Server", token_enc=""))
+            session.commit()
+            found = known_identifiers(session)
+
+        # No scheme: the URL pattern would hide a host the literals missed.
+        assert redact_all(f"GET {host} -> 200", found) == "GET <host> -> 200"
 
     def test_no_server_row_yields_nothing_rather_than_raising(self, tmp_path):
         from shortlist.server.db.models import Server

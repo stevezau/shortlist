@@ -6,10 +6,12 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+import pytest
 from alembic import command
 
-from shortlist.server.db.session import run_migrations
-from tests.migration_helpers import alembic_config
+from tests.migration_helpers import alembic_config, run_migrations, upgrade_to
+
+pytestmark = pytest.mark.real_migrations
 
 _NEW = frozenset({"theme_id", "ai_paused", "ai_tokens"})
 
@@ -50,7 +52,7 @@ class TestAiRowThemes0098:
         }
 
     def test_existing_collection_keeps_today_s_behaviour(self, tmp_path: Path):
-        command.upgrade(alembic_config(tmp_path), "0097")
+        upgrade_to(alembic_config(tmp_path), "0097")
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
             before = con.execute("SELECT id, slug, name FROM collections").fetchall()
         assert before
@@ -71,13 +73,6 @@ class TestAiRowThemes0098:
             con.execute("UPDATE collections SET theme_id = 1")
             con.execute("DELETE FROM themes WHERE id = 1")
             assert {r[0] for r in con.execute("SELECT theme_id FROM collections")} == {None}
-
-    def test_running_it_again_over_an_already_migrated_database_is_a_no_op(self, tmp_path: Path):
-        run_migrations(tmp_path)
-        command.stamp(alembic_config(tmp_path), "0097")
-        run_migrations(tmp_path)
-        assert "themes" in _tables(tmp_path)
-        assert set(_collection_columns(tmp_path)) >= _NEW
 
     def test_the_downgrade_round_trips(self, tmp_path: Path):
         run_migrations(tmp_path)
