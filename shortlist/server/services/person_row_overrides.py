@@ -67,13 +67,17 @@ def base_row_values(row: Collection, store: SettingsStore) -> dict[str, int]:
     return values
 
 
+class RowOverrideNotFound(ValueError):
+    """The person or the row does not exist. A ValueError, which is what the assistant turns into a refusal."""
+
+
 def _person_and_row(session: Session, user_id: int, collection_id: int) -> tuple[User, Collection]:
     user = session.get(User, user_id)
     if user is None:
-        raise ValueError("row override requires an existing person")
+        raise RowOverrideNotFound("row override requires an existing person")
     row = session.get(Collection, collection_id)
     if row is None:
-        raise ValueError("row override requires an existing row")
+        raise RowOverrideNotFound("row override requires an existing row")
     return user, row
 
 

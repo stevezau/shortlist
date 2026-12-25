@@ -658,6 +658,22 @@ class TestUsersApi:
         assert set(removed_labels) == {"shortlist_sarah", "shortlist_mike"}
         assert not any(u["enabled"] for u in client.get("/api/users").json())
 
+    @pytest.mark.parametrize("gone", ["departed_at", "removed_at"])
+    def test_someone_who_left_the_server_cannot_be_switched_on_one_at_a_time(self, client: TestClient, gone: str):
+        uid = next(u["id"] for u in client.get("/api/users").json() if u["username"] == "sarah")
+        with client.app.state.sessions() as session:
+            user = session.get(User, uid)
+            user.enabled = False
+            setattr(user, gone, datetime.now(UTC))
+            session.commit()
+
+        r = client.patch(f"/api/users/{uid}", json={"enabled": True})
+
+        assert r.status_code == 409 and "no longer on this Plex server" in r.json()["detail"]
+        with client.app.state.sessions() as session:
+            assert session.get(User, uid).enabled is False
+        assert client.patch(f"/api/users/{uid}", json={"enabled": False}).status_code == 200
+
 
 class TestUserSync:
     """`POST /users/sync` — the roster from plex.tv, PLUS the owner, who is never in that list.

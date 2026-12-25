@@ -42,7 +42,6 @@ from shortlist.server.db.models import (
     Collection,
     Theme,
     ThemeHistory,
-    User,
     iso_utc,
 )
 from shortlist.server.safe_mode import force_dry_run
@@ -51,7 +50,11 @@ from shortlist.server.services import collection_reconcile as reconcile
 from shortlist.server.services import jobs, poster_service, report_service, theme_rotation, theme_store
 from shortlist.server.services.audit import actor_of, add_audit, write_audit
 from shortlist.server.services.local_effects import apply_local_steps
-from shortlist.server.services.person_up_next import apply_up_next_in_session, prepare_up_next_in_session
+from shortlist.server.services.person_up_next import (
+    apply_up_next_in_session,
+    prepare_up_next_in_session,
+    rotating_person,
+)
 from shortlist.server.services.row_changes import (
     POSTER_RESET,
     PRIVACY_SYNC,
@@ -1171,6 +1174,7 @@ class ThemeRefOut(PassthroughModel):
 class RotationTargetOut(PassthroughModel):
     user_id: int
     name: str
+    muted: bool = Field(description="They muted this row, so no new theme is written for them.")
     current: ThemeRefOut | None
     next: ThemeRefOut | None = Field(description="The theme queued to start when the current one ends.")
     started_at: str | None = Field(description="When the current theme started.")
@@ -1214,13 +1218,6 @@ def _theme_ref(row, themes: dict[int, Theme]) -> dict:
     }
 
 
-def _audience_person(session, collection: Collection, user_id: int) -> User:
-    person = next((u for u in theme_rotation.audience_users(session, collection) if u.id == user_id), None)
-    if person is None:
-        raise HTTPException(status_code=404, detail="That person isn't in this row's audience.")
-    return person
-
-
 def _shown_history(session, collection_id: int, user_ids: list[int]) -> dict[int, list]:
     """Each person's newest history entries of every state, newest first: all the rotation view shows.
 
@@ -1256,6 +1253,7 @@ async def get_theme_rotation(collection_id: int, request: Request) -> dict:
         collection = _ai_row(session, collection_id)
         days = collection.theme_days or theme_rotation.DEFAULT_THEME_DAYS
         people = theme_rotation.audience_users(session, collection)
+        rotating = {person.id for person in theme_rotation.rotating_users(session, collection)}
         rows_by_person = _shown_history(session, collection.id, [person.id for person in people])
         theme_ids = {row.theme_id for rows in rows_by_person.values() for row in rows if row.theme_id}
         # Not the whole Theme: each carries its full list of picks.
@@ -1272,6 +1270,7 @@ async def get_theme_rotation(collection_id: int, request: Request) -> dict:
                 {
                     "user_id": person.id,
                     "name": person.display_name,
+                    "muted": person.id not in rotating,
                     "current": None if current is None else _theme_ref(current, themes),
                     "next": None if upcoming is None else _theme_ref(upcoming, themes),
                     "started_at": None if current is None else iso_utc(current.started_at),
@@ -1330,12 +1329,13 @@ async def regenerate_up_next(collection_id: int, body: RegenerateRequest, reques
             raise HTTPException(status_code=422, detail="Turn on Explore for this row first.")
         if collection.ai_paused:
             raise HTTPException(status_code=409, detail=PAUSED)
-        person = _audience_person(session, collection, body.user_id)
-        # Before the AI call: nothing is built for a muted person, so the theme would never be used.
-        if person not in theme_rotation.rotating_users(session, collection):
-            raise HTTPException(
-                status_code=422, detail=f"{person.display_name} muted this row, so it isn't built for them."
-            )
+        # Before the AI call, so a person who cannot be given a theme costs nothing.
+        try:
+            rotating_person(session, collection, body.user_id)
+        except LookupError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from None
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
 
     def write() -> dict:
         tools = theme_rotation.authoring_tools(state)
