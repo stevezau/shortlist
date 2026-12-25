@@ -281,7 +281,7 @@ function Summary({
   );
 }
 
-const BANNER_ICON = { good: ShieldCheck, bad: ShieldX, neutral: Info } as const;
+const BANNER_ICON = { bad: ShieldX, neutral: Info } as const;
 
 function Banner({
   tone,
@@ -289,7 +289,7 @@ function Banner({
   action,
   children,
 }: {
-  tone: "good" | "bad" | "neutral";
+  tone: "bad" | "neutral";
   role?: string;
   /** A button beside the text (a retry), kept out of the paragraph so the sentence reads whole. */
   action?: ReactNode;
@@ -302,7 +302,6 @@ function Banner({
       className={cn(
         "flex flex-col items-start gap-3 rounded-lg border px-3.5 py-3 text-sm sm:flex-row sm:items-center sm:justify-between",
         tone === "bad" && "border-destructive/40 bg-destructive/10",
-        tone === "good" && "border-success/40 bg-success/10",
         tone === "neutral" && "bg-muted/40",
       )}
     >
@@ -311,7 +310,6 @@ function Banner({
           className={cn(
             "mt-0.5 h-4 w-4",
             tone === "bad" && "text-destructive-text",
-            tone === "good" && "text-success",
             tone === "neutral" && "text-muted-foreground",
           )}
           aria-hidden="true"
@@ -522,7 +520,7 @@ function AccountRow({ account, data }: { account: AccountPrivacy; data: PrivacyS
               // beside it may be wrong in the one direction that matters — a parental-profile account
               // would be badged "missing hide rules" when Plex simply refuses them.
               <p className="mt-1.5 text-sm text-muted-foreground">
-                Plex knows this account, Shortlist hasn&rsquo;t synced it yet. Run Sync users on the Users
+                Plex knows this account, Shortlist hasn&rsquo;t synced it yet. Press Add people on the Users
                 page for a reliable answer.
               </p>
             )}
