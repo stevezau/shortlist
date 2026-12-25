@@ -85,6 +85,7 @@ from shortlist.server.db.models import (
     iso_utc,
     utcnow,
 )
+from shortlist.server.db.session import title_contains
 from shortlist.server.prefs import blocked_keys
 from shortlist.server.services.delivery_snapshots import current_pick_ids
 from shortlist.server.services.group_codes import claim_group_code
@@ -858,11 +859,9 @@ class ContextBuilder:
                 return None
             query = session.query(WatchedTitle).filter(WatchedTitle.user_id == user_id)
             if q.strip():
-                # `ilike` over one person's rows only — the (user_id, viewed_at) index keeps the scan
-                # inside their few thousand, so no separate title index is needed. `%`/`_` are escaped
-                # so a title containing them searches literally rather than as a wildcard.
-                pattern = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-                query = query.filter(WatchedTitle.title.ilike(f"%{pattern}%", escape="\\"))
+                # A scan of one person's rows only: the (user_id, viewed_at) index keeps it inside their few
+                # thousand, so no separate title index is needed.
+                query = query.filter(title_contains(WatchedTitle.title, q.strip()))
             if media_type in ("movie", "show"):
                 query = query.filter(WatchedTitle.media_type == media_type)
             if library:
