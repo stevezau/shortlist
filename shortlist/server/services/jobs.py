@@ -1172,20 +1172,55 @@ async def _drain(state, sessions, only_kind: str | None = None) -> int:
 # Each one MUST be idempotent: a job interrupted mid-flight is requeued and replayed on the next
 # boot with no way to know how far it got. Every handler here is a converge-to-desired-state
 # operation, never a delta, which is what makes replay safe.
-#
-# ONE dry-run idiom, everywhere (plex-safety rule 8):
-#
-#     requested = payload.get("dry_run", False)
-#     ctx = state.run_service.build_context(dry_run=requested)
-#     dry_run = ctx.config.dry_run or requested
-#
-# and then `dry_run` for every decision, log line, audit field and detail string.
-#
-# Both halves matter. `build_context` ORs `SHORTLIST_DRY_RUN` in, so the value the caller asked for
-# and the value that governs the writes are NOT the same variable — auditing the caller's would record
-# a preview as a real removal. And the `or requested` is the floor: the chokepoint may force a preview
-# ON, never off, so a context that somehow dropped the flag cannot turn "show me what this would
-# delete" into a deletion.
+
+
+def _job_context(state, payload: dict, **kwargs) -> tuple:
+    """The engine context for a job, and the dry_run that governs it (plex-safety rule 8).
+
+    `build_context` ORs `SHORTLIST_DRY_RUN` in, so the returned value, not the payload's, is what every
+    decision, log line, audit field and detail string must use. The payload's is the floor: the context may
+    force a preview on, never off.
+    """
+    requested = bool(payload.get("dry_run", False))
+    ctx = state.run_service.build_context(dry_run=requested, **kwargs)
+    return ctx, bool(ctx.config.dry_run) or requested
+
+
+def _merge_filters(state, ctx, dry_run: bool, kind: str, what: str):
+    """Merge every account's share filter, building nothing, and raise unless all of them took.
+
+    The step a handler takes before it may show anyone a row (plex-safety rule 1). The shelf order is left
+    alone: it belongs to the nightly run, and moving hubs here would also write `shelf.order` events that
+    read as another tool fighting us.
+
+    Returns:
+        The engine's report.
+    """
+    from shortlist.engine.pipeline import run as engine_run
+
+    ctx.config.manage_shelf_order = False
+    report = engine_run(ctx, [])
+    # Both before the check that may raise: an account repaired in a pass that another account blocked is
+    # still repaired, and the retry will find nothing left to report.
+    audit_restored_restrictions(state, report)
+    _audit_runless_pass(state, report, dry_run, kind)
+    _require_filters_merged(report, what)
+    return report
+
+
+@contextmanager
+def _audited_writes(state, scope: str, level: str, changed: Callable[[], dict]) -> Iterator[None]:
+    """Audit a job's Plex writes whether or not it finishes (plex-safety rule 10).
+
+    A walk that fails part way has still changed Plex, and the retry finds that part already done, so it
+    is recorded now or never. ``changed`` is read at the end, when it holds what was done.
+    """
+    try:
+        yield
+    except Exception as e:
+        write_audit(state, scope, "warning", **changed(), error=redact(f"{type(e).__name__}: {e}"))
+        raise
+    write_audit(state, scope, level, **changed())
 
 
 @handler("sync.check")
@@ -1200,9 +1235,7 @@ def _sync_check(state, payload: dict) -> dict:
     from shortlist.engine.pipeline import build_indexes, converge_phase, order_phase
 
     report = RunReport(started_at=datetime.now(UTC))
-    requested = payload.get("dry_run", False)
-    ctx = state.run_service.build_context(dry_run=requested)
-    dry_run = ctx.config.dry_run or requested
+    ctx, dry_run = _job_context(state, payload)
     # Deleting is only ever a DELIBERATE act. This job now has a nightly schedule, so an unattended
     # pass must not be able to destroy a collection on its own — it demotes, and reports what it
     # WOULD remove. The owner sees that in the preview and presses Fix, which arrives here with
@@ -1367,19 +1400,8 @@ def _privacy_sync(state, payload: dict) -> dict:
     far more often than rows are built, which is when a position changes. `sync.check` repairs a
     broken shelf on demand.
     """
-    from shortlist.engine.pipeline import run as engine_run
-
-    requested = payload.get("dry_run", False)
-    ctx = state.run_service.build_context(dry_run=requested)
-    dry_run = ctx.config.dry_run or requested
-    # The shelf order belongs to the nightly run (see the docstring).
-    ctx.config.manage_shelf_order = False
-    report = engine_run(ctx, [])
-    # Before the check that may raise: an account repaired in a pass that another account blocked is
-    # still repaired, and the retry will find nothing left to report.
-    audit_restored_restrictions(state, report)
-    _audit_runless_pass(state, report, dry_run, "privacy.sync")
-    _require_filters_merged(report, "reporting the filters as merged")
+    ctx, dry_run = _job_context(state, payload)
+    report = _merge_filters(state, ctx, dry_run, "privacy.sync", "reporting the filters as merged")
     _audit_hub_orderings(state, report, dry_run)
     swept = sum(len(titles) for key, titles in report.swept_rows.items() if not key.startswith(FREED_NAME_HELPER_KEY))
     helpers_removed = sum(
@@ -1769,12 +1791,6 @@ def _user_cleanup(state, payload: dict) -> dict:
         with state.sessions() as session:
             forget_user_deliveries(session, slug)
             session.commit()
-    # Deleting someone's collections is a destructive Plex write, so it emits its own structured
-    # audit row (plex-safety rule 10) — "what changed on whose server at 03:31" must stay answerable
-    # from the events feed, not only from the jobs list. `dry_run` is recorded because
-    # remove_row_collections fills `removed` either way: without it a preview is indistinguishable
-    # in the audit from a real deletion.
-    write_audit(state, "user.disable.cleanup", "warning", user=slug, removed=removed, dry_run=dry_run)
     return {
         "removed": removed,
         "dry_run": dry_run,
@@ -1790,24 +1806,32 @@ def _user_hide(state, payload: dict) -> dict:
     exclude still matches it and unpausing is a re-promote rather than a full LLM rebuild. Only ever
     removes visibility, so it is safe to replay after a crash.
     """
+    from shortlist.server.db.models import User
+
     slug = payload["slug"]
-    # `build_context` ORs in SHORTLIST_DRY_RUN, so `ctx.config.dry_run` can be True despite the False
-    # the payload asks for — and `demote_all` has no dry-run branch of its own (rule 8).
-    requested = payload.get("dry_run", False)
-    ctx = state.run_service.build_context(dry_run=requested, plex_only=True)
-    dry_run = ctx.config.dry_run or requested
+    # `demote_all` has no dry-run branch of its own (rule 8), so this handler honours it.
+    ctx, dry_run = _job_context(state, payload, plex_only=True)
+    # Read now, not when it was queued: a retry can run after the un-pause, and would hide what it restored.
+    # A preview writes nothing, so it still shows what the job would touch.
+    if not dry_run:
+        with state.sessions() as session:
+            user = session.query(User).filter_by(slug=slug).first()
+            if user is not None and user.enabled and not (user.prefs or {}).get("paused"):
+                return {"hidden": [], "dry_run": False, "detail": f"{slug} is no longer paused. Nothing hidden."}
     hidden: list[str] = []
     label = f"{LABEL_PREFIX}_{slug}"
-    for section in ctx.plex.sections():
-        for collection in ctx.plex.find_owned_collections(section, label):
-            if dry_run:
-                if ctx.plex.claims_any_surface(collection):
-                    logger.info("[dry-run] {}: would take off every surface", collection.title)
+    with _audited_writes(
+        state, "user.pause.hide", "info", lambda: {"user": slug, "hidden": len(hidden), "dry_run": dry_run}
+    ):
+        for section in ctx.plex.sections():
+            for collection in ctx.plex.find_owned_collections(section, label):
+                if dry_run:
+                    if ctx.plex.claims_any_surface(collection):
+                        logger.info("[dry-run] {}: would take off every surface", collection.title)
+                        hidden.append(collection.title)
+                    continue
+                if ctx.plex.demote_all(collection):
                     hidden.append(collection.title)
-                continue
-            if ctx.plex.demote_all(collection):
-                hidden.append(collection.title)
-    write_audit(state, "user.pause.hide", "info", user=slug, hidden=len(hidden), dry_run=dry_run)
     verb = "Would hide" if dry_run else "Hid"
     return {"hidden": hidden, "dry_run": dry_run, "detail": f"{verb} {len(hidden)} row(s) for {slug}"}
 
@@ -1832,26 +1856,21 @@ def _user_restore(state, payload: dict) -> dict:
     does NOT raise on failure — it reports by RETURN VALUE — so `_require_filters_merged` checks the
     report and raises. The whole job is then retried, and nothing is promoted meanwhile.
     """
-    from shortlist.engine.models import UserProfile, UserType
     from shortlist.engine.pipeline import any_row_hidden_today, built_seasons, identity_map, promote_user_rows
-    from shortlist.engine.pipeline import run as engine_run
-    from shortlist.server.db.models import Delivery, Run, RunUser, User
+    from shortlist.server.db.models import Delivery, User
+    from shortlist.server.services.pick_history import latest_delivered
+    from shortlist.server.services.user_profiles import user_profile
 
     slug = payload["slug"]
-    requested = payload.get("dry_run", False)
-    ctx = state.run_service.build_context(dry_run=requested)
-    dry_run = ctx.config.dry_run or requested
+    ctx, dry_run = _job_context(state, payload)
     with state.sessions() as session:
         user = session.query(User).filter_by(slug=slug).first()
         if user is None or not user.enabled or (user.prefs or {}).get("paused"):
             # Re-queued after a crash but the world moved on (deleted, disabled, paused again). Doing
             # nothing is right: this handler only ever makes rows visible.
             return {"restored": [], "detail": f"{slug} is no longer an un-paused user. Nothing restored."}
-        profile = UserProfile(
-            username=user.username,
-            plex_account_id=user.plex_account_id,
-            user_type=UserType(user.user_type),
-            slug=user.slug,
+        profile = user_profile(
+            user,
             nickname=user.nickname or user.friendly_name,
             # Their own row-name override, resolved the way `resolve_row_template` does. Without it the
             # GLOBAL template renders here and the per-library titles built below match nothing, so
@@ -1859,22 +1878,18 @@ def _user_restore(state, payload: dict) -> dict:
             # on a surface their row's placement may have switched off.
             row_name_template=(user.prefs or {}).get("row_name_tpl"),
         )
-        # {(library, delivered title) -> row slug} rebuilt from the last run's breakdown — the same map
-        # `_promote_phase` passes. It is the only way to place a `{top_seed}` row: its title is
-        # different every run, so it cannot be re-rendered from the template here.
+        # {(library, delivered title) -> row slug} from what real runs delivered — the same map
+        # `_promote_phase` passes. It is the only way to place a `{top_seed}` row with no ledger key: its
+        # title is different every run, so it cannot be re-rendered from the template here.
         marker = row_marker(user.plex_account_id)
-        latest = session.query(Run).filter(Run.status.in_(("ok", "error"))).order_by(Run.id.desc()).first()
-        run_user = (
-            session.query(RunUser).filter_by(run_id=latest.id, user_id=user.id).first() if latest is not None else None
-        )
         # Keyed by LIBRARY and title, as `promote_user_rows` reads it: two of one person's rows may share
         # a title in different libraries (issue #121). An entry recorded without its library can't be
         # placed safely by title, so it is left to the ledger and the rendered-title fallback.
-        placements = {
-            (str(entry["library_key"]), entry["row_title"] + marker): entry["row_slug"]
-            for entry in ((run_user.breakdown if run_user else None) or [])
-            if entry.get("row_slug") and entry.get("row_title") and entry.get("library_key")
-        }
+        placements: dict[tuple[str, str], str] = {}
+        for entry in latest_delivered(session, user.id):
+            if entry.get("row_slug") and entry.get("row_title") and entry.get("library_key"):
+                # Newest first, so a title one row has handed on goes to the row that wears it now.
+                placements.setdefault((str(entry["library_key"]), entry["row_title"] + marker), entry["row_slug"])
         # The AUTHORITATIVE map: {ratingKey -> row slug} straight from the delivery ledger. Titles
         # above are a fallback for rows delivered before the ledger existed; a `{top_seed}` row has no
         # renderable title at all, so without this it lands on `_promote_one`'s no-spec branch and gets
@@ -1898,40 +1913,87 @@ def _user_restore(state, payload: dict) -> dict:
     # merge is CHECKED, not assumed. `promote_user_rows` has no `filters_ok` guard of its own (only
     # `_promote_phase` does), so an unchecked failure here promotes a private row with nothing
     # hiding it.
-    # The shelf ORDER is not this job's business — the nightly run owns it, as `privacy.sync` and
-    # `rows.visibility` already say of themselves. Left on, un-pausing one person ran the whole
-    # placement phase, moved hubs on Plex, and wrote NO audit event, because this handler never calls
-    # `_audit_hub_orderings` (plex-safety rule 10). Restoring someone's rows is about who can see
-    # them, not where they sit.
-    ctx.config.manage_shelf_order = False
-    report = engine_run(ctx, [])
-    # Before the check that may raise: an account repaired in a pass that another account blocked is
-    # still repaired, and the retry will find nothing left to report.
-    audit_restored_restrictions(state, report)
-    _audit_runless_pass(state, report, dry_run, "user.restore")
-    _require_filters_merged(report, f"promoting {slug}'s rows")
+    _merge_filters(state, ctx, dry_run, "user.restore", f"promoting {slug}'s rows")
     # Left alone, not shown, when a row is hidden today: un-pausing on a row's day off must not put an
     # unidentifiable `{top_seed}` collection back on Home, exactly as `_promote_phase` decides it. The
     # trade is the nightly run's too: after a pause "left alone" means still hidden, until that row's
     # next delivery writes the ledger key that identifies it. Over-showing is the one this cannot risk.
-    restored = promote_user_rows(
-        ctx,
-        profile,
-        placements,
-        placement_keys=keys,
-        skip_unmatched=any_row_hidden_today(ctx.config),
-        built_for=built_seasons(ctx),
-    )
+    restored: set[int] = set()
     # `dry_run` recorded, not assumed False: `promote_user_rows` carries its own safe-mode guard, so
     # under SHORTLIST_DRY_RUN it returns the keys it WOULD have promoted and nothing on Plex moved.
-    # Auditing that as a real restore is the audit trail lying about a visibility change.
-    write_audit(state, "user.unpause.restore", "info", user=slug, restored=len(restored), dry_run=dry_run)
+    with _audited_writes(
+        state, "user.unpause.restore", "info", lambda: {"user": slug, "restored": len(restored), "dry_run": dry_run}
+    ):
+        promote_user_rows(
+            ctx,
+            profile,
+            placements,
+            placement_keys=keys,
+            into=restored,
+            skip_unmatched=any_row_hidden_today(ctx.config),
+            built_for=built_seasons(ctx),
+        )
     verb = "Would put" if dry_run else "Put"
     return {
         "restored": sorted(restored),
         "dry_run": dry_run,
         "detail": f"{verb} {len(restored)} row(s) back for {slug}",
     }
+
+
+#: Removals asked for outright, whatever the row says by the time the job runs.
+_UNCONDITIONAL_REMOVALS = ("collection.cleanup", "collection.delete")
+
+
+def _removals_still_owed(state, payload: dict) -> list[tuple[set[int] | None, set[str] | None]]:
+    """What a queued row removal still asks for, as ``(only_user_ids, in_sections)`` pairs.
+
+    The job may have waited out a run or an outage, and the owner may have undone the change since. A row
+    that is off, deleted or built the other way still owes the whole removal. A row that is on owes it only
+    for the people and libraries it no longer builds for. Skipping is privacy-safe: the rows keep their
+    labels and every account's exclude stays.
+    """
+    from shortlist.server.db.models import Collection, CollectionAudience, CollectionUserOverride, User
+    from shortlist.server.services.library_index import row_sections
+
+    only = set(payload["only_user_ids"]) if payload.get("only_user_ids") is not None else None
+    # Carried by a NARROWED row: only the libraries it walked away from. Absent means every library.
+    sections = set(payload["in_sections"]) if payload.get("in_sections") is not None else None
+    asked = [(only, sections)]
+    if payload.get("scope") in _UNCONDITIONAL_REMOVALS:
+        return asked
+    with state.sessions() as session:
+        row = session.query(Collection).filter_by(slug=payload["slug"]).first()
+        if row is None or not row.enabled or row.build != payload.get("build", "per_person"):
+            return asked
+        if row.build == "shared" and only is not None:
+            return asked  # one collection for everyone: there is no person's copy to remove
+        people = session.query(User.id).filter(
+            User.enabled.is_(True), User.departed_at.is_(None), User.removed_at.is_(None)
+        )
+        if row.audience == "subset":
+            audience = select(CollectionAudience.user_id).where(CollectionAudience.collection_id == row.id)
+            people = people.filter(User.id.in_(audience))
+        muted = select(CollectionUserOverride.user_id).where(
+            CollectionUserOverride.collection_id == row.id, CollectionUserOverride.muted.is_(True)
+        )
+        built_for = {user_id for (user_id,) in people.filter(User.id.not_in(muted))}
+        everyone = {user_id for (user_id,) in session.query(User.id)}
+        shared, media, library_keys = row.build == "shared", row.media, list(row.library_keys or [])
+
+    plex = state.run_service.build_context(dry_run=True, plex_only=True).plex
+    built_in = {str(section.key) for section in row_sections(plex, media=media, library_keys=library_keys)}
+    stranded = (sections if sections is not None else {str(section.key) for section in plex.sections()}) - built_in
+    if shared:
+        return [(None, stranded)] if stranded else []
+    targeted = only if only is not None else everyone
+    dropped = targeted - built_for
+    if not dropped:
+        return [(only, stranded)] if stranded else []
+    owed = [(dropped, sections)]
+    if stranded and targeted & built_for:
+        owed.append((targeted & built_for, stranded))
+    return owed
 
 
 @handler("row.reconcile")
@@ -1946,27 +2008,33 @@ def _row_reconcile(state, payload: dict) -> dict:
     from shortlist.server.services.collection_reconcile import reconcile_row_removal
 
     slug = payload["slug"]
-    build = payload.get("build", "per_person")
-    only_user_ids = set(payload["only_user_ids"]) if payload.get("only_user_ids") is not None else None
+    requested = bool(payload.get("dry_run", False))
+    owed = _removals_still_owed(state, payload)
+    if not owed:
+        return {"removed": [], "dry_run": requested, "detail": f"Row {slug} applies again. Nothing removed."}
     removed: list[str] = []
-    # The EFFECTIVE value, back off the context the removal actually used. This audited a hardcoded
-    # `False` while `build_context` had OR'd SHORTLIST_DRY_RUN in below it — so under safe mode the
-    # audit trail recorded a preview as a real deletion of somebody's row.
-    dry_run = reconcile_row_removal(
+    # The EFFECTIVE value: `build_context` ORs SHORTLIST_DRY_RUN in below the removal, and auditing the
+    # payload's would record a preview as a real deletion. Seeded the same way for a failure before it.
+    dry_run = force_dry_run() or requested
+    with _audited_writes(
         state,
-        slug=slug,
-        build=build,
-        dry_run=payload.get("dry_run", False),
-        removed=removed,
-        only_user_ids=only_user_ids,
-        # Carried in the payload by the DELETE path only: the row is gone by the time a retry runs, so
-        # the template it was titled with cannot be looked up any more. Everywhere else it reads the DB.
-        template=payload.get("template"),
-        # Carried by a NARROWED row: only the libraries it walked away from, so the ones it still
-        # targets survive. Absent means every library, which is right for an outright removal.
-        in_sections=set(payload["in_sections"]) if payload.get("in_sections") is not None else None,
-    )
-    write_audit(state, payload.get("scope", "row.reconcile"), "warning", slug=slug, removed=removed, dry_run=dry_run)
+        payload.get("scope", "row.reconcile"),
+        "warning",
+        lambda: {"slug": slug, "removed": removed, "dry_run": dry_run},
+    ):
+        for only_user_ids, in_sections in owed:
+            dry_run = reconcile_row_removal(
+                state,
+                slug=slug,
+                build=payload.get("build", "per_person"),
+                dry_run=requested,
+                removed=removed,
+                only_user_ids=only_user_ids,
+                # Carried in the payload by the DELETE path only: the row is gone by the time a retry runs,
+                # so the template it was titled with cannot be looked up any more.
+                template=payload.get("template"),
+                in_sections=in_sections,
+            )
     verb = "Would remove" if dry_run else "Removed"
     return {
         "removed": removed,
@@ -1995,16 +2063,12 @@ def _watching_account_transfer(state, payload: dict, job_id: int | None = None) 
     replay, and `WriteOp.scrobbles` carries the shortfall precisely so they do not.
     """
     from shortlist.engine.history import ShareTokenWatchSource
-    from shortlist.engine.models import UserProfile, UserType
     from shortlist.server.db.models import User
+    from shortlist.server.services.user_profiles import user_profile
     from shortlist.server.services.watching_account import transfer_watch_history
 
     to_user_id = int(payload["to_user_id"])
-    requested = bool(payload.get("dry_run", False))
-    ctx = state.run_service.build_context(dry_run=requested, plex_only=True)
-    # `or requested` is the floor, matching every other writer here: the chokepoint may force a dry
-    # run ON, never off, so a context that dropped the flag cannot turn a preview into a real run.
-    dry_run = bool(ctx.config.dry_run) or requested
+    ctx, dry_run = _job_context(state, payload, plex_only=True)
 
     with state.sessions() as session:
         owner = session.query(User).filter(User.user_type == "owner").first()
@@ -2015,12 +2079,7 @@ def _watching_account_transfer(state, payload: dict, job_id: int | None = None) 
         target = session.get(User, to_user_id)
         if source is None or target is None:
             raise LookupError("both the source and the target must be known users")
-        source_profile = UserProfile(
-            username=source.username,
-            plex_account_id=source.plex_account_id,
-            user_type=UserType(source.user_type),
-            slug=source.slug,
-        )
+        source_profile = user_profile(source)
         account_id = target.plex_account_id
 
     # The SOURCE's own token, not the admin's. Reading a shared account with the admin token would
@@ -2089,11 +2148,9 @@ def _watching_account_undo(state, payload: dict, job_id: int | None = None) -> d
     to replay: the snapshot is stamped `restored_at` on success and a second pass refuses rather than
     planning against a state it no longer describes.
     """
-    from shortlist.server.db.models import WatchStateSnapshot
     from shortlist.server.services.watching_account import undo_transfer
 
     snapshot_id = int(payload["snapshot_id"])
-    requested = bool(payload.get("dry_run", False))
     with state.sessions() as session:
         snapshot = session.get(WatchStateSnapshot, snapshot_id)
         if snapshot is None:
@@ -2104,8 +2161,7 @@ def _watching_account_undo(state, payload: dict, job_id: int | None = None) -> d
         user = session.get(User, user_id)
         account_id = user.plex_account_id if user else 0
 
-    ctx = state.run_service.build_context(dry_run=requested, plex_only=True)
-    dry_run = bool(ctx.config.dry_run) or requested
+    ctx, dry_run = _job_context(state, payload, plex_only=True)
     token = ctx.plextv.home_user_server_token(account_id)
 
     with state.sessions() as session:
@@ -2184,7 +2240,6 @@ def _rows_visibility(state, payload: dict) -> dict:
     kill switch it did not honour would be a kill switch in name only.
     """
     from shortlist.engine.pipeline import built_seasons, identity_map, promote_shared_row, promote_user_rows
-    from shortlist.engine.pipeline import run as engine_run
     from shortlist.engine.rows import row_shown_today
     from shortlist.server.db.models import Collection, Delivery
     from shortlist.server.services.context_builder import local_now
@@ -2251,8 +2306,7 @@ def _rows_visibility(state, payload: dict) -> dict:
         parts.append(f"hiding {', '.join(hidden)}")
     summary = f"Today's schedule: {' and '.join(parts)}"
 
-    ctx = state.run_service.build_context(dry_run=requested)
-    dry_run = ctx.config.dry_run or requested
+    ctx, dry_run = _job_context(state, payload)
 
     if dry_run:
         # Audited like every other preview (rule 10): a visibility change nobody can account for is
@@ -2269,23 +2323,9 @@ def _rows_visibility(state, payload: dict) -> dict:
         logger.info("[dry-run] rows.visibility: would converge {}", ", ".join(changed))
         return {"changed": changed, "dry_run": True, "detail": f"Would update {len(changed)} row(s) for today"}
 
-    # Rule 1's ordering, in straight-line code — see the docstring. `engine_run(ctx, [])` merges every
-    # account's filter and creates/promotes nothing; it reports failure by RETURN VALUE, so it is
-    # checked rather than assumed.
-    # The shelf ORDER is not this job's business — the 03:30 run owns it. Left on, `engine_run` would
-    # run `order_phase` here every night, writing the `shelf.order` events that
-    # `notifications._shelf_contention` counts (3 in 24h reads as another tool fighting us, issue
-    # #106). It would also order BEFORE promoting, the inverse of a run, so a row being shown today is
-    # not yet on the shelf when the ordering happens and moves again at 03:30 — a second recorded move
-    # for one turnover. Rows shown at midnight therefore sit in their library's default slot until the
-    # run places them, which is a position, never a visibility.
-    ctx.config.manage_shelf_order = False
-    report = engine_run(ctx, [])
-    # Before the check that may raise: an account repaired in a pass that another account blocked is
-    # still repaired, and the retry will find nothing left to report.
-    audit_restored_restrictions(state, report)
-    _audit_runless_pass(state, report, dry_run, "rows.visibility")
-    _require_filters_merged(report, "applying today's row schedule")
+    # Rule 1's ordering, in straight-line code — see the docstring. Rows shown at midnight sit in their
+    # library's default slot until the run places them, which is a position, never a visibility.
+    _merge_filters(state, ctx, dry_run, "rows.visibility", "applying today's row schedule")
 
     touched: set[int] = set()
     with state.sessions() as session:
@@ -2305,39 +2345,36 @@ def _rows_visibility(state, payload: dict) -> dict:
     # it stays hidden on the day the season opens rather than being shown under last season's title (#137),
     # when the gate admits the row; a hand-over between seasons, shown on both days, is hidden by the run.
     built_for = built_seasons(ctx)
-    for profile in profiles:
-        # All-or-nothing on purpose: raising leaves the whole pass owed, and the durable queue retries
-        # it with backoff. Carrying on would report a converge that only partly happened.
-        promote_user_rows(
-            ctx,
-            profile,
-            {},
-            placement_keys=ledger_by_user.get(profile.slug, {}),
-            into=touched,
-            # A collection this cannot identify is LEFT ALONE. Promotion's no-spec fallback shows the
-            # row, which is right for a run and exactly wrong here: a `{top_seed}` row with no ledger
-            # key would be promoted onto Home on a day its schedule says to hide it.
-            skip_unmatched=True,
-            only_row=row,
-            built_for=built_for,
-        )
-
-    for spec in ctx.config.shared_rows():
-        if row is None or spec.slug == row:
-            promote_shared_row(ctx, spec, into=touched, built_for=built_for)
-
     # `scheduled`, not "changed": this pass applies today's answer to every scheduled row (or to the one row it
     # was queued for) rather than tracking which ones moved, so calling it "changed" would overstate what the
     # event records (rule 10 — the feed has to be readable as what happened).
-    write_audit(
+    with _audited_writes(
         state,
         "rows.visibility",
         "info",
-        scheduled=changed,
-        row=row,
-        collections=len(touched),
-        dry_run=False,
-    )
+        lambda: {"scheduled": changed, "row": row, "collections": len(touched), "dry_run": False},
+    ):
+        for profile in profiles:
+            # All-or-nothing on purpose: raising leaves the whole pass owed, and the durable queue retries
+            # it with backoff. Carrying on would report a converge that only partly happened.
+            promote_user_rows(
+                ctx,
+                profile,
+                {},
+                placement_keys=ledger_by_user.get(profile.slug, {}),
+                into=touched,
+                # A collection this cannot identify is LEFT ALONE. Promotion's no-spec fallback shows the
+                # row, which is right for a run and exactly wrong here: a `{top_seed}` row with no ledger
+                # key would be promoted onto Home on a day its schedule says to hide it.
+                skip_unmatched=True,
+                only_row=row,
+                built_for=built_for,
+            )
+
+        for spec in ctx.config.shared_rows():
+            if row is None or spec.slug == row:
+                promote_shared_row(ctx, spec, into=touched, built_for=built_for)
+
     return {"changed": changed, "collections": len(touched), "dry_run": False, "detail": summary}
 
 

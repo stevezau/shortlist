@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from shortlist.engine.models import MediaType, TitleKey
-from shortlist.server.db.models import PickRow, Run, User
+from shortlist.server.db.models import PickRow, Run, RunUser, User
 from shortlist.server.services.delivery_snapshots import current_pick_ids
 
 
@@ -58,6 +58,30 @@ def _real_picks(user_slug: str, row_slug: str):
         .join(User, User.id == PickRow.user_id)
         .where(User.slug == user_slug, PickRow.collection_slug == row_slug, Run.dry_run.is_not(True))
     )
+
+
+#: How many of a person's newest real runs `latest_delivered` reads. Each row has its own schedule, so their
+#: newest result can hold one row's entries only.
+_DELIVERED_RUNS_READ = 50
+
+
+def latest_delivered(session: Session, user_id: int) -> list[dict]:
+    """The newest breakdown entry for each (row, library) a real run delivered to this person, newest first.
+
+    A dry run is left out: the titles it records are ones Plex never got.
+    """
+    breakdowns = session.scalars(
+        select(RunUser.breakdown)
+        .join(Run, Run.id == RunUser.run_id)
+        .where(RunUser.user_id == user_id, Run.status.in_(("ok", "error")), Run.dry_run.is_not(True))
+        .order_by(Run.id.desc())
+        .limit(_DELIVERED_RUNS_READ)
+    )
+    newest: dict[tuple[str | None, str | None], dict] = {}
+    for breakdown in breakdowns:
+        for entry in breakdown or []:
+            newest.setdefault((entry.get("row_slug"), entry.get("library_key")), entry)
+    return list(newest.values())
 
 
 def _key(media_type: str, tmdb_id: int) -> TitleKey:
