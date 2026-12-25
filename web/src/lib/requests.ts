@@ -13,7 +13,7 @@ type RequestReadiness = {
  * Derives request readiness from the saved settings, for the row editor to decide which per-row
  * Radarr/Sonarr controls can do anything.
  *
- * "Ready" mirrors the "configured" check Settings › Requests already uses: a URL on file and a key
+ * "Ready" mirrors the "configured" check Settings → Requests already uses: a URL on file and a key
  * that's actually SAVED (redacted, not a value someone is mid-typing). The server needs both to reach
  * the app.
  */
