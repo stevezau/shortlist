@@ -24,7 +24,8 @@ from loguru import logger
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from shortlist.engine.models import SHARED_SLUG_PREFIX, MediaType
+from shortlist.engine.delivery import section_kind
+from shortlist.engine.models import SHARED_SLUG_PREFIX
 from shortlist.server.db.models import (
     Collection,
     Delivery,
@@ -52,8 +53,7 @@ def _trailer_keys(plex) -> frozenset[int]:
     """
     keys: set[int] = set()
     for section in plex.sections():
-        kind = MediaType.SHOW if section.type == "show" else MediaType.MOVIE
-        keys |= plex.placeholder_keys(section.key, kind) or frozenset()
+        keys |= plex.placeholder_keys(section.key, section_kind(section)) or frozenset()
     return frozenset(keys)
 
 
@@ -291,12 +291,9 @@ def attribution_floor(session: Session) -> datetime | None:
     log on every reconcile, six times a day, against a table with no ceiling: 6,303 rows after one
     ingest on a real server, and growing by ~100 a day for ever.
 
-    That second sentence used to come first, and reading it as the WHOLE story is a mistake an audit
-    actually made: it dismissed all four filters that apply this bound as "pure guard-clause
-    optimisations", safe to delete. They are not. Each one changes what gets credited, because the
-    floor is `min(PickRow.created_at)` while a SHARED row's delivery time is
-    `RunSharedRow.delivered_at` — not a pick row at all. Membership therefore does NOT independently
-    reject every pre-floor play, and removing a filter has been shown to:
+    It is not only speed. The floor is the oldest pick row, while membership is read from
+    `RowDeliverySnapshot.delivered_at`, which can be older, so removing a filter that applies this bound
+    changes what gets credited. It has been shown to:
 
     * mint a shared-row credit from a play that predates every pick (`scan_plays`, `_session_starts`);
     * flip an abandonment into "finished", because `session_progress` returns the MAX percentage
@@ -308,6 +305,11 @@ def attribution_floor(session: Session) -> datetime | None:
     """
     oldest = session.query(func.min(PickRow.created_at)).scalar()
     return _as_utc(oldest) if oldest else None
+
+
+def title_keys(row: WatchEvent | WatchSession, tmdb_of: dict[int, tuple[int, str]]) -> set[tuple[int, str]]:
+    """The `(tmdb_id, media_type)` keys a play resolves to, through the episode's own key and its show's."""
+    return {tmdb_of[k] for k in (row.rating_key, row.show_rating_key) if k and k in tmdb_of}
 
 
 def _session_starts(
@@ -328,8 +330,7 @@ def _session_starts(
         query = query.filter(WatchSession.started_at >= since)
     out: list[tuple[WatchSession, set[tuple[int, str]]]] = []
     for row in query.all():
-        raw = {row.rating_key} | ({row.show_rating_key} if row.show_rating_key else set())
-        keys = {tmdb_of[k] for k in raw if k in tmdb_of}
+        keys = title_keys(row, tmdb_of)
         if keys:
             out.append((row, keys))
     return out
@@ -347,14 +348,9 @@ def session_progress(
     Keyed by TMDB id AND media type, never by rating key: a carried-forward pick's `rating_key` is 0
     (70% of rows on a real server), and the type is required because TMDB namespaces its ids.
     """
-    tmdb_of = tmdb_by_rating_key(session) if tmdb_of is None else tmdb_of
     out: dict[tuple[int, int, str], tuple[datetime, int | None]] = {}
-    query = session.query(WatchSession)
-    if since is not None:
-        query = query.filter(WatchSession.started_at >= since)
-    for row in query.all():
-        raw = {row.rating_key} | ({row.show_rating_key} if row.show_rating_key else set())
-        for tmdb_id, media_type in {tmdb_of[k] for k in raw if k in tmdb_of}:
+    for row, keys in _session_starts(session, since, tmdb_of):
+        for tmdb_id, media_type in keys:
             slot = (row.plex_account_id, tmdb_id, media_type)
             started = _as_utc(row.started_at)
             # A SERIES gets no percentage from a session, only the start. `row.percent` is how far
@@ -427,11 +423,7 @@ def scan_plays(
         # BOTH keys, resolved to `(tmdb_id, media_type)`: a pick for a series stores the show, the log
         # reports the episode played, and on real history 46 of 78 matches were reachable only via the
         # show. A session arrives already resolved.
-        if isinstance(event, _StartEvent):
-            keys = set(event.title_keys)
-        else:
-            raw = {event.rating_key} | ({event.show_rating_key} - {None})
-            keys = {tmdb_of[k] for k in raw if k in tmdb_of}
+        keys = set(event.title_keys) if isinstance(event, _StartEvent) else title_keys(event, tmdb_of)
         if keys:
             out.append((event.plex_account_id, _as_utc(event.viewed_at), keys))
     return out
