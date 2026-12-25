@@ -1686,9 +1686,6 @@ def test_mcp_sdk_narrowing_library_scope_requires_authority_for_removed_collecti
 ):
     """Narrowing is a write to the former library, even though it leaves the target scope."""
     with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, state), wire.persistent():
-        # Isolate the authority regression using the supported verification seam;
-        # the adjacent test separately proves fresh real PMS library discovery.
-        app.state.assistant_library_snapshot = [{"key": "1", "type": "movie"}, {"key": "2", "type": "show"}]
         with app.state.sessions() as session:
             row = session.get(Collection, 10)
             row.theme_id = None

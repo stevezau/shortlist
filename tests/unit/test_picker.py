@@ -39,9 +39,6 @@ class TestReasonFor:
         discover = make_candidate(3, "Arrival", seeds=[], genres=["Sci-Fi"], sources={"tmdb_discover"})
         assert reason_for(discover) == "In genres you watch a lot"
 
-        cold = make_candidate(4, "Heat", seeds=[], genres=[], sources={"cold_start"})
-        assert reason_for(cold) == "Popular on this server"
-
     def test_a_season_pick_does_not_claim_a_genre_match(self):
         """A season candidate is admitted on SEASON fit, not on genre overlap — `candidates.py` weights
         fit 0.5-1.0 and lets a title in with no shared genre at all — and `reason_for` never sees the

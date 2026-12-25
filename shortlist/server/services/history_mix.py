@@ -7,9 +7,9 @@ from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
-from shortlist.engine.history import derive_seeds, ratings_policy
-from shortlist.engine.models import MediaType, RowSpec, Seed, UserProfile
-from shortlist.engine.rows import media_filter, seed_cycle_offset, wide_taste_applies
+from shortlist.engine.history import WatchKey, derive_seeds, group_watches, ratings_policy
+from shortlist.engine.models import RowSpec, Seed, UserProfile
+from shortlist.engine.rows import effective_max_seeds, media_filter, seed_cycle_offset, wide_taste_applies
 from shortlist.engine.taste import HistoryMix, history_mix
 from shortlist.server.db.models import Collection, CollectionUserOverride, User
 from shortlist.server.services.context_builder import ContextBuilder, dislike_threshold
@@ -20,10 +20,10 @@ class NotFoundError(LookupError):
     """The row or the person asked about does not exist."""
 
 
-def _item(seed: Seed, years: dict[tuple[str, MediaType], int | None]) -> dict:
+def _item(seed: Seed, years: dict[WatchKey, int | None]) -> dict:
     return {
         "title": seed.title,
-        "year": years.get((seed.title, seed.media_type)),
+        "year": years.get((seed.media_type, seed.tmdb_id)),
         "media_type": seed.media_type.value,
         "tmdb_id": seed.tmdb_id,
     }
@@ -104,7 +104,7 @@ def row_history_mix(
     seeds = derive_seeds(
         history,
         lambda item: item.tmdb_id,
-        max_seeds=spec.max_seeds if spec.max_seeds is not None else default_max_seeds,
+        max_seeds=effective_max_seeds(spec, default_max_seeds),
         blocked=profile.blocked_seeds,
         window=window,
         cycle_offset=seed_cycle_offset(row.slug, user.slug, moment.toordinal()) if window > 1 else 0,
@@ -124,7 +124,10 @@ def row_history_mix(
             lookback_years=int(store.get("recommendations.older_lookback_years")),
             searched=frozenset((s.tmdb_id, s.media_type) for s in seeds),
         )
-    years = {(w.title, w.media_type): w.year for w in history}
+    years = {
+        key: next((w.year for w in copies if w.year is not None), None)
+        for key, copies in group_watches(history).items()
+    }
     return {
         "recent": [_item(s, years) for s in seeds],
         "favourites": [_item(s, years) for s in mix.favourite_seeds[:favourites]],

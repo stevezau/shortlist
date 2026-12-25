@@ -3,7 +3,6 @@ by mutations, the job kind catalogue, the schedule API, and backup/restore."""
 
 from __future__ import annotations
 
-import asyncio
 from pathlib import Path
 
 import pytest
@@ -725,6 +724,22 @@ class TestScheduleApi:
             trigger = str(client.app.state.scheduler.get_job(job_id).trigger)
             assert "hour='2'" in trigger and "minute='7'" in trigger, f"{key} still on its boot-time trigger"
 
+    def test_a_cron_and_a_log_level_take_effect_while_a_run_is_in_progress(self, client: TestClient, monkeypatch):
+        """Queued with the Plex steps they waited for the run to end, so a schedule just switched off still fired."""
+        from shortlist.server.services.jobs import CATALOG
+
+        applied: list[str] = []
+        monkeypatch.setattr("shortlist.logging_config.configure_logging", lambda level, **kw: applied.append(level))
+        monkeypatch.setattr(client.app.state.run_service, "is_running", lambda: True)
+
+        r = client.put("/api/settings", json={"values": {"sync.check_cron": "7 2 * * *", "log.level": "TRACE"}})
+
+        assert r.status_code == 200, r.text
+        job_ids = {e.schedule_setting: e.schedule_job_id for e in CATALOG if e.schedule_setting}
+        trigger = str(client.app.state.scheduler.get_job(job_ids["sync.check_cron"]).trigger)
+        assert "hour='2'" in trigger and "minute='7'" in trigger
+        assert applied == ["TRACE"]
+
     def test_the_jobs_page_calls_a_cron_off_able_exactly_when_the_scheduler_does(self):
         """Two sets, maintained apart, decide the same thing — so pin them together.
 
@@ -737,29 +752,6 @@ class TestScheduleApi:
         from shortlist.server.services.jobs import CATALOG
 
         assert {e.schedule_setting for e in CATALOG if e.schedule_optional} == _OFF_ABLE
-
-    def test_backup_max_keep_reaches_the_live_job_without_a_restart(self, client: TestClient, monkeypatch):
-        """`backup.max_keep` is the one member of the rebuild set that is NOT a cron.
-
-        It rides along in a union, so a tidy-up to `set(DEFAULT_CRONS)` would still pass every other
-        test here while the nightly backup kept pruning to the old count until the container
-        restarted — `_register_backup` bakes the value into the job payload at registration.
-        """
-        from shortlist.server.services import jobs
-
-        assert client.put("/api/settings", json={"values": {"backup.max_keep": 4}}).status_code == 200
-        queued: list[tuple[str, dict]] = []
-
-        async def no_drain(state, reason):
-            return None
-
-        monkeypatch.setattr(jobs, "enqueue", lambda sessions, kind, payload, **kw: queued.append((kind, payload)))
-        monkeypatch.setattr(jobs, "drain_now", no_drain)
-        job = client.app.state.scheduler.get_job("db-backup")
-
-        asyncio.run(job.func(*job.args, **job.kwargs))
-
-        assert queued == [("backup.take", {"label": "scheduled", "max_keep": 4})]
 
     def test_rows_sharing_a_cron_are_one_entry_not_three(self, client: TestClient):
         """Three rows on `30 3 * * *` are ONE trigger that builds all three — listing them as three

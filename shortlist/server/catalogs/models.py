@@ -81,6 +81,12 @@ class NumericRange(CatalogModel):
     minimum: float | int
     maximum: float | int
     unit: str | None = None
+    #: True when the value must be above ``minimum``, not equal to it.
+    exclusive_minimum: bool = False
+
+    def contains(self, value: float) -> bool:
+        above = value > self.minimum if self.exclusive_minimum else value >= self.minimum
+        return above and value <= self.maximum
 
 
 class SettingOption(CatalogModel):

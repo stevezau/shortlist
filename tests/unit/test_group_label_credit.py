@@ -86,6 +86,41 @@ class TestOwnCodeExcludesComeOut:
             assert enforced_excludes(out[field]) >= {x.casefold() for x in group_excludes(6)}
 
 
+class TestAfterAnUninstall:
+    """Group excludes hide rows. After an uninstall there are none, and the owner was told their filters are back."""
+
+    def _sync(self, ctx: EngineContext, mock_plextv, *, uninstalled: bool, rows: dict) -> list[int]:  # noqa: F811
+        ctx.config.group_labels = True
+        ctx.config.uninstalled = uninstalled
+        ctx.group_codes = {100: 5}
+        ctx.plex.owned_collections.return_value = rows
+        ctx.plex.marked_account_ids.return_value = set()
+        ctx.plex.marked_collections.return_value = {}
+        mock_plextv.users = [plextv_user(100, "sarah")]
+
+        pipeline_mod.run(ctx, [])
+
+        return [call.args[0] for call in mock_plextv.update_user_filters.call_args_list]
+
+    def test_an_empty_server_is_left_as_the_uninstall_restored_it(self, ctx: EngineContext, mock_plextv):  # noqa: F811
+        assert self._sync(ctx, mock_plextv, uninstalled=True, rows={}) == []
+
+    def test_without_an_uninstall_every_account_still_gets_its_group_excludes(
+        self,
+        ctx: EngineContext,  # noqa: F811
+        mock_plextv,
+    ):
+        assert self._sync(ctx, mock_plextv, uninstalled=False, rows={}) == [100]
+
+    def test_a_row_an_uninstall_left_behind_is_still_hidden(self, ctx: EngineContext, mock_plextv):  # noqa: F811
+        rows = {"ann": OwnedRow(label="Shortlist_ann", rating_keys=[1])}
+
+        assert self._sync(ctx, mock_plextv, uninstalled=True, rows=rows) == [100]
+        (_account, fields), _ = mock_plextv.update_user_filters.call_args
+        assert "Shortlist_ann" in fields["filterMovies"]
+        assert enforced_excludes(fields["filterMovies"]) >= {x.casefold() for x in group_excludes(5)}
+
+
 def _credited(ctx: EngineContext, user, rows):  # noqa: F811
     """What the pipeline's share-filter writers pass as `row_groups` for this account."""
     return verified_row_groups(

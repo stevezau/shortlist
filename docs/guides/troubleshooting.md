@@ -204,6 +204,13 @@ looked before Shortlist touched it. Everything else you could rebuild by hand.
 - If the backup before an upgrade can't be written, Shortlist doesn't start the upgrade, leaves the
   database unchanged and says why in the container log. Free some disk space or fix the permissions
   on the config folder, then restart.
+- Older backups are removed before an upgrade only once the upgrade has succeeded. If it keeps failing,
+  Shortlist keeps the first and the newest copy it took before upgrading that version, and no copies
+  between them.
+- A database made by a newer Shortlist is refused at start, and nothing in it is changed. Start the newer
+  version again. To stay on the older one, stop the container, copy a `pre-migration` backup over
+  `shortlist.db`, delete `shortlist.db-wal` and `shortlist.db-shm`, then start it.
+- A backup made by a newer Shortlist can't be restored. Update Shortlist, then restore it.
 - Restoring a backup disconnects [single sign-on](single-sign-on.md). Sign in with Plex and connect your account
   again.
 - Backups sit beside the database in the `/config` volume. They survive recreating the container but

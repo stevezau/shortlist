@@ -56,7 +56,7 @@ const MAX_PER_RUN_LIMIT = 100;
 const MAX_RATING = 10;
 const MAX_DEMAND = 1000;
 const MAX_VOTES = 1_000_000;
-const MAX_YEAR = 2100;
+const MAX_YEAR = 2999;
 
 type ArrForm = {
   qualityProfileId: number;

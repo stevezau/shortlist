@@ -22,7 +22,6 @@ from shortlist.server.scheduler import (
     _OFF_ABLE,
     _SETTINGS_JOBS,
     DEFAULT_CRONS,
-    _backup_max_keep,
     _make_job,
     _queue_and_drain,
     build_scheduler,
@@ -31,6 +30,7 @@ from shortlist.server.scheduler import (
     schedule_groups,
 )
 from shortlist.server.services import jobs
+from shortlist.server.services.backup import _saved_backup_limit
 from shortlist.server.settings_store import SettingsStore
 
 _SCHEDULED = [entry for entry in jobs.CATALOG if entry.schedule_job_id]
@@ -508,9 +508,9 @@ class TestScheduledWorkIsDurable:
             # Only a scheduled pass may count as quiet and stay out of Recent.
             assert queued[0][1] == {"scheduled": True}
         if kind == "backup.take":
-            # The payload the SUT controls, not just that something was queued: the keep limit comes
-            # from settings and a dropped `max_keep` would silently prune to the built-in default.
-            assert set(queued[0][1]) == {"label", "max_keep"}
+            # No keep limit and no label in the payload: the backup reads the limit when it runs, so a saved change
+            # applies at once, and labels itself "scheduled".
+            assert queued[0][1] == {}
 
     def test_a_scheduled_privacy_sync_is_not_queued_behind_one_still_waiting(self, app, monkeypatch):
         """Every 30 minutes, and writer jobs wait out a run: a two-hour run used to leave four passes queued,
@@ -972,14 +972,14 @@ class TestRequestLandingsJob:
 
 
 class TestBackupLimit:
-    def test_the_catalog_advertises_the_range_the_scheduled_backup_honours(self, app):
-        """Outside it the scheduler falls back to the default, so an assistant must not be told it can go there."""
+    def test_the_catalog_advertises_the_range_a_backup_honours(self, app):
+        """Outside it a backup falls back to the default, so an assistant must not be told it can go there."""
         advertised = get_setting_definition("backup.max_keep").range
 
         def honoured(value: int) -> bool:
             with app.state.sessions() as session:
                 SettingsStore(session).set("backup.max_keep", value)
-            return _backup_max_keep(app) == value
+            return _saved_backup_limit(Path(app.state.sessions.kw["bind"].url.database)) == value
 
         assert advertised is not None
         low, high = int(advertised.minimum), int(advertised.maximum)

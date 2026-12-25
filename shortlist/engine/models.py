@@ -227,10 +227,10 @@ class Attribution:
     the database.
     """
 
-    signal: str  # "similarity" | "franchise" | "cast"
+    signal: str  # "similarity" | "genre" | "franchise" | "cast"
     seed_title: str
     seed_tmdb_id: int
-    detail: str = ""  # the shared actor's name, or the franchise's
+    detail: str = ""  # the shared genres, the shared actor's name, or the franchise's
 
 
 TitleKey = tuple[MediaType, int]  # (media, tmdb_id)
@@ -289,6 +289,8 @@ class Candidate:
     # arrive without one. The gate treats unknown as preferred — see `is_preferred_language`
     # in engine/requests.py (and `_language_allowed`, its base-gate wrapper).
     language: str = ""
+    # False until a TMDB item has described it: a title only Trakt named carries Trakt's genre words and no rating.
+    described: bool = True
     seeds: list[Seed] = field(default_factory=list)  # every seed that suggested it
     # The seeds the AI web search was credited to this title (#152): also in `seeds`, kept apart so
     # `naming_seed` can leave them out.
@@ -1393,6 +1395,9 @@ class RequestReport:
     # rest, and the server raises a notification so the owner knows some ratings weren't the chosen
     # source tonight.
     ratings_rate_limited: bool = False
+    # True when MDBList stopped answering mid-run: titles it had not already rated were not requested, and
+    # nothing was judged on TMDB instead. The server names the outage rather than the rating floor.
+    ratings_unavailable: bool = False
     # User-facing warnings about the request config itself (e.g. incomplete Arr setup). Surfaced in
     # the run stats so the UI can explain WHY nothing was sent, not just that nothing was sent.
     warnings: list[str] = field(default_factory=list)
@@ -1447,6 +1452,8 @@ MAX_ROW_SIZE = 40
 
 # The slowest refresh cadence a row may be set to, in days. A VALIDATION bound (reject nonsense),
 # not a behaviour cap: the engine handles any period.
+#: The latest release year a request window may name, globally and on a row.
+MAX_REQUEST_YEAR = 2999
 MAX_REFRESH_DAYS = 365
 
 
@@ -1486,7 +1493,6 @@ class EngineConfig:
     # RowSpec.cold_start. Defaults to "popular": the pre-existing behaviour, so an upgrade never
     # silently takes rows away.
     cold_start: str = "popular"
-    min_completion: float = 0.7  # history completion threshold for "meaningful" watch
     # How many watched titles seed a row (the most recently watched win, balanced across media types).
     # Row-overridable via RowSpec.max_seeds.
     max_seeds: int = 30
@@ -1619,6 +1625,9 @@ class EngineConfig:
     seasons: Mapping[str, Any] | None = None  # seasons.Catalogue; Any avoids an import cycle
     # Group labels on private rows, and share filters trimmed to group excludes. False keeps one exclude per person.
     group_labels: bool = False
+    # The owner uninstalled and has not switched a row on since: add no group exclude while the server holds no
+    # person's row, so the filters the uninstall restored stay as they were.
+    uninstalled: bool = False
     # Seconds to wait for Plex to apply a share-filter write before a check reads it back.
     filter_apply_wait_s: float = APPLY_WAIT_S
     # Seconds that must pass after the last share-filter write of a pass before it is re-sent unchanged so the PMS

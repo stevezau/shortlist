@@ -14,6 +14,7 @@ from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.delivery import deliver_rows, render_row_name, row_marker
 from shortlist.engine.models import LABEL_PREFIX, EngineConfig, MediaType
 from tests.conftest import make_profile
+from tests.plex_doubles import plex_client
 from tests.unit.delivery_support import _labelling_plex_mock, _section, movies, picks, shows  # noqa: F401
 
 
@@ -267,8 +268,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         row's unmarked shared name with no label, which `delete_owned_collection` cannot prove ours."""
         from shortlist.engine.delivery import rename_or_keep
 
-        real = PlexClient.__new__(PlexClient)
-        real._collections_cache = {}
+        real = plex_client()
         plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
         plex.collections_titled.return_value = []
         plex.delete_owned_collection.side_effect = lambda c, prefix: PlexClient.delete_owned_collection(real, c, prefix)
@@ -666,7 +666,7 @@ class TestRetiringASharedRowsPersonalCopies:
         from shortlist.engine.delivery import remove_row
         from shortlist.engine.models import CollectionDiff, RowSpec
 
-        client = PlexClient.__new__(PlexClient)
+        client = plex_client()
         client._section_collections = lambda section: by_section[section.key]
         deleted: list[int] = []
         client.delete_owned_collection = lambda collection, prefix: deleted.append(collection.ratingKey)

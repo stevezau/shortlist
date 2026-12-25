@@ -134,8 +134,8 @@ row.
 
 **Highest rated** uses TMDB by default, which needs no setup. To sort on IMDb, Trakt, Rotten Tomatoes
 or Metacritic, set **Settings → Defaults → Refresh & variety → Rate titles using**. Those ratings come
-from MDBList and need its API key (the same one the Requests feature uses). Without a key, or once
-MDBList's daily quota is spent, the whole row falls back to TMDB.
+from MDBList and need its API key (the same one the Requests feature uses). Without a key, once
+MDBList's daily quota is spent, or when MDBList can't be reached, the whole row falls back to TMDB.
 
 **Shuffled** and **Taking turns** reorder the row on Plex every day, including days when nothing else
 about the row changed. Each costs one Plex write per title out of place, per person, per night. On a

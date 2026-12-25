@@ -164,7 +164,7 @@ class TestRatingSource:
         ]
         ctx = MagicMock()
         ctx.config.rating_source = "imdb"
-        ctx.mdblist_rate_limited = False
+        ctx.mdblist_off_for_run = False
         ctx.mdblist = FakeMdbList({1: (2.0, 500), 2: (8.0, 500)})  # IMDb reverses TMDB's order
 
         overrides = _rated_by_source(picks, ctx)
@@ -226,6 +226,32 @@ class TestRatingSource:
             assert p["order_rating_source"] is None
             assert p["rating_source"] == "tmdb"
 
+    def test_an_mdblist_outage_orders_every_row_by_tmdb_and_latches(self, ctx: EngineContext, mock_plextv):
+        from tests.unit.test_requests import FakeMdbList
+
+        mdblist = FakeMdbList({}, down=True)
+        self._rating_ctx(ctx, "imdb", mdblist)
+        mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(101, "mike")]
+
+        report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=101)])
+
+        for p in self._picks(report):
+            assert p["order_rating"] is None, "no title is scored 0.0 for a service that did not answer"
+        assert ctx.mdblist_off_for_run
+        assert mdblist.calls == 1
+
+    def test_one_failed_lookup_orders_that_row_by_tmdb(self, ctx: EngineContext, mock_plextv):
+        from tests.unit.test_requests import FakeMdbList
+
+        mdblist = FakeMdbList({tid: (float(tid) / 2, 5000) for tid in range(10, 20)}, error_on=12)
+        self._rating_ctx(ctx, "imdb", mdblist)
+        mock_plextv.users = [plextv_user(100, "sarah")]
+
+        picks = self._picks(pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)]))
+
+        assert picks and all(p["order_rating"] is None for p in picks)
+        assert not ctx.mdblist_off_for_run, "one failed lookup is not an outage"
+
     def test_a_spent_quota_stops_being_retried_for_the_rest_of_the_run(self, ctx: EngineContext, mock_plextv):
         """Without a latch, every rating-ordered row for every user re-attempts after the first 429 —
         and each attempt is retried three times honouring Retry-After (up to 60s). On a 40-user server
@@ -238,7 +264,7 @@ class TestRatingSource:
 
         pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=101)])
 
-        assert ctx.mdblist_rate_limited, "the run latched the spent quota"
+        assert ctx.mdblist_off_for_run, "the run latched the spent quota"
         assert mdblist.calls == 1, f"one failed call for the whole run, not one per row per user, got {mdblist.calls}"
 
 

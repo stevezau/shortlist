@@ -22,11 +22,11 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from shortlist.engine.placeholders import names_a_seed
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Event, Job, PickRow, Run, RunSharedRow, User
 from shortlist.server.run_measurements import newest_run_with
 from shortlist.server.schedule_defaults import SCHEDULE_FAILED_SCOPE, SCHEDULE_MISSED_SCOPE
 from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE
-from shortlist.server.services.delivery_snapshots import utc
 from shortlist.server.services.watch_stream import STREAM_DOWN_ALERT_MINUTES, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import SettingsStore
 from shortlist.server.text import join_names
@@ -140,7 +140,7 @@ def _playback_listener_down(store: SettingsStore) -> dict | None:
     if not down_since:
         return None
     try:
-        started = utc(datetime.fromisoformat(str(down_since)))
+        started = as_utc(datetime.fromisoformat(str(down_since)))
     except ValueError:
         return None
     minutes = (datetime.now(UTC) - started).total_seconds() / 60
@@ -714,6 +714,32 @@ def _mdblist_quota(session: Session) -> dict | None:
     }
 
 
+def _mdblist_unavailable(session: Session) -> dict | None:
+    """MDBList stopped answering in a recent run, so titles it had not already rated were not requested. The id
+    encodes the day, like :func:`_mdblist_quota`'s."""
+    since = datetime.now(UTC) - timedelta(days=1)
+    event = (
+        session.query(Event)
+        .filter(Event.scope == "requests.ratings_unavailable", Event.ts >= since)
+        .order_by(Event.ts.desc())
+        .first()
+    )
+    if event is None:
+        return None
+    return {
+        "id": f"mdblist-unavailable-{event.ts.date().isoformat()}",
+        "severity": "warning",
+        "title": "MDBList couldn't be reached",
+        "body": (
+            "A recent run couldn't reach MDBList, so titles it hadn't already rated were not requested. "
+            "None were rated from TMDB instead. The next run tries again."
+        ),
+        "action_url": "/settings#requests",
+        "action_label": "Requests settings",
+        "dismissable": True,
+    }
+
+
 def _is_evidence_of_nothing_requested(event: Event) -> bool:
     """Whether one ``requests.none_qualified`` event says anything about the owner's SETTINGS.
 
@@ -722,7 +748,7 @@ def _is_evidence_of_nothing_requested(event: Event) -> bool:
     for an alert whose whole job is to break a five-day silence.
     """
     data = event.message if isinstance(event.message, dict) else {}
-    return not data.get("dry_run") and not data.get("demand_unreachable")
+    return not any(data.get(key) for key in ("dry_run", "demand_unreachable", "ratings_unavailable"))
 
 
 def _nothing_requested_streak(session: Session) -> list[Event]:
@@ -758,6 +784,8 @@ def _requests_found_nothing(session: Session) -> dict | None:
     and queues nothing shows "0 requested" on a green run, which is also what a run with nothing to
     do shows. It went unnoticed for five days in production. Fires only after TWO runs, so a single
     quiet night — genuinely common — never nags.
+
+    A run that could not reach MDBList is not evidence either: it has its own alert.
 
     Two shapes of that zero are NOT evidence, because both fired this alert on a real server while
     the nightly run was requesting normally (2026-09-03: six events, every one of them from a
@@ -910,7 +938,7 @@ def _star_on_github(session: Session, dismissed: set[str] | None = None) -> dict
         .join(Run, RunSharedRow.run_id == Run.id)
         .filter(Run.dry_run.is_(False))
     ).scalar()
-    delivered = [utc(moment) for moment in (first_pick, first_shared) if moment is not None]
+    delivered = [as_utc(moment) for moment in (first_pick, first_shared) if moment is not None]
     if not delivered or datetime.now(UTC) - min(delivered) < STAR_AFTER:
         return None
     return {
@@ -950,7 +978,9 @@ def _failed_jobs(session: Session) -> dict | None:
             failed = [
                 job
                 for job in failed
-                if not (job.kind == kind and job.finished_at is not None and utc(job.finished_at) < utc(last_success))
+                if not (
+                    job.kind == kind and job.finished_at is not None and as_utc(job.finished_at) < as_utc(last_success)
+                )
             ]
     if not failed:
         return None
@@ -1372,6 +1402,7 @@ def build_notifications(session: Session, store: SettingsStore, current_version:
         _scheduled_jobs_missed(session),
         _scheduled_jobs_failed(session),
         _mdblist_quota(session),
+        _mdblist_unavailable(session),
         _requests_found_nothing(session),
         _recent_service_errors(session),
         _rows_with_no_name_for_newcomers(session, store),

@@ -36,12 +36,13 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.delivery import FREED_NAME_HELPER_KEY, row_marker
+from shortlist.engine.delivery import FREED_NAME_HELPER_KEY
+from shortlist.engine.marker import row_marker
 from shortlist.engine.models import LABEL_PREFIX
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import Job, WatchStateSnapshot
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.audit import add_audit, audit_restored_restrictions, write_audit
-from shortlist.server.services.delivery_snapshots import utc
 from shortlist.server.settings_store import SettingsStore
 
 # A job still marked `running` this long after it started is presumed dead — its process is gone.
@@ -680,7 +681,7 @@ def recover_stale(sessions, *, boot: bool = False) -> int:
         for job in session.query(Job).filter(Job.status == "running").all():
             if job.id in held:
                 continue
-            started = utc(job.started_at)
+            started = as_utc(job.started_at)
             # `started_at is None` means claimed but not yet started. Outside boot, only a job this
             # process has given up on is safe to take from that state.
             if not boot and job.id not in claims.stranded and (started is None or now - started < STALE_AFTER):
@@ -766,7 +767,7 @@ def _claim(
                 if not _claimable(job.kind, allow_writers=allow_writers, allow_history=allow_history):
                     continue
                 if job.attempts:
-                    ready_at = utc(job.finished_at or job.created_at)
+                    ready_at = as_utc(job.finished_at or job.created_at)
                     schedule = _backoff_for(job.kind)
                     wait = schedule[min(job.attempts - 1, len(schedule) - 1)]
                     if ready_at is not None and now - ready_at < timedelta(seconds=wait):
@@ -1746,9 +1747,8 @@ def _user_cleanup(state, payload: dict) -> dict:
     """Remove a disabled user's collections. Retried, unlike the old fire-and-forget call — which is
     the bug: if Plex was down at the moment of disabling, nothing ever revisited them, because no
     run touches a disabled user."""
-    from shortlist.engine.delivery import remove_row_collections
     from shortlist.server.db.models import User
-    from shortlist.server.services.collection_reconcile import forget_user_deliveries
+    from shortlist.server.services.collection_reconcile import forget_user_deliveries, remove_and_record
 
     slug = payload["slug"]
     ctx, dry_run = _job_context(state, payload, plex_only=True)
@@ -1761,6 +1761,12 @@ def _user_cleanup(state, payload: dict) -> dict:
             if user is not None and user.enabled and user.departed_at is None and user.removed_at is None:
                 return {"removed": [], "dry_run": False, "detail": f"{slug} is switched on again. Nothing removed."}
     removed: list[str] = []
+
+    def forget(libraries: set[str] | None) -> None:
+        with state.sessions() as session:
+            forget_user_deliveries(session, slug, libraries)
+            session.commit()
+
     # A destructive Plex write, so it has its own audit row. `dry_run` is recorded because a preview fills
     # `removed` too.
     with _audited_writes(
@@ -1768,23 +1774,19 @@ def _user_cleanup(state, payload: dict) -> dict:
     ):
         # One library at a time, so a failure in a later one still leaves a record of the earlier ones.
         for section in ctx.plex.sections():
-            removed.extend(
-                remove_row_collections(
-                    ctx.plex,
-                    ctx.config,
-                    label=f"{LABEL_PREFIX}_{slug}",
-                    displays=None,
-                    dry_run=dry_run,
-                    in_sections={str(section.key)},
-                )
+            remove_and_record(
+                ctx,
+                removed,
+                forget,
+                dry_run=dry_run,
+                in_sections={str(section.key)},
+                label=f"{LABEL_PREFIX}_{slug}",
+                displays=None,
             )
     if not dry_run:
-        # Their whole label just came off the server, so every ledger row naming it is now a pointer to
-        # nothing. Only after a real removal — a dry run changed nothing and must leave the ledger able
-        # to address the collections it previewed.
-        with state.sessions() as session:
-            forget_user_deliveries(session, slug)
-            session.commit()
+        # Their whole label just came off the server, so a ledger row naming a library Plex no longer lists is a
+        # pointer to nothing too.
+        forget(None)
     return {
         "removed": removed,
         "dry_run": dry_run,

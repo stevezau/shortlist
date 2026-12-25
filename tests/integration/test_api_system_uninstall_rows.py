@@ -10,10 +10,11 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.delivery import row_marker
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
-from shortlist.server.db.models import Event, RestrictionSnapshotRow, Server, User
+from shortlist.server.db.models import Collection, Event, RestrictionSnapshotRow, Server, User
+from shortlist.server.settings_store import UNINSTALLED_AT_KEY, SettingsStore
+from tests.plex_doubles import plex_client
 from tests.shared_app import app_for
 
 OWNER_ID = 555000001
@@ -81,8 +82,7 @@ class Library:
 @pytest.fixture
 def server(client: TestClient, monkeypatch) -> tuple[Library, MagicMock]:
     library = Library()
-    plex = PlexClient.__new__(PlexClient)
-    plex._collections_cache = {}
+    plex = plex_client()
     plex.sections = lambda types=("movie", "show"): [library.section]
 
     live = {"filterMovies": "contentRating!=R|label!=Shortlist_mike", "filterTelevision": ""}
@@ -220,3 +220,28 @@ class TestTheRestoredFiltersAreFlushed:
 
         assert "may not have applied them yet" in message
         assert "as we found it" not in message
+
+
+class TestAfterwards:
+    def _uninstalled(self, client) -> bool:
+        builder = client.app.state.run_service._ctx
+        with client.app.state.sessions() as session:
+            store = SettingsStore(session, client.app.state.secrets)
+            return builder.engine_config(session, store).uninstalled
+
+    def test_later_passes_are_told_until_a_row_is_switched_on(self, client, server):
+        assert not self._uninstalled(client)
+
+        assert uninstall(client).status_code == 200
+        assert self._uninstalled(client)
+
+        with client.app.state.sessions() as session:
+            session.query(Collection).first().enabled = True
+            session.commit()
+        assert not self._uninstalled(client)
+
+    def test_a_preview_changes_nothing(self, client, server):
+        assert client.post("/api/system/uninstall", json={"dry_run": True}).status_code == 200
+
+        with client.app.state.sessions() as session:
+            assert not SettingsStore(session).get(UNINSTALLED_AT_KEY)

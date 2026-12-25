@@ -57,3 +57,13 @@ def marker_account(title: str) -> int | None:
     if not has_marker(title):
         return None
     return sum((1 << bit) for bit, c in enumerate(title[-MARKER_LENGTH:]) if c == MARKER_CHARS[1])
+
+
+def log_title(title: str) -> str:
+    """A collection title fit for a log line, never for matching or writing to Plex.
+
+    The marker is 64 invisible characters, so two people's rows look identical in a log. This prints the
+    account id it encodes instead.
+    """
+    account = marker_account(title)
+    return title if account is None else f"{strip_marker(title)} [acct {account}]"

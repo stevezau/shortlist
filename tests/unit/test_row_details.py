@@ -14,6 +14,7 @@ from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.delivery import apply_row_details, deliver_rows
 from shortlist.engine.models import EngineConfig, MediaType, Pick, RowSpec, WrittenDetails
 from tests.conftest import make_profile
+from tests.plex_doubles import plex_client
 
 DISPLAY = "✨ Hidden Gems"
 NOTHING_WRITTEN = WrittenDetails()
@@ -251,7 +252,7 @@ class TestNeverFatal:
 
 class TestEditCollectionFields:
     def test_a_value_is_locked_and_none_is_blanked_and_unlocked_in_one_put(self):
-        client = PlexClient.__new__(PlexClient)
+        client = plex_client()
         collection = MagicMock()
         collection.title = DISPLAY
 
@@ -266,7 +267,7 @@ class TestEditCollectionFields:
         title, not left blank. A retried delivery re-sends a SET (~0.01s) and reports it again; a retried
         CLEAR finds the field already handed back and reports nothing, which the ledger shrugs off and the
         first attempt's log line still records."""
-        client = PlexClient.__new__(PlexClient)
+        client = plex_client()
         collection = SimpleNamespace(title=DISPLAY, summary="old", titleSort="!1_old", edit=MagicMock())
 
         client.edit_collection_fields(collection, {"summary": "new", "titleSort": None})

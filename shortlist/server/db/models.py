@@ -22,14 +22,11 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+from shortlist.engine.timestamps import as_utc
+
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
-
-
-def as_utc(value: datetime) -> datetime:
-    """Re-attach UTC to a DB datetime: SQLite hands timezone-aware columns back naive."""
-    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def iso_utc(value: datetime | None) -> str | None:

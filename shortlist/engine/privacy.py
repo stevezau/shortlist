@@ -37,6 +37,7 @@ from urllib.parse import unquote
 
 from loguru import logger
 
+from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.models import (
     GROUP_BITS,
     GROUP_LABEL_PREFIX,
@@ -1593,7 +1594,7 @@ def restore_user_restrictions(
         raise
     except Exception as e:
         raise RestoreVerificationError(
-            f"{snapshot.username}: the restore may have applied but could not be confirmed ({type(e).__name__}: {e})",
+            f"{snapshot.username}: the restore may have applied but could not be confirmed ({describe_error(e)})",
             changed,
         ) from e
     logger.info("{}: filters restored from snapshot", snapshot.username)

@@ -42,7 +42,8 @@ def has_secret_for(store: SettingsStore, issuer: str) -> bool:
 
 
 def _client_secret(store: SettingsStore) -> str:
-    return store.readable_secret("sso.client_secret") or ""  # unreadable: the owner has to enter it again
+    # Unreadable when /config/secret.key was replaced, so the owner has to enter it again.
+    return store.readable_secret("sso.client_secret") or ""
 
 
 def button_name(store: SettingsStore) -> str:

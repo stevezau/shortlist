@@ -367,3 +367,20 @@ def test_a_shortened_because_that_fits_two_listed_titles_is_ignored():
 def test_a_shortened_because_must_end_on_a_word():
     assert _credit("Alie", "Alien: Romulus") == []
     assert _credit("Alien", "Aliens") == []
+
+
+@pytest.mark.parametrize(
+    ("proposed", "snippet_title"),
+    [
+        ("君の名は", "映画「君の名は」が好きな人へ"),
+        ("Amélie", "Films to watch after Amelie"),
+        ("Amelie", "Films to watch after Amélie"),
+    ],
+)
+def test_a_snippet_names_a_title_whatever_its_script_or_accents(mock_tmdb, proposed, snippet_title):
+    search = _snippets_by_watch({"Alpha": (snippet_title, "")})
+    curator = TextCurator(_pick(proposed))
+
+    pool = _gather(mock_tmdb, search, curator, [seed(1, title="Alpha")], mode="searxng")
+
+    assert [s.title for s in pool[proposed].web_seeds] == ["Alpha"]

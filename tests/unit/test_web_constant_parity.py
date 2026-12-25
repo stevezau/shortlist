@@ -23,12 +23,14 @@ from shortlist.engine.clients.search import EXA_SEARCH_TYPES
 from shortlist.engine.models import (
     LANGUAGE_MODES,
     MAX_REFRESH_DAYS,
+    MAX_REQUEST_YEAR,
     MAX_ROW_SIZE,
     MIN_ROW_SIZE,
     OTHER_LANGUAGE_BAR_GAP,
     SONARR_MONITOR_MODES,
 )
 from shortlist.engine.ranking import OLDER_BOOST_MAX, OLDER_BOOST_YEARS, RECENCY_HALF_LIFE_YEARS
+from shortlist.logging_config import LOG_LEVELS
 from shortlist.server.settings_store import DEFAULTS
 
 WEB_SRC = Path(__file__).resolve().parents[2] / "web" / "src"
@@ -112,6 +114,8 @@ def _strings(file: str, name: str, key: str | None = None) -> list[str]:
             'settings_store.DEFAULTS["recommendations.max_seeds"]',
         ),
         ("lib/request-language.ts", "OTHER_LANGUAGE_BAR_GAP", OTHER_LANGUAGE_BAR_GAP, "engine.models"),
+        ("components/requests-settings.tsx", "MAX_YEAR", MAX_REQUEST_YEAR, "engine.models.MAX_REQUEST_YEAR"),
+        ("components/rows/row-request-settings.tsx", "MAX_YEAR", MAX_REQUEST_YEAR, "engine.models.MAX_REQUEST_YEAR"),
     ],
 )
 def test_the_spa_mirrors_the_engine(file: str, ts_name: str, python_value: float, owner: str) -> None:
@@ -128,6 +132,7 @@ def test_the_spa_mirrors_the_engine(file: str, ts_name: str, python_value: float
         ("lib/rating-sources.ts", "RATING_SOURCES", None, RATING_SOURCES),
         ("lib/sources.ts", "SOURCES", "id", CANDIDATE_SOURCES),
         ("components/settings/connections-section.tsx", "EXA_SEARCH_TYPES", "value", EXA_SEARCH_TYPES),
+        ("components/settings/advanced-section.tsx", "LEVELS", None, LOG_LEVELS),
     ],
 )
 def test_the_spa_offers_exactly_the_engines_options(
