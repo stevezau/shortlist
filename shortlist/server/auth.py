@@ -162,6 +162,13 @@ async def owned_machine_ids(client_id: str, token: str) -> set[str]:
     return owned
 
 
+async def _fetch_account(client: httpx.AsyncClient, client_id: str, token: str) -> httpx.Response:
+    """Ask plex.tv whose token this is. The raw response: the callers read a refusal differently."""
+    return await client.get(
+        f"{PLEXTV}/api/v2/user", headers={**_client_headers(client_id), "X-Plex-Token": token}, timeout=15
+    )
+
+
 async def _seeded_token_account_id(state) -> int | None:
     """The Plex account id that this instance's env-seeded ``PLEX_TOKEN`` belongs to, or None.
 
@@ -188,11 +195,8 @@ async def _seeded_token_account_id(state) -> int | None:
         return None
 
     try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            response = await client.get(
-                f"{PLEXTV}/api/v2/user",
-                headers={**_client_headers(state.client_id), "X-Plex-Token": seeded},
-            )
+        async with httpx.AsyncClient() as client:
+            response = await _fetch_account(client, state.client_id, seeded)
     except httpx.HTTPError as e:
         logger.warning("login deferred: could not identify the seeded Plex token ({})", type(e).__name__)
         raise HTTPException(
@@ -539,11 +543,7 @@ async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
             token = pin.get("authToken") if isinstance(pin, dict) else None
             if not token:
                 return {"linked": False}
-            account = await client.get(
-                f"{PLEXTV}/api/v2/user",
-                headers={**_client_headers(state.client_id), "X-Plex-Token": token},
-                timeout=15,
-            )
+            account = await _fetch_account(client, state.client_id, token)
         account.raise_for_status()
     except httpx.HTTPError as e:
         raise _plextv_unreachable("check the sign-in PIN", e) from e
