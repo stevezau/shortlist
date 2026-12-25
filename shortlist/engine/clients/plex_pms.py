@@ -2460,7 +2460,7 @@ class PlexClient:
 
         Returns:
             A `WatchState` keyed by rating key. A library this token cannot see is skipped, not an
-            error (`SectionNotShared`).
+            error (`SectionNotShared`). It and a library whose paging never ended are named in `unreadable`.
         """
         items: dict[int, ItemState] = {}
         unreadable: list[str] = []
@@ -2470,7 +2470,12 @@ class PlexClient:
             kind = "movie" if media_type is MediaType.MOVIE else "episode"
             try:
                 for params in ({"unwatched": 0}, {"viewOffset>": 0}):
-                    for el in self._leaf_rows(section_key, plex_type, token, params):
+                    rows, complete = self._leaf_rows(section_key, plex_type, token, params)
+                    if not complete and str(section_key) not in unreadable:
+                        # Same reason as the unshared library below: a copy must not treat this as the whole.
+                        logger.warning("watch state: section {} did not finish paging — read is PARTIAL", section_key)
+                        unreadable.append(str(section_key))
+                    for el in rows:
                         parsed = self._leaf_state(el, kind, rejected)
                         if parsed is None:
                             continue
@@ -2489,33 +2494,24 @@ class PlexClient:
         rejected.warn(self.__dict__.setdefault("_warned_future_stamps", set()), "watch state", "watch state")
         return WatchState(items=items, unreadable=tuple(unreadable))
 
-    def _leaf_rows(self, section_key: str | int, plex_type: int, token: str, extra: dict) -> list[ET.Element]:
-        """Every row of one filtered leaf read, paged.
+    def _leaf_rows(
+        self, section_key: str | int, plex_type: int, token: str, extra: dict
+    ) -> tuple[list[ET.Element], bool]:
+        """``(rows, complete)`` of one filtered leaf read, paged. ``complete`` is False if paging never ended.
 
         BOTH container headers or nothing — `X-Plex-Container-Size` alone is ignored by this PMS and
-        it returns the whole library, the same trap `_history_page` documents.
+        it returns the whole library, the same trap `play_history` documents.
         """
-        out: list[ET.Element] = []
-        start = 0
-        while True:
-            r = http_retry.get(
-                self._server.url(f"/library/sections/{section_key}/all", includeToken=False),
-                params={"type": plex_type, **extra},
-                headers={
-                    "X-Plex-Token": token,
-                    "X-Plex-Container-Start": str(start),
-                    "X-Plex-Container-Size": str(self._WATCHED_PAGE),
-                },
-                timeout=self._timeout,
-            )
-            if r.status_code == 403:
-                raise SectionNotShared(f"section {section_key} is not shared with this user")
-            r.raise_for_status()
-            rows = list(ET.fromstring(r.text))
-            out.extend(rows)
-            if len(rows) < self._WATCHED_PAGE:
-                return out
-            start += self._WATCHED_PAGE
+        rows: list[ET.Element] = []
+        complete = self._page_through(
+            self._server.url(f"/library/sections/{section_key}/all", includeToken=False),
+            token,
+            f"section {section_key} is not shared with this user",
+            rows.extend,
+            params={"type": plex_type, **extra},
+            short_page_ends=True,
+        )
+        return rows, complete
 
     @staticmethod
     def _leaf_state(el: ET.Element, kind: str, rejected: _FutureStamps | None = None) -> ItemState | None:
@@ -2636,41 +2632,35 @@ class PlexClient:
         """
         out: list[PlayEvent] = []
         rejected = _FutureStamps()
-        start = 0
-        while start < limit:
-            params: dict[str, object] = {"sort": "viewedAt:desc"}
-            if since is not None:
-                params["viewedAt>"] = int(since.timestamp())
-            root = self._history_page(params, start)
-            page = [event for el in root if (event := self._play_event(el, rejected)) is not None]
-            out.extend(page)
-            # `size` is what this page returned; a short page is the end. `totalSize` is the whole
-            # filtered set and is only present when the container headers are sent.
-            if len(list(root)) < self._HISTORY_PAGE:
-                break
-            start += self._HISTORY_PAGE
+        rows_read = 0
+
+        def fold(page: list[ET.Element]) -> bool:
+            nonlocal rows_read
+            rows_read += len(page)
+            out.extend(event for el in page if (event := self._play_event(el, rejected)) is not None)
+            return rows_read >= limit
+
+        params: dict[str, object] = {"sort": "viewedAt:desc"}
+        if since is not None:
+            params["viewedAt>"] = int(since.timestamp())
+        # BOTH container headers or nothing: `X-Plex-Container-Size` alone is IGNORED by this PMS and the
+        # server returns the entire log (101,604 rows, ~40 MB, on a request that asked for 1,000; live-probed
+        # 2026-08-23). Sending Start as well makes it honour both and fill in `totalSize`.
+        finished = self._page_through(
+            self._server.url("/status/sessions/history/all", includeToken=False),
+            self._token,
+            None,
+            fold,
+            params=params,
+            page_size=self._HISTORY_PAGE,
+            short_page_ends=True,
+        )
+        if not finished:
+            logger.warning(
+                "play history did not finish paging in {} pages, so older plays are missing", self._EPISODE_PAGE_LIMIT
+            )
         rejected.warn(self.__dict__.setdefault("_warned_future_stamps", set()), "play history", "play history")
         return out[:limit]
-
-    def _history_page(self, params: dict[str, object], start: int) -> ET.Element:
-        """One page of the play history.
-
-        BOTH container headers or nothing: `X-Plex-Container-Size` alone is IGNORED by this PMS and
-        the server returns the entire log — 101,604 rows, ~40 MB, on a request that asked for 1,000.
-        Live-probed 2026-08-23. Sending Start as well makes it honour both and fill in `totalSize`.
-        """
-        r = http_retry.get(
-            self._server.url("/status/sessions/history/all", includeToken=False),
-            params=params,
-            headers={
-                "X-Plex-Token": self._token,
-                "X-Plex-Container-Start": str(start),
-                "X-Plex-Container-Size": str(self._HISTORY_PAGE),
-            },
-            timeout=self._timeout,
-        )
-        r.raise_for_status()
-        return ET.fromstring(r.text)
 
     @staticmethod
     def _play_event(el: ET.Element, rejected: _FutureStamps | None = None) -> PlayEvent | None:
@@ -3109,37 +3099,64 @@ class PlexClient:
             logger.warning("watched read: show {} did not finish paging its episodes", show_rating_key)
         return newest
 
-    def _page_through(self, url: str, token: str, not_shared_message: str, fold_page) -> bool:
+    def _page_through(
+        self,
+        url: str,
+        token: str,
+        not_shared_message: str | None,
+        fold_page: Callable[[list[ET.Element]], object],
+        *,
+        params: dict[str, object] | None = None,
+        page_size: int | None = None,
+        short_page_ends: bool = False,
+    ) -> bool:
         """GET ``url`` page by page as ``token``, handing each page's elements to ``fold_page``.
 
-        Returns True once the end is proven (an empty page, or ``start`` reaching a reported
-        ``totalSize``), False when `_EPISODE_PAGE_LIMIT` pages passed without it.
+        Each page starts after the rows received, so a server that caps pages below ``page_size`` loses none.
+
+        Args:
+            url: The read. With ``params`` it must carry no query of its own: httpx would replace it.
+            token: The ``X-Plex-Token`` to read as.
+            not_shared_message: Raise `SectionNotShared` with this on a 403, or None to leave a 403 an HTTP error.
+            fold_page: Called with each page's elements. Returning True stops the walk: the caller has enough.
+            params: Query parameters.
+            page_size: Rows asked for per page; `_WATCHED_PAGE` when None.
+            short_page_ends: When the server reports no ``totalSize``, take a page under ``page_size`` as the
+                last one instead of asking until an empty page.
+
+        Returns:
+            True once the end is reached (an empty page, ``start`` reaching a reported ``totalSize``, or
+            ``fold_page`` stopping it), False when `_EPISODE_PAGE_LIMIT` pages passed without that.
 
         Raises:
-            SectionNotShared: The server answered 403.
+            SectionNotShared: The server answered 403 and ``not_shared_message`` was given.
         """
+        size = page_size or self._WATCHED_PAGE
         start = 0
         for _ in range(self._EPISODE_PAGE_LIMIT):
             r = http_retry.get(
                 url,
+                params=params,  # None keeps the query the URL already carries
                 headers={
                     "X-Plex-Token": token,
                     "X-Plex-Container-Start": str(start),
-                    "X-Plex-Container-Size": str(self._WATCHED_PAGE),
+                    "X-Plex-Container-Size": str(size),
                 },
                 timeout=self._timeout,
             )
-            if r.status_code == 403:
+            if r.status_code == 403 and not_shared_message:
                 raise SectionNotShared(not_shared_message)
             r.raise_for_status()
             root = ET.fromstring(r.text)
             page = list(root)
-            fold_page(page)
-            if not page:
+            if fold_page(page) or not page:
                 return True
             start += len(page)
             reported = root.get("totalSize")
-            if reported is not None and start >= int(reported):
+            if reported is not None:
+                if start >= int(reported):
+                    return True
+            elif short_page_ends and len(page) < size:
                 return True
         return False
 

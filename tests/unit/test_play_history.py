@@ -12,6 +12,7 @@ attribute on episodes, and duplicate rows for one play.
 
 from __future__ import annotations
 
+import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -39,9 +40,32 @@ def _response(text: str = FIXTURE) -> MagicMock:
     return r
 
 
+def _log_of(text: str):
+    """A server holding exactly ``text``'s rows: the recording keeps the real log's totalSize, which is cut to
+    what is replayed so the walk has an end."""
+    root = ET.fromstring(text)
+    root.set("totalSize", str(len(root)))
+    return lambda *args, **kwargs: _response(ET.tostring(root, encoding="unicode"))
+
+
+def _capped_server(total: int, cap: int):
+    """A play log of ``total`` rows that answers at most ``cap`` of them a page, from the asked-for start."""
+
+    def get(url, *, params, headers, timeout):
+        start = int(headers["X-Plex-Container-Start"])
+        rows = "".join(
+            f'<Video historyKey="/h/{n}" ratingKey="{n + 1}" accountID="5" type="movie" '
+            f'viewedAt="{1_700_000_000 - n}"/>'
+            for n in range(start, min(total, start + cap))
+        )
+        return _response(f'<MediaContainer totalSize="{total}">{rows}</MediaContainer>')
+
+    return get
+
+
 class TestParsing:
     def test_a_movie_row_becomes_an_event_with_no_show_key(self, client):
-        with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response()):
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=_log_of(FIXTURE)):
             events = client.play_history()
 
         movie = next(e for e in events if e.rating_key == 456294)
@@ -56,7 +80,7 @@ class TestParsing:
         stores the SHOW's rating key. Measured on 30 days of real history: 46 of 78 matches against
         our picks were reachable ONLY through this mapping, so parsing it wrong loses most of them
         silently."""
-        with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response()):
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=_log_of(FIXTURE)):
             events = client.play_history()
 
         episode = next(e for e in events if e.rating_key == 592386)
@@ -67,7 +91,7 @@ class TestParsing:
         """The log emits the same play more than once — these two rows are one play of one film, same
         account, same second, same device, differing only by `historyKey`. That id is what makes
         dedupe exact instead of a guess about how close together is 'the same watch'."""
-        with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response()):
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=_log_of(FIXTURE)):
             events = client.play_history()
 
         dupes = [e for e in events if e.rating_key == 618492]
@@ -84,7 +108,7 @@ class TestRequestShape:
         """`X-Plex-Container-Size` ALONE is ignored by this PMS: the server answers a request for 1000
         rows with the entire log — 101,604 rows, tens of MB. Sending Start as well is what makes it
         honour the page size. Live-probed 2026-08-23."""
-        with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response()) as get:
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=_log_of(FIXTURE)) as get:
             client.play_history()
 
         headers = get.call_args.kwargs["headers"]
@@ -96,7 +120,7 @@ class TestRequestShape:
         silently ignores (see `watched_titles`). Verified live: 101,604 rows unfiltered, 2,049 for 30
         days, 102 for 24 hours. Sending it as a sort instead would quietly re-read everything."""
         since = datetime(2026, 8, 22, 12, 0, tzinfo=UTC)
-        with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response()) as get:
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=_log_of(FIXTURE)) as get:
             client.play_history(since=since)
 
         params = get.call_args.kwargs["params"]
@@ -106,7 +130,7 @@ class TestRequestShape:
     def test_the_token_never_reaches_the_query_string(self, client):
         """Rule 9: tokens are never logged, and the PMS request logger keeps the path but drops params
         only because the token is in the HEADER. `includeToken=False` on the URL is what guarantees it."""
-        with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response()) as get:
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=_log_of(FIXTURE)) as get:
             client.play_history()
 
         assert "X-Plex-Token" not in get.call_args.args[0]
@@ -115,16 +139,26 @@ class TestRequestShape:
 
 
 class TestPaging:
-    def test_a_short_page_ends_the_read(self, client):
-        with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response()) as get:
-            client.play_history()
+    def test_a_page_shorter_than_asked_is_not_the_end_while_the_total_is_not_reached(self, client):
+        server = _capped_server(total=450, cap=200)
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=server) as get:
+            events = client.play_history()
 
-        assert get.call_count == 1, "5 rows is short of the 1000 page size — nothing more to ask for"
+        assert [e.rating_key for e in events] == list(range(1, 451))
+        assert [c.kwargs["headers"]["X-Plex-Container-Start"] for c in get.call_args_list] == ["0", "200", "400"]
+
+    def test_the_walk_stops_once_the_limit_is_read(self, client):
+        server = _capped_server(total=450, cap=100)
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=server) as get:
+            events = client.play_history(limit=150)
+
+        assert len(events) == 150
+        assert get.call_count == 2
 
     def test_limit_keeps_the_newest_events_not_the_oldest(self, client):
         """The read is newest-first, so truncation has to drop the far end. A caller that hits the
         limit on a first backfill wants this week, not 2020."""
-        with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response()):
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=_log_of(FIXTURE)):
             events = client.play_history(limit=2)
 
         assert len(events) == 2
@@ -132,7 +166,7 @@ class TestPaging:
 
     def test_a_row_missing_its_account_is_dropped_rather_than_attributed_to_nobody(self, client):
         broken = FIXTURE.replace('accountID="1000001"', 'accountID=""')
-        with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response(broken)):
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=_log_of(broken)):
             events = client.play_history()
 
         assert all(e.plex_account_id for e in events)
