@@ -499,8 +499,8 @@ describe("RunDetailPage — grouped by library", () => {
   });
 
   it("shows an error with retry when the log fetch fails, instead of reading as 'no log'", async () => {
-    // Issue 7.7: a failed GET /runs/:id/log rendered exactly the same "No activity recorded" empty
-    // state as a run that genuinely has no log — indistinguishable, and with no way to retry.
+    // A failed GET /runs/:id/log must not look like a run that has no log: the "No activity
+    // recorded" empty state offers no way to retry.
     getRun.mockResolvedValue(run([]));
     getRunLog.mockRejectedValue(new Error("network error"));
 
@@ -1099,7 +1099,7 @@ function failedUser(username: string, error: string) {
   };
 }
 
-describe("RunDetail — 'N people failed with the same problem' (issue 7.1)", () => {
+describe("RunDetail — 'N people failed with the same problem'", () => {
   it("claims commonality for two people who hit the SAME recognised error class", async () => {
     const r = run([]);
     r.stats = { users_ok: 0, users_error: 3, titles_requested: 0 };
@@ -1221,7 +1221,7 @@ describe("RunDetail — where the phase breakdown lives", () => {
   });
 });
 
-describe("RunDetail — SSE stage events only refetch THIS run (issue 7.6)", () => {
+describe("RunDetail — SSE stage events only refetch THIS run", () => {
   it("does not refetch when the stage event belongs to a different run", async () => {
     // Sitting on finished run #2 while another run (#40) streams its own stage events used to
     // refetch #2 on every single one of them — `onRunUserStage` had no run_id guard at all, unlike

@@ -276,8 +276,10 @@ class TestARunThatRaisesKeepsItsAudit:
             _sweep_on(ctx, report)
             return report
 
-        def refuse(*args):
-            raise OSError("no alert")
+        def refuse(*args, status=None):
+            # Only the finished run's alert fails: the real function never raises, so the failure path's must not.
+            if status is None:
+                raise OSError("no alert")
 
         monkeypatch.setattr(run_service_mod, "engine_run", sweep)
         monkeypatch.setattr(run_service_mod.notify, "enqueue_run_outcome", refuse)

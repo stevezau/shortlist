@@ -97,9 +97,9 @@ const SARAH: User = makeUser({ id: 4, history_depth: 120 });
 
 const MIKE: User = { ...SARAH, id: 5, username: "mike", slug: "mike" };
 
-/** A run that looked through `user`, an account Plex refuses hide rules for, and saw other people's rows. */
-function sawRows(user = ""): PrivacyStatus["enforcement"] {
-  return { unhideable_measured: true, unhideable: { [user]: [1] }, unchecked: [] } as unknown as PrivacyStatus["enforcement"];
+/** A run that saw other people's rows through the blank-named accounts `privacy()` builds. */
+function sawRows(): PrivacyStatus["enforcement"] {
+  return { unhideable_measured: true, unhideable: { "": [1] }, unchecked: [] } as unknown as PrivacyStatus["enforcement"];
 }
 
 /** GET /api/privacy/status with one account per entry, matched to a person by `user_id`. */

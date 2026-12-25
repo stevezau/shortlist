@@ -481,8 +481,7 @@ describe("ImpactReport", () => {
     expect(links.length).toBeGreaterThanOrEqual(2); // By person, and the recent-watches feed
     for (const link of links) {
       // `?tab=watched` — arriving from a watch figure onto their ROW list is a second click for
-      // something the first click already asked. The key matches the tab's LABEL now; it used to
-      // say `history` against a tab called "Watched" (audit finding, Sep 2026).
+      // something the first click already asked. The key matches the tab's LABEL, "Watched".
       expect(link.getAttribute("href")).toBe("/users/42?tab=watched");
     }
   });
@@ -771,8 +770,8 @@ describe("ImpactReport", () => {
   });
 
   it("shows a count and a way to see active watchers past the first 5, instead of silently hiding them", async () => {
-    // Issue 7.3: `active.slice(0, 10)` used to just drop everyone past the tenth, with no count and
-    // no way to see them — unlike the IDLE half of this same list, which already got a disclosure.
+    // A capped list must count the people it leaves out and offer a way to see them, as the IDLE
+    // half of this same list does.
     const many = Array.from({ length: 12 }, (_, i) =>
       reportPerson({
         id: i + 1,
@@ -946,9 +945,8 @@ describe("ImpactReport", () => {
 
 describe("Sync now", () => {
   it("re-enables after a successful sync instead of sticking on 'Syncing…' forever", async () => {
-    // Issue 7.4: `disabled={isPending || isSuccess}` with the label keyed on `isSuccess` meant a
-    // SUCCESSFUL sync permanently disabled the button and permanently read "Syncing…" until the page
-    // was reloaded — the opposite of what a finished sync should look like.
+    // A button disabled on `isSuccess`, or labelled from it, would stay disabled and read
+    // "Syncing…" until the page was reloaded.
     let resolveSync!: (v: { started: boolean; job_id: number }) => void;
     syncWatched.mockImplementation(
       () =>

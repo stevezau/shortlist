@@ -22,6 +22,7 @@ describe("asRatingSource", () => {
 describe("RATING_LABELS", () => {
   it("names every source with a distinct label", () => {
     const labels = RATING_SOURCES.map((s) => RATING_LABELS[s]);
+    expect(labels.every(Boolean)).toBe(true);
     expect(new Set(labels).size).toBe(RATING_SOURCES.length);
   });
 });

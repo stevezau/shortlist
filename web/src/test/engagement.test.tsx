@@ -260,7 +260,7 @@ describe("NeedsALook — the thresholds it acts on", () => {
     expect(screen.queryByText(/requested titles/)).toBeNull();
   });
 
-  it("needs five sent requests before calling them unwatched", async () => {
+  it("needs five old unwatched requests before calling them unwatched", async () => {
     const requests = { sent: 5, pending: 0, watched_after_sent: 0, old_unwatched: 5 };
     renderPanel(report({ requests }));
     expect(await screen.findByText(/requested titles/)).toBeTruthy();

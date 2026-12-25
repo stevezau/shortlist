@@ -145,9 +145,8 @@ describe("webSearchSummary", () => {
 });
 
 describe("rowTimingTitle", () => {
-  // The line on screen used to read "25ms · 8ms waiting · shared setup 159ms" — three numbers and
-  // two engineer concepts, neither of which the owner acts on (audit finding, Sep 2026). The total
-  // goes on screen; this is the explanation behind it.
+  // Waiting and shared setup are engineer concepts the owner does not act on, so only the total
+  // goes on screen. This is the explanation behind it.
   const ms = (n: number) => `${n}ms`;
 
   it("says nothing when there is nothing to explain", () => {
