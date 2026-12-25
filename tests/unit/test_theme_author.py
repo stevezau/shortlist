@@ -100,6 +100,11 @@ def _author(answer: str, **kwargs):
     return draft, curator
 
 
+def _assert_paid_for(error: pytest.ExceptionInfo[ThemeAuthorError]) -> None:
+    """The top-up reads these to avoid paying every night for the same unusable reply."""
+    assert (error.value.answered, error.value.tokens) == (True, _Curator.last_tokens)
+
+
 def _profile() -> UserProfile:
     return UserProfile(
         username="sarah_plex",
@@ -160,16 +165,6 @@ class TestAuthorTheme:
         assert draft.stats.after_rules == 3
         assert draft.stats.ai_kept == 1
 
-    def test_author_theme_does_not_count_an_ai_title_the_rules_drop_as_kept(self):
-        titles = [
-            {"media": "movie", "title": "Memento", "year": 2000},
-            {"media": "movie", "title": "Short Cut", "year": 2010},
-        ]
-
-        draft, _ = _author(_answer(titles=titles, rules={"max_runtime": 100}))
-
-        assert (draft.stats.resolved, draft.stats.after_rules, draft.stats.ai_kept) == (2, 1, 1)
-
     def test_author_theme_tolerates_prose_around_the_json(self):
         draft, _ = _author("Sure! Here you go:\n" + _answer() + "\nEnjoy.")
 
@@ -188,15 +183,16 @@ class TestAuthorTheme:
 
     def test_author_theme_enforces_runtime_rule_from_tmdb_not_from_ai(self):
         titles = [
-            {"media": "movie", "title": "Memento", "year": 2000},
-            {"media": "movie", "title": "Short Cut", "year": 2010},
+            {"media": "movie", "title": "Memento", "year": 2000, "reason": "Told backwards."},
+            {"media": "movie", "title": "Short Cut", "year": 2010, "reason": "Quick."},
         ]
 
         draft, _ = _author(_answer(titles=titles, rules={"max_runtime": 100}))
 
         assert draft.spec.rules == RowLimits(max_runtime=100)
-        assert (draft.stats.resolved, draft.stats.after_rules) == (2, 1)
-        assert draft.ai_reasons == {}
+        assert (draft.stats.resolved, draft.stats.after_rules, draft.stats.ai_kept) == (2, 1, 1)
+        # A title the rules drop must not leave its reason behind for a row it is not in.
+        assert draft.ai_reasons == {(MediaType.MOVIE, 4): "Quick."}
 
     def test_author_theme_sanitises_and_truncates_reason(self):
         reason = "**Bold** {brace}\nline [link](x) " + "word " * 80
@@ -242,10 +238,23 @@ class TestAuthorTheme:
             _author(answer)
 
         assert answer not in str(error.value)
+        _assert_paid_for(error)
 
     def test_author_theme_raises_plain_error_on_empty(self):
-        with pytest.raises(ThemeAuthorError, match="did not answer"):
+        with pytest.raises(ThemeAuthorError, match="did not answer") as error:
             _author("  ")
+
+        _assert_paid_for(error)
+
+    def test_an_empty_reply_that_cost_nothing_is_not_an_answer(self):
+        """The real adapters answer a failed call with an empty string and do not raise."""
+        curator = _Curator("")
+        curator.last_tokens = 0
+
+        with pytest.raises(ThemeAuthorError) as error:
+            _author("", curator=curator)
+
+        assert (error.value.answered, error.value.tokens) == (False, 0)
 
     def test_author_theme_raises_plain_error_when_provider_none(self):
         class _None(_Curator):
@@ -411,12 +420,14 @@ class TestCutOffReply:
             _author('```json\n{"name": "Twist End')
 
         assert "cut off or unreadable" in str(error.value)
+        _assert_paid_for(error)
 
     def test_a_reply_cut_inside_the_rules_gives_the_plain_error(self):
         with pytest.raises(ThemeAuthorError) as error:
             _author('```json\n{"name": "Twist Endings", "rules": {"max_runtime": 1')
 
         assert "cut off or unreadable" in str(error.value)
+        _assert_paid_for(error)
 
     def test_a_cut_before_any_title_completes_gives_the_plain_error(self):
         with pytest.raises(ThemeAuthorError) as error:
@@ -424,6 +435,7 @@ class TestCutOffReply:
 
         assert "cut off or unreadable" in str(error.value)
         assert "titles" not in str(error.value)
+        _assert_paid_for(error)
 
 
 class TestFailures:
@@ -445,10 +457,13 @@ class TestFailures:
         assert "sk-secret" not in str(error.value) and "sk-secret" not in "".join(logs)
         assert "RuntimeError" in "".join(logs)
         assert str(error.value).startswith("The AI provider didn't respond")
+        assert (error.value.answered, error.value.tokens) == (False, 0)
 
     def test_nothing_resolved_raises_plain_error(self):
-        with pytest.raises(ThemeAuthorError, match="didn't suggest anything"):
+        with pytest.raises(ThemeAuthorError, match="didn't suggest anything") as error:
             _run(_answer(titles=[{"media": "movie", "title": "Invented"}], tags=[], genres=[]))
+
+        _assert_paid_for(error)
 
     def test_wrong_shape_json_is_tolerated(self):
         draft, _ = _run(_answer(titles="Memento", rules=[1, 2], genres=["Thriller"]))
@@ -805,12 +820,12 @@ class TestAThemeCoversOnlyTheKindsItNamed:
     SHOW = (("title", "Severance"), ("media", "show"))
 
     @staticmethod
-    def _both(titles: list, *, tags: list | None = None, current: ThemeSpec | None = None):
+    def _both(titles: list, *, tags: list | None = None, current: ThemeSpec | None = None, tmdb: _Tmdb | None = None):
         return author_theme(
             brief=BRIEF,
             media=TestAThemeCoversOnlyTheKindsItNamed.BOTH,
             curator=_Curator(_answer(titles=titles, tags=[] if tags is None else tags)),
-            tmdb=_KindTmdb(),
+            tmdb=tmdb or _KindTmdb(),
             plex=_Plex(),
             library_index={MediaType.MOVIE: {1: 11}, MediaType.SHOW: {51: 61}},
             current=current,
@@ -856,7 +871,13 @@ class TestAThemeCoversOnlyTheKindsItNamed:
         assert draft.spec.media == self.BOTH
 
     def test_the_preview_counts_only_the_covered_kind(self):
-        draft = self._both([dict(self.MOVIE)], tags=["twist ending"])
+        class _ShowFiller(_KindTmdb):
+            def discover_all(self, media, params):
+                # The library holds show 51, so counting shows would make in_library 2.
+                filler = media is MediaType.SHOW and "with_keywords" in params
+                return [self.list_item(51, media)] if filler else []
+
+        draft = self._both([dict(self.MOVIE)], tags=["twist ending"], tmdb=_ShowFiller())
 
         assert draft.stats.ai_kept == 1
         assert draft.stats.in_library == 1
