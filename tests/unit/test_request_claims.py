@@ -43,6 +43,19 @@ def test_manual_reservation_blocks_automatic_without_network(request_env):
         assert durable_handled_requests(session) == {(101, "movie")}
 
 
+@pytest.mark.parametrize("status", ["sent", "rejected"])
+def test_automatic_send_is_blocked_for_a_title_decided_after_the_run_started(request_env, status):
+    # The run's handled list was read when it started, so this check is all that stops the send.
+    env = request_env
+    with env.state.sessions() as session:
+        session.get(RequestCandidate, 1).status = status
+        session.commit()
+    with AutomaticRequestGuard(env.state.sessions)("movies", automatic_title(), config()) as record:
+        assert record is None
+    with env.state.sessions() as session:
+        assert session.scalars(select(AssistantRequestDispatch)).all() == []
+
+
 def test_automatic_checkpoint_blocks_manual_and_releases_sqlite_before_vendor(request_env):
     env = request_env
     with AutomaticRequestGuard(env.state.sessions)("movies", automatic_title(), config()) as record:

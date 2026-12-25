@@ -346,8 +346,8 @@ class TestRotate:
 
     @pytest.mark.parametrize(
         "row",
-        [{"theme_mode": "fixed"}, {"theme_id": None}, {"enabled": False}, {"audience": "subset"}],
-        ids=["fixed", "not-an-ai-row", "disabled", "empty-subset"],
+        [{"theme_mode": "fixed"}, {"theme_id": None}, {"enabled": False}, {"audience": "subset"}, {"build": "shared"}],
+        ids=["fixed", "not-an-ai-row", "disabled", "empty-subset", "shared"],
     )
     def test_rows_that_do_not_rotate_are_never_touched(self, sessions, row):
         _, _ = seed(sessions, **row)
@@ -355,6 +355,33 @@ class TestRotate:
 
         assert rotate(sessions, author) == []
         assert author.calls == []
+
+    @pytest.mark.parametrize(
+        "gone",
+        [{"enabled": False}, {"departed_at": NAIVE_NOW}, {"removed_at": NAIVE_NOW}],
+        ids=["switched-off", "departed", "removed"],
+    )
+    def test_nobody_pays_for_a_theme_for_someone_who_has_left(self, sessions, gone):
+        _, (a, b) = seed(sessions, people=2)
+        with sessions() as s:
+            for field, value in gone.items():
+                setattr(s.get(User, a), field, value)
+            s.commit()
+        author = FakeAuthor()
+
+        outcomes = rotate(sessions, author)
+
+        assert [o.user_id for o in outcomes] == [b]
+        assert len(author.calls) == 1
+
+    def test_a_shared_row_is_not_topped_up_per_person(self, sessions):
+        per_person, _ = seed(sessions)
+        assert theme_rotation.top_up_rows(sessions) == [per_person]
+        with sessions() as s:
+            s.get(Collection, per_person).build = "shared"
+            s.commit()
+
+        assert theme_rotation.top_up_rows(sessions) == []
 
     def test_a_subset_row_rotates_only_its_audience(self, sessions):
         row_id, (_, b) = seed(sessions, people=2, audience="subset")
