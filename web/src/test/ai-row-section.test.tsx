@@ -777,3 +777,105 @@ describe("AiRowSection while it builds", () => {
     expect(screen.getByRole("button", { name: "Adjust the list" })).toBeDisabled();
   });
 });
+
+describe("AiRowSection a limit removed around an adjustment", () => {
+  const limited = () => theme({ rules: { max_runtime: 140, min_rating: 7 } });
+  const change = () =>
+    preview({
+      draft: theme({ id: null, rules: { max_runtime: 140, min_rating: 7 } }),
+      diff: {
+        added: ["Gone Girl"],
+        removed: [],
+        unchanged: [],
+        added_count: 1,
+        removed_count: 0,
+        before_count: 2,
+        after_count: 3,
+        tags_added: [],
+        tags_removed: [],
+        genres_added: [],
+        genres_removed: [],
+        rules_changed: false,
+      },
+    });
+
+  const adjust = async () => {
+    api.getTheme.mockResolvedValue(limited());
+    renderSection({ collection: savedRow() });
+    await userEvent.type(await screen.findByLabelText("Adjust the list"), "less gore");
+    await userEvent.click(screen.getByRole("button", { name: "Adjust the list" }));
+  };
+
+  it("drops the proposed list, which still had the limit", async () => {
+    api.previewTheme.mockResolvedValue(change());
+    await adjust();
+    await screen.findByRole("region", { name: "What would change" });
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove limit: Rating 7+" }));
+
+    expect(screen.queryByRole("region", { name: "What would change" })).not.toBeInTheDocument();
+  });
+
+  it("can't be removed while the AI is working on the list", async () => {
+    api.previewTheme.mockReturnValue(new Promise(() => undefined));
+    await adjust();
+    await screen.findByRole("status", { name: /adjusting the list/i });
+
+    expect(screen.getByRole("button", { name: "Remove limit: Rating 7+" })).toBeDisabled();
+  });
+});
+
+describe("AiRowSection Try again after a failed call", () => {
+  it("writes from the description as it reads now", async () => {
+    api.previewTheme.mockRejectedValueOnce(new ApiError(502, "The AI didn’t answer."));
+    renderSection();
+    const brief = await screen.findByLabelText("What should this row be?");
+    await userEvent.type(brief, "twists");
+    await userEvent.click(screen.getByRole("button", { name: "Write the list" }));
+    await screen.findByText("The AI didn’t answer.");
+
+    await userEvent.type(brief, " and heists");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(api.previewTheme).toHaveBeenCalledTimes(2));
+    expect(api.previewTheme.mock.calls[1]?.[0]).toMatchObject({ brief: "twists and heists" });
+  });
+
+  it("adjusts with the change as it reads now", async () => {
+    api.previewTheme.mockRejectedValueOnce(new ApiError(502, "The AI didn’t answer."));
+    renderSection({ collection: savedRow() });
+    const box = await screen.findByLabelText("Adjust the list");
+    await userEvent.type(box, "less gore");
+    await userEvent.click(screen.getByRole("button", { name: "Adjust the list" }));
+    await screen.findByText("The AI didn’t answer.");
+
+    await userEvent.type(box, ", newer");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(api.previewTheme).toHaveBeenCalledTimes(2));
+    expect(api.previewTheme.mock.calls[1]?.[0]).toMatchObject({ change: "less gore, newer" });
+  });
+});
+
+describe("AiRowSection pause switch", () => {
+  it("follows the row, so a resume made elsewhere shows", async () => {
+    api.setAiPause.mockResolvedValue(savedRow({ ai_paused: true }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const ui = (collection: Collection) => (
+      <MemoryRouter>
+        <QueryClientProvider client={client}>
+          <Harness collection={collection} />
+        </QueryClientProvider>
+      </MemoryRouter>
+    );
+    const view = render(ui(savedRow()));
+    await userEvent.click(await screen.findByRole("switch", { name: "Pause AI for this row" }));
+    await waitFor(() => expect(api.setAiPause).toHaveBeenCalledWith(9, true));
+    view.rerender(ui(savedRow({ ai_paused: true })));
+    expect(screen.getByRole("switch", { name: "Pause AI for this row" })).toBeChecked();
+
+    view.rerender(ui(savedRow({ ai_paused: false })));
+
+    expect(screen.getByRole("switch", { name: "Pause AI for this row" })).not.toBeChecked();
+  });
+});

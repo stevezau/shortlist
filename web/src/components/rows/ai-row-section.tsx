@@ -20,22 +20,17 @@ import {
   ruleChips,
   savedStats,
   toThemeIn,
-  themeGuidance,
   useSetAiPause,
   useTheme,
   useThemeCapabilities,
-  useThemePreview,
-  useThemePrompts,
   withoutRule,
   type PendingTheme,
   type RuleChip,
 } from "@/lib/themes";
+import { MAX_BRIEF, themeBuildError, useThemeBuild } from "@/lib/theme-build";
 import type { Collection, CollectionInput, Theme, ThemePreview, ThemeSaveInput, ThemeStats } from "@/lib/types";
 
 type ThemeIn = ThemeSaveInput["draft"];
-
-/** The API's limit on a brief (`PreviewIn.brief`). */
-const MAX_BRIEF = 1000;
 /** How many titles the sample shows before "and N more". */
 const SAMPLE_SIZE = 12;
 
@@ -190,42 +185,30 @@ function AiHalf({
     briefRef.current?.scrollIntoView?.({ behavior: reduce ? "auto" : "smooth", block: "center" });
     briefRef.current?.focus({ preventScroll: true });
   }, [focusBrief]);
-  const builder = useThemePreview();
-  const prompts = useThemePrompts();
+  const builder = useThemeBuild({ input, collectionId: collection?.id ?? null, onSpent });
   const [typed, setTyped] = useState<string | null>(null);
   const [change, setChange] = useState("");
   const [refinement, setRefinement] = useState<ThemePreview | null>(null);
-  const [failed, setFailed] = useState<{ message: string; retry: () => void } | null>(null);
+  // Which call failed, so Try again makes it with what the boxes say now.
+  const [failed, setFailed] = useState<{ message: string; doing: "build" | "adjust" } | null>(null);
   const [working, setWorking] = useState<"build" | "adjust">("build");
 
   const savedTheme = saved.data ?? null;
   const shown: Theme | null = pending?.draft ?? savedTheme;
   const brief = typed ?? shown?.brief ?? "";
   const paused = collection?.ai_paused === true;
-  const mode = input.ai_instructions.mode;
-  // "Add to the default" is the default's words plus the owner's, so it can't be sent before the default is known.
-  const guidanceReady = mode !== "add" || prompts.isSuccess;
-  const guidance = guidanceReady ? themeGuidance(input.ai_instructions, prompts.data?.guidance ?? "") : "";
-  const media = input.media;
 
   const run = async (
     request: { brief?: string; change?: string; current_theme_id?: number; current_draft?: ThemeIn },
     then: (p: ThemePreview) => void,
   ) => {
+    const doing = request.change !== undefined ? "adjust" : "build";
     setFailed(null);
-    setWorking(request.change !== undefined ? "adjust" : "build");
+    setWorking(doing);
     try {
-      const { preview, cached } = await builder.build(
-        { ...request, media, guidance, ...(collection ? { collection_id: collection.id } : {}) },
-        savedTheme?.content_hash ?? "",
-      );
-      if (!cached) onSpent(preview.tokens);
-      then(preview);
+      then(await builder.build(request, savedTheme?.content_hash ?? ""));
     } catch (error) {
-      setFailed({
-        message: apiErrorMessage(error, "Couldn’t reach the AI provider. Check it in Settings, then try again."),
-        retry: () => void run(request, then),
-      });
+      setFailed({ message: themeBuildError(error), doing });
     }
   };
 
@@ -242,9 +225,11 @@ function AiHalf({
       (preview) => setRefinement(preview),
     );
 
-  const buildReason = paused ? PAUSED_REASON : !guidanceReady ? "Loading the default instructions…" : null;
+  const buildReason = paused ? PAUSED_REASON : !builder.guidanceReady ? "Loading the default instructions…" : null;
   const clearRule = (chip: RuleChip) => {
     if (shown === null) return;
+    // A proposed change was made from the list that still had the limit, so keeping it would bring it back.
+    setRefinement(null);
     // The counts described the list with the limit on, so they are dropped rather than left to mislead.
     onPending({
       draft: { ...shown, rules: withoutRule(shown.rules, chip) },
@@ -287,7 +272,7 @@ function AiHalf({
       {failed && (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-3">
           <p className="text-sm">{failed.message}</p>
-          <Button type="button" variant="outline" size="sm" onClick={failed.retry}>
+          <Button type="button" variant="outline" size="sm" onClick={() => void (failed.doing === "build" ? build() : refine())}>
             Try again
           </Button>
         </div>
@@ -309,6 +294,7 @@ function AiHalf({
             unsaved={pending !== null}
             rowCoversBoth={input.media === "both"}
             onClearRule={clearRule}
+            busy={builder.isPending}
           >
             <AdjustList
               value={change}
@@ -404,6 +390,7 @@ function ListCard({
   unsaved,
   rowCoversBoth,
   onClearRule,
+  busy,
   children,
 }: {
   theme: Theme;
@@ -411,6 +398,8 @@ function ListCard({
   unsaved: boolean;
   rowCoversBoth: boolean;
   onClearRule: (chip: RuleChip) => void;
+  /** An AI call is running: its answer would undo a limit removed meanwhile. */
+  busy: boolean;
   children?: ReactNode;
 }) {
   const rules = ruleChips(theme.rules);
@@ -480,7 +469,8 @@ function ListCard({
                   type="button"
                   aria-label={`Remove limit: ${rule.label}`}
                   onClick={() => onClearRule(rule)}
-                  className="rounded-full p-0.5 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  disabled={busy}
+                  className="rounded-full p-0.5 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <X aria-hidden="true" className="size-3" />
                 </button>
@@ -537,7 +527,9 @@ function UsageAndPause({ collection, tokensSpent }: { collection: Collection | n
       </p>
     ) : null;
   }
-  const paused = pause.data?.ai_paused ?? collection.ai_paused;
+  // The row's own answer: the mutation resolves only after the rows are refetched, and another tab
+  // or an assistant can change it later.
+  const paused = collection.ai_paused;
   return (
     <div className="space-y-3 border-t pt-4">
       <p className="text-sm text-muted-foreground">
