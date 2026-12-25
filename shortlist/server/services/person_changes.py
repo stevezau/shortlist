@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from shortlist.server.db.models import Event, User
+from shortlist.server.services.context_builder import ON_SERVER
 
 
 def merged_prefs(stored: dict, sent: BaseModel) -> dict:
@@ -48,21 +49,18 @@ def merged_prefs(stored: dict, sent: BaseModel) -> dict:
 def reject_display_name_clash(session: Session, user: User, nickname: str) -> None:
     """Refuse a nickname that renders to the same row title as somebody else's.
 
-    `{user}` renders `display_name` (nickname → Tautulli friendly name → username). Only the
-    username is unique on Plex, so two people resolving to the same display name ask for two
-    collections with one title in one library — which PMS refuses, leaving that person's row failing
-    every night with an error that reads as a generic Plex fault. Privacy is unaffected either way
-    (collections are matched on `shortlist_<slug>` before title), so this is about a legible failure,
-    not a leak: say so at the point of entry rather than in tomorrow's run log.
+    `{user}` renders `display_name`, and two people with one display name are indistinguishable in
+    Shortlist's lists and in `{user}` row names. Nothing breaks on Plex: each per-person title ends in
+    an invisible per-account marker. Departed and removed people don't count, so their names are free.
     """
     wanted = nickname.casefold()
-    for other in session.query(User).filter(User.id != user.id):
-        theirs = other.nickname or other.friendly_name or other.username
-        if theirs.casefold() == wanted:
+    for other in session.query(User).filter(User.id != user.id, *ON_SERVER):
+        if other.display_name.casefold() == wanted:
             raise HTTPException(
                 status_code=409,
                 detail=(
-                    f"{other.username} already shows up as “{theirs}”. Pick a different name so their rows stay apart"
+                    f"{other.username} already shows up as “{other.display_name}”. "
+                    "Pick a different name so their rows stay apart"
                 ),
             )
 
