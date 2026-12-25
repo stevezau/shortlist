@@ -28,7 +28,7 @@ Plex write that breaks the safety rules, a migration that damages a live databas
    a row before its excludes merge, mutates restrictions without a snapshot, rebuilds a share filter instead of
    merging, touches a collection without the `shortlist_*` ownership check, deletes on an empty label read,
    restricts the owner or a managed user's profile, lacks `dry_run`, or logs a token. Check whenever the diff
-   touches `privacy.py`, `delivery.py`, `pipeline.py`, `rows.py`, `group_labels.py`, `filter_flush.py`,
+   touches `privacy.py`, `delivery.py`, `pipeline.py`, `rows.py`, `row_*.py`, `shared_rows.py`, `group_labels.py`, `filter_flush.py`,
    `clients/plex*.py`, or a server call site that writes to Plex (`services/jobs.py`, `job_catalog.py`, `collection_reconcile.py`,
    `title_clashes.py`, `engine/shelf_order.py`,
    `user_sync.py`, `watching_account.py`, `services/convergence.py`, `services/uninstall.py`).

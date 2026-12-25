@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from unittest.mock import MagicMock
 
 import shortlist.engine.pipeline as pipeline_mod
+from shortlist.engine import row_seeds
 from shortlist.engine.context import EngineContext
 from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import (
@@ -16,7 +17,7 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.row_titles import render_row_name
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
-from tests.unit.candidates_support import FakeCurator
+from tests.unit.candidates_support import FakeCurator, search_results
 from tests.unit.pipeline_support import (
     _policy,
     _ranked,
@@ -78,7 +79,7 @@ class TestPerRowOverrides:
             seen.append(kwargs["web"].recent_count)
             return real_gather(*args, **kwargs)
 
-        monkeypatch.setattr(pipeline_mod.rows.candidates_mod, "gather_candidates", spy_gather)
+        monkeypatch.setattr(candidates_mod, "gather_candidates", spy_gather)
         ctx.config.recent_count = 10  # global default
         # The row sets its own recent_count too, so seen==[3] proves the user override beats BOTH the
         # row's value (8) and the global default (10) — not just the global.
@@ -97,13 +98,13 @@ class TestPerRowOverrides:
         # from, not just the web one. A row's own value must beat the global (issue #57: a
         # `{top_seed}` row named after one watch was still built from thirty).
         seen: list[int] = []
-        real_derive = pipeline_mod.rows.derive_seeds
+        real_derive = row_seeds.derive_seeds
 
         def spy_derive(*args, **kwargs):
             seen.append(kwargs["max_seeds"])
             return real_derive(*args, **kwargs)
 
-        monkeypatch.setattr(pipeline_mod.rows, "derive_seeds", spy_derive)
+        monkeypatch.setattr(row_seeds, "derive_seeds", spy_derive)
         ctx.config.max_seeds = 10  # the global budget this row must override
         ctx.config.rows = [RowSpec(slug="picked", name_template="", size=5, max_seeds=2)]
         mock_plextv.users = [plextv_user(100, "sarah")]
@@ -116,13 +117,13 @@ class TestPerRowOverrides:
         # `now` is what lets derive_seeds ignore a future-dated watch (#213); the engine reads no clock of
         # its own, so a caller that stops passing it silently reopens the bug.
         seen: list[object] = []
-        real_derive = pipeline_mod.rows.derive_seeds
+        real_derive = row_seeds.derive_seeds
 
         def spy_derive(*args, **kwargs):
             seen.append(kwargs.get("now"))
             return real_derive(*args, **kwargs)
 
-        monkeypatch.setattr(pipeline_mod.rows, "derive_seeds", spy_derive)
+        monkeypatch.setattr(row_seeds, "derive_seeds", spy_derive)
         ctx.run_at = NOW
         ctx.config.rows = [RowSpec(slug="picked", name_template="", size=5)]
         mock_plextv.users = [plextv_user(100, "sarah")]
@@ -139,13 +140,13 @@ class TestPerRowOverrides:
         # other axis. If max_seeds were left out of that key the second row would silently reuse the
         # first row's seed set — and its own setting would do nothing at all.
         seen: list[int] = []
-        real_derive = pipeline_mod.rows.derive_seeds
+        real_derive = row_seeds.derive_seeds
 
         def spy_derive(*args, **kwargs):
             seen.append(kwargs["max_seeds"])
             return real_derive(*args, **kwargs)
 
-        monkeypatch.setattr(pipeline_mod.rows, "derive_seeds", spy_derive)
+        monkeypatch.setattr(row_seeds, "derive_seeds", spy_derive)
         ctx.config.max_seeds = 10
         ctx.config.rows = [
             RowSpec(slug="picked", name_template="", size=5, max_seeds=1),
@@ -1022,8 +1023,10 @@ class TestSharedRowsAndRunControl:
             ]
         )
         # The web source's proposed title resolves to a real TMDB id, so llm_web actually contributes.
-        ctx.tmdb.search.side_effect = lambda title, mt, year=None: (
-            {"id": 30, "title": "Web Pick", "genre_ids": [], "vote_average": 8.5} if title == "Web Pick" else None
+        ctx.tmdb.search_all.side_effect = search_results(
+            lambda title, mt, year=None: (
+                {"id": 30, "title": "Web Pick", "genre_ids": [], "vote_average": 8.5} if title == "Web Pick" else None
+            )
         )
         ctx.plex.build_library_index.return_value = {900: 999, 10: 1010, 20: 1020, 30: 1030}
 

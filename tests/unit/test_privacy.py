@@ -744,6 +744,19 @@ class TestAWriteThatRaisedAfterPlexTvStoredIt:
         with pytest.raises(TimeoutError):
             self._sync(mock_plextv, self._account(mock_plextv, stored=False))
 
+    def test_a_write_plex_tv_holds_only_one_field_of_still_raises(self, mock_plextv):
+        account = plextv_user(100, "sarah", filters={"filterMovies": self.BEFORE, "filterTelevision": ""})
+        mock_plextv.users = [account]
+
+        def put(_account_id, fields):
+            account.filters["filterMovies"] = fields["filterMovies"]
+            raise TimeoutError("timed out reading the response")
+
+        mock_plextv.update_user_filters.side_effect = put
+
+        with pytest.raises(TimeoutError):
+            self._sync(mock_plextv, account)
+
     def test_a_write_that_cannot_be_read_back_is_unconfirmed(self, mock_plextv):
         account = self._account(mock_plextv, stored=True)
         mock_plextv.get_user.side_effect = RuntimeError("plex.tv down")

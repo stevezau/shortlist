@@ -39,7 +39,7 @@ from shortlist.engine.clients.search import (
     WebSearchProvider,
     extracts_titles,
 )
-from shortlist.engine.clients.tmdb import Cache, NullCache, TmdbClient, release_year
+from shortlist.engine.clients.tmdb import Cache, NullCache, TmdbClient
 from shortlist.engine.clients.trakt import TraktClient
 from shortlist.engine.curator.base import (
     Curator,
@@ -54,7 +54,7 @@ from shortlist.engine.limits import LookupGuard
 from shortlist.engine.models import MAX_ROW_SIZE, Attribution, Candidate, MediaType, Seed, UserProfile
 from shortlist.engine.ranking import discount_web_only
 from shortlist.engine.taste import TastePrompt
-from shortlist.engine.title_match import TitleSet, title_words
+from shortlist.engine.title_match import TitleSet, best_match, release_year, title_words
 from shortlist.engine.web_guidance import Guidance
 
 # One cached web search PER recent title (Exa bills per search): cache the RESULTS by (media, tmdb_id)
@@ -1435,8 +1435,9 @@ def _gather_web(
 ) -> str:
     """Resolve the web search's proposals to TMDB titles and pool them.
 
-    ``propose`` is `web_recommendations` bound to this gather. A proposal is resolved to a real TMDB id and
-    (later) library-verified, so a hallucinated title simply resolves to nothing rather than reaching a row.
+    ``propose`` is `web_recommendations` bound to this gather. A proposal is resolved to the TMDB title of that name
+    (`title_match.best_match`) and later library-verified, so a hallucinated title resolves to nothing rather than
+    to whatever TMDB's search returned for its words.
 
     Returns:
         What to say about the source before what its lookups lost; empty when there is nothing.
@@ -1452,12 +1453,13 @@ def _gather_web(
         media_type = MediaType.SHOW if rec.get("media") == "show" else MediaType.MOVIE
         if not pool.named(guard, media_type):
             continue
-        got = guard.call(rec["title"], partial(pool.tmdb.search, rec["title"], media_type, year=rec.get("year")))
+        got = guard.call(rec["title"], partial(pool.tmdb.search_all, rec["title"], media_type))
         if got is None:
             continue
-        found = got[0]
-        if not found:
-            unresolved.append(_rec_label(rec))  # proposed but no TMDB match — a likely hallucination
+        # TMDB answers almost any words with something, so a result is only taken when it is that title.
+        found = best_match(got[0], rec["title"], rec.get("year"))
+        if found is None:
+            unresolved.append(_rec_label(rec))  # no TMDB title by that name and year
             continue
         if credit_seeds := rec.get("for"):
             _add_credited(pool, found, media_type, credit_seeds)

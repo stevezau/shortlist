@@ -16,6 +16,7 @@ from tests.unit.candidates_support import (
     FakeExtractingSearch,
     TextCurator,
     make_result,
+    search_results,
     seed,
     web_profile,
 )
@@ -111,9 +112,9 @@ def test_one_failed_proposal_lookup_keeps_the_rest_of_a_paid_web_reply(mock_tmdb
     def search(title, media_type, year=None):
         if title == "Broken":
             raise RuntimeError("tmdb 503")
-        return _item({"First": 1, "Last": 3}[title])
+        return {**_item({"First": 1, "Last": 3}[title]), "title": title}
 
-    mock_tmdb.search.side_effect = search
+    mock_tmdb.search_all.side_effect = search_results(search)
 
     class _Native(FakeCurator):
         supports_native_web_search = True

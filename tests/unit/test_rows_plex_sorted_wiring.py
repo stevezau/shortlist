@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from shortlist.engine import row_delivery, row_picking, rows, shared_rows
+from shortlist.engine import row_delivery, row_picking, shared_rows
 from shortlist.engine.models import (
     EngineConfig,
     MediaType,
@@ -39,7 +39,8 @@ def _ledger(**entries) -> dict:
 @pytest.fixture
 def delivered(monkeypatch) -> list[dict]:
     calls: list[dict] = []
-    monkeypatch.setattr(rows, "deliver_rows", lambda *a, **kw: calls.append(kw))
+    for module in (row_delivery, shared_rows):
+        monkeypatch.setattr(module, "deliver_rows", lambda *a, **kw: calls.append(kw))
     return calls
 
 
@@ -141,7 +142,7 @@ class TestRatingLookups:
     @pytest.fixture
     def looked_up(self, monkeypatch) -> list[int]:
         calls: list[int] = []
-        monkeypatch.setattr(rows, "_rated_by_source", lambda picks, ctx: calls.append(1) or {})
+        monkeypatch.setattr(row_picking, "rated_by_source", lambda picks, ctx: calls.append(1) or {})
         return calls
 
     def test_a_row_shortlist_sorts_by_rating_looks_ratings_up(self, looked_up):

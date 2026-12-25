@@ -8,7 +8,7 @@ from shortlist.engine import row_pools, row_trace
 from shortlist.engine.candidates import GatherStats, WebSearchRequest, gather_candidates
 from shortlist.engine.history import ratings_policy
 from shortlist.engine.models import Candidate, MediaType, RowSpec, UserRunReport, WatchedItem
-from tests.unit.candidates_support import FakeSnippetSearch, TextCurator, make_result, seed, web_profile
+from tests.unit.candidates_support import FakeSnippetSearch, TextCurator, make_result, search_results, seed, web_profile
 
 
 def _row_spec(slug: str = "picked") -> RowSpec:
@@ -81,8 +81,8 @@ class TestGatherTraceWeb:
         mock_tmdb.suggestions.side_effect = lambda tid, mt: _ranked([])
         mock_tmdb.genre_names.return_value = {}
         # "Real Film" resolves to a TMDB id; "Made Up" does not (a hallucination -> unresolved).
-        resolved = {"Real Film": {"id": 800, "title": "Found", "genre_ids": [], "vote_average": 7.5}}
-        mock_tmdb.search.side_effect = lambda title, mt, year=None: resolved.get(title)
+        resolved = {"Real Film": {"id": 800, "title": "Real Film", "genre_ids": [], "vote_average": 7.5}}
+        mock_tmdb.search_all.side_effect = search_results(lambda title, mt, year=None: resolved.get(title))
         search = FakeSnippetSearch([make_result("Best of 2021", "great films")])
         reply = (
             '[{"title": "Real Film", "year": 2022, "media": "movie"}, '
