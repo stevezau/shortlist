@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -14,28 +13,19 @@ from sqlalchemy.orm import sessionmaker
 
 import shortlist.server.services.context_builder as cb
 from shortlist.server.db.models import RequestCandidate, Server, User, WatchedTitle, WatchSyncState
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.services.plex_reachability import PlexUnreachable
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
 from shortlist.server.settings_store import DEFAULTS, SettingsStore
-from tests.db_helpers import disposing_engine
 
 SYNCED_AT = datetime(2026, 8, 4, 10, 0, tzinfo=UTC)
 
 
 @pytest.fixture
-def sessions(tmp_path: Path) -> Iterator[sessionmaker]:
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        yield make_session_factory(engine)
-
-
-@pytest.fixture
-def box(sessions: sessionmaker, tmp_path: Path) -> SecretBox:
+def box(seeded_sessions: sessionmaker, tmp_path: Path) -> SecretBox:
     box = SecretBox(tmp_path)
-    with sessions() as session:
+    with seeded_sessions() as session:
         store = SettingsStore(session, box)
         store.set("plex.url", "http://pms:32400")
         store.set("plex.token", "tok")
@@ -46,8 +36,8 @@ def box(sessions: sessionmaker, tmp_path: Path) -> SecretBox:
 
 
 @pytest.fixture
-def builder(sessions: sessionmaker, box: SecretBox) -> ContextBuilder:
-    return ContextBuilder(sessions, box, EventBus())
+def builder(seeded_sessions: sessionmaker, box: SecretBox) -> ContextBuilder:
+    return ContextBuilder(seeded_sessions, box, EventBus())
 
 
 @pytest.fixture
@@ -82,26 +72,26 @@ READS = {
 
 class TestEveryPlexReadConnectsTheSameWay:
     @pytest.mark.parametrize("read", READS)
-    def test_it_waits_as_long_as_the_plex_timeout_setting_says(self, builder, sessions, box, timeouts, read):
-        with sessions() as session:
+    def test_it_waits_as_long_as_the_plex_timeout_setting_says(self, builder, seeded_sessions, box, timeouts, read):
+        with seeded_sessions() as session:
             SettingsStore(session, box).set("plex.timeout_s", 90)
 
-        READS[read](builder, sessions)
+        READS[read](builder, seeded_sessions)
 
         assert timeouts == [90]
 
     @pytest.mark.parametrize("read", [*READS, "build_plex_reader"])
-    def test_it_refuses_a_server_other_than_the_linked_one(self, builder, sessions, timeouts, read):
-        with sessions() as session:
+    def test_it_refuses_a_server_other_than_the_linked_one(self, builder, seeded_sessions, timeouts, read):
+        with seeded_sessions() as session:
             session.add(Server(machine_id="linked", url="http://pms:32400"))
             session.commit()
-        call = READS.get(read, lambda builder, sessions: builder.build_plex_reader())
+        call = READS.get(read, lambda builder, seeded_sessions: builder.build_plex_reader())
 
         with pytest.raises(RuntimeError, match="different server"):
-            call(builder, sessions)
+            call(builder, seeded_sessions)
 
     @pytest.mark.parametrize("read", READS)
-    def test_an_unreachable_plex_is_explained(self, builder, sessions, timeouts, monkeypatch, read):
+    def test_an_unreachable_plex_is_explained(self, builder, seeded_sessions, timeouts, monkeypatch, read):
         def refuse(url: str, token: str, timeout: float = 20) -> None:
             raise requests.exceptions.ConnectionError(
                 "[Errno 111] Connection refused", request=requests.Request("GET", url).prepare()
@@ -110,21 +100,21 @@ class TestEveryPlexReadConnectsTheSameWay:
         monkeypatch.setattr(cb, "PlexClient", refuse)
 
         with pytest.raises(PlexUnreachable, match="could not reach Plex at http://pms:32400"):
-            READS[read](builder, sessions)
+            READS[read](builder, seeded_sessions)
 
     def test_the_season_editor_keeps_its_short_timeout(self, builder, timeouts):
         builder.build_plex_reader()
 
         assert timeouts == [cb.EDITOR_PLEX_TIMEOUT_S]
 
-    def test_the_season_editor_gets_no_reader_before_setup(self, sessions, tmp_path, timeouts):
-        assert ContextBuilder(sessions, SecretBox(tmp_path), EventBus()).build_plex_reader() is None
+    def test_the_season_editor_gets_no_reader_before_setup(self, seeded_sessions, tmp_path, timeouts):
+        assert ContextBuilder(seeded_sessions, SecretBox(tmp_path), EventBus()).build_plex_reader() is None
         assert timeouts == []
 
 
 class TestBuildReadsTheUsersTableOnce:
-    def test_every_set_of_accounts_comes_from_one_read(self, builder, sessions, timeouts):
-        with sessions() as session:
+    def test_every_set_of_accounts_comes_from_one_read(self, builder, seeded_sessions, timeouts):
+        with seeded_sessions() as session:
             session.add_all(
                 [
                     User(plex_account_id=1, username="owner", slug="owner", user_type="owner", enabled=True),
@@ -174,7 +164,7 @@ class TestBuildReadsTheUsersTableOnce:
             )
             session.commit()
         statements: list[str] = []
-        event.listen(sessions.kw["bind"], "before_cursor_execute", lambda *a: statements.append(a[2]))
+        event.listen(seeded_sessions.kw["bind"], "before_cursor_execute", lambda *a: statements.append(a[2]))
 
         ctx = builder.build(dry_run=True)
 
@@ -193,15 +183,15 @@ class TestBuildReadsTheUsersTableOnce:
 
 
 class TestHandledRequests:
-    def test_only_the_two_columns_that_are_used_are_loaded(self, builder, sessions):
-        with sessions() as session:
+    def test_only_the_two_columns_that_are_used_are_loaded(self, builder, seeded_sessions):
+        with seeded_sessions() as session:
             session.add(RequestCandidate(tmdb_id=5, media_type="movie", title="Sent", status="sent"))
             session.add(RequestCandidate(tmdb_id=6, media_type="show", title="Waiting", status="pending"))
             session.commit()
         statements: list[str] = []
-        event.listen(sessions.kw["bind"], "before_cursor_execute", lambda *a: statements.append(a[2]))
+        event.listen(seeded_sessions.kw["bind"], "before_cursor_execute", lambda *a: statements.append(a[2]))
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             handled = builder._handled_requests(session)
 
         assert handled == {(5, "movie")}
@@ -209,8 +199,8 @@ class TestHandledRequests:
 
 
 class TestWatchedPageTimestamps:
-    def test_both_dates_say_they_are_utc(self, builder, sessions):
-        with sessions() as session:
+    def test_both_dates_say_they_are_utc(self, builder, seeded_sessions):
+        with seeded_sessions() as session:
             session.add(
                 WatchedTitle(
                     user_id=1,
@@ -233,8 +223,8 @@ class TestWatchedPageTimestamps:
 
 class TestWatchedPageSearch:
     @pytest.mark.parametrize(("typed", "found"), [("élite", "Élite"), ("100%", "100% Wolf"), ("a_b", "a_b")])
-    def test_it_folds_case_beyond_ascii_and_takes_wildcards_literally(self, builder, sessions, typed, found):
-        with sessions() as session:
+    def test_it_folds_case_beyond_ascii_and_takes_wildcards_literally(self, builder, seeded_sessions, typed, found):
+        with seeded_sessions() as session:
             session.add_all(
                 WatchedTitle(
                     user_id=1,
@@ -255,15 +245,17 @@ class TestWatchedPageSearch:
 
 
 class TestAStoredBlankTakesTheStoresDefault:
-    def test_concurrency_falls_back_to_the_same_number_as_an_unset_setting(self, builder, sessions, box, timeouts):
-        with sessions() as session:
+    def test_concurrency_falls_back_to_the_same_number_as_an_unset_setting(
+        self, builder, seeded_sessions, box, timeouts
+    ):
+        with seeded_sessions() as session:
             SettingsStore(session, box).set("run.concurrency", None)
 
         assert builder.build_plex_only(dry_run=True).concurrency == DEFAULTS["run.concurrency"]
 
 
 @pytest.mark.parametrize("read", ["profile_with_history", "user_history"])
-def test_a_partial_watch_read_is_an_error_not_a_short_history(builder, sessions, timeouts, monkeypatch, read):
+def test_a_partial_watch_read_is_an_error_not_a_short_history(builder, seeded_sessions, timeouts, monkeypatch, read):
     def fetch(profile):
         profile.history_read_failed = True
         return []
@@ -271,15 +263,15 @@ def test_a_partial_watch_read_is_an_error_not_a_short_history(builder, sessions,
     monkeypatch.setattr(cb, "ShareTokenWatchSource", lambda *a, **k: MagicMock(fetch=fetch))
 
     with pytest.raises(RuntimeError, match="watch history"):
-        READS[read](builder, sessions)
+        READS[read](builder, seeded_sessions)
 
 
 @pytest.mark.parametrize("build", ["build", "build_plex_only"])
 def test_a_flush_owed_and_a_cleared_verification_are_kept_in_the_database(
-    builder: ContextBuilder, sessions: sessionmaker, timeouts: list[float], build: str
+    builder: ContextBuilder, seeded_sessions: sessionmaker, timeouts: list[float], build: str
 ):
     """A later pass, or a restarted app, has to find both: the next run builds a new context."""
-    with sessions() as session:
+    with seeded_sessions() as session:
         session.query(User).filter_by(id=1).update({User.group_verified_code: 3})
         session.commit()
     ctx = getattr(builder, build)(dry_run=False)
@@ -292,5 +284,5 @@ def test_a_flush_owed_and_a_cleared_verification_are_kept_in_the_database(
 
     if build == "build":  # a plex-only pass trims nothing
         ctx.forget_group_verification(100)
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert session.get(User, 1).group_verified_code is None

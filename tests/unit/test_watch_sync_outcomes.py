@@ -21,9 +21,7 @@ from shortlist.server.services.watch_sync import WatchSync
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.api_events_support import assert_declared
 from tests.log_support import captured_messages
-from tests.unit.watch_sync_support import FakePms, _ctx, _history_of, _people, _sync, sessions
-
-__all__ = ["sessions"]
+from tests.unit.watch_sync_support import FakePms, _ctx, _history_of, _people, _sync
 
 
 def _refresh(sessions, profile, pms: FakePms):
@@ -52,20 +50,20 @@ def _keys_of(account_id: int, section_key: str) -> set[int]:
 
 
 class TestAFailedLibraryWrite:
-    def test_a_failed_flush_costs_that_library_only(self, sessions):
-        [profile] = _people(sessions, 1)
-        _lock_the_first_library(sessions)
+    def test_a_failed_flush_costs_that_library_only(self, seeded_sessions):
+        [profile] = _people(seeded_sessions, 1)
+        _lock_the_first_library(seeded_sessions)
 
-        history = _refresh(sessions, profile, FakePms([1]))
+        history = _refresh(seeded_sessions, profile, FakePms([1]))
 
-        assert _cached_keys(sessions, "2") == _keys_of(1, "2")
-        assert _cached_keys(sessions, "1") == set()
+        assert _cached_keys(seeded_sessions, "2") == _keys_of(1, "2")
+        assert _cached_keys(seeded_sessions, "1") == set()
         # The direct read answers for the person, and it is not claimed to be complete.
         assert {item.rating_key for item in history} == _keys_of(1, "1") | _keys_of(1, "2")
         assert profile.history_complete is False
 
-    def test_a_half_written_library_is_not_committed(self, sessions, monkeypatch):
-        [profile] = _people(sessions, 1)
+    def test_a_half_written_library_is_not_committed(self, seeded_sessions, monkeypatch):
+        [profile] = _people(seeded_sessions, 1)
         real_upsert = watch_cache._upsert
         written: list[str] = []
 
@@ -77,18 +75,18 @@ class TestAFailedLibraryWrite:
 
         monkeypatch.setattr(watch_cache, "_upsert", upsert)
 
-        _refresh(sessions, profile, FakePms([1]))
+        _refresh(seeded_sessions, profile, FakePms([1]))
 
-        assert _cached_keys(sessions, "1") == set()
-        assert _cached_keys(sessions, "2") == _keys_of(1, "2")
+        assert _cached_keys(seeded_sessions, "1") == set()
+        assert _cached_keys(seeded_sessions, "2") == _keys_of(1, "2")
 
 
 class TestATransferredAccountGetsItsTrueDates:
-    def test_the_sync_stamps_the_copied_dates_on_the_rows_it_creates(self, sessions):
-        [profile] = _people(sessions, 1)
+    def test_the_sync_stamps_the_copied_dates_on_the_rows_it_creates(self, seeded_sessions):
+        [profile] = _people(seeded_sessions, 1)
         movie, show = _history_of(1, "1")[0], _history_of(1, "2")[0]
         oldest, older = datetime(2019, 3, 1, tzinfo=UTC), datetime(2020, 5, 1, tzinfo=UTC)
-        with sessions() as s:
+        with seeded_sessions() as s:
             s.add(
                 WatchEvent(
                     plex_account_id=1,
@@ -110,7 +108,7 @@ class TestATransferredAccountGetsItsTrueDates:
             )
             s.commit()
 
-        history = _refresh(sessions, profile, FakePms([1]))
+        history = _refresh(seeded_sessions, profile, FakePms([1]))
 
         dates = {item.rating_key: item.watched_at.replace(tzinfo=UTC) for item in history}
         assert dates[movie.rating_key] == oldest
@@ -132,23 +130,25 @@ class LoggingPms(FakePms):
 
 
 class TestTheNightlySyncStoresThePlayLog:
-    def test_the_servers_plays_are_stored(self, sessions):
-        profiles = _people(sessions, 2)
+    def test_the_servers_plays_are_stored(self, seeded_sessions):
+        profiles = _people(seeded_sessions, 2)
 
-        _sync(WatchSync(sessions, EventBus()), _ctx(LoggingPms([1, 2]), concurrency=1), profiles)
+        _sync(WatchSync(seeded_sessions, EventBus()), _ctx(LoggingPms([1, 2]), concurrency=1), profiles)
 
-        with sessions() as s:
+        with seeded_sessions() as s:
             assert [(e.plex_account_id, e.rating_key, e.source) for e in s.query(WatchEvent)] == [
                 (2, 20_101, "history")
             ]
 
-    def test_an_unreadable_log_is_a_warning_and_watched_state_is_still_refreshed(self, sessions):
-        profiles = _people(sessions, 2)
+    def test_an_unreadable_log_is_a_warning_and_watched_state_is_still_refreshed(self, seeded_sessions):
+        profiles = _people(seeded_sessions, 2)
         with captured_messages() as lines:
-            _sync(WatchSync(sessions, EventBus()), _ctx(LoggingPms([1, 2], broken=True), concurrency=1), profiles)
+            _sync(
+                WatchSync(seeded_sessions, EventBus()), _ctx(LoggingPms([1, 2], broken=True), concurrency=1), profiles
+            )
 
         assert any("play-history read failed" in line for line in lines)
-        assert _cached_keys(sessions, "1") == _keys_of(1, "1") | _keys_of(2, "1")
+        assert _cached_keys(seeded_sessions, "1") == _keys_of(1, "1") | _keys_of(2, "1")
 
 
 class UnreadablePms(FakePms):
@@ -196,14 +196,14 @@ def _stamps(sessions) -> tuple[object, object]:
         return store.get("report.watch_synced_at"), store.get("report.watch_full_at")
 
 
-def test_a_sync_that_stores_new_plays_publishes_only_declared_fields(sessions):
-    profiles = _people(sessions, 2)
-    _connect_plex(sessions)
+def test_a_sync_that_stores_new_plays_publishes_only_declared_fields(seeded_sessions):
+    profiles = _people(seeded_sessions, 2)
+    _connect_plex(seeded_sessions)
     ctx = _ctx(LoggingPms([1, 2]), concurrency=1)
 
-    published = _run_sync(sessions, profiles, build_context=lambda **_: ctx)
+    published = _run_sync(seeded_sessions, profiles, build_context=lambda **_: ctx)
 
-    with sessions() as s:
+    with seeded_sessions() as s:
         assert s.query(WatchEvent).count() == 1, "no play was stored, so the frames prove nothing about that path"
     models = {"sync.progress": SyncProgressEvent, "sync.finished": SyncFinishedEvent}
     assert {event for event, _data in published} == set(models)
@@ -212,30 +212,30 @@ def test_a_sync_that_stores_new_plays_publishes_only_declared_fields(sessions):
 
 
 class TestAFailedSyncSaysSo:
-    def test_reading_nobody_raises_and_stamps_nothing(self, sessions):
-        profiles = _people(sessions, 2)
-        _connect_plex(sessions)
+    def test_reading_nobody_raises_and_stamps_nothing(self, seeded_sessions):
+        profiles = _people(seeded_sessions, 2)
+        _connect_plex(seeded_sessions)
         ctx = _ctx(UnreadablePms([1, 2], refused={1, 2}), concurrency=1)
 
         with pytest.raises(RuntimeError, match="nobody"):
-            _run_sync(sessions, profiles, build_context=lambda **_: ctx)
+            _run_sync(seeded_sessions, profiles, build_context=lambda **_: ctx)
 
-        assert not any(_stamps(sessions))
+        assert not any(_stamps(seeded_sessions))
 
-    def test_one_unreadable_person_does_not_fail_the_sweep(self, sessions):
-        profiles = _people(sessions, 2)
-        _connect_plex(sessions)
+    def test_one_unreadable_person_does_not_fail_the_sweep(self, seeded_sessions):
+        profiles = _people(seeded_sessions, 2)
+        _connect_plex(seeded_sessions)
         ctx = _ctx(UnreadablePms([1, 2], refused={1}), concurrency=1)
 
-        published = _run_sync(sessions, profiles, build_context=lambda **_: ctx)
+        published = _run_sync(seeded_sessions, profiles, build_context=lambda **_: ctx)
 
         assert ("sync.finished", {"kind": "watched", "ok": True, "count": 2}) in published
-        assert all(_stamps(sessions))
+        assert all(_stamps(seeded_sessions))
 
     @pytest.mark.parametrize("stage", ["context", "reconcile"])
-    def test_a_real_failure_is_published_and_raised(self, sessions, stage):
-        profiles = _people(sessions, 1)
-        _connect_plex(sessions)
+    def test_a_real_failure_is_published_and_raised(self, seeded_sessions, stage):
+        profiles = _people(seeded_sessions, 1)
+        _connect_plex(seeded_sessions)
         ctx = _ctx(FakePms([1]), concurrency=1)
 
         def fail(*args, **kwargs):
@@ -246,7 +246,7 @@ class TestAFailedSyncSaysSo:
         bus.publish = lambda event, data: published.append((event, data))
 
         async def go() -> None:
-            await WatchSync(sessions, bus).sync_watched(
+            await WatchSync(seeded_sessions, bus).sync_watched(
                 build_context=fail if stage == "context" else (lambda **_: ctx),
                 enabled_profiles=lambda session: list(profiles),
                 reconcile_watched=fail,
@@ -258,11 +258,11 @@ class TestAFailedSyncSaysSo:
 
         assert published[-1] == ("sync.finished", {"kind": "watched", "ok": False, "error": "OSError"})
 
-    def test_an_unconnected_plex_is_skipped(self, sessions):
+    def test_an_unconnected_plex_is_skipped(self, seeded_sessions):
         def unconfigured(**_):
             raise RuntimeError("Plex connection is not configured yet.")
 
-        published = _run_sync(sessions, [], build_context=unconfigured)
+        published = _run_sync(seeded_sessions, [], build_context=unconfigured)
 
         assert published == [("sync.finished", {"kind": "watched", "ok": False, "error": "RuntimeError"})]
 
@@ -273,12 +273,12 @@ def test_a_later_clean_sync_clears_an_earlier_failure():
     assert BY_KIND["sync.history"].later_success_clears_failure is True
 
 
-def test_an_empty_roster_is_not_a_failed_sync(sessions):
+def test_an_empty_roster_is_not_a_failed_sync(seeded_sessions):
     """Nobody to read is not a failed read: "pause all" leaves the list empty."""
-    _connect_plex(sessions)
-    with sessions() as s:
+    _connect_plex(seeded_sessions)
+    with seeded_sessions() as s:
         assert s.query(User).count() == 0
 
-    published = _run_sync(sessions, [], build_context=lambda **_: _ctx(FakePms([]), concurrency=1))
+    published = _run_sync(seeded_sessions, [], build_context=lambda **_: _ctx(FakePms([]), concurrency=1))
 
     assert ("sync.finished", {"kind": "watched", "ok": True, "count": 0}) in published

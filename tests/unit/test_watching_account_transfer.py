@@ -22,7 +22,6 @@ from shortlist.server.services.watching_account import PlexStoppedAnswering, sta
 from tests.unit import watching_account_support as base
 from tests.unit.watching_account_support import FakePlex, leaf, replicate
 
-sessions = base.sessions
 session = base.session
 
 WATCHED_AT = int(datetime(2024, 3, 1, tzinfo=UTC).timestamp())
@@ -159,7 +158,8 @@ class TestAShowClearThatDoesNotHappen:
     @pytest.mark.parametrize(("fake", "unreachable", "failed"), [(Refuses, 1, 0), (Raises, 0, 1)])
     def test_it_is_counted_and_never_reported_as_cleared(self, session, fake, unreachable, failed):
         report = replicate(
-            session, fake({"ADMIN": {100: leaf(100, count=1)}, "TARGET": {100: leaf(100, count=1), 11: episode(11)}})
+            session,
+            fake({"ADMIN": {100: leaf(100, count=1)}, "TARGET": {100: leaf(100, count=1), 11: episode(11)}}),
         )
 
         assert (report.unreachable, report.failed, report.shows_cleared) == (unreachable, failed, 0)
