@@ -779,7 +779,7 @@ class TestChosenOverseerrAccount:
 class TestTheSourcesAreReadAtOnce:
     """An Arr library is one whole-library dump its server takes seconds to build (live, 2026-10-04: 5.3s
     to first byte for 10,211 movies, 4.1s for 4,992 series). Read one after another, the Users page's
-    Requests column waited for their sum — 13s."""
+    request status waited for their sum — 13s."""
 
     def test_overseerr_radarr_and_sonarr_reads_overlap_when_all_three_are_configured(self):
         # Each read blocks until all three are in flight. One after another, the first waits out the

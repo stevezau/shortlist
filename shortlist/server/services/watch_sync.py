@@ -1,9 +1,9 @@
 """Watch-cache orchestration — who gets their watched set re-read, how completely, and when.
 
-`watch_cache.WatchCache` owns the per-section mechanics (cursor, upsert, full re-read). This module
-is the layer above it: it decides whether tonight is the weekly complete re-read, walks a person's
-libraries, falls back to a direct complete read when the cache cannot answer, and drives the
-server-wide nightly sweep that keeps the effectiveness report fresh between runs.
+`watch_cache.WatchCache` owns the per-section mechanics (upsert, and dropping un-watched titles). Every
+sync reads each library in full. This module is the layer above it: it walks a person's libraries, falls
+back to a direct read when the cache cannot answer, decides when the periodic dead-library sweep is due,
+and drives the server-wide sync that keeps the effectiveness report fresh between runs.
 
 The pieces it needs from the run orchestrator (a built engine context, the enabled roster, the
 pick/watch reconcile, the one-run-at-a-time lock) are passed in per call rather than held, so the
@@ -189,7 +189,7 @@ class WatchSync:
             profile.history_complete = False
             return ctx.history_source.fetch(profile)
 
-        cache = WatchCache(self._sessions)
+        cache = WatchCache()
         token_source = ctx.history_source
         outcomes = []
         failed: list[str] = []
@@ -281,7 +281,7 @@ class WatchSync:
             # as watched for ever. A section that merely 403'd above is still in `sections`, so an
             # unshared library is untouched — that history is still true.
             #
-            # On the weekly pass only, not every sync. The sweep believes a single `/library/sections`
+            # On the periodic pass only, not every sync. The sweep believes a single `/library/sections`
             # response, and `PlexClient` caches that for the life of the client — so one short answer
             # would be applied to every user in the sync. A dead library lingering a few days matches
             # the latency the full read already has; running it hourly buys nothing and multiplies the
@@ -401,10 +401,9 @@ class WatchSync:
         mute and run scope — and reaching in for the private `_in_audience`/`_is_muted` to re-assemble
         it here meant the server owned a copy of a rule it does not define.
 
-        Fails OPEN: any context that cannot answer (a test double, an engine that predates the
-        export) is treated as in-scope, so the worst case is exactly the behaviour before this
-        narrowing — a complete history read for somebody the run then skips, never a person silently
-        missing their history.
+        Fails OPEN: any context that cannot answer (a test double) is treated as in-scope, so the worst case
+        is a complete history read for somebody the run then skips, never a person silently missing their
+        history.
         """
         config = getattr(ctx, "config", None)
         if config is None:

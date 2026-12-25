@@ -5,7 +5,7 @@ filter or promotion. Two render engines share one ``PosterStudio``:
 
 - **text** — a built-in Pillow renderer (title/subtitle over a gradient). No API key, works for every
   provider, instant and free. The default.
-- **ai** — an image model (OpenAI images / Google Imagen) reusing the AI curator's provider/key. An
+- **ai** — an image model (OpenAI GPT Image / Google Gemini) reusing the AI curator's provider/key. An
   optional upgrade; unavailable providers (Anthropic, Ollama) fall back to nothing (the caller then
   leaves Plex's own artwork).
 
@@ -34,12 +34,12 @@ from shortlist.server.settings_store import SettingsStore
 
 # Curator providers that can generate images (so ai-engine posters reuse the curator key).
 IMAGE_PROVIDERS = ("openai", "google")
-OPENAI_IMAGE_MODEL = "gpt-image-1"
-GOOGLE_IMAGE_MODEL = "imagen-3.0-generate-002"
+OPENAI_IMAGE_MODEL = "gpt-image-2.5-flare"
+GOOGLE_IMAGE_MODEL = "gemini-nano-banana-3"
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024  # a poster is a poster; reject anything absurd before it hits the DB
-# A poster is portrait (Plex artwork is ~2:3). OpenAI takes an explicit pixel size; Imagen an aspect ratio.
+# A poster is portrait (Plex artwork is 2:3). OpenAI takes an explicit pixel size; Gemini an aspect ratio.
 _OPENAI_SIZE = "1024x1536"
-_GOOGLE_ASPECT = "3:4"
+_GOOGLE_ASPECT = "2:3"
 _POSTER_W, _POSTER_H = 1000, 1500  # 2:3 portrait for the built-in text renderer
 _TEXT_RENDERER_VERSION = 2  # 2: a word wider than the poster is broken
 
@@ -93,7 +93,8 @@ def _naming_a_missing_model(provider: str, model: str) -> Iterator[None]:
     except Exception as e:
         if 404 in (getattr(e, "status_code", None), getattr(e, "code", None)):
             logger.warning(
-                "{} has no image model '{}', or this API key cannot use it: AI posters cannot be drawn",
+                "{} has no image model '{}', or this API key cannot use it: AI posters cannot be drawn. "
+                "If you set curator.image_model, clear it to use the built-in model.",
                 provider,
                 model,
             )
@@ -154,7 +155,7 @@ def ai_image_prompt(title: str, subtitle: str, style: str) -> str:
 
 
 class _OpenAIArtist:
-    """OpenAI Images (gpt-image-1). Always returns base64 in ``data[0].b64_json``."""
+    """OpenAI Images (GPT Image models). Always returns base64 in ``data[0].b64_json``."""
 
     def __init__(
         self, api_key: str, *, model: str = OPENAI_IMAGE_MODEL, provider_controls: ProviderCallControls | None = None
@@ -202,7 +203,10 @@ class _OpenAIArtist:
 
 
 class _GoogleArtist:
-    """Google Imagen via google-genai. Bytes live in ``generated_images[0].image.image_bytes``."""
+    """Google's Gemini image models, over google-genai's Interactions API.
+
+    The reply's last image is ``output_image``, whose ``data`` is base64.
+    """
 
     def __init__(
         self, api_key: str, *, model: str = GOOGLE_IMAGE_MODEL, provider_controls: ProviderCallControls | None = None
@@ -214,13 +218,12 @@ class _GoogleArtist:
     def render(self, *, title: str, subtitle: str, style: str, engine: str) -> bytes | None:
         try:
             from google import genai
-            from google.genai import types
         except ImportError as exc:  # pragma: no cover - image extra missing from the runtime
             raise ImportError("Google image generation needs `pip install shortlist[google]`") from exc
         controls = self._provider_controls
-        # Both always set: the SDK's default is no timeout at all, and a stalled image call would hold the run
-        # for ever. The values are the OpenAI artist's (120s, two retries); a controlled run gets one attempt.
-        http_options: dict = {"timeout": 120000, "retry_options": {"attempts": 3 if controls is None else 1}}
+        # Always set: the SDK's default is no timeout at all, and a stalled image call would hold the run for ever.
+        # The value is the OpenAI artist's (120s).
+        http_options: dict = {"timeout": 120000}
         if controls is not None:
             http_options.update(
                 base_url="https://generativelanguage.googleapis.com",
@@ -232,6 +235,10 @@ class _GoogleArtist:
             http_options=http_options,
             **({"vertexai": False} if controls is not None else {}),
         )
+        # The OpenAI artist's two retries, and none in a controlled run. Set here because the client's
+        # `retry_options` cannot ask the Interactions API for none: it turns 0 attempts into 1, which this API
+        # reads as one retry.
+        client.interactions.sdk_configuration.retry_config.max_retries = 2 if controls is None else 0
         with (
             _naming_a_missing_model("Google", self._model),
             provider_call(
@@ -244,15 +251,15 @@ class _GoogleArtist:
                 ),
             ),
         ):
-            resp = client.models.generate_images(
+            interaction = client.interactions.create(
                 model=self._model,
-                prompt=ai_image_prompt(title, subtitle, style),
-                config=types.GenerateImagesConfig(
-                    number_of_images=1, aspect_ratio=_GOOGLE_ASPECT, output_mime_type="image/jpeg"
-                ),
+                input=ai_image_prompt(title, subtitle, style),
+                response_format={"type": "image", "aspect_ratio": _GOOGLE_ASPECT, "mime_type": "image/jpeg"},
+                # Google keeps an interaction unless told not to, and the prompt can carry a person's name.
+                store=False,
             )
-        images = getattr(resp, "generated_images", None) or []
-        return images[0].image.image_bytes if images else None
+        image = interaction.output_image
+        return base64.b64decode(image.data) if image is not None and image.data else None
 
 
 def render_text_poster(title: str, subtitle: str, style: str) -> bytes | None:

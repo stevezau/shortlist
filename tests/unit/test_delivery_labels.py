@@ -167,7 +167,7 @@ class TestTheOwnerPrefixIsLoadBearing:
         client._section_collections = lambda _section: [ours]
         client.sections = lambda: [SimpleNamespace(title="Movies", type="movie")]
 
-        owned = client.owned_collections("shortlist")
+        owned = client.owned_collections()
 
         assert set(owned) == {"sarah"}, "the constant label names nobody and must not become a slug"
         assert "" not in owned, "an empty slug here becomes `label!=Shortlist` on every share filter"

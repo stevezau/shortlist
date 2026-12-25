@@ -21,6 +21,8 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
+from shortlist.server.net_guard import is_loopback
+
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
@@ -159,15 +161,6 @@ def _hostname(url: str) -> str:
         return ""
 
 
-def _is_loopback(host: str) -> bool:
-    if host == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
-
-
 #: The verbs `http_retry` puts in front of a host when it logs a request ("GET radarr -> 200").
 _LOGGED_METHODS = ("GET", "POST", "PUT", "DELETE", "PATCH", "HEAD")
 
@@ -189,7 +182,7 @@ def _configured_hosts(session: Session) -> dict[str, str]:
         if key in SECRET_KEYS:
             continue
         host = _hostname(str(store.get(key) or ""))
-        if not host or _is_loopback(host):
+        if not host or is_loopback(host):
             continue
         if "." in host or ":" in host:
             values[host] = HOST

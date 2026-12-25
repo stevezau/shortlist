@@ -6,6 +6,8 @@ library in full (issue #108); the cache lets the pages that show the set answer 
 **Un-watching.** Only a complete read deletes, and only when it PROVES it covered the whole library
 (`WatchedRead.covers_window`): a truncated walk looks identical to one that finished. Two more limits:
 
+* a pass that would drop more than half of what a library's read can speak for (`len(deletable) * 2 > cached`)
+  asks the server a second time first;
 * a watch is dropped only while its title is still on the server as a real item (`OnServer`), or when it
   is a play of an Agregarr trailer. A film that was deleted, or that is there only as a trailer, keeps its
   real watch, or it would be recommended again (#226);
@@ -18,7 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from loguru import logger
 from sqlalchemy import func
@@ -29,6 +31,9 @@ from shortlist.engine.models import MediaType, UserProfile, WatchedItem
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import WatchedTitle, WatchSyncState, utcnow
 from shortlist.server.services.on_server import OnServer
+
+#: How far Plex's clock may be ahead of this host's before a copy's own scrobble reads as a later watch.
+COPY_CLOCK_SKEW = timedelta(minutes=5)
 
 
 @dataclass
@@ -43,15 +48,12 @@ class SyncOutcome:
 class WatchCache:
     """Reads the PMS into `watched_titles`, and answers "what has this person watched?" from it."""
 
-    def __init__(self, sessions):
-        self._sessions = sessions
-
     # -- reading ------------------------------------------------------------------------
 
     def watched_set(self, session: Session, user_id: int) -> list[WatchedItem]:
         """This person's cached watched titles, newest first.
 
-        Ordered by the TRUE watch date — `source_viewed_at` when a transfer recorded one, else what
+        Ordered by the TRUE watch date — `source_viewed_at` while it holds a copied one, else what
         Plex reported. Seeds come off the front of this list, so ordering by the Plex date alone
         would rank a transferred history by the day it was scrobbled rather than by when the person
         actually watched anything. See `WatchedTitle.source_viewed_at`.
@@ -150,10 +152,7 @@ class WatchCache:
             # Delete what the read did NOT return (the un-watches) rather than deleting the section and
             # rebuilding it: a quiet night then writes nothing.
             #
-            # TRANSFERRED rows are exempt (`source_viewed_at IS NOT NULL`). They did not come from
-            # this read and Plex may not know them at all: a watch-history transfer that did not
-            # scrobble leaves rows the PMS has never heard of, so a blind replace deletes the entire
-            # transfer on the first sync.
+            # Copied rows Plex was never told of are exempt (see `_from_plex`): no read can return them.
             if on_server is None:
                 logger.warning(
                     "watch cache: {} section {}: could not tell which titles are still on the server, so {} "
@@ -224,7 +223,7 @@ class WatchCache:
 
         A watch is dropped with its library only when its title is a real item in a library this person
         can read, since the normal sync reads that copy. A row with a ``source_viewed_at`` is copied watch
-        history Plex never recorded, which that sync cannot read back, so it is kept too. A title that left
+        history that sync may not be able to read back, so it is kept too. A title that left
         the server, or is there only as an Agregarr placeholder, keeps its watch or it would be recommended
         again (#226). With no answer for the row's media type (``on_server`` None or missing), nothing of
         that type is dropped.
@@ -268,13 +267,14 @@ def _section_rows(session: Session, user_id: int, section_key: str) -> dict[int,
 
 
 def _from_plex(row: WatchedTitle) -> bool:
-    """Whether a row came from reading Plex, so that a read which omits it says something.
+    """Whether Plex knows this watch, so that a read which omits it says something.
 
-    A TRANSFERRED row (`source_viewed_at` set) did not: Plex may never have heard of it, so it is never
-    deleted, and never counted against the size of a library either. Counting it would put the two sides of
-    the shrink comparison on different populations.
+    It does not know a copied row that still carries the copy's one date in both columns: versions 1.2 to 1.7
+    could copy without scrobbling. Such a row is never deleted, and never counted against the size of a library
+    either, which would put the two sides of the shrink comparison on different populations. A scrobbled copy
+    is dated the day of the copy by Plex, so its two dates differ and an un-watch drops it like any other.
     """
-    return row.source_viewed_at is None
+    return row.source_viewed_at is None or as_utc(row.viewed_at) != as_utc(row.source_viewed_at)
 
 
 def _unreturned(rows: Mapping[int, WatchedTitle], items: list[WatchedItem]) -> list[WatchedTitle]:
@@ -599,6 +599,10 @@ def _upsert(
     # Compared as UTC: SQLite hands the date back naive, so assigning the same instant with its zone would
     # read as a change and rewrite every row on every sync.
     if not keep_cached and cached != incoming:
+        # A date Plex moved FORWARD on a copied row is the person watching it themselves, so the copied date stops
+        # standing for it. `stamp_true_dates` puts it back when the newer date was only a repeat copy's write.
+        if cached is not None and incoming > cached + COPY_CLOCK_SKEW:
+            row.source_viewed_at = None
         row.viewed_at = incoming
 
 

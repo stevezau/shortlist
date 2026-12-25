@@ -1,8 +1,8 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { ChevronRight, TriangleAlert } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 
-import { JobDetail } from "@/components/jobs/job-history";
+import { JobOutcomeRow } from "@/components/jobs/job-history";
 import { QueryBoundary } from "@/components/query-boundary";
 import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
@@ -10,76 +10,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
 import { isInFlight } from "@/lib/job-activity";
-import { jobDuration, jobStatusLabel, jobStatusTone } from "@/lib/job-status";
+import { jobStatusTone } from "@/lib/job-status";
 import { queryKeys } from "@/lib/queries";
 import type { Job, JobCatalogEntry } from "@/lib/types";
 
 type Filter = "all" | "failed" | "active";
-
-function ActivityRow({
-  job,
-  label,
-  first,
-}: {
-  job: Job;
-  label: string;
-  first: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className={first ? "" : "border-t"}>
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-        className="flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 text-left text-sm hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-      >
-        <ChevronRight
-          aria-hidden="true"
-          className={`size-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`}
-        />
-        {job.status === "failed" && (
-          <TriangleAlert
-            aria-hidden="true"
-            className="size-4 shrink-0 text-destructive-text"
-          />
-        )}
-        {job.status === "running" && (
-          <span
-            aria-hidden="true"
-            className="size-2 shrink-0 animate-pulse rounded-full bg-primary"
-          />
-        )}
-        {/* Which JOB this was, in the same words as the Jobs tab — the raw kind (`sync.check`) means
-            nothing to someone reading their own server's history. */}
-        <span className="min-w-0 flex-1 font-medium sm:w-36 sm:flex-none lg:w-48">
-          {label}
-        </span>
-        {/* w-44, not w-32: the longest status ("Failed after 3 attempts", 146px) was clipped to
-            "Failed after 3 atte…" at EVERY width — the one column here whose text must survive. */}
-        <span className={`order-1 w-full pl-7 sm:order-none sm:w-44 sm:shrink-0 sm:pl-0 ${jobStatusTone(job.status)}`}>
-          {jobStatusLabel(job)}
-        </span>
-        {/* Detail and duration only from `lg`: below it, five columns plus a 240px nav rail leave the
-            detail ~30px, which truncates to nothing while pushing the row past the viewport. */}
-        <span className="hidden min-w-0 flex-1 truncate text-muted-foreground lg:block">
-          {job.detail || job.error || "—"}
-        </span>
-        {jobDuration(job) && (
-          <span className="ml-auto hidden shrink-0 tabular-nums text-muted-foreground lg:ml-0 lg:block">
-            {jobDuration(job)}
-          </span>
-        )}
-        {/* `ml-auto` keeps the time hard right on the narrow layout, where the flex-1 detail that
-            normally does the pushing is hidden. */}
-        <span className="ml-auto shrink-0 whitespace-nowrap text-muted-foreground lg:ml-0">
-          {job.created_at ? timeAgo(job.created_at) : "—"}
-        </span>
-      </button>
-      {open && <JobDetail job={job} />}
-    </div>
-  );
-}
 
 /** Back-to-back finished runs of one job kind (a playback credit every few minutes) that would
  *  otherwise bury the nightly run, backups and syncs. Only `done` folds: a failure, a retry or a job
@@ -126,13 +61,16 @@ function RepeatGroup({ jobs, label, first }: { jobs: Job[]; label: string; first
       {open && (
         <div className="border-t bg-muted/20 pl-4">
           {jobs.map((job, index) => (
-            <ActivityRow key={job.id} job={job} label={label} first={index === 0} />
+            <JobOutcomeRow key={job.id} job={job} label={label} first={index === 0} />
           ))}
         </div>
       )}
     </div>
   );
 }
+
+/** How many job rows one page shows, and how many each "Show older" adds. */
+const PAGE = 100;
 
 /**
  * Every job run on this server, newest first, whatever kind it was.
@@ -141,9 +79,6 @@ function RepeatGroup({ jobs, label, first }: { jobs: Job[]; label: string; first
  * "what has my server actually been doing?" — which no amount of opening nine separate collapsibles
  * gets you. Both views exist because they are genuinely different questions.
  */
-/** How many job rows one page shows, and how many each "Show older" adds. */
-const PAGE = 100;
-
 export function ActivityFeed({
   catalog,
   initialFilter = "all",
@@ -224,7 +159,7 @@ export function ActivityFeed({
                   return group.length > 1 ? (
                     <RepeatGroup key={lead.id} jobs={group} label={label} first={index === 0} />
                   ) : (
-                    <ActivityRow key={lead.id} job={lead} label={label} first={index === 0} />
+                    <JobOutcomeRow key={lead.id} job={lead} label={label} first={index === 0} />
                   );
                 })}
               </div>

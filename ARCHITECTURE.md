@@ -138,14 +138,18 @@ exact rules are in [.claude/rules/plex-safety.md](.claude/rules/plex-safety.md).
 - **End to end:** Playwright against the app running in process with a built SPA and `fake_plex.py`. It walks the
   full wizard, a first run and the dashboard with no real Plex server.
 - **Web:** vitest and testing-library, plus lint and a Vite build.
-- **CI** (`.github/workflows/ci.yml`): `lint` (ruff, migration freeze, lockfile), `docs`, sharded Python tests
-  with a `coverage` job, `test-web`, sharded e2e, and `docker-smoke`, which boots the real image and checks that
-  the SPA is served. `docker` publishes a multi-arch image to GHCR only after all of those pass.
+- **CI** (`.github/workflows/ci.yml`): `lint` (ruff, migration freeze, lockfile), `docs` (the website build),
+  sharded Python tests with a `coverage` job, `test-web`, sharded e2e, and `docker-smoke`, which boots the real
+  image and checks that the SPA is served. The required check `test-python` also requires `coverage`; `e2e` also
+  requires `docker-smoke` and, on a pull request, the website build. `docker` publishes a multi-arch image to GHCR
+  and Docker Hub only after lint, the Python shards and coverage, web, e2e and docker-smoke pass. It does not wait
+  for the website build.
 - **Already-green reuse:** each run starts with `scripts/ci_already_green.sh`. If the pushed commit already has a
   passing run, the test jobs skip and the image publishes. Any doubt counts as not green, so a wrong answer
   cannot publish an untested image.
 - **Branches:** `dev` is the working branch and publishes `:dev`. A release is a `dev` to `master` pull request
-  and a `vX.Y.Z` tag, which publishes `:latest`.
+  and a `vX.Y.Z` tag, which publishes `:latest`. Nothing is published unless the tag matches `__version__` and
+  `CHANGELOG.md` has notes for it.
 
 ## Where AI agents fit
 

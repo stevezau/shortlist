@@ -1471,6 +1471,7 @@ def _privacy_sync(state, payload: dict) -> dict:
         or swept
         or helpers_removed
         or report.filter_writes
+        or report.filter_flushed
         or report.converged
         or report.left_alone_failures
         or report.restrictions_restored
@@ -2020,7 +2021,7 @@ def _row_reconcile(state, payload: dict) -> dict:
     dry_run = force_dry_run() or requested
     with _audited_writes(
         state,
-        payload.get("scope", "row.reconcile"),
+        payload["scope"],
         "warning",
         lambda: {"slug": slug, "removed": removed, "dry_run": dry_run},
     ):

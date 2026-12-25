@@ -149,7 +149,7 @@ export function RowAudienceTable({
                     <td className="col-span-2 min-w-0 align-middle sm:px-3 sm:py-2.5">
                       <div className="flex min-w-0 items-center gap-2">
                         {choosing && <Switch checked={input.audience_user_ids.includes(user.id)} onCheckedChange={(checked) => onSelect(user.id, checked)} aria-label={name} />}
-                        <UserAvatar name={user.username} size="sm" />
+                        <UserAvatar name={name} size="sm" />
                         <div className="min-w-0">
                           <p className="break-words font-medium sm:truncate" title={name}>
                             {name} <span className="text-xs font-normal text-muted-foreground">{USER_TYPE_LABEL[user.user_type] ?? user.user_type}</span>

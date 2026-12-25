@@ -351,7 +351,7 @@ class TestWatchedWindowCoverage:
                 session.commit()
                 user_id = user.id
 
-            cache = WatchCache(sessions)
+            cache = WatchCache()
             person = SimpleNamespace(username="sarah", slug="sarah")
             everything = [(1, "Newest", self._NOW), (2, "Older", self._NOW - 100)]
             self._mock_url(mock_plex)

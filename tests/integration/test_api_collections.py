@@ -1735,11 +1735,12 @@ class TestBlockedSeedsApi:
 
         tmdb = MagicMock()
         tmdb.search.return_value = found
-        monkeypatch.setattr(client.app.state.run_service, "build_requests_context", lambda: (None, tmdb))
+        monkeypatch.setattr(client.app.state.run_service, "build_tmdb_only", lambda: tmdb)
 
         body = client.get(f"/api/users/search/titles?q=%20dune%20&media_type={media_type}").json()
 
         tmdb.search.assert_called_once_with("dune", MediaType(media_type))
+        assert type(tmdb.search.call_args.args[1]) is MediaType
         assert set(body[0]) == {"tmdb_id", "title", "media_type", "year"}
         assert body[0] == {
             "tmdb_id": found["id"],

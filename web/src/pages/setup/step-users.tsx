@@ -18,6 +18,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { api } from "@/lib/api";
+import { SYNC_QUEUED_REASON } from "@/lib/user-sync";
 import type { User } from "@/lib/types";
 import {
   queryKeys,
@@ -62,6 +63,10 @@ export function StepUsers() {
       syncMutate();
     }
   }, [syncMutate]);
+
+  const queued = !sync.isPending && !!sync.data?.queued;
+  // "No users found" is only true of a sync that finished.
+  const unread = sync.isError || queued;
 
   // One bulk write flips everyone in a single transaction (and optimistically in the cache), so the
   // switches respond to the click instead of to 48 sequential per-user round-trips.
@@ -133,6 +138,15 @@ export function StepUsers() {
         />
       )}
 
+      {sync.isError && (
+        <MutationAlert
+          error={sync.error}
+          fallback="Couldn’t refresh the list of people from plex.tv. Try again."
+          onRetry={() => sync.mutate()}
+        />
+      )}
+      {queued && <p className="text-sm text-muted-foreground">Not refreshed yet. {SYNC_QUEUED_REASON}</p>}
+
       <QueryBoundary
         query={usersQuery}
         skeleton={<Skeleton className="h-64 w-full" />}
@@ -140,12 +154,18 @@ export function StepUsers() {
         empty={
           <EmptyState
             title={
-              sync.isPending ? "Syncing users from plex.tv…" : "No users found"
+              sync.isPending
+                ? "Syncing users from plex.tv…"
+                : unread
+                  ? "No users loaded yet"
+                  : "No users found"
             }
             hint={
               sync.isPending
                 ? "Fetching your users from plex.tv."
-                : "Your server has no shared or managed users yet. Share it with someone on plex.tv, then sync again."
+                : unread
+                  ? "Sync again to read your users from plex.tv."
+                  : "Your server has no shared or managed users yet. Share it with someone on plex.tv, then sync again."
             }
             action={
               <Button

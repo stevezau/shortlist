@@ -598,6 +598,9 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
             : "Shortlist's entries taken out of the share filter";
       return { who: str(m.user), what: "Uninstall", change };
     }
+    case "runs.cleared":
+      // api/runs.py `clear_runs` — `deleted` counts the runs removed with their per-person results and logs.
+      return { who: "Whole server", what: "Run history", change: `${plural(num(m.deleted), "run")} of history deleted` };
     case "system.uninstall":
       // api/system.py `uninstall` — the whole-server summary of an uninstall.
       return { who: "Whole server", what: "Uninstall", change: uninstallSummary(m, dry) };
@@ -650,15 +653,3 @@ export function isNoOpChange(event: AuditEvent): boolean {
   return diffSentence(record(event.message.diff), false) === "";
 }
 
-/** The jobs that run a privacy or shelf pass without a run, in the Jobs tab's words. */
-const JOB_LABELS: Record<string, string> = {
-  "privacy.sync": "Privacy sync",
-  "sync.check": "Check and fix rows on Plex",
-  "sync.users": "Sync people from Plex",
-  "user.restore": "Put an un-paused person's rows back",
-  "rows.visibility": "Show and hide rows for today",
-};
-
-export function jobLabel(kind: string): string {
-  return JOB_LABELS[kind] ?? kind;
-}

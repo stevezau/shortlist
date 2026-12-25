@@ -180,7 +180,7 @@ def backfill_group_labels(ctx: EngineContext, report: RunReport) -> None:
         return
     ctx.plex.invalidate_collections_cache()
     owners = _owners(ctx)
-    owned = {slug: row for slug, row in ctx.plex.owned_collections(LABEL_PREFIX).items() if slug in owners}
+    owned = {slug: row for slug, row in ctx.plex.owned_collections().items() if slug in owners}
     _record_conflicts(owned, report)
     adds: dict[tuple[str, str], list[int]] = defaultdict(list)
     removes: dict[tuple[str, str], list[int]] = defaultdict(list)
@@ -597,6 +597,8 @@ def _apply_trims(
             )
             continue
         try:
+            # Forgotten before the write: a process that dies before the check below must not leave it trusted.
+            ctx.forget_group_verification(user.plex_account_id)
             put_filters(ctx.plextv, user.plex_account_id, written)
         except FilterWriteUnconfirmed as exc:
             # Kept in the report and unverified: an unchecked trim must not pass as a failed one.
@@ -608,6 +610,7 @@ def _apply_trims(
             logger.warning("{}: trim write failed ({}); retried next run", user.username, describe_error(exc))
             report.filter_trims.pop(user.plex_account_id)
             report.trim_skipped[user.username] = "write_failed"
+            report.group_verifications[user.plex_account_id] = candidate.record  # nothing was written
             continue
         filter_flush.record_filter_write(ctx, report, user, written)
         trimmed.append(candidate)
@@ -636,6 +639,7 @@ def _apply_trims(
                 "unreadable" if exposed is None else f"{len(exposed)} row(s)",
             )
         else:
+            report.group_verifications[candidate.user.plex_account_id] = candidate.record
             logger.info("trim: {} -{} labels, verified", candidate.user.username, len(entry["removed"]))
     if leaked:
         _undo_trims(ctx, leaked, report, owned)

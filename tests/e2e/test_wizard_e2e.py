@@ -199,7 +199,7 @@ def test_full_wizard_builds_real_rows(fresh_page: Page, fresh_app: ShortlistApp,
     page.get_by_role("button", name="Build my rows").click()
 
     expect(page.get_by_text("Your rows are on Plex")).to_be_visible(timeout=SLOW)
-    expect(page.get_by_text("run ok")).to_be_visible()
+    expect(page.get_by_text("OK", exact=True)).to_be_visible()
 
     # Every person's final counts remain visible, including the cold-start picks. A candidate set
     # is not proof of delivery: Jess has no watched seed for this row's name, so the existing Plex

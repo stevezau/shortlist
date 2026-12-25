@@ -86,6 +86,11 @@ _MEDIA_NAMES = {"movie": MediaType.MOVIE, "show": MediaType.SHOW}
 _MARKUP = re.compile(r"[*_`#\[\]{}<>|~\\]")
 
 
+#: The `curator.provider` values that mean no AI provider is set.
+NO_PROVIDERS = ("", "none", "null")
+NO_AI_PROVIDER = "Writing a theme needs an AI provider. Add one in Settings, then try again."
+
+
 class ThemeAuthorError(Exception):
     """The theme could not be written; ``str(error)`` is plain English for the owner.
 
@@ -174,7 +179,7 @@ def author_theme(
     """
     medias = (media,) if isinstance(media, MediaType) else tuple(media)
     if getattr(curator, "name", "") == "none" or getattr(curator, "can_complete", True) is False:
-        raise ThemeAuthorError("Writing a theme needs an AI provider. Add one in Settings, then try again.")
+        raise ThemeAuthorError(NO_AI_PROVIDER)
     system = (guidance.strip() or BUILD_SYSTEM_GUIDANCE.strip()) + " " + BUILD_SYSTEM_MECHANICS
     brief = brief.strip()[:BRIEF_MAX]
     change = change.strip()[:BRIEF_MAX] if current is not None else ""

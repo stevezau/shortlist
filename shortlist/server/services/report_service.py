@@ -359,10 +359,8 @@ def _viewing_share(session: Session, since: datetime | None) -> dict:
     index that serves this query (measured: first pick per user 211ms -> 18ms on 160k rows).
 
     A watch is dated by `source_viewed_at` when it has one. A history transfer scrobbles every title
-    "now" and keeps the true date there, and 2,000 titles watched today would bury the real ones. The
-    cost: a transferred title REWATCHED later keeps its transfer-era date (`watch_cache._upsert` never
-    rewrites that column), so on an account that had a transfer, a rewatch of a transferred title is
-    missed on both sides.
+    "now" and keeps the true date there, and 2,000 titles watched today would bury the real ones. A
+    transferred title watched again takes Plex's newer date at the next sync (`watch_cache._upsert`).
 
     `from_rows` is taken INSIDE `watched`: a pick the live listener credited before the nightly sync has
     recorded the watch would otherwise count as more than all of it. It reads as "a title their row gave

@@ -379,7 +379,7 @@ class TestReconcileRowRemoval:
 
         assert dry_run is False
         assert removed == ["Movie Night"]
-        plex.delete_owned_collection.assert_called_once_with(collection, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(collection)
         label_used = plex.find_owned_collections.call_args.args[1]
         assert label_used == f"{SHARED_LABEL_PREFIX}movienight" == "shortlist__shared_movienight"
 
@@ -502,7 +502,7 @@ class TestReconcileRowRemoval:
                 _state(app_sessions, plex), slug="friday", build="per_person", dry_run=False, removed=[]
             )
 
-        plex.delete_owned_collection.assert_called_once_with(sarahs, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(sarahs)
         with app_sessions() as session:
             left = {d.user_slug for d in session.query(Delivery).filter_by(collection_slug="friday")}
         assert left == {"mike"}, "sarah's copy is gone, so is her entry; mike's walk failed, so his stays"
@@ -544,7 +544,7 @@ class TestReconcileRowRemoval:
 
         assert dry_run is False
         assert removed == ["My Row"]
-        plex.delete_owned_collection.assert_called_once_with(collection, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(collection)
         label_used = plex.find_owned_collections.call_args.args[1]
         assert label_used == f"{LABEL_PREFIX}_sarah" == "shortlist_sarah"
 
@@ -588,7 +588,7 @@ class TestReconcileRowRemoval:
             template="Because you watched {top_seed}",
         )
 
-        plex.delete_owned_collection.assert_called_once_with(collection, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(collection)
 
     def test_the_ledger_is_forgotten_only_after_a_real_removal(self, app_sessions):
         _add_user(app_sessions, slug="sarah", account_id=100)
@@ -609,7 +609,7 @@ class TestReconcileRowRemoval:
             template="My Row",
         )
 
-        plex.delete_owned_collection.assert_called_once_with(collection, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(collection)
         with app_sessions() as session:
             assert session.query(Delivery).filter_by(user_slug="sarah").count() == 0
 
@@ -683,7 +683,7 @@ class TestReconcileRowRemoval:
             in_sections={"2"},
         )
 
-        plex.delete_owned_collection.assert_called_once_with(shows_c, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(shows_c)
 
     def test_only_user_ids_narrows_the_per_person_sweep_to_specific_people(self, app_sessions):
         _add_user(app_sessions, slug="sarah", account_id=100)
@@ -709,7 +709,7 @@ class TestReconcileRowRemoval:
             only_user_ids={mike_id},
         )
 
-        plex.delete_owned_collection.assert_called_once_with(mike_c, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(mike_c)
         assert removed == ["My Row"]
 
 
@@ -1676,7 +1676,7 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
             _state(app_sessions, plex), slug="friday", build="per_person", dry_run=False, removed=removed
         )
 
-        plex.delete_owned_collection.assert_called_once_with(movies_c, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(movies_c)
 
     def test_a_deleted_row_still_leaves_the_other_rows_collection_alone(self, app_sessions):
         """The DELETE path runs after the row is gone — what protects the TV row is the TV row itself,
@@ -1697,7 +1697,7 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
             template="Friday",
         )
 
-        plex.delete_owned_collection.assert_called_once_with(movies_c, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(movies_c)
 
     def test_a_ledger_key_the_other_row_now_holds_does_not_delete_its_collection(self, app_sessions):
         """The review's reproduction. Row A once built in TV too; its TV copy and ledger entry survived a
@@ -1720,7 +1720,7 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
             _state(app_sessions, plex), slug="friday", build="per_person", dry_run=False, removed=removed
         )
 
-        plex.delete_owned_collection.assert_called_once_with(movies_c, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(movies_c)
 
     def test_a_leftover_copy_no_other_row_claims_is_still_removed(self, app_sessions):
         """Every library is scanned so a copy left behind in a library the row stopped using goes too —
@@ -1793,7 +1793,7 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
             _state(app_sessions, plex), slug="friday", build="per_person", dry_run=False, removed=removed
         )
 
-        plex.delete_owned_collection.assert_called_once_with(movies_c, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(movies_c)
 
     def test_what_another_seasonal_row_was_delivered_as_is_claimed_in_that_library(self, app_sessions):
         """The seasonal twin of the `{top_seed}` case above: a seasonal title cannot be predicted without the
@@ -1827,7 +1827,7 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
             _state(app_sessions, plex), slug="friday", build="per_person", dry_run=False, removed=removed
         )
 
-        plex.delete_owned_collection.assert_called_once_with(movies_c, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(movies_c)
 
     def test_a_static_rows_ledger_title_claims_nothing_since_a_rename_leaves_it_stale(self, app_sessions):
         """A rename edits Plex and writes no ledger entry, so a static row's recorded title can be one it
@@ -1881,7 +1881,7 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
             in_sections={"2"},
         )
 
-        plex.delete_owned_collection.assert_called_once_with(shows_c, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(shows_c)
 
     def test_a_poster_reset_leaves_another_rows_same_title_in_a_different_library(self, app_sessions):
         self._movies_row(app_sessions)

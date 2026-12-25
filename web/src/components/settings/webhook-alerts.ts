@@ -68,6 +68,16 @@ export function useWebhookAlerts(settings: Settings) {
   const [events, setEvents] = useState(() => storedEvents(settings));
   const hasAddress = settingString(settings, "notify.webhook.url") !== "";
 
+  // Follow a change made elsewhere (another tab, an assistant): the whole event list is sent on each tick,
+  // so a list copied when the page opened would undo it. Not while a save of our own is on its way.
+  const stored = JSON.stringify([settingBool(settings, "notify.webhook.enabled"), storedEvents(settings)]);
+  const [seen, setSeen] = useState(stored);
+  if (stored !== seen && !save.isPending) {
+    setSeen(stored);
+    setEnabled(settingBool(settings, "notify.webhook.enabled"));
+    setEvents(storedEvents(settings));
+  }
+
   // Flip immediately so the switch feels like a switch, but put it BACK if the save fails. A switch
   // left showing "on" over a server that still says off is the one outcome worse than a slow switch:
   // the owner walks away believing they will be told when a run fails, and they won't be.

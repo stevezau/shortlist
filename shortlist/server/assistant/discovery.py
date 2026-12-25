@@ -33,7 +33,7 @@ from shortlist.server.db.models import Collection, Setting, Theme, ThemeHistory,
 from shortlist.server.services.person_row_overrides import read_person_row_override_in_session
 from shortlist.server.services.row_views import ai_instructions_view, live_avoid_rows
 from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
-from shortlist.server.services.setup_workflow import setup_readiness_in_session
+from shortlist.server.services.setup_workflow import PLEX_READ_FAILED, setup_readiness_in_session
 from shortlist.server.settings_store import SettingsStore
 
 from .budgets import AssistantBudget
@@ -213,6 +213,8 @@ class DiscoveryService:
                     else (
                         "This connection cannot inspect configured libraries. Ask the owner to review access."
                         if not configuration_visible
+                        else PLEX_READ_FAILED
+                        if readiness.plex_read_failed
                         else "Make a movie or show library available in the setup browser."
                     ),
                 },
@@ -327,7 +329,7 @@ class DiscoveryService:
             for item in definitions:
                 row = session.get(Setting, item.key)
                 if item.secret:
-                    values[item.key] = {"configured": bool(row and (row.value or {}).get("v")), "secret": True}
+                    values[item.key] = {"configured": store.has_secret(item.key), "secret": True}
                 else:
                     value = store.get(item.key)
                     if item.key in FETCHED_URL_KEYS and isinstance(value, str):

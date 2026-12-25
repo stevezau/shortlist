@@ -2,6 +2,7 @@ import { ArrowUpDown, SlidersHorizontal } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { QueryBoundary } from "@/components/query-boundary";
 import {
@@ -33,8 +34,8 @@ import {
 } from "@/components/requests/request-parts";
 import { RequestPager } from "@/components/requests/request-pager";
 import { readPageSize, savePageSize } from "@/lib/request-page-size";
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { apiErrorMessage } from "@/lib/api";
 import { settingBool, settingString } from "@/lib/format";
 import { languageName } from "@/lib/request-language";
 import {
@@ -50,6 +51,7 @@ import {
   useSettings,
   useUsers,
 } from "@/lib/queries";
+import { requestReadiness } from "@/lib/requests";
 import { useBatchedSend } from "@/lib/use-batched-send";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import type { RequestCandidate, RequestListParams } from "@/lib/types";
@@ -357,7 +359,7 @@ export function RequestsPage() {
           // Radarr first and then switched still has its address saved, and passing it here would
           // deep-link Overseerr's sends into Radarr.
           const viaSeerr =
-            settingString(settings, "requests.target", "arr") === "overseerr";
+            requestReadiness(settings).target === "overseerr";
           const overseerrUrl = viaSeerr
             ? settingString(settings, "requests.overseerr.url")
             : "";
@@ -421,7 +423,7 @@ export function RequestsPage() {
                       {(showMediaFilter || total > 1 || filtered) && (
                         <div className="flex flex-wrap items-center gap-2">
                           {(showMediaFilter || media !== "all") && (
-                            <select aria-label="Filter by type" value={media} onChange={(event) => setMedia(event.target.value as MediaFilter)} className="h-9 rounded-md border bg-background px-3 text-xs"><option value="all">All types ({((data?.media.movie ?? 0) + (data?.media.show ?? 0)).toLocaleString()})</option><option value="movie">Movies ({(data?.media.movie ?? 0).toLocaleString()})</option><option value="show">Shows ({(data?.media.show ?? 0).toLocaleString()})</option></select>
+                            <Select aria-label="Filter by type" value={media} onChange={(event) => setMedia(event.target.value as MediaFilter)} className="w-auto text-xs"><option value="all">All types ({((data?.media.movie ?? 0) + (data?.media.show ?? 0)).toLocaleString()})</option><option value="movie">Movies ({(data?.media.movie ?? 0).toLocaleString()})</option><option value="show">Shows ({(data?.media.show ?? 0).toLocaleString()})</option></Select>
                           )}
                           {(total > 1 || filtered) && (
                             <>
@@ -440,18 +442,18 @@ export function RequestsPage() {
                                   className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted-foreground"
                                   aria-hidden="true"
                                 />
-                                <select
+                                <Select
                                   aria-label="Sort"
                                   value={sort}
                                   onChange={(e) => setSort(e.target.value as RequestSort)}
-                                  className="h-9 rounded-md border bg-background pl-8 pr-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  className="w-auto pl-8 pr-2 text-foreground"
                                 >
                                   {SORT_OPTIONS.map((option) => (
                                     <option key={option.value} value={option.value}>
                                       {option.label}
                                     </option>
                                   ))}
-                                </select>
+                                </Select>
                               </span>
                               <Button
                                 variant="outline"
@@ -617,12 +619,7 @@ export function RequestsPage() {
                     )}
 
                     {active !== "waiting" && idsQuery.isError && (
-                      <p role="alert" className="text-sm text-destructive-text">
-                        {apiErrorMessage(
-                          idsQuery.error,
-                          "That didn't go through. Check the server log and try again.",
-                        )}
-                      </p>
+                      <MutationAlert error={idsQuery.error} fallback="That didn't go through. Check the server log and try again." />
                     )}
 
                     {!otherTab && <RequestPager

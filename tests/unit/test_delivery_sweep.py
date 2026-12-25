@@ -48,7 +48,7 @@ class TestSweepBrokenRows:
         deleted = sweep_broken_rows(plex, engine_config)
 
         assert deleted == {"mike": ["✨ Picked for You"]}
-        plex.delete_owned_collection.assert_called_once_with(stranded, "shortlist")
+        plex.delete_owned_collection.assert_called_once_with(stranded)
 
     def test_deletes_a_name_freeing_helper_a_killed_run_left_behind(self, engine_config: EngineConfig, movies, shows):
         """`_reclaim_orphaned_name` deletes its helper in a `finally`, which a killed process never reaches.
@@ -64,7 +64,7 @@ class TestSweepBrokenRows:
 
         # Not filed under "mike": that is their deleted ROWS, which the run page lists as theirs.
         assert deleted == {f"{FREED_NAME_HELPER_KEY}mike": [helper.title]}
-        plex.delete_owned_collection.assert_called_once_with(helper, "shortlist")
+        plex.delete_owned_collection.assert_called_once_with(helper)
 
     def test_an_unlabelled_helper_is_filed_as_a_helper_not_as_the_persons_row(
         self, engine_config: EngineConfig, movies, shows
@@ -77,7 +77,7 @@ class TestSweepBrokenRows:
         healthy = self._collection(movies, "Shortlist_mike", title=f"✨ Picked for You{marker}")
         plex = self._plex(movies, shows, helper, healthy)
         plex.matches_section.return_value = True
-        plex.confirm_unlabelled.side_effect = lambda c, _prefix: c is helper
+        plex.confirm_unlabelled.side_effect = lambda c: c is helper
 
         deleted = sweep_broken_rows(plex, engine_config, markers={"mike": marker})
 
@@ -147,7 +147,7 @@ class TestSweepBrokenRows:
         deleted = sweep_broken_rows(plex, engine_config, markers={"mike": row_marker(202)})
 
         assert deleted == {"mike": [orphan.title]}
-        plex.delete_owned_collection.assert_called_once_with(orphan, "shortlist")
+        plex.delete_owned_collection.assert_called_once_with(orphan)
 
     def test_the_log_names_the_orphan_by_key_type_size_and_age(self, engine_config: EngineConfig, movies, shows):
         """Plex has created a stray itself mid-run, and its own log rotates within hours. The title alone
@@ -243,7 +243,7 @@ class TestSweepBrokenRows:
         deleted = sweep_broken_rows(plex, engine_config, markers={"mike": row_marker(202)})
 
         assert deleted == {"mike": [orphan.title]}
-        plex.delete_owned_collection.assert_called_once_with(orphan, "shortlist")
+        plex.delete_owned_collection.assert_called_once_with(orphan)
 
     def test_confirm_unlabelled_is_required_twice_with_a_real_gap_before_deleting(
         self, engine_config: EngineConfig, movies, shows, monkeypatch
@@ -276,8 +276,8 @@ class TestSweepBrokenRows:
 
         assert deleted == {"mike": [orphan.title]}
         assert plex.confirm_unlabelled.call_args_list == [
-            call(orphan, "shortlist"),
-            call(orphan, "shortlist"),
+            call(orphan),
+            call(orphan),
         ], "a single confirm must never authorise a delete"
         assert slept == [30.0], "the two confirms must be separated by a real gap, not back-to-back"
 
@@ -608,7 +608,7 @@ class TestTheSweepRemovesSharedTagRows:
         deleted = sweep_broken_rows(plex, engine_config, markers={"mike": row_marker(202)})
 
         assert deleted == {"mike": ["✨ Picked for You"]}
-        plex.delete_owned_collection.assert_called_once_with(legacy, "shortlist")
+        plex.delete_owned_collection.assert_called_once_with(legacy)
 
     def test_a_row_with_its_owners_marker_is_left_alone(self, engine_config: EngineConfig, movies, shows):
         healthy = self._row(movies, "mike", "✨ Picked for You" + row_marker(202))
@@ -661,7 +661,7 @@ class TestRemoveRowCollections:
         )
 
         assert removed == ["✨ Picked for You"]  # the other row is left alone
-        plex.delete_owned_collection.assert_called_once_with(drop, "shortlist")
+        plex.delete_owned_collection.assert_called_once_with(drop)
 
     def test_displays_none_removes_every_collection_under_the_label(self, engine_config: EngineConfig, movies, shows):
         from shortlist.engine.delivery import remove_row_collections
@@ -679,7 +679,7 @@ class TestRemoveRowCollections:
         assert removed == ["🔥 Popular", "🔥 Popular"]  # every library
         # The exact objects the SUT selected were the ones deleted — not just "two deletes happened".
         assert plex.delete_owned_collection.call_count == 2
-        plex.delete_owned_collection.assert_has_calls([call(m, "shortlist"), call(s, "shortlist")], any_order=True)
+        plex.delete_owned_collection.assert_has_calls([call(m), call(s)], any_order=True)
 
     def test_dry_run_reports_but_deletes_nothing(self, engine_config: EngineConfig, movies):
         from shortlist.engine.delivery import remove_row_collections
@@ -704,7 +704,7 @@ def _remove_row_plex(collections: list) -> tuple[MagicMock, list, list[str]]:
     plex = MagicMock()
     plex.sections_by_type.return_value = {"movie": section}
     plex.find_owned_collections.return_value = collections
-    plex.delete_owned_collection.side_effect = lambda c, prefix: deleted.append(c.title)
+    plex.delete_owned_collection.side_effect = lambda c: deleted.append(c.title)
     return plex, [section], deleted
 
 

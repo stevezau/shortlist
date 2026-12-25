@@ -13,7 +13,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from loguru import logger
 
@@ -38,6 +38,36 @@ if TYPE_CHECKING:
     from shortlist.engine.requests import AcquisitionGuard, Refusal
     from shortlist.engine.requests_row import RequestLedger
     from shortlist.engine.watchlist_row import WatchlistLedger
+
+
+class FlushDebt(Protocol):
+    """Whether a share-filter write still waits for the flush that makes Plex apply it (`filter_flush`).
+
+    Kept where it outlives the pass: a pass whose flush failed, or a process that died in the wait, leaves it for
+    the next one to pay before it promotes anything.
+    """
+
+    def owed(self) -> bool: ...
+
+    def owe(self) -> None: ...
+
+    def settle(self) -> None: ...
+
+
+class MemoryFlushDebt:
+    """A `FlushDebt` that lasts as long as the process: a direct engine caller's default."""
+
+    def __init__(self) -> None:
+        self._owed = False
+
+    def owed(self) -> bool:
+        return self._owed
+
+    def owe(self) -> None:
+        self._owed = True
+
+    def settle(self) -> None:
+        self._owed = False
 
 
 @dataclass
@@ -159,6 +189,11 @@ class EngineContext:
     # (account id, codes already taken) -> a free code for that account, or None when none is free. Persists the
     # claim; None on direct engine runs, which then claim nothing.
     claim_group_code: Callable[[int, frozenset[int]], int | None] | None = None
+    # (account id) -> deletes its stored verification. Called BEFORE a trim writes, so a process that dies before
+    # the leak check leaves the account untrusted; a clean check records it again (`report.group_verifications`).
+    forget_group_verification: Callable[[int], None] = lambda account_id: None
+    # Set just before every share-filter write and cleared by a flush that succeeded (`filter_flush`).
+    flush_debt: FlushDebt = field(default_factory=MemoryFlushDebt)
     # Slugs of PAUSED users. Pause means "stop showing their row", not "delete it": their collection
     # and label stay on the server so everyone else's exclude still matches, and unpausing is a
     # re-promote rather than a full LLM rebuild. They are absent from every run by definition, so
@@ -238,6 +273,10 @@ class EngineContext:
     #: person in it with a disabled or paused person's requests. None (a direct engine caller) means
     #: `users` is the roster.
     roster: list[UserProfile] | None = None
+
+    def __post_init__(self) -> None:
+        # Wired on the client, so every write is covered, whoever makes it.
+        self.plextv.before_filter_write = self.flush_debt.owe
 
 
 def emit(ctx: EngineContext, slug: str, stage: str, counts: dict, reason: str | None = None) -> None:
