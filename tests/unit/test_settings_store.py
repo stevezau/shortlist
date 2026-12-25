@@ -227,21 +227,22 @@ class TestADroppedSecretStaysInLegacyKeys:
             assert "agregarr.apikey" not in public
             assert "agregarr.url" not in public
 
-    def test_the_purge_is_what_stops_the_leak(self, sessions, tmp_path: Path):
-        """The teeth: BEFORE the purge the orphan really is served in the clear.
-
-        Without this half the test above would pass just as well if `all_public()` had never
-        returned the key at all, and would not notice LEGACY_KEYS being emptied.
-        """
+    def test_the_purge_takes_the_retired_credential_out_of_the_database(self, sessions, tmp_path: Path):
         with sessions() as session:
             store = SettingsStore(session, SecretBox(tmp_path))
             self._orphan(session, "agregarr.apikey", "ag-key-1")
 
-            assert store.all_public()["agregarr.apikey"] == "ag-key-1"  # unredacted, on purpose
-
             store.purge_legacy()
 
-            assert "agregarr.apikey" not in store.all_public()
+            assert session.get(Setting, "agregarr.apikey") is None
+
+    def test_a_row_nothing_declares_is_never_returned(self, sessions, tmp_path: Path):
+        """A secret dropped from SECRET_KEYS without a LEGACY_KEYS entry would otherwise be served in the clear."""
+        with sessions() as session:
+            store = SettingsStore(session, SecretBox(tmp_path))
+            self._orphan(session, "gone.apikey", "gone-key-1")
+
+            assert "gone.apikey" not in store.all_public()
 
     def test_a_live_secret_is_redacted_rather_than_purged(self, sessions, tmp_path: Path):
         """The purge must not take real keys with it — LEGACY_KEYS is an exact-match set, and a

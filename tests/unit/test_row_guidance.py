@@ -47,7 +47,7 @@ class TestInstructionsSplitTheirRow:
 
 class TestTheRowsGuidanceReachesItsGather:
     def test_a_rows_instructions_are_what_its_web_search_is_handed(self):
-        """The wiring from a row to its gather: `pools_for` -> `_candidate_pool` -> `gather_candidates`. Drop
+        """The wiring from a row to its gather: `pools_for` -> `_gather_pool` -> `gather_candidates`. Drop
         any link and the row's search silently runs on the built-in prompt."""
         curator = _NativeCurator()
         policy = make_policy(sources=["llm_web"], cfg_overrides={"web_search_provider": "native"}, curator=curator)

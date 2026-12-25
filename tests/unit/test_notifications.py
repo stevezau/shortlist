@@ -1137,7 +1137,7 @@ class TestRowsWithNoNameForNewcomers:
 
 class TestTheEnforcementAlertCanClearItself:
     """Architecture review, 2026-08-18. `filters_not_enforced` was written to run stats only when
-    NON-EMPTY, while the notification scans the last 50 runs for the first carrying the key — so one
+    NON-EMPTY, while the notification reads the newest run carrying the key — so one
     bad night pinned an error-severity, undismissable card through 49 clean runs afterwards. The
     sibling check (`unhideable_rows`) already solved this by writing on every MEASURED run."""
 

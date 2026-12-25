@@ -164,7 +164,8 @@ describe("OverTimeFields", () => {
     api.listCollections.mockRejectedValueOnce(new Error("boom")).mockResolvedValue([row("a")]);
     renderFields();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Read them again" }));
+    expect(await screen.findByText("Couldn’t read your other rows.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.getByRole("checkbox", { name: "Row a" })).toBeInTheDocument());
   });
 });

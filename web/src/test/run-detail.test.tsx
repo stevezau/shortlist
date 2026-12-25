@@ -679,7 +679,7 @@ describe("RunDetailPage — grouped by library", () => {
   }
 
   it("tells you what a person's row is getting while it is being written", async () => {
-    // An in-place update on a big library runs for minutes (Plex removes titles one at a time).
+    // An in-place update on a big library can run for minutes when it removes several titles.
     // "writing the row to Plex" alone could not say whether that was a new row or ten titles being
     // swapped, so the panel reads the pending change off the live log.
     sarahMidRun({
@@ -1538,12 +1538,12 @@ describe("RunDetailPage — header actions", () => {
     expect(download).toHaveAttribute("download");
   });
 
-  it("starts a new run from Run again and opens it", async () => {
+  it("starts a run of everything, labelled as that, and opens it", async () => {
     getRun.mockResolvedValue(run([]));
     renderDetail();
 
     const header = (await screen.findByRole("heading", { level: 1 })).closest("header")!;
-    await userEvent.click(within(header).getByRole("button", { name: /Run again/ }));
+    await userEvent.click(within(header).getByRole("button", { name: "Run all rows now" }));
 
     expect(startRun).toHaveBeenCalledWith({});
     await waitFor(() => expect(getRun).toHaveBeenCalledWith(42));
@@ -1599,12 +1599,12 @@ describe("RunDetailPage — header actions", () => {
     renderDetail();
 
     const header = (await screen.findByRole("heading", { level: 1 })).closest("header")!;
-    expect(within(header).queryByRole("button", { name: /Run again/ })).toBeNull();
+    expect(within(header).queryByRole("button", { name: "Run all rows now" })).toBeNull();
     expect(within(header).getByRole("button", { name: /Stop run/ })).toBeInTheDocument();
   });
 });
 
-describe("RunDetailPage — Run again starts the new run's page from nothing", () => {
+describe("RunDetailPage — a run started from the page starts the new run's page from nothing", () => {
   const line = (run_id: number, seq: number, user: string) => ({
     seq,
     run_id,
@@ -1636,7 +1636,7 @@ describe("RunDetailPage — Run again starts the new run's page from nothing", (
     renderDetail();
 
     await userEvent.click(await screen.findByRole("button", { name: "Stop run" }));
-    await userEvent.click(await screen.findByRole("button", { name: /Run again/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Run all rows now" }));
 
     expect(await screen.findByRole("button", { name: "Stop run" })).toBeEnabled();
     await userEvent.click(screen.getByRole("tab", { name: /Log/ }));
