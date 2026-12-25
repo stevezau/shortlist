@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import cached_property
@@ -1897,10 +1897,18 @@ def _finalize_run(
         "llm_output_tokens": sum(u.llm_output_tokens for u in report.users),
         "llm_tokens_by_step": tokens_by_step,
         "exa_searches": sum(u.exa_searches for u in report.users),
-        # Cache hits served from the shared 14-day web-search cache. Reported so the UI can read
+        # Cache hits served from the shared web-search cache (`WEB_SEARCH_CACHE_TTL_S`). Reported so the UI can read
         # "1 searched · N from cache" — without it a fully-cached run shows a bare exa_searches:1
         # and looks like the source did nothing (it didn't: the cache did the work).
         "exa_cache_hits": sum(u.exa_cache_hits for u in report.users),
+        # Which sources failed, and for how many people. Written only by a run that gathered for somebody, empty
+        # included: the bell reads the newest run carrying the key, so a clean run clears it and a run that never
+        # searched does not.
+        **(
+            {"failed_sources": dict(Counter(source for u in report.users for source in u.failed_sources))}
+            if any(u.pool_costs or u.failed_sources for u in report.users)
+            else {}
+        ),
         "error": _masked(error or report.error),
         # Every account whose share filter Plex refused this run. These are the reason nothing
         # was promoted, so the UI can say so instead of leaving "Failed" unexplained (issue #1).

@@ -34,7 +34,7 @@ import {
   type ChangeMode,
   type NameLookup,
 } from "@/lib/describe-change";
-import { triggerLabel } from "@/lib/format";
+import { triggerLabel, people, plural } from "@/lib/format";
 import { useJobLabels } from "@/lib/job-activity";
 import {
   useCollections,
@@ -43,6 +43,7 @@ import {
   useSettings,
   useUsers,
 } from "@/lib/queries";
+import { themedName } from "@/lib/collections";
 import { rowDisplayName } from "@/lib/run-rows";
 import type { AuditEvent, Run } from "@/lib/types";
 import { personName } from "@/lib/user-names";
@@ -96,7 +97,7 @@ function groupHeading(
     const run = runs.get(runId);
     const dry = run ? run.dry_run : events.every((e) => e.message.dry_run === true);
     const facts = run
-      ? [longDateTime(run.started_at), triggerLabel(run.trigger), `${peopleIn(run)} ${peopleIn(run) === 1 ? "person" : "people"}`]
+      ? [longDateTime(run.started_at), triggerLabel(run.trigger), people(peopleIn(run))]
       : [longDateTime(first.ts)];
     if (dry) facts.push("dry run · nothing written");
     return { label: `Run #${runId}`, facts };
@@ -183,7 +184,7 @@ function RetentionNote({ months }: { months: number | undefined }) {
   if (months === undefined) return null;
   return (
     <p className="text-sm text-muted-foreground">
-      {months > 0 ? `Kept for ${months} ${months === 1 ? "month" : "months"}.` : "Kept forever."}{" "}
+      {months > 0 ? `Kept for ${plural(months, "month")}.` : "Kept forever."}{" "}
       <Link to="/settings#advanced" className="text-accent-foreground underline underline-offset-4">
         Change in Settings → System
       </Link>
@@ -212,7 +213,7 @@ export function ChangesOnPlex() {
   const [opened, setOpened] = useState<ChangeLine | null>(null);
 
   const names = useMemo<NameLookup>(() => {
-    const rows = new Map((collections.data ?? []).map((c) => [c.slug, rowDisplayName(c.name || c.fallback_name)]));
+    const rows = new Map((collections.data ?? []).map((c) => [c.slug, rowDisplayName(themedName(c, c.name || c.fallback_name))]));
     const people = new Map((users.data ?? []).map((u) => [u.slug, personName(u)]));
     return { row: (slug) => rows.get(slug) || undefined, person: (slug) => people.get(slug) || undefined };
   }, [collections.data, users.data]);
@@ -382,7 +383,7 @@ export function ChangesOnPlex() {
       {events.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
           <span role="status">
-            Showing {shownCount} of {totalCount} {totalCount === 1 ? "change" : "changes"}
+            Showing {shownCount} of {plural(totalCount, "change")}
             {changes.hasNextPage ? " loaded so far" : ""}
           </span>
           {changes.hasNextPage && (

@@ -3,6 +3,7 @@ import { ListChecks, Lock } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { AiRowSection } from "@/components/rows/ai-row-section";
 import { AiTryIt } from "@/components/rows/ai-try-it";
@@ -41,12 +42,12 @@ import { TemplateVarsHint } from "@/components/rows/template-vars-hint";
 import { Segmented } from "@/components/segmented";
 import { RefreshDaysField } from "@/components/settings/refresh-days-field";
 import { IdleHoldField } from "@/components/settings/idle-hold-field";
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { RowSizeField } from "@/components/row-size-field";
-import { apiErrorMessage } from "@/lib/api";
 import { blankInput, hasUnsavedChanges, OVER_TIME_DEFAULTS, toInput } from "@/lib/collections";
 import { DEFAULT_ROW_SLUG } from "@/lib/constants";
 import { LIBRARY_NAME } from "@/lib/placeholders";
@@ -905,7 +906,7 @@ export function RowEditor({
                   <div role="alert" className="space-y-2 text-sm">
                     <p className="text-destructive-text">Couldn’t load the audience. Your saved audience is unchanged.</p>
                     <Button type="button" variant="outline" size="sm" onClick={onRetryAudience}>
-                      Retry audience
+                      Try again
                     </Button>
                   </div>
                 ) : audienceState === "loading" ? (
@@ -1045,11 +1046,10 @@ export function RowEditor({
               )}
               {shown.has("sorted_by") && (
                 <div data-setting="sorted_by" className="space-y-2 border-t pt-4">
-                  <Label>Who sorts this row</Label>
                   <Segmented
+                    legend="Who sorts this row"
                     value={input.sorted_by}
                     onChange={(sorted_by) => set({ sorted_by })}
-                    ariaLabel="Who sorts this row"
                     options={[
                       { value: "shortlist", label: "Shortlist" },
                       { value: "plex", label: "Plex" },
@@ -1064,12 +1064,11 @@ export function RowEditor({
               )}
               {shown.has("pick_order") && (
                 <div data-setting="pick_order" className="space-y-2 border-t pt-4">
-                  <Label>What order the titles appear in</Label>
                   <Segmented
+                    legend="What order the titles appear in"
                     // No order is selected while Plex sorts a row set to one it cannot apply.
                     value={plexOrderMissing ? null : input.pick_order}
                     onChange={(pick_order) => set({ pick_order })}
-                    ariaLabel="How the titles in this row are ordered"
                     options={(
                       [
                         { value: "best", label: "Best match" },
@@ -1107,7 +1106,7 @@ export function RowEditor({
                   {shown.has("rated_by") && (
                     <div data-setting="rated_by" className="space-y-1.5 rounded-md bg-elevated p-3">
                       <Label htmlFor="row-rating-source">Rated by</Label>
-                      <select
+                      <Select
                         id="row-rating-source"
                         value={ratingSource}
                         onChange={(e) =>
@@ -1116,17 +1115,17 @@ export function RowEditor({
                           })
                         }
                         disabled={saveSettings.isPending}
-                        className="h-9 w-56 max-w-full rounded-md border bg-background px-3 text-sm"
+                        className="w-56"
                       >
                         {RATING_SOURCES.map((source) => (
                           <option key={source} value={source}>
                             {RATING_LABELS[source]}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                       {saveSettings.isPending && <p role="status" className="text-xs text-muted-foreground">Saving global rating source…</p>}
                       {saveSettings.isSuccess && <p role="status" className="text-xs text-success">Global rating source saved.</p>}
-                      {saveSettings.isError && <p role="alert" className="text-xs text-destructive-text">{apiErrorMessage(saveSettings.error, "Couldn’t save the global rating source. Try again.")}</p>}
+                      {saveSettings.isError && <MutationAlert error={saveSettings.error} fallback="Couldn’t save the global rating source. Try again." className="text-xs" />}
                       <p className="text-xs text-muted-foreground">
                         {ratingSource === "tmdb"
                           ? "IMDb, Trakt, Rotten Tomatoes and Metacritic scores come from MDBList (key in Settings → Connections). TMDB scores need no setup."
@@ -1288,8 +1287,8 @@ export function RowEditor({
                   </span>
                 </summary>
                 <div className="space-y-4 pt-4">
-                  <div data-setting="placement" className="space-y-3 border-t pt-4">
-                    <Label>Where it shows</Label>
+                  <fieldset data-setting="placement" className="space-y-3 border-t pt-4">
+                    <legend className="text-sm font-medium">Where it shows</legend>
                     <PlacementToggles
                       placement={input.placement}
                       placementFriends={input.placement_friends}
@@ -1299,7 +1298,7 @@ export function RowEditor({
                         set({ placement, placement_friends: placementFriends })
                       }
                     />
-                  </div>
+                  </fieldset>
                   <div data-setting="hub_anchor" className="space-y-2 border-t pt-4">
                     <span className="text-sm font-medium">Position in the Recommended shelf</span>
                     <p className="text-sm text-muted-foreground">
@@ -1389,14 +1388,10 @@ export function RowEditor({
             )}
 
             {save.isError && (
-              <p role="alert" className="text-sm text-destructive-text">
-                {apiErrorMessage(save.error, "Couldn’t save this row. Try again.")}
-              </p>
+              <MutationAlert error={save.error} fallback="Couldn’t save this row. Try again." />
             )}
             {saveTheme.isError && (
-              <p role="alert" className="text-sm text-destructive-text">
-                {apiErrorMessage(saveTheme.error, "Couldn’t save this row’s list. Try again.")}
-              </p>
+              <MutationAlert error={saveTheme.error} fallback="Couldn’t save this row’s list. Try again." />
             )}
             {aiBlocked && (
               <p role="status" className="text-sm text-warning">

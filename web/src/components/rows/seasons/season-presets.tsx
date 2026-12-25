@@ -1,11 +1,13 @@
 import { ChevronRight, Plus, Search } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
+import { ErrorState } from "@/components/query-boundary";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { apiErrorMessage } from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import { useSeasonPresets, useSeasonPreview } from "@/lib/queries";
 import { previewInput } from "@/lib/season-draft";
 import { selectedClass, unselectedClass } from "@/lib/selected";
@@ -43,7 +45,7 @@ export function SeasonPresets({
   const [category, setCategory] = useState<Category>("all");
   const [showAll, setShowAll] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
-  const [error, setError] = useState<{ key: string; message: string } | null>(null);
+  const [error, setError] = useState<{ key: string; cause: unknown } | null>(null);
   // Guard before the next render as well as disabling the buttons, so a double click saves once.
   const pending = useRef(false);
   const searchId = useId();
@@ -64,10 +66,7 @@ export function SeasonPresets({
     try {
       await onAdd(preset);
     } catch (cause) {
-      setError({
-        key: preset.key,
-        message: apiErrorMessage(cause, "Couldn’t add this season. Check Shortlist is running, then try again."),
-      });
+      setError({ key: preset.key, cause });
     } finally {
       pending.current = false;
       setAdding(null);
@@ -100,10 +99,12 @@ export function SeasonPresets({
               <Skeleton className="h-28 w-full" />
             </div>
           ) : presets.isError ? (
-            <div className="flex flex-wrap items-center gap-3 text-sm">
-              <p>Couldn’t load the ready-made seasons. Check Shortlist is running, then try again.</p>
-              <Button type="button" variant="outline" size="sm" onClick={() => void presets.refetch()}>Retry</Button>
-            </div>
+            <ErrorState
+              compact
+              error={presets.error}
+              message="Couldn’t load the ready-made seasons. Check Shortlist is running, then try again."
+              onRetry={() => void presets.refetch()}
+            />
           ) : presets.data.length === 0 ? (
             <p className="text-sm text-muted-foreground">You've added every ready-made season.</p>
           ) : (
@@ -159,7 +160,7 @@ export function SeasonPresets({
                       row={row}
                       busy={adding !== null}
                       adding={adding === preset.key}
-                      error={error?.key === preset.key ? error.message : null}
+                      failure={error?.key === preset.key ? error : null}
                       onAdd={() => void add(preset)}
                       onCustomise={() => onCustomise(preset)}
                     />
@@ -184,12 +185,12 @@ export function SeasonPresets({
   );
 }
 
-function PresetItem({ preset, row, busy, adding, error, onAdd, onCustomise }: {
+function PresetItem({ preset, row, busy, adding, failure, onAdd, onCustomise }: {
   preset: SeasonPreset;
   row: SeasonRow;
   busy: boolean;
   adding: boolean;
-  error: string | null;
+  failure: { cause: unknown } | null;
   onAdd: () => void;
   onCustomise: () => void;
 }) {
@@ -224,11 +225,19 @@ function PresetItem({ preset, row, busy, adding, error, onAdd, onCustomise }: {
       {sample.length > 0 && <p className="text-xs text-muted-foreground">In your library: {sample.join(" · ")}</p>}
       {needsShows && <p className="text-sm text-muted-foreground">Films only. Customise this selection to add shows for your TV row.</p>}
       {preset.note && <p className="max-w-prose text-xs text-muted-foreground">{preset.note}</p>}
-      {error && (
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <p role="alert" className="text-destructive-text">{error} Customise to change the name or selection.</p>
-          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onAdd}>Retry</Button>
-        </div>
+      {failure && (
+        <>
+          <MutationAlert
+            error={failure.cause}
+            fallback="Couldn’t add this season. Check Shortlist is running, then try again."
+            onRetry={onAdd}
+            retryDisabled={busy}
+          />
+          {/* The server refuses with a 422 only what another name or selection would fix. */}
+          {failure.cause instanceof ApiError && failure.cause.status === 422 && (
+            <p className="text-sm text-muted-foreground">Customise to change the name or selection.</p>
+          )}
+        </>
       )}
     </li>
   );

@@ -760,7 +760,7 @@ class TestSystemResponseShapes:
             def sections(self):
                 raise TimeoutError("PMS is busy")
 
-            def list_owned_collections(self, prefix):
+            def list_owned_collections(self):
                 raise TimeoutError("PMS is busy")
 
         monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)

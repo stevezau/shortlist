@@ -129,24 +129,7 @@ beforeEach(() => {
   toastError.mockClear();
 });
 
-describe("ActivityIndicator toasts", () => {
-  beforeEach(() => {
-    getJobCatalog.mockResolvedValue([
-      { kind: "backup.take", label: "Back up the database" },
-    ]);
-  });
-
-  it("shows no button while nothing is running or queued, and keeps observing the queue", async () => {
-    // The Activity nav item goes to the same place, so an idle icon was a duplicate. The component
-    // stays mounted, so the toasts still fire for work that starts and ends between polls.
-    const { poll } = await renderIndicator([job({ id: 1, status: "done" })]);
-
-    expect(screen.queryByRole("button", { name: /Background work/ })).toBeNull();
-
-    await poll([job({ id: 2, status: "done", detail: "Removed 2 rows" })]);
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
-  });
-
+describe("ActivityIndicator", () => {
   it("shows the button, with a count, while a job is in flight", async () => {
     await renderIndicator([job({ id: 3, status: "running" })]);
 
@@ -163,146 +146,13 @@ describe("ActivityIndicator toasts", () => {
     expect(getJobs).toHaveBeenCalledWith(undefined, 30, undefined, true);
   });
 
-  it("stays silent on the first poll, however much history it loads", async () => {
-    // Otherwise opening any page announces every job the server ran yesterday. This — not the shape
-    // of jobTransitions — is what keeps first load quiet, so it has to be asserted here.
-    await renderIndicator([
-      job({ id: 1, status: "done" }),
-      job({ id: 2, status: "done" }),
-      job({ id: 3, status: "failed", error: "Plex is down" }),
-    ]);
+  it("leaves the toasts to the app shell, which mounts it twice", async () => {
+    const { poll } = await renderIndicator();
 
-    await waitFor(() => expect(getJobCatalog).toHaveBeenCalled());
+    await poll([job({ id: 7, status: "done" }), job({ id: 8, status: "failed", error: "Plex is down" })]);
+
     expect(toastSuccess).not.toHaveBeenCalled();
     expect(toastError).not.toHaveBeenCalled();
-    expect(toastLoading).not.toHaveBeenCalled();
-  });
-
-  it("announces a job that finished between two polls", async () => {
-    // The idle poll is 30s and most jobs finish in well under a second, so the queue is routinely
-    // read for the first time AFTER the work is done. That is the common case for "I disabled someone
-    // and the cleanup ran", and it used to produce no toast at all.
-    const { poll } = await renderIndicator();
-
-    await poll([job({ id: 7, status: "done", detail: "Removed 2 rows" })]);
-
-    await waitFor(() =>
-      expect(toastSuccess).toHaveBeenCalledWith("Back up the database", {
-        id: "job-7",
-        description: "Removed 2 rows",
-      }),
-    );
-  });
-
-  it("announces a failure the same way", async () => {
-    const { poll } = await renderIndicator();
-
-    await poll([job({ id: 8, status: "failed", error: "Plex is down" })]);
-
-    await waitFor(() =>
-      expect(toastError).toHaveBeenCalledWith("Back up the database", {
-        id: "job-8",
-        description: "Plex is down",
-      }),
-    );
-  });
-
-  it("says a job started, then says how it ended — not both at once", async () => {
-    const { poll } = await renderIndicator();
-
-    await poll([job({ id: 9, status: "running" })]);
-    await waitFor(() => expect(toastLoading).toHaveBeenCalledTimes(1));
-    expect(toastSuccess).not.toHaveBeenCalled();
-
-    await poll([job({ id: 9, status: "done", detail: "All good" })]);
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalledTimes(1));
-    // Same toast id, so the spinner is REPLACED rather than stacking a second card.
-    expect(toastSuccess.mock.calls[0]?.[1]).toMatchObject({ id: "job-9" });
-    expect(toastLoading).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not pop a spinner toast for a job the timer started, only for work someone asked for", async () => {
-    // A privacy sync fires every 30 minutes on its own cron; its spinner toast landed on whatever
-    // page was open and covered it. The header badge still shows it running.
-    const { poll } = await renderIndicator();
-
-    await poll([job({ id: 10, kind: "privacy.sync", status: "running", payload: { scheduled: true } })]);
-    await act(async () => {});
-    expect(toastLoading).not.toHaveBeenCalled();
-
-    await poll([job({ id: 11, kind: "privacy.sync", status: "running", payload: {} })]);
-    await waitFor(() => expect(toastLoading).toHaveBeenCalledTimes(1));
-  });
-});
-
-describe("ActivityIndicator — not announcing the same decision twice", () => {
-  beforeEach(() => {
-    getJobCatalog.mockResolvedValue([
-      { kind: "user.cleanup", label: "Remove a disabled person's rows" },
-    ]);
-  });
-
-  it("stays quiet when a per-user job SUCCEEDS — the page already said so by name", async () => {
-    // Turning someone off already toasts "Turning off sarah…" then "sarah is off". Adding "Remove a
-    // disabled person's rows · Removed 0 row(s) for sarah" is a second, vaguer toast for one
-    // decision, naming the machinery instead of the person.
-    const { poll } = await renderIndicator();
-
-    await poll([
-      job({
-        id: 5,
-        kind: "user.cleanup",
-        status: "done",
-        detail: "Removed 0 row(s)",
-      }),
-    ]);
-
-    expect(toastSuccess).not.toHaveBeenCalled();
-  });
-
-  it("stays quiet for the queued steps of turning a person off, but not for another change", async () => {
-    const { poll } = await renderIndicator();
-
-    await poll([
-      job({
-        id: 5,
-        kind: "assistant.converge",
-        status: "done",
-        payload: { steps: [{ kind: "user.cleanup" }, { kind: "privacy.sync" }] },
-      }),
-    ]);
-    expect(toastSuccess).not.toHaveBeenCalled();
-
-    await poll([job({ id: 6, kind: "assistant.converge", status: "done", payload: { steps: [{ kind: "privacy.sync" }] } })]);
-    expect(toastSuccess).toHaveBeenCalledTimes(1);
-  });
-
-  it("puts up no spinner toast for a per-user job, since nothing would ever take it down", async () => {
-    const { poll } = await renderIndicator();
-
-    await poll([job({ id: 7, kind: "user.cleanup", status: "queued" })]);
-    await poll([job({ id: 7, kind: "user.cleanup", status: "running" })]);
-    await poll([job({ id: 7, kind: "user.cleanup", status: "done" })]);
-    await act(async () => {});
-
-    expect(screen.queryByRole("button", { name: /Background work/ })).toBeNull();
-    expect(toastLoading).not.toHaveBeenCalled();
-  });
-
-  it("still announces a per-user job that FAILS", async () => {
-    // Nothing else would ever tell you the cleanup didn't work.
-    const { poll } = await renderIndicator();
-
-    await poll([
-      job({
-        id: 6,
-        kind: "user.cleanup",
-        status: "failed",
-        error: "Plex is down",
-      }),
-    ]);
-
-    await waitFor(() => expect(toastError).toHaveBeenCalled());
   });
 });
 

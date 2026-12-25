@@ -40,7 +40,7 @@ class CuratorModelChoices:
     """Safe outcome of asking an already configured provider for model identifiers."""
 
     provider: str
-    availability: Literal["available", "disabled", "unsupported", "unavailable"]
+    availability: Literal["available", "disabled", "unavailable"]
     models: list[str]
 
 
@@ -166,21 +166,14 @@ def read_curator_models(provider: str, kwargs: dict[str, object]) -> CuratorMode
         kwargs: Server-owned client configuration from the settings store.
 
     Returns:
-        A bounded-status result; unavailable and unsupported are distinct from a successful empty list.
+        A bounded-status result; unavailable is distinct from a successful empty list.
     """
     if provider in ("", "none", "null"):
         return CuratorModelChoices(provider=provider, availability="disabled", models=[])
     try:
         from shortlist.engine.curator import make_curator
 
-        lister = getattr(make_curator(provider, **kwargs), "list_models", None)
-    except Exception as error:
-        logger.info("curator model list unavailable ({})", type(error).__name__)
-        return CuratorModelChoices(provider=provider, availability="unavailable", models=[])
-    if not callable(lister):
-        return CuratorModelChoices(provider=provider, availability="unsupported", models=[])
-    try:
-        models = list(lister())
+        models = list(make_curator(provider, **kwargs).list_models())
     except Exception as error:
         logger.info("curator model list unavailable ({})", type(error).__name__)
         return CuratorModelChoices(provider=provider, availability="unavailable", models=[])

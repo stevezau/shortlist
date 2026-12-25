@@ -21,7 +21,7 @@ import respx
 from shortlist.engine.curator import NullCurator, make_curator
 from shortlist.engine.curator import openai_compatible as openai_compatible_module
 from shortlist.engine.curator.anthropic import AnthropicCurator
-from shortlist.engine.curator.base import parse_web_titles
+from shortlist.engine.curator.base import CuratorError, parse_web_titles
 from shortlist.engine.curator.google import GoogleCurator
 from shortlist.engine.curator.openai import DEFAULT_MODEL as OPENAI_DEFAULT_MODEL
 from shortlist.engine.curator.openai import OpenAICurator
@@ -189,16 +189,15 @@ class TestAnthropicCurator:
         system = curator._client.messages.create.call_args.kwargs["system"]
         assert "The server owner adds, for this row: Nothing aimed at kids." in system
 
-    def test_recommend_web_degrades_to_empty_list_on_api_error(self):
+    def test_recommend_web_raises_curator_error_on_api_error(self):
         curator = make_curator("anthropic", api_key="sk-ant-test")
         curator._client = MagicMock()
         curator.last_tokens = 4242  # an earlier call's count, which a failed call must not report as its own
         request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
         curator._client.messages.create.side_effect = anthropic.APIConnectionError(request=request)
 
-        titles = curator.recommend_web(make_profile(), [], k=5)
-
-        assert titles == []
+        with pytest.raises(CuratorError):
+            curator.recommend_web(make_profile(), [], k=5)
         assert curator.last_tokens == 0
 
     def test_complete_returns_joined_text_and_records_tokens(self):
@@ -226,14 +225,15 @@ class TestAnthropicCurator:
         curator.complete("system", "user", max_tokens=8000)
         assert curator._client.messages.create.call_args.kwargs["max_tokens"] == 8000
 
-    def test_complete_degrades_to_empty_string_on_api_error(self):
+    def test_complete_raises_curator_error_on_api_error(self):
         curator = make_curator("anthropic", api_key="sk-ant-test")
         curator._client = MagicMock()
         curator.last_tokens = 4242
         request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
         curator._client.messages.create.side_effect = anthropic.APIConnectionError(request=request)
 
-        assert curator.complete("system", "user") == ""
+        with pytest.raises(CuratorError):
+            curator.complete("system", "user")
         assert curator.last_tokens == 0
 
     def test_missing_extra_raises_import_error_naming_it(self, monkeypatch):
@@ -369,7 +369,8 @@ class TestOpenAIReasoningEffort:
             body=None,
         )
 
-        assert curator.recommend_web(make_profile(), [], k=5) == []
+        with pytest.raises(CuratorError):
+            curator.recommend_web(make_profile(), [], k=5)
 
         assert curator._client.responses.create.call_count == 1
         assert curator._reasoning_supported is True
@@ -467,14 +468,15 @@ class TestOpenAICurator:
         system = curator._client.responses.create.call_args.kwargs["instructions"]
         assert "The server owner adds, for this row: Nothing aimed at kids." in system
 
-    def test_recommend_web_degrades_to_empty_list_on_api_error(self):
+    def test_recommend_web_raises_curator_error_on_api_error(self):
         curator = make_curator("openai", api_key="sk-test")
         curator._client = MagicMock()
         curator.last_tokens = 4242
         request = httpx.Request("POST", "https://api.openai.com/v1/responses")
         curator._client.responses.create.side_effect = openai.APIConnectionError(request=request)
 
-        assert curator.recommend_web(make_profile(), [], k=5) == []
+        with pytest.raises(CuratorError):
+            curator.recommend_web(make_profile(), [], k=5)
         assert curator.last_tokens == 0
 
     @staticmethod
@@ -496,7 +498,8 @@ class TestOpenAICurator:
         curator._client = MagicMock()
         curator._client.responses.create.side_effect = self._no_answer(kind)
 
-        assert curator.recommend_web(make_profile(), [], k=5) == []
+        with pytest.raises(CuratorError):
+            curator.recommend_web(make_profile(), [], k=5)
 
         assert curator._client.responses.create.call_count == 1
         assert curator._schema_supported is True
@@ -513,7 +516,8 @@ class TestOpenAICurator:
             "refused", response=httpx.Response(status, request=request), body=None
         )
 
-        assert curator.recommend_web(make_profile(), [], k=5) == []
+        with pytest.raises(CuratorError):
+            curator.recommend_web(make_profile(), [], k=5)
 
         assert curator._client.responses.create.call_count == 1
         assert curator._schema_supported is True
@@ -524,7 +528,8 @@ class TestOpenAICurator:
         curator._client = MagicMock()
         curator._client.responses.create.side_effect = TestOpenAIReasoningEffort._bad_request("prompt is too long")
 
-        assert curator.recommend_web(make_profile(), [], k=5) == []
+        with pytest.raises(CuratorError):
+            curator.recommend_web(make_profile(), [], k=5)
 
         assert curator._client.responses.create.call_count == 2
         assert curator._schema_supported is True
@@ -578,14 +583,15 @@ class TestOpenAICurator:
         assert sent["max_completion_tokens"] == 8000
         assert "max_tokens" not in sent
 
-    def test_complete_degrades_to_empty_string_on_api_error(self):
+    def test_complete_raises_curator_error_on_api_error(self):
         curator = make_curator("openai", api_key="sk-test")
         curator._client = MagicMock()
         curator.last_tokens = 4242
         request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
         curator._client.chat.completions.create.side_effect = openai.APIConnectionError(request=request)
 
-        assert curator.complete("system", "user") == ""
+        with pytest.raises(CuratorError):
+            curator.complete("system", "user")
         assert curator.last_tokens == 0
 
 
@@ -763,7 +769,8 @@ class TestGoogleCurator:
         curator._client = MagicMock()
         curator._client.models.generate_content.side_effect = make_error()
 
-        assert curator.recommend_web(make_profile(), [], k=5) == []
+        with pytest.raises(CuratorError):
+            curator.recommend_web(make_profile(), [], k=5)
 
         assert curator._client.models.generate_content.call_count == 1
         assert curator._schema_supported is True
@@ -774,7 +781,8 @@ class TestGoogleCurator:
         curator._client = MagicMock()
         curator._client.models.generate_content.side_effect = gerrors.ClientError(code, {"error": {"status": "DENIED"}})
 
-        assert curator.recommend_web(make_profile(), [], k=5) == []
+        with pytest.raises(CuratorError):
+            curator.recommend_web(make_profile(), [], k=5)
 
         assert curator._client.models.generate_content.call_count == 1
         assert curator._schema_supported is True
@@ -787,7 +795,8 @@ class TestGoogleCurator:
             400, {"error": {"status": "INVALID_ARGUMENT"}}
         )
 
-        assert curator.recommend_web(make_profile(), [], k=5) == []
+        with pytest.raises(CuratorError):
+            curator.recommend_web(make_profile(), [], k=5)
 
         assert curator._client.models.generate_content.call_count == 2
         assert curator._schema_supported is True
@@ -813,8 +822,8 @@ class TestGoogleCurator:
         curator._client = MagicMock()
         curator.last_tokens = 4242
         curator._client.models.generate_content.side_effect = RuntimeError("boom ?key=AIzaSyDSECRETVALUE")
-        with captured_logs("WARNING") as records:
-            assert curator.recommend_web(make_profile(), [], k=5) == []
+        with captured_logs("WARNING") as records, pytest.raises(CuratorError):
+            curator.recommend_web(make_profile(), [], k=5)
         captured = "".join(r["message"] for r in records)
         assert curator.last_tokens == 0
         assert "AIzaSyDSECRETVALUE" not in captured
@@ -873,8 +882,8 @@ class TestGoogleCurator:
         curator._client = MagicMock()
         curator.last_tokens = 4242
         curator._client.models.generate_content.side_effect = RuntimeError("boom ?key=AIzaSyDSECRETVALUE")
-        with captured_logs("WARNING") as records:
-            assert curator.complete("system", "user") == ""
+        with captured_logs("WARNING") as records, pytest.raises(CuratorError):
+            curator.complete("system", "user")
         captured = "".join(r["message"] for r in records)
         assert curator.last_tokens == 0
         assert "AIzaSyDSECRETVALUE" not in captured
@@ -908,7 +917,8 @@ def test_a_failed_call_leaves_neither_count_of_an_earlier_call(provider: str, me
     curator.last_tokens = 4242
     curator.last_output_tokens = 42
 
-    call()
+    with pytest.raises(CuratorError):
+        call()
 
     assert (curator.last_tokens, curator.last_output_tokens) == (0, 0)
 

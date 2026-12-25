@@ -20,6 +20,7 @@ from shortlist.engine.models import (
     RowSpec,
 )
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
+from tests.unit.candidates_support import FakeCurator
 from tests.unit.pipeline_support import (
     _ranked,
     ctx,  # noqa: F401,
@@ -289,7 +290,7 @@ class TestPerRowOverrides:
 
         Reported 2026-08-04: a show the person had started kept appearing in a row set to 0%
         already-watched. It was doing what it was told — until 1.2, "already-watched" for a SHOW meant
-        finished (>=80%, or a length-scaled floor of ~3 episodes), so one episode in was, to the row,
+        finished (a length-scaled floor of ~3 episodes), so one episode in was, to the row,
         a fresh discovery. Plex disagrees: its own watched filter returns a show from episode one.
         """
         show_section = MagicMock()
@@ -384,8 +385,8 @@ class TestPerRowOverrides:
         assert ctx.tmdb.suggestions.call_count == 1, "a 0% row and a 0% unstarted-only row must share one pool"
 
     def test_rewatch_works_for_shows_where_finished_is_a_different_predicate(self, ctx: EngineContext, mock_plextv):
-        """For movies "finished" is any watch; for shows it is the `watched_show_pct` fraction plus a
-        length-scaled floor (`watched_titles`) — a different predicate, so a different cell."""
+        """For movies "finished" is any watch; for shows it is the length-scaled
+        floor in `watched_titles` — a different predicate, so a different cell."""
         show_section = MagicMock()
         show_section.type = "show"
         show_section.title = "TV Shows"
@@ -996,11 +997,11 @@ class TestSharedRowsAndRunControl:
         source's tokens into the user total AND under its own step bucket. Ranking/pick selection is
         code (picker.build_picks) with no LLM, so there is no 'curate' step and no per-row token spend."""
 
-        class _WebCurator:
+        class _WebCurator(FakeCurator):
             supports_native_web_search = True
             last_tokens = 0
 
-            def recommend_web(self, profile, seeds, k, *, guidance=None):
+            def recommend_web(self, profile, seeds, k, *, guidance=None, taste=None):
                 # Set BY the call, as every real provider does. A value left over from before the call
                 # is exactly what a failed call reads back, and it is no longer billed.
                 self.last_tokens = 50

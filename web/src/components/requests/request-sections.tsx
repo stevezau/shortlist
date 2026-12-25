@@ -276,7 +276,7 @@ export function WaitingSection({
           // reach however far down a long queue the ticked rows are.
           className={
             selectedPending.length > 0
-              ? "fixed bottom-4 left-4 right-4 z-20 mx-auto flex max-w-3xl flex-wrap items-center gap-3 rounded-xl border border-border-strong bg-elevated px-4 py-3 shadow-elevated md:left-[calc(15rem+1rem)] md:right-8"
+              ? "fixed bottom-4 left-4 right-4 z-20 mx-auto flex max-w-3xl flex-wrap items-center gap-3 rounded-xl border border-border-strong bg-elevated px-4 py-3 shadow-elevated md:left-[calc(var(--sidebar-width)+1rem)] md:right-8"
               : "hidden"
           }
         >

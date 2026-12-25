@@ -53,7 +53,6 @@ USER_KEYS = {
     "last_run_at",
     "picks_watched_30d",
     "last_pick_watched_at",
-    "preview_titles",
     "unhidden_rows",
     "departed",
 }
@@ -130,7 +129,7 @@ class TestUsersApi:
         # all, so it was removed rather than left looking enforced.
         r = client.patch(f"/api/users/{target['id']}", json={"enabled": True, "prefs": {"excluded_genres": ["Horror"]}})
         assert r.status_code == 200
-        assert set(r.json()) == USER_KEYS, "the PATCH renders the same person as the list"
+        assert set(r.json()) == USER_KEYS | {"queued"}, "the PATCH renders the same person as the list"
         assert r.json()["enabled"] is True
         assert r.json()["prefs"]["excluded_genres"] == ["Horror"]
 
@@ -543,7 +542,7 @@ class TestUsersApi:
         plex.find_owned_collections.side_effect = lambda s, label: (
             [SimpleNamespace(title="✨ Picked for You" + row_marker(0))] if label == f"shortlist_{slug}" else []
         )
-        plex.delete_owned_collection.side_effect = lambda c, prefix: deleted.append(c.title)
+        plex.delete_owned_collection.side_effect = lambda c: deleted.append(c.title)
         ctx = SimpleNamespace(plex=plex, config=EngineConfig())
         monkeypatch.setattr(client.app.state.run_service, "build_context", lambda **kw: ctx)
 
@@ -642,14 +641,14 @@ class TestUsersApi:
         plex = MagicMock()
         plex.sections.return_value = [SimpleNamespace(title="Movies", key="1", type="movie")]
         plex.find_owned_collections.side_effect = lambda section, label: [SimpleNamespace(title=label, _label=label)]
-        plex.delete_owned_collection.side_effect = lambda collection, prefix: removed_labels.append(collection._label)
+        plex.delete_owned_collection.side_effect = lambda collection: removed_labels.append(collection._label)
         ctx = SimpleNamespace(plex=plex, config=EngineConfig())
         monkeypatch.setattr(client.app.state.run_service, "build_context", lambda **kw: ctx)
 
         # Enable all -> everyone on, and NOTHING removed from Plex.
         r = client.post("/api/users/set-enabled", json={"enabled": True})
         assert r.status_code == 200 and r.json()["enabled"] is True
-        assert set(r.json()) == {"updated", "cleaned", "enabled"}
+        assert set(r.json()) == {"updated", "cleaned", "enabled", "queued"}
         assert all(u["enabled"] for u in client.get("/api/users").json())
         assert removed_labels == []  # enabling never triggers a Plex write
 
@@ -2004,53 +2003,34 @@ class TestUserUpdateEvents:
         )
 
 
-def _seed_user_with_runs(session, slug: str, finished: datetime, *, account_id: int) -> list[str]:
-    """A user with two runs; only the LATER run's top three picks (by rank) may reach the preview."""
-    from shortlist.server.db.models import PickRow, Run, RunUser
+def _seed_user_with_runs(session, slug: str, finished: datetime, *, account_id: int) -> None:
+    """A user with two runs, the later of which finished a day before ``finished``."""
+    from shortlist.server.db.models import Run, RunUser
 
     user = User(plex_account_id=account_id, username=slug, slug=slug)
     session.add(user)
     session.flush()
-    runs = []
     for offset in (2, 1):
         run = Run(trigger="manual", status="ok", finished_at=finished - timedelta(days=offset))
         session.add(run)
         session.flush()
         session.add(RunUser(run_id=run.id, user_id=user.id, status="ok"))
-        runs.append(run)
-    for run, tag in zip(runs, ("old", "new"), strict=True):
-        for rank in (4, 1, 3, 2):
-            session.add(
-                PickRow(
-                    run_id=run.id,
-                    user_id=user.id,
-                    tmdb_id=rank,
-                    media_type="movie",
-                    rating_key=rank,
-                    rank=rank,
-                    title=f"{slug}-{tag}-{rank}",
-                )
-            )
-    return [f"{slug}-new-{rank}" for rank in (1, 2, 3)]
 
 
 class TestUsersListQueries:
-    def test_the_list_reports_last_run_time_and_a_three_title_preview_per_person(self, client: TestClient):
+    def test_the_list_reports_last_run_time_per_person(self, client: TestClient):
         finished = datetime(2026, 6, 1, 12, tzinfo=UTC)
         with client.app.state.sessions() as session:
-            expected = {
-                slug: _seed_user_with_runs(session, slug, finished, account_id=account_id)
-                for account_id, slug in enumerate(("ann", "bob", "cy"), start=900000)
-            }
+            seeded = ("ann", "bob", "cy")
+            for account_id, slug in enumerate(seeded, start=900000):
+                _seed_user_with_runs(session, slug, finished, account_id=account_id)
             session.commit()
 
         users = {u["username"]: u for u in client.get("/api/users").json()}
 
-        for slug, preview in expected.items():
-            assert users[slug]["preview_titles"] == preview
+        for slug in seeded:
             assert users[slug]["last_run_at"] == (finished - timedelta(days=1)).isoformat()
         for slug in ("sarah", "mike"):
-            assert users[slug]["preview_titles"] == []
             assert users[slug]["last_run_at"] is None
 
     def test_the_number_of_queries_does_not_grow_with_the_number_of_people(self, client: TestClient):

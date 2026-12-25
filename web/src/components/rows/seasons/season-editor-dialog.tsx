@@ -1,5 +1,6 @@
 import { Fragment, useId, useMemo, useRef, useState, type RefObject } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -413,10 +414,6 @@ function DeleteSeasonDialog({
   const remove = useDeleteSeason();
   const rows = season.used_by.map((row) => row.name);
   const refused = remove.error instanceof ApiError && remove.error.status === 409 ? remove.error.message : null;
-  const failed =
-    remove.error && !refused
-      ? apiErrorMessage(remove.error, "Couldn’t delete the season. Check Shortlist is running, then try again.")
-      : null;
   const reason = blocked ?? refused;
   const title = reason
     ? `Can't delete “${season.name}” yet`
@@ -444,10 +441,11 @@ function DeleteSeasonDialog({
           <DialogTitle className="leading-snug">{title}</DialogTitle>
           <DialogDescription>{reason ?? consequence}</DialogDescription>
         </DialogHeader>
-        {failed && (
-          <p role="alert" className="rounded-md border border-destructive/40 p-3 text-sm">
-            {failed}
-          </p>
+        {remove.error && !refused && (
+          <MutationAlert
+            error={remove.error}
+            fallback="Couldn’t delete the season. Check Shortlist is running, then try again."
+          />
         )}
         <DialogFooter className="gap-2">
           <Button type="button" variant="outline" disabled={remove.isPending} onClick={onCancel}>

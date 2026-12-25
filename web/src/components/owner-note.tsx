@@ -1,8 +1,7 @@
 import { TriangleAlert, X } from "lucide-react";
-import { Link } from "react-router";
-
 import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
+import { WatchingAccountLink } from "@/components/watching-account-link";
 import { useNotifications } from "@/lib/queries";
 import { OWNER_SHELF_NOTE_ID, useRetireOwnerNotices } from "@/lib/use-retire-owner-notices";
 
@@ -64,12 +63,7 @@ export function OwnerNote({ className }: { className?: string }) {
         </p>
 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
-          <Link
-            to="/watching-account"
-            className="inline-flex items-center gap-1 rounded-sm font-medium text-foreground underline underline-offset-4 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          >
-            See the options &rarr;
-          </Link>
+          <WatchingAccountLink />
           <Button
             variant="ghost"
             size="sm"

@@ -1,5 +1,5 @@
-import { MAX_REFRESH_DAYS, clampRefreshDays } from "@/lib/constants";
-import { useNumberBuffer } from "@/lib/use-number-buffer";
+import { NumberInput } from "@/components/number-input";
+import { MAX_REFRESH_DAYS } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import { selectedClass, unselectedClass } from "@/lib/selected";
 
@@ -70,7 +70,7 @@ function inertBecause(
 /**
  * How long a row may wait when its owner has watched nothing since it was last built.
  *
- * Shares `clampRefreshDays` and `MAX_REFRESH_DAYS` with the cadence field beside it — same units,
+ * Shares `MAX_REFRESH_DAYS` with the cadence field beside it — same units,
  * same bounds, same server-side validator — but its own presets and copy, because the question is a
  * different one ("how patient?") and the cadence field's presets ("Nightly", "Never") answer it
  * misleadingly.
@@ -83,21 +83,15 @@ export function IdleHoldField({
   scope = "row",
   className,
 }: IdleHoldFieldProps) {
-  const buffer = useNumberBuffer(value, (typed) => {
-    const next = typed.trim() === "" ? value : clampRefreshDays(Number(typed));
-    if (next !== value) onChange(next);
-  });
-
   return (
     <div className={cn("space-y-2", className)}>
       <div className="flex items-center gap-2">
-        <input
+        <NumberInput
           id={id}
-          type="number"
-          inputMode="numeric"
           min={0}
           max={MAX_REFRESH_DAYS}
-          {...buffer}
+          value={value}
+          onCommit={onChange}
           aria-label="How long to hold a row for an inactive person, in days"
           className="h-9 w-24 rounded-md border border-input bg-background px-3 text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />

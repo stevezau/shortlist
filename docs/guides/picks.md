@@ -55,7 +55,8 @@ library such as "4K Movies". See
   older ones. It reorders titles your sources already found and never removes any. To rule eras out,
   set the row's **minimum year** and **maximum year**. For a show, age is its first-air year. At `1.0`
   a title's weight halves about every 8 years of age, and at `0.5` about every 16. The slider shows
-  what each era is worth before you save.
+  what each era is worth before you save. If AI web search uses your AI provider's own search, it is
+  also asked for newer titles above `0`, titles from any year at `0`, and older titles below `0`.
 
 - **Already-watched titles**: the most of a row that may be titles the person has already finished. At
   0%, the default, finished titles and shows they have started are both left out. Above 0%, finished titles are

@@ -1,16 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
+import { ErrorState } from "@/components/query-boundary";
+import { NumberInput } from "@/components/number-input";
 import { SeasonEditorDialog, type SeasonEditorTarget } from "@/components/rows/seasons/season-editor-dialog";
 import { SeasonListItem } from "@/components/rows/seasons/season-list-item";
 import { SeasonPresets } from "@/components/rows/seasons/season-presets";
 import { SeasonYearStrip } from "@/components/rows/seasons/season-year-strip";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { queryKeys, useCreateSeason, useSeasons } from "@/lib/queries";
 import { usesSeason } from "@/lib/placeholders";
-import { MAX_AFTER_DAYS, MAX_LEAD_DAYS, clampDays, draftFrom, seasonBody } from "@/lib/season-draft";
+import { MAX_AFTER_DAYS, MAX_LEAD_DAYS, draftFrom, seasonBody } from "@/lib/season-draft";
 import { titleNoun, type SeasonRow } from "@/lib/season-verdict";
 import { isNightly, seasonStatusLine } from "@/lib/seasons";
 import type { Season, SeasonStatus } from "@/lib/types";
@@ -191,12 +191,12 @@ export function RowSeasonsField({
           <Skeleton className="h-16 w-full" />
         </div>
       ) : catalogue.isError ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/40 p-3 text-sm">
-          <p>Couldn’t load the seasons. Check Shortlist is running, then try again.</p>
-          <Button type="button" variant="outline" size="sm" onClick={() => void catalogue.refetch()}>
-            Retry
-          </Button>
-        </div>
+        <ErrorState
+          compact
+          error={catalogue.error}
+          message="Couldn’t load the seasons. Check Shortlist is running, then try again."
+          onRetry={() => void catalogue.refetch()}
+        />
       ) : (
         <fieldset disabled={create.isPending}>
           <legend className="sr-only">Seasons</legend>
@@ -252,24 +252,22 @@ export function RowSeasonsField({
           <p className="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm">
             <label className="inline-flex flex-wrap items-center gap-2">
               Built-in seasons show from{" "}
-              <Input
-                type="number"
+              <NumberInput
                 min={0}
                 max={MAX_LEAD_DAYS}
                 value={value.season_lead_days}
-                onChange={(e) => onChange({ season_lead_days: clampDays(e.target.value, MAX_LEAD_DAYS) })}
+                onCommit={(season_lead_days) => onChange({ season_lead_days })}
                 className="w-20"
               />{" "}
               days before
             </label>{" "}
             <label className="inline-flex flex-wrap items-center gap-2">
               and stay{" "}
-              <Input
-                type="number"
+              <NumberInput
                 min={0}
                 max={MAX_AFTER_DAYS}
                 value={value.season_after_days}
-                onChange={(e) => onChange({ season_after_days: clampDays(e.target.value, MAX_AFTER_DAYS) })}
+                onCommit={(season_after_days) => onChange({ season_after_days })}
                 className="w-20"
               />{" "}
               days after.

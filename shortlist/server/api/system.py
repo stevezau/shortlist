@@ -31,6 +31,7 @@ from loguru import logger
 from pydantic import Field
 
 from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.models import LABEL_PREFIX, owner_labels
 from shortlist.logging_config import normalize_level
 from shortlist.server.auth import API_TOKEN_KEY, API_TOKEN_PREFIX, require_owner
 from shortlist.server.db.models import Collection, RestrictionSnapshotRow, User, iso_utc
@@ -356,7 +357,7 @@ async def owned_collections_audit(request: Request) -> dict:
         shared_prefix = SHARED_LABEL_PREFIX.lower()
         out: list[dict] = []
         with _reading_plex():
-            owned = PlexClient(url, token).list_owned_collections("shortlist")
+            owned = PlexClient(url, token).list_owned_collections()
         for row in owned:
             label = row["label"].lower()
             if not label:
@@ -368,7 +369,7 @@ async def owned_collections_audit(request: Request) -> dict:
             elif label.startswith(shared_prefix):
                 slug, kind, known = label[len(shared_prefix) :], "shared", label[len(shared_prefix) :] in coll_slugs
             else:
-                slug = label[len("shortlist_") :]
+                slug = label[len(LABEL_PREFIX) + 1 :]
                 kind, known = "user", slug in user_slugs
             out.append(
                 {
@@ -641,9 +642,7 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
                 names_by_account = {u.plex_account_id: u.username for u in users}
             for section in ctx.plex.sections():
                 for collection in section.collections():
-                    label = next(
-                        (lb.tag.lower() for lb in collection.labels if lb.tag.lower().startswith("shortlist_")), None
-                    )
+                    label = next((tag.lower() for tag in owner_labels(lb.tag for lb in collection.labels)), None)
                     # The title marker alone proves a collection is ours. A label read can come back empty, and a
                     # row skipped here would be left with nothing hiding it once the filters are restored.
                     if label is None and not has_marker(collection.title):
@@ -657,12 +656,12 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
                         # a person "_shared_<slug>".
                         person = "Shared row"
                     else:
-                        slug = label[len("shortlist_") :]
+                        slug = label[len(LABEL_PREFIX) + 1 :]
                         person = names_by_slug.get(slug, slug)
                     if not body.dry_run:
                         emit(f"Deleting collection “{collection.title}” from Plex…")
                     delete(
-                        partial(ctx.plex.delete_owned_collection, collection, "shortlist"),
+                        partial(ctx.plex.delete_owned_collection, collection),
                         collection,
                         section.title,
                         person,
