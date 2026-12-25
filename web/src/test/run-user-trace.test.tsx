@@ -100,11 +100,14 @@ function okTrace(
 
 describe("TraceView", () => {
   it("uses real library names as tabs, never a hardcoded 'Movies'/'TV Shows' when a name exists", () => {
-    render(<TraceView data={okTrace()} />);
-    const tabs = screen.getAllByRole("tab");
-    expect(tabs.map((t) => t.textContent)).toContainEqual(
-      expect.stringContaining("Movies"),
-    );
+    // A library called something the fallback labels never say.
+    const data = okTrace();
+    data.trace.seeds = data.trace.seeds?.map((seed) => ({ ...seed, library: "Kids Films" }));
+    data.breakdown = data.breakdown?.map((entry) => ({ ...entry, library_title: "Kids Films" }));
+    render(<TraceView data={data} />);
+
+    expect(screen.getByRole("tab", { name: /Kids Films/ })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: /Movies/ })).toBeNull();
   });
 
   it("says a tab's count is every row's titles in that library, not one row's", () => {
@@ -595,20 +598,26 @@ describe("TraceView", () => {
     expect(within(searched).getByText(/queued for your approval/)).toBeTruthy();
   });
 
-  it("a skipped person sees the reason, not a 'predates tracing' excuse", () => {
-    // A cold-start person whose rows are set to skip has a reason and no per-library stages. The
-    // EmptyState below the banner blamed a legacy run for what was a deliberate skip — two
-    // explanations for one absence, one of them wrong.
-    const data = okTrace({
-      status: "cold_start",
-      reason: "Not enough watch history yet — 0 of 10 titles.",
-      trace: {},
-    }) as RunUserTraceResponse;
+  /** A person whose run got as far as reading history and found nothing to place in any library. */
+  const noLibraries = (reason: string | null) =>
+    okTrace({
+      status: reason ? "cold_start" : "ok",
+      reason,
+      trace: { history: { total: 0, recent: [], watched_movies: 0, watched_shows: 0 } },
+      breakdown: [],
+    });
 
-    render(<TraceView data={data} />);
+  it("gives a skipped person the reason alone, not a second 'no detail' explanation", () => {
+    render(<TraceView data={noLibraries("Not enough watch history yet — 0 of 10 titles.")} />);
 
-    expect(screen.getByText(/not enough watch history yet/i)).toBeTruthy();
-    expect(screen.queryByText(/predates library-level tracing/i)).toBeNull();
+    expect(screen.getByText(/not enough watch history yet/i)).toBeInTheDocument();
+    expect(screen.queryByText("No per-library detail for this run")).toBeNull();
+  });
+
+  it("says there is no per-library detail when nothing explains the gap", () => {
+    render(<TraceView data={noLibraries(null)} />);
+
+    expect(screen.getByText("No per-library detail for this run")).toBeInTheDocument();
   });
 
   it("does not call a delivered person 'skipped' just because they carry a reason", () => {
@@ -630,14 +639,12 @@ describe("TraceView", () => {
     expect(screen.getByText(/Where Shortlist searched/)).toBeTruthy();
   });
 
-  it("still renders the library tabs when a reason coexists with stages", () => {
-    // The other half of the same ternary: suppressing the EmptyState must not suppress the tabs.
-    const data = okTrace({ reason: "Heads up about this run" });
+  it("shows a cold-start person both why they were skipped and their libraries", () => {
+    render(<TraceView data={okTrace({ status: "cold_start", reason: "Heads up about this run" })} />);
 
-    render(<TraceView data={data} />);
-
-    expect(screen.getByText(/heads up about this run/i)).toBeTruthy();
-    expect(screen.getByText(/Where Shortlist searched/)).toBeTruthy();
+    expect(screen.getByText(/skipped this person/i)).toBeInTheDocument();
+    expect(screen.getByText(/heads up about this run/i)).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Movies/ })).toBeInTheDocument();
   });
 });
 
@@ -1095,29 +1102,70 @@ describe("TraceView — why a title won or lost", () => {
 });
 
 describe("TraceView for a shared row", () => {
-  // A shared row belongs to nobody, so every "they / their" in this view is wrong for it — and it
-  // records no per-person history stage at all, by design.
-  const sharedData = {
-    username: "👥 Popular Movies on Home Server",
-    display_name: "👥 Popular Movies on Home Server",
-    status: "ok",
-    error: null,
-    reason: null,
-    requests: {},
-    trace: { gathers: [{ library: "Movies", media: "movie", sources: [] }] },
-    breakdown: [],
-  } as unknown as RunUserTraceResponse;
+  /** What the engine records for a shared row (`rows._shared_row`): a `history` tally of how many
+   *  people watched each title, with no library on any entry, and a breakdown whose picks name no
+   *  source and no watched title. No seeds and no gathers: nothing is searched for. */
+  function sharedTrace(
+    recent: TraceWatch[] = [
+      {
+        title: "Toy Story: 3 people watched it",
+        media: "movie",
+        library: "",
+        year: 1995,
+        watched_at: null,
+        rating: null,
+        rating_blocked: false,
+      },
+    ],
+  ): RunUserTraceResponse {
+    return okTrace({
+      username: "Shared · popular",
+      display_name: "👥 Popular Movies on Home Server",
+      trace: {
+        history: {
+          total: recent.length,
+          recent,
+          watched_movies: recent.length,
+          watched_shows: 0,
+          watched_by_library: {},
+        },
+      },
+      breakdown: okTrace().breakdown?.map((entry) => ({
+        ...entry,
+        row_slug: "popular",
+        row_title: "👥 Popular Movies on Home Server",
+        picks: entry.picks.map((pick) => ({ ...pick, reason: "3 people watched it" })),
+      })),
+    });
+  }
+
+  const renderShared = (data: RunUserTraceResponse) =>
+    render(<TraceView data={data} rowName="👥 Popular {library_name} on Home Server" sharedRow />);
 
   it("drops the person framing and names the row as the run page does", () => {
-    render(
-      <TraceView data={sharedData} rowName="👥 Popular {library_name} on Home Server" sharedRow />,
-    );
+    renderShared(sharedTrace());
 
     expect(
       screen.getByRole("heading", { name: /How Shortlist picked for 👥 Popular on Home Server/ }),
     ).toBeInTheDocument();
     expect(screen.getByText(/what the server watched through to what went in the row/i)).toBeInTheDocument();
     expect(screen.queryByText(/what they watched through/i)).not.toBeInTheDocument();
+  });
+
+  it("describes what the server watched, with each title's watcher count", () => {
+    renderShared(sharedTrace());
+
+    expect(screen.getByText("What the server watched in Movies")).toBeInTheDocument();
+    expect(screen.getByText(/it records no single person's history/)).toBeInTheDocument();
+    expect(screen.getByText("Toy Story: 3 people watched it (1995)")).toBeInTheDocument();
+    expect(screen.queryByText(/What they watched recently in/)).toBeNull();
+    expect(screen.getByText("What went in Movies, and why")).toBeInTheDocument();
+  });
+
+  it("says the titles are pooled across the audience when the tally holds none to list", () => {
+    renderShared(sharedTrace([]));
+
+    expect(screen.getByText(/Pooled across everyone in this row's audience/)).toBeInTheDocument();
   });
 });
 
