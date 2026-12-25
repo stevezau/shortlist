@@ -31,6 +31,7 @@ import random
 import re
 import time
 from collections.abc import Callable
+from typing import Any
 
 import httpx
 from loguru import logger
@@ -251,7 +252,7 @@ def get_reply(url: str, *, app: str, error: type[Exception], **kwargs) -> httpx.
         raise error(f"{app} unreachable ({type(e).__name__})") from e
 
 
-def json_body(response: httpx.Response, *, app: str, error: type[Exception]) -> object:
+def json_body(response: httpx.Response, *, app: str, error: type[Exception]) -> Any:
     """The reply parsed as JSON. A proxy's or sign-in page raises the client's own ``error``, saying so."""
     try:
         return response.json()
