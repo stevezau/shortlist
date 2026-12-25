@@ -11,6 +11,7 @@ import {
   useLibraryCollections,
 } from "@/lib/queries";
 import type { CollectionInput, HubAnchorMap, PlexLibrary } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 const selectClass =
   "h-9 w-full rounded-md border bg-elevated px-3 text-sm focus-visible:outline-none " +
@@ -18,6 +19,9 @@ const selectClass =
 
 type Entry = HubAnchorMap[string];
 type Mode = "top" | "after" | "before" | "off";
+
+/** The option's words, shared with the note that tells the owner to look for it. */
+const OFF_LABEL = "Don’t place this row";
 
 /** No entry = the default, which is the top of the shelf. `enabled: false` = never positioned.
  *
@@ -105,14 +109,14 @@ function LibraryAnchor({
           <Label htmlFor={`row-mode-${library.key}`}>Position</Label>
           <select
             id={`row-mode-${library.key}`}
-            className={selectClass + " w-52"}
+            className={cn(selectClass, "w-52")}
             value={mode}
             onChange={(event) => setMode(event.target.value as Mode)}
           >
             <option value="top">Top of the shelf</option>
             <option value="after">Right after…</option>
             <option value="before">Right before…</option>
-            <option value="off">Don’t place this row</option>
+            <option value="off">{OFF_LABEL}</option>
           </select>
         </div>
         {relative && (
@@ -129,7 +133,7 @@ function LibraryAnchor({
             ) : (
               <select
                 id={`row-anchor-${library.key}`}
-                className={selectClass + " w-64"}
+                className={cn(selectClass, "w-64")}
                 disabled={collections.isPending}
                 value={chosen}
                 onChange={(event) => setAnchor(event.target.value)}
@@ -186,7 +190,7 @@ function LibraryAnchor({
       {relative && !chosen && (
         <p className="text-sm text-muted-foreground">
           Pick a row or collection to sit{" "}
-          {mode === "before" ? "before" : "after"}, or nothing moves.
+          {mode === "before" ? "before" : "after"}. Until you do, this row goes to the top of the shelf.
         </p>
       )}
       {/* For BOTH directions: `_shelf_sequence` walks a row-to-row relation to the head of its chain,
@@ -194,7 +198,7 @@ function LibraryAnchor({
       {entry?.row && (
         <p className="text-sm text-muted-foreground">
           The other row must be placed by Shortlist in this library too. If it is
-          set to <strong>Don’t place this row</strong> or has nothing here yet, this
+          set to <strong>{OFF_LABEL}</strong> or has nothing here yet, this
           row goes to the top of the shelf.
         </p>
       )}

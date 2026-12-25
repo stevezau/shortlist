@@ -274,6 +274,24 @@ describe("RowShelfPlacement", () => {
     expect(screen.getByText(/goes to the top of the shelf/)).toBeTruthy();
   });
 
+  it("says a half-finished choice goes to the top, and keeps each select to its own width", async () => {
+    renderControl({ "2": { anchor: "", row: "", before: false } });
+    await screen.findByText("TV Shows");
+
+    expect(screen.getByText("Pick a row or collection to sit after. Until you do, this row goes to the top of the shelf.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Position")).toHaveClass("w-52");
+    expect(screen.getByLabelText("Position")).not.toHaveClass("w-full");
+    expect(await screen.findByLabelText("After")).not.toHaveClass("w-full");
+  });
+
+  it("names the other row's setting with the words of the Position option", async () => {
+    renderControl({ "2": { row: "picked", anchor: "", before: false } });
+    await screen.findByText("TV Shows");
+
+    const option = screen.getByRole("option", { name: "Don’t place this row" });
+    expect(screen.getByText(option.textContent ?? "", { selector: "strong" })).toBeInTheDocument();
+  });
+
   it("carries a legacy row-level pin over into per-library Top, once, and consumes the pin", async () => {
     const onConsumePin = vi.fn();
     const latest = renderControl({}, { pinnedTop: true, onConsumePin });
