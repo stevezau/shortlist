@@ -319,10 +319,20 @@ async def link_server(body: LinkRequest, request: Request) -> dict:
 
 def _save_link(db, secrets, body: LinkRequest, token: str) -> None:
     store = SettingsStore(db, secrets)
+    # Every reader takes the first server row, and the ledger, watch cache and filter snapshots belong to that
+    # machine. A second row would be read by nothing while plex.url pointed at it, so every run would refuse.
+    server = db.query(Server).first()
+    if server is not None and server.machine_id != body.machine_id:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Shortlist is already linked to another Plex server. To use this one, uninstall if the old "
+                "server is still running, then start Shortlist with a new, empty config folder."
+            ),
+        )
     # One commit with the server row: a stored token with no owner is a half-linked instance.
     store.set_in_transaction("plex.url", body.plex_url)
     store.set_in_transaction("plex.token", token)
-    server = db.query(Server).filter_by(machine_id=body.machine_id).one_or_none()
     if server is None:
         server = Server(
             machine_id=body.machine_id,
