@@ -10,7 +10,7 @@ from __future__ import annotations
 import dataclasses
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import ConfigDict, Field
 from sqlalchemy import select
 
@@ -28,7 +28,7 @@ from shortlist.engine.seasons import (
     Preset,
     Season,
 )
-from shortlist.server.api.offload import MIN_SEARCH_CHARS, off_loop, plex_reader, tmdb_or_503
+from shortlist.server.api.offload import MAX_SEARCH_CHARS, MIN_SEARCH_CHARS, off_loop, plex_reader, tmdb_or_503
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import SeasonDef
 from shortlist.server.schema_base import PassthroughModel
@@ -348,7 +348,9 @@ async def next_date(body: DateRuleIO) -> dict:
 
 
 @router.get("/tmdb-tags", response_model=list[TagOut])
-async def tmdb_tags(request: Request, q: str = "", media: Literal["movie", "show"] = "movie") -> list[dict]:
+async def tmdb_tags(
+    request: Request, q: str = Query("", max_length=MAX_SEARCH_CHARS), media: Literal["movie", "show"] = "movie"
+) -> list[dict]:
     """TMDB tags whose name matches `q`, each with how many films (or, for `media=show`, shows) carry it.
 
     Tags are one id space for both, so only the count differs: a tag's film count says little about how
@@ -362,7 +364,7 @@ async def tmdb_tags(request: Request, q: str = "", media: Literal["movie", "show
 
 
 @router.get("/plex-collections", response_model=list[PlexCollectionOut])
-async def plex_collections(request: Request, q: str = "") -> list[dict]:
+async def plex_collections(request: Request, q: str = Query("", max_length=MAX_SEARCH_CHARS)) -> list[dict]:
     """The libraries' collections whose title contains `q` (any case), ordered by title. Collections owned by
     Shortlist are excluded.
     """
@@ -388,7 +390,7 @@ async def plex_collections(request: Request, q: str = "") -> list[dict]:
 
 
 @router.get("/library-search", response_model=list[LibraryTitleOut])
-async def library_search(request: Request, q: str = "") -> list[dict]:
+async def library_search(request: Request, q: str = Query("", max_length=MAX_SEARCH_CHARS)) -> list[dict]:
     """Films and shows in the libraries whose title contains `q`, for picking by hand."""
     query = q.strip()
     if len(query) < MIN_SEARCH_CHARS:

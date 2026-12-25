@@ -45,6 +45,7 @@ from shortlist.engine.models import SHARED_LABEL_PREFIX, EngineConfig, RowSpec
 from shortlist.engine.placeholders import names_a_seed
 from shortlist.engine.rows import effective_idle_hold_days
 from shortlist.engine.timestamps import as_utc
+from shortlist.server.api.offload import MAX_SEARCH_CHARS
 from shortlist.server.api.users import CURRENT_PERSON
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
@@ -627,7 +628,7 @@ def _probe_last_run(session) -> tuple[bool, str]:
 
 
 @_diagnostic("/support/title")
-def title_lookup(request: Request, q: str = Query(min_length=1, max_length=200)) -> dict:
+def title_lookup(request: Request, q: str = Query(min_length=1, max_length=MAX_SEARCH_CHARS)) -> dict:
     """Where one title stands for every person: watched record, episodes, whether it counts, and delivery."""
     # A run log records how many titles a watch read returned but not which, so this fills that gap.
     needle = q.strip()
@@ -1574,7 +1575,9 @@ def _latest_trace(session, user_id: int) -> tuple[int | None, dict]:
 
 
 @_diagnostic("/support/pick")
-def why_here(request: Request, user: str = Query(min_length=1), title: str = Query(min_length=1)) -> dict:
+def why_here(
+    request: Request, user: str = Query(min_length=1), title: str = Query(min_length=1, max_length=MAX_SEARCH_CHARS)
+) -> dict:
     """Why a delivered title is in someone's row: the seed it came from, the source, its strength."""
     with request.app.state.sessions() as session:
         profile = _user_or_404(session, user)
@@ -1652,7 +1655,9 @@ def _missing_verdict(current: list[PickRow], past: list[PickRow], hits: list[dic
 
 
 @_diagnostic("/support/missing")
-def why_missing(request: Request, user: str = Query(min_length=1), title: str = Query(min_length=1)) -> dict:
+def why_missing(
+    request: Request, user: str = Query(min_length=1), title: str = Query(min_length=1, max_length=MAX_SEARCH_CHARS)
+) -> dict:
     """Why a title never appeared.
 
     Walks the last run's trace for this person and reports the first stage that rejected the title: it was
