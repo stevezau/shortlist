@@ -92,7 +92,7 @@ Requirements, Docker install, first login and the setup wizard that connects you
   [Keenable](https://keenable.ai) makes that web search work with any AI provider, including local ones
   with no internet access. Exa needs a free-tier signup, SearXNG is free and runs on your own hardware,
   and Keenable works without a key. See
-  [Which web-search backend should I use?](https://shortlistapp.dev/faq/#which-web-search-backend-should-i-use).
+  [the search backends compared](https://shortlistapp.dev/guides/ai/#the-source-that-uses-ai).
 
 ## Release channels
 
@@ -1695,8 +1695,12 @@ AI is off by default and Shortlist works without it. The provider is set to "Non
 web-search source is off. With no AI you still get private, per-person rows built from TMDB and
 Trakt, ranked by score, with plain "Because you watched..." reasons.
 
-AI is used in two places: the **AI web-search source**, which finds acclaimed "what to watch next"
-titles the TMDB lists miss, and an [AI row](#an-ai-row), which is written once.
+AI is used in three places, each optional:
+
+- The **AI web-search source** finds acclaimed "what to watch next" titles the TMDB lists miss.
+- An [AI row](#an-ai-row) has AI write its list of titles, and can ask for a new theme every few days.
+- An [AI image poster](https://shortlistapp.dev/guides/rows/placement/#row-posters) has your AI provider draw a row's artwork.
+
 Gathering candidates, ranking them and writing the "why" under each pick all run in code, with no
 per-token cost.
 
@@ -1880,7 +1884,7 @@ keeps rotating among them unless the no-repeat control is on.
 
 ### Tuning AI cost
 
-Nightly cost comes from the AI web-search source. Anthropic, OpenAI and Google charge per token. A
+Most of the nightly cost comes from the AI web-search source. Anthropic, OpenAI and Google charge per token. A
 local Ollama or OpenAI-compatible server is free but runs on your own hardware. Levers, roughly
 cheapest first:
 
@@ -3099,17 +3103,9 @@ Any one of these, or none. A model is used for web search and AI rows only. Shor
 | **Claude, GPT, Gemini**                               | An API key for that provider          |
 | **Ollama, llama.cpp, LM Studio, vLLM, LocalAI**       | A model you run yourself, no key      |
 
-If you want a model to search the web before it answers:
-
-| Service                        | What you need                                              |
-| ------------------------------ | ---------------------------------------------------------- |
-| **Your provider's own search** | Nothing extra. Claude, GPT and Gemini can search on their own |
-| **Exa**                        | A hosted search API and an account                          |
-| **SearXNG**                    | Search you host yourself. No account, no key.               |
-| **Keenable**                   | Hosted search. No key needed; 1,000 searches an hour        |
-
-A model you run yourself cannot search on its own, so it needs Exa, SearXNG or Keenable. SearXNG needs
-no account and sends nothing to a third party. Keenable needs no account and nothing to run.
+For a model to search the web before it answers, use your provider's own search (Claude, GPT and Gemini),
+Exa, SearXNG or Keenable. A model you run yourself needs Exa, SearXNG or Keenable.
+[AI and cost](https://shortlistapp.dev/guides/ai/#the-source-that-uses-ai) compares the four.
 
 ## Getting missing titles
 
@@ -3531,10 +3527,10 @@ server-wide. See [Row placement](https://shortlistapp.dev/guides/rows/placement/
 
 ### AI and candidate sources
 
-The AI provider (`curator.provider`) does only one job: the `llm_web`
-source. Every other source needs no provider, and with `curator.provider = none` you still get full rows.
+The AI provider (`curator.provider`) is optional, and ranking uses no AI. The `llm_web` source is the one
+candidate source that uses it, and with `curator.provider = none` you still get full rows.
 When a source's dependency is missing, the Settings UI keeps the toggle usable and shows an inline fix.
-See [AI web search](https://shortlistapp.dev/guides/ai/).
+[AI and cost](https://shortlistapp.dev/guides/ai/) lists everything that uses the provider.
 
 ### Request tags
 
@@ -4723,7 +4719,7 @@ Each delivered pick records its sources and affinity (returned by `GET /api/user
 and the UI shows them under the title, for example "suggested by TMDB · loosely related". At DEBUG, the
 run log prints every pick with its seed, source and affinity.
 
-For the four-step build of a row and the one part AI does, see [AI web search](https://shortlistapp.dev/guides/ai/).
+For the four-step build of a row and where AI comes in, see [AI and cost](https://shortlistapp.dev/guides/ai/).
 
 ## How rows stay private
 
@@ -4882,24 +4878,14 @@ pass its rules. With the provider set to **None**, no AI is involved.
 No, you don't have to. Shortlist runs with no AI and no key. Most titles come from the free TMDB sources,
 and the choosing and ranking is ordinary code with no per-title cost.
 
-The AI has one paid job: an optional web search for what to watch next, which finds well-reviewed titles
-TMDB doesn't return. It is off by default. See [AI and cost](https://shortlistapp.dev/guides/ai/) for the breakdown and cost
-controls.
+Ranking uses no AI, and every AI feature is optional and off by default. See
+[AI and cost](https://shortlistapp.dev/guides/ai/) for what AI can do and how to control the cost.
 
 ## Which web-search backend should I use?
 
-You pick one in **Settings → Connections → AI & Web search**:
-
-| Option                              | Works with                         | Trade-off                                                 |
-| ----------------------------------- | ---------------------------------- | --------------------------------------------------------- |
-| Your AI provider's own search (default) | Claude, GPT, Gemini only       | no extra signup; unavailable on local models              |
-| **[Exa](https://exa.ai) key**       | **every provider, local included** | one extra free-tier signup; billed per search             |
-| **[SearXNG](https://docs.searxng.org)** | **every provider, local included** | free and self-hosted; you run and maintain it         |
-| **[Keenable](https://docs.keenable.ai)** | **every provider, local included** | hosted; works without a key; rate limited per IP; logs queries and IPs |
-
-A model on your own hardware can't reach the internet by itself, so it needs Exa, SearXNG or Keenable.
-[AI and cost](https://shortlistapp.dev/guides/ai/#exa-searxng-or-keenable) compares the three and covers the one SearXNG
-setting you have to turn on.
+Claude, GPT and Gemini can use their own search, with nothing extra to set up. A model you run yourself
+can't reach the internet, so it needs Exa, SearXNG or Keenable.
+[AI and cost](https://shortlistapp.dev/guides/ai/#the-source-that-uses-ai) compares the options.
 
 ## Will it fight with Kometa?
 

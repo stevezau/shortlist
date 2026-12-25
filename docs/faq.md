@@ -76,24 +76,14 @@ pass its rules. With the provider set to **None**, no AI is involved.
 No, you don't have to. Shortlist runs with no AI and no key. Most titles come from the free TMDB sources,
 and the choosing and ranking is ordinary code with no per-title cost.
 
-The AI has one paid job: an optional web search for what to watch next, which finds well-reviewed titles
-TMDB doesn't return. It is off by default. See [AI and cost](guides/ai.md) for the breakdown and cost
-controls.
+Ranking uses no AI, and every AI feature is optional and off by default. See
+[AI and cost](guides/ai.md) for what AI can do and how to control the cost.
 
 ## Which web-search backend should I use?
 
-You pick one in **Settings → Connections → AI & Web search**:
-
-| Option                              | Works with                         | Trade-off                                                 |
-| ----------------------------------- | ---------------------------------- | --------------------------------------------------------- |
-| Your AI provider's own search (default) | Claude, GPT, Gemini only       | no extra signup; unavailable on local models              |
-| **[Exa](https://exa.ai) key**       | **every provider, local included** | one extra free-tier signup; billed per search             |
-| **[SearXNG](https://docs.searxng.org)** | **every provider, local included** | free and self-hosted; you run and maintain it         |
-| **[Keenable](https://docs.keenable.ai)** | **every provider, local included** | hosted; works without a key; rate limited per IP; logs queries and IPs |
-
-A model on your own hardware can't reach the internet by itself, so it needs Exa, SearXNG or Keenable.
-[AI and cost](guides/ai.md#exa-searxng-or-keenable) compares the three and covers the one SearXNG
-setting you have to turn on.
+Claude, GPT and Gemini can use their own search, with nothing extra to set up. A model you run yourself
+can't reach the internet, so it needs Exa, SearXNG or Keenable.
+[AI and cost](guides/ai.md#the-source-that-uses-ai) compares the options.
 
 ## Will it fight with Kometa?
 

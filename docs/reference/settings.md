@@ -289,10 +289,10 @@ server-wide. See [Row placement](../guides/rows/placement.md).
 
 ### AI and candidate sources
 
-The AI provider (`curator.provider`) does only one job: the `llm_web`
-source. Every other source needs no provider, and with `curator.provider = none` you still get full rows.
+The AI provider (`curator.provider`) is optional, and ranking uses no AI. The `llm_web` source is the one
+candidate source that uses it, and with `curator.provider = none` you still get full rows.
 When a source's dependency is missing, the Settings UI keeps the toggle usable and shows an inline fix.
-See [AI web search](../guides/ai.md).
+[AI and cost](../guides/ai.md) lists everything that uses the provider.
 
 ### Request tags
 

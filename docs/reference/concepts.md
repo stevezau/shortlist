@@ -137,7 +137,7 @@ Each delivered pick records its sources and affinity (returned by `GET /api/user
 and the UI shows them under the title, for example "suggested by TMDB · loosely related". At DEBUG, the
 run log prints every pick with its seed, source and affinity.
 
-For the four-step build of a row and the one part AI does, see [AI web search](../guides/ai.md).
+For the four-step build of a row and where AI comes in, see [AI and cost](../guides/ai.md).
 
 ## How rows stay private
 

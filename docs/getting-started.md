@@ -23,7 +23,7 @@ updated: 2026-12-02
   [Keenable](https://keenable.ai) makes that web search work with any AI provider, including local ones
   with no internet access. Exa needs a free-tier signup, SearXNG is free and runs on your own hardware,
   and Keenable works without a key. See
-  [Which web-search backend should I use?](faq.md#which-web-search-backend-should-i-use).
+  [the search backends compared](guides/ai.md#the-source-that-uses-ai).
 
 ## Release channels
 

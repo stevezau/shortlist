@@ -10,8 +10,12 @@ AI is off by default and Shortlist works without it. The provider is set to "Non
 web-search source is off. With no AI you still get private, per-person rows built from TMDB and
 Trakt, ranked by score, with plain "Because you watched..." reasons.
 
-AI is used in two places: the **AI web-search source**, which finds acclaimed "what to watch next"
-titles the TMDB lists miss, and an [AI row](#an-ai-row), which is written once.
+AI is used in three places, each optional:
+
+- The **AI web-search source** finds acclaimed "what to watch next" titles the TMDB lists miss.
+- An [AI row](#an-ai-row) has AI write its list of titles, and can ask for a new theme every few days.
+- An [AI image poster](rows/placement.md#row-posters) has your AI provider draw a row's artwork.
+
 Gathering candidates, ranking them and writing the "why" under each pick all run in code, with no
 per-token cost.
 
@@ -195,7 +199,7 @@ keeps rotating among them unless the no-repeat control is on.
 
 ### Tuning AI cost
 
-Nightly cost comes from the AI web-search source. Anthropic, OpenAI and Google charge per token. A
+Most of the nightly cost comes from the AI web-search source. Anthropic, OpenAI and Google charge per token. A
 local Ollama or OpenAI-compatible server is free but runs on your own hardware. Levers, roughly
 cheapest first:
 
