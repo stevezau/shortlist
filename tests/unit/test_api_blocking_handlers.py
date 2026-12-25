@@ -59,7 +59,12 @@ def test_no_async_route_writes_to_the_database_on_the_event_loop(module):
 
 @pytest.mark.parametrize(
     "path",
-    ["/api/notifications", "/api/notifications/dismiss", "/api/runs/{run_id}", "/api/users/{user_id}/blocked-seeds"],
+    [
+        "/api/notifications",
+        "/api/notifications/dismiss",
+        "/api/runs/{run_id}",
+        "/api/users/{user_id}/blocked-seeds",
+    ],
 )
 def test_handlers_that_can_block_run_in_a_worker_thread(path, tmp_path, monkeypatch):
     """The notifications poll can fetch GitHub, and these others read or write under SQLite's lock."""
@@ -78,3 +83,12 @@ def test_handlers_that_can_block_run_in_a_worker_thread(path, tmp_path, monkeypa
 
     assert routes
     assert not [r.name for r in routes if inspect.iscoroutinefunction(r.endpoint) and "DELETE" not in r.methods]
+
+
+def test_the_version_check_runs_in_a_worker_thread():
+    """It can fetch GitHub. Its router nests under the exported one, so the route walk above does not see it."""
+    import inspect
+
+    from shortlist.server.api import system
+
+    assert not inspect.iscoroutinefunction(system.version)

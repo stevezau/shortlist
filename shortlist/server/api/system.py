@@ -1,9 +1,8 @@
 """System API: the operator's toolbox.
 
 Health (the one unauthenticated endpoint, for Docker's HEALTHCHECK), version and update check, the
-sync/backup schedule summary, the owner API token, the log viewer and its zip export, the diagnostics
-bundle, the Plex library/collection reads the Rows editor offers, backups, the background-job queue,
-and the full uninstall.
+sync/backup schedule summary, the owner API token, the log viewer and its zip export, the Plex
+library/collection reads the Rows editor offers, backups, the background-job queue, and the full uninstall.
 
 **Auth is declared once, at router construction**, exactly like every sibling router: ``_authed``
 carries ``require_owner`` and everything hangs off it. ``/health`` is the sole exception — Docker's
@@ -13,27 +12,24 @@ route, so it lives on ``_public``, a bare router with nothing else on it.
 Both are mounted onto the exported ``router`` at the BOTTOM of this module, which is deliberate:
 ``router`` does not exist while the handlers below are being defined, so a ``@router.get(...)``
 written among them fails at import instead of quietly shipping an unauthenticated endpoint. This is
-the router with ``POST /system/uninstall``, ``GET /system/debug`` and ``GET /system/api-token`` on it
-— a forgotten gate here is the worst one in the app. Add new endpoints to ``_authed``.
+the router with ``POST /system/uninstall`` and ``GET /system/api-token`` on it — a forgotten gate here
+is the worst one in the app. Add new endpoints to ``_authed``.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
-import os
-import platform
 import secrets as pysecrets
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from functools import partial
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from fastapi.responses import PlainTextResponse
 from loguru import logger
 from pydantic import BaseModel, Field
 
-import shortlist
 from shortlist.engine.clients.http_retry import redact
 from shortlist.logging_config import normalize_level
 from shortlist.server.auth import API_TOKEN_KEY, API_TOKEN_PREFIX, require_owner
@@ -43,23 +39,10 @@ from shortlist.server.scheduler import rebuild_schedule
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import jobs, log_reader
 from shortlist.server.services.audit import actor_of, add_audit
-from shortlist.server.services.connection_choices import (
-    INTERACTIVE_TIMEOUT_S as _CONNECTION_INTERACTIVE_TIMEOUT_S,
-)
-from shortlist.server.services.connection_choices import (
-    PLEX_READ_TTL_S as _CONNECTION_PLEX_READ_TTL_S,
-)
-from shortlist.server.services.connection_choices import (
-    read_libraries,
-    read_library_anchor_choices,
-)
+from shortlist.server.services.connection_choices import read_libraries, read_library_anchor_choices
 from shortlist.server.settings_store import SettingsStore
 
 _TOKEN_CREATED_KEY = "api.token_created_at"
-
-# Kept as module names for owner API regression compatibility; shared reads own their behavior.
-INTERACTIVE_TIMEOUT_S = _CONNECTION_INTERACTIVE_TIMEOUT_S
-PLEX_READ_TTL_S = _CONNECTION_PLEX_READ_TTL_S
 
 #: Owner-gated. Everything except `/health` goes here — see the module docstring.
 _authed = APIRouter(dependencies=[Depends(require_owner)])
@@ -86,7 +69,7 @@ class VersionOut(PassthroughModel):
 
 
 @_authed.get("/version", response_model=VersionOut)
-async def version(request: Request) -> dict:
+def version() -> dict:
     """Current + latest version and whether an update is available."""
     from shortlist.server.version_check import version_info
 
@@ -246,72 +229,18 @@ async def logs_download(request: Request) -> Response:
     )
 
 
-@_authed.get("/debug", response_class=PlainTextResponse)
-async def debug_bundle(request: Request) -> str:
-    """A pasteable diagnostics bundle for bug reports: version, database migration head, scheduler jobs,
-    connection status and record counts.
-
-    Plain text with no secrets. Each connection is reported as yes or no, never a token or key.
-    """
-    from sqlalchemy import func, text
-
-    from shortlist.server.db.models import PickRow, RequestCandidate, Run
-    from shortlist.server.version_check import build_provenance
-
-    lines: list[str] = ["=== Shortlist debug bundle ===", f"version: {shortlist.__version__}"]
-    # The FIRST question on any `:dev` bug report — the version number is identical for every push
-    # between two releases, so without the commit there is no way to know which code is running.
-    git_sha, git_branch = build_provenance()
-    lines.append(f"build: {git_branch or '(source checkout)'} {git_sha or ''}".rstrip())
-    lines.append(f"python: {platform.python_version()} on {platform.system()} {platform.machine()}")
-    lines.append(f"time: {datetime.now(UTC).isoformat()}  TZ={os.environ.get('TZ', '(unset)')}")
-
-    with request.app.state.sessions() as session:
-        # With the secret box: `tmdb.apikey` below is a SECRET_KEY, and a boxless store now refuses
-        # those outright rather than silently handing back ciphertext. The value is only ever
-        # `bool()`-ed here — it is never rendered into the bundle (rule 9).
-        store = SettingsStore(session, request.app.state.secrets)
-        head = session.execute(text("select version_num from alembic_version")).scalar()
-        lines.append(f"db migration head: {head}")
-
-        counts = {
-            "users": session.query(func.count(User.id)).scalar(),
-            "rows": session.query(func.count(Collection.id)).scalar(),
-            "runs": session.query(func.count(Run.id)).scalar(),
-            "picks": session.query(func.count(PickRow.id)).scalar(),
-            "requests": session.query(func.count(RequestCandidate.id)).scalar(),
-            "restriction snapshots": session.query(func.count(RestrictionSnapshotRow.user_id)).scalar(),
-        }
-        lines.append("counts: " + ", ".join(f"{k}={v}" for k, v in counts.items()))
-
-        # Connections — configured yes/no ONLY, never the value; the sole exception is the curator
-        # PROVIDER NAME ("anthropic"/"openai"/…), which is non-secret and useful in a bug report (the
-        # curator API key is never read here).
-        conns = {
-            "plex": bool(store.get("plex.url")),
-            "tautulli": bool(store.get("tautulli.url")),
-            "tmdb": bool(store.get("tmdb.apikey")),
-            "curator": store.get("curator.provider"),
-            "requests": bool(store.get("requests.enabled")),
-            "request_target": store.get("requests.target"),
-            "overseerr": bool(store.get("requests.overseerr.url")),
-            "radarr": bool(store.get("requests.radarr.url")),
-            "sonarr": bool(store.get("requests.sonarr.url")),
-        }
-        lines.append("connections: " + ", ".join(f"{k}={v}" for k, v in conns.items()))
-        lines.append(f"paused: {bool(store.get('paused_all'))}  log level: {store.get('log.level')}")
-
-        last = session.query(Run).filter(Run.status.in_(("ok", "error"))).order_by(Run.id.desc()).first()
-        if last:
-            lines.append(f"last run: #{last.id} {last.status} at {iso_utc(last.finished_at)} ({last.stats or {}})")
-
-    scheduler = getattr(request.app.state, "scheduler", None)
-    if scheduler is not None:
-        scheduled = [f"{j.id}→{iso_utc(j.next_run_time)}" for j in scheduler.get_jobs()]
-        lines.append("scheduled jobs: " + (", ".join(scheduled) if scheduled else "(none)"))
-
-    lines.append("=== end ===")
-    return "\n".join(lines)
+@contextlib.contextmanager
+def _reading_plex() -> Iterator[None]:
+    """A Plex read that fails is a 502 with a sentence the web app can show. A 404 or 409 passes through."""
+    try:
+        yield
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.warning("could not read Plex ({})", redact(f"{type(e).__name__}: {e}"))
+        raise HTTPException(
+            status_code=502, detail="Couldn't read from Plex. Check the Plex connection in Settings, then try again."
+        ) from e
 
 
 class LibraryOut(PassthroughModel):
@@ -325,7 +254,12 @@ class LibraryOut(PassthroughModel):
 @_authed.get("/libraries", response_model=list[LibraryOut])
 async def libraries(request: Request) -> list[dict]:
     """The server's movie/show libraries, so the Rows editor can offer them as delivery targets."""
-    return await asyncio.get_running_loop().run_in_executor(None, read_libraries, request.app.state)
+
+    def read() -> list[dict]:
+        with _reading_plex():
+            return read_libraries(request.app.state)
+
+    return await asyncio.get_running_loop().run_in_executor(None, read)
 
 
 class LibraryCollectionOut(PassthroughModel):
@@ -351,14 +285,17 @@ async def library_collections(key: str, request: Request) -> list[dict]:
     Shortlist's own collections are excluded. To anchor to another Shortlist row, use its row slug
     (`hub_anchor[library].row`) instead.
     """
+
     # A Shortlist row is never anchored by title: a per-person row is one collection per person, so a title names
     # one account's copy and places the row for that account only (issue #81). Our collections are excluded by the
     # invisible title marker, never by reading labels: collection.labels makes plexapi re-read each collection,
     # and a read that returns no Label looks like an unlabelled row (plex-safety rule 4), which once made every
     # Shortlist row appear here.
-    return await asyncio.get_running_loop().run_in_executor(
-        None, lambda: read_library_anchor_choices(request.app.state, key)
-    )
+    def read() -> list[dict]:
+        with _reading_plex():
+            return read_library_anchor_choices(request.app.state, key)
+
+    return await asyncio.get_running_loop().run_in_executor(None, read)
 
 
 class OwnedCollectionOut(PassthroughModel):
@@ -381,9 +318,8 @@ class OwnedCollectionsOut(PassthroughModel):
 async def owned_collections_audit(request: Request) -> dict:
     """Read-only cleanup audit: every Shortlist-labelled collection currently on Plex, one entry each.
 
-    An entry is flagged `orphan` when the owner of its label is gone from the app: the person for a
-    per-person row, or the shared row for a shared collection. It does not use the database, so it shows
-    what a cleanup or uninstall would find and remove.
+    The list is read from Plex. `orphan` means Shortlist's own records no longer have the owner of the label:
+    the person for a per-person row, or the shared row for a shared collection.
     """
     # Per-person rows share one label per user, so orphaning is user-level. Shared collections are 1:1 with their
     # slug (rule 10).
@@ -404,7 +340,9 @@ async def owned_collections_audit(request: Request) -> dict:
 
         shared_prefix = SHARED_LABEL_PREFIX.lower()
         out: list[dict] = []
-        for row in PlexClient(url, token).list_owned_collections("shortlist"):
+        with _reading_plex():
+            owned = PlexClient(url, token).list_owned_collections("shortlist")
+        for row in owned:
             label = row["label"].lower()
             if label.startswith(shared_prefix):
                 slug, kind, known = label[len(shared_prefix) :], "shared", label[len(shared_prefix) :] in coll_slugs

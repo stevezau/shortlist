@@ -162,19 +162,19 @@ describe("audience search and pagination", () => {
     render(<Picker users={roster} onChange={onChange} />);
     await userEvent.click(screen.getByRole("button", { name: "Choose people" }));
     expect(onChange).toHaveBeenLastCalledWith({ audience: "subset", audience_user_ids: [] });
-    await userEvent.click(screen.getByRole("switch", { name: "person01" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Viewer 01" }));
     await userEvent.click(screen.getByRole("button", { name: "Next page" }));
-    await userEvent.click(screen.getByRole("switch", { name: "person11" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Viewer 11" }));
     await userEvent.type(screen.getByRole("searchbox", { name: "Search people" }), "person31");
     expect(screen.getAllByText("Shortlist disabled").length).toBeGreaterThan(0);
-    await userEvent.click(screen.getByRole("switch", { name: "person31" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Viewer 31" }));
     expect(onChange).toHaveBeenLastCalledWith({ audience: "subset", audience_user_ids: [1, 11, 31] });
     await userEvent.click(screen.getByRole("button", { name: "Everyone" }));
     expect(onChange).toHaveBeenLastCalledWith({ audience: "everyone", audience_user_ids: [1, 11, 31] });
     await userEvent.click(screen.getByRole("button", { name: "Choose people" }));
     await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
-    expect(screen.getByRole("switch", { name: "person01" })).toBeChecked();
-    await userEvent.click(screen.getByRole("switch", { name: "person01" }));
+    expect(screen.getByRole("switch", { name: "Viewer 01" })).toBeChecked();
+    await userEvent.click(screen.getByRole("switch", { name: "Viewer 01" }));
     expect(onChange).toHaveBeenLastCalledWith({ audience: "subset", audience_user_ids: [11, 31] });
   });
 
@@ -182,7 +182,7 @@ describe("audience search and pagination", () => {
     const onChange = vi.fn();
     render(<Picker users={roster} initial={{ audience: "subset", audience_user_ids: [999] }} onChange={onChange} />);
     await userEvent.click(screen.getByRole("button", { name: /1 of 31 people chosen/ }));
-    await userEvent.click(screen.getByRole("switch", { name: "person01" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Viewer 01" }));
     expect(onChange).toHaveBeenCalledWith({ audience: "subset", audience_user_ids: [999, 1] });
   });
 

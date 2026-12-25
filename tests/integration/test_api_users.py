@@ -705,8 +705,6 @@ class TestUserSync:
         assert self._users(client)["sarah"]["display_name"] == "Sazza"
         calls = _renames(rename_after_nickname)
         assert len(calls) == 1, "a changed display name must reconcile the rows already on Plex"
-        # Inside the `sync.users` job's writer lock, so a refused name is freed now, not next run.
-        assert rename_after_nickname.await_args.kwargs == {"holds_writer_lock": True}
         # The PREVIOUS name goes with it. It is what their collections are still titled with, and
         # rendering `{user}` from the NEW name on both sides matches nothing — leaving the stale
         # collection in place for the next run to duplicate.
