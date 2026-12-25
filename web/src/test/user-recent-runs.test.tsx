@@ -75,10 +75,11 @@ describe("RecentRuns", () => {
     ]);
     renderRuns();
 
-    expect(await screen.findByText("skipped")).toBeTruthy();
+    const badge = await screen.findByText("skipped");
     expect(screen.getByText("no watch history yet")).toBeTruthy();
     // A skip is healthy — it must not be dressed as an error.
-    expect(screen.queryByText(/Something went wrong/i)).toBeNull();
+    expect(badge).not.toHaveClass("bg-destructive");
+    expect(screen.queryByText(/Couldn’t build this person’s row/)).toBeNull();
   });
 
   it("shows this person's duration and what changed for them", async () => {

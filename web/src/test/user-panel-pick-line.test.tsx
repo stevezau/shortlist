@@ -147,7 +147,7 @@ describe("run report pick line", () => {
 
   it("says nothing at all for a pick with no year", () => {
     // A cold-start pick comes from the library's top-rated list, not a TMDB candidate. Rendering
-    // "(null)" or "(0)" there would read as a data error rather than an absent field.
+    // empty brackets or "(0)" there would read as a data error rather than an absent field.
     render(
       <UserPanel
         started={false}
@@ -156,7 +156,7 @@ describe("run report pick line", () => {
       />,
     );
     expect(screen.getByText("The Matrix")).toBeInTheDocument();
-    expect(screen.queryByText(/\(null\)|\(0\)/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\(\s*\)|\(0\)/)).not.toBeInTheDocument();
   });
 
   it("does not render an unrated pick as a score of zero", () => {

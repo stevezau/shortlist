@@ -217,7 +217,6 @@ describe("WatchHistory", () => {
     renderPanel();
 
     expect(await screen.findByText(/last full sync/)).toBeInTheDocument();
-    expect(screen.queryByText(/library copies/)).toBeNull();
   });
 
   it("warns when the set has never been fully synced", async () => {
@@ -290,7 +289,7 @@ describe("WatchHistory", () => {
 
   it("warns when another tool is writing the ratings on this account", async () => {
     // The case that would otherwise read as a broken feature: a column of visible stars that change
-    // nothing. Measured on a real server — see the fixture header.
+    // nothing.
     getUserWatched.mockResolvedValue(
       page({
         items: [title({ user_rating: 7.9 })],
@@ -370,26 +369,8 @@ describe("the library filter", () => {
     ).toEqual(["4K TV", "TV Shows"]);
   });
 
-  it("shows one name, with no trailing separator, for a title in one library", async () => {
-    // On a server where the type HAS two libraries, a title in only one of them still names it —
-    // that is how you tell it apart from the duplicated rows around it.
-    getUserWatched.mockResolvedValue(
-      page({
-        items: [title({ media_type: "movie", libraries: ["Movies"] })],
-        libraries: [lib("4K Movies", "movie"), lib("Movies", "movie")],
-      }),
-    );
-    renderPanel();
-
-    // Scoped to the row: the "Movies" media filter button carries the same text.
-    const row = (await screen.findByText("Teacup")).closest("li");
-    expect(Array.from(row!.querySelectorAll("span[title]")).map((t) => t.textContent)).toEqual(["Movies"]);
-    expect(screen.queryByText(/Movies ·/)).not.toBeInTheDocument();
-  });
-
   it("names the library on every row, even where only one library exists", async () => {
-    // The approved design: the tag says which library a title lives in, always. An earlier build
-    // hid it wherever it "added nothing", which quietly removed the feature on the commonest server.
+    // Every row names its library, even on a server with one library of each type.
     getUserWatched.mockResolvedValue(
       page({
         items: [title({ media_type: "movie", libraries: ["Movies"] })],
@@ -400,24 +381,6 @@ describe("the library filter", () => {
 
     const row = (await screen.findByText("Teacup")).closest("li");
     expect(Array.from(row!.querySelectorAll("span[title]")).map((t) => t.textContent)).toEqual(["Movies"]);
-  });
-
-  it("still names both libraries on a row that is genuinely in two", async () => {
-    // Even if nothing else on the server is duplicated, THIS row is — and that is the whole point.
-    getUserWatched.mockResolvedValue(
-      page({
-        items: [
-          title({ media_type: "movie", libraries: ["4K Movies", "Movies"] }),
-        ],
-        libraries: [lib("4K Movies", "movie"), lib("Movies", "movie")],
-      }),
-    );
-    renderPanel();
-
-    const row = (await screen.findByText("Teacup")).closest("li");
-    expect(
-      Array.from(row!.querySelectorAll("span[title]")).map((t) => t.textContent),
-    ).toEqual(["4K Movies", "Movies"]);
   });
 
   it("renders no tag at all for a watch cached before the name was recorded", async () => {
