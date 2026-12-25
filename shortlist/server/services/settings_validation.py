@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 from cryptography.fernet import InvalidToken
@@ -48,8 +49,17 @@ def _audit_value(key: str, value: object) -> object:
     """One settings value as it may be written to the audit log."""
     if key in SECRET_KEYS:
         return _AUDIT_SECRET
+    if key in FETCHED_URL_KEYS and isinstance(value, str):
+        value = without_url_credentials(value)
     text = repr(value)
     return value if len(text) <= _MAX_AUDIT_VALUE_CHARS else f"{text[:_MAX_AUDIT_VALUE_CHARS]}… ({len(text)} chars)"
+
+
+def without_url_credentials(url: str) -> str:
+    """``url`` without any `user:password@`, for publishing an address that was stored with one (rule 9)."""
+    parts = urlsplit(url.strip())
+    host = parts.netloc.rpartition("@")[2]
+    return urlunsplit(parts._replace(netloc=host)) if host != parts.netloc else url
 
 
 def audit_change(key: str, old: object, new: object) -> dict[str, object]:
