@@ -563,11 +563,11 @@ Other report endpoints:
 
 - `GET /api/system/health` -> `{status}`. The only route under `/api/system` that [answers without a login](../guides/security.md#login-and-api-access). It reports liveness only, for Docker's HEALTHCHECK. The version is on the owner-only `/system/version`.
 - `GET /api/system/api-token` -> `{enabled, created_at, token}`. Owner only, and the token is revealable. `POST` -> `{token, created_at}` generates or replaces it. `DELETE` revokes it.
-- `POST /api/system/uninstall {confirm, dry_run?}` -> `{filters_restored, filters_skipped[], filters_unreachable[], filters_failed[], collections_deleted[], collections_detail[{library, person, title}], rows_disabled, dry_run, message}`.
+- `POST /api/system/uninstall {confirm, dry_run?}` -> `{filters_restored, filters_skipped[], filters_unreachable[], filters_failed[], collections_deleted[], collections_detail[{library, person, title}], rows_disabled, filters_flushed, dry_run, message}`.
   - It switches every row off and clears its schedules, deletes every Shortlist collection, then removes Shortlist's entries from each account's `filterMovies` and `filterTelevision`, in that order, so the excludes hiding a row are never removed while the row still exists.
   - Every other condition in a filter stays as it is. A `shortlist_` allow value that was there before Shortlist's first change stays too. A filter that can't be read is left alone and reported in `filters_failed`.
   - `dry_run` previews. The real thing needs the literal string `UNINSTALL` and returns 409 while a run is in flight.
-  - No single account can stop it. One that has left this server is reported in `filters_skipped`. One that plex.tv's roster omits but Shortlist's records say is here is in `filters_unreachable` (retry it). One plex.tv refuses is in `filters_failed`. A write plex.tv accepted but that couldn't be verified is still audited, with what was sent.
+  - No single account can stop it. One that has left this server is reported in `filters_skipped`. One that plex.tv's roster omits but Shortlist's records say is here is in `filters_unreachable` (retry it). One plex.tv refuses is in `filters_failed`. A write plex.tv accepted but that couldn't be verified is still audited, with what was sent. `filters_flushed` is false when Plex may not have applied the restored filters yet.
 
 ## Support checks ("Have an issue?")
 

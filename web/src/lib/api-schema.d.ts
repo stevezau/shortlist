@@ -8722,6 +8722,8 @@ export interface components {
             dry_run: boolean;
             /** Filters Failed */
             filters_failed: components["schemas"]["UninstallFailedOut"][];
+            /** Filters Flushed */
+            filters_flushed: boolean;
             /** Filters Restored */
             filters_restored: number;
             /** Filters Skipped */

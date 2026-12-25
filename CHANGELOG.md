@@ -42,6 +42,7 @@ All notable changes to this project are documented here. This project follows
 - Uninstall removes only Shortlist's own entries from share filters, so restrictions you added or changed since installing are kept. It also deletes Shortlist rows that have lost their label, and leaves share filters in place while any row is still on Plex.
 - Unpausing someone no longer puts back a row they had muted, or one you had switched off, while its removal is still waiting.
 - After an uninstall, the scheduled privacy sync no longer adds Shortlist's labels back into share filters.
+- When Plex may not have applied the restored share filters, the Uninstall page says so in its heading.
 - A share-filter change that failed or was interrupted is now sent again before any row is shown, and one that plex.tv answered too late is listed in Activity.
 - A shared row limited to some people stays hidden from everyone else when Plex fails to list it. People invited back have other people's rows hidden from them as soon as the people sync sees them.
 - A row Plex creates while reporting an error is deleted straight away, and rows Plex can't hide are removed even when a later library fails to read.

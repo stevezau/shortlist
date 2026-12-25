@@ -12992,6 +12992,10 @@
             "title": "Filters Failed",
             "type": "array"
           },
+          "filters_flushed": {
+            "title": "Filters Flushed",
+            "type": "boolean"
+          },
           "filters_restored": {
             "title": "Filters Restored",
             "type": "integer"
@@ -13026,6 +13030,7 @@
           "filters_failed",
           "collections_deleted",
           "rows_disabled",
+          "filters_flushed",
           "dry_run",
           "message"
         ],
