@@ -3,8 +3,6 @@ the roster."""
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.clients.tmdb import TmdbClient
@@ -13,8 +11,8 @@ from shortlist.engine.curator import NullCurator
 from shortlist.engine.history import ShareTokenWatchSource
 from shortlist.engine.models import EngineConfig as _EngineConfig
 from shortlist.engine.models import UserProfile, UserType
+from tests.conftest import MemorySnapshotStore
 from tests.fakes.fake_plex import FakePlexState
-from tests.fakes.file_stores import FileSnapshotStore
 
 
 def EngineConfig(**kwargs) -> _EngineConfig:
@@ -32,7 +30,6 @@ def engine_ctx(
     state: FakePlexState,
     plex: PlexClient,
     plextv: PlexTvClient,
-    tmp_path: Path,
     config: _EngineConfig,
     **collaborators,
 ) -> EngineContext:
@@ -41,7 +38,7 @@ def engine_ctx(
         "tmdb": TmdbClient("test-key"),
         "history_source": ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
         "curator": NullCurator(),
-        "snapshots": FileSnapshotStore(tmp_path / "snapshots"),
+        "snapshots": MemorySnapshotStore(),
     }
     return EngineContext(config=config, plex=plex, plextv=plextv, **defaults | collaborators)
 

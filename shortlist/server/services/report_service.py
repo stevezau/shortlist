@@ -638,17 +638,18 @@ def _playback_state(session: Session) -> tuple[set[tuple[int, int, str]], dict[t
     """
     from shortlist.server.services.watch_events import tmdb_by_rating_key
 
-    tmdb_of = tmdb_by_rating_key(session)
-    by_account = {u.plex_account_id: u.id for u in session.query(User).all()}
-    live: set[tuple[int, int, str]] = set()
-    last_seen: dict[tuple[int, int, str], datetime] = {}
-    for account_id, rating_key, show_rating_key, ended_at, seen_at in session.query(
+    rows = session.query(
         WatchSession.plex_account_id,
         WatchSession.rating_key,
         WatchSession.show_rating_key,
         WatchSession.ended_at,
         WatchSession.last_seen_at,
-    ).all():
+    ).all()
+    tmdb_of = tmdb_by_rating_key(session, {key for row in rows for key in (row.rating_key, row.show_rating_key) if key})
+    by_account = {u.plex_account_id: u.id for u in session.query(User).all()}
+    live: set[tuple[int, int, str]] = set()
+    last_seen: dict[tuple[int, int, str], datetime] = {}
+    for account_id, rating_key, show_rating_key, ended_at, seen_at in rows:
         user_id = by_account.get(account_id)
         if user_id is None:
             continue

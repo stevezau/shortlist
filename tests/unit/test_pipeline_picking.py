@@ -1,6 +1,5 @@
 """Which titles a row picks: rating source, recency, seeds, variety, traces and row limits."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 import json
@@ -23,12 +22,7 @@ from shortlist.engine.models import (
 from shortlist.engine.rows import RowPolicy, _rating_key_resolver, _too_loose, row_recipe
 from tests.conftest import fake_media_item, make_profile, make_watched, plextv_user
 from tests.log_support import captured_messages
-from tests.unit.pipeline_support import (
-    _ledger,
-    _ranked,
-    _requests_spec,
-    ctx,  # noqa: F401
-)
+from tests.unit.pipeline_support import _ledger, _ranked, _requests_spec
 from tests.unit.trace_support import _FakeSearch, make_result
 
 

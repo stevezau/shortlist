@@ -24,8 +24,6 @@ from shortlist.engine.clients.plex_pms import PlexClient, ShelfWriteError
 from tests.plex_doubles import placement, plex_client
 from tests.unit.plex_fakes import FakeColl
 
-_UNSET = "UNSET"  # sentinel: move() was never called on this hub
-
 
 class FakeHub:
     """A managed hub. Carries the three promotion flags a real ``managedHubs()`` entry has.
@@ -46,7 +44,6 @@ class FakeHub:
         self.promotedToSharedHome = promoted
         self.promotedToOwnHome = False
         self.promotedToRecommended = False
-        self.moved_after = _UNSET
         self.moves = 0  # how many times we asked Plex to move THIS hub
         self.shelf = None
 
@@ -58,7 +55,6 @@ class FakeHub:
         return self
 
     def move(self, after=None):
-        self.moved_after = after
         self.moves += 1
         if self.shelf is not None:
             self.shelf.apply(self, after)

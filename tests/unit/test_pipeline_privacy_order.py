@@ -1,6 +1,5 @@
 """Leak-safe ordering: first-row hiding, convergence, orphan deletion and the privacy loop."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 import copy
@@ -31,7 +30,6 @@ from shortlist.engine.privacy import PAIR_CODE, group_excludes, row_group_labels
 from tests.conftest import make_profile, plextv_user
 from tests.log_support import captured_messages
 from tests.plex_doubles import placement
-from tests.unit.pipeline_support import ctx  # noqa: F401
 
 
 class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:

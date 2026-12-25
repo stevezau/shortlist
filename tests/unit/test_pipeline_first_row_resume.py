@@ -1,6 +1,5 @@
 """A labelled row with no exclude (a killed run) is hidden before the next run builds anything."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from unittest.mock import MagicMock
@@ -9,7 +8,6 @@ import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import OwnedRow
 from tests.conftest import make_profile, plextv_user
-from tests.unit.pipeline_support import ctx  # noqa: F401
 
 
 def _record(ctx: EngineContext, mock_plextv) -> list[tuple]:

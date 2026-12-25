@@ -15,7 +15,6 @@ import pytest
 import shortlist.server.services.run_service as run_service_mod
 from shortlist.engine.models import (
     CollectionDiff,
-    EngineConfig,
     FilterSnapshot,
     MediaType,
     Pick,
@@ -35,7 +34,7 @@ from shortlist.server.services.sse import EventBus
 from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import disposing_engine
 from tests.log_support import captured_messages
-from tests.watch_fixtures import personal_delivery
+from tests.watch_fixtures import personal_delivery, watch_context
 
 
 def _fake_ctx() -> SimpleNamespace:
@@ -45,7 +44,7 @@ def _fake_ctx() -> SimpleNamespace:
     `on_user_done`) — a bare SimpleNamespace() silently diverged from the real shape and turned a
     new assignment into an AttributeError swallowed by the run's error handling.
     """
-    return SimpleNamespace(config=EngineConfig(), poster_artist=None)
+    return watch_context(poster_artist=None)
 
 
 @pytest.fixture
@@ -410,12 +409,21 @@ class TestRunExecution:
             assert len(events) == 2
             assert any(e.level == "error" for e in events)
 
-    def test_a_failed_run_queues_the_external_alert(self, service, sessions):
+    @pytest.mark.parametrize(
+        ("succeeded", "bell_id"),
+        [(True, "run-partial"), (False, "run-failed")],
+        ids=["someone succeeded", "nobody succeeded"],
+    )
+    def test_a_run_with_failures_queues_the_external_alert(self, service, sessions, monkeypatch, succeeded, bell_id):
         """The wiring, driven through the real `RunService` rather than by calling the hook.
 
         The hook itself is covered in `test_notify_delivery.py`; what only this can show is that
         `_run_locked` actually calls it, on the path where the engine RETURNS a not-ok report.
         """
+        report = fake_report()
+        if not succeeded:
+            report.users = [user for user in report.users if user.status == "error"]
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: report)
         with sessions() as session:
             SettingsStore(session).set("notify.webhook.enabled", True)
 
@@ -425,7 +433,7 @@ class TestRunExecution:
             queued = session.query(Job).filter(Job.kind == "notify.send").all()
         assert len(queued) == 1
         # The payload is the bell's own alert for THIS run, not a message written twice.
-        assert queued[0].payload["item"]["id"] == f"run-failed-{run.id}"
+        assert queued[0].payload["item"]["id"] == f"{bell_id}-{run.id}"
 
     def test_a_run_that_crashes_queues_the_alert_too(self, service, sessions, monkeypatch):
         """The other path to `error`, and the one worth waking up for: the engine RAISED.
@@ -1360,12 +1368,9 @@ class TestTheWatchSyncSaysItsUnmatchedWatchedSummaryOnce:
             order.append(f"read {profile.slug}")
             return []
 
-        ctx = SimpleNamespace(
-            plex=SimpleNamespace(sections=lambda: [SimpleNamespace(key="1", type="movie", title="Movies")]),
-            history_source=SimpleNamespace(
-                fetch=read, fetch_section=read, log_unmatched_summary=lambda: order.append("summary")
-            ),
-            config=SimpleNamespace(),
+        ctx = watch_context(
+            SimpleNamespace(sections=lambda: [SimpleNamespace(key="1", type="movie", title="Movies")]),
+            SimpleNamespace(fetch=read, fetch_section=read, log_unmatched_summary=lambda: order.append("summary")),
         )
         monkeypatch.setattr(service, "build_context", lambda **k: ctx)
         profiles = [

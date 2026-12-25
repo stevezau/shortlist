@@ -1,6 +1,5 @@
 """One account's unreadable share filter is that account's problem, never the whole run's."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -9,7 +8,6 @@ from shortlist.engine import pipeline as pipeline_mod
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import OwnedRow, RunReport
 from tests.conftest import make_profile, plextv_user
-from tests.unit.pipeline_support import ctx  # noqa: F401
 
 #: The raw `|` inside a label leaves a part with no operator, which nothing can parse.
 UNPARSEABLE = "label!=Kids|Family"

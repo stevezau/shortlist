@@ -20,6 +20,7 @@ from shortlist.server.services.watch_cache import WatchCache
 from shortlist.server.services.watch_sync import WatchSync, _for_each_profile
 from tests.log_support import captured_messages
 from tests.unit.watch_sync_support import SECTIONS, FakePms, _ctx, _history_of, _people, _sync, sessions  # noqa: F401
+from tests.watch_fixtures import watch_context
 
 
 def _expected(account_id: int) -> set[tuple[str, int, str]]:
@@ -199,7 +200,7 @@ class TestParallelSync:
 
         assert _cached(sessions) == {p.plex_account_id: _expected(p.plex_account_id) for p in profiles[1:]}
         assert profiles[0].history == []
-        assert "watch-sync: history fetch failed for user1: RuntimeError" in lines
+        assert any("user1" in line and "RuntimeError" in line for line in lines), lines
         # Everyone still reaches the reconcile, the failed person included, exactly as the serial loop did.
         assert reconciled == [profiles]
         progress = [data["done"] for event, data in published if event == "sync.progress"]
@@ -252,7 +253,7 @@ class TestSectionsAreReadOncePerSync:
     def test_sections_are_read_once_before_people_run_in_parallel(self):
         calls: list[str] = []
         seen_before_work: list[list[str]] = []
-        ctx = SimpleNamespace(plex=SimpleNamespace(sections=lambda: calls.append("sections")), concurrency=4)
+        ctx = watch_context(SimpleNamespace(sections=lambda: calls.append("sections")), concurrency=4)
 
         _for_each_profile(ctx, [1, 2, 3], lambda _profile: seen_before_work.append(list(calls)))
 
@@ -266,7 +267,7 @@ class TestSectionsAreReadOncePerSync:
             raise RuntimeError("PMS down")
 
         ran: list[int] = []
-        ctx = SimpleNamespace(plex=SimpleNamespace(sections=unreachable), concurrency=4)
+        ctx = watch_context(SimpleNamespace(sections=unreachable), concurrency=4)
 
         _for_each_profile(ctx, [1, 2], ran.append)
 

@@ -10,8 +10,8 @@ from unittest.mock import MagicMock
 import pytest
 
 from shortlist.engine.context import EngineContext
-from shortlist.engine.models import EngineConfig, MediaType, RowSpec
-from tests.conftest import MemorySnapshotStore, fake_media_item
+from shortlist.engine.models import EngineConfig, RowSpec
+from tests.engine_context import engine_context
 from tests.unit.delivery_support import _labelling_plex_mock
 
 TEMPLATES_TS = Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "row-templates.generated.ts"
@@ -100,51 +100,30 @@ def _spec(template_id: str, **overrides) -> RowSpec:
 @pytest.fixture
 def engine_ctx(engine_config: EngineConfig, mock_plextv, mock_tmdb, mock_curator) -> EngineContext:
     """A context whose library holds two movies and two shows, so any template can be exercised."""
-    plex = MagicMock()
     movie_section, show_section = MagicMock(), MagicMock()
     movie_section.type, movie_section.title, movie_section.key = "movie", "Movies", "1"
     show_section.type, show_section.title, show_section.key = "show", "TV Shows", "2"
-    for sec in (movie_section, show_section):
-        sec.collections.return_value = []
-    plex.sections.return_value = [movie_section, show_section]
-    plex.sections_by_type.return_value = {MediaType.MOVIE: movie_section, MediaType.SHOW: show_section}
-    plex.build_library_index.return_value = {
-        900: 999,
-        800: 998,  # the SHOW seed — without this no show is ever searched from
-        901: 9901,
-        902: 9902,
-        903: 9903,
-        10: 1010,
-        20: 1020,
-        30: 1030,
-        40: 1040,
-    }
-    plex.owned_collections.return_value = {}
-    plex.find_owned_collections.return_value = []
-
-    _labelling_plex_mock(plex)
-    # (items, missing) — see PlexClient.fetch_items: a partial batch drops dead keys silently.
-    plex.fetch_items.side_effect = lambda keys: ([fake_media_item(k, f"item{k}") for k in keys], [])
-
-    history = MagicMock()
-    mock_tmdb.genre_names.return_value = {}
-
-    def put(account_id, fields):
-        for u in mock_plextv.users:
-            if u.id == account_id:
-                u.filters.update(fields)
-
-    mock_plextv.update_user_filters.side_effect = put
-
-    return EngineContext(
-        config=engine_config,
-        plex=plex,
-        plextv=mock_plextv,
-        tmdb=mock_tmdb,
-        history_source=history,
-        curator=mock_curator,
-        snapshots=MemorySnapshotStore(),
+    ctx = engine_context(
+        engine_config,
+        mock_plextv,
+        mock_tmdb,
+        mock_curator,
+        sections=[movie_section, show_section],
+        library_index={
+            900: 999,
+            800: 998,  # the SHOW seed — without this no show is ever searched from
+            901: 9901,
+            902: 9902,
+            903: 9903,
+            10: 1010,
+            20: 1020,
+            30: 1030,
+            40: 1040,
+        },
     )
+    _labelling_plex_mock(ctx.plex)
+    mock_tmdb.genre_names.return_value = {}
+    return ctx
 
 
 def _movies(*ids):
