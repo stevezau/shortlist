@@ -17,7 +17,7 @@ seconds.
    `rg -l "from shortlist\.<area>\.<name> import|import shortlist\.<area>\.<name>" tests/`.
 4. Web changes: `pnpm -C web test -- <path or name filter>`, plus `pnpm -C web lint` and
    `pnpm -C web exec tsc -b`. `tsc --noEmit` misses the test files; CI won't.
-5. User-facing text (README, `docs/`, UI strings): `python scripts/check_prose.py`.
+5. User-facing text (README, the changelog, `docs/`, UI strings, strings in `shortlist/`): `python scripts/check_prose.py`.
 
 ## Run them
 
