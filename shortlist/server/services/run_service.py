@@ -290,9 +290,6 @@ class RunService:
 
     # -- watch-cache orchestration (delegated to WatchSync) -------------------------------
 
-    def refresh_watched(self, ctx: EngineContext, profile: UserProfile, *, sweep_dead: bool = False) -> list:
-        return self._watch.refresh_watched(ctx, profile, sweep_dead=sweep_dead)
-
     async def sync_watched(self) -> WatchSyncCounts | None:
         """Run a watch sweep owned by this service, even if its caller is cancelled.
 

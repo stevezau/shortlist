@@ -14,6 +14,7 @@ from shortlist.server.assistant.run_adapter import RunAdapter
 from shortlist.server.assistant.run_spend import RunSpendGuard
 from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset, StoredGrantIdentity
 from shortlist.server.assistant_auth.models import AssistantGrant
+from shortlist.server.assistant_auth.policy import AuthorizationDenied
 from shortlist.server.assistant_auth.repository import require_current_grant_in_session
 from shortlist.server.db.models import Collection, Run, Server
 from shortlist.server.services.poster_service import OPENAI_IMAGE_MODEL
@@ -136,8 +137,18 @@ def test_unknown_call_blocks_further_spend_and_cannot_be_hidden_by_engine_succes
     assert MonitoringService(run_env).runs(principal).data["items"][0]["status"] == "outcome_unknown"
 
 
-@pytest.mark.parametrize("mutation", ["revoke", "owner", "scope", "quota", "settings", "disabled"])
-def test_every_outbound_call_rechecks_live_authority_before_io(run_env, mutation):
+@pytest.mark.parametrize(
+    ("mutation", "error", "refusal"),
+    [
+        ("revoke", AuthorizationDenied, "revoked or missing"),
+        ("owner", AuthorizationDenied, "previous installation owner"),
+        ("scope", AuthorizationDenied, "missing permission: ai.generate"),
+        ("quota", AuthorizationDenied, "exceed this grant"),
+        ("settings", ChangeError, "configuration or resolved scope changed"),
+        ("disabled", ChangeError, "access is disabled"),
+    ],
+)
+def test_every_outbound_call_rechecks_live_authority_before_io(run_env, mutation, error, refusal):
     _principal, _service, _receipt, guard = _paid_run(run_env)
     with run_env.sessions() as session:
         grant = session.get(AssistantGrant, "paid-grant")
@@ -154,7 +165,7 @@ def test_every_outbound_call_rechecks_live_authority_before_io(run_env, mutation
         elif mutation == "disabled":
             run_env.assistant_auth = None
         session.commit()
-    with pytest.raises((ChangeError, PermissionError)), guard(_call()):
+    with pytest.raises(error, match=refusal), guard(_call()):
         pytest.fail("unauthorized provider call entered")
 
 
@@ -198,7 +209,7 @@ def test_exact_owner_approval_permits_the_approved_call_but_not_later_revision(r
     with run_env.sessions() as session:
         session.get(AssistantGrant, "paid-grant").revision += 1
         session.commit()
-    with pytest.raises((ChangeError, PermissionError)), guard(_call()):
+    with pytest.raises(AuthorizationDenied, match="grant changed"), guard(_call()):
         pytest.fail("stale exact approval entered")
 
 

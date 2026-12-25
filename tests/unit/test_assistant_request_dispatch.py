@@ -6,7 +6,6 @@ import pytest
 from sqlalchemy import select
 
 from shortlist.server.assistant import request_adapter
-from shortlist.server.assistant.changes import ChangeError
 from shortlist.server.assistant.request_adapter import dispatch_assistant_requests
 from shortlist.server.db.assistant_models import AssistantOperation, AssistantRequestDispatch
 from shortlist.server.db.models import Collection, Event, Job, RequestCandidate, Server
@@ -66,9 +65,8 @@ def test_apply_globally_claims_candidate_with_operation_and_job(request_env):
         assert "private-request-key" not in str(claim.request_body)
     assert env.service.apply(env.principal, plan["change_id"], "same-plan-another-key") == receipt
     assert "private-request-key" not in str(payload)
-    with pytest.raises((ChangeError, ValueError)):
-        other = prepare_send(env)
-        env.service.apply(env.principal, other["change_id"], "new-plan-must-not-resend")
+    with pytest.raises(ValueError, match="already has a reserved"):
+        prepare_send(env)
 
 
 @pytest.mark.parametrize("stage", ["reserved", "external_started", "outcome_unknown", "succeeded"])
@@ -78,9 +76,8 @@ def test_a_new_plan_cannot_send_a_candidate_with_an_existing_claim(request_env, 
     with env.state.sessions() as session:
         session.scalars(select(AssistantRequestDispatch)).one().status = stage
         session.commit()
-    with pytest.raises((ChangeError, ValueError)):
-        plan = prepare_send(env)
-        env.service.apply(env.principal, plan["change_id"], "independent-retry")
+    with pytest.raises(ValueError, match="already has a reserved"):
+        prepare_send(env)
 
 
 def test_claim_and_configuration_roll_back_if_enqueue_fails(request_env, monkeypatch):
@@ -159,7 +156,7 @@ def test_unknown_external_outcome_is_not_replayed_or_replanned(request_env, monk
     with env.state.sessions() as session:
         assert session.scalars(select(AssistantRequestDispatch)).one().status == "outcome_unknown"
     assert env.service.get_operation(env.principal, receipt["operation_id"])["status"] == "outcome_unknown"
-    with pytest.raises((ChangeError, ValueError)):
+    with pytest.raises(ValueError, match="already has a reserved"):
         prepare_send(env)
 
 
@@ -181,7 +178,7 @@ def test_archiving_and_recreating_candidate_cannot_bypass_unknown_claim(request_
         replacement.tmdb_id, replacement.media_type, replacement.row_slug = tmdb_id, media_type, "movies"
         session.add(replacement)
         session.commit()
-    with pytest.raises((ChangeError, ValueError)):
+    with pytest.raises(ValueError, match="already has a reserved"):
         env.service.prepare(env.principal, "requests", {"action": "send", "candidate_ids": [2]})
 
 

@@ -10,7 +10,8 @@ Read before pushing to `master`, cutting a release, or touching branch protectio
   tree already has a green push or `workflow_dispatch` run (matched on `head_commit.tree_id`) skips the tests and only
   publishes (`already-green` job in `ci.yml`, which runs `scripts/ci_already_green.sh`); a tree that never passed
   runs everything, and so does any doubt (an API error, a rate limit, unexpected output). A `master` push runs
-  nothing, and a `dev` → `master` PR runs only `ai-review (master)`: `master`'s other required checks are read from
+  nothing, and a `dev` → `master` PR runs only `ai-review (master)` (any other branch into `master` gets the same
+  reviewers as a PR into `dev`): `master`'s other required checks are read from
   the PR head commit, which is the `dev` tip and already carries them. The PR branch is normally the `dev` tip
   itself, so its tree has a green run and the merge's `dev` push skips the tests. If a release PR ever shows those checks as "expected"
   instead of passed, run `gh workflow run ci.yml --ref dev` and say so to the owner.

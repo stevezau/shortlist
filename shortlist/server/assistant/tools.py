@@ -47,6 +47,7 @@ from shortlist.server.assistant.setup_adapter import ThemeRowIntent
 from shortlist.server.assistant.theme_adapter import ThemeIntent
 from shortlist.server.assistant_auth import AuthorizationDenied, Capability, require_authorized
 from shortlist.server.assistant_auth.verifier import resolve_mcp_principal
+from shortlist.server.services.rule_error import RuleError
 
 
 class GuideInput(StrictModel):
@@ -117,6 +118,11 @@ class PreviewRowInput(StrictModel):
     include_shared: bool = False
 
 
+_GENERAL_REFUSAL = (
+    "The proposed values or selection did not pass Shortlist validation. Check the catalog and the owner's review page."
+)
+
+
 def _log_refusal(tool: str, error: Exception) -> None:
     """Record where a refusal came from. The message is left out: it can repeat what the caller sent."""
     frame = traceback.extract_tb(error.__traceback__)[-1]
@@ -145,6 +151,10 @@ def _tool_errors(tool: str) -> Iterator[None]:
                 }
             )
         ) from None
+    except RuleError as exc:
+        _log_refusal(tool, exc)
+        message = exc.detail if exc.safe_to_show else _GENERAL_REFUSAL
+        raise ToolError(json.dumps({"code": "invalid_selection", "message": message, "retryable": False})) from None
     except (HTTPException, ValidationError) as exc:
         # A result the tool itself built wrongly is our fault; let the SDK report the crash with its traceback.
         if isinstance(exc, ValidationError) and exc.title == ToolResult.__name__:
@@ -152,16 +162,7 @@ def _tool_errors(tool: str) -> Iterator[None]:
         _log_refusal(tool, exc)
         # Legacy validators can name another person's row or include their input in errors.
         raise ToolError(
-            json.dumps(
-                {
-                    "code": "invalid_selection",
-                    "message": (
-                        "The proposed values or selection did not pass Shortlist validation. Check the catalog"
-                        " and the owner's review page."
-                    ),
-                    "retryable": False,
-                }
-            )
+            json.dumps({"code": "invalid_selection", "message": _GENERAL_REFUSAL, "retryable": False})
         ) from None
     except json.JSONDecodeError:
         # A service answered with something unreadable: nothing the caller can fix by choosing differently.

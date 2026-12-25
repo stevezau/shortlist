@@ -24,8 +24,8 @@ from tests.unit.watch_cache_support import SECTION, profile, server_with, sync, 
 
 
 class TestCorrectness:
-    def test_a_reconcile_pass_drops_a_title_that_was_un_watched(self, seeded_sessions, user_id):
-        """The whole reason the periodic reconcile exists — nothing else can notice this."""
+    def test_a_sync_drops_a_title_that_was_un_watched(self, seeded_sessions, user_id):
+        """The whole reason a sync may delete — nothing else can notice this."""
         cache = WatchCache()
         sync(cache, seeded_sessions, user_id, [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2)])
 
@@ -34,22 +34,11 @@ class TestCorrectness:
             seeded_sessions,
             user_id,
             [watched("Heat", tmdb_id=1)],
-            reconcile=True,
             on_server=server_with(1, 2, 3, 4),
         )
 
         with seeded_sessions() as session:
             assert [row.title for row in session.query(WatchedTitle).all()] == ["Heat"]
-
-    def test_a_complete_read_alone_does_NOT_drop_anything(self, seeded_sessions, user_id):
-        """Reading completely and deleting are separate permissions: only `reconcile` grants the second."""
-        cache = WatchCache()
-        sync(cache, seeded_sessions, user_id, [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2)])
-
-        sync(cache, seeded_sessions, user_id, [watched("Heat", tmdb_id=1)], on_server=server_with(1, 2))
-
-        with seeded_sessions() as session:
-            assert {row.title for row in session.query(WatchedTitle).all()} == {"Heat", "Dune"}
 
     def test_a_read_that_loses_most_of_a_section_is_confirmed_before_anything_is_deleted(
         self, seeded_sessions, user_id
@@ -71,7 +60,6 @@ class TestCorrectness:
             seeded_sessions,
             user_id,
             reader=lambda: WatchedRead(items=list(answers.pop(0)), covers_window=True),
-            reconcile=True,
             on_server=server_with(1, 2, 3),
         )
 
@@ -86,7 +74,7 @@ class TestCorrectness:
         cache = WatchCache()
         sync(cache, seeded_sessions, user_id, [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2)])
 
-        sync(cache, seeded_sessions, user_id, [], reconcile=True, on_server=server_with(1, 2, 3, 4))
+        sync(cache, seeded_sessions, user_id, [], on_server=server_with(1, 2, 3, 4))
 
         with seeded_sessions() as session:
             assert session.query(WatchedTitle).count() == 0
@@ -121,7 +109,6 @@ class TestCorrectness:
             seeded_sessions,
             user_id,
             [],
-            reconcile=True,
             capture=reads,
             on_server=server_with(1, 2, *transferred),
         )
@@ -150,7 +137,6 @@ class TestCorrectness:
             seeded_sessions,
             user_id,
             reader=read,
-            reconcile=True,
             on_server=server_with(1, 2, 3),
         )
 
@@ -172,7 +158,6 @@ class TestCorrectness:
             seeded_sessions,
             user_id,
             reader=lambda: answers.pop(0),
-            reconcile=True,
             on_server=server_with(1, 2, 3),
         )
 
@@ -198,7 +183,6 @@ class TestCorrectness:
             seeded_sessions,
             user_id,
             reader=read,
-            reconcile=True,
             on_server=server_with(1, 2, 3, 4),
         )
 
@@ -223,7 +207,6 @@ class TestCorrectness:
             seeded_sessions,
             user_id,
             reader=read,
-            reconcile=True,
             on_server=server_with(1, 2, 3, 4),
         )
 
@@ -300,7 +283,6 @@ class TestUnwatching:
             user_id,
             [watched("Heat", tmdb_id=1, days_ago=1)],
             covers_window=False,
-            reconcile=True,
             on_server=server_with(1, 2),
         )
 
@@ -324,7 +306,6 @@ class TestUnwatching:
             seeded_sessions,
             user_id,
             reader=lambda: [watched("Heat", tmdb_id=1, days_ago=1)],
-            reconcile=True,
             on_server=server_with(1, 2),
         )
 
@@ -342,7 +323,6 @@ class TestUnwatching:
             user_id,
             [],
             section="1",
-            reconcile=True,
             on_server=server_with(1, 2, 3, 4),
         )
 
@@ -592,16 +572,16 @@ class TestAKeylessRowIsNotChurnedEveryPass:
     No data was lost (the upsert immediately put them back), which is exactly why nothing noticed.
     """
 
-    def test_a_row_with_no_rating_key_survives_a_reconcile_intact(self, seeded_sessions, user_id):
+    def test_a_row_with_no_rating_key_survives_a_later_sync_intact(self, seeded_sessions, user_id):
         cache = WatchCache()
         items = [watched("Keyless", tmdb_id=42, rating_key=None), watched("Normal", tmdb_id=43)]
-        sync(cache, seeded_sessions, user_id, items, reconcile=True)
+        sync(cache, seeded_sessions, user_id, items)
 
         with seeded_sessions() as session:
             before = {r.title: r.id for r in session.query(WatchedTitle).filter_by(user_id=user_id)}
         assert set(before) == {"Keyless", "Normal"}
 
-        sync(cache, seeded_sessions, user_id, items, reconcile=True, on_server=server_with(42, 43))
+        sync(cache, seeded_sessions, user_id, items, on_server=server_with(42, 43))
 
         with seeded_sessions() as session:
             after = {r.title: r.id for r in session.query(WatchedTitle).filter_by(user_id=user_id)}
@@ -641,7 +621,6 @@ class TestAMarkedWatchedShowGetsItsRealDate:
             reader=lambda: WatchedRead(items=list(items), covers_window=True),
             media_type=MediaType.SHOW,
             repair_dates=repair,
-            reconcile=True,
         )
 
     def test_the_count_rising_with_a_frozen_date_takes_the_episode_date(self, seeded_sessions, user_id):
@@ -845,7 +824,6 @@ class TestAFutureDateIsNeverKept:
             user_id,
             reader=lambda: WatchedRead(items=list(items), covers_window=True),
             media_type=MediaType.SHOW,
-            reconcile=True,
         )
 
     def _viewed_at(self, sessions, user_id, rating_key):
@@ -896,7 +874,6 @@ class TestAShowWhoseWatchedEpisodesWereDeleted:
                 reader=lambda: WatchedRead(items=[item], covers_window=True),
                 media_type=MediaType.SHOW,
                 repair_dates=lambda keys: asked.append(set(keys)) or {},
-                reconcile=True,
             )
 
         sync_show(5)  # five episodes watched
@@ -1036,7 +1013,6 @@ class TestAWatchSurvivesTheTitleLeaving:
             seeded_sessions,
             user_id,
             [watched("Heat", tmdb_id=1)],
-            reconcile=True,
             on_server=server_with(1),
         )
 
@@ -1052,7 +1028,6 @@ class TestAWatchSurvivesTheTitleLeaving:
             seeded_sessions,
             user_id,
             [],
-            reconcile=True,
             on_server=server_with(placeholders=(9999,)),
         )
 
@@ -1067,7 +1042,6 @@ class TestAWatchSurvivesTheTitleLeaving:
             seeded_sessions,
             user_id,
             [watched("Heat", tmdb_id=1)],
-            reconcile=True,
             on_server=server_with(1, 2),
         )
 
@@ -1083,7 +1057,6 @@ class TestAWatchSurvivesTheTitleLeaving:
             seeded_sessions,
             user_id,
             [watched("Heat", tmdb_id=1), re_added],
-            reconcile=True,
             on_server=server_with(1, 2),
         )
 
@@ -1102,7 +1075,6 @@ class TestAWatchSurvivesTheTitleLeaving:
             seeded_sessions,
             user_id,
             [],
-            reconcile=True,
             on_server=server_with(placeholders=(1,)),
         )
 
@@ -1126,7 +1098,6 @@ class TestAWatchSurvivesTheTitleLeaving:
                 seeded_sessions,
                 user_id,
                 [watched("Heat", tmdb_id=1)],
-                reconcile=True,
                 capture=reads,
                 on_server=server_with(1),
             )
@@ -1146,7 +1117,6 @@ class TestAWatchSurvivesTheTitleLeaving:
             seeded_sessions,
             user_id,
             [watched("Heat", tmdb_id=1)],
-            reconcile=True,
             on_server=server_with(),
         )
 
@@ -1156,7 +1126,7 @@ class TestAWatchSurvivesTheTitleLeaving:
         cache = WatchCache()
         self._two_watched(cache, seeded_sessions, user_id)
 
-        sync(cache, seeded_sessions, user_id, [], reconcile=True, on_server=None)
+        sync(cache, seeded_sessions, user_id, [], on_server=None)
 
         assert self._titles(seeded_sessions) == {"Heat", "Dune"}
 
@@ -1175,7 +1145,6 @@ class TestAWatchSurvivesTheTitleLeaving:
                 seeded_sessions,
                 user_id,
                 now_watched,
-                reconcile=True,
                 capture=reads,
                 on_server=server_with(1, 2, 3, 4),
             )
@@ -1234,7 +1203,7 @@ class TestACopiedWatchHoldsOnlyWhileItIsTheCopys:
             session.query(WatchedTitle).filter_by(title="Heat").one().source_viewed_at = self.TRUE_DATE
             session.commit()
 
-        sync(cache, seeded_sessions, user_id, [watched("Dune", tmdb_id=2)], reconcile=True, on_server=server_with(1, 2))
+        sync(cache, seeded_sessions, user_id, [watched("Dune", tmdb_id=2)], on_server=server_with(1, 2))
 
         assert self._row(seeded_sessions).title == "Dune"
 
@@ -1244,6 +1213,6 @@ class TestACopiedWatchHoldsOnlyWhileItIsTheCopys:
         sync(cache, seeded_sessions, user_id, [watched("Heat", tmdb_id=1)])
         self._stamp(seeded_sessions, viewed_at=self.TRUE_DATE)
 
-        sync(cache, seeded_sessions, user_id, [], reconcile=True, on_server=server_with(1))
+        sync(cache, seeded_sessions, user_id, [], on_server=server_with(1))
 
         assert self._row(seeded_sessions).title == "Heat"

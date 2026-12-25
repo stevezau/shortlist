@@ -51,7 +51,6 @@ def sync(
     reader=None,
     media_type=MediaType.MOVIE,
     repair_dates=None,
-    reconcile=False,
     section=SECTION,
     covers_window=True,
     library="",
@@ -89,7 +88,6 @@ def sync(
             reader or read,
             library=library,
             repair_dates=repair_dates,
-            reconcile=reconcile,
             on_server=on_server,
         )
         session.commit()

@@ -246,13 +246,6 @@ class WatchSync:
                         library=getattr(section, "title", "") or "",
                         repair_dates=repair,
                         on_server=on_server_by_media.get(media_type),
-                        # Every sync is a complete read, so an un-watch lands on the next one.
-                        #
-                        # The reads must PROVE they saw the whole library, and a pass that would drop
-                        # more than half a library asks the server a second time first. What is left
-                        # unguarded is the small deletion an un-watch looks like, which self-heals on
-                        # the next sync if it was wrong.
-                        reconcile=True,
                     )
                     # Per library, not once at the end. Every sync writes (`last_full_at` at least), and SQLite
                     # holds its one write lock from the first write to the commit — so a single commit held it

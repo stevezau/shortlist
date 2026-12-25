@@ -15,6 +15,7 @@ from shortlist.server.assistant.run_adapter import ConfiguredRunAdapter, Configu
 from shortlist.server.assistant.run_spend import RunSpendGuard
 from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset, StoredGrantIdentity
 from shortlist.server.assistant_auth.models import AssistantGrant
+from shortlist.server.assistant_auth.policy import AuthorizationDenied
 from shortlist.server.assistant_auth.repository import require_current_grant_in_session
 from shortlist.server.db.models import Collection, Run, Server
 from shortlist.server.services.poster_service import OPENAI_IMAGE_MODEL
@@ -208,15 +209,15 @@ def _grant_constraints(session, **change) -> None:
 
 
 @pytest.mark.parametrize(
-    ("mutation", "refusal"),
+    ("mutation", "error", "refusal"),
     [
-        ("role-view", "access role does not permit|Manage Shortlist access"),
-        ("role-removed", "require current Manage Shortlist access"),
-        ("revoke", "revoked or missing"),
-        ("settings", "configuration or resolved scope changed"),
+        ("role-view", ChangeError, "require current Manage Shortlist access"),
+        ("role-removed", ChangeError, "require current Manage Shortlist access"),
+        ("revoke", AuthorizationDenied, "revoked or missing"),
+        ("settings", ChangeError, "configuration or resolved scope changed"),
     ],
 )
-def test_configured_guard_rechecks_current_role_and_settings_before_each_effect(run_env, mutation, refusal):
+def test_configured_guard_rechecks_current_role_and_settings_before_each_effect(run_env, mutation, error, refusal):
     _receipt, guard = _configured_run(run_env)
     with guard(_planned_call()):
         pass
@@ -232,19 +233,19 @@ def test_configured_guard_rechecks_current_role_and_settings_before_each_effect(
             SettingsStore(session, run_env.secrets).set_in_transaction("curator.model", "different-model")
         session.commit()
 
-    with pytest.raises((ChangeError, PermissionError), match=refusal), guard(_planned_call()):
+    with pytest.raises(error, match=refusal), guard(_planned_call()):
         pytest.fail("a changed grant or provider setting entered external I/O")
 
 
 @pytest.mark.parametrize(
-    ("change", "refusal"),
+    ("change", "error", "refusal"),
     [
-        ("token", "missing permission: history.providers"),
-        ("destination", "destination was not approved"),
-        ("model", "model, or destination was not approved"),
+        ("token", AuthorizationDenied, "missing permission: history.providers"),
+        ("destination", ChangeError, "destination was not approved"),
+        ("model", ChangeError, "model, or destination was not approved"),
     ],
 )
-def test_configured_guard_keeps_token_ceiling_and_exact_provider_identity(run_env, change, refusal):
+def test_configured_guard_keeps_token_ceiling_and_exact_provider_identity(run_env, change, error, refusal):
     receipt, guard = _configured_run(run_env)
     with guard(_planned_call()):
         pass
@@ -265,5 +266,5 @@ def test_configured_guard_keeps_token_ceiling_and_exact_provider_identity(run_en
     else:
         call = _planned_call(model="different-model")
 
-    with pytest.raises((ChangeError, PermissionError), match=refusal), guard(call):
+    with pytest.raises(error, match=refusal), guard(call):
         pytest.fail("token scope or exact provider identity was bypassed")
