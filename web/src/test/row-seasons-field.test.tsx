@@ -119,11 +119,16 @@ describe("RowSeasonsField", () => {
 
   it("marks a built-in season as such, with no film count and no Edit", async () => {
     renderField(ON);
-    const item = (await screen.findByRole("checkbox", { name: /Halloween/ })).closest("[data-season]");
-    expect(item).not.toBeNull();
-    expect(within(item as HTMLElement).getByText("Built in")).toBeInTheDocument();
-    expect(within(item as HTMLElement).queryByRole("button", { name: /Edit/ })).toBeNull();
-    expect(within(item as HTMLElement).queryByText(/^\d+ films?$/)).toBeNull();
+    // The owner's own season is counted, so once its count shows, a built-in's would have too.
+    const own = (await screen.findByRole("checkbox", { name: /Thanksgiving/ })).closest("[data-season]");
+    expect(await within(own as HTMLElement).findByText("26 films")).toBeInTheDocument();
+
+    const item = screen.getByRole("checkbox", { name: /Halloween/ }).closest("[data-season]") as HTMLElement;
+    expect(within(item).getByText("Built in")).toBeInTheDocument();
+    expect(within(item).queryByRole("button", { name: /Edit/ })).toBeNull();
+    expect(within(item).queryByText(/^\d+ films?$/)).toBeNull();
+    expect(within(item).queryByText("Counting films…")).toBeNull();
+    expect(mocks.previewSeason).not.toHaveBeenCalledWith(expect.objectContaining({ rule: HALLOWEEN.rule }));
   });
 
   it("lists a season of the owner's as Yours, with its own timing, its film count and Edit", async () => {
@@ -237,6 +242,10 @@ describe("RowSeasonsField", () => {
     expect(within(presets).getAllByRole("listitem")).toHaveLength(3);
     await userEvent.type(search, "no matching season");
     expect(screen.getByText(/no seasons match/i)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(search).toHaveValue("");
+    expect(within(screen.getByRole("list", { name: "Ready-made seasons" })).getAllByRole("listitem")).toHaveLength(3);
   });
 
   it("adds the preset unchanged without an editor, and reminds the owner to save the row", async () => {
@@ -447,7 +456,6 @@ describe("RowSeasonsField", () => {
   });
 
   it("unticks a deleted season only once the rows list has caught up, so the row never looks edited", async () => {
-    mocks.deleteSeason.mockResolvedValue(undefined);
     mocks.listCollections.mockResolvedValueOnce([]);
     let rowsCaughtUp: (rows: never[]) => void = () => {};
     mocks.deleteSeason.mockImplementation(() => {
@@ -491,12 +499,38 @@ describe("RowSeasonsField", () => {
 
   it("warns when the row does not run every night", () => {
     renderField(ON, { schedule: "30 3 * * 0" });
-    expect(screen.getByText(/doesn’t run nightly/)).toHaveTextContent(/nightly/i);
+    // Names the editor section that holds the schedule.
+    expect(screen.getByText(/doesn’t run nightly/)).toHaveTextContent("under Schedule.");
   });
 
   it("suggests putting the season in the name when it is not there", () => {
     renderField(ON, { name: "Picks for {user}" });
     expect(screen.getByText(/\{season\}/)).toBeInTheDocument();
+  });
+
+  it("gives neither hint to a nightly row with the season in its name", async () => {
+    renderField(ON);
+    await screen.findByRole("checkbox", { name: /Halloween/ });
+    expect(screen.queryByText(/doesn’t run nightly/)).toBeNull();
+    expect(screen.queryByText("{season_emoji} {season}")).toBeNull();
+  });
+
+  it("offers Retry when the seasons can't be loaded, and lists them once it works", async () => {
+    mocks.getSeasons.mockRejectedValueOnce(new Error("boom"));
+    renderField(ON);
+    expect(await screen.findByText(/Couldn’t load the seasons\./)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("checkbox", { name: /Halloween/ })).toBeInTheDocument();
+  });
+
+  it("offers Retry when the ready-made seasons can't be loaded, and lists them once it works", async () => {
+    mocks.getSeasonPresets.mockRejectedValueOnce(new Error("boom"));
+    renderField(ON);
+    expect(await screen.findByText(/Couldn’t load the ready-made seasons\./)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("button", { name: "Add Thanksgiving (US)" })).toBeInTheDocument();
   });
 
   it("says where a saved row is in its calendar, from the server", () => {

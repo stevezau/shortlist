@@ -1,18 +1,40 @@
+import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { NavLink } from "react-router";
 
+import { api } from "@/lib/api";
+import { queryKeys, useUsers } from "@/lib/queries";
 import { runOutcome } from "@/lib/run-outcome";
 import { describeStage } from "@/lib/run-stages";
 import { useSSE } from "@/lib/sse";
+import type { Run } from "@/lib/types";
+import { personName } from "@/lib/user-names";
 import { cn } from "@/lib/utils";
 
 interface Activity {
   text: string;
   tone: "active" | "ok" | "error";
+  /** Set while a run step shows: the run it belongs to, and who or what it is about, as sent. */
+  step?: { runId?: number; who: string };
 }
 
 const LINGER_MS = 8_000;
+/** How often a showing step checks that its run is still going. */
+const RUN_CHECK_MS = 5_000;
+/** The newest runs are checked, so a run queued behind the one on screen does not hide it. */
+const RUNS_CHECKED = 10;
+
+/** Whether this list shows the run as ended. Ending is final, so an older read can be trusted. */
+function hasEnded(runs: Run[] | undefined, runId: number | undefined): boolean {
+  return runs?.some((run) => run.id === runId && run.finished_at) ?? false;
+}
+
+const RUN_PILL_TEXT = {
+  ok: "run finished, ok",
+  stopped: "run stopped",
+  failed: "run failed",
+} as const;
 
 /**
  * Live "what is Shortlist doing right now" pill, pinned in the sidebar on every
@@ -24,12 +46,6 @@ const LINGER_MS = 8_000;
  * activity is never invisible. Terminal states linger briefly, then the pill
  * disappears — no activity means Shortlist is idle.
  */
-const RUN_PILL_TEXT = {
-  ok: "run finished, ok",
-  stopped: "run stopped",
-  failed: "run failed",
-} as const;
-
 export function ActivityPill({ compact = false }: { compact?: boolean }) {
   const [activity, setActivity] = useState<Activity | null>(null);
   const clearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -48,8 +64,9 @@ export function ActivityPill({ compact = false }: { compact?: boolean }) {
   useSSE({
     onRunUserStage: (event) =>
       show({
-        text: `${event.user}: ${describeStage(event.stage, event.counts ?? {})}`,
+        text: describeStage(event.stage, event.counts ?? {}),
         tone: "active",
+        step: { runId: event.run_id ?? undefined, who: event.user },
       }),
     onRunFinished: (event) =>
       show(
@@ -61,14 +78,29 @@ export function ActivityPill({ compact = false }: { compact?: boolean }) {
       ),
   });
 
-  if (!activity) return null;
+  // The stream replays nothing, so a restart or a dropped connection can lose `run.finished` and
+  // leave the last step spinning. While a step shows, the run itself is checked too.
+  const step = activity?.step;
+  const runs = useQuery({
+    queryKey: [...queryKeys.runs, "pill"] as const,
+    queryFn: () => api.getRuns(undefined, undefined, RUNS_CHECKED),
+    enabled: step !== undefined,
+    refetchInterval: (query) => (hasEnded(query.state.data, step?.runId) ? false : RUN_CHECK_MS),
+  });
+  const users = useUsers();
+
+  if (!activity || hasEnded(runs.data, step?.runId)) return null;
+
+  // `who` is a person's slug, or a name of its own for a server-wide step ("Shortlist", a library).
+  const person = users.data?.find((user) => user.slug === step?.who);
+  const text = step ? `${person ? personName(person) : step.who}: ${activity.text}` : activity.text;
 
   if (compact) {
     return (
       <NavLink
         to="/runs"
-        title={activity.text}
-        aria-label={activity.text}
+        title={text}
+        aria-label={text}
         className={cn(
           "mx-auto mb-1 flex h-9 w-9 items-center justify-center rounded-lg border transition-colors",
           activity.tone === "active" && "border-border-strong bg-elevated",
@@ -93,7 +125,7 @@ export function ActivityPill({ compact = false }: { compact?: boolean }) {
       to="/runs"
       // The pill truncates to the sidebar's width, and the useful half of the sentence — which row,
       // which library, what the write is — is the half that gets cut.
-      title={activity.text}
+      title={text}
       className={cn(
         "mx-3 mb-1 flex items-center gap-2 rounded-lg border px-3 py-2 text-xs transition-colors",
         activity.tone === "active" &&
@@ -116,7 +148,7 @@ export function ActivityPill({ compact = false }: { compact?: boolean }) {
           )}
         />
       )}
-      <span className="line-clamp-2 min-w-0 break-words">{activity.text}</span>
+      <span className="line-clamp-2 min-w-0 break-words">{text}</span>
     </NavLink>
   );
 }

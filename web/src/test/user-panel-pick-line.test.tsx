@@ -147,7 +147,7 @@ describe("run report pick line", () => {
 
   it("says nothing at all for a pick with no year", () => {
     // A cold-start pick comes from the library's top-rated list, not a TMDB candidate. Rendering
-    // "(null)" or "(0)" there would read as a data error rather than an absent field.
+    // empty brackets or "(0)" there would read as a data error rather than an absent field.
     render(
       <UserPanel
         started={false}
@@ -156,7 +156,7 @@ describe("run report pick line", () => {
       />,
     );
     expect(screen.getByText("The Matrix")).toBeInTheDocument();
-    expect(screen.queryByText(/\(null\)|\(0\)/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\(\s*\)|\(0\)/)).not.toBeInTheDocument();
   });
 
   it("does not render an unrated pick as a score of zero", () => {
@@ -261,5 +261,32 @@ describe("run report pick line — look-it-up links", () => {
     const link = screen.getByRole("link", { name: "TMDB" });
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+});
+
+describe("run report new-this-run mark", () => {
+  const remake = [
+    { ...BASE, rank: 1, title: "Solaris", year: 1972, rating_key: 11 },
+    { ...BASE, rank: 2, title: "Solaris", year: 2002, rating_key: 22 },
+  ];
+
+  function renderAdded(entry: Record<string, unknown>) {
+    const run = result(remake);
+    Object.assign(run.breakdown[0]!, entry);
+    render(<UserPanel started={false} run={RUN} result={run} />);
+  }
+
+  it("marks only the added one of two titles with the same name", () => {
+    renderAdded({ added: ["Solaris"], added_keys: [22] });
+
+    const marked = screen.getAllByTitle("New this run").map((dot) => dot.closest("li")?.textContent);
+    expect(marked).toHaveLength(1);
+    expect(marked[0]).toContain("(2002)");
+  });
+
+  it("goes by title on a run recorded without rating keys", () => {
+    renderAdded({ added: ["Solaris"] });
+
+    expect(screen.getAllByTitle("New this run")).toHaveLength(2);
   });
 });

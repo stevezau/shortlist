@@ -218,7 +218,8 @@ function PickLine({ pick, isNew }: { pick: Pick; isNew: boolean }) {
 /** One library's ranked picks: first five, a show-all toggle, and a quiet "removed" footer. */
 function LibraryPicks({ entry }: { entry: RunLibraryBreakdown }) {
   const [expanded, setExpanded] = useState(false);
-  const added = new Set(entry.added);
+  const addedKeys = entry.added_keys && new Set(entry.added_keys);
+  const addedTitles = new Set(entry.added);
   const shown = expanded ? entry.picks : entry.picks.slice(0, 5);
   return (
     <div className="space-y-2">
@@ -232,7 +233,7 @@ function LibraryPicks({ entry }: { entry: RunLibraryBreakdown }) {
             <PickLine
               key={pick.rank}
               pick={pick}
-              isNew={added.has(pick.title)}
+              isNew={addedKeys ? addedKeys.has(pick.rating_key) : addedTitles.has(pick.title)}
             />
           ))}
         </ul>

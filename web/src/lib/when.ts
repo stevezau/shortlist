@@ -32,11 +32,6 @@ export function clockTime(iso: string): string {
   return new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
-/** "2:30 AM" or "02:30": the time of day alone, hour unpadded, for a tooltip. */
-export function timeOfDay(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-}
-
 /** "Fri 9 Oct 2026 02:30", or without the time: a date with its year, for a record that may be old. */
 export function longDateTime(iso: string, withTime = true): string {
   return new Date(iso).toLocaleString(undefined, {

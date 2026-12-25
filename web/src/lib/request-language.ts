@@ -69,7 +69,8 @@ export function languageName(code: string): string {
   const cleaned = (code || "").trim().toLowerCase();
   if (!cleaned) return "";
   try {
-    const names = new Intl.DisplayNames(undefined, { type: "language" });
+    // `fallback: "none"`: by default a code it cannot name comes back as itself, in lowercase.
+    const names = new Intl.DisplayNames(undefined, { type: "language", fallback: "none" });
     return names.of(cleaned) ?? cleaned.toUpperCase();
   } catch {
     return cleaned.toUpperCase();

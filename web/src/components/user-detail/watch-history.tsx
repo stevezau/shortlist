@@ -1,6 +1,7 @@
 import { Ban, Search } from "lucide-react";
 import { useState } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { QueryBoundary, EmptyState } from "@/components/query-boundary";
 import { Segmented } from "@/components/segmented";
 import { TitlePoster } from "@/components/title-poster";
@@ -187,7 +188,7 @@ export function WatchHistory({
                     // A watch has no id of its own; this tuple is unique per watch event, unlike
                     // an array index, which reuses DOM across titles when the page reorders.
                     key={`${item.watched_at}|${item.media_type}|${item.tmdb_id}|${item.title}|${item.season}|${item.episode}`}
-                    className="flex items-center gap-3 py-2"
+                    className="flex flex-wrap items-center gap-3 py-2"
                   >
                     {/* The artwork is how you recognise a title you only half-remember watching,
                         which is the question this list exists to answer. Smaller than the 58x87 the
@@ -277,6 +278,18 @@ export function WatchHistory({
                           ))}
                       </span>
                     </div>
+                    {/* Under the row that was clicked: the list is long, and one mutation serves it all. */}
+                    {block.isError &&
+                      block.variables.tmdbId === item.tmdb_id &&
+                      block.variables.mediaType === item.media_type && (
+                        <MutationAlert
+                          className="basis-full"
+                          error={block.error}
+                          lead={`“${block.variables.title}” isn’t blocked.`}
+                          fallback="Couldn’t block that title. Try again."
+                          onRetry={() => block.mutate(block.variables)}
+                        />
+                      )}
                   </li>
                 );
               })}

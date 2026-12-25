@@ -7,6 +7,7 @@ import { BasedOnField } from "@/components/rows/row-based-on-field";
 import { ColdStartFields } from "@/components/rows/row-cold-start-field";
 import { RowFillPicker } from "@/components/rows/row-kind-picker";
 import { RowMaxSeedsSetting } from "@/components/rows/row-max-seeds-setting";
+import { peopleCount } from "@/components/rows/row-facts";
 import { MinWatchersField } from "@/components/rows/row-min-watchers-field";
 import { RowSeasonsField } from "@/components/rows/row-seasons-field";
 import { TakeTurnsSetting } from "@/components/rows/row-take-turns-setting";
@@ -198,7 +199,7 @@ function WatchItAgainBlock(props: KindBlockProps) {
       <ColdStart {...props} />
       <p className="text-sm text-muted-foreground">
         If they run out of finished titles, the rest of the row is filled with
-        new picks. How those are found is under What goes in it.
+        new picks. How those are found is under “When their finished titles run out”.
       </p>
     </KindBlock>
   );
@@ -216,7 +217,7 @@ const SOURCE_BADGE: Record<SourceState, { label: string; variant: "success" | "w
 function sourceDetail(sources: RowSources, source: "overseerr" | "radarr" | "sonarr"): string | null {
   if (sources[source] !== "connected") return null;
   if (source === "overseerr") {
-    return `${plural(sources.seerr_requests, "request")} from ${plural(sources.seerr_requesters, "person")}, ${sources.seerr_linked} linked to someone here`;
+    return `${plural(sources.seerr_requests, "request")} from ${peopleCount(sources.seerr_requesters)}, ${sources.seerr_linked} linked to someone here`;
   }
   const servers = sources.servers.filter((server) => server.kind === source);
   const tagging = servers.filter((server) => server.tag_requests).length;
@@ -274,7 +275,7 @@ function RequestSourcesPanel({ sources }: { sources: RowSources }) {
         detail={
           sources.people.length === 0
             ? "Nobody's requests could be matched to a person here yet"
-            : `${plural(ready, "person")} with something ready on Plex`
+            : `${peopleCount(ready)} with something ready on Plex`
         }
       />
       {sources.problems.length > 0 && (
@@ -291,7 +292,7 @@ function RequestSourcesPanel({ sources }: { sources: RowSources }) {
             to={CONNECTIONS_SETTINGS}
             className="underline underline-offset-2 hover:text-foreground"
           >
-            Settings &rsaquo; Connections
+            Settings &rarr; Connections
           </Link>
           .
         </p>
@@ -359,6 +360,15 @@ export function YourRequestsBlock(props: KindBlockProps) {
   const [checkedPattern, setCheckedPattern] = useState(input.requests_tag_pattern);
   const sources = useRequestRowSources(checkedPattern, true, props.rowId ?? null);
   const patternId = useId();
+  // The tags panel's own state, not a value derived from the pattern: deriving it shut the panel in the owner's
+  // face when they cleared the box to retype it. It starts open over a saved pattern, and a failed check opens
+  // it, because the retry (Check) is in there.
+  const [tagsOpen, setTagsOpen] = useState(input.requests_tag_pattern !== "");
+  const [checkFailed, setCheckFailed] = useState(false);
+  if (sources.isError !== checkFailed) {
+    setCheckFailed(sources.isError);
+    if (sources.isError) setTagsOpen(true);
+  }
   const check = () => {
     if (input.requests_tag_pattern === checkedPattern) void sources.refetch();
     else setCheckedPattern(input.requests_tag_pattern);
@@ -451,8 +461,8 @@ export function YourRequestsBlock(props: KindBlockProps) {
       {props.shown.has("requests_tag_pattern") && (
         <details
           data-setting="requests_tag_pattern"
-          // Open while there is a pattern to see, and when the retry (Check) is needed.
-          open={input.requests_tag_pattern || sources.isError ? true : undefined}
+          open={tagsOpen}
+          onToggle={(event) => setTagsOpen(event.currentTarget.open)}
           className="group space-y-3"
         >
           <summary className="flex cursor-pointer items-center gap-1.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring list-none [&::-webkit-details-marker]:hidden">

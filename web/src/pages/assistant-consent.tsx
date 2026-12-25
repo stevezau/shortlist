@@ -93,7 +93,7 @@ export function AssistantConsentPage() {
   const compatible = compatibleGrants(grants.data, flow.client.id);
   const effectiveGrant = selectedGrant ?? compatible[0]?.id ?? "new";
   const selectedExisting = compatible.find((grant) => grant.id === effectiveGrant);
-  const baseProfileScopes = new Set([
+  const baseProfileScopes = new Set<AssistantConsentFlow["requested_scopes"][number]>([
     ...(status.data?.presets.owner_automation ?? []),
     "history.export", "history.providers", "requests.send", "maintenance.execute",
   ]);

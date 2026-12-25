@@ -267,4 +267,64 @@ describe("YourRequestsBlock", () => {
       ),
     ).toBeInTheDocument();
   });
+
+  it("counts people, not persons", async () => {
+    getRequestRowSources.mockResolvedValue({
+      ...CONNECTED,
+      people: [
+        { user_id: 3, display_name: "Sarah", linked: true, ready: 2 },
+        { user_id: 4, display_name: "Mike", linked: true, ready: 1 },
+      ],
+    });
+    renderBlock(requestsRow());
+
+    expect(await screen.findByText("7 requests from 6 people, 6 linked to someone here")).toBeInTheDocument();
+    expect(screen.getByText("2 people with something ready on Plex")).toBeInTheDocument();
+  });
+
+  it("says 0 people when nobody has anything ready", async () => {
+    getRequestRowSources.mockResolvedValue({
+      ...CONNECTED,
+      people: [{ user_id: 3, display_name: "Sarah", linked: true, ready: 0 }],
+    });
+    renderBlock(requestsRow());
+
+    expect(await screen.findByText("0 people with something ready on Plex")).toBeInTheDocument();
+  });
+
+  it("keeps the tags panel open while the pattern is cleared to type a new one", async () => {
+    renderBlock(requestsRow({ requests_tag_pattern: "r" }));
+    const panel = screen.getByText("Use my own tags").closest("details")!;
+    expect(panel).toHaveAttribute("open");
+
+    await userEvent.clear(screen.getByLabelText("Tag pattern"));
+
+    expect(panel).toHaveAttribute("open");
+  });
+
+  it("keeps the tags panel open after a failed check succeeds on a row with no pattern", async () => {
+    getRequestRowSources.mockRejectedValueOnce(new Error("boom"));
+    renderBlock(requestsRow());
+    await screen.findByText(/Couldn.t check the sources/);
+    const panel = screen.getByText("Use my own tags").closest("details")!;
+    expect(panel).toHaveAttribute("open");
+
+    await userEvent.click(screen.getByRole("button", { name: "Check" }));
+    await screen.findByText("Connected");
+
+    expect(panel).toHaveAttribute("open");
+  });
+
+  it("opens and closes the tags panel from its summary", async () => {
+    renderBlock(requestsRow());
+    const summary = screen.getByText("Use my own tags");
+    const panel = summary.closest("details")!;
+    expect(panel).not.toHaveAttribute("open");
+
+    await userEvent.click(summary);
+    await waitFor(() => expect(panel).toHaveAttribute("open"));
+    await userEvent.type(screen.getByLabelText("Tag pattern"), "r{Backspace}");
+
+    expect(panel).toHaveAttribute("open");
+  });
 });

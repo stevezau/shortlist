@@ -16,8 +16,8 @@ import { useRuns } from "@/lib/queries";
 import { hasExa, hasExternalSearch, hasKeenable, hasSearxng } from "@/lib/sources";
 import type { Run, Settings, TestableService } from "@/lib/types";
 
-/** The one "Search with" choice, matching the picker on the AI web search card so the two can never
- *  disagree — they are the same setting, shown where each is useful. */
+/** What "Where to search" offers. This card is the only place the backend is chosen; the AI web search
+ *  card on Defaults names it and links here. */
 const SEARCH_BACKENDS = [
   { value: "exa", label: "Exa" },
   { value: "native", label: "AI Search" },
@@ -163,8 +163,8 @@ function offers(
 /** What the one Test button probes.
  *
  *  The external backend when one is set up — a bad Exa key is the failure people actually hit — and
- *  the AI provider otherwise, which is also what gives heuristic mode ("none") a real answer instead
- *  of erroring on a search that cannot run.
+ *  the AI provider otherwise. With the provider on None and no external backend there is nothing to
+ *  probe: the card is built-in only (`searchBuiltInOnly`) and runs no test.
  *
  *  Deliberately never `native_search`: that probe fires a REAL billable web search, and this card
  *  auto-tests on every visit to Settings. The old standalone card could afford it by suppressing
@@ -176,8 +176,7 @@ function testableSearchService(settings: Settings): TestableService {
   if (chosen === "exa" && hasExa(settings)) return "exa";
   if (chosen === "searxng" && hasSearxng(settings)) return "searxng";
   if (hasKeenable(settings)) return "keenable";
-  // No external backend on file: the useful probe is the AI provider itself, which also gives
-  // heuristic mode ("none") a real answer instead of erroring on a search that cannot run.
+  // No external backend on file: the useful probe is the AI provider itself.
   return "llm";
 }
 
@@ -187,10 +186,8 @@ function testableSearchService(settings: Settings): TestableService {
 function searchSummary(settings: Settings): string {
   const chosen = settingString(settings, "llm_web.search_provider") || "native";
   const providerId = settingString(settings, "curator.provider");
-  // "None" (heuristic mode) COUNTS as configured — it is a deliberate choice with a real answer
-  // ("Built-in picker — no AI, nothing to test"), and `configured` is `Boolean(summary)`, so
-  // excluding it disabled the Test button that e2e asserts on. Only a genuinely unset provider is
-  // blank.
+  // "None" (heuristic mode) is a choice, so it names itself here beside an external backend. With no
+  // external backend the card is built-in only, and shows neither this line nor a Test button.
   const ai = providerId ? (findProvider(providerId)?.label ?? providerId) : "";
   const where =
     chosen === "searxng"
@@ -317,13 +314,13 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
   return (
     <div id="connections" className="scroll-mt-32 space-y-6 md:scroll-mt-8">
 
-        <ConnectionGroup
-          id="connections-essential"
-          title="Essential"
-          description="Required."
-          count={setUpCount([summaries.plex, summaries.tmdb])}
-        >
-<ConnectionCard
+      <ConnectionGroup
+        id="connections-essential"
+        title="Essential"
+        description="Required."
+        count={setUpCount([summaries.plex, summaries.tmdb])}
+      >
+        <ConnectionCard
           service="plex"
           title="Plex"
           need="required"
@@ -348,7 +345,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-<ConnectionCard
+        <ConnectionCard
           service="tmdb"
           title="TMDB"
           need="required"
@@ -365,14 +362,14 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-        </ConnectionGroup>
-        <ConnectionGroup
-          id="connections-discovery"
-          title="Discovery & watch history"
-          description="Optional. Adds title sources or nicer names."
-          count={setUpCount([searchBuiltInOnly ? "" : summaries.search, summaries.tautulli, summaries.trakt, summaries.mdblist])}
-        >
-<ConnectionCard
+      </ConnectionGroup>
+      <ConnectionGroup
+        id="connections-discovery"
+        title="Discovery & watch history"
+        description="Optional. Adds title sources or nicer names."
+        count={setUpCount([searchBuiltInOnly ? "" : summaries.search, summaries.tautulli, summaries.trakt, summaries.mdblist])}
+      >
+        <ConnectionCard
           service={testableSearchService(settings)}
           testId="connection-llm"
           title="AI web search"
@@ -486,7 +483,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-<ConnectionCard
+        <ConnectionCard
           service="tautulli"
           title="Tautulli"
           purpose="Supplies display names, so rows say “Sarah” instead of an email address."
@@ -503,7 +500,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             { key: "tautulli.apikey", label: "API key", kind: "password" },
           ]}
         />
-<ConnectionCard
+        <ConnectionCard
           service="trakt"
           title="Trakt"
           // Trakt made API keys VIP-only, so people followed our instructions, found no way to
@@ -522,7 +519,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-<ConnectionCard
+        <ConnectionCard
           service="mdblist"
           title="MDBList"
           // Two consumers, not one: `requests.rating_source` gates what gets requested, and
@@ -544,14 +541,14 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-        </ConnectionGroup>
-        <ConnectionGroup
-          id="connections-requests"
-          title="Requests"
-          description="Receives requests for picks not in your library (turn on in Requests)."
-          count={setUpCount([summaries.overseerr, summaries.radarr, summaries.sonarr])}
-        >
-<ConnectionCard
+      </ConnectionGroup>
+      <ConnectionGroup
+        id="connections-requests"
+        title="Requests"
+        description="Receives requests for picks not in your library (turn on in Requests)."
+        count={setUpCount([summaries.overseerr, summaries.radarr, summaries.sonarr])}
+      >
+        <ConnectionCard
           service="overseerr"
           title="Overseerr / Jellyseerr"
           purpose="Use instead of Radarr and Sonarr: Shortlist files a request and Overseerr applies its own quality and approval rules. Works with Jellyseerr and Seerr too."
@@ -573,7 +570,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-<ConnectionCard
+        <ConnectionCard
           service="radarr"
           title="Radarr"
           purpose="Downloads films missing from your server."
@@ -595,7 +592,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-<ConnectionCard
+        <ConnectionCard
           service="sonarr"
           title="Sonarr"
           purpose="Downloads shows missing from your server."
@@ -617,13 +614,13 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-        </ConnectionGroup>
-        <ConnectionGroup
-          id="notifications"
-          title="Notifications"
-          description="Sends run results to a webhook."
-        >
-<ConnectionCard
+      </ConnectionGroup>
+      <ConnectionGroup
+        id="notifications"
+        title="Notifications"
+        description="Sends run results to a webhook."
+      >
+        <ConnectionCard
           service="notify"
           title="Webhook"
           purpose="Sends alerts to any webhook receiver (Discord, Slack, ntfy, Gotify, n8n)."
@@ -660,9 +657,9 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-          {/* The switch and the events sit with the webhook they send to: one Webhook, one place. */}
-          <NotificationsSection settings={settings} alerts={alerts} />
-        </ConnectionGroup>
+        {/* The switch and the events sit with the webhook they send to: one Webhook, one place. */}
+        <NotificationsSection settings={settings} alerts={alerts} />
+      </ConnectionGroup>
       {/* Required by the TMDB API terms of use whenever their data is displayed. */}
       <p className="text-xs text-muted-foreground">
         This product uses the TMDB API but is not endorsed or certified by TMDB.

@@ -292,7 +292,7 @@ export function RowSeasonsField({
 
       {!isNightly(schedule) && (
         <p role="status" className="rounded-md border border-warning/40 bg-warning/5 p-3 text-sm">
-          This row doesn’t run nightly, so a new season can appear a few days late. Set its schedule to <strong>Nightly</strong> under “When it updates”.
+          This row doesn’t run nightly, so a new season can appear a few days late. Set its schedule to <strong>Nightly</strong> under <strong>Schedule</strong>.
         </p>
       )}
 

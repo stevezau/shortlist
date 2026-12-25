@@ -5,8 +5,11 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RowCard } from "@/components/rows/row-card";
+import type * as ApiModule from "@/lib/api";
 import type { Collection, User } from "@/lib/types";
-import { cardCollection } from "@/test/collection-builders";
+import { queryKeys } from "@/lib/queries";
+import { fullCollection } from "@/test/collection-builders";
+import { makeUser } from "@/test/user-fixtures";
 
 const updateCollection = vi.fn((_id: number, _body: unknown) =>
   Promise.resolve({}),
@@ -15,12 +18,12 @@ const startRun = vi.fn((_body: unknown) => Promise.resolve({ run_id: 42 }));
 // Fails unless a test serves a history: a card must still render when the row's history can't load.
 const getCollectionEffectiveness = vi.fn((_id: number): Promise<unknown> => Promise.reject(new Error("no history")));
 
-vi.mock("@/lib/api", () => ({
-  apiErrorMessage: (_error: unknown, fallback: string) => fallback,
-  apiUrl: (path: string) => path,
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: {
     posterImageUrl: (id: number) => `/api/collections/${id}/poster/image`,
-    getSettings: () => Promise.resolve({ "row.size": "15" }),
+    // Not the size the rows below store, so a card shows which of the two it read.
+    getSettings: () => Promise.resolve({ "row.size": 25 }),
     getLibraries: () =>
       Promise.resolve([
         { key: "1", title: "Movies", type: "movie" },
@@ -32,15 +35,15 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
-const USERS: User[] = [];
+const PEOPLE = [makeUser({ id: 3, slug: "sarah" }), makeUser({ id: 4, slug: "mike" })];
 
-const collection = cardCollection;
+const collection = fullCollection;
 
-function renderCard(value: Collection) {
+function renderCard(value: Collection, users: User[] = []) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         {/* A real route table, so "Run lands you on the run it started" is asserted as navigation
@@ -49,7 +52,7 @@ function renderCard(value: Collection) {
           <Route
             path="/"
             element={
-              <RowCard collection={value} users={USERS} onEdit={() => {}} />
+              <RowCard collection={value} users={users} onEdit={() => {}} />
             }
           />
           <Route path="/runs/:id" element={<p>run detail</p>} />
@@ -57,6 +60,7 @@ function renderCard(value: Collection) {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return { ...view, client };
 }
 
 describe("RowCard", () => {
@@ -320,6 +324,8 @@ describe("RowCard", () => {
 
     expect(screen.queryByRole("menu")).toBeNull();
     expect(container.querySelector(".text-destructive-text")).toBeNull();
+    // Never renamed in place: renaming is the menu's link to the rename screen.
+    expect(screen.queryByRole("button", { name: /^Rename$/i })).toBeNull();
 
     const trigger = screen.getByRole("button", { name: "More actions for Hidden Gems" });
     expect(trigger).toHaveAttribute("aria-haspopup", "menu");
@@ -352,9 +358,19 @@ describe("RowCard", () => {
   });
 
   it("claims no build at all while the row's history can't be read", async () => {
-    renderCard(collection());
-    await waitFor(() => expect(getCollectionEffectiveness).toHaveBeenCalled());
+    const { client } = renderCard(collection());
+    // The failure itself, not the request: the read is asked for during the first render.
+    await waitFor(() =>
+      expect(client.getQueryState(queryKeys.collectionEffectiveness(1))?.status).toBe("error"),
+    );
     expect(screen.queryByText(/Not built yet|Last built/)).toBeNull();
+  });
+
+  it("says a row with no delivery on record is not built yet", async () => {
+    getCollectionEffectiveness.mockResolvedValueOnce({ last_delivered_at: null, first_delivered_at: null });
+    renderCard(collection());
+
+    expect(await screen.findByText(/Not built yet/)).toBeInTheDocument();
   });
 
   it("walks the menu with the arrow keys and closes it on Escape, back on its button", async () => {
@@ -373,11 +389,6 @@ describe("RowCard", () => {
     expect(screen.queryByRole("menu")).toBeNull();
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(trigger).toHaveFocus();
-  });
-
-  it("never renames in place — Rename on Plex… is a link to the rename screen", () => {
-    renderCard(collection());
-    expect(screen.queryByRole("button", { name: /^Rename$/i })).toBeNull();
   });
 
   it("shows a real template token as a placeholder, keeping the words around it", () => {
@@ -407,5 +418,32 @@ describe("RowCard", () => {
 
     expect(screen.getByText(/Best of \{genre\}/)).toBeTruthy();
     expect(screen.queryByText("genre")).toBeNull();
+  });
+
+  it("shows the size from Settings on the default row, and each other row's own size", async () => {
+    const { unmount } = renderCard(collection({ slug: "picked", size: 15 }));
+    expect(await screen.findByText(/, 25 titles,/)).toBeInTheDocument();
+    unmount();
+
+    renderCard(collection({ size: 15 }));
+    // Waits on the settings read the default card above needed, so this can't pass before it lands.
+    await waitFor(() => expect(getCollectionEffectiveness).toHaveBeenCalled());
+    expect(screen.getByText(/, 15 titles,/)).toBeInTheDocument();
+  });
+
+  it("says a row with no delivery behind it is not built yet", async () => {
+    getCollectionEffectiveness.mockResolvedValueOnce({ last_delivered_at: null, first_delivered_at: null });
+
+    renderCard(collection());
+
+    expect(await screen.findByText("Not built yet")).toBeInTheDocument();
+  });
+
+  it("says a shared row is one row for everyone it reaches", async () => {
+    getCollectionEffectiveness.mockResolvedValueOnce({ last_delivered_at: null, first_delivered_at: null });
+
+    renderCard(collection({ build: "shared" }), PEOPLE);
+
+    expect(await screen.findByText("Not built yet, one row for 2 people")).toBeInTheDocument();
   });
 });

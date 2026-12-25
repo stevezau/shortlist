@@ -11,7 +11,7 @@ import {
   toSaveBody,
   useThemePreview,
 } from "@/lib/themes";
-import type { Theme, ThemePreview } from "@/lib/types";
+import type { Theme, ThemePreview, ThemePreviewInput } from "@/lib/types";
 
 const { previewTheme } = vi.hoisted(() => ({ previewTheme: vi.fn() }));
 
@@ -96,19 +96,36 @@ describe("useThemePreview", () => {
     });
   });
 
-  it.each([
-    ["a different brief", { brief: "heists" }],
-    ["different guidance", { brief: "films with a twist", guidance: "Only the 90s." }],
-    ["a different change", { change: "less gore", current_theme_id: 9 }],
-    ["a refinement of a stored theme", { brief: "films with a twist", current_theme_id: 9 }],
-  ])("asks again for %s", async (_label, other) => {
+  const draftNamed = (name: string) =>
+    toSaveBody({ draft: theme({ name }), stats: null, origin: "ai" }, { tokens: 0, collectionId: null }).draft;
+  const BASE: Required<ThemePreviewInput> = {
+    brief: "films with a twist",
+    change: "less gore",
+    media: "movie",
+    guidance: "Only the 90s.",
+    current_theme_id: 9,
+    current_draft: draftNamed("Twist endings"),
+    collection_id: 4,
+  };
+  // Keyed by the request's fields, so a new one fails the type check until it has a row.
+  const CHANGED: { [K in keyof Required<ThemePreviewInput>]: Required<ThemePreviewInput>[K] } = {
+    brief: "heists",
+    change: "more gore",
+    media: "show",
+    guidance: "Only the 80s.",
+    current_theme_id: 10,
+    current_draft: draftNamed("Heists"),
+    collection_id: 5,
+  };
+
+  it.each(Object.keys(CHANGED) as (keyof ThemePreviewInput)[])("asks again when only %s differs", async (field) => {
     const { result } = renderHook(() => useThemePreview(), { wrapper });
 
     await act(async () => {
-      await result.current.build({ brief: "films with a twist" });
+      await result.current.build(BASE);
     });
     await act(async () => {
-      await result.current.build(other);
+      await result.current.build({ ...BASE, [field]: CHANGED[field] });
     });
 
     expect(previewTheme).toHaveBeenCalledTimes(2);
@@ -164,9 +181,19 @@ describe("buildPrompt", () => {
 });
 
 describe("selectsNothing", () => {
+  const NOTHING: Partial<Theme> = { tags: [], genres: [], collections: [], picks: [] };
+
   it("is true only when there are no tags, genres, collections or titles", () => {
-    expect(selectsNothing(theme({ tags: [], genres: [], collections: [], picks: [] }))).toBe(true);
-    expect(selectsNothing(theme({ tags: [], genres: ["horror"], collections: [], picks: [] }))).toBe(false);
+    expect(selectsNothing(theme(NOTHING))).toBe(true);
+  });
+
+  it.each<[string, Partial<Theme>]>([
+    ["tag", { tags: [{ id: 111, name: "twist ending" }] }],
+    ["genre", { genres: ["horror"] }],
+    ["collection", { collections: [{ section_key: "1", section_title: "Movies", title: "Twists" }] }],
+    ["title", { picks: theme().picks }],
+  ])("is false with only a %s", (_what, only) => {
+    expect(selectsNothing(theme({ ...NOTHING, ...only }))).toBe(false);
   });
 });
 

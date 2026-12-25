@@ -1,5 +1,5 @@
 import { Download } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
@@ -18,11 +18,11 @@ import type { RunLogEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { clockTime } from "@/lib/when";
 
-function LogLine({ entry }: { entry: RunLogEntry }) {
+function LogLine({ entry, name }: { entry: RunLogEntry; name: string }) {
   const time = entry.ts ? clockTime(entry.ts) : "";
   const label = STAGE_LABELS[entry.stage] ?? entry.stage;
   const detail = describeCounts(entry.counts ?? {});
-  // A line the run logged at a level carries no person either, so it shares the server-wide dash.
+  // A line the run logged at a level carries no person either, so its subject column is empty too.
   const server = isServerStage(entry.user) || !entry.user;
 
   return (
@@ -37,7 +37,7 @@ function LogLine({ entry }: { entry: RunLogEntry }) {
         aria-hidden={server || undefined}
         className={cn("max-w-32 shrink-0 truncate font-medium sm:w-32", server && "hidden sm:block")}
       >
-        {server ? "" : entry.user}
+        {server ? "" : name}
       </span>
       <span
         className={cn(
@@ -68,12 +68,15 @@ export function RunLogPanel({
   entries,
   running,
   people,
+  names,
 }: {
   runId: number;
   entries: RunLogEntry[];
   running: boolean;
   /** Slugs seen in this run, for the person filter. */
   people: string[];
+  /** Slug to the name the owner knows them by. A subject it lacks (a shared row) prints as sent. */
+  names?: ReadonlyMap<string, string>;
 }) {
   const [filter, setFilter] = useState<LogFilter>("all");
   const [person, setPerson] = useState("");
@@ -82,6 +85,8 @@ export function RunLogPanel({
   // the two log views are not two different ideas of the same thing.
   const [follow, setFollow] = useState(true);
   const boxRef = useRef<HTMLDivElement>(null);
+  const nameOf = useCallback((slug: string) => names?.get(slug) ?? slug, [names]);
+  const options = [...people].sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
 
   const visible = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -90,11 +95,11 @@ export function RunLogPanel({
       if (person && entry.user !== person) return false;
       if (!needle) return true;
       const label = STAGE_LABELS[entry.stage] ?? entry.stage;
-      return `${entry.user} ${label} ${entry.reason ?? ""}`
+      return `${nameOf(entry.user)} ${label} ${entry.reason ?? ""}`
         .toLowerCase()
         .includes(needle);
     });
-  }, [entries, filter, person, search]);
+  }, [entries, filter, person, search, nameOf]);
 
   useEffect(() => {
     if (!follow) return;
@@ -133,9 +138,9 @@ export function RunLogPanel({
             className="h-8 rounded-md border bg-background px-2 text-sm"
           >
             <option value="">Everyone</option>
-            {people.map((slug) => (
+            {options.map((slug) => (
               <option key={slug} value={slug}>
-                {slug}
+                {nameOf(slug)}
               </option>
             ))}
           </select>
@@ -205,10 +210,7 @@ export function RunLogPanel({
           </p>
         ) : (
           visible.map((entry) => (
-            <LogLine
-              key={entry.seq ?? `${entry.ts}-${entry.stage}`}
-              entry={entry}
-            />
+            <LogLine key={entry.seq} entry={entry} name={nameOf(entry.user)} />
           ))
         )}
       </div>

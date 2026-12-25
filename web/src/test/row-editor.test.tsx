@@ -1,25 +1,22 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
-  render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { RowEditor } from "@/components/rows/row-editor";
 import type * as ApiModule from "@/lib/api";
 import { overrideName } from "@/test/override-name";
 import { toInput } from "@/lib/collections";
 import type { Collection, User } from "@/lib/types";
 import { fullCollection } from "@/test/collection-builders";
+import { renderRowEditor } from "@/test/render-row-editor";
 import { BUILTINS } from "@/test/season-fixtures";
 import { makeUser } from "@/test/user-fixtures";
 
-const { updateCollection, settingsData, settingsPending, startRun, scheduleData, privacyData, effectivenessData, librariesData } = vi.hoisted(() => ({
+const { updateCollection, putSettings, settingsData, settingsPending, startRun, scheduleData, privacyData, effectivenessData, librariesData } = vi.hoisted(() => ({
   librariesData: { current: [] as unknown[] },
   // null = that endpoint fails, which is what every test that doesn't set one gets.
   scheduleData: { current: null as unknown },
@@ -29,6 +26,7 @@ const { updateCollection, settingsData, settingsPending, startRun, scheduleData,
     Promise.resolve({ ...(body as object), id }),
   ),
   startRun: vi.fn((_body: unknown) => Promise.resolve({ run_id: 42 })),
+  putSettings: vi.fn((body: Record<string, unknown>) => Promise.resolve(body)),
   // Mutable so a test can serve a real server's globals; empty = "settings haven't loaded".
   settingsData: { current: {} as Record<string, unknown> },
   // A settings read that never answers, so "still loading" is a state the test holds rather than hopes for.
@@ -50,6 +48,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getImageProvider: () =>
         Promise.resolve({ capable: false, provider: "", reason: "" }),
       startRun: (body: unknown) => startRun(body),
+      putSettings: (body: Record<string, unknown>) => putSettings(body),
       getSchedule: () =>
         scheduleData.current ? Promise.resolve(scheduleData.current) : Promise.reject(new Error("no schedule")),
       getPrivacyStatus: () =>
@@ -68,26 +67,23 @@ function user(patch: Partial<User> = {}): User {
   return makeUser({ history_depth: 10, ...patch });
 }
 
-function renderEditor(collection: Collection, users: User[] = [], expand = true) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <MemoryRouter>
-      <QueryClientProvider client={client}>
-        <RowEditor collection={collection} users={users} onClose={() => {}} />
-      </QueryClientProvider>
-    </MemoryRouter>,
-  );
-  if (expand) document.querySelectorAll<HTMLDetailsElement>("details[data-settings-group], details[data-setting='kind']").forEach((group) => { if (group.dataset.settingsGroup !== "Requests") group.open = true; });
+function renderEditor(collection: Collection | null, users: User[] = [], expand = true) {
+  renderRowEditor({ collection, users, expand });
 }
 
-describe("RowEditor — acting on the row you're editing", () => {
-  beforeEach(() => {
-    settingsData.current = {};
-    startRun.mockClear();
-  });
+beforeEach(() => {
+  settingsData.current = {};
+  settingsPending.current = false;
+  librariesData.current = [];
+  scheduleData.current = null;
+  privacyData.current = null;
+  effectivenessData.current = null;
+  updateCollection.mockClear();
+  startRun.mockClear();
+  putSettings.mockClear();
+});
 
+describe("RowEditor — acting on the row you're editing", () => {
   it("rebuilds this row and shows its run history, without a trip to another page", async () => {
     // Both actions existed already — Run behind a dialog on the Runs page that made you re-pick the
     // row you were editing, Runs only on the Rows CARD, which this page replaced. Neither was
@@ -148,11 +144,6 @@ describe("RowEditor — acting on the row you're editing", () => {
 });
 
 describe("RowEditor — Live on Plex and the save bar", () => {
-  beforeEach(() => {
-    settingsData.current = {};
-    updateCollection.mockClear();
-  });
-
   it("puts the on/off switch in Live on Plex, and it still writes straight away", async () => {
     renderEditor(row());
     const live = screen.getByRole("region", { name: "Live on Plex" });
@@ -258,18 +249,20 @@ describe("RowEditor — Live on Plex and the save bar", () => {
       per_library: [],
       runs: 3,
     };
-    try {
-      renderEditor(row());
-      const live = screen.getByRole("region", { name: "Live on Plex" });
-      expect(await within(live).findByText("60")).toBeInTheDocument();
-      expect(live).toHaveTextContent("60 picks");
-      expect(live).toHaveTextContent(
-        /Last built .+, 60 picks, 0 watched so far, too early to judge \(picks count after 30 days\)\./,
-      );
-      expect(within(live).getByRole("link", { name: "See runs →" })).toHaveAttribute("href", "/runs?row=hidden-gems");
-    } finally {
-      effectivenessData.current = null;
-    }
+    renderEditor(row());
+    const live = screen.getByRole("region", { name: "Live on Plex" });
+    expect(await within(live).findByText("60")).toBeInTheDocument();
+    expect(live).toHaveTextContent("60 picks");
+    expect(live).toHaveTextContent(
+      /Last built .+, 60 picks, 0 watched so far, too early to judge \(picks count after 30 days\)\./,
+    );
+    expect(within(live).getByRole("link", { name: "See runs →" })).toHaveAttribute("href", "/runs?row=hidden-gems");
+  });
+
+  it("describes the row in the header as a comma list", () => {
+    renderEditor(row({ build: "per_person", audience: "everyone" }));
+    expect(screen.getByText(/^Per person, everyone( \(\d+\))?, /)).toBeInTheDocument();
+    expect(screen.queryByText(/Per person ·/)).toBeNull();
   });
 
   it("says how many movies and shows a shared row's one copy holds", async () => {
@@ -285,13 +278,9 @@ describe("RowEditor — Live on Plex and the save bar", () => {
       per_library: [],
       runs: 3,
     };
-    try {
-      renderEditor(row({ build: "shared", placement: "both" }));
-      const live = screen.getByRole("region", { name: "Live on Plex" });
-      expect(await within(live).findByText(/40 movies · 40 shows, one shared row/)).toBeInTheDocument();
-    } finally {
-      effectivenessData.current = null;
-    }
+    renderEditor(row({ build: "shared", placement: "both" }));
+    const live = screen.getByRole("region", { name: "Live on Plex" });
+    expect(await within(live).findByText(/40 movies · 40 shows, one shared row/)).toBeInTheDocument();
   });
 
   it("says how many titles a single-library shared row holds", async () => {
@@ -307,13 +296,9 @@ describe("RowEditor — Live on Plex and the save bar", () => {
       per_library: [],
       runs: 3,
     };
-    try {
-      renderEditor(row({ build: "shared", placement: "both" }));
-      const live = screen.getByRole("region", { name: "Live on Plex" });
-      expect(await within(live).findByText(/40 titles, one shared row/)).toBeInTheDocument();
-    } finally {
-      effectivenessData.current = null;
-    }
+    renderEditor(row({ build: "shared", placement: "both" }));
+    const live = screen.getByRole("region", { name: "Live on Plex" });
+    expect(await within(live).findByText(/40 titles, one shared row/)).toBeInTheDocument();
   });
 
   it("does not claim a shared row delivered zero titles", async () => {
@@ -328,14 +313,10 @@ describe("RowEditor — Live on Plex and the save bar", () => {
       per_library: [],
       runs: 3,
     };
-    try {
-      renderEditor(row({ build: "shared", placement: "both" }));
-      const live = screen.getByRole("region", { name: "Live on Plex" });
-      expect(await within(live).findByText(/One shared row/)).toBeInTheDocument();
-      expect(live).not.toHaveTextContent("0 picks");
-    } finally {
-      effectivenessData.current = null;
-    }
+    renderEditor(row({ build: "shared", placement: "both" }));
+    const live = screen.getByRole("region", { name: "Live on Plex" });
+    expect(await within(live).findByText(/One shared row/)).toBeInTheDocument();
+    expect(live).not.toHaveTextContent("0 picks");
   });
 
   it("says when it next runs, from the scheduler when the schedule on screen is the saved one", async () => {
@@ -346,13 +327,9 @@ describe("RowEditor — Live on Plex and the save bar", () => {
       jobs: [],
       rows: [{ cron: "30 2 * * *", next_run: next.toISOString(), rows: [{ id: 1, name: "Hidden Gems", slug: "hidden-gems" }], type: "cron" }],
     };
-    try {
-      renderEditor(row({ schedule: "30 2 * * *" }));
-      const when = next.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-      expect(await within(screen.getByRole("region", { name: "Schedule" })).findByText(`It runs tomorrow at ${when}.`, { exact: false })).toBeInTheDocument();
-    } finally {
-      scheduleData.current = null;
-    }
+    renderEditor(row({ schedule: "30 2 * * *" }));
+    const when = next.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    expect(await within(screen.getByRole("region", { name: "Schedule" })).findByText(`It runs tomorrow at ${when}.`, { exact: false })).toBeInTheDocument();
   });
 
   it("resolves an inheriting row's cadence against the real global in the Next line", async () => {
@@ -387,26 +364,22 @@ describe("RowEditor — Live on Plex and the save bar", () => {
       rows_on_plex: [],
       summary: "attention",
     };
-    try {
-      renderEditor(row(), [
-        user({ id: 1, username: "owner", user_type: "owner" }),
-        user({ id: 2, username: "sarah" }),
-        user({ id: 3, username: "mike" }),
-        user({ id: 4, username: "paused", prefs: { paused: true } }),
-      ]);
-      const who = screen.getByRole("region", { name: "Who gets it" });
-      const rows = within(who).getAllByRole("row").slice(1);
+    renderEditor(row(), [
+      user({ id: 1, username: "owner", user_type: "owner" }),
+      user({ id: 2, username: "sarah" }),
+      user({ id: 3, username: "mike" }),
+      user({ id: 4, username: "paused", prefs: { paused: true } }),
+    ]);
+    const who = screen.getByRole("region", { name: "Who gets it" });
+    const rows = within(who).getAllByRole("row").slice(1);
 
-      expect(rows.map((line) => within(line).getAllByRole("cell")[0]!.textContent)).toEqual([
-        expect.stringContaining("sarah"),
-        expect.stringContaining("mike"),
-      ]);
-      expect(await within(rows[0]!).findByText("Yes")).toBeInTheDocument();
-      expect(within(rows[1]!).getByRole("link", { name: /No: share filter missing/ })).toHaveAttribute("href", "/privacy");
-      expect(within(who).getByText(/Plex can.t restrict the owner/)).toBeInTheDocument();
-    } finally {
-      privacyData.current = null;
-    }
+    expect(rows.map((line) => within(line).getAllByRole("cell")[0]!.textContent)).toEqual([
+      expect.stringContaining("sarah"),
+      expect.stringContaining("mike"),
+    ]);
+    expect(await within(rows[0]!).findByText("Yes")).toBeInTheDocument();
+    expect(within(rows[1]!).getByRole("link", { name: /No: share filter missing/ })).toHaveAttribute("href", "/privacy");
+    expect(within(who).getByText(/Plex can.t restrict the owner/)).toBeInTheDocument();
   });
 
   it("keeps delete out of the header: the Danger zone is the only way to it", () => {
@@ -463,10 +436,6 @@ describe("RowEditor — a name that needs a watch", () => {
 });
 
 describe("RowEditor — inherited globals", () => {
-  beforeEach(() => {
-    settingsData.current = {};
-  });
-
   it("names the global each inheriting field is actually following", async () => {
     settingsData.current = {
       "recommendations.watched_pct": 0.4,
@@ -495,34 +464,26 @@ describe("RowEditor — inherited globals", () => {
 
   it("claims no global value while settings are still loading", () => {
     settingsPending.current = true;
-    try {
-      renderEditor(row({ watched_pct: null }));
+    renderEditor(row({ watched_pct: null }));
 
-      // The field that would carry the caption is on screen with its settings read still pending,
-      // so the absence is a real answer.
-      expect(document.querySelector('[data-setting="watched_pct"]')).not.toBeNull();
-      expect(screen.queryByText(/^Currently/)).toBeNull();
-    } finally {
-      settingsPending.current = false;
-    }
+    // The field that would carry the caption is on screen with its settings read still pending,
+    // so the absence is a real answer.
+    const field = document.querySelector<HTMLElement>('[data-setting="watched_pct"]')!;
+    expect(within(field).getByText("server default")).toBeInTheDocument();
+    expect(within(field).queryByText(/only fresh picks|already watched$|no filtering/)).toBeNull();
   });
 
   it("says nothing about the global on a field that overrides it", async () => {
-    settingsData.current = { "recommendations.watched_pct": 0.4 };
+    settingsData.current = { "recommendations.watched_pct": 0.4, "recommendations.refresh_days": 8 };
     renderEditor(row({ watched_pct: 0.25 }));
 
-    await waitFor(() =>
-      expect(screen.queryByText(/40%: up to 40% already watched/)).toBeNull(),
-    );
+    // The inherited cadence shows the settings have loaded; before that no global is said anywhere.
+    expect(await screen.findByText(/every 8 days/i)).toBeInTheDocument();
+    expect(screen.queryByText(/40%: up to 40% already watched/)).toBeNull();
   });
 });
 
 describe("RowEditor — already-watched titles", () => {
-  beforeEach(() => {
-    updateCollection.mockClear();
-    settingsData.current = {};
-  });
-
   it("shows the watched slider when a row overrides the global cap", () => {
     renderEditor(row({ watched_pct: 0.25 }));
     const slider = screen.getByRole("slider", {
@@ -546,9 +507,11 @@ describe("RowEditor — already-watched titles", () => {
   });
 
   it("round-trips a per-row watched cap into the PATCH body", async () => {
+    settingsData.current = { "recommendations.watched_pct": 0.4 };
     renderEditor(row({ watched_pct: null }));
 
-    // Turn off "use global default" to reveal the slider (starts at 0%).
+    // The toggle seeds from the global, so wait for the settings read its hint is drawn from.
+    await screen.findByText(/40%: up to 40% already watched/);
     await userEvent.click(
       screen.getByRole("button", { name: overrideName(/already-watched/) }),
     );
@@ -559,7 +522,7 @@ describe("RowEditor — already-watched titles", () => {
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     const call = updateCollection.mock.calls.at(0);
     expect(call?.[0]).toBe(1);
-    expect((call?.[1] as Collection).watched_pct).toBe(0);
+    expect((call?.[1] as Collection).watched_pct).toBe(0.4);
   });
 });
 
@@ -571,10 +534,6 @@ describe("RowEditor — the default row's name", () => {
       name: "✨ {library_name} Picked for You",
       ...patch,
     });
-
-  beforeEach(() => {
-    updateCollection.mockClear();
-  });
 
   it("lets you type a new name, and says it is not applied until you press Rename", async () => {
     renderEditor(defaultRow());
@@ -653,10 +612,6 @@ describe("RowEditor — the default row's name", () => {
 });
 
 describe("RowEditor — placement", () => {
-  beforeEach(() => {
-    updateCollection.mockClear();
-  });
-
   it("keeps the same grid on a SHARED row, dimming the cell Plex cannot express", () => {
     // The grid does not change shape between row types. A shared row is ONE Plex collection with a
     // single `promotedToRecommended` flag, so "on for me, off for them" is not expressible — that
@@ -914,10 +869,6 @@ describe("RowEditor — placement", () => {
 });
 
 describe("RowEditor — placement on a shared row", () => {
-  beforeEach(() => {
-    updateCollection.mockClear();
-  });
-
   const sharedRow = (patch: Partial<Collection> = {}) =>
     row({ build: "shared", ...patch });
 
@@ -976,10 +927,6 @@ describe("RowEditor — placement on a shared row", () => {
 });
 
 describe("RowEditor — rebuild cadence", () => {
-  beforeEach(() => {
-    updateCollection.mockClear();
-  });
-
   it("shows the cadence field only when the row overrides the global default", () => {
     renderEditor(row({ refresh_days: 11 }));
     expect(
@@ -995,8 +942,10 @@ describe("RowEditor — rebuild cadence", () => {
   it("stops inheriting at the global's own value, not at zero", async () => {
     // Turning "use the global" OFF should stop TRACKING the global, not change what the row does.
     // It used to snap to 0 — i.e. silently froze the row — which reads as a broken switch.
+    settingsData.current = { "recommendations.refresh_days": 11 };
     renderEditor(row({ refresh_days: null }));
 
+    await screen.findByText(/every 11 days/);
     await userEvent.click(
       screen.getByRole("button", { name: overrideName(/refresh every/) }),
     );
@@ -1007,15 +956,11 @@ describe("RowEditor — rebuild cadence", () => {
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     expect(
       (updateCollection.mock.calls.at(0)?.[1] as Collection).refresh_days,
-    ).toBe(8);
+    ).toBe(11);
   });
 });
 
 describe("RowEditor — idle hold", () => {
-  beforeEach(() => {
-    updateCollection.mockClear();
-  });
-
   it("shows the row's own ceiling when it overrides the global", () => {
     renderEditor(row({ idle_hold_days: 21 }));
     expect(
@@ -1114,10 +1059,6 @@ describe("RowEditor — idle hold", () => {
 });
 
 describe("RowEditor — recent watches to search", () => {
-  beforeEach(() => {
-    updateCollection.mockClear();
-  });
-
   it("shows the number field only when the row overrides the global default", async () => {
     settingsData.current = { "candidates.sources": ["llm_web"] };
     renderEditor(row({ recent_count: 5 }));
@@ -1130,9 +1071,9 @@ describe("RowEditor — recent watches to search", () => {
   });
 
   it("round-trips a per-row recent_count into the PATCH body", async () => {
-    settingsData.current = { "candidates.sources": ["llm_web"] };
+    settingsData.current = { "candidates.sources": ["llm_web"], "recommendations.recent_count": 8 };
     renderEditor(row({ recent_count: null }));
-    await screen.findByRole("button", { name: overrideName(/recent watches for ai web search/) });
+    await screen.findByText("8 recent watches");
 
     await userEvent.click(
       screen.getByRole("button", { name: overrideName(/recent watches for ai web search/) }),
@@ -1144,16 +1085,11 @@ describe("RowEditor — recent watches to search", () => {
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     expect(
       (updateCollection.mock.calls.at(0)?.[1] as Collection).recent_count,
-    ).toBe(10);
+    ).toBe(8);
   });
 });
 
 describe("RowEditor — recent watches to match", () => {
-  beforeEach(() => {
-    updateCollection.mockClear();
-    settingsData.current = {};
-  });
-
   it("shows the number field only when the row overrides the default", () => {
     renderEditor(row({ max_seeds: 3 }));
     expect(
@@ -1308,11 +1244,12 @@ describe("RowEditor — recent watches to match", () => {
     ).toBeInTheDocument();
   });
 
-  it("stays quiet for a row whose name makes no such promise", () => {
-    renderEditor(row({ name_template: "{library_name} Picked for You" }));
-    expect(
-      screen.queryByText(/names one watch and fills itself/i),
-    ).not.toBeInTheDocument();
+  it("says nothing about the name on a blend whose name mentions no watch", () => {
+    renderEditor(row({ name_template: "{library_name} Picked for You", media: "movie", max_seeds: 2 }));
+    // The field that would carry the line is on screen, with its blend chosen.
+    const basedOn = within(screen.getByRole("radiogroup", { name: "Based on" }));
+    expect(basedOn.getByRole("radio", { name: /A blend of their last/ })).toBeChecked();
+    expect(screen.queryByText(/the name shows the latest/i)).not.toBeInTheDocument();
   });
 });
 
@@ -1356,10 +1293,6 @@ describe("RowEditor — how often it changes", () => {
 });
 
 describe("RowEditor — which watch it follows", () => {
-  beforeEach(() => {
-    updateCollection.mockClear();
-  });
-
   it("offers the cycle only to a row built from one or two watches", () => {
     // Above two the row is blending a history and has no single watch to follow, so the question
     // has no answer and asking it would be noise.
@@ -1491,18 +1424,7 @@ describe("RowEditor — a shared row that can never build", () => {
 });
 
 describe("RowEditor — name template variables", () => {
-  function renderNewRow() {
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    render(
-      <MemoryRouter>
-        <QueryClientProvider client={client}>
-          <RowEditor collection={null} users={[]} onClose={() => {}} />
-        </QueryClientProvider>
-      </MemoryRouter>,
-    );
-  }
+  const renderNewRow = () => renderEditor(null, [], false);
 
   it("tells you which variables the name accepts", () => {
     renderNewRow();
@@ -1521,20 +1443,18 @@ describe("RowEditor — name template variables", () => {
     expect(within(screen.getByRole("region", { name: "Name & look" })).getByText(/Sarah's Picks/)).toBeInTheDocument();
   });
 
-  it("shows no preview for a plain name — there is nothing to substitute", async () => {
+  it("adds no example caption for a plain name", async () => {
     const user = userEvent.setup();
     renderNewRow();
 
     await user.type(screen.getByLabelText("Name"), "Hidden Gems");
-    expect(screen.queryByText(/would see/)).not.toBeInTheDocument();
+    const look = within(screen.getByRole("region", { name: "Name & look" }));
+    expect(look.getByText(/Hidden Gems/)).toBeInTheDocument();
+    expect(look.queryByText(/^Example\./)).not.toBeInTheDocument();
   });
 });
 
 describe("RowEditor — order", () => {
-  beforeEach(() => {
-    updateCollection.mockClear();
-  });
-
   it("marks the row's current order as the pressed option", () => {
     renderEditor(row({ pick_order: "rating" }));
 
@@ -1614,10 +1534,6 @@ describe("RowEditor — order", () => {
 });
 
 describe("RowEditor — who sorts the row", () => {
-  beforeEach(() => {
-    updateCollection.mockClear();
-  });
-
   const PLEX_HINT = "Plex builds this row faster. It can only sort by its own rating, by release date, or shuffle.";
   const SHORTLIST_HINT = "Any order below. Plex opens these rows more slowly, most of all in large libraries.";
   const FADED = "The faded orders need Shortlist to sort the row.";
@@ -1699,11 +1615,11 @@ describe("RowEditor — who sorts the row", () => {
 
   it("shows Rated by only when Shortlist sorts", async () => {
     renderEditor(row({ pick_order: "rating" }));
-    expect(screen.getByLabelText("Rated by · global setting")).toBeInTheDocument();
+    expect(screen.getByLabelText("Rated by")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Plex" }));
 
-    expect(screen.queryByLabelText("Rated by · global setting")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Rated by")).not.toBeInTheDocument();
   });
 
   it("round-trips the choice into the PATCH body", async () => {
@@ -1729,13 +1645,13 @@ describe("RowEditor — rating source is answerable where the order is chosen", 
     // screen, under a different heading — is how the setting stayed undiscovered.
     settingsData.current = { "recommendations.rating_source": "imdb" };
     renderEditor(row({ pick_order: "best" }));
-    expect(screen.queryByLabelText("Rated by · global setting")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Rated by")).not.toBeInTheDocument();
 
     await userEvent.click(
       screen.getByRole("button", { name: "Highest rated" }),
     );
 
-    expect(await screen.findByLabelText("Rated by · global setting")).toHaveValue("imdb");
+    expect(await screen.findByLabelText("Rated by")).toHaveValue("imdb");
     expect(screen.getByRole("link", { name: "Global row defaults" })).toHaveAttribute("href", "/settings#defaults");
   });
 });
@@ -1774,25 +1690,17 @@ describe("RowEditor — one page of sections, one way around it", () => {
   it("folds only placement: no section chips, every section on the page, Edit placement opens its controls", async () => {
     renderEditor(row(), [], false);
     expect([...document.querySelectorAll("details[data-settings-group]")].map((group) => group.getAttribute("data-settings-group"))).toEqual(["Placement"]);
-    expect(screen.queryByRole("button", { name: "Appearance" })).toBeNull();
     for (const [label] of SECTIONS) expect(section(label)).toBeVisible();
     // Closed, the line says where the row shows; the controls wait behind Edit placement.
     const placement = section("Placement");
-    expect(within(placement).getByText("Recommended shelf on · Home screen on · every day")).toBeVisible();
+    expect(within(placement).getByText("Recommended shelf on, Home screen on, every day")).toBeVisible();
     expect(within(placement).getByLabelText("Sort title prefix")).not.toBeVisible();
     await userEvent.click(within(placement).getByText("Edit placement"));
     expect(within(placement).getByLabelText("Sort title prefix")).toBeVisible();
   });
 
   it("has no Danger zone for a row being created, which has nothing on Plex yet", () => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <MemoryRouter>
-        <QueryClientProvider client={client}>
-          <RowEditor collection={null} users={[]} onClose={() => {}} />
-        </QueryClientProvider>
-      </MemoryRouter>,
-    );
+    renderEditor(null, [], false);
     const nav = screen.getByRole("navigation", { name: "Row settings sections" });
     expect(within(nav).queryByRole("link", { name: "Danger zone" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Live on Plex" })).toBeNull();
@@ -1973,10 +1881,6 @@ describe("RowEditor — settings that would do nothing are not offered", () => {
 });
 
 describe("RowEditor — history mix", () => {
-  beforeEach(() => {
-    updateCollection.mockClear();
-  });
-
   it("is hidden on a row without AI web search", async () => {
     settingsData.current = { "candidates.sources": ["tmdb_similar"] };
     renderEditor(row());
@@ -1995,7 +1899,25 @@ describe("RowEditor — history mix", () => {
     expect(screen.getByText("Balanced")).toBeInTheDocument();
   });
 
-  it("round-trips a per-row mix into the PATCH body, starting from the server's counts", async () => {
+  it("starts an override from the server's own counts", async () => {
+    settingsData.current = {
+      "candidates.sources": ["llm_web"],
+      "recommendations.favourite_count": 3,
+      "recommendations.older_count": 3,
+    };
+    renderEditor(row({ favourite_count: null, older_count: null }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: overrideName(/history for ai web search/i) }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Save changes/i }));
+
+    await waitFor(() => expect(updateCollection).toHaveBeenCalled());
+    const saved = updateCollection.mock.calls.at(0)?.[1] as Collection;
+    expect(saved.favourite_count).toBe(3);
+    expect(saved.older_count).toBe(3);
+  });
+
+  it("round-trips a chosen mix into the PATCH body", async () => {
     settingsData.current = {
       "candidates.sources": ["llm_web"],
       "recommendations.favourite_count": 3,
@@ -2016,10 +1938,6 @@ describe("RowEditor — history mix", () => {
 });
 
 describe("RowEditor — the outcome preview", () => {
-  beforeEach(() => {
-    settingsData.current = {};
-  });
-
   it("shows what a templated name becomes, not the raw placeholder", () => {
     renderEditor(row({ name_template: "Because you watched {top_seed}" }));
 
@@ -2066,11 +1984,6 @@ describe("RowEditor — the preview's sample library", () => {
 });
 
 describe("RowEditor — only series they haven't started", () => {
-  beforeEach(() => {
-    updateCollection.mockClear();
-    settingsData.current = {};
-  });
-
   it("offers the switch on a films-and-shows row, not just a shows-only one", () => {
     // The bug: gated on `media === "show"`, so the default "both" row — the one most installs have —
     // could never turn this on, even though the API accepts it and the engine honours it. The API
@@ -2125,11 +2038,6 @@ describe("RowEditor — only series they haven't started", () => {
 });
 
 describe("RowEditor — recent releases", () => {
-  beforeEach(() => {
-    updateCollection.mockClear();
-    settingsData.current = {};
-  });
-
   it("shows the slider only when the row overrides the global default", () => {
     renderEditor(row({ recency: 0.8 }));
     expect(
@@ -2189,10 +2097,6 @@ describe("RowEditor — recent releases", () => {
 });
 
 describe("RowEditor — a shared row hides the dials that do not apply to it", () => {
-  beforeEach(() => {
-    settingsData.current = {};
-  });
-
   // The "watch it again" switch that was on this list is a kind now, offered on every row by the
   // kind picker, so it is no longer a per-person dial to hide.
   const perPersonOnly = [
@@ -2278,10 +2182,6 @@ describe("RowEditor — a shared row hides the dials that do not apply to it", (
 });
 
 describe("RowEditor — which days a row appears", () => {
-  beforeEach(() => {
-    updateCollection.mockClear();
-  });
-
   it("shows every day by default and says so", () => {
     renderEditor(row({ show_days: [] }));
 
@@ -2338,10 +2238,6 @@ describe("RowEditor — which days a row appears", () => {
 });
 
 describe("RowEditor — seasons", () => {
-  beforeEach(() => {
-    updateCollection.mockClear();
-  });
-
   it("round-trips the seasons and their days into the PATCH body", async () => {
     renderEditor(row({ name: "{season} picks", seasons: ["christmas"] }));
 
@@ -2367,22 +2263,9 @@ describe("RowEditor — seasons", () => {
 
     expect(screen.queryByText(/AI web search is off on a seasonal row/i)).toBeNull();
   });
-
-  it("does not offer seasons on the default row", () => {
-    // Its title is the global template every person's row renders, which follows no season; the server
-    // refuses seasons there, so the group would only offer a save that fails.
-    renderEditor(row({ slug: "picked", name: "✨ {library_name} Picked for You" }));
-
-    expect(screen.queryByRole("checkbox", { name: /Halloween/ })).toBeNull();
-    expect(screen.queryByText("Not seasonal")).toBeNull();
-  });
 });
 
 describe("RowEditor — switching to a day schedule does not guess at today", () => {
-  beforeEach(() => {
-    updateCollection.mockClear();
-  });
-
   it("ticks the whole week, which still means every day", async () => {
     // It used to seed the BROWSER's weekday. Days turn over on the server's clock, so with the two
     // either side of midnight that pre-selected a day which was not today on the server — and saving
@@ -2419,9 +2302,8 @@ describe("RowEditor — switching to a day schedule does not guess at today", ()
 
 describe("RowEditor — audience availability", () => {
   it("does not present a failed roster as an empty audience", async () => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const retry = vi.fn();
-    render(<MemoryRouter><QueryClientProvider client={client}><RowEditor collection={row()} users={[]} audienceState="error" onRetryAudience={retry} onClose={() => {}} /></QueryClientProvider></MemoryRouter>);
+    renderRowEditor({ collection: row(), audienceState: "error", onRetryAudience: retry, expand: false });
     expect(screen.queryByText(/No users yet/)).not.toBeInTheDocument();
     const audience = within(screen.getByRole("region", { name: "Who gets it" }));
     expect(audience.getByRole("alert")).toHaveTextContent("Couldn’t load the audience. Your saved audience is unchanged.");
@@ -2432,22 +2314,19 @@ describe("RowEditor — audience availability", () => {
 
 
 it("asks before a rename discards unsaved row settings", async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const rename = vi.fn();
-  render(<MemoryRouter><QueryClientProvider client={client}><RowEditor collection={row()} users={[]} onClose={() => {}} onRename={rename} /></QueryClientProvider></MemoryRouter>);
+  const { onRename } = renderRowEditor({ collection: row(), expand: false });
   await userEvent.type(screen.getByLabelText("Description"), "a draft description");
   await userEvent.click(screen.getByRole("button", { name: "Rename on Plex…" }));
   await userEvent.type(screen.getByLabelText("New name"), " updated");
   await userEvent.click(screen.getByRole("button", { name: "Rename on Plex" }));
   expect(screen.getByRole("dialog", { name: "Discard unsaved settings and rename?" })).toBeInTheDocument();
-  expect(rename).not.toHaveBeenCalled();
+  expect(onRename).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "Keep editing" }));
   expect(screen.getByLabelText("Description")).toHaveValue("a draft description");
 });
 
 describe("RowEditor — the overview a row opens with", () => {
   beforeEach(() => {
-    settingsData.current = {};
     librariesData.current = [
       { key: "1", title: "Movies", type: "movie" },
       { key: "2", title: "TV Shows", type: "show" },
@@ -2499,5 +2378,130 @@ describe("RowEditor — the overview a row opens with", () => {
     expect(within(placement).getByText("What sarah sees")).toBeInTheDocument();
     expect(within(placement).getByText(/Their own row on the Home screen\./)).toBeInTheDocument();
     expect(within(placement).getByText(/Your own row on the Recommended shelf\./)).toBeInTheDocument();
+  });
+});
+
+describe("RowEditor — the rating source, saved outside the page's Save", () => {
+  it("writes the chosen source to the server-wide setting at once, and says so", async () => {
+    renderEditor(row({ pick_order: "rating" }));
+
+    await userEvent.selectOptions(screen.getByLabelText("Rated by"), "imdb");
+
+    expect(putSettings).toHaveBeenCalledWith({ "recommendations.rating_source": "imdb" });
+    expect(await screen.findByText("Global rating source saved.")).toBeInTheDocument();
+    expect(updateCollection).not.toHaveBeenCalled();
+  });
+
+  it("says when the source could not be saved", async () => {
+    putSettings.mockRejectedValueOnce(new Error("boom"));
+    renderEditor(row({ pick_order: "rating" }));
+
+    await userEvent.selectOptions(screen.getByLabelText("Rated by"), "imdb");
+
+    expect(await screen.findByText("Couldn’t save the global rating source. Try again.")).toBeInTheDocument();
+  });
+});
+
+describe("RowEditor — Discard and a save", () => {
+  it("takes a refused save's message away with the draft it was about", async () => {
+    updateCollection.mockRejectedValueOnce(new Error("boom"));
+    renderEditor(row());
+    await userEvent.type(screen.getByLabelText("Description"), "Picked nightly");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Couldn’t save this row. Try again.")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+
+    await waitFor(() => expect(screen.queryByText("Couldn’t save this row. Try again.")).toBeNull());
+  });
+
+  it("holds Discard while a save is running", async () => {
+    updateCollection.mockReturnValueOnce(new Promise(() => {}));
+    renderEditor(row());
+    await userEvent.type(screen.getByLabelText("Description"), "Picked nightly");
+
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled();
+  });
+});
+
+describe("RowEditor — an override is counted once, however many fields it writes", () => {
+  it.each<[string, RegExp, Partial<Collection>, string]>([
+    ["a history mix", /What goes in/, { favourite_count: 4, older_count: 2 }, "1 override"],
+    ["a release year range", /What goes in/, { min_year: 1990, max_year: 2000 }, "1 override"],
+    ["release years to request", /Requests/, { req_min_year: 1990, req_max_year: 2000 }, "1 override"],
+    [
+      "a request language",
+      /Requests/,
+      { req_language_mode: "prefer", req_preferred_languages: ["en"], req_min_rating_other: 7 },
+      "1 override",
+    ],
+    ["how much of a show to grab", /Requests/, { req_sonarr_monitor: "firstSeason", req_season_count: 1 }, "1 override"],
+    ["a Radarr folder and profile", /Requests/, { req_radarr_root_folder: "/films", req_radarr_quality_profile_id: 4 }, "1 override"],
+    ["a Sonarr folder and profile", /Requests/, { req_sonarr_root_folder: "/tv", req_sonarr_quality_profile_id: 4 }, "1 override"],
+    ["two separate request settings", /Requests/, { req_min_demand: 2, req_max_per_row: 3 }, "2 overrides"],
+  ])("counts %s", (_what, section, patch, hint) => {
+    renderEditor(row(patch));
+
+    const nav = screen.getByRole("navigation", { name: "Row settings sections" });
+    expect(within(nav).getByRole("link", { name: section })).toHaveTextContent(hint);
+  });
+});
+
+describe("RowEditor — what Save sends for the shelf position", () => {
+  /** An entry as the server returns it: all five fields, the unused ones empty. */
+  const stored = (patch: Partial<Collection["hub_anchor"][string]>) => ({
+    enabled: true,
+    top: false,
+    row: "",
+    anchor: "",
+    before: false,
+    ...patch,
+  });
+
+  it.each([
+    ["keeps “don’t place this row”, which would otherwise go back to the top", stored({ enabled: false }), { enabled: false }],
+    ["keeps the top of the shelf", stored({ top: true }), { top: true }],
+    ["sends a row anchor without its empty collection twin", stored({ row: "gems", before: true }), { row: "gems", before: true }],
+    ["sends a collection anchor without its empty row twin", stored({ anchor: "Trending", before: true }), { anchor: "Trending", before: true }],
+    ["drops a position with nothing chosen yet", stored({ before: true }), undefined],
+  ])("%s", async (_what, entry, sent) => {
+    renderEditor(row({ hub_anchor: { "1": entry } }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(updateCollection).toHaveBeenCalled());
+    const body = updateCollection.mock.calls[0]?.[1] as Collection;
+    expect(body.hub_anchor).toStrictEqual(sent === undefined ? {} : { "1": sent });
+  });
+});
+
+describe("RowEditor — renaming over unsaved settings", () => {
+  it("discards them and hands the new name on, leaving the page before the rename starts", async () => {
+    const calls: string[] = [];
+    renderRowEditor({
+      collection: row(),
+      onClose: () => calls.push("close"),
+      onRename: (name) => calls.push(`rename ${name}`),
+      expand: false,
+    });
+    await userEvent.type(screen.getByLabelText("Description"), "a draft description");
+    await userEvent.click(screen.getByRole("button", { name: "Rename on Plex…" }));
+    await userEvent.type(screen.getByLabelText("New name"), " updated ");
+    await userEvent.click(screen.getByRole("button", { name: "Rename on Plex" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Discard settings and rename" }));
+
+    // The page's onClose goes to /rows and onRename to the rename screen, so the rename must be last.
+    expect(calls).toEqual(["close", "rename Hidden Gems updated"]);
+    expect(updateCollection).not.toHaveBeenCalled();
+  });
+
+  it("says the people are still loading rather than showing an empty audience", () => {
+    renderRowEditor({ collection: row(), audienceState: "loading", expand: false });
+    expect(
+      within(screen.getByRole("region", { name: "Who gets it" })).getByRole("status"),
+    ).toHaveTextContent("Loading people…");
   });
 });

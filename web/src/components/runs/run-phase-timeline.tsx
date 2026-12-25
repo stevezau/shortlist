@@ -109,7 +109,7 @@ export function RunPhaseTimeline({ entries }: { entries: RunLogEntry[] }) {
                 {STAGE_LABELS[stage] ?? stage}
               </span>
               <span className="shrink-0 tabular-nums text-muted-foreground sm:order-last sm:w-16 sm:text-right">
-                {seconds === null ? "—" : `${seconds}s`}
+                {seconds === null ? "—" : humanSeconds(seconds)}
               </span>
             </div>
             <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted sm:mt-0 sm:flex-1">

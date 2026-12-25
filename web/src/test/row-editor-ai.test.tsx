@@ -1,16 +1,14 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { RowEditor } from "@/components/rows/row-editor";
 import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
-import { blankInput, toInput } from "@/lib/collections";
 import { findRowTemplate } from "@/lib/row-templates";
 import type { Collection, User } from "@/lib/types";
+import { renderRowEditor } from "@/test/render-row-editor";
 import { BUILTINS } from "@/test/season-fixtures";
+import { fullCollection } from "@/test/collection-builders";
 
 const api = vi.hoisted(() => ({
   createCollection: vi.fn(),
@@ -71,40 +69,22 @@ const PREVIEW = {
 };
 
 function aiRow(patch: Partial<Collection> = {}): Collection {
-  const base = toInput({ ...blankInput(), id: 9, slug: "twist-endings" } as unknown as Collection);
-  return {
-    ...base,
+  return fullCollection({
     id: 9,
     slug: "twist-endings",
-    last_run_id: null,
-    preview_titles: [],
     name: "{theme_emoji} {theme}",
     name_template: "{theme_emoji} {theme}",
     enabled: false,
     theme_id: 5,
-    ai_paused: false,
     ai_tokens: 400,
-    ai_instructions: { mode: "default", text: "" },
-    poster: { mode: "", title: "", subtitle: "", style: "", has_image: false },
-    shown_today: true,
-    season_status: null,
     ...patch,
-  } as unknown as Collection;
+  });
 }
 
 const users: User[] = [];
 
 function renderEditor(props: { collection: Collection | null; template?: ReturnType<typeof findRowTemplate> }) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const onClose = vi.fn();
-  render(
-    <MemoryRouter>
-      <QueryClientProvider client={client}>
-        <RowEditor collection={props.collection} template={props.template ?? null} users={users} onClose={onClose} />
-      </QueryClientProvider>
-    </MemoryRouter>,
-  );
-  return { onClose };
+  return renderRowEditor({ ...props, template: props.template ?? null, users, expand: false });
 }
 
 async function buildAList(brief = "films with a twist") {
@@ -283,6 +263,20 @@ describe("a saved AI row", () => {
     await waitFor(() => expect(api.updateCollection).toHaveBeenCalled());
     expect(api.updateTheme).not.toHaveBeenCalled();
     expect(api.previewTheme).not.toHaveBeenCalled();
+  });
+
+  it("Discard takes away the message about a list that could not be saved", async () => {
+    api.updateTheme.mockRejectedValueOnce(new ApiError(422, "Add at least one tag, genre or title."));
+    renderEditor({ collection: aiRow() });
+    await userEvent.type(await screen.findByLabelText("What should this row be?"), " again");
+    await userEvent.click(screen.getByRole("button", { name: "Rewrite the list" }));
+    await screen.findByText("Not saved yet");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Add at least one tag, genre or title.")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+
+    await waitFor(() => expect(screen.queryByText("Add at least one tag, genre or title.")).not.toBeInTheDocument());
   });
 
   it("Discard drops a list that wasn't saved", async () => {
