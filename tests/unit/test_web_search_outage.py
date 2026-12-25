@@ -5,7 +5,7 @@ Measured 2026-10-11 on a fresh SearXNG: after ~400 searches Brave, DuckDuckGo an
 those hid that title's suggestions for 24 hours — into the next night's run.
 """
 
-from shortlist.engine.candidates import gather_candidates
+from shortlist.engine.candidates import _THIN_CACHE_TTL_S, gather_candidates
 from shortlist.engine.clients.search import SearchResult, SearxngClient
 from tests.unit.test_candidates import _DictCache, _NonNativeCurator, seed, web_profile
 
@@ -58,7 +58,7 @@ def test_a_genuinely_empty_page_is_still_cached_as_thin(mock_tmdb):
     search = _Searx({"Dune": ([], []), "Arrival": (ok, [])})
     cache = _DictCache()
     _gather(mock_tmdb, search, cache, [seed(1, "Dune"), seed(2, "Arrival")])
-    assert "websearch2:searxng:movie:1" in cache.store
+    assert cache.ttls["websearch2:searxng:movie:1"] == _THIN_CACHE_TTL_S
 
 
 def test_the_client_reports_the_dead_engines(respx_mock):
