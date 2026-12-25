@@ -570,13 +570,14 @@ class RunUser(Base):
     breakdown: Mapped[list] = mapped_column(JSON, default=list)
     # Full per-user pipeline trace (seeds, per-source queries+returns, web-search/RAG prompts) so the
     # UI can show "exactly what happened for this person". {} on legacy rows and skipped/cold users.
-    trace: Mapped[dict] = mapped_column(JSON, default=dict)
+    # Deferred: about 100 KB, and only the trace views and a dry run's picks read it.
+    trace: Mapped[dict] = mapped_column(JSON, default=dict, deferred=True)
     # What this run decided about each per-person row FOR THIS PERSON:
     # {row_slug: "due" | "not_due" | "muted" | "not_in_audience" | "out_of_season"}. `reason` is one sentence about the
     # PERSON and cannot be attributed to a row, so without this a rows-first view had nowhere to put
-    # a skipped user — and on a run where nothing was due, that is everybody. {} on legacy rows and
-    # on a cold-start skip, which never reaches the decision; the UI must render that as "not
-    # recorded", never as "no rows were considered".
+    # a skipped user — and on a run where nothing was due, that is everybody. A cold start records it too.
+    # {} on legacy rows and for a person the run never decided about (cancelled first, or failed before
+    # the decision); the UI must render that as "not recorded", never as "no rows were considered".
     rows_considered: Mapped[dict] = mapped_column(JSON, default=dict)
     # What each ROW cost this person, and what the shared setup cost:
     # {"setup_ms": int, "rows": {slug: {"duration_ms": int, "blocked_ms": int}},
@@ -629,7 +630,8 @@ class RunSharedRow(Base):
     exa_searches: Mapped[int] = mapped_column(Integer, default=0)
     diff: Mapped[dict] = mapped_column(JSON, default=dict)
     breakdown: Mapped[list] = mapped_column(JSON, default=list)
-    trace: Mapped[dict] = mapped_column(JSON, default=dict)
+    #: Deferred for the same reason as `RunUser.trace`.
+    trace: Mapped[dict] = mapped_column(JSON, default=dict, deferred=True)
     #: The delivered picks, same field set the API renders for a user's picks.
     picks: Mapped[list] = mapped_column(JSON, default=list)
     #: Which plex account ids could SEE this row when it was delivered; NULL = everyone, and also what

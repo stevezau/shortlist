@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 from loguru import logger
 from sqlalchemy import ColumnElement, String, func, select
-from sqlalchemy.orm import InstrumentedAttribute, defer, joinedload
+from sqlalchemy.orm import InstrumentedAttribute, joinedload, undefer
 
 from shortlist.server.api.schemas_runs import (
     RunCancelledOut,
@@ -361,8 +361,8 @@ def get_run(run_id: int, request: Request) -> dict:
             .filter(RunUser.run_id == run_id)
             .order_by(RunUser.user_id)
         )
-        if not run.dry_run:  # a dry run's picks are read from its trace
-            run_users = run_users.options(defer(RunUser.trace))
+        if run.dry_run:  # its picks are read from the trace, so load every one here rather than one query each
+            run_users = run_users.options(undefer(RunUser.trace))
         picks_by_user: defaultdict[int, list[PickRow]] = defaultdict(list)
         for pick in session.query(PickRow).filter_by(run_id=run_id).order_by(PickRow.rank):
             picks_by_user[pick.user_id].append(pick)
@@ -433,7 +433,6 @@ def get_run(run_id: int, request: Request) -> dict:
         ]
         stored_rows = (
             session.query(RunSharedRow, _has_trace(RunSharedRow.trace))
-            .options(defer(RunSharedRow.trace))
             .filter(RunSharedRow.run_id == run_id)
             .order_by(RunSharedRow.collection_slug)
         )
