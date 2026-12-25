@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from contextlib import suppress
+from pathlib import Path
 
 import httpx
 import pytest
@@ -22,6 +24,8 @@ from shortlist.engine.models import MediaType
 from tests.log_support import captured_messages
 from tests.unit.candidates_support import DictCache
 
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+
 
 def _no_answer(client: MdbListClient, tmdb_id: int) -> type[MdbListNoAnswerError]:
     with pytest.raises(MdbListNoAnswerError) as raised:
@@ -29,15 +33,15 @@ def _no_answer(client: MdbListClient, tmdb_id: int) -> type[MdbListNoAnswerError
     return raised.type
 
 
-# A movie/tmdb response: IMDb/Trakt/TMDB are 0..10; Rotten Tomatoes ("tomatoes") + Metacritic 0..100.
+# A movie/tmdb response: IMDb is 0..10, every other source 0..100 (tests/fixtures/mdblist_ratings.json).
 RATINGS = {
     "ids": {"imdb": "tt1", "tmdb": 273481},
     "ratings": [
         {"source": "imdb", "value": 8.2, "votes": 102000},
-        {"source": "trakt", "value": 7.9, "votes": 4000},
+        {"source": "trakt", "value": 79, "votes": 4000},
         {"source": "tomatoes", "value": 92, "votes": 250},  # critic score, 0..100
         {"source": "metacritic", "value": 75, "votes": 40},
-        {"source": "tmdb", "value": 8.0, "votes": 9000},
+        {"source": "tmdb", "value": 80, "votes": 9000},
     ],
 }
 
@@ -185,7 +189,7 @@ class TestMdbListRating:
 
         assert route.call_count == 1
         assert client.live_lookups == 1
-        assert cache.ttls["movie:9"] == RATING_CACHE_TTL_S
+        assert cache.ttls["v2:movie:9"] == RATING_CACHE_TTL_S
 
     @respx.mock
     def test_defer_recheck_restamps_the_ttl_without_refetching(self):
@@ -195,11 +199,11 @@ class TestMdbListRating:
         cache = DictCache()
         client = MdbListClient("k", cache=cache)
         client.rating(273481, MediaType.MOVIE, "imdb")
-        assert cache.ttls["movie:273481"] == RATING_CACHE_TTL_S
+        assert cache.ttls["v2:movie:273481"] == RATING_CACHE_TTL_S
 
         client.defer_recheck(273481, MediaType.MOVIE, 60 * 24 * 3600)
 
-        assert cache.ttls["movie:273481"] == 60 * 24 * 3600
+        assert cache.ttls["v2:movie:273481"] == 60 * 24 * 3600
         assert route.call_count == 1, "holding a score must not buy it again"
         assert client.live_lookups == 1
         # The score itself is untouched, so a later run reads the real value — a deferral holds the
@@ -315,22 +319,58 @@ class TestAnUnreadableReply:
         assert MdbListClient("k").ping() == "Connected to MDBList"
 
 
+class TestRealReplies:
+    """Two recorded replies. MDBList sends Trakt and TMDB scores out of 100; read as out of 10, any title cleared
+    the owner's minimum rating."""
+
+    @pytest.mark.parametrize(
+        ("path", "source", "expected"),
+        [
+            ("movie/278", "imdb", (9.3, 3277099)),
+            ("movie/278", "trakt", (9.1, 50621)),
+            ("movie/278", "tmdb", (8.7, 32197)),
+            ("movie/278", "tomatoes", (8.9, 0)),
+            ("movie/278", "metacritic", (8.2, 0)),
+            ("show/1396", "imdb", (9.5, 2718696)),
+            ("show/1396", "trakt", (9.3, 76894)),
+            ("show/1396", "tmdb", (9.0, 19388)),
+        ],
+    )
+    @respx.mock
+    def test_every_source_is_read_out_of_ten(self, path: str, source: str, expected: tuple[float, int]):
+        replies = json.loads((FIXTURES / "mdblist_ratings.json").read_text())
+        respx.get(f"https://api.mdblist.com/tmdb/{path}").mock(return_value=httpx.Response(200, json=replies[path]))
+        kind, tmdb_id = path.split("/")
+
+        assert MdbListClient("k").rating(int(tmdb_id), MediaType(kind), source) == expected
+
+    @respx.mock
+    def test_a_score_cached_before_the_scale_was_right_is_asked_for_again(self):
+        """The old key could hold a Trakt 8 out of 100, which reads as a good 8 out of 10."""
+        cache = DictCache()
+        cache.set("movie:7", json.dumps({"trakt": [8.0, 4000]}), RATING_CACHE_TTL_S)
+        payload = {"ratings": [{"source": "trakt", "value": 8, "votes": 4000}]}
+        respx.get("https://api.mdblist.com/tmdb/movie/7").mock(return_value=httpx.Response(200, json=payload))
+
+        assert MdbListClient("k", cache=cache).rating(7, MediaType.MOVIE, "trakt") == (0.8, 4000)
+
+
 class TestAScoreOffItsScale:
     """`SCALE_100` says which sources MDBList reports out of 100. If it is wrong for one, every title would
     clear the request gate, so a score above 10 after scaling is refused."""
 
     @respx.mock
     def test_it_is_refused_from_a_fresh_reply_and_from_the_cache_and_warned_once(self):
-        payload = {"ratings": [{"source": "trakt", "value": 79, "votes": 4000}]}
+        payload = {"ratings": [{"source": "imdb", "value": 79, "votes": 4000}]}
         route = respx.get("https://api.mdblist.com/tmdb/movie/7").mock(return_value=httpx.Response(200, json=payload))
         client = MdbListClient("k", cache=DictCache())
 
         with captured_messages() as lines:
-            assert client.rating(7, MediaType.MOVIE, "trakt") is None
-            assert client.rating(7, MediaType.MOVIE, "trakt") is None
+            assert client.rating(7, MediaType.MOVIE, "imdb") is None
+            assert client.rating(7, MediaType.MOVIE, "imdb") is None
 
         assert route.call_count == 1
         assert [line for line in lines if "above 10" in line] == [
-            "MDBList returned a trakt score above 10 (79.0), so it is not on the scale Shortlist reads. "
-            "Titles are left unrated by trakt."
+            "MDBList returned a imdb score above 10 (79.0), so it is not on the scale Shortlist reads. "
+            "Titles are left unrated by imdb."
         ]

@@ -1,0 +1,152 @@
+{
+  "movie/278": {
+    "ratings": [
+      {
+        "source": "imdb",
+        "value": 9.3,
+        "score": 93,
+        "votes": 3277099,
+        "url": 82
+      },
+      {
+        "source": "metacritic",
+        "value": 82,
+        "score": 82,
+        "votes": 22,
+        "url": "/the-shawshank-redemption"
+      },
+      {
+        "source": "metacriticuser",
+        "value": null,
+        "score": null,
+        "votes": null,
+        "url": null
+      },
+      {
+        "source": "trakt",
+        "value": 91,
+        "score": 91,
+        "votes": 50621,
+        "url": null
+      },
+      {
+        "source": "tomatoes",
+        "value": 89,
+        "score": 89,
+        "votes": 147,
+        "url": "/m/shawshank_redemption",
+        "fresh": 1
+      },
+      {
+        "source": "popcorn",
+        "value": 98,
+        "score": 98,
+        "votes": 250000,
+        "url": "/m/shawshank_redemption"
+      },
+      {
+        "source": "tmdb",
+        "value": 87,
+        "score": 87,
+        "votes": 32197,
+        "url": null
+      },
+      {
+        "source": "letterboxd",
+        "value": 4.6,
+        "score": 92,
+        "votes": 3328509,
+        "url": "/film/the-shawshank-redemption/"
+      },
+      {
+        "source": "rogerebert",
+        "value": 3.5,
+        "score": null,
+        "votes": null,
+        "url": "the-shawshank-redemption-1994"
+      },
+      {
+        "source": "myanimelist",
+        "value": null,
+        "score": null,
+        "votes": null,
+        "url": null
+      }
+    ]
+  },
+  "show/1396": {
+    "ratings": [
+      {
+        "source": "imdb",
+        "value": 9.5,
+        "score": 95,
+        "votes": 2718696,
+        "url": 28
+      },
+      {
+        "source": "metacritic",
+        "value": 87,
+        "score": 87,
+        "votes": 98,
+        "url": "/breaking-bad"
+      },
+      {
+        "source": "metacriticuser",
+        "value": 9.4,
+        "score": 94.0,
+        "votes": 19827,
+        "url": null
+      },
+      {
+        "source": "trakt",
+        "value": 93,
+        "score": 93,
+        "votes": 76894,
+        "url": null
+      },
+      {
+        "source": "tomatoes",
+        "value": 96,
+        "score": 96,
+        "votes": 250,
+        "url": "/tv/breaking_bad",
+        "fresh": 1
+      },
+      {
+        "source": "popcorn",
+        "value": 97,
+        "score": 97,
+        "votes": 25000,
+        "url": "/tv/breaking_bad"
+      },
+      {
+        "source": "tmdb",
+        "value": 90,
+        "score": 90,
+        "votes": 19388,
+        "url": null
+      },
+      {
+        "source": "letterboxd",
+        "value": null,
+        "score": null,
+        "votes": null,
+        "url": null
+      },
+      {
+        "source": "rogerebert",
+        "value": null,
+        "score": null,
+        "votes": null,
+        "url": null
+      },
+      {
+        "source": "myanimelist",
+        "value": null,
+        "score": null,
+        "votes": null,
+        "url": null
+      }
+    ]
+  }
+}
