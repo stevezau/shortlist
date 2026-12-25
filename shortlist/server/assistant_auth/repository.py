@@ -580,6 +580,12 @@ class AssistantAuthRepository:
             session.commit()
             return changed == 1
 
+    def has_unrevoked_grant(self, grant_id: str, *, owner_account_id: int) -> bool:
+        """Whether this owner has a connection still to disconnect, expired or not."""
+        with self.sessions() as session:
+            row = session.get(AssistantGrant, grant_id)
+            return row is not None and row.owner_account_id == owner_account_id and row.revoked_at is None
+
     def remove_revoked_grant(
         self,
         grant_id: str,
@@ -741,17 +747,10 @@ class AssistantAuthRepository:
             session.commit()
         return flow_id, IssuedSecret(csrf)
 
-    def consume_consent_flow(
-        self,
-        flow_id: str,
-        *,
-        owner_account_id: int,
-        csrf_token: str,
-        approved: bool,
-        grant_id: str | None,
-        now: datetime,
+    def get_pending_consent_flow(
+        self, flow_id: str, *, owner_account_id: int, csrf_token: str, now: datetime
     ) -> AssistantConsentFlow | None:
-        """Validate browser CSRF and atomically consume a consent decision."""
+        """This owner's undecided, unexpired flow, when the CSRF token matches it. Consumes nothing."""
         with self.sessions() as session:
             row = session.get(AssistantConsentFlow, flow_id)
             if (
@@ -763,6 +762,25 @@ class AssistantAuthRepository:
                 or not self.hasher.matches(csrf_token, row.csrf_digest)
             ):
                 return None
+            return row
+
+    def consume_consent_flow(
+        self,
+        flow_id: str,
+        *,
+        owner_account_id: int,
+        csrf_token: str,
+        approved: bool,
+        grant_id: str | None,
+        now: datetime,
+    ) -> AssistantConsentFlow | None:
+        """Validate browser CSRF and atomically consume a consent decision."""
+        pending = self.get_pending_consent_flow(
+            flow_id, owner_account_id=owner_account_id, csrf_token=csrf_token, now=now
+        )
+        if pending is None:
+            return None
+        with self.sessions() as session:
             changed = session.execute(
                 update(AssistantConsentFlow)
                 .where(
