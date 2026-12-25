@@ -31,6 +31,7 @@ from shortlist.server.services.convergence import (
     schedule_rebuild_step,
 )
 from shortlist.server.services.request_actions import app_destination
+from shortlist.server.services.row_editing import audience_after_set
 from shortlist.server.services.row_mutations import (
     create_row_in_session,
     delete_row_in_session,
@@ -327,7 +328,7 @@ class RowAdapter:
             row = session.get(Collection, body.row_id)
             if row is None:
                 raise ValueError("row not found")
-            steps, diff, accepted = [], {}, {}
+            edit, steps, diff, accepted = None, [], {}, {}
         final_values = {column.name: getattr(row, column.name) for column in Collection.__table__.columns}
         final_values.update(accepted)
         if "ai_paused" in body.values:
@@ -339,8 +340,8 @@ class RowAdapter:
         audience_kind = accepted.get("audience", row.audience)
         if audience_kind == "everyone":
             audience_ids = self._everyone(session)
-        elif {"audience", "audience_user_ids"} & set(accepted):
-            audience_ids = tuple(sorted(set(accepted.get("audience_user_ids", ()))))
+        elif edit is not None:
+            audience_ids = tuple(sorted(audience_after_set(session, row, edit.body)))
         else:
             audience_ids = saved_audience_ids(session, row)
         return _RowDraft(
