@@ -76,7 +76,7 @@ _EXTRA_SECRETS: tuple[tuple[re.Pattern[str], str], ...] = (
     # for `searxng.url`, but a URL reaches logs and `events` rows from plenty of other places, so the
     # password is stripped here too. Only the secret half goes — the user and host stay readable, so
     # the line still says which service failed.
-    (re.compile(r"\b(https?://[^/\s:@]+):[^/\s@]+@", re.I), r"\1:REDACTED@"),
+    (re.compile(r"\b(https?://[^/\s:@]*):[^/\s@]+@", re.I), r"\1:REDACTED@"),
     # A labelled value: `?token=…`, `secret: …`, `api-key=…`, `client_secret=…`. The label must be the WHOLE
     # name, so `rating_key=123` and `monkey: …` stay readable.
     (

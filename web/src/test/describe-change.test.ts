@@ -435,7 +435,7 @@ const EXAMPLES: {
     ),
     who: "mike",
     what: "Uninstall",
-    change: "Share filter put back the way it was before Shortlist",
+    change: "Shortlist's entries taken out of the share filter",
   },
   {
     scope: "system.uninstall",

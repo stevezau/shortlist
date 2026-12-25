@@ -16,6 +16,15 @@ from shortlist.engine.themes import GENRE_IDS_BY_NAME, ThemeSpec, theme_content_
 from shortlist.server.db.models import Theme
 from shortlist.server.schema_base import PassthroughModel
 
+# What a stored theme may hold. The AI author cuts its proposal to the same limits, so it can always be saved.
+NAME_MAX = 60
+BRIEF_MAX = 1000
+REASON_MAX = 160
+TAGS_MAX = 20
+GENRES_MAX = 10
+PICKS_MAX = 200
+YEAR_MIN, YEAR_MAX = 1850, 2200
+
 
 class TagIO(PassthroughModel):
     """A TMDB tag (keyword), with its name so the editor can show it without asking TMDB."""
@@ -38,8 +47,8 @@ class RulesIO(PassthroughModel):
     """A theme's hard limits. A missing or null one is no limit."""
 
     max_runtime: int | None = Field(default=None, ge=1)
-    min_year: int | None = Field(default=None, ge=1850, le=2200)
-    max_year: int | None = Field(default=None, ge=1850, le=2200)
+    min_year: int | None = Field(default=None, ge=YEAR_MIN, le=YEAR_MAX)
+    max_year: int | None = Field(default=None, ge=YEAR_MIN, le=YEAR_MAX)
     min_rating: float | None = Field(default=None, ge=0, le=10)
     min_votes: int | None = Field(default=None, ge=0)
 
@@ -50,7 +59,7 @@ class ThemePickIO(PassthroughModel):
     tmdb_id: int
     media: Literal["movie", "show"]
     origin: Literal["ai", "owner"] = "owner"
-    reason: str | None = Field(default=None, max_length=160)
+    reason: str | None = Field(default=None, max_length=REASON_MAX)
     title: str = ""
     year: int | None = None
 
@@ -60,16 +69,16 @@ class ThemeIn(BaseModel):
 
     model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
-    name: str = Field(min_length=1, max_length=60)
+    name: str = Field(min_length=1, max_length=NAME_MAX)
     emoji: str | None = Field(default=None, max_length=8)
-    brief: str = Field(default="", max_length=1000)
+    brief: str = Field(default="", max_length=BRIEF_MAX)
     origin: Literal["ai", "manual"] = "manual"
     media: list[Literal["movie", "show"]] = Field(min_length=1, max_length=2)
-    tags: list[TagIO] = Field(default_factory=list, max_length=20)
-    genres: list[str] = Field(default_factory=list, max_length=10)
-    excluded_genres: list[str] = Field(default_factory=list, max_length=10)
+    tags: list[TagIO] = Field(default_factory=list, max_length=TAGS_MAX)
+    genres: list[str] = Field(default_factory=list, max_length=GENRES_MAX)
+    excluded_genres: list[str] = Field(default_factory=list, max_length=GENRES_MAX)
     collections: list[CollectionIO] = Field(default_factory=list, max_length=10)
-    picks: list[ThemePickIO] = Field(default_factory=list, max_length=200)
+    picks: list[ThemePickIO] = Field(default_factory=list, max_length=PICKS_MAX)
     rules: RulesIO = Field(default_factory=RulesIO)
 
 

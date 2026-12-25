@@ -16,8 +16,7 @@ from fastapi.testclient import TestClient
 from shortlist.server.auth import SESSION_COOKIE
 from shortlist.server.db.models import Setting
 from shortlist.server.main import create_app
-from shortlist.server.services.settings_validation import REDACTED_PLACEHOLDER
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import REDACTED_PLACEHOLDER, SettingsStore
 from tests.conftest import plextv_user
 from tests.integration.api_events_support import assert_declared
 
@@ -886,7 +885,8 @@ class TestSseEventPayloadsAreDocumented:
             session.add(RestrictionSnapshotRow(user_id=user_id, reason="initial", filters_before={"filterMovies": ""}))
             session.commit()
 
-        monkeypatch.setattr(privacy, "restore_user_restrictions", lambda *a, **k: True)
+        diff = {"filterMovies": ("label!=Shortlist_mike", "")}
+        monkeypatch.setattr(privacy, "restore_user_restrictions", lambda *a, **k: diff)
         plex = MagicMock()
         plex.sections.return_value = []
         plextv = MagicMock()
@@ -1228,3 +1228,21 @@ class TestARestoreIsAppliedByTheRestartItAsksFor:
                 expired = session.query(Event).filter(Event.scope == "backup.restore_expired").one()
                 assert expired.message["backup"] == backup.name
         assert not marker.exists()
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/system/logs?limit=0",
+        "/api/system/logs?limit=5001",
+        f"/api/system/logs?q={'a' * 1001}",
+        f"/api/seasons/tmdb-tags?q={'a' * 201}",
+        f"/api/seasons/plex-collections?q={'a' * 201}",
+        f"/api/seasons/library-search?q={'a' * 201}",
+        f"/api/users/search/titles?q={'a' * 201}",
+        "/api/users/search/titles?q=up&media_type=music",
+        "/api/runs/1/log?format=txt",
+    ],
+)
+def test_a_query_outside_its_declared_bounds_is_refused(client: TestClient, path: str):
+    assert client.get(path).status_code == 422

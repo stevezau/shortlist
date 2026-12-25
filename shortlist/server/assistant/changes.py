@@ -27,6 +27,7 @@ from shortlist.server.assistant.policy import (
 from shortlist.server.assistant_auth import Capability, StoredGrantIdentity
 from shortlist.server.db.models import Collection, Job, Run, iso_utc
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.local_effects import LOCAL_STEP_KINDS, without_local_steps
 
 __all__ = [
     "AccessRequirements",
@@ -271,11 +272,14 @@ class ChangeService:
         policy: AuthorizationPolicy | None = None,
         *,
         clock: Callable[[], datetime] | None = None,
+        apply_local: Callable[[list[dict]], None] | None = None,
     ) -> None:
         self.sessions = sessions
         self.adapters = dict(adapters)
         self.policy = policy or AuthGrantPolicy()
         self.clock = clock or (lambda: datetime.now(UTC))
+        # Applies the steps that need no job (`local_effects`). Without it they stay in the job.
+        self.apply_local = apply_local
 
     def _adapter(self, kind: str) -> ChangeAdapter:
         if kind not in self.adapters:
@@ -503,6 +507,16 @@ class ChangeService:
                 grant = grant_created_rows_in_session(
                     session, grant, result.created_row_ids, now=now, approved_creation=approved
                 )
+            queued: list[tuple[EffectIntent, dict]] = []
+            local_steps: list[dict] = []
+            for effect in plan.effects:
+                payload = _resolve(effect.payload, result.references)
+                if effect.kind == "assistant.converge" and self.apply_local is not None:
+                    local_steps += [step for step in payload["steps"] if step["kind"] in LOCAL_STEP_KINDS]
+                    payload = {**payload, "steps": without_local_steps(payload["steps"])}
+                    if not payload["steps"]:
+                        continue
+                queued.append((effect, payload))
             operation = AssistantOperation(
                 id="op_" + secrets.token_urlsafe(24),
                 grant_id=grant.grant_id,
@@ -511,7 +525,7 @@ class ChangeService:
                 change_id=change.id,
                 idempotency_key=idempotency_key,
                 request_hash=request_hash,
-                status="delivery_pending" if plan.effects else "completed",
+                status="delivery_pending" if queued else "completed",
                 authorization_basis="operation_approval" if approved else "standing_grant",
                 result={
                     **result.result,
@@ -520,7 +534,7 @@ class ChangeService:
                 },
                 created_at=now,
                 committed_at=now,
-                finished_at=None if plan.effects else now,
+                finished_at=None if queued else now,
             )
             session.add(operation)
             session.flush()
@@ -551,12 +565,12 @@ class ChangeService:
                 enqueue_in_session(
                     session,
                     effect.kind,
-                    _resolve(effect.payload, result.references),
+                    payload,
                     max_attempts=effect.max_attempts,
                     operation_id=operation.id,
                     effect_key=effect.effect_key,
                 )
-                for effect in plan.effects
+                for effect, payload in queued
             ]
             operation.job_ids = [job.id for job in jobs]
             change.operation_id = operation.id
@@ -577,7 +591,11 @@ class ChangeService:
                 job_ids=operation.job_ids,
             )
             session.commit()
-            return self._receipt(operation)
+            receipt = self._receipt(operation)
+        # Outside the transaction: a schedule rebuild reads what was just committed.
+        if local_steps:
+            self.apply_local(local_steps)
+        return receipt
 
     @staticmethod
     def _remember_key(session: Session, identity: tuple[str, str, str], operation: AssistantOperation) -> None:

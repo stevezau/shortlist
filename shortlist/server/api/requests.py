@@ -982,10 +982,7 @@ async def send_requests(body: RequestAction, request: Request, auth: Annotated[d
                 .filter(RequestCandidate.id.in_(body.ids), RequestCandidate.status == "pending")
                 .all()
             )
-            try:
-                entries = [request_send_entry(session, row, cfg) for row in rows]
-            except ValueError as error:  # an app address saved with a login or a query string
-                raise HTTPException(status_code=409, detail=str(error)) from None
+            entries = [request_send_entry(session, row, cfg) for row in rows]
             # One claimed title must not stall the batch: report it and send the rest.
             claimed = {
                 entry["candidate_id"]: status for entry, status in request_entry_claim_statuses(session, entries)

@@ -18,7 +18,8 @@ const SIZES = {
   lg: "h-12 w-12 text-base",
 } as const;
 
-/** Deterministic tint from the name so the same user is always the same colour across screens. */
+/** The tint follows the name, as the initials do: pass the name shown beside the avatar (`personName`), and a
+ *  person looks the same on every screen. Renaming them changes their colour. */
 function tintFor(name: string): string {
   let hash = 0;
   for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) & 0xffffffff;

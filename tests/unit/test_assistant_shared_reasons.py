@@ -34,7 +34,7 @@ def test_the_engines_skip_reason_is_recognised(people, audience, code):
     spec = RowSpec(slug="popular", name_template="Popular", size=10, shared=True, audience=audience)
     report = UserRunReport(username="Everyone", slug="popular")
 
-    _shared_row(ctx, spec, [_person(n) for n in range(1, people + 1)], {}, {}, {}, report, "popular")
+    _shared_row(ctx, spec, [_person(n) for n in range(1, people + 1)], {}, {}, report, "popular")
 
     stored = RunSharedRow(
         run_id=1, collection_slug="popular", status=report.status, reason=report.reason, picks=[], error=None

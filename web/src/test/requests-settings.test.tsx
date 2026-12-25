@@ -445,7 +445,7 @@ describe("RequestsSettings", () => {
       "requests.radarr.apikey": "•••••",
     });
     await screen.findByText("Quality");
-    expect(screen.queryByLabelText(/How much of a show to grab/i)).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: "Every season" })).toBeNull();
   });
 
   it("teaches the auto-send choice before the guardrails it sits on top of", async () => {

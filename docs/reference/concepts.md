@@ -151,9 +151,9 @@ so a well-rated but distant title doesn't beat an obviously similar one. Four
 
 Each source also gets a fair share of the titles that go forward, so one source cannot crowd out the rest.
 
-A row is allowed to come up short. Padding a partly filled row only draws from candidates with an
-affinity of at least 0.35. The run log says
-so when that happens and names the closest rejected title.
+A row is allowed to come up short. Every time it is built, refreshed or topped up, it leaves out titles
+with an affinity under 0.35. A title that another source, a season or a theme also names is kept. The run
+log says when a row comes up short and names the closest rejected title.
 
 Each delivered pick records its sources and affinity (returned by `GET /api/users` and the run detail),
 and the UI shows them under the title, for example "suggested by TMDB · loosely related". At DEBUG, the
@@ -182,8 +182,8 @@ Every row also carries a constant `shortlist` label (Plex stores it title-cased,
 hides nothing. Use it to tell Agregarr (_Exclude from Ordering (Plex Label)_) or Kometa to skip all
 Shortlist rows in one entry. Existing rows pick it up the next time they are built.
 
-Before Shortlist first edits an account's filters it saves them, so **Uninstall** restores every share
-as it found it. Plex Media Server **1.43.2.10687 or newer** is required, because older builds ignore
+Before Shortlist first edits an account's filters it saves them. **Uninstall** takes Shortlist's entries
+back out of each filter and leaves everything else as it is. Plex Media Server **1.43.2.10687 or newer** is required, because older builds ignore
 the label exclusion.
 
 Apart from the group label check below, Shortlist does not verify the hiding after writing it. The

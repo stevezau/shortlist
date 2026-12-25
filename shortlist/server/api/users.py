@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from loguru import logger
@@ -20,6 +21,7 @@ from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE
 from shortlist.engine.placeholders import refusal
 from shortlist.engine.timestamps import as_utc
+from shortlist.server.api.offload import MAX_SEARCH_CHARS
 from shortlist.server.api.serializers import UserOut, UserPickOut, pick_dict, user_dict
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
@@ -43,16 +45,15 @@ from shortlist.server.db.models import (
     iso_utc,
 )
 from shortlist.server.prefs import blocked_entries
+from shortlist.server.run_measurements import newest_run_with
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import jobs, report_service
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.context_builder import ON_SERVER
 from shortlist.server.services.history_mix import NotFoundError, row_history_mix
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/users", tags=["users"], dependencies=[Depends(require_owner)])
-
-#: Still on the server: neither gone from the Plex share nor removed by the owner.
-CURRENT_PERSON = and_(User.departed_at.is_(None), User.removed_at.is_(None))
 
 
 class BlockSeedBody(BaseModel):
@@ -294,17 +295,7 @@ def _unhidden_row_counts(session) -> dict[str, int]:
     Keyed by username because that is the identifier the engine has at run time: the slug is ours, and
     a nickname can change between the run and this request.
     """
-    # The latest run that MEASURED, not merely the latest that finished — see `_rows_we_cannot_hide`
-    # in notifications.py. An errored or aborted run carries no measurement, and reading it as "nobody
-    # is exposed" would wipe the badge off the Users list while the exposure is still there.
-    run = next(
-        (
-            r
-            for r in session.query(Run).filter(Run.finished_at.isnot(None)).order_by(Run.finished_at.desc()).limit(50)
-            if "unhideable_rows" in (r.stats or {})
-        ),
-        None,
-    )
+    run = newest_run_with(session, "unhideable_rows")
     exposed = ((run.stats or {}).get("unhideable_rows") or {}) if run else {}
     return {name: len(keys) for name, keys in exposed.items()}
 
@@ -434,7 +425,7 @@ async def set_all_users_enabled(body: BulkEnabled, request: Request) -> dict:
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
             # Enabling is for people still on the server. Disabling also reaches anyone who left while still
             # enabled, because their rows are still to be removed.
-            covered = CURRENT_PERSON if body.enabled else or_(CURRENT_PERSON, User.enabled.is_(True))
+            covered = and_(*ON_SERVER) if body.enabled else or_(and_(*ON_SERVER), User.enabled.is_(True))
             users = session.query(User).filter(covered).all()
             mutations = [prepare_person_in_session(session, user.id, UserPatch(enabled=body.enabled)) for user in users]
             cleaned = sum(bool(user.enabled and not body.enabled) for user in users)
@@ -564,14 +555,16 @@ def unblock_seed(user_id: int, tmdb_id: int, request: Request) -> dict:
 
 
 @router.get("/search/titles", response_model=list[TitleMatchOut])
-async def search_titles(request: Request, q: str, media_type: str = "movie") -> list[dict]:
+async def search_titles(
+    request: Request,
+    q: str = Query(..., max_length=MAX_SEARCH_CHARS),
+    media_type: Literal["movie", "show"] = "movie",
+) -> list[dict]:
     """Look a title up on TMDB, for the "block a seed" picker.
 
     Owner only. Returns at most one match per query, TMDB's best guess, since the caller only needs a
     tmdb_id.
     """
-    if media_type not in ("movie", "show"):
-        raise HTTPException(status_code=422, detail="media_type must be 'movie' or 'show'")
     query = q.strip()
     if not query:
         return []

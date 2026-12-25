@@ -1567,7 +1567,8 @@ class TestSurfacesAnswersWhoCanSeeWhichRow:
             "_plex_client",
             lambda _store: _fake(
                 PlexClient,
-                list_owned_collections=lambda *_a, **_k: [],  # nothing matches by LABEL
+                # Ours by marker alone, which the client lists with an empty label.
+                list_owned_collections=lambda *_a, **_k: [{"rating_key": 1, "title": "Mine", "label": ""}],
                 owned_row_surfaces=lambda *_a, **_k: [self._row("", marked=True)],  # but it is there
             ),
         )
@@ -2738,9 +2739,8 @@ class TestNeverReadIsNotStatedAsAFault:
 
     Their only "problem" was a Sports library that had never been shared with them — correct
     configuration. And an unshared library is indistinguishable from a failing one at this layer:
-    `watch_sync` skips a 403 without recording state, and `force_full_next_time` only touches a row
-    that already exists, so neither leaves a trace. A check that cannot tell them apart must not claim
-    one; it points at the log, which can.
+    `watch_sync` records nothing for a 403 or for a failed read, so neither leaves a trace. A check that
+    cannot tell them apart must not claim one; it points at the log, which can.
     """
 
     def test_the_connection_check_states_a_fact_and_names_the_ambiguity(self, client, monkeypatch):

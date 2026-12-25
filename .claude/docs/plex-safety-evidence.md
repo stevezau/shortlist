@@ -32,7 +32,19 @@ not take everyone's row down.
 
 ## 2. Snapshot first
 
-A `restriction_snapshots` row is persisted before the first restriction mutation. Uninstall restores from it.
+A `restriction_snapshots` row is persisted before the first restriction mutation. It is the record of what was
+there before.
+
+**Uninstall takes our values out; it does not restore the snapshot (2026-12-25).** A snapshot restore wrote whole
+fields back, so a restriction the owner added after installing (`contentRating!=R` for a child) was removed and the
+account saw more than the owner allows. `privacy.restore_user_restrictions` now plans from the account's current
+filter, read just before the write: every `shortlist_*` and `shortlistgroup_*` exclude comes out of
+`filterMovies`/`filterTelevision`, and every `shortlist_*` allow value the snapshot does not hold (all rows are
+deleted by then, so a leftover lone allow value would hide the whole library). Everything else stays byte for byte,
+the other three fields are never written, and a filter that cannot be read is reported, not overwritten.
+
+**A write that raised is read back once** (`privacy.put_filters`): plex.tv can store a PUT whose reply times out,
+and the next pass would then write nothing, leaving the change out of the audit log.
 
 ## 3. Merge, never rebuild
 
@@ -75,7 +87,7 @@ Details of that write:
   followed by a `|` of ours, and a filter damaged by the pre-#116 merge settles in one write.
 - The label comes out only when the row is gone, and only on a complete collections enumeration.
 - A renamed person's old label stays in their allow list. It shows them nothing, because the excludes still hide
-  every row that is not theirs, and uninstall restores the snapshot.
+  every row that is not theirs, and uninstall removes it.
 - `clear_our_excludes` leaves allow values alone, our own label included: the owner may have typed it, and it
   hides nothing from anyone.
 
@@ -111,8 +123,8 @@ Web during the pass was overwritten with a merge of the old value. plex.tv retur
 `CURRENT_USERS_REUSE_S`, which is also how long an edit can still be missed. Most passes on that server write 0 to 3
 accounts; one that changes everybody writes about 50, and so can each new person's first row while accounts are not
 yet group-verified, under the write lock. An account the second read leaves out blocks promotion: a partial list looks
-the same as someone leaving. Two writes keep one read for several accounts: undoing a leaking trim, where speed
-matters more, and the uninstall restore, which puts back a snapshot and merges nothing.
+the same as someone leaving. One write keeps one read for several accounts: undoing a leaking trim, where speed
+matters more. Uninstall reads each account again (`get_user`) before its write.
 
 ## 4. Touch only what we own
 

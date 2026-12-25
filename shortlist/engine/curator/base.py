@@ -16,9 +16,10 @@ from typing import NamedTuple, Protocol
 
 from loguru import logger
 
+from shortlist.engine.clients.search import SNIPPET_MAX_CHARS
 from shortlist.engine.history import distinct_recent
 from shortlist.engine.models import UserProfile, title_with_year
-from shortlist.engine.taste import TastePrompt, recent_list_text
+from shortlist.engine.taste import NO_HISTORY_LINE, RECENT_TITLES_MAX, TastePrompt, recent_list_text
 from shortlist.engine.web_guidance import BUILTIN, Guidance, render_owner_text
 
 
@@ -294,10 +295,10 @@ def build_web_prompt(
         ``(system, user)`` — the system prompt carrying the rules, and the user prompt carrying the
         watch list.
     """
-    liked = [getattr(s, "title", "") for s in seeds if getattr(s, "title", "")][:20]
+    liked = [getattr(s, "title", "") for s in seeds if getattr(s, "title", "")][:RECENT_TITLES_MAX]
     if not liked:
-        liked = [w.title for w in sorted(profile.history, key=lambda w: w.watched_at, reverse=True)[:20]]
-    body = "\n".join(f"- {t}" for t in liked) or "- (no history yet — recommend broadly popular titles)"
+        liked = [w.title for w in sorted(profile.history, key=lambda w: w.watched_at, reverse=True)[:RECENT_TITLES_MAX]]
+    body = "\n".join(f"- {t}" for t in liked) or NO_HISTORY_LINE
     now = year if year is not None else datetime.now(UTC).year
     wide = taste is not None and taste.wide
     system = _web_system(_WEB, k=k, year=now, guidance=guidance, wide=wide)
@@ -378,7 +379,7 @@ def build_web_rag_prompt(
     system = _web_system(
         _WEB_RAG, k=k, year=now, guidance=guidance, wide=taste is not None and taste.wide, because=because
     )
-    blocks = [f"## {getattr(r, 'title', '')}\n{(getattr(r, 'text', '') or '')[:800]}" for r in results]
+    blocks = [f"## {getattr(r, 'title', '')}\n{(getattr(r, 'text', '') or '')[:SNIPPET_MAX_CHARS]}" for r in results]
     context = "\n\n".join(blocks) or "(no web results found)"
     watched = taste.text if taste else taste_summary(profile)
     user = f"{watched}\n\nWeb articles:\n{context}\n\nRecommend up to {k} titles to watch next."

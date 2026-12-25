@@ -177,7 +177,7 @@ export function RunProgress({ run, entries }: { run: RunDetail; entries: RunLogE
             <ChevronRight aria-hidden="true" className="ml-auto size-3.5 transition-transform group-open:rotate-90 motion-reduce:transition-none" />
           </summary>
           <p className="max-w-3xl pl-5 pt-2 leading-relaxed">
-            Plex removes titles from a row one at a time. On a large TV library, removing several titles can take a few minutes. Rows that have not changed skip that work.
+            On a large TV library, removing several titles from a row can take a few minutes. Rows that have not changed skip that work.
           </p>
         </details>
       )}
