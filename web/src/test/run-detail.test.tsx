@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import { RunDetailPage } from "@/pages/run-detail";
 import type { RunLogEntry, RunDetail, RunUserResult } from "@/lib/types";
 import { FakeEventSource } from "@/test/fake-event-source";
@@ -1481,6 +1482,10 @@ describe("RunDetailPage — a run that failed for PEOPLE, not for itself", () =>
     expect(within(alert).getAllByText(/internal_server_error/i)).toHaveLength(
       1,
     );
+    // The plain sentence sits with the raw text, and the Rows tab does not report the outage again.
+    expect(alert).toHaveTextContent(/returned a 500 error/);
+    await screen.findAllByText(/Guest/);
+    expect(screen.queryByText(/failed with the same problem/i)).toBeNull();
   });
 
   it("says so when the failures had different causes", async () => {
@@ -1510,6 +1515,29 @@ describe("RunDetailPage — a run that failed for PEOPLE, not for itself", () =>
     const alert = await screen.findByTestId("run-failure");
     expect(alert).toHaveTextContent(/didn.t finish cleanly/i);
     expect(alert).toHaveTextContent(/Engine blew up before it started/);
+  });
+
+  it("keeps the Rows tab's common failure when the banner is showing a run-level reason", async () => {
+    const base = runWithFailures([
+      { name: "Jarrah", error: "HTTP 500 while updating collection 12" },
+      { name: "Sam", error: "HTTP 500 while updating collection 99" },
+    ]);
+    getRun.mockResolvedValue({ ...base, error: "Engine blew up before it started" });
+    renderDetail();
+
+    expect(await screen.findByText(/2 people failed with the same problem/i)).toBeInTheDocument();
+  });
+
+  it("names people, not their internal slugs, on the Log tab", async () => {
+    getRun.mockResolvedValue(runWithFailures([{ name: "Jarrah", error: PLEX_409 }]));
+    getRunLog.mockResolvedValue([
+      { seq: 0, run_id: 2, ts: "2026-07-15T04:18:05Z", user: "jarrah", stage: "curating", counts: {} },
+    ]);
+    renderDetail("?tab=log");
+
+    const filter = await screen.findByRole("combobox");
+    expect(within(filter).getByRole("option", { name: "Jarrah" })).toHaveValue("jarrah");
+    expect(within(filter).queryByRole("option", { name: "jarrah" })).toBeNull();
   });
 
   it("shows no banner on a healthy run", async () => {
@@ -1591,6 +1619,18 @@ describe("RunDetailPage — header actions", () => {
     renderDetail();
 
     expect(await screen.findByRole("button", { name: /Stopping…/ })).toBeDisabled();
+  });
+
+  it("says why a Stop was refused, and reads the run again", async () => {
+    getRun.mockResolvedValueOnce({ ...run([]), status: "running", finished_at: null });
+    getRun.mockResolvedValue(run([]));
+    cancelRun.mockRejectedValue(new ApiError(409, "This run isn’t currently running."));
+    renderDetail();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Stop run" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("This run isn’t currently running.");
+    expect(await screen.findByRole("button", { name: "Run all rows now" })).toBeInTheDocument();
   });
 
   it("offers no second run while this one is still going", async () => {

@@ -136,7 +136,6 @@ export function RunDuration({ run }: { run: Run }) {
 
 function RunRow({ run }: { run: Run }) {
   const cancel = useCancelRun();
-  const queryClient = useQueryClient();
   const stopping = isStopping(run, cancel.isSuccess);
   const navigate = useNavigate();
   const health = runHealth(run);
@@ -192,12 +191,7 @@ function RunRow({ run }: { run: Run }) {
               className="h-6 px-2 text-xs"
               loading={cancel.isPending}
               disabled={cancel.isPending || stopping}
-              onClick={() =>
-                cancel.mutate(run.id, {
-                  // Refused because the run has just ended: read the list again so it shows that.
-                  onError: () => void queryClient.invalidateQueries({ queryKey: queryKeys.runs }),
-                })
-              }
+              onClick={() => cancel.mutate(run.id)}
               title="Finishes the current person, then stops."
             >
               {!cancel.isPending && <X aria-hidden="true" />}
