@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { blankInput, toInput } from "@/lib/collections";
-import type { CollectionInput } from "@/lib/types";
+import type { Collection, CollectionInput } from "@/lib/types";
 import { fullCollection } from "@/test/collection-builders";
 
 /**
@@ -82,7 +82,7 @@ const STORED: Required<Omit<CollectionInput, Reshaped>> = {
   season_lead_days: 21,
   season_after_days: 2,
   pin_top: true,
-  hub_anchor: { "1": { top: true } } as unknown as CollectionInput["hub_anchor"],
+  hub_anchor: { "1": { top: true } } as unknown as Collection["hub_anchor"],
   theme_id: 5,
   theme_mode: "explore",
   explore_brief: "Slow burns",
