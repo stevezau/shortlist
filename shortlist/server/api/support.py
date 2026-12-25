@@ -61,6 +61,7 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import plex_reachability, privacy_status
+from shortlist.server.services.delivery_snapshots import utc
 from shortlist.server.services.redaction import known_identifiers, redact_all, scrub_secrets
 from shortlist.server.services.run_persistence import live_pick_ids
 from shortlist.server.settings_store import SettingsStore
@@ -705,13 +706,19 @@ def title_lookup(request: Request, q: str = Query(min_length=1, max_length=200))
             delivered: list[dict] = []
             for p in current:
                 verdict = _row_verdict(w, collections.get(p.collection_slug), global_pct, show_pct)
+                # The pick is persisted again by every run that redelivers it, so `created_at` is the latest
+                # delivery. Watching a pick afterwards is the point of it: it leaves at the next run.
+                since = w is not None and utc(w.source_viewed_at or w.viewed_at) > utc(p.created_at)
+                # A rewatch row is built from watched titles, so it is never at fault for delivering one.
+                zero_row = verdict["cap_pct"] == 0.0 and not verdict["rewatch"]
                 delivered.append(
                     {
                         "row": p.collection_slug,
                         "rank": p.rank,
                         "library": p.library,
                         **verdict,
-                        "problem": not verdict["counts_as_watched"] and verdict["cap_pct"] == 0.0,
+                        "watched_since_delivery": since,
+                        "problem": zero_row and verdict["counts_as_watched"] and not since,
                     }
                 )
             # The row that breaks its rule speaks for the title, else the first one.
@@ -772,7 +779,21 @@ def title_lookup(request: Request, q: str = Query(min_length=1, max_length=200))
     flagged = sorted({f"{r['user']} ({r['title']})" for r in rows if r["problem"]})
     if flagged:
         block.rule()
-        block.line(f"PROBLEM: delivered but not counted as watched: {', '.join(flagged)}")
+        block.line(f"PROBLEM: watched before it was delivered to a 0% row: {', '.join(flagged)}")
+    for heading, applies in (
+        ("Watched since it was delivered, so it leaves at the next run", lambda r, d: d["watched_since_delivery"]),
+        ("Plex has no record that they watched it", lambda r, d: not r["watched_record"]),
+    ):
+        named = sorted(
+            {
+                f"{r['user']} ({r['title']})"
+                for r in rows
+                if any(d["cap_pct"] == 0.0 and applies(r, d) for d in r["delivered"])
+            }
+        )
+        if named:
+            block.rule()
+            block.line(f"{heading}: {', '.join(named)}")
     if capped:
         block.rule()
         block.line(f"NOTE: only the first {_MATCH_CAP} matches were read. Narrow the search.")

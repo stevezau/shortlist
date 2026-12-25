@@ -195,6 +195,7 @@ def _seed_teacup(app, *, viewed: int | None, total: int | None, delivered: bool,
                     title="Teacup",
                     year=2024,
                     watch_count=max(1, viewed),
+                    viewed_at=datetime.now(UTC) - timedelta(days=2),
                     viewed_leaf_count=viewed,
                     leaf_count=total,
                 )
@@ -315,15 +316,15 @@ class TestTheGate:
 class TestTitleLookup:
     """The tool the surface was built for: does Shortlist think this person watched this title?"""
 
-    def test_names_the_person_who_was_delivered_a_title_with_no_watched_record(self, client):
-        """The reported bug. The run log records how MANY titles a watch read returned and never
-        WHICH, so this distinction — delivered, and no watch record at all — was unreachable."""
+    def test_an_unwatched_pick_in_a_zero_percent_row_is_not_a_fault(self, client):
+        """The run log records how MANY titles a watch read returned and never WHICH, so "delivered, and
+        no watch record at all" is only visible here. It is also the normal healthy pick."""
         _seed_teacup(client.app, viewed=None, total=None, delivered=True)
         _enable(client)
 
         body = client.get("/api/support/title", params={"q": "Teacup"}).json()
 
-        assert body["flagged"] == ["sarah"]
+        assert body["flagged"] == []
         row = body["rows"][0]
         assert row["watched_record"] is False
         assert row["counts_as_watched"] is False
@@ -336,11 +337,51 @@ class TestTitleLookup:
                 "cap_pct": 0.0,
                 "cap_source": "global",
                 "rewatch": False,
-                "problem": True,
+                "watched_since_delivery": False,
+                "problem": False,
             }
         ]
+        assert "PROBLEM" not in body["text"]
+        assert "Plex has no record that they watched it: sarah (Teacup)" in body["text"]
+
+    def test_a_title_already_watched_when_it_was_delivered_to_a_zero_percent_row_is_the_fault(self, client):
+        _seed_teacup(client.app, viewed=8, total=8, delivered=True)
+        _enable(client)
+
+        body = client.get("/api/support/title", params={"q": "Teacup"}).json()
+
+        assert body["flagged"] == ["sarah"]
+        assert body["rows"][0]["delivered"][0]["problem"] is True
         # The text is what the reporter pastes back, so the finding must survive into it.
-        assert "PROBLEM: delivered but not counted as watched: sarah" in body["text"]
+        assert "PROBLEM: watched before it was delivered to a 0% row: sarah (Teacup)" in body["text"]
+
+    def test_a_title_watched_since_it_was_delivered_is_normal(self, client):
+        _seed_teacup(client.app, viewed=8, total=8, delivered=True)
+        with client.app.state.sessions() as session:
+            session.query(WatchedTitle).update({WatchedTitle.viewed_at: datetime.now(UTC) + timedelta(hours=1)})
+            session.commit()
+        _enable(client)
+
+        body = client.get("/api/support/title", params={"q": "Teacup"}).json()
+
+        assert body["flagged"] == []
+        assert body["rows"][0]["delivered"][0]["watched_since_delivery"] is True
+        assert "Watched since it was delivered, so it leaves at the next run: sarah (Teacup)" in body["text"]
+
+    def test_a_transferred_watch_is_dated_by_when_it_really_happened(self, client):
+        """A copied watch is stamped with the day of the copy by Plex; `source_viewed_at` is the true date."""
+        _seed_teacup(client.app, viewed=8, total=8, delivered=True)
+        with client.app.state.sessions() as session:
+            session.query(WatchedTitle).update(
+                {
+                    WatchedTitle.viewed_at: datetime.now(UTC) + timedelta(hours=1),
+                    WatchedTitle.source_viewed_at: datetime.now(UTC) - timedelta(days=400),
+                }
+            )
+            session.commit()
+        _enable(client)
+
+        assert client.get("/api/support/title", params={"q": "Teacup"}).json()["flagged"] == ["sarah"]
 
     def test_a_part_watched_show_answers_with_the_rule_that_actually_applied(self, client):
         """Two episodes of eight, answered per the ROW's cap — the seam between this release's halves.
@@ -360,7 +401,7 @@ class TestTitleLookup:
         assert (row["viewed_leaf_count"], row["leaf_count"]) == (2, 8)
         assert row["watched_record"] is True
         assert row["counts_as_watched"] is True, "at 0% a started show IS watched"
-        assert row["problem"] is False, "counted as watched, so its delivery is not the reported bug"
+        assert row["problem"] is True, "started before the delivery, so a 0% row should not have taken it"
 
         _set_row_cap(client.app, 0.4)
         row = client.get("/api/support/title", params={"q": "Teacup"}).json()["rows"][0]
@@ -427,16 +468,6 @@ class TestTitleLookup:
         assert row["rewatch"] is True
         assert row["counts_as_watched"] is False
 
-    def test_a_finished_show_counts_and_is_not_flagged(self, client):
-        _seed_teacup(client.app, viewed=8, total=8, delivered=True)
-        _enable(client)
-
-        body = client.get("/api/support/title", params={"q": "Teacup"}).json()
-
-        assert body["rows"][0]["counts_as_watched"] is True
-        assert body["flagged"] == []
-        assert "PROBLEM" not in body["text"]
-
     def test_the_threshold_is_the_engines_own_and_not_a_second_copy_of_it(self, client):
         """Three of eight is the engine's exact boundary (`min(80%, max(3, 15%))`). Asserting the
         boundary here is what catches this tool drifting away from the code it describes — a
@@ -497,7 +528,20 @@ class TestTitleLookup:
                     leaf_count=7,
                 )
             )
-            # Delivered on a 0% row with NO watched record — the actual problem.
+            # Finished before it was delivered to a 0% row — the actual problem.
+            session.add(
+                WatchedTitle(
+                    user_id=user.id,
+                    section_key="1",
+                    rating_key=2,
+                    tmdb_id=222,
+                    media_type="show",
+                    title="Doctor Who",
+                    viewed_at=datetime.now(UTC) - timedelta(days=2),
+                    viewed_leaf_count=6,
+                    leaf_count=6,
+                )
+            )
             session.add(
                 PickRow(
                     user_id=user.id,
@@ -519,7 +563,6 @@ class TestTitleLookup:
         assert len(body["rows"]) == 2, "one row per person PER TITLE, not per person"
         problem = next(r for r in body["rows"] if r["problem"])
         assert (problem["title"], problem["tmdb_id"]) == ("Doctor Who", 222)
-        assert problem["watched_record"] is False
         innocent = next(r for r in body["rows"] if not r["problem"])
         assert innocent["counts_as_watched"] is True
         assert body["flagged"] == ["sarah"]
@@ -544,7 +587,7 @@ class TestTitleLookup:
         """The reporter screenshots or pastes the first few lines. The finding cannot be on line 40."""
         app = client.app
         _seed_teacup(app, viewed=8, total=8, delivered=False, slug="mike")
-        _seed_teacup(app, viewed=None, total=None, delivered=True, slug="sarah")
+        _seed_teacup(app, viewed=8, total=8, delivered=True, slug="sarah")
         _enable(client)
 
         assert [r["user"] for r in client.get("/api/support/title", params={"q": "Teacup"}).json()["rows"]] == [
@@ -2735,6 +2778,20 @@ class TestATitleInTwoRows:
         _pick(client.app, collection_slug="loose", title="Heat")
         _pick(client.app, collection_slug="picked", title="Heat")
         _on_plex(client.app)
+        with client.app.state.sessions() as session:
+            user = session.query(User).filter(User.slug == "sarah").one()
+            session.add(
+                WatchedTitle(
+                    user_id=user.id,
+                    section_key="2",
+                    rating_key=1,
+                    tmdb_id=1,
+                    media_type="movie",
+                    title="Heat",
+                    viewed_at=datetime.now(UTC) - timedelta(days=2),
+                )
+            )
+            session.commit()
         _enable(client)
 
         row = client.get("/api/support/title", params={"q": "Heat"}).json()["rows"][0]
