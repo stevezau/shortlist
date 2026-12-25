@@ -629,6 +629,16 @@ class TestAFilterEditedAfterTheRosterWasRead:
         assert written["filterMovies"][0] == "contentRating=G"
         assert snapshot_store.saved[100].filters["filterMovies"] == "contentRating=G"
 
+    def test_the_snapshot_is_kept_when_the_write_may_or_may_not_have_been_stored(self, mock_plextv, snapshot_store):
+        mock_plextv.users = [self._sarah("contentRating=G")]
+        mock_plextv.update_user_filters.side_effect = TimeoutError("sent, never answered")
+        mock_plextv.get_user.side_effect = ConnectionError("plex.tv stopped answering")
+
+        with pytest.raises(privacy.FilterWriteUnconfirmed):
+            self._sync(mock_plextv, self._sarah("contentRating=G"), snapshot_store)
+
+        assert snapshot_store.saved[100].filters["filterMovies"] == "contentRating=G"
+
     def test_an_account_already_right_by_its_turn_is_not_written(self, mock_plextv, snapshot_store):
         mock_plextv.users = [self._sarah("label!=Shortlist_mike", "label!=Shortlist_mike")]
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import threading
 import time
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import ClassVar
 from unittest.mock import MagicMock
@@ -16,7 +17,7 @@ import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine import filter_flush, row_delivery
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import FilterWriteRefused
-from shortlist.engine.context import EngineContext
+from shortlist.engine.context import EngineContext, MemoryFlushDebt
 from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import (
     OrphanDeleted,
@@ -475,6 +476,22 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         assert create_of("Popular") < popular[0][0] < create_of("Gems"), events
         assert create_of("Gems") < gems[0][0] < end, events
         assert {account for _, account in popular} == outsiders, "every outsider, and nobody in the audience"
+
+    @pytest.mark.parametrize("merged", [True, False])
+    def test_a_shared_row_is_promoted_only_once_the_filters_merged(
+        self, ctx: EngineContext, mock_plextv, monkeypatch, merged
+    ):
+        ctx.config.rows = [RowSpec(slug="popular", name_template="Popular", size=5, shared=True, min_watchers=2)]
+        mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
+        shared = MagicMock(ratingKey=77, title="Popular")
+        ctx.plex.find_owned_collections.side_effect = lambda section, label: (
+            [shared] if label.endswith("_shared_popular") else []
+        )
+        monkeypatch.setattr(pipeline_mod, "_privacy_sync_phase", lambda *args: merged)
+
+        pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)])
+
+        assert any(c.args[0] is shared for c in ctx.plex.promote.call_args_list) is merged
 
     def test_a_new_shared_row_is_hidden_before_its_second_library_is_written(self, ctx: EngineContext, mock_plextv):
         movies, classics = (
@@ -1328,6 +1345,42 @@ class TestAnOwnersEditDuringThePass:
         assert {first, second} == {200, 300}
         assert live[second].filters["filterMovies"] == "contentRating=G&label!=Shortlist_sarah"
         assert report.filter_writes[second]["fields"]["filterMovies"][0] == "contentRating=G"
+
+    def test_a_flush_that_cannot_be_sent_blocks_promotion(self, ctx: EngineContext, mock_plextv):
+        ctx.plex.owned_collections.return_value = {"sarah": OwnedRow(label="Shortlist_sarah", rating_keys=[501])}
+        ctx.known_slugs = {100: "sarah"}
+        ctx.config.filter_flush_gap_s = 1.0
+        ctx.sleep = lambda _s: None
+        mock_plextv.users = [plextv_user(200, "mike")]
+        mock_plextv.update_user_filters.side_effect = [None, ConnectionError("plex.tv is gone")]
+        mock_plextv.get_user.side_effect = lambda _id: plextv_user(
+            200,
+            "mike",
+            filters={"filterMovies": "label!=Shortlist_sarah", "filterTelevision": "label!=Shortlist_sarah"},
+        )
+        listed = iter([mock_plextv.users, [mock_plextv.get_user(200)], mock_plextv.users])
+        mock_plextv.list_users.side_effect = lambda: next(listed)
+        report = pipeline_mod.RunReport(started_at=datetime.now(UTC))
+
+        assert pipeline_mod._privacy_sync_phase(ctx, [], {}, report) is False
+
+        assert report.promotion_blockers == ["share-filter writes could not be flushed to the server"]
+
+    def test_an_owed_flush_never_re_sends_a_parental_profile_or_left_alone_account(
+        self, ctx: EngineContext, mock_plextv
+    ):
+        excluding = {"filterMovies": "label!=Shortlist_mike", "filterTelevision": "label!=Shortlist_mike"}
+        kid = replace(plextv_user(100, "kid", filters=excluding, home=True), restriction_profile="little_kid")
+        mock_plextv.users = [kid, plextv_user(200, "alone", filters=excluding), plextv_user(300, "jess")]
+        ctx.unmanaged_account_ids = {200}
+        ctx.config.filter_flush_gap_s = 1.0
+        ctx.sleep = lambda _s: None
+        ctx.flush_debt = MemoryFlushDebt()
+        ctx.flush_debt.owe()
+
+        assert filter_flush.flush_filters(ctx, pipeline_mod.RunReport(started_at=datetime.now(UTC))) is True
+
+        assert [c.args[0] for c in mock_plextv.update_user_filters.call_args_list] == [300]
 
     def test_an_account_the_second_read_leaves_out_blocks_promotion(self, ctx: EngineContext, mock_plextv):
         ctx.plex.owned_collections.return_value = {"sarah": OwnedRow(label="Shortlist_sarah", rating_keys=[501])}

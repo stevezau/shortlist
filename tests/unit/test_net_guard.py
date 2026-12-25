@@ -119,6 +119,15 @@ class TestWhatIsRefused:
         with pytest.raises(BlockedUrl, match="metadata"):
             check_url("http://totally-innocent.example.com")
 
+    def test_a_metadata_address_behind_an_ordinary_one_is_caught(self, monkeypatch):
+        """A name can resolve to several addresses, and the fetch may connect to any of them."""
+        import shortlist.server.net_guard as guard
+
+        answers = [(None, None, None, None, (ip, 80)) for ip in ("192.168.1.50", "169.254.169.254")]
+        monkeypatch.setattr(guard.socket, "getaddrinfo", lambda *a, **k: answers)
+        with pytest.raises(BlockedUrl, match="metadata"):
+            check_url("http://two-faced.example.com")
+
     def test_an_unresolvable_host_is_allowed_through(self, monkeypatch):
         """A host that is merely down, or not up yet, must still be savable — otherwise a broken
         connection becomes unfixable from the UI, which is where you go to fix it."""
