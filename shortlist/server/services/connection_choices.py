@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from loguru import logger
 
 from shortlist.engine.clients.plex_pms import can_anchor
+from shortlist.engine.curator import provider_configured
 from shortlist.engine.marker import has_marker
 from shortlist.engine.models import ArrTarget
 from shortlist.server.settings_store import SettingsStore
@@ -168,7 +169,7 @@ def read_curator_models(provider: str, kwargs: dict[str, object]) -> CuratorMode
     Returns:
         A bounded-status result; unavailable is distinct from a successful empty list.
     """
-    if provider in ("", "none", "null"):
+    if not provider_configured(provider):
         return CuratorModelChoices(provider=provider, availability="disabled", models=[])
     try:
         from shortlist.engine.curator import make_curator

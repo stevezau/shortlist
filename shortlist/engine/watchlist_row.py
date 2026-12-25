@@ -190,7 +190,7 @@ def build_watchlist_picks(
         ledger: Every watchlist read this run.
 
     Returns:
-        ``{section.key: picks}`` for every target section.
+        ``{str(section.key): picks}`` for every target section.
     """
     user = policy.user
     mine = ledger.for_person(user.plex_account_id)
@@ -215,7 +215,7 @@ def build_watchlist_picks(
                 "result": result,
             }
         picks = ledger_picks(policy, kind, keep, rows, k, reason=lambda _t: "On your watchlist", source="watchlist")
-        out[section.key] = picks
+        out[str(section.key)] = picks
         record_selection(
             policy,
             spec,

@@ -244,14 +244,14 @@ async def test_connection(service: str, request: Request) -> dict:
                     curator.ping()
                     raise RuntimeError(
                         f"The provider answered, but its web search failed ({e}). That usually means the "
-                        "account's plan or model can't use the web-search tool. Choose Exa or SearXNG as the "
-                        "search backend instead, or switch to a model that can."
+                        "account's plan or model can't use the web-search tool. Choose Exa, SearXNG or "
+                        "Keenable as the search backend instead, or switch to a model that can."
                     ) from None
                 if not found:
                     raise RuntimeError(
                         "The provider answered, but its web search returned no titles. That usually "
-                        "means the account's plan or model can't use the web-search tool. Choose Exa "
-                        "or SearXNG as the search backend instead, or switch to a model that can."
+                        "means the account's plan or model can't use the web-search tool. Choose Exa, "
+                        "SearXNG or Keenable as the search backend instead, or switch to a model that can."
                     )
                 return f"ok. The provider's own web search returned {len(found)} titles"
             if service == "notify":

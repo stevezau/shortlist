@@ -393,7 +393,7 @@ class TestPosterReset:
         plex.find_owned_collections.return_value = [keep, target]
 
         reset = reset_row_posters(
-            plex, engine_config, label=f"{LABEL_PREFIX}_alex", displays={"Weekend Picks"}, dry_run=False
+            plex, failed=[], label=f"{LABEL_PREFIX}_alex", displays={"Weekend Picks"}, dry_run=False
         )
         plex.reset_poster.assert_called_once_with(target)  # only the targeted title, not the other row
         assert reset == ["Movies"]
@@ -402,7 +402,7 @@ class TestPosterReset:
         from shortlist.engine.delivery import reset_row_posters
 
         plex = MagicMock()
-        assert reset_row_posters(plex, engine_config, label="kometa_movies", displays=None, dry_run=False) == []
+        assert reset_row_posters(plex, failed=[], label="kometa_movies", displays=None, dry_run=False) == []
         plex.sections.assert_not_called()  # never even scans under a non-Shortlist label
 
     def test_reset_row_posters_dry_run_reports_without_writing(self, engine_config):
@@ -415,9 +415,27 @@ class TestPosterReset:
         coll = MagicMock()
         coll.title = "Weekend Picks"
         plex.find_owned_collections.return_value = [coll]
-        reset = reset_row_posters(plex, engine_config, label=f"{LABEL_PREFIX}_alex", displays=None, dry_run=True)
+        reset = reset_row_posters(plex, failed=[], label=f"{LABEL_PREFIX}_alex", displays=None, dry_run=True)
         plex.reset_poster.assert_not_called()
         assert reset == ["Movies"]
+
+    def test_a_collection_plex_will_not_reset_does_not_stop_the_rest(self):
+        from shortlist.engine.delivery import reset_row_posters
+
+        section = MagicMock()
+        section.title = "Movies"
+        stuck, fine = MagicMock(title="Weekend Picks"), MagicMock(title="Weekend Picks")
+        plex = MagicMock()
+        plex.sections.return_value = [section, section]
+        plex.find_owned_collections.side_effect = [[stuck], [fine]]
+        plex.reset_poster.side_effect = [RuntimeError("http://pms?X-Plex-Token=secret"), None]
+        failed: list[str] = []
+
+        reset = reset_row_posters(plex, failed=failed, label=f"{LABEL_PREFIX}_alex", displays=None, dry_run=False)
+
+        assert [c.args[0] for c in plex.reset_poster.call_args_list] == [stuck, fine]
+        assert reset == ["Movies"]
+        assert failed == ["Movies (RuntimeError)"]
 
     def test_reset_poster_selects_a_plex_default_and_unlocks(self, mock_plex):
         coll = MagicMock()

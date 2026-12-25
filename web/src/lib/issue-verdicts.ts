@@ -214,7 +214,7 @@ function verdictSurfaces(data: CheckData): Verdict | null {
   if (unread) {
     return {
       bad: true,
-      text: `${unread} of ${rows.length} rows could not be read from Plex, so this cannot say where they are showing. Fix the connection and check again.`,
+      text: `${unread} of ${plural(rows.length, "row")} could not be read from Plex, so this cannot say where they are showing. Fix the connection and check again.`,
     };
   }
   if (home) {
@@ -266,7 +266,7 @@ function verdictRows(data: CheckData): Verdict | null {
     : on === 0
       ? {
           bad: true,
-          text: `All ${rows.length} rows are switched off, so no run will build anything.`,
+          text: `${rows.length === 1 ? "Your only row is" : `All ${rows.length} rows are`} switched off, so no run will build anything.`,
         }
       : {
           bad: false,
@@ -442,7 +442,7 @@ function verdictRuns(data: CheckData): Verdict | null {
   if (broken.length) {
     return {
       bad: true,
-      text: `${broken.length} of the last ${runs.length} runs failed outright.`,
+      text: `${broken.length} of the last ${plural(runs.length, "run")} failed outright.`,
     };
   }
   return people
