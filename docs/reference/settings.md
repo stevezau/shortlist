@@ -168,8 +168,9 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 
 ### Schedules
 
-Cron expressions for the background jobs. Empty means the default shown. See
-[Schedules](../guides/schedules.md).
+Cron expressions for the background jobs. Empty means the default shown, except for `sync.check_cron` and
+`themes.rotate_cron`, where a stored empty string turns the job off (see
+[Resetting a schedule](#resetting-a-schedule)). See [Schedules](../guides/schedules.md).
 
 | Key | Default | Notes |
 | --- | --- | --- |
