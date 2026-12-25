@@ -28,8 +28,8 @@
   a: >-
     No. Shortlist picks the titles itself, using suggestions from TMDB, which is free. An AI model is
     optional: Claude, GPT, Gemini, or one you run yourself such as Ollama, llama.cpp, LM Studio, vLLM or
-    LocalAI. If you add one, it can search the web for recent titles TMDB doesn't return and build AI
-    rows from a description. Shortlist writes the reason next to each pick itself. Web search is off
+    LocalAI. If you add one, it can search the web for recent titles TMDB doesn't return, build AI
+    rows from a description and draw row posters. Shortlist writes the reason next to each pick itself. Web search is off
     until you turn it on.
 
 - q: Will the AI recommend films I don't have?

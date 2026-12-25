@@ -18,7 +18,8 @@ updated: 2026-12-02
 
 - Tautulli improves the names people are shown by. Watch history comes from Plex either way.
 - An AI provider: Claude, GPT or Gemini, or a local server you run yourself (Ollama, llama.cpp,
-  LM Studio, vLLM, LocalAI). It adds one source: a live web search for what to watch next.
+  LM Studio, vLLM, LocalAI). It adds a live web search for what to watch next,
+  and can write [AI rows](guides/ai.md#an-ai-row) and draw [row posters](guides/rows/placement.md#row-posters).
 - An [Exa](https://exa.ai) key, your own [SearXNG](https://docs.searxng.org) or
   [Keenable](https://keenable.ai) makes that web search work with any AI provider, including local ones
   with no internet access. Exa needs a free-tier signup, SearXNG is free and runs on your own hardware,
