@@ -558,8 +558,17 @@ export const api = {
     request(`/api/users/${id}/history`),
 
   /** This week's recent, favourite and older titles for one row. A live Plex read, so call on demand. */
-  getHistoryMix: (userId: number, collectionId: number): Promise<HistoryMixOut> =>
-    request(`/api/users/${userId}/history-mix?collection_id=${collectionId}`),
+  getHistoryMix: (
+    userId: number,
+    collectionId: number,
+    sectionKey = "",
+  ): Promise<HistoryMixOut> =>
+    request(
+      `/api/users/${userId}/history-mix?${new URLSearchParams({
+        collection_id: String(collectionId),
+        ...(sectionKey && { section_key: sectionKey }),
+      })}`,
+    ),
 
   /** What this person did with the picks they were given: finished, part-watched, or abandoned. */
   getUserOutcomes: (id: number): Promise<UserPickOutcome[]> =>

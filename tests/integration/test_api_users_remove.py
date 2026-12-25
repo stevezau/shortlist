@@ -94,6 +94,48 @@ def _remaining(session, model, user_id: int, account: int, slug: str) -> int:
     return session.query(model).filter(model.user_id == user_id).count()
 
 
+def _remove_sarah_from(client: TestClient, wanters: list[str], why: list[dict], *, mike_is_called: str = "mike"):
+    """Remove sarah (departed) with one waiting title, and answer what is left on it."""
+    with client.app.state.sessions() as session:
+        sarah = session.query(User).filter(User.slug == "sarah").one()
+        sarah.departed_at = datetime.now(UTC)
+        session.query(User).filter(User.slug == "mike").one().username = mike_is_called
+        session.add(RequestCandidate(tmdb_id=9, media_type="movie", title="Dune", demand=2, wanters=wanters, why=why))
+        session.commit()
+        uid = sarah.id
+
+    assert client.delete(f"/api/users/{uid}").status_code == 200
+
+    with client.app.state.sessions() as session:
+        return session.query(RequestCandidate).one()
+
+
+def _why(user: str, account: int | None = None) -> dict:
+    return {"user": user, "row": "Picked"} | ({"account_id": account} if account else {})
+
+
+class TestRemoveTakesOnlyThatPersonOffWaitingRequests:
+    def test_someone_else_with_the_same_name_stays_on(self, client: TestClient):
+        left = _remove_sarah_from(
+            client, ["sarah"], [_why("sarah", SARAH), _why("sarah", MIKE)], mike_is_called="sarah"
+        )
+
+        assert left.wanters == ["sarah"]
+        assert left.why == [_why("sarah", MIKE)]
+
+    def test_a_record_under_their_earlier_name_is_matched_by_account(self, client: TestClient):
+        left = _remove_sarah_from(client, ["mike", "old-name"], [_why("old-name", SARAH), _why("mike", MIKE)])
+
+        assert (left.wanters, left.demand) == (["mike"], 1)
+        assert left.why == [_why("mike", MIKE)]
+
+    def test_an_old_record_is_left_when_the_name_is_also_someone_elses(self, client: TestClient):
+        left = _remove_sarah_from(client, ["sarah"], [_why("sarah")], mike_is_called="sarah")
+
+        assert left.wanters == ["sarah"]
+        assert left.why == [_why("sarah")]
+
+
 class TestRemoveErasesWhatWasRecordedAboutAPerson:
     ERASED = (WatchedTitle, WatchSyncState, ThemeHistory, CollectionUserOverride, WatchEvent, WatchSession, RunLogLine)
 

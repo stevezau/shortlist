@@ -55,6 +55,7 @@ Engine, `shortlist/engine/`:
 - `ranking.py`, `picker.py`: scoring, and the pick plus its plain-English reason.
 - `rows.py`: one person's rows, warm or cold, start to finish. `shared_rows.py`: the rows built for everyone.
 - `row_settings.py`, `row_watched.py`: what a row's settings and a person's watches resolve to.
+- `row_seeds.py`: which watches seed a row in each library, shared with the person page's "this week's mix".
 - `row_pools.py`, `row_picking.py`, `row_order.py`: the candidate pool, the picks from it and their order.
 - `row_cadence.py`: when a row rebuilds and when it reuses what it holds.
 - `row_delivery.py`: writing and removing a row under the Plex write lock. `row_trace.py`, `row_demand.py`: what a

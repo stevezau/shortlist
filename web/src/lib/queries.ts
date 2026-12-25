@@ -82,8 +82,8 @@ export const queryKeys = {
   userHistory: (id: number) => ["users", id, "history"] as const,
   // The prefix of `userHistoryMix`, for invalidating every row's mix at once.
   userHistoryMixes: (id: number) => ["users", id, "history-mix"] as const,
-  userHistoryMix: (id: number, collectionId: number) =>
-    ["users", id, "history-mix", collectionId] as const,
+  userHistoryMix: (id: number, collectionId: number, sectionKey = "") =>
+    ["users", id, "history-mix", collectionId, sectionKey] as const,
   userWatched: (id: number, filters: WatchedFilters) =>
     ["users", id, "watched", filters] as const,
   session: ["auth", "session"] as const,
@@ -978,10 +978,10 @@ export function useUserHistory(id: number) {
 }
 
 /** This week's history mix for one row. A live per-user Plex read, so mount its reader only when asked. */
-export function useHistoryMix(id: number, collectionId: number) {
+export function useHistoryMix(id: number, collectionId: number, sectionKey = "") {
   return useQuery({
-    queryKey: queryKeys.userHistoryMix(id, collectionId),
-    queryFn: () => api.getHistoryMix(id, collectionId),
+    queryKey: queryKeys.userHistoryMix(id, collectionId, sectionKey),
+    queryFn: () => api.getHistoryMix(id, collectionId, sectionKey),
     retry: false,
   });
 }

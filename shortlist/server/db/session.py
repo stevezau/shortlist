@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 ALEMBIC_DIR = Path(__file__).parent / "alembic"
 
-_PRE_MIGRATION_LABEL = "pre-migration"
+PRE_MIGRATION_LABEL = "pre-migration"
 #: `take_backup`'s `max_keep` for the pre-migration copy: nothing is rotated out until the upgrade has
 #: succeeded, or a boot that fails for ever would replace every earlier backup with copies of itself.
 _KEEP_ALL = sys.maxsize
@@ -72,7 +72,7 @@ def make_session_factory(engine) -> sessionmaker[Session]:
     return sessionmaker(bind=engine, expire_on_commit=False)
 
 
-def _read_stamp(database_uri: str) -> str | None:
+def read_stamp(database_uri: str) -> str | None:
     """The revision a database says it is at, or None when it has no stamp. Raw SQL: alembic's own
     current-revision read resolves the stamp against the scripts and raises on one it does not have."""
     with closing(sqlite3.connect(database_uri, uri=True)) as conn:
@@ -162,10 +162,10 @@ def _thin_pre_migration_copies(config_dir: Path, revision: str | None) -> None:
 
     copies = []
     # The names start with the time the copy was taken, so name order is age order.
-    for path in sorted((config_dir / BACKUP_SUBDIR).glob(f"shortlist_*_{_PRE_MIGRATION_LABEL}.db")):
+    for path in sorted((config_dir / BACKUP_SUBDIR).glob(f"shortlist_*_{PRE_MIGRATION_LABEL}.db")):
         try:
             # `immutable` so reading a finished backup cannot leave -wal/-shm files beside it.
-            if _read_stamp(f"{path.resolve().as_uri()}?mode=ro&immutable=1") == revision:
+            if read_stamp(f"{path.resolve().as_uri()}?mode=ro&immutable=1") == revision:
                 copies.append(path)
         except sqlite3.Error as exc:
             logger.warning("could not read backup {} ({}); keeping it", path.name, exc)
@@ -201,7 +201,7 @@ def run_migrations(config_dir: Path) -> None:
 
     db_path = config_dir / "shortlist.db"
     has_data = db_path.exists() and db_path.stat().st_size > 0
-    stamp = _read_stamp(db_path.resolve().as_uri()) if has_data else None
+    stamp = read_stamp(db_path.resolve().as_uri()) if has_data else None
     head, known = script_revisions(cfg.get_main_option("script_location"))
     if stamp is not None and stamp not in known:
         raise _refuse_unknown_revision(config_dir, stamp)
@@ -211,7 +211,7 @@ def run_migrations(config_dir: Path) -> None:
     # cannot take its pre-restore copy: refuse, rather than change the schema with no way back.
     if has_data and pending:
         try:
-            backup = take_backup(config_dir, label=_PRE_MIGRATION_LABEL, max_keep=_KEEP_ALL)
+            backup = take_backup(config_dir, label=PRE_MIGRATION_LABEL, max_keep=_KEEP_ALL)
         except OSError as exc:
             # `take_backup` answers None for a failed copy, but creating `backups/` sits outside its
             # handler, so a first upgrade into a config folder that cannot be written raises instead.
