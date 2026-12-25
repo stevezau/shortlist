@@ -302,13 +302,7 @@ async def dispatch_assistant_requests(state, payload: dict, *, job_id: int) -> d
             status = await asyncio.to_thread(_finish_dispatch, state, dispatch_id, None)
         return {"candidate_id": entry["candidate_id"], "status": status}
 
-    outcomes = []
-    try:
-        for entry in payload.get("entries", []):
-            outcomes.append(await send(entry))
-    except Exception:
-        # The job gets no second attempt, so the titles it never reached must not stay reserved. A cancellation
-        # (shutdown) is left out: the restart requeues the job, which then sends them.
+    def release_unreached() -> None:
         with state.sessions() as session:
             job = session.get(Job, job_id)
             if job is not None and job.operation_id:
@@ -318,19 +312,32 @@ async def dispatch_assistant_requests(state, payload: dict, *, job_id: int) -> d
                     detail="The send stopped before a final outcome was recorded.",
                 )
                 session.commit()
+
+    def record_outcomes(outcomes: list[dict]) -> str:
+        with state.sessions() as session:
+            job = session.get(Job, job_id)
+            operation = session.get(AssistantOperation, job.operation_id)
+            status = (
+                "outcome_unknown"
+                if any(item["status"] == "outcome_unknown" for item in outcomes)
+                else ("completed" if outcomes and all(item["status"] == "succeeded" for item in outcomes) else "failed")
+            )
+            operation.status = status
+            operation.result = {**operation.result, "dispatch_pending": False, "request_outcomes": outcomes}
+            operation.finished_at = datetime.now(UTC)
+            session.commit()
+        return status
+
+    outcomes = []
+    try:
+        for entry in payload.get("entries", []):
+            outcomes.append(await send(entry))
+    except Exception:
+        # The job gets no second attempt, so the titles it never reached must not stay reserved. A cancellation
+        # (shutdown) is left out: the restart requeues the job, which then sends them.
+        await asyncio.to_thread(release_unreached)
         raise
-    with state.sessions() as session:
-        job = session.get(Job, job_id)
-        operation = session.get(AssistantOperation, job.operation_id)
-        status = (
-            "outcome_unknown"
-            if any(item["status"] == "outcome_unknown" for item in outcomes)
-            else ("completed" if outcomes and all(item["status"] == "succeeded" for item in outcomes) else "failed")
-        )
-        operation.status = status
-        operation.result = {**operation.result, "dispatch_pending": False, "request_outcomes": outcomes}
-        operation.finished_at = datetime.now(UTC)
-        session.commit()
+    status = await asyncio.to_thread(record_outcomes, outcomes)
     return {"status": status, "outcomes": outcomes, "detail": f"Processed {len(outcomes)} explicit acquisitions."}
 
 

@@ -688,7 +688,9 @@ class ChangeService:
                     # History is cleared or pruned only after a run ends, and the ledgers outlive it.
                     receipt["run_record"] = "removed"
                     # The status kept as the record was removed. History removed by an earlier version kept none.
-                    status = operation.result.get("_run_status") or ("partially_applied" if usage["stopped"] else "ok")
+                    status = operation.result.get("_run_status") or (
+                        "partially_applied" if usage["stopped"] else "finished"
+                    )
                     if usage["outcome_unknown"]:
                         status = "outcome_unknown"
                 elif (run.stats or {}).get("assistant_actor", {}).get("operation_id") != operation.id:
@@ -702,6 +704,7 @@ class ChangeService:
                     "error": "partially_applied",
                     "aborted": "cancelled",
                     "partially_applied": "partially_applied",
+                    "finished": "finished",
                 }.get(status, "outcome_unknown")
             return receipt
 

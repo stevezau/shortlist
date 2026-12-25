@@ -672,8 +672,9 @@ def register_tools(server: MCPServer, state) -> None:
             "Distinguishes a configuration commit from completed delivery, partial failure and an "
             "unknown outcome. For a run, completed, partially_applied and cancelled stand for the run "
             "report's ok, error and aborted. run_record 'removed' means the run ended and its history was "
-            "since cleared; the status still says how it ended, except for history cleared by an earlier "
-            "version, where completed does not say it succeeded. Do not repeat a possibly paid or acquiring "
+            "since cleared; the status still says how it ended. For history cleared by an earlier version "
+            "that was not stored, and finished says only that the run ended, not that it succeeded. "
+            "Do not repeat a possibly paid or acquiring "
             "action just because a response was lost."
         ),
     )
@@ -706,8 +707,7 @@ def register_tools(server: MCPServer, state) -> None:
 
         run_id, grant_id, data = await asyncio.to_thread(authorize)
         if data is None:
-            # Cancelling publishes on the event bus, which only the loop's thread may do.
-            data = stop_assistant_run(state, run_id)
+            data = await stop_assistant_run(state, run_id)
             if data["cancel_requested"]:
                 await asyncio.to_thread(audit_assistant_cancellation, state, grant_id, run_id)
         return ToolResult(summary="Run cancellation requested.", data=data)
