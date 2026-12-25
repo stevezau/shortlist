@@ -10,6 +10,7 @@ import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import type { Collection, User } from "@/lib/types";
 import { makeUser } from "@/test/user-fixtures";
+import { fullCollection } from "@/test/collection-builders";
 
 const api = vi.hoisted(() => ({ startRun: vi.fn(), getRun: vi.fn() }));
 
@@ -25,7 +26,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   };
 });
 
-const row = { id: 9, slug: "twist-endings", theme_id: 5 } as unknown as Collection;
+const row = fullCollection({ id: 9, slug: "twist-endings", theme_id: 5 });
 const sarah = makeUser({ id: 3, slug: "sarah", username: "sarah", display_name: "Sarah" });
 const mike = makeUser({ id: 4, slug: "mike", username: "mike", display_name: "Mike" });
 
@@ -106,8 +107,8 @@ describe("AiTryIt", () => {
     expect(screen.getByText(/nothing is written to plex/i)).toBeInTheDocument();
   });
 
-  it("runs a switched-off row, since a new AI row starts off and Try it is how it is looked over", async () => {
-    renderIt({ collection: { ...row, enabled: false } as Collection });
+  it("runs a row that is switched off", async () => {
+    renderIt({ collection: { ...row, enabled: false } });
 
     await userEvent.click(screen.getByRole("button", { name: /^Try it/ }));
 

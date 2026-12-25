@@ -1,6 +1,6 @@
 import type { Collection } from "@/lib/types";
 
-/** A complete row as the API returns it: every field set, so a test overrides only what it is about. */
+/** A complete row as the API returns it: every required field set, so a test overrides only what it is about. */
 export function fullCollection(patch: Partial<Collection> = {}): Collection {
   return {
     id: 1,
@@ -92,33 +92,4 @@ export function fullCollection(patch: Partial<Collection> = {}): Collection {
     avoid_rows: null,
     ...patch,
   };
-}
-
-/** The handful of fields a row card reads; the rest are left off, as the card tests have always had them. */
-export function cardCollection(patch: Partial<Collection> = {}): Collection {
-  return {
-    id: 1,
-    slug: "hidden-gems",
-    name: "Hidden Gems",
-    last_run_id: null,
-    preview_titles: [],
-    build: "per_person",
-    audience: "everyone",
-    audience_user_ids: [],
-    enabled: true,
-    size: 15,
-    media: "both",
-    sort_order: 0,
-    name_template: "",
-    min_watchers: 2,
-    request_tag: "",
-    candidate_sources: [],
-    library_keys: [],
-    watched_pct: null,
-    refresh_days: null,
-    placement: "both",
-    pin_top: false,
-    hub_anchor: {},
-    ...patch,
-  } as Collection;
 }

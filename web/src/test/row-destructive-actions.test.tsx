@@ -5,23 +5,24 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RowDestructiveActions } from "@/components/rows/row-destructive-actions";
-import type { Collection } from "@/lib/types";
+import { ApiError } from "@/lib/api";
+import type * as ApiModule from "@/lib/api";
+import { fullCollection } from "@/test/collection-builders";
 
 const cleanupCollection = vi.fn();
 const deleteCollection = vi.fn();
 
-vi.mock("@/lib/api", () => ({
-  apiErrorMessage: (_error: unknown, fallback: string) => fallback,
-  api: {
-    cleanupCollection: (id: number, dryRun: boolean) =>
-      cleanupCollection(id, dryRun),
-    deleteCollection: (id: number) => deleteCollection(id),
-  },
-}));
-
-function collection(patch: Partial<Collection> = {}): Collection {
-  return { id: 7, name: "Hidden Gems", ...patch } as Collection;
-}
+vi.mock("@/lib/api", async (importOriginal) => {
+  // Only `api` is replaced, so the server's own message reaches the screen as it would.
+  const actual = await importOriginal<typeof ApiModule>();
+  return {
+    ...actual,
+    api: {
+      cleanupCollection: (id: number, dryRun: boolean) => cleanupCollection(id, dryRun),
+      deleteCollection: (id: number) => deleteCollection(id),
+    },
+  };
+});
 
 function renderActions(props: Partial<{ onDeleted: () => void }> = {}) {
   const client = new QueryClient({
@@ -30,7 +31,7 @@ function renderActions(props: Partial<{ onDeleted: () => void }> = {}) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <RowDestructiveActions collection={collection()} {...props} />
+        <RowDestructiveActions collection={fullCollection({ id: 7 })} {...props} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -104,7 +105,8 @@ describe("RowDestructiveActions", () => {
     // a "not now", not a dead end: the reason shows, and the same button retries once Plex is free.
     cleanupCollection
       .mockResolvedValueOnce({ removed: ["Sarah / Movies"] })
-      .mockRejectedValueOnce(new Error("A run is updating Plex right now"));
+      .mockRejectedValueOnce(new ApiError(409, "A run is updating Plex right now"))
+      .mockResolvedValueOnce({ removed: ["Sarah / Movies"], message: "Removed 1 collection from Plex." });
     renderActions();
     await userEvent.click(
       screen.getByRole("button", { name: /Remove Hidden Gems from Plex/i }),
@@ -116,7 +118,7 @@ describe("RowDestructiveActions", () => {
     const confirm = () =>
       screen.getAllByRole("button", { name: "Remove from Plex" }).at(-1)!;
     await userEvent.click(confirm());
-    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("A run is updating Plex right now");
     expect(confirm()).toBeEnabled();
 
     await userEvent.click(confirm());
@@ -127,6 +129,8 @@ describe("RowDestructiveActions", () => {
         [7, false],
       ]),
     );
+    expect(await screen.findByText("Removed 1 collection from Plex.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove from Plex" })).toBeNull();
   });
 
   it("keeps the real removal disabled when the dry run FAILED", async () => {

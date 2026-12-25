@@ -7,10 +7,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RowEditor } from "@/components/rows/row-editor";
 import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
-import { blankInput, toInput } from "@/lib/collections";
 import { findRowTemplate } from "@/lib/row-templates";
 import type { Collection, User } from "@/lib/types";
 import { BUILTINS } from "@/test/season-fixtures";
+import { fullCollection } from "@/test/collection-builders";
 
 const api = vi.hoisted(() => ({
   createCollection: vi.fn(),
@@ -71,25 +71,16 @@ const PREVIEW = {
 };
 
 function aiRow(patch: Partial<Collection> = {}): Collection {
-  const base = toInput({ ...blankInput(), id: 9, slug: "twist-endings" } as unknown as Collection);
-  return {
-    ...base,
+  return fullCollection({
     id: 9,
     slug: "twist-endings",
-    last_run_id: null,
-    preview_titles: [],
     name: "{theme_emoji} {theme}",
     name_template: "{theme_emoji} {theme}",
     enabled: false,
     theme_id: 5,
-    ai_paused: false,
     ai_tokens: 400,
-    ai_instructions: { mode: "default", text: "" },
-    poster: { mode: "", title: "", subtitle: "", style: "", has_image: false },
-    shown_today: true,
-    season_status: null,
     ...patch,
-  } as unknown as Collection;
+  });
 }
 
 const users: User[] = [];
