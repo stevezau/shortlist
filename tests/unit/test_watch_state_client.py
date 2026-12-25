@@ -152,7 +152,44 @@ class TestReadingWatchState:
         mock_plex._server.url.return_value = MOVIES_URL
         respx.get(MOVIES_URL).mock(return_value=httpx.Response(403, text=""))
 
-        assert mock_plex.read_watch_state([("1", MediaType.MOVIE)], "TARGET-TOKEN").items == {}
+        state = mock_plex.read_watch_state([("1", MediaType.MOVIE)], "TARGET-TOKEN")
+
+        assert state.items == {}
+        # A mirror removes what its source lacks, so a partial read must never pass for a whole one.
+        assert state.unreadable == ("1",)
+        assert not state.is_complete
+
+    @respx.mock
+    def test_one_refused_library_leaves_the_others_read_and_the_state_incomplete(self, mock_plex: PlexClient):
+        mock_plex._server.url.side_effect = lambda path, **_kw: f"http://pms:32400{path}"
+        route_for(MOVIES_URL, container(MOVIE_WATCHED), container())
+        respx.get(SHOWS_URL).mock(return_value=httpx.Response(403, text=""))
+
+        state = mock_plex.read_watch_state([("1", MediaType.MOVIE), ("2", MediaType.SHOW)], "TARGET-TOKEN")
+
+        assert list(state.items) == [60632]
+        assert state.unreadable == ("2",)
+        assert not state.is_complete
+
+    @respx.mock
+    def test_a_full_page_is_followed_by_a_read_of_the_next_one(self, mock_plex: PlexClient, monkeypatch):
+        monkeypatch.setattr(PlexClient, "_WATCHED_PAGE", 2)
+        mock_plex._server.url.return_value = MOVIES_URL
+        rows = [f'<Video ratingKey="{key}" type="movie" viewCount="1"/>' for key in (1, 2, 3)]
+        watched = respx.get(MOVIES_URL, params__contains={"unwatched": "0"}).mock(
+            side_effect=[
+                httpx.Response(200, text=container(*rows[:2])),
+                httpx.Response(200, text=container(*rows[2:])),
+            ]
+        )
+        respx.get(MOVIES_URL, params__contains={"viewOffset>": "0"}).mock(
+            return_value=httpx.Response(200, text=container())
+        )
+
+        state = mock_plex.read_watch_state([("1", MediaType.MOVIE)], "TARGET-TOKEN")
+
+        assert [c.request.headers["X-Plex-Container-Start"] for c in watched.calls] == ["0", "2"]
+        assert sorted(state.items) == [1, 2, 3]
 
     @respx.mock
     def test_a_server_error_still_raises(self, mock_plex: PlexClient):
@@ -171,7 +208,14 @@ class TestReadingWatchState:
 
 
 class TestApplyingOneWrite:
-    _URL = "http://pms:32400/:/scrobble"
+    _SCROBBLE = "http://pms:32400/:/scrobble"
+    _UNSCROBBLE = "http://pms:32400/:/unscrobble"
+    _PROGRESS = "http://pms:32400/:/progress"
+
+    @pytest.fixture(autouse=True)
+    def _url_follows_the_path_asked_for(self, mock_plex: PlexClient):
+        """A fixed return value would let an un-mark call `/:/scrobble`, the opposite write, and pass."""
+        mock_plex._server.url.side_effect = lambda path, **_kw: f"http://pms:32400{path}"
 
     def op(self, kind: OpKind, **kw) -> WriteOp:
         return WriteOp(kind=kind, rating_key=4242, media_type="movie", **kw)
@@ -181,8 +225,7 @@ class TestApplyingOneWrite:
         """A scrobble only ever adds one. `view_count` is where the title should END UP; `scrobbles`
         is how many calls that takes given what the account already has. Looping over the total would
         take a film already watched once to four, and the count would climb on every re-run."""
-        mock_plex._server.url.return_value = self._URL
-        route = respx.get(self._URL).mock(return_value=httpx.Response(200, text=""))
+        route = respx.get(self._SCROBBLE).mock(return_value=httpx.Response(200, text=""))
 
         assert mock_plex.apply_watch_op(self.op(OpKind.MARK, view_count=3, scrobbles=2), "TARGET-TOKEN") is True
 
@@ -194,8 +237,7 @@ class TestApplyingOneWrite:
     def test_a_mark_with_no_shortfall_still_writes_once(self, mock_plex: PlexClient):
         """Guards a silent no-op: a plan built from a source whose `viewCount` Plex omitted would
         otherwise mark nothing at all while reporting success."""
-        mock_plex._server.url.return_value = self._URL
-        route = respx.get(self._URL).mock(return_value=httpx.Response(200, text=""))
+        route = respx.get(self._SCROBBLE).mock(return_value=httpx.Response(200, text=""))
 
         mock_plex.apply_watch_op(self.op(OpKind.MARK, view_count=0, scrobbles=0), "TARGET-TOKEN")
 
@@ -203,9 +245,7 @@ class TestApplyingOneWrite:
 
     @respx.mock
     def test_an_unmark_hits_unscrobble(self, mock_plex: PlexClient):
-        url = "http://pms:32400/:/unscrobble"
-        mock_plex._server.url.return_value = url
-        route = respx.get(url).mock(return_value=httpx.Response(200, text=""))
+        route = respx.get(self._UNSCROBBLE).mock(return_value=httpx.Response(200, text=""))
 
         assert mock_plex.apply_watch_op(self.op(OpKind.UNMARK), "TARGET-TOKEN") is True
 
@@ -214,9 +254,7 @@ class TestApplyingOneWrite:
 
     @respx.mock
     def test_setting_an_offset_sends_the_position_and_a_stopped_state(self, mock_plex: PlexClient):
-        url = "http://pms:32400/:/progress"
-        mock_plex._server.url.return_value = url
-        route = respx.get(url).mock(return_value=httpx.Response(200, text=""))
+        route = respx.get(self._PROGRESS).mock(return_value=httpx.Response(200, text=""))
 
         mock_plex.apply_watch_op(self.op(OpKind.SET_OFFSET, offset_ms=490509), "TARGET-TOKEN")
 
@@ -228,9 +266,7 @@ class TestApplyingOneWrite:
         """`/:/progress?time=0` does NOT clear an offset — live-probed, 1,139,347 stayed 1,139,347.
         `/:/unscrobble` is the only call that does. Sending `time=0` made a real undo report success
         while leaving 293 items part-watched."""
-        url = "http://pms:32400/:/unscrobble"
-        mock_plex._server.url.return_value = url
-        route = respx.get(url).mock(return_value=httpx.Response(200, text=""))
+        route = respx.get(self._UNSCROBBLE).mock(return_value=httpx.Response(200, text=""))
 
         assert mock_plex.apply_watch_op(self.op(OpKind.CLEAR_OFFSET), "TARGET-TOKEN") is True
 
@@ -241,17 +277,13 @@ class TestApplyingOneWrite:
     def test_an_invisible_title_is_skipped_not_raised(self, mock_plex: PlexClient):
         """A target with narrower library sharing 404s on titles it cannot see. One of those must not
         abandon a run of eleven thousand others."""
-        url = "http://pms:32400/:/unscrobble"
-        mock_plex._server.url.return_value = url
-        respx.get(url).mock(return_value=httpx.Response(404, text=""))
+        respx.get(self._UNSCROBBLE).mock(return_value=httpx.Response(404, text=""))
 
         assert mock_plex.unscrobble_as(4242, "TARGET-TOKEN") is False
 
     @respx.mock
     def test_a_server_error_still_raises(self, mock_plex: PlexClient):
-        url = "http://pms:32400/:/progress"
-        mock_plex._server.url.return_value = url
-        respx.get(url).mock(return_value=httpx.Response(500, text=""))
+        respx.get(self._PROGRESS).mock(return_value=httpx.Response(500, text=""))
 
         with pytest.raises(httpx.HTTPStatusError):
             mock_plex.set_progress_as(4242, 1000, "TARGET-TOKEN")
@@ -278,7 +310,7 @@ class TestApplyingOneWrite:
         assert mock_plex.apply_watch_op(op, "TARGET-TOKEN", dry_run=True) is True
 
 
-class TestItemStateFromRealRows:
+class TestItemStateFromOneRow:
     def test_a_missing_view_count_reads_as_zero_not_one(self):
         """`viewCount` is absent, not "0", on a row that was only ever started — 72 films on a
         real account. Defaulting it to 1 would mark every one of them finished."""
@@ -340,15 +372,15 @@ class TestTheRecordedResponses:
         assert all(item.media_type == "episode" for item in state.items.values())
 
     @respx.mock
-    def test_a_real_in_progress_movie_read_has_offsets_and_no_view_count(self, mock_plex: PlexClient):
-        """These rows are invisible to `unwatched=0`, which is why the old transfer dropped every
-        part-watched film — 72 of them on one real account."""
+    def test_a_real_in_progress_movie_read_keeps_each_rows_own_view_count(self, mock_plex: PlexClient):
+        """A row with no `viewCount` is invisible to `unwatched=0`, which is why the old transfer dropped
+        every part-watched film — 72 of them on one real account."""
         mock_plex._server.url.return_value = MOVIES_URL
         route_for(MOVIES_URL, container(), self._fixture("pms_in_progress_movies"))
 
         state = mock_plex.read_watch_state([("1", MediaType.MOVIE)], "TOKEN")
 
-        assert state.items
+        assert {key: item.view_count for key, item in state.items.items()} == {60632: 1, 228943: 0, 155081: 0}
         assert all(item.view_offset_ms > 0 for item in state.items.values())
 
     @respx.mock
