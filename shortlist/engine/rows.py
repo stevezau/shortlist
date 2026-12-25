@@ -2119,21 +2119,7 @@ def _leave_uncovered_libraries(
     for section in uncovered:
         if str(section.key) not in ledger:
             continue
-        diff = report.diff if report.diff is not None else CollectionDiff()
-        report.diff = diff
-        with _timed_lock(ctx, report):
-            removed_in = remove_row(
-                ctx.plex,
-                user,
-                cfg,
-                spec,
-                dry_run=cfg.dry_run,
-                diff=diff,
-                sections=[section],
-                delivered_keys=ledger,
-                other_rows=_rows_as_seen_by(cfg, user),
-            )
-        _forget(report, spec, removed_in)
+        removed_in = _remove_row_and_forget(ctx, user, cfg, spec, report, [section])
         if removed_in:
             logger.info(
                 "{}{}: AI row '{}' left '{}' — its theme has no titles there",
@@ -2178,34 +2164,49 @@ def _drop_cold_skipped_rows(
             len(user.history),
             cfg.min_history,
         )
-        # write_lock: same as the muted/retired sweep — every Plex mutation is serialized when users
-        # run concurrently. Scans EVERY library, not the run's delivery sections, so a copy left in a
-        # library the row no longer targets goes too.
-        with ctx.write_lock:
-            removed_in = remove_row(
-                ctx.plex,
-                user,
-                cfg,
-                spec,
-                dry_run=cfg.dry_run,
-                diff=report.diff if report.diff is not None else CollectionDiff(),
-                sections=ctx.plex.sections(),
-                delivered_keys=_ledger_keys(ctx, user, spec),
-                # Every library is scanned, so a title another row builds under must not be taken for
-                # this one's (issue #121).
-                other_rows=_rows_as_seen_by(cfg, user),
-            )
-        _forget(report, spec, removed_in)
+        # Scans EVERY library, not the run's delivery sections, so a copy left in a library the row no
+        # longer targets goes too.
+        _remove_row_and_forget(ctx, user, cfg, spec, report, ctx.plex.sections())
     return keep
 
 
-def _forget(report: UserRunReport, spec: RowSpec, removed_in: list[str]) -> None:
-    """Note the ledger entries a removal made dead, for the adapter to prune on persist.
+def _remove_row_and_forget(
+    ctx: EngineContext,
+    user: UserProfile,
+    cfg: EngineConfig,
+    spec: RowSpec,
+    report: UserRunReport,
+    sections: list,
+) -> list[str]:
+    """Remove this person's copy of one row from ``sections``: every per-person removal a run makes.
 
-    Matters most on the paths that REPEAT: a cold-skipped user is skipped again every night, so a key
-    left behind here is re-presented for as long as they stay cold, and Plex reuses ratingKeys.
+    Holds the write lock (a Plex mutation, and the collections-cache read and invalidation inside it, must be
+    serialized when users run concurrently), finds the collection by title or by the delivery ledger's
+    ratingKey, never takes a title another of their rows builds under (issue #121), audits the delete on the
+    report and notes the ledger entries it made dead.
+
+    The notes matter most on paths that REPEAT: a cold-skipped user is skipped again every night, so a key
+    left behind is re-presented for as long as they stay cold, and Plex reuses ratingKeys.
+
+    Returns:
+        The section keys a collection was removed from.
     """
+    if report.diff is None:
+        report.diff = CollectionDiff()
+    with _timed_lock(ctx, report):
+        removed_in = remove_row(
+            ctx.plex,
+            user,
+            cfg,
+            spec,
+            dry_run=cfg.dry_run,
+            diff=report.diff,
+            sections=sections,
+            delivered_keys=_ledger_keys(ctx, user, spec),
+            other_rows=_rows_as_seen_by(cfg, user),
+        )
     report.removed_deliveries.extend({"row_slug": spec.slug, "library_key": key} for key in removed_in)
+    return removed_in
 
 
 def _remove_muted_and_retired(ctx: EngineContext, user: UserProfile, cfg: EngineConfig, report: UserRunReport) -> None:
@@ -2217,33 +2218,13 @@ def _remove_muted_and_retired(ctx: EngineContext, user: UserProfile, cfg: Engine
     whose every row was switched off is still cleaned up, and only ever makes the server MORE private,
     so it happens regardless of whether the user has any row this time.
     """
-    diff = report.diff if report.diff is not None else CollectionDiff()
     muted = [s for s in cfg.per_person_rows() if _in_audience(user, s) and _is_muted(user, s)]
     retired = [s for s in cfg.retired_rows if not s.shared and _in_audience(user, s)]
     for spec in (*muted, *retired):
-        # write_lock: a Plex mutation (and the collections-cache read/invalidate inside it) must be
-        # serialized when users run concurrently — only reads + LLM overlap (Stage 3).
-        with ctx.write_lock:
-            # Scan EVERY library, not the run's (now targeting-scoped) delivery_sections: a muted row
-            # whose library_keys later dropped a library can still have a stale copy there, and a
-            # muted row must leave them all. plex.sections() is cached, so this is cheap.
-            removed_in = remove_row(
-                ctx.plex,
-                user,
-                cfg,
-                spec,
-                dry_run=cfg.dry_run,
-                diff=diff,
-                sections=ctx.plex.sections(),
-                # Closes the gap this function's caller documents: a muted `{top_seed}` row could not
-                # be title-matched, so it survived every run — private, but never actually gone. The
-                # ledger identifies it without guessing at a title.
-                delivered_keys=_ledger_keys(ctx, user, spec),
-                # Scanning every library means meeting other rows' collections: a title one of them
-                # builds under in a library is that row's, not a stale copy of this one (issue #121).
-                other_rows=_rows_as_seen_by(cfg, user),
-            )
-        _forget(report, spec, removed_in)
+        # EVERY library, not the run's (targeting-scoped) delivery_sections: a muted row whose library_keys
+        # later dropped a library can still have a stale copy there. The ledger ratingKey is what reaches a
+        # muted `{top_seed}` row, which cannot be title-matched. plex.sections() is cached, so this is cheap.
+        _remove_row_and_forget(ctx, user, cfg, spec, report, ctx.plex.sections())
 
 
 # A row's candidate pool, as `_gather_pool` and `_rank_pool` return it: (pool, in_library, ranked).
@@ -3955,9 +3936,9 @@ def _deliver_row(
         nonlocal cancelled
         lock_wait_start = time.monotonic()
         # Timed, not bare, like every write lock taken inside the per-row loop: an untimed wait there makes
-        # one row look slower than its sibling. The setup-time locks stay bare (`_remove_muted_and_retired`,
-        # `_drop_cold_skipped_rows`, `_record_demand`): `setup_started` in `_run_user` starts before the first
-        # of them, so their waits land inside `setup_s`.
+        # one row look slower than its sibling. The setup-time locks (`_remove_muted_and_retired`,
+        # `_drop_cold_skipped_rows`, `_record_demand`) charge no row: no row timer is open yet, and
+        # `setup_started` in `_run_user` starts before the first of them, so their waits land inside `setup_s`.
         with _timed_lock(ctx, policy.report):
             # THE boundary a cancel actually needs. Every user's writes serialize on this one lock, so
             # at concurrency 8 seven people are parked right here when Cancel is pressed — already past
@@ -4332,27 +4313,11 @@ def _picks_or_remove_empty(
     watched titles sitting in it. Only on a COMPLETE read: a source outage reads as "nothing there" for
     everyone, and must never take everyone's row down.
     """
-    ctx, user, cfg = policy.ctx, policy.user, policy.cfg
-    user_report = policy.report
     if complete:
-        diff = user_report.diff if user_report.diff is not None else CollectionDiff()
-        user_report.diff = diff
         for section in targets:
             if section_picks.get(section.key):
                 continue
-            with _timed_lock(ctx, user_report):
-                removed_in = remove_row(
-                    ctx.plex,
-                    user,
-                    cfg,
-                    spec,
-                    dry_run=cfg.dry_run,
-                    diff=diff,
-                    sections=[section],
-                    delivered_keys=_ledger_keys(ctx, user, spec),
-                    other_rows=_rows_as_seen_by(cfg, user),
-                )
-            _forget(user_report, spec, removed_in)
+            _remove_row_and_forget(policy.ctx, policy.user, policy.cfg, spec, policy.report, [section])
     if not any(section_picks.values()):
         return None
     return section_picks
