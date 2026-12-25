@@ -48,6 +48,11 @@ def _audit_value(key: str, value: object) -> object:
     return value if len(text) <= _MAX_AUDIT_VALUE_CHARS else f"{text[:_MAX_AUDIT_VALUE_CHARS]}… ({len(text)} chars)"
 
 
+def audit_change(key: str, old: object, new: object) -> dict[str, object]:
+    """The `{from, to}` entry a `settings.change` audit event carries for one key."""
+    return {"from": _audit_value(key, old), "to": _audit_value(key, new)}
+
+
 def settings_diff(store: SettingsStore, values: dict[str, object]) -> dict[str, dict[str, object]]:
     """Old -> new for the keys this PUT actually CHANGES, ready for the audit log.
 
@@ -55,14 +60,13 @@ def settings_diff(store: SettingsStore, values: dict[str, object]) -> dict[str, 
     bury the one that moved. Secrets are compared (so a key rotation still registers as a change)
     but never recorded: `_audit_value` replaces both sides before anything reaches the event.
 
-    Must be called BEFORE the writes — afterwards the old value is gone.
+    Must be called BEFORE the writes — afterwards the old value is gone. ``values`` are the ones to be
+    stored: redacted placeholders and resets are the caller's to take out first.
     """
     from shortlist.server.scheduler import DEFAULT_CRONS
 
     changed: dict[str, dict[str, object]] = {}
     for key, new in values.items():
-        if key in SECRET_KEYS and new == REDACTED_PLACEHOLDER:
-            continue  # the placeholder is not a new value; the write loop skips it too
         old = store.get(key)
         # For an off-able cron, `store.get` folds the DEFAULT in, so an ABSENT row and a STORED
         # blank both read as "" — switching the drift check off for the first time therefore looked
@@ -70,14 +74,9 @@ def settings_diff(store: SettingsStore, values: dict[str, object]) -> dict[str, 
         # corrections to Plex and can delete a collection, so "who turned it off, and when" has to
         # be answerable (plex-safety rule 10).
         first_switch_off = key in DEFAULT_CRONS and new == "" and not store.has_row(key)
-        # `null` means "back to the built-in default" (the write loop deletes the row). When there is
-        # no row it changes nothing, so it must not audit — otherwise every save of a form that sends
-        # the whole object logs a change that did not happen.
-        if key in DEFAULT_CRONS and new is None and not store.has_row(key):
-            continue
         if old == new and not first_switch_off:
             continue
-        changed[key] = {"from": _audit_value(key, old), "to": _audit_value(key, new)}
+        changed[key] = audit_change(key, old, new)
     return changed
 
 

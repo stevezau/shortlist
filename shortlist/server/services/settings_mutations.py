@@ -20,6 +20,7 @@ from shortlist.server.services.settings_validation import (
     FETCHED_URL_KEYS,
     KNOWN_KEYS,
     REDACTED_PLACEHOLDER,
+    audit_change,
     reject_blocked_urls,
     settings_diff,
     validate_values,
@@ -69,11 +70,9 @@ def prepare_settings_in_session(
     changed = settings_diff(store, normalized)
     for key in reset_keys:
         if store.has_row(key):
-            changed[key] = {
-                "before": "<redacted>" if key in SECRET_KEYS else store.get(key),
-                "after": "<redacted>" if key in SECRET_KEYS else DEFAULTS.get(key),
-                "reset": True,
-            }
+            # A schedule's stored default is blank, which also reads as "off"; record the time it goes back to.
+            built_in = DEFAULT_CRONS.get(key, DEFAULTS.get(key))
+            changed[key] = {**audit_change(key, store.get(key), built_in), "reset": True}
 
     def after(key: str):
         return DEFAULTS.get(key) if key in reset_keys else normalized.get(key, store.get(key))
