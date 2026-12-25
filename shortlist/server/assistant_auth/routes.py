@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -586,14 +587,14 @@ def create_oauth_router(
         current_oauth = oauth or _runtime(request).oauth
         authorization_server = ASGIAuthorizationServer(current_oauth)
         prepared = await PreparedOAuthRequest.from_starlette(request, canonical_url=f"{current_oauth.issuer}/token")
-        return authorization_server.create_token_response(prepared)
+        return await run_in_threadpool(authorization_server.create_token_response, prepared)
 
     @router.post("/revoke")
     async def revoke(request: Request) -> JSONResponse:
         current_oauth = oauth or _runtime(request).oauth
         authorization_server = ASGIAuthorizationServer(current_oauth)
         prepared = await PreparedOAuthRequest.from_starlette(request, canonical_url=f"{current_oauth.issuer}/revoke")
-        return authorization_server.create_endpoint_response("revocation", prepared)
+        return await run_in_threadpool(authorization_server.create_endpoint_response, "revocation", prepared)
 
     @router.post("/register", status_code=201)
     def register(request: Request, body: DynamicClientRegistrationIn) -> dict[str, Any]:

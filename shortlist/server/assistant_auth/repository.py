@@ -5,7 +5,7 @@ from __future__ import annotations
 import secrets
 from collections.abc import Iterable
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
@@ -55,6 +55,17 @@ class GrantRemovalConflict(ValueError):
 
 def _now(value: datetime | None) -> datetime:
     return value or datetime.now(UTC)
+
+
+# A minute is enough to show when a connection was last used, and it keeps a busy client's reads from each taking
+# SQLite's write lock.
+_LAST_USED_RESOLUTION = timedelta(minutes=1)
+
+
+def _note_use(now: datetime, *records) -> None:
+    for record in records:
+        if record.last_used_at is None or now - as_utc(record.last_used_at) >= _LAST_USED_RESOLUTION:
+            record.last_used_at = now
 
 
 def _opaque_id(prefix: str) -> str:
@@ -763,9 +774,7 @@ class AssistantAuthRepository:
             context = self._active_context(session, session.get(AssistantGrant, row.grant_id), timestamp)
             if context is None:
                 return None
-            row.last_used_at = timestamp
-            grant = session.get(AssistantGrant, row.grant_id)
-            grant.last_used_at = timestamp
+            _note_use(timestamp, row, session.get(AssistantGrant, row.grant_id))
             session.commit()
             return context
 
@@ -1017,8 +1026,7 @@ class AssistantAuthRepository:
             grant = self._active_context(session, session.get(AssistantGrant, token.grant_id), now)
             if grant is None or token.client_id != grant.client_id:
                 return None
-            token.last_used_at = now
-            session.get(AssistantGrant, token.grant_id).last_used_at = now
+            _note_use(now, token, session.get(AssistantGrant, token.grant_id))
             session.commit()
             return VerifiedOAuthToken(
                 grant=grant,

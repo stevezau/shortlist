@@ -22,6 +22,26 @@ from shortlist.server.settings_store import SettingsStore
 ChoiceKind = Literal["plex_anchors", "radarr", "sonarr", "curator_models"]
 
 
+def _saved_curator(state, principal) -> tuple[str, dict]:
+    """The saved AI provider and the arguments for reading its models, pinned to its approved endpoint."""
+    kwargs: dict = {}
+    with state.sessions() as session:
+        store = SettingsStore(session, state.secrets)
+        provider = str(store.get("curator.provider") or "").lower()
+        if provider not in ("", "none", "null"):
+            try:
+                destination = provider_destination(store)
+            except ValueError as error:
+                raise ValueError("The saved provider needs a valid configured endpoint.") from error
+            require_authorized(principal, [], ResourceSelection(destination_ids=frozenset({destination})))
+            kwargs = curator_kwargs(store.get)
+            # Pin the trusted saved destination for every provider. This prevents an SDK
+            # environment default from redirecting a harmless model-list read elsewhere.
+            kwargs["base_url"] = destination
+            kwargs["follow_redirects"] = False
+    return provider, kwargs
+
+
 async def permitted_choices(
     state,
     principal,
@@ -54,7 +74,7 @@ async def permitted_choices(
         items = [{"kind": "plex_anchor", **choice} for choice in choices]
     elif kind in ("radarr", "sonarr"):
         require_authorized(principal, [Capability.CONNECTIONS_MANAGE])
-        connection = configured_arr_connection(state, kind)
+        connection = await asyncio.to_thread(configured_arr_connection, state, kind)
         require_authorized(
             principal,
             [],
@@ -68,25 +88,7 @@ async def permitted_choices(
         ]
     else:
         require_authorized(principal, [Capability.CONNECTIONS_MANAGE])
-        kwargs: dict = {}
-        with state.sessions() as session:
-            store = SettingsStore(session, state.secrets)
-            provider = str(store.get("curator.provider") or "").lower()
-            if provider not in ("", "none", "null"):
-                try:
-                    destination = provider_destination(store)
-                except ValueError as error:
-                    raise ValueError("The saved provider needs a valid configured endpoint.") from error
-                require_authorized(
-                    principal,
-                    [],
-                    ResourceSelection(destination_ids=frozenset({destination})),
-                )
-                kwargs = curator_kwargs(store.get)
-                # Pin the trusted saved destination for every provider. This prevents an SDK
-                # environment default from redirecting a harmless model-list read elsewhere.
-                kwargs["base_url"] = destination
-                kwargs["follow_redirects"] = False
+        provider, kwargs = await asyncio.to_thread(_saved_curator, state, principal)
         # Outside the session: a slow provider must not keep a database connection checked out.
         listing = await asyncio.to_thread(read_curator_models, provider, kwargs)
         items = [{"kind": "curator_model", "id": model} for model in listing.models]

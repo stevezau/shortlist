@@ -578,3 +578,26 @@ def test_revoking_a_grant_writes_an_audit_event_naming_the_owner_once() -> None:
         with sessions() as session:
             event = session.query(Event).filter_by(scope="assistant.grant.revoked").one()
             assert event.message == {"grant_id": grant.grant_id, "actor": {"via": "browser", "account_id": 42}}
+
+
+def test_last_use_is_saved_at_most_once_a_minute() -> None:
+    with _repository() as (repository, _):
+        grant = repository.create_grant(
+            owner_account_id=42,
+            client_id="codex-local",
+            name="Living room Codex",
+            preset=GrantPreset.INSPECT,
+            capabilities={Capability.INSTANCE_READ},
+            constraints=GrantConstraints(),
+            now=NOW,
+        )
+        raw = repository.issue_local_credential(grant.grant_id, now=NOW).take()
+
+        def used_at(seconds: int) -> datetime:
+            assert repository.authenticate_local_credential(raw, now=NOW + timedelta(seconds=seconds)) is not None
+            [summary] = repository.list_grant_summaries(42)
+            return summary.last_used_at
+
+        assert used_at(0) == NOW
+        assert used_at(59) == NOW
+        assert used_at(60) == NOW + timedelta(seconds=60)

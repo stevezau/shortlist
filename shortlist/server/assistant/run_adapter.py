@@ -348,6 +348,23 @@ async def dispatch_assistant_run(state, payload: dict) -> dict:
 
 def cancel_assistant_run(state, principal, run_id: int) -> dict:
     """Cancel only this connection's bounded run; committed privacy work still settles."""
+    settled = record_assistant_cancellation(state, principal, run_id)
+    return settled or signal_assistant_cancellation(state, run_id)
+
+
+def signal_assistant_cancellation(state, run_id: int) -> dict:
+    """Stop the run if it is executing here. Publishes on the event bus, so call it on the loop's thread."""
+    # After the commit; the run service checks persisted cancellation again before it starts.
+    signalled = state.run_service.cancel_run(run_id)
+    return {"run_id": run_id, "status": "stopping" if signalled else "cancelled", "cancel_requested": True}
+
+
+def record_assistant_cancellation(state, principal, run_id: int) -> dict | None:
+    """Authorize and save a cancellation.
+
+    Returns:
+        The finished run's state when there is nothing to stop, or None when the run still has to be signalled.
+    """
     policy = AuthGrantPolicy()
     with state.sessions() as session:
         session.connection().exec_driver_sql("BEGIN IMMEDIATE")
@@ -368,9 +385,7 @@ def cancel_assistant_run(state, principal, run_id: int) -> dict:
 
         add_audit(session, "assistant.run_cancelled", "info", grant_id=grant.grant_id, run_id=run_id)
         session.commit()
-    # Signal after commit; the run service checks persisted cancellation again before it starts.
-    signalled = state.run_service.cancel_run(run_id)
-    return {"run_id": run_id, "status": "stopping" if signalled else "cancelled", "cancel_requested": True}
+    return None
 
 
 def get_assistant_run_report(state, principal, run_id: int) -> dict:
