@@ -34,6 +34,16 @@ describe("PickList", () => {
     }
   });
 
+  it.each([
+    ["credits the watch behind a pick when the reason does not name it", "Arrival", "A quiet first contact story", true],
+    ["leaves the credit off when the reason already names the watch", "Arrival", "Because you watched Arrival", false],
+    ["keeps the credit for a short title that is only part of a word in the reason", "Up", "Uplifting sci-fi", true],
+  ])("%s", (_case, seed, reason, credited) => {
+    render(<PickList picks={[{ ...pick(1, "Sicario"), reason, seed_title: seed }]} />);
+
+    expect(screen.queryByText(new RegExp(`inspired by ${seed}`)) !== null).toBe(credited);
+  });
+
   it("never says a rewatch was inspired by itself", () => {
     // A watch-it-again pick is its own seed (so a {top_seed} name can render), and its reason already
     // says why it is there — "inspired by Heat" under Heat is noise.

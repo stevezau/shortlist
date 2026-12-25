@@ -224,12 +224,27 @@ describe("RowAiInstructionsField", () => {
     expect(screen.queryByText(/asking for titles released/)).toBeNull();
   });
 
-  it.each(["exa", "searxng", "keenable"])("says what else is sent on %s", async (backend) => {
+  it.each(["exa", "searxng", "keenable"])("says what else is sent on %s, without the recent-releases line", async (backend) => {
     const footnote = "Then the person's 20 most recent watches and what the search found are added.";
-    previewWebPrompt.mockResolvedValue({ backend, system: "SYSTEM TEXT", builtin_guidance: "", inert: false });
-    renderField({ value: { mode: "add", text: "x" }, backend });
+    previewWebPrompt.mockResolvedValue({ backend, system: "SYSTEM TEXT", builtin_guidance: "BUILT IN", inert: false });
+    // On the default wording, which appears only once the settings have loaded: before that the line is
+    // held back on every backend, so its absence would prove nothing.
+    renderField({ value: { mode: "default", text: "" }, backend });
+    expect(await screen.findByText("BUILT IN")).toBeInTheDocument();
     await userEvent.click(screen.getByText("What's sent"));
     expect(await screen.findByText(footnote)).toBeInTheDocument();
+    expect(screen.queryByText(/asking for titles released/)).toBeNull();
+  });
+
+  it.each([
+    ["the built-in wording", previewWebPrompt],
+    ["the settings", getSettings],
+  ])("offers a retry when %s can't be read for the default instructions", async (_name, read) => {
+    read.mockRejectedValueOnce(new Error("boom"));
+    renderField({ value: { mode: "default", text: "" } });
+    expect(await screen.findByText("Couldn't load the default instructions.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("BUILT IN")).toBeInTheDocument();
   });
 
   it("offers a retry when the preview can't load", async () => {

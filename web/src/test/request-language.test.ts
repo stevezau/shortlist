@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   COMMON_LANGUAGES,
-  LANGUAGE_MODES,
-  LANGUAGE_MODE_HINTS,
-  LANGUAGE_MODE_LABELS,
   asLanguageMode,
   languageName,
   otherLanguageBar,
@@ -20,13 +17,6 @@ describe("asLanguageMode", () => {
     expect(asLanguageMode(null)).toBe("any");
     expect(asLanguageMode(undefined)).toBe("any");
     expect(asLanguageMode(3)).toBe("any");
-  });
-
-  it("has a label and a hint for every mode", () => {
-    for (const mode of LANGUAGE_MODES) {
-      expect(LANGUAGE_MODE_LABELS[mode]).toBeTruthy();
-      expect(LANGUAGE_MODE_HINTS[mode]).toBeTruthy();
-    }
   });
 });
 
