@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import type {
   RunDetail,
   RunPoolCost,
@@ -374,7 +375,7 @@ export function rowSummary(group: RunRowGroup): string {
     const picks = row.picks.length;
     const added = row.diff?.added?.length ?? 0;
     const removed = row.diff?.removed?.length ?? 0;
-    const parts = [`${picks} ${picks === 1 ? "pick" : "picks"}`];
+    const parts = [plural(picks, "pick")];
     if (added || removed) parts.push(`+${added} −${removed}`);
     return parts.join(" · ");
   }

@@ -43,6 +43,7 @@ import {
 } from "@/lib/rating-sources";
 import { api } from "@/lib/api";
 import { useAutosavedSettings } from "@/lib/autosave";
+import { plural } from "@/lib/format";
 import {
   IDLE_HOLD_DAYS_DEFAULT,
   REFRESH_DAYS_DEFAULT,
@@ -258,7 +259,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
   });
   const mRefresh = mark("recommendations.refresh_days", refreshDays, {
     fromDefault: Number,
-    label: (days) => `${days} ${days === 1 ? "day" : "days"}`,
+    label: (days) => plural(days, "day"),
     reset: setRefreshDays,
   });
   const mWatched = mark("recommendations.watched_pct", watchedPct, {

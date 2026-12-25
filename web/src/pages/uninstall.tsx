@@ -46,9 +46,7 @@ function LogBox({ lines }: { lines: string[] }) {
  */
 function PlanSummary({ result }: { result: UninstallResult }) {
   const filters =
-    result.filters_restored === 1
-      ? "1 share filter from its snapshot"
-      : `${result.filters_restored} share filters from their snapshots`;
+    plural(result.filters_restored, "share filter from its snapshot", "share filters from their snapshots");
   return (
     <p className="font-medium">
       Restores {filters}, deletes {plural(result.collections_deleted.length, "collection")} and
@@ -221,12 +219,9 @@ export function UninstallPage() {
               </p>
             )}
             <p className="text-sm text-muted-foreground">
-              {done.filters_restored} share filter
-              {done.filters_restored === 1 ? "" : "s"} restored ·{" "}
-              {done.collections_deleted.length} collection
-              {done.collections_deleted.length === 1 ? "" : "s"} deleted ·{" "}
-              {done.rows_disabled} row{done.rows_disabled === 1 ? "" : "s"}{" "}
-              switched off. {done.message} Set Shortlist up again later to start fresh.
+              {plural(done.filters_restored, "share filter")} restored ·{" "}
+              {plural(done.collections_deleted.length, "collection")} deleted ·{" "}
+              {plural(done.rows_disabled, "row")} switched off. {done.message} Set Shortlist up again later to start fresh.
             </p>
             <AccountsNotRestored result={done} />
             {log.length > 0 && <LogBox lines={log} />}

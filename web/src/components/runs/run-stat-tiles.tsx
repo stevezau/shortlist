@@ -12,7 +12,7 @@ import type { LucideIcon } from "lucide-react";
 
 import { StatusCell, StatusRow, StatusStrip } from "@/components/status-strip";
 import { Badge } from "@/components/ui/badge";
-import { formatDuration, runElapsedMs, runStatusLabel } from "@/lib/format";
+import { formatDuration, plural, runElapsedMs, runStatusLabel } from "@/lib/format";
 import { nameList, runPrivacyVerdict } from "@/lib/run-privacy";
 import { builtRowSlugs } from "@/lib/run-rows";
 import { tokenSteps } from "@/lib/run-format";
@@ -284,7 +284,7 @@ function ResultCell({ run }: { run: RunDetail }) {
             "OK"
           )
         }
-        sub={failed > 0 ? `${failed} ${failed === 1 ? "person" : "people"} failed` : undefined}
+        sub={failed > 0 ? `${plural(failed, "person", "people")} failed` : undefined}
       />
     );
   }
@@ -298,7 +298,7 @@ function ResultCell({ run }: { run: RunDetail }) {
           run.promotion_blockers.length > 0
             ? "Nothing was promoted"
             : failed > 0
-              ? `${failed} ${failed === 1 ? "person" : "people"} failed`
+              ? `${plural(failed, "person", "people")} failed`
               : "Didn’t finish cleanly"
         }
       />
