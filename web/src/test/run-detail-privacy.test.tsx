@@ -96,7 +96,7 @@ function run(overrides: Partial<RunDetail> = {}): RunDetail {
     privacy: { can_see_others: [], unreadable_filters: [], filters_not_enforced: [], ...VOUCHED },
     users: [person("sarah", 20), person("mike", 10), person("jess", 20), person("kid", 10)],
     ...overrides,
-  } as RunDetail;
+  };
 }
 
 function renderDetail() {
