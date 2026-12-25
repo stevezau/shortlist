@@ -5,8 +5,9 @@ import math
 import pytest
 
 from shortlist.engine import candidates as candidates_mod
-from shortlist.engine.candidates import stamp_genre_penalties
+from shortlist.engine.candidates import gather_candidates, stamp_genre_penalties
 from shortlist.engine.models import Candidate, MediaType, Seed
+from shortlist.engine.picker import reason_for
 
 _MOVIE_GENRES = {1: "Comedy", 2: "Romance", 3: "Science Fiction", 4: "Adventure", 5: "Horror", 6: "Drama"}
 
@@ -23,6 +24,50 @@ def _tmdb(mock_tmdb, seed_genres: dict[int, list[int]], suggested: dict[int, lis
         ({"id": 100 + tmdb_id, "title": "Suggested", "genre_ids": (suggested or {}).get(tmdb_id, [])}, 1.0)
     ]
     return mock_tmdb
+
+
+class TestReasonGenres:
+    def test_genres_the_watch_does_not_have_are_not_claimed(self, mock_tmdb):
+        _tmdb(mock_tmdb, {1: [3, 4]}, {1: [1, 2]})
+
+        (pick,) = gather_candidates(mock_tmdb, [_seed(1, "Dune")])
+
+        assert reason_for(pick) == "Because you watched Dune"
+
+    def test_only_the_shared_genres_are_named(self, mock_tmdb):
+        _tmdb(mock_tmdb, {1: [3, 4]}, {1: [1, 4, 3]})
+
+        (pick,) = gather_candidates(mock_tmdb, [_seed(1, "Dune")])
+
+        assert reason_for(pick) == "Because you watched Dune: more adventure and science fiction"
+
+    def test_the_comparison_is_with_the_watch_the_sentence_names(self, mock_tmdb):
+        _tmdb(mock_tmdb, {1: [1], 2: [5]})
+        mock_tmdb.suggestions.side_effect = lambda tmdb_id, media_type: [
+            ({"id": 100, "title": "Suggested", "genre_ids": [1, 5]}, 1.0)
+        ]
+
+        (pick,) = gather_candidates(mock_tmdb, [_seed(1, "Old comedy", 0.1), _seed(2, "Last night's horror", 0.9)])
+
+        assert reason_for(pick) == "Because you watched Last night's horror: more horror"
+
+    def test_trakts_genre_slugs_match_the_watchs_genre_names(self, mock_tmdb):
+        _tmdb(mock_tmdb, {1: [3]})
+
+        class _Trakt:
+            def related(self, tmdb_id, media_type):
+                return [{"tmdb_id": 500, "title": "Related", "year": 2020, "genres": ["science-fiction", "horror"]}]
+
+        (pick,) = gather_candidates(mock_tmdb, [_seed(1, "Dune")], sources=["trakt"], trakt=_Trakt())
+
+        assert reason_for(pick) == "Because you watched Dune: more science fiction"
+
+    def test_a_failed_genre_lookup_names_no_genre(self, mock_tmdb):
+        _tmdb(mock_tmdb, {}, {1: [1]})
+
+        (pick,) = gather_candidates(mock_tmdb, [_seed(1, "Dune")])
+
+        assert reason_for(pick) == "Because you watched Dune"
 
 
 def _penalties(mock_tmdb, seeds: list[Seed], library: dict[str, int], *genres: str) -> float:

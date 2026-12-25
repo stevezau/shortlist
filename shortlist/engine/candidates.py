@@ -97,6 +97,7 @@ KNOWN_SOURCES = ("tmdb_similar", "tmdb_discover", "trakt", "llm_web")
 EXTERNAL_SEARCH_MODES = ("exa", "searxng", "keenable")
 DEFAULT_SOURCES = ("tmdb_similar",)
 _DISCOVER_TOP_GENRES = 3  # how many of a person's dominant genres to widen into
+_REASON_MAX_GENRES = 2  # how many shared genres a pick's reason names
 # How many titles the web-search LLM proposes (each resolved to TMDB, then verified): the largest legal row, so
 # this source can fill one on its own. They are asked for in ONE completion, and the per-seed searches are driven by
 # `recent_count`, so a larger number costs output tokens, not extra requests.
@@ -1122,6 +1123,26 @@ def genre_coherence(seed_genre_ids: set[int], candidate_genre_ids: list[int]) ->
     return 1.0 - 0.5 * (len(foreign) / len(set(candidate_genre_ids)))
 
 
+def mark_shared_genres(
+    tmdb: TmdbClient, pool: list[Candidate], genres_for: Callable[[MediaType], dict[int, str]]
+) -> None:
+    """Record which of each candidate's genres the watch its reason names (`top_seed`) also has.
+
+    Run once every source has added its seeds. The record's detail is those genres as the reason words them,
+    empty when the two share none or the watch's genres could not be read. Compared normalised, because a
+    candidate Trakt found first carries Trakt's slugs ("science-fiction").
+    """
+    for candidate in pool:
+        seed = candidate.top_seed
+        if seed is None:
+            continue
+        names = genres_for(seed.media_type)
+        theirs = {_normalised(names[gid]): names[gid] for gid in _seed_genre_ids(tmdb, seed) if gid in names}
+        shared = [theirs[key] for genre in candidate.genres if (key := _normalised(genre)) in theirs]
+        detail = " and ".join(shared[:_REASON_MAX_GENRES]).lower()
+        candidate.attributions.append(Attribution("genre", seed.title, seed.tmdb_id, detail))
+
+
 class _SourceGuard(LookupGuard):
     """One source's lookups, and what it had to leave out."""
 
@@ -1551,6 +1572,7 @@ def gather_candidates(
         }
         for source in sorted(attempted)
     ]
+    mark_shared_genres(tmdb, list(pool.values()), genres_for)
     return discount_web_only(list(pool.values()))
 
 
