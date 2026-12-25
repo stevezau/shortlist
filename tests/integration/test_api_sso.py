@@ -34,15 +34,6 @@ FAILED = "/login?sso=failed"
 REFUSED = "/login?sso=refused"
 
 
-@pytest.fixture(autouse=True)
-def _fresh_rate_limits() -> Iterator[None]:
-    for hits in (auth._PIN_HITS, auth._PIN_ALL, sso._REDEEMED):
-        hits.clear()
-    yield
-    for hits in (auth._PIN_HITS, auth._PIN_ALL, sso._REDEEMED):
-        hits.clear()
-
-
 @pytest.fixture
 def provider() -> Iterator[FakeOidc]:
     with FakeOidc() as running:
