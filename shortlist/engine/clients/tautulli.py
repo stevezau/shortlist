@@ -55,7 +55,7 @@ class TautulliClient:
     def friendly_names(self) -> dict[int, str]:
         """plex account id -> the friendly name Tautulli shows for them, for accounts that have one.
 
-        Tautulli is where most people have already renamed "mrjohnpoz" to something human, so it's a
+        Tautulli is where most people have already renamed "jsmith1984" to something human, so it's a
         better default row title than the Plex username — but only a DEFAULT: Shortlist's own
         nickname always wins.
         """
