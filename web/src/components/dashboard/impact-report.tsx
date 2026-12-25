@@ -1108,7 +1108,7 @@ const VERB_BADGE: Record<string, string> = {
 };
 
 /**
- * The newest watches, newest first, filed under their day.
+ * The newest watches, newest first.
  *
  * Each line leads with the poster and title (the title is the news), says finished / started /
  * watched as a badge, puts who and which row on the line under it, and keeps the time at the end,
@@ -1167,8 +1167,7 @@ function RecentlyWatched({
           </div>
         </div>
         <div className="col-start-2 flex items-center justify-between gap-3 sm:col-start-auto sm:flex-col sm:items-end sm:justify-center sm:gap-1.5">
-          {/* How long ago — the owner prefers "1h ago" at a glance to a clock time. The exact time
-              is one hover away, and the day heading above still files it under its day. */}
+          {/* How long ago — the owner prefers "1h ago" at a glance to a clock time, which is on hover. */}
           {w.watched_at && (
             <time
               dateTime={w.watched_at}

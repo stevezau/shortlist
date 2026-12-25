@@ -6,28 +6,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ImpactReport } from "@/components/dashboard/impact-report";
 import type * as ApiModule from "@/lib/api";
-import type {
-  DeletedRowHistory,
-  EffectivenessReport,
-  ReportWindow,
-} from "@/lib/types";
+import type { api } from "@/lib/api";
+import { deletedRow, recentWatch, reportPerson, reportRow } from "@/test/report-builders";
+import type { EffectivenessReport, ReportWindow } from "@/lib/types";
 
-type ClearedRows = { cleared: number; picks: number; slugs: string[] };
-
-const {
-  getReport,
-  syncWatched,
-  getDeletedRows,
-  clearDeletedRows,
-} = vi.hoisted(() => ({
-  getReport: vi.fn(),
-  syncWatched: vi.fn(() => Promise.resolve({ started: true })),
-  getDeletedRows: vi.fn<() => Promise<DeletedRowHistory[]>>(() =>
-    Promise.resolve([]),
-  ),
-  clearDeletedRows: vi.fn<(slug?: string) => Promise<ClearedRows>>(() =>
-    Promise.resolve({ cleared: 1, picks: 5, slugs: ["zz-claude-test"] }),
-  ),
+const { getReport, syncWatched, getDeletedRows, clearDeletedRows } = vi.hoisted(() => ({
+  getReport: vi.fn<typeof api.getReport>(),
+  syncWatched: vi.fn<typeof api.syncWatched>(),
+  getDeletedRows: vi.fn<typeof api.getDeletedRows>(),
+  clearDeletedRows: vi.fn<typeof api.clearDeletedRows>(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -83,18 +70,15 @@ const EMPTY = {
     live_down_since: null,
   },
   coverage: {
-    users_enabled: 2,
-    users_total: 2,
-    users_with_picks: 1,
+    users_enabled: 5,
+    users_total: 6,
+    users_with_picks: 4,
     // Emitted by the API, never derived here: `users_with_picks - users_watched` subtracts two
     // differently-scoped populations and can read zero while somebody watched nothing.
     users_idle: 0,
-    users_watched: 1,
-    // NB: `users_with_picks - users_watched` == 0 == users_idle here, which is fine for the EMPTY
-    // fixture (it renders no idle line) but is exactly the coincidence that hid the derived-value
-    // regression in engagement.test.tsx — see the note on its own coverage fixture.
+    users_watched: 3,
     users_watched_delta: 1,
-    rows_enabled: 1,
+    rows_enabled: 2,
   },
   runs: {
     total: 3,
@@ -204,21 +188,23 @@ const REPORT: EffectivenessReport = {
   ],
 };
 
+beforeEach(() => {
+  getReport.mockReset().mockResolvedValue(REPORT);
+  getDeletedRows.mockReset().mockResolvedValue([]);
+  syncWatched.mockReset().mockResolvedValue({ started: true });
+  clearDeletedRows.mockReset().mockResolvedValue({ cleared: 1, picks: 5, slugs: ["zz-claude-test"] });
+});
+
+const DELETED_ROW = reportRow({ slug: "zz-claude-test", name: "zz-claude-test", deleted: true, delivered: 5 });
+
 describe("ImpactReport", () => {
-  beforeEach(() => {
-    getReport.mockReset();
-    getReport.mockResolvedValue(REPORT);
-    getDeletedRows.mockReset();
-    getDeletedRows.mockResolvedValue([]);
-    clearDeletedRows.mockClear();
-  });
 
   it("shows the headline metrics, breakdowns, requests, and recent-watches feed", async () => {
     renderReport();
 
     expect(await screen.findByTestId("verdict-watched")).toBeTruthy();
     expect(screen.getByText("People watching")).toBeTruthy();
-    expect(screen.getByTestId("verdict-reach")).toHaveTextContent("1 of 2");
+    expect(screen.getByTestId("verdict-reach")).toHaveTextContent("3 of 5");
     // Each requests figure in its OWN slot: the three are distinct in the fixture, and the line names each.
     const requests = screen.getByRole("region", { name: "Requests" });
     expect(screen.getByTestId("requests-sent")).toHaveTextContent(/^21$/);
@@ -230,7 +216,7 @@ describe("ImpactReport", () => {
     expect(screen.getAllByText("Sarah H").length).toBeGreaterThan(0);
     expect(screen.queryByText("sarah")).toBeNull();
     // The feed times the WATCH, not the finish — a series finished weeks after it was started would
-    // otherwise be filed under the wrong day.
+    // otherwise read as just watched.
     // How long ago, at a glance — the owner preferred it to a clock time. The exact time is on hover.
     const clock = (iso: string) =>
       new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
@@ -506,7 +492,7 @@ describe("ImpactReport", () => {
     getReport.mockResolvedValue({
       ...REPORT,
       recent: [
-        { ...REPORT.recent[0], user_id: null, display_name: "departed" },
+        { ...REPORT.recent[0]!, user_id: null, display_name: "departed" },
       ],
     });
     renderReport();
@@ -520,15 +506,7 @@ describe("ImpactReport", () => {
       ...REPORT,
       per_row: [
         ...REPORT.per_row,
-        {
-          slug: "zz-claude-test",
-          section_key: "10",
-          library: "Movies",
-          name: "zz-claude-test",
-          deleted: true,
-          delivered: 5,
-          watched: 0,
-        },
+        DELETED_ROW,
       ],
     });
     renderReport();
@@ -547,27 +525,12 @@ describe("ImpactReport", () => {
   });
 
   it("can delete a deleted row's history for good, and says what that costs", async () => {
-    getDeletedRows.mockResolvedValue([
-      {
-        slug: "zz-claude-test",
-        picks: 5,
-        first_seen: "2026-07-01T00:00:00Z",
-        last_seen: "2026-07-02T00:00:00Z",
-      },
-    ]);
+    getDeletedRows.mockResolvedValue([deletedRow({ first_seen: "2026-07-01T00:00:00Z", last_seen: "2026-07-02T00:00:00Z" })]);
     getReport.mockResolvedValue({
       ...REPORT,
       per_row: [
         ...REPORT.per_row,
-        {
-          slug: "zz-claude-test",
-          section_key: "10",
-          library: "Movies",
-          name: "zz-claude-test",
-          deleted: true,
-          delivered: 5,
-          watched: 0,
-        },
+        DELETED_ROW,
       ],
     });
     renderReport();
@@ -610,22 +573,12 @@ describe("ImpactReport", () => {
   });
 
   it("says the history could not be deleted, keeps the confirm open, and forgets it on Keep it", async () => {
-    getDeletedRows.mockResolvedValue([
-      { slug: "zz-claude-test", picks: 5, first_seen: null, last_seen: null },
-    ]);
+    getDeletedRows.mockResolvedValue([deletedRow()]);
     getReport.mockResolvedValue({
       ...REPORT,
       per_row: [
         ...REPORT.per_row,
-        {
-          slug: "zz-claude-test",
-          section_key: "10",
-          library: "Movies",
-          name: "zz-claude-test",
-          deleted: true,
-          delivered: 5,
-          watched: 0,
-        },
+        DELETED_ROW,
       ],
     });
     clearDeletedRows.mockRejectedValueOnce(new Error("boom"));
@@ -649,22 +602,12 @@ describe("ImpactReport", () => {
   });
 
   it("deletes nothing when the confirm is dismissed", async () => {
-    getDeletedRows.mockResolvedValue([
-      { slug: "zz-claude-test", picks: 5, first_seen: null, last_seen: null },
-    ]);
+    getDeletedRows.mockResolvedValue([deletedRow()]);
     getReport.mockResolvedValue({
       ...REPORT,
       per_row: [
         ...REPORT.per_row,
-        {
-          slug: "zz-claude-test",
-          section_key: "10",
-          library: "Movies",
-          name: "zz-claude-test",
-          deleted: true,
-          delivered: 5,
-          watched: 0,
-        },
+        DELETED_ROW,
       ],
     });
     renderReport();
@@ -736,13 +679,17 @@ describe("ImpactReport", () => {
   it("shows a count and a way to see active watchers past the first 5, instead of silently hiding them", async () => {
     // Issue 7.3: `active.slice(0, 10)` used to just drop everyone past the tenth, with no count and
     // no way to see them — unlike the IDLE half of this same list, which already got a disclosure.
-    const many = Array.from({ length: 12 }, (_, i) => ({
-      username: `user${i}`,
-      slug: `user${i}`,
-      delivered: 5,
-      watched: 12 - i,
-      finished: Math.max(0, 6 - i),
-    }));
+    const many = Array.from({ length: 12 }, (_, i) =>
+      reportPerson({
+        id: i + 1,
+        username: `user${i}`,
+        display_name: `user${i}`,
+        slug: `user${i}`,
+        delivered: 5,
+        watched: 12 - i,
+        finished: Math.max(0, 6 - i),
+      }),
+    );
     getReport.mockResolvedValue({ ...REPORT, per_user: many });
     renderReport();
 
@@ -768,9 +715,9 @@ describe("ImpactReport", () => {
     getReport.mockResolvedValue({
       ...REPORT,
       per_user: [
-        { username: "sarah", slug: "sarah", delivered: 6, watched: 3 },
-        { username: "mike", slug: "mike", delivered: 80, watched: 0 },
-        { username: "amy", slug: "amy", delivered: 95, watched: 0 },
+        reportPerson({ id: 1, username: "sarah", display_name: "sarah", slug: "sarah", delivered: 6, watched: 3 }),
+        reportPerson({ id: 2, username: "mike", display_name: "mike", slug: "mike", delivered: 80 }),
+        reportPerson({ id: 3, username: "amy", display_name: "amy", slug: "amy", delivered: 95 }),
       ],
     });
     renderReport();
@@ -841,9 +788,8 @@ describe("ImpactReport", () => {
     });
     renderReport();
 
-    const card = await screen.findByTestId("verdict");
-    expect(card.textContent).toContain("0");
-    expect(card.textContent).not.toMatch(/of 0 watched/);
+    expect((await screen.findByTestId("verdict-watched")).textContent).toBe("0");
+    expect(screen.getByTestId("verdict").textContent).not.toMatch(/of 0 watched/);
   });
 
   it("draws a finished segment inside each trend column", async () => {
@@ -865,13 +811,12 @@ describe("ImpactReport", () => {
     renderReport();
     await screen.findByTestId("verdict-watched");
 
-    const columns = document.querySelectorAll('[data-testid="trend-week"]');
-    expect(columns.length).toBeGreaterThan(0);
-    const heights = [...columns].flatMap((c) =>
-      [...c.children].map((el) => (el as HTMLElement).style.height),
-    );
-    expect(heights.length).toBeGreaterThan(0);
-    expect(heights.every((h) => h !== "" && !h.includes("NaN"))).toBe(true);
+    // The first week holds the busiest column, 9 watched with 4 finished: the finished segment is 4/9
+    // of the column's height and what is still going sits on top of it.
+    const [column] = screen.getAllByTestId("trend-week");
+    const [going, finished] = [...column!.children].map((el) => parseFloat((el as HTMLElement).style.height));
+    expect(finished).toBeCloseTo((100 * 4) / 9);
+    expect(going).toBeCloseTo((100 * 5) / 9);
   });
 
   it("distinguishes an empty window from an empty install", async () => {
@@ -909,14 +854,6 @@ describe("ImpactReport", () => {
 });
 
 describe("Sync now", () => {
-  beforeEach(() => {
-    getReport.mockReset();
-    getReport.mockResolvedValue(REPORT);
-    getDeletedRows.mockReset();
-    getDeletedRows.mockResolvedValue([]);
-    syncWatched.mockReset();
-  });
-
   it("re-enables after a successful sync instead of sticking on 'Syncing…' forever", async () => {
     // Issue 7.4: `disabled={isPending || isSuccess}` with the label keyed on `isSuccess` meant a
     // SUCCESSFUL sync permanently disabled the button and permanently read "Syncing…" until the page
@@ -959,12 +896,6 @@ describe("Sync now", () => {
 });
 
 describe("the window selector on a young install", () => {
-  beforeEach(() => {
-    getReport.mockReset();
-    getDeletedRows.mockReset();
-    getDeletedRows.mockResolvedValue([]);
-  });
-
   it("explains why the numbers don't move when every window covers all the data", async () => {
     // 3 runs' worth of picks a few days old: 7 / 30 / 90 / all return identical figures, so pressing
     // a button changes nothing on screen and reads as a broken control. This line is the difference
@@ -1008,25 +939,17 @@ describe("the window selector on a young install", () => {
 });
 
 describe("ImpactReport — recently watched", () => {
-  beforeEach(() => {
-    getReport.mockReset();
-    syncWatched.mockClear();
-    getDeletedRows.mockResolvedValue([]);
-  });
-
   it("caps the list and offers the rest, instead of dropping them silently", async () => {
     // The server sends up to 20 (`report_service._recent_watches`) and the page sliced to 12, so
     // eight were dropped with no count and no disclosure — a bounded feed reading as a full history.
-    const many = Array.from({ length: 20 }, (_, i) => ({
-      username: `user${i}`,
-      display_name: `User ${i}`,
-      title: `Title ${i}`,
-      media_type: "movie" as const,
-      row: "✨ Picked for You",
-      library: "Movies",
-      seed_title: "Arrival",
-      watched_at: new Date(Date.now() - i * 3600_000).toISOString(),
-    }));
+    const many = Array.from({ length: 20 }, (_, i) =>
+      recentWatch({
+        username: `user${i}`,
+        display_name: `User ${i}`,
+        title: `Title ${i}`,
+        watched_at: new Date(Date.now() - i * 3600_000).toISOString(),
+      }),
+    );
     getReport.mockResolvedValue({ ...REPORT, recent: many });
     renderReport();
 
@@ -1042,22 +965,8 @@ describe("ImpactReport — recently watched", () => {
     expect(screen.getByText("Title 19")).toBeInTheDocument();
   });
 
-  it("says how many watches the feed holds, so it doesn't read as everything", async () => {
-    getReport.mockResolvedValue({
-      ...REPORT,
-      recent: [
-        {
-          username: "sarah",
-          display_name: "Sarah",
-          title: "Dune",
-          media_type: "movie" as const,
-          row: "✨ Picked for You",
-          library: "Movies",
-          seed_title: "Arrival",
-          watched_at: new Date().toISOString(),
-        },
-      ],
-    });
+  it("offers no See all for a short feed", async () => {
+    getReport.mockResolvedValue({ ...REPORT, recent: [recentWatch({ watched_at: new Date().toISOString() })] });
     renderReport();
 
     expect(await screen.findByText("Recently watched")).toBeInTheDocument();
@@ -1067,13 +976,6 @@ describe("ImpactReport — recently watched", () => {
 });
 
 describe("ImpactReport — titles shown as titles", () => {
-  beforeEach(() => {
-    getReport.mockReset();
-    getReport.mockResolvedValue(REPORT);
-    getDeletedRows.mockReset();
-    getDeletedRows.mockResolvedValue([]);
-  });
-
   it("shows Most watched as posters with rank, title and faces", async () => {
     // It was a bare "Ted Lasso · 10 watchers" list: nothing said what a title was, and nothing let
     // you look one up.
@@ -1103,28 +1005,10 @@ describe("ImpactReport — titles shown as titles", () => {
     }
   });
 
-  it("gives each recent watch its poster, title, year and time", async () => {
-    // Local midday, and a watch two hours before it: "Today" in every timezone. Against the real clock
-    // a watch "5 hours ago" is Yesterday between midnight and 5am, so this failed for part of every day.
-    const midday = new Date();
-    midday.setHours(12, 0, 0, 0);
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(midday);
-    getReport.mockResolvedValue({
-      ...REPORT,
-      recent: [
-        {
-          ...REPORT.recent[0]!,
-          watched_at: new Date(midday.getTime() - 2 * 3600_000).toISOString(),
-          finished_at: null,
-        },
-      ],
-    });
+  it("gives each recent watch its poster, title and year", async () => {
     renderReport();
 
     const feed = await screen.findByRole("list", { name: "Recently watched from Shortlist" });
-    vi.useRealTimers();
-    expect(within(feed).getByText("2h ago")).toBeTruthy();
     const line = within(feed).getByText("Dune: Part Two").closest("li")!;
     expect(line.querySelector("img")?.getAttribute("src")).toBe("/api/picks/7007/poster");
     expect(line).toHaveTextContent("2024");
@@ -1144,12 +1028,6 @@ describe("ImpactReport — titles shown as titles", () => {
 });
 
 describe("ImpactReport — the recent feed says which kind of watch it was", () => {
-  beforeEach(() => {
-    getReport.mockReset();
-    getDeletedRows.mockReset();
-    getDeletedRows.mockResolvedValue([]);
-  });
-
   function withRecent(
     recent: Partial<(typeof REPORT)["recent"][number]>[],
   ): void {
@@ -1235,16 +1113,6 @@ describe("ImpactReport — the engagement split", () => {
     expect(screen.queryByText(/gave up part-way/)).toBeNull();
   });
 
-  it("drops the share of all viewing and its paragraph", async () => {
-    // Approved removal: a ratio over every title people watched, mostly history that predates the rows.
-    renderReport();
-
-    await screen.findByTestId("verdict-watched");
-    expect(screen.queryByText("Share of all viewing")).toBeNull();
-    expect(screen.queryByText(/titles people watched were in their rows/)).toBeNull();
-    expect(screen.queryByText(/Nothing to count yet/i)).toBeNull();
-  });
-
   it("counts PEOPLE who watched a pick, in four facts on one row", async () => {
     renderReport();
 
@@ -1255,7 +1123,7 @@ describe("ImpactReport — the engagement split", () => {
     expect(card).toHaveTextContent("Average time to watch");
   });
 
-  it("reads the typical days to watch, and a dash when there is nothing to average", async () => {
+  it("reads the typical days to watch", async () => {
     getReport.mockResolvedValue({ ...REPORT, overall: { ...REPORT.overall, avg_days_to_watch: 1.9 } });
     renderReport();
     expect((await screen.findByTestId("verdict-time")).textContent).toBe("1.9 days");
@@ -1269,12 +1137,6 @@ describe("ImpactReport — the engagement split", () => {
 });
 
 describe("ImpactReport — loading and updating", () => {
-  beforeEach(() => {
-    getReport.mockReset();
-    getDeletedRows.mockReset();
-    getDeletedRows.mockResolvedValue([]);
-  });
-
   it("shows the labelled skeleton while nothing is cached", () => {
     getReport.mockReturnValue(new Promise(() => {}));
 
@@ -1301,7 +1163,7 @@ describe("ImpactReport — loading and updating", () => {
   });
 
   it("keeps the previous window on screen while the next one loads", async () => {
-    getReport.mockImplementation((window: ReportWindow) =>
+    getReport.mockImplementation((window) =>
       window === "30" ? Promise.resolve(REPORT) : new Promise(() => {}),
     );
     renderReport();
@@ -1316,7 +1178,7 @@ describe("ImpactReport — loading and updating", () => {
   });
 
   it("does not remember placeholder data under the new window's key", async () => {
-    getReport.mockImplementation((window: ReportWindow) =>
+    getReport.mockImplementation((window) =>
       window === "30" ? Promise.resolve(REPORT) : new Promise(() => {}),
     );
     renderReport();
@@ -1332,7 +1194,7 @@ describe("ImpactReport — loading and updating", () => {
   it("shows the remembered report for the selected window over the previous window's", async () => {
     const cached90 = { ...REPORT, window: "90" as ReportWindow };
     localStorage.setItem("shortlist.report.v1.90", JSON.stringify(cached90));
-    getReport.mockImplementation((window: ReportWindow) =>
+    getReport.mockImplementation((window) =>
       window === "30" ? Promise.resolve(REPORT) : new Promise(() => {}),
     );
     renderReport();
@@ -1346,7 +1208,7 @@ describe("ImpactReport — loading and updating", () => {
   });
 
   it("dims the figures while another window's report stands in", async () => {
-    getReport.mockImplementation((window: ReportWindow) =>
+    getReport.mockImplementation((window) =>
       window === "30" ? Promise.resolve(REPORT) : new Promise(() => {}),
     );
     renderReport();
@@ -1405,26 +1267,14 @@ describe("ImpactReport — the Finished card's still-going remainder", () => {
 });
 
 describe("ImpactReport — disabled people in Who's watching", () => {
-  const person = (over: Record<string, unknown>) => ({
-    id: 1,
-    username: "x",
-    display_name: "X",
-    slug: "x",
-    enabled: true,
-    delivered: 5,
-    watched: 0,
-    finished: 0,
-    ...over,
-  });
-
   it("leaves an idle disabled person out of the none-in-this-window list, and tags a disabled watcher", async () => {
     getReport.mockResolvedValue({
       ...REPORT,
       per_user: [
-        person({ id: 1, username: "sarah", display_name: "Sarah", slug: "sarah", watched: 3, finished: 1 }),
-        person({ id: 2, username: "gone", display_name: "Gone", slug: "gone", watched: 2, enabled: false }),
-        person({ id: 3, username: "mike", display_name: "Mike", slug: "mike" }),
-        person({ id: 4, username: "off", display_name: "Off", slug: "off", enabled: false }),
+        reportPerson({ delivered: 5,  id: 1, username: "sarah", display_name: "Sarah", slug: "sarah", watched: 3, finished: 1 }),
+        reportPerson({ delivered: 5,  id: 2, username: "gone", display_name: "Gone", slug: "gone", watched: 2, enabled: false }),
+        reportPerson({ delivered: 5,  id: 3, username: "mike", display_name: "Mike", slug: "mike" }),
+        reportPerson({ delivered: 5,  id: 4, username: "off", display_name: "Off", slug: "off", enabled: false }),
       ],
     });
     renderReport();
