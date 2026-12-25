@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 from loguru import logger
-from sqlalchemy import ColumnElement, String, func, select
+from sqlalchemy import ColumnElement, String, func
 from sqlalchemy.orm import InstrumentedAttribute, joinedload, undefer
 
 from shortlist.server.api.schemas_runs import (
@@ -37,6 +37,7 @@ from shortlist.server.run_measurements import findings_by_username
 from shortlist.server.schema_base import StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.report_cache import invalidate_report_cache
+from shortlist.server.services.report_service import runs_that_built
 from shortlist.server.services.run_persistence import delete_runs
 
 router = APIRouter(prefix="/runs", tags=["runs"], dependencies=[Depends(require_owner)])
@@ -118,26 +119,6 @@ def _run_summary(run: Run) -> dict:
     }
 
 
-def _built_row(slug: str) -> ColumnElement[bool]:
-    """Matches the runs that built a row: a per-person row leaves picks, a shared row its own run record.
-
-    The shared-row conditions match the count in `report_service.row_effectiveness`, so a skipped, failed or
-    dry run is not listed.
-    """
-    with_picks = select(PickRow.run_id).where(PickRow.collection_slug == slug)
-    shared = (
-        select(RunSharedRow.run_id)
-        .join(Run, Run.id == RunSharedRow.run_id)
-        .where(
-            RunSharedRow.collection_slug == slug,
-            RunSharedRow.status == "ok",
-            RunSharedRow.delivered_at.isnot(None),
-            Run.dry_run.is_(False),
-        )
-    )
-    return Run.id.in_(with_picks.union(shared))
-
-
 @router.get("", response_model=list[RunSummaryOut])
 def list_runs(
     request: Request,
@@ -154,7 +135,7 @@ def list_runs(
     with request.app.state.sessions() as session:
         query = session.query(Run).order_by(Run.id.desc())
         if collection:
-            query = query.filter(_built_row(collection))
+            query = query.filter(Run.id.in_(runs_that_built(collection)))
         if before_id is not None:
             query = query.filter(Run.id < before_id)
         runs = query.limit(limit).all()

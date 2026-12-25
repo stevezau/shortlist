@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from loguru import logger
-from sqlalchemy import func
+from sqlalchemy import bindparam, func
 from sqlalchemy.orm import Session
 
 from shortlist.engine.delivery import section_kind
@@ -164,7 +164,7 @@ class _StartEvent:
     title_keys: frozenset[tuple[int, str]] = frozenset()
 
 
-def tmdb_by_rating_key(session: Session) -> dict[int, tuple[int, str]]:
+def tmdb_by_rating_key(session: Session, among: set[int] | None = None) -> dict[int, tuple[int, str]]:
     """Plex rating key -> `(tmdb_id, media_type)`, learned from the picks that carry both.
 
     Everything downstream keys on TMDB ids rather than rating keys, and this is why. A pick CARRIED
@@ -183,17 +183,33 @@ def tmdb_by_rating_key(session: Session) -> dict[int, tuple[int, str]]:
     and show 1399 are different titles, both sequences start at 1, and they overlap heavily. Keying on
     the bare number is the same key-space collision as keying on a rating key, one layer down — a play
     of the film would credit the series, stamp its percentage onto it, and could mark it finished.
+
+    Args:
+        among: Answer for these rating keys only, for a reader that resolves a few plays; None answers for
+            every key. Never narrowed to one person: somebody else's pick can be the only record of a key.
     """
-    found = {
-        rating_key: (tmdb_id, media_type)
-        for rating_key, tmdb_id, media_type in session.query(PickRow.rating_key, PickRow.tmdb_id, PickRow.media_type)
-        .filter(PickRow.rating_key != 0, PickRow.tmdb_id.isnot(None))
-        .distinct()
-        .all()
-    }
-    for row in session.query(RowDeliverySnapshot).order_by(RowDeliverySnapshot.delivered_at, RowDeliverySnapshot.id):
-        for pick in row.picks:
-            if pick.get("rating_key") and pick.get("tmdb_id") and pick.get("media_type") in ("movie", "show"):
+    picks = session.query(PickRow.rating_key, PickRow.tmdb_id, PickRow.media_type).filter(
+        PickRow.rating_key != 0, PickRow.tmdb_id.isnot(None)
+    )
+    if among is not None:
+        if not among:
+            return {}
+        # Inlined, not bound: a long history holds more keys than SQLite takes parameters.
+        picks = picks.filter(
+            PickRow.rating_key.in_(bindparam("among", list(among), expanding=True, literal_execute=True))
+        )
+    found = {rating_key: (tmdb_id, media_type) for rating_key, tmdb_id, media_type in picks.distinct().all()}
+    snapshots = session.query(RowDeliverySnapshot.picks).order_by(
+        RowDeliverySnapshot.delivered_at, RowDeliverySnapshot.id
+    )
+    for (delivered,) in snapshots:
+        for pick in delivered:
+            if (
+                pick.get("rating_key")
+                and pick.get("tmdb_id")
+                and pick.get("media_type") in ("movie", "show")
+                and (among is None or int(pick["rating_key"]) in among)
+            ):
                 found[int(pick["rating_key"])] = (int(pick["tmdb_id"]), pick["media_type"])
     return found
 
