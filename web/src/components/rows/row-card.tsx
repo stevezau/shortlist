@@ -23,7 +23,7 @@ import { api } from "@/lib/api";
 import { audienceSummary, rowOverrides } from "@/lib/collections";
 import { DEFAULT_ROW_SLUG } from "@/lib/constants";
 import { describeCron } from "@/lib/cron";
-import { renderRowName, sampleLibraryName, settingString } from "@/lib/format";
+import { renderRowName, sampleLibraryName, settingNumber } from "@/lib/format";
 import { seasonStatusLine } from "@/lib/seasons";
 import { useCollectionEffectiveness, useLibraries, useSettings } from "@/lib/queries";
 import type { Collection, PlexLibrary, User } from "@/lib/types";
@@ -182,8 +182,7 @@ export function RowCard({
 
   // The default row's size is delivered from Settings → Defaults, not its own column (which the
   // backend ignores). Show the effective value so the card can't advertise a size no user gets.
-  const globalSize = Number(settingString(settings.data ?? {}, "row.size"));
-  const effectiveSize = isDefault && Number.isFinite(globalSize) && globalSize > 0 ? globalSize : collection.size;
+  const effectiveSize = isDefault ? settingNumber(settings.data ?? {}, "row.size", collection.size) : collection.size;
   const kindTitle = rowKindTitle(collection, settings.data);
   const built = builtLine(collection, rowReach(collection, users), history.data?.last_delivered_at);
 
