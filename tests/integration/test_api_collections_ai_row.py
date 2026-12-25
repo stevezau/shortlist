@@ -563,7 +563,7 @@ class _Author:
 def author(client: TestClient, monkeypatch) -> _Author:
     recorder = _Author()
     service = client.app.state.run_service
-    monkeypatch.setattr(service, "build_tmdb_only", lambda: SimpleNamespace(search_keywords=lambda q, limit=10: []))
+    monkeypatch.setattr(service, "build_tmdb_only", lambda: SimpleNamespace(match_keywords=lambda q, limit=10: []))
     monkeypatch.setattr(service, "build_plex_reader", lambda: object())
     monkeypatch.setattr(
         service, "profile_with_history", lambda session, user_id: SimpleNamespace(username=f"profile-{user_id}")

@@ -7,10 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
+import { queryKeys } from "@/lib/queries";
 
 /** Status and entry point only; detailed grant management has its own full-width screen. */
 export function AssistantAccessCard() {
-  const status = useQuery({ queryKey: ["assistant", "status"], queryFn: api.getAssistantStatus });
+  const status = useQuery({ queryKey: queryKeys.assistantStatus, queryFn: api.getAssistantStatus });
 
   return (
     <section id="assistant-access" aria-labelledby="assistant-access-heading" className="scroll-mt-32 space-y-3 md:scroll-mt-8">

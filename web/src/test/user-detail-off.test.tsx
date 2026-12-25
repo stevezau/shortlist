@@ -64,7 +64,7 @@ describe("an Off person's page", () => {
 
     expect(screen.getByRole("button", { name: /Run for kid/ })).toBeDisabled();
     expect(screen.getByText(/Clear kid’s Restriction Profile in Plex first/)).toBeInTheDocument();
-    expect(screen.queryByRole("switch", { name: /Pause or resume/ })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Active" })).toBeNull();
     expect(await screen.findByRole("switch", { name: /does not apply while kid is off/ })).toBeDisabled();
   });
 
@@ -171,7 +171,7 @@ describe("an Off person's page", () => {
     renderBody({ ...KID, enabled: true, restricted: false });
 
     expect(screen.queryByTestId("off-banner")).toBeNull();
-    expect(screen.getByRole("switch", { name: /Pause or resume kid/ })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Active" })).toBeChecked();
   });
 
   it("walks through the Plex fix for a profiled account that is exposed but not Off", async () => {
@@ -205,7 +205,7 @@ describe("an active person's page", () => {
   it("shows an Active switch and an enabled Run now", () => {
     renderBody({ ...KID, enabled: true, restriction_profile: "" });
 
-    expect(screen.getByRole("switch", { name: /Pause or resume kid/ })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Active" })).toBeChecked();
     expect(screen.getByRole("button", { name: /Run for kid/ })).toBeEnabled();
     expect(screen.queryByTestId("off-banner")).toBeNull();
   });

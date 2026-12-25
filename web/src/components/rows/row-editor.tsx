@@ -19,7 +19,7 @@ import { PosterField } from "@/components/rows/poster-field";
 import { RowAudienceTable } from "@/components/rows/row-audience-table";
 import { RowContentsFields } from "@/components/rows/row-contents-fields";
 import { draftChanges } from "@/components/rows/row-draft-diff";
-import { mediaLabel, overridesHint, reachedUsers, rowLibraries, rowReach } from "@/components/rows/row-facts";
+import { mediaLabel, overridesHint, reachedUsers, rowLibraries, rowReach, savedTheme } from "@/components/rows/row-facts";
 import { RowKindChangeDialog } from "@/components/rows/row-kind-change-dialog";
 import { RowBuildPicker, RowKindPicker } from "@/components/rows/row-kind-picker";
 import { RowLiveStrip } from "@/components/rows/row-live-strip";
@@ -48,7 +48,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from "@/components/ui/label";
 import { RowSizeField } from "@/components/row-size-field";
 import { blankInput, hasUnsavedChanges, OVER_TIME_DEFAULTS, toInput } from "@/lib/collections";
-import { DEFAULT_ROW_SLUG } from "@/lib/constants";
+import { DEFAULT_ROW_SLUG, ROW_NAME_MAX } from "@/lib/constants";
 import { LIBRARY_NAME } from "@/lib/placeholders";
 import { showDaysSummary } from "@/lib/show-days";
 import { hasHome, hasLibrary } from "@/lib/placement";
@@ -85,10 +85,12 @@ import {
   renameAt,
   renameAtNote,
   needsPlexOrder,
+  PICK_ORDER_OPTIONS,
   plexCanSort,
   renameProblem,
   rowKindOf,
   SEED_NAME_IN_SETTINGS,
+  SORTED_BY_OPTIONS,
   visibleSettings,
   withoutHiddenInstructions,
   type RowKind,
@@ -479,6 +481,17 @@ export function RowEditor({
     input.media === "movie" ? "every movie library" : input.media === "show" ? "every TV library" : "every library";
   const landsIn = libraries.data ? rowLibraries(input, libraries.data) : null;
   const reach = rowReach(input, users);
+  // `has_image` is also true for a text or AI poster's cached picture, which is not an upload.
+  const hasUpload = collection?.poster?.mode === "upload" && collection.poster.has_image;
+  // What the two previews (the Plex card and the sort title example) fill the name in with: a pending
+  // rename's name, the row's first season, and the theme of the unsaved list, else the saved row's.
+  const pendingName = pendingRename?.name.trim();
+  const previewed: CollectionInput =
+    pendingName === undefined ? draft : { ...draft, name: pendingName, name_template: pendingName };
+  const previewSeason = chosenSeasons[0];
+  const previewTheme = pendingTheme
+    ? { name: pendingTheme.draft.name, emoji: pendingTheme.draft.emoji ?? "" }
+    : savedTheme(collection);
   const savedSeason = collection?.season_status?.showing ?? collection?.season_status?.next ?? undefined;
   const savedReach = savedRow ? rowReach(savedRow, users) : null;
   const changes = [
@@ -824,6 +837,7 @@ export function RowEditor({
                     <Input
                       id="row-name"
                       value={pendingRename.name}
+                      maxLength={ROW_NAME_MAX}
                       onChange={(e) => setPendingRename({ ...pendingRename, name: e.target.value })}
                     />
                     <TemplateVarsHint seasonal={isSeasonal} themed={aiRow} />
@@ -843,6 +857,7 @@ export function RowEditor({
                     <Input
                       id="row-name"
                       value={input.name}
+                      maxLength={ROW_NAME_MAX}
                       onChange={(e) => set({ name: e.target.value })}
                       placeholder="e.g. ✨ Hidden Gems for {user}"
                     />
@@ -863,31 +878,18 @@ export function RowEditor({
                   value={input.poster}
                   onChange={(poster) => set({ poster })}
                   collectionId={collection?.id ?? null}
-                  hasImage={collection?.poster?.has_image ?? false}
+                  hasImage={hasUpload}
                   seasonal={isSeasonal}
                   themed={aiRow}
                 />
               </div>
               <div className="border-t pt-4">
                 <RowPlexCard
-                  // The name as typed: the card previews what the row will be called.
-                  input={
-                    pendingRename
-                      ? {
-                          ...draft,
-                          name: pendingRename.name.trim(),
-                          name_template: pendingRename.name.trim(),
-                        }
-                      : draft
-                  }
+                  input={previewed}
                   collectionId={collection?.id ?? null}
-                  hasImage={collection?.poster?.has_image ?? false}
-                  sampleSeason={chosenSeasons[0]}
-                  sampleTheme={
-                    pendingTheme
-                      ? { name: pendingTheme.draft.name, emoji: pendingTheme.draft.emoji ?? "" }
-                      : undefined
-                  }
+                  hasImage={hasUpload}
+                  sampleSeason={previewSeason}
+                  sampleTheme={previewTheme}
                 />
               </div>
             </EditorSection>
@@ -926,6 +928,7 @@ export function RowEditor({
                       libraries={landsIn}
                       accounts={privacy.data?.accounts ?? []}
                       privacy={privacy.isError ? "error" : privacy.isPending ? "loading" : "ready"}
+                      status={privacy.data}
                       onSelect={(id, checked) => set({
                         audience: "subset",
                         audience_user_ids: checked ? [...input.audience_user_ids, id] : input.audience_user_ids.filter((selected) => selected !== id),
@@ -1050,10 +1053,7 @@ export function RowEditor({
                     legend="Who sorts this row"
                     value={input.sorted_by}
                     onChange={(sorted_by) => set({ sorted_by })}
-                    options={[
-                      { value: "shortlist", label: "Shortlist" },
-                      { value: "plex", label: "Plex" },
-                    ]}
+                    options={SORTED_BY_OPTIONS}
                   />
                   <p className="text-sm text-muted-foreground">
                     {input.sorted_by === "plex"
@@ -1069,18 +1069,7 @@ export function RowEditor({
                     // No order is selected while Plex sorts a row set to one it cannot apply.
                     value={plexOrderMissing ? null : input.pick_order}
                     onChange={(pick_order) => set({ pick_order })}
-                    options={(
-                      [
-                        { value: "best", label: "Best match" },
-                        { value: "rating", label: "Highest rated" },
-                        // "Newest released", not "Newest": it sits two chips from "Just added", and the
-                        // two mean different things — when a film came out, vs when it joined this row.
-                        { value: "newest", label: "Newest released" },
-                        { value: "shuffle", label: "Shuffled" },
-                        { value: "new_first", label: "Just added" },
-                        { value: "rotate", label: "Taking turns" },
-                      ] as const
-                    ).map((option) => ({
+                    options={PICK_ORDER_OPTIONS.map((option) => ({
                       ...option,
                       disabled: input.sorted_by === "plex" && !plexCanSort(option.value),
                     }))}
@@ -1218,9 +1207,8 @@ export function RowEditor({
                   CYCLES its seed (the rotation is driven by the cadence, not by watches, so holding
                   stops the feature rather than delaying it), but it does hold a `{top_seed}` row —
                   only ADDING a watch moves its seed forward, which an idle person by definition has
-                  not done. An editor that hides a control the engine is still applying is the bug the
-                  cadence field shipped once already (issue #57). A shared row has no single owner
-                  whose watching could be idle. */}
+                  not done. An editor that hides a control the engine is still applying misleads the
+                  owner. A shared row has no single owner whose watching could be idle. */}
               {shown.has("idle_hold_days") && (
                 <InheritableField
                   setting="idle_hold_days"
@@ -1273,6 +1261,7 @@ export function RowEditor({
               <PlacementSeen
                 placement={input.placement}
                 placementFriends={input.placement_friends}
+                isShared={input.build === "shared"}
                 personName={(() => {
                   const person = reachedUsers(input, users)[0];
                   return person ? personName(person) : null;
@@ -1324,8 +1313,10 @@ export function RowEditor({
                   <div data-setting="sort_title_prefix">
                     <RowSortPrefixField
                       value={input.sort_title_prefix}
-                      rowName={input.name_template || input.name}
+                      rowName={previewed.name_template || previewed.name}
                       media={input.media}
+                      season={previewSeason}
+                      theme={previewTheme}
                       onChange={(sort_title_prefix) => set({ sort_title_prefix })}
                     />
                   </div>

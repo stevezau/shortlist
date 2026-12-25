@@ -43,8 +43,8 @@ export function AssistantConsentPage() {
   const [selectedGrant, setSelectedGrant] = useState<string | null>(null);
   const [role, setRole] = useState<AssistantAccessRole | null>("manage");
   const params = useMemo(() => Object.fromEntries(new URLSearchParams(window.location.search)), []);
-  const grants = useQuery({ queryKey: ["assistant", "grants", flow?.client.id], queryFn: api.getAssistantGrants, enabled: flow !== null });
-  const status = useQuery({ queryKey: ["assistant", "status"], queryFn: api.getAssistantStatus, enabled: flow !== null });
+  const grants = useQuery({ queryKey: queryKeys.assistantGrantsFor(flow?.client.id), queryFn: api.getAssistantGrants, enabled: flow !== null });
+  const status = useQuery({ queryKey: queryKeys.assistantStatus, queryFn: api.getAssistantStatus, enabled: flow !== null });
   const begin = useMutation({ mutationFn: () => api.beginAssistantConsent(params), onSuccess: (nextFlow) => {
     setFlow(nextFlow);
     const readOnly = new Set(nextFlow.read_only_scopes);

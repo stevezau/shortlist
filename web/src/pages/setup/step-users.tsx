@@ -260,7 +260,7 @@ export function StepUsers() {
                         onCheckedChange={(enabled) =>
                           patchUser.mutate({ id: user.id, patch: { enabled } })
                         }
-                        aria-label={`Give ${user.username} a row`}
+                        aria-label={`Give ${personName(user)} a row`}
                       />
                     </TableCell>
                   </TableRow>

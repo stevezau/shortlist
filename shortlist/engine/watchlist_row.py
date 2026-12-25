@@ -23,10 +23,10 @@ from typing import TYPE_CHECKING
 from loguru import logger
 
 from shortlist.engine.clients.http_retry import describe_error
-from shortlist.engine.clients.seerr import SeerrClient, int_or_none
+from shortlist.engine.clients.seerr import SEERR_MEDIA_TYPE, SeerrClient, int_or_none
 from shortlist.engine.ledger_rows import is_watched, ledger_picks, record_selection, section_lookup
 from shortlist.engine.models import MediaType, Pick, RowSpec, SeerrTarget, UserProfile
-from shortlist.engine.requests_row import SEERR_MEDIA_TYPE, seerr_identity, verify_chosen
+from shortlist.engine.requests_row import seerr_identity, verify_chosen
 
 if TYPE_CHECKING:
     # rows.py imports this module; a runtime import here would close the cycle.
