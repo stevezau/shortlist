@@ -23,7 +23,11 @@ AFTER_PUSH = "2026-12-09T10:05:00Z"
 BEFORE_PUSH = "2026-12-09T09:55:00Z"
 
 
-def _event(base: str = "dev", head_repo: str = "stevezau/shortlist", author: str = "stevezau") -> dict:
+def _event(
+    base: str = "dev", head_repo: str = "stevezau/shortlist", author: str = "stevezau", head_ref: str | None = None
+) -> dict:
+    """A pull request event. Without `head_ref` it is a release into `master`, else a feature branch into `dev`."""
+    head_ref = head_ref or ("dev" if base == "master" else "feat/a-change")
     return {
         "repository": {"full_name": "stevezau/shortlist"},
         "pull_request": {
@@ -31,7 +35,7 @@ def _event(base: str = "dev", head_repo: str = "stevezau/shortlist", author: str
             "updated_at": PUSHED,
             "user": {"login": author},
             "base": {"ref": base},
-            "head": {"repo": {"full_name": head_repo}},
+            "head": {"ref": head_ref, "repo": {"full_name": head_repo}},
         },
     }
 
@@ -86,6 +90,26 @@ class TestDecide:
         verdict = _decide(event=_event(base="master", head_repo="fork/shortlist"))
 
         assert not verdict.passed and not verdict.run
+
+    def test_a_branch_other_than_dev_into_master_gets_the_reviewers_its_paths_need(self):
+        verdict = _decide(event=_event(base="master", head_ref="hotfix/x"), reviewers=["code-review", "safety-review"])
+
+        assert verdict.run and verdict.reviewers == ["code-review", "safety-review"]
+
+    def test_a_branch_other_than_dev_cannot_change_its_own_review_on_the_way_into_master(self):
+        verdict = _decide(
+            event=_event(base="master", head_ref="hotfix/x"), review_changes=[".github/workflows/ai-review.yml"]
+        )
+
+        assert not verdict.passed and not verdict.run
+        assert "define its own review" in verdict.message
+
+    def test_a_forks_branch_called_dev_is_not_a_release(self):
+        verdict = _decide(
+            event=_event(base="master", head_repo="fork/shortlist", head_ref="dev"), reviewers=["safety-review"]
+        )
+
+        assert not verdict.passed and verdict.reviewers == ["safety-review"]
 
     def test_the_owners_label_after_the_push_passes(self):
         verdict = _decide(labels=[_label()])
@@ -962,6 +986,15 @@ class TestGate:
         assert code == 0
         assert json.loads((out / "reviewers.json").read_text()) == ["architecture-review"]
         assert "run=true" in (tmp_path / "output").read_text()
+
+    def test_a_hotfix_into_master_is_reviewed_by_what_it_changes(self, job, monkeypatch):
+        head, out, _, event = job
+        event.write_text(json.dumps(_event(base="master", head_ref="hotfix/x")))
+        monkeypatch.setattr(ai_review, "_label_events", lambda repo, number: [])
+        monkeypatch.setattr(ai_review, "diff_stats", lambda *a: {"shortlist/engine/privacy.py": 1})
+
+        assert ai_review.gate(head, out) == 0
+        assert "safety-review" in json.loads((out / "reviewers.json").read_text())
 
     def test_a_pull_request_into_dev_gets_the_reviewers_its_paths_need(self, job, monkeypatch):
         head, out, _, _ = job
