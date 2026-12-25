@@ -35,6 +35,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs } from "@/components/ui/tabs";
 import { Link } from "react-router";
 
 import { Select } from "@/components/ui/select";
@@ -900,67 +901,22 @@ export function RequestTabs({
   value: RequestView;
   tabs: { value: RequestView; label: string; count: number }[];
   onChange: (next: RequestView) => void;
-  /** Prefix for each tab's id (`<idBase>-<value>`) and the panel's (`<idBase>-panel`). */
+  /** The `Tabs` id; the list below is its `TabPanel`. */
   idBase: string;
 }) {
-  // The ARIA tabs pattern: one tab in the Tab order (the selected one), arrows move between them.
-  const move = (from: number, step: number | "first" | "last") => {
-    const next =
-      step === "first" ? 0 : step === "last" ? tabs.length - 1 : (from + step + tabs.length) % tabs.length;
-    const tab = tabs[next];
-    if (!tab) return;
-    onChange(tab.value);
-    document.getElementById(`${idBase}-${tab.value}`)?.focus();
-  };
-  const KEY_STEP: Record<string, number | "first" | "last"> = {
-    ArrowRight: 1,
-    ArrowLeft: -1,
-    Home: "first",
-    End: "last",
-  };
   return (
-    <div role="tablist" aria-label="Which requests to show" className="flex gap-6 border-b">
-      {tabs.map((tab, index) => {
-        const selected = tab.value === value;
-        return (
-          <button
-            key={tab.value}
-            id={`${idBase}-${tab.value}`}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            aria-controls={`${idBase}-panel`}
-            tabIndex={selected ? 0 : -1}
-            aria-label={tab.count ? `${tab.label} (${tab.count.toLocaleString()})` : tab.label}
-            onClick={() => onChange(tab.value)}
-            onKeyDown={(e) => {
-              const step = KEY_STEP[e.key];
-              if (step === undefined) return;
-              e.preventDefault();
-              move(index, step);
-            }}
-            className={cn(
-              "-mb-px inline-flex items-center gap-2 border-b-2 pb-2.5 pt-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              selected
-                ? "border-primary font-medium text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {tab.label}
-            {tab.count > 0 && (
-              <span
-                className={cn(
-                  "rounded-full px-2 text-xs tabular-nums",
-                  selected ? "bg-raised text-foreground" : "bg-muted text-muted-foreground",
-                )}
-              >
-                {tab.count.toLocaleString()}
-              </span>
-            )}
-          </button>
-        );
-      })}
-    </div>
+    <Tabs
+      id={idBase}
+      ariaLabel="Which requests to show"
+      value={value}
+      onChange={onChange}
+      options={tabs.map((tab) => ({
+        value: tab.value,
+        label: tab.label,
+        ariaLabel: tab.count ? `${tab.label} (${tab.count.toLocaleString()})` : tab.label,
+        count: tab.count > 0 ? tab.count.toLocaleString() : undefined,
+      }))}
+    />
   );
 }
 
