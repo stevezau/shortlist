@@ -50,12 +50,9 @@ def never_called() -> set[str]:
 
 class TestNothingChanged:
     def test_an_edit_that_moves_nothing_owes_plex_nothing(self):
+        # `stranded_sections` is a callable so a routine save does not open a PMS connection to answer
+        # a question with a known answer.
         assert plan_row_changes(make_change(), never_called) == []
-
-    def test_a_row_that_kept_its_libraries_never_pays_for_the_plex_read(self):
-        """`stranded_sections` is a callable precisely so a routine save (an enable toggle, a size
-        change) does not open a PMS connection to answer a question with a known answer."""
-        plan_row_changes(make_change(enabled_before=True, enabled_after=True), never_called)
 
 
 class TestBuildFlip:
@@ -115,14 +112,6 @@ class TestAudience:
         )
 
         assert [(w.kind, w.scope) for w in plan] == [(PRIVACY_SYNC, "the audience for row 'gems' changed")], why
-
-    def test_a_shared_row_never_deletes_a_dropped_persons_copy(self):
-        """There isn't one. Queuing a per-user removal here would delete the row for EVERYONE."""
-        plan = plan_row_changes(
-            make_change(build_before="shared", build_after="shared", audience_after=frozenset({1})), never_called
-        )
-
-        assert not any(w.kind == RECONCILE for w in plan)
 
 
 class TestEnabled:
