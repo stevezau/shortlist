@@ -373,3 +373,26 @@ describe("the AI-search share line", () => {
     expect(screen.queryByText("Titles from AI web search")).not.toBeInTheDocument();
   });
 });
+
+describe("the Rows built count", () => {
+  const rowsBuilt = () => screen.getByText("Rows built").closest("p")?.textContent;
+  const person = (status: string, breakdown: unknown[] = []) => ({
+    slug: "sam",
+    status,
+    rows_considered: { "hidden-gems": "due" },
+    breakdown,
+  });
+
+  it.each(["error", "skipped", "ok"])("does not count a row that was only due (person %s, nothing delivered)", (status) => {
+    renderFailedRun({ status: "ok", error: null, users: [person(status)] });
+
+    expect(rowsBuilt()).toBe("Rows built 0");
+  });
+
+  it("counts a row once somebody got picks in it", () => {
+    const delivered = { row_slug: "hidden-gems", picks: [{ title: "Arrival" }] };
+    renderFailedRun({ status: "ok", error: null, users: [person("ok", [delivered]), person("error")] });
+
+    expect(rowsBuilt()).toBe("Rows built 1 (1 per person)");
+  });
+});

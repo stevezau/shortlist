@@ -342,6 +342,18 @@ export function groupRunByRow(
   };
 }
 
+/** The per-person rows this run put picks in for somebody. A `due` decision is only the intent: a build
+ *  that failed, was cancelled or found nothing leaves no breakdown entry with picks. */
+export function builtRowSlugs(users: RunUserResult[]): Set<string> {
+  const slugs = new Set<string>();
+  for (const user of users) {
+    for (const entry of user.breakdown ?? []) {
+      if (entry.row_slug && entry.picks?.length) slugs.add(entry.row_slug);
+    }
+  }
+  return slugs;
+}
+
 /** Counts behind a per-person row's one-line summary. */
 export function rowCounts(group: RunRowGroup): {
   people: number;

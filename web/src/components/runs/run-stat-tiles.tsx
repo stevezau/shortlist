@@ -14,6 +14,7 @@ import { StatusCell, StatusRow, StatusStrip } from "@/components/status-strip";
 import { Badge } from "@/components/ui/badge";
 import { formatDuration, runElapsedMs, runStatusLabel } from "@/lib/format";
 import { nameList, runPrivacyVerdict } from "@/lib/run-privacy";
+import { builtRowSlugs } from "@/lib/run-rows";
 import { tokenSteps } from "@/lib/run-format";
 import { runHealth } from "@/lib/run-status";
 import type { RunDetail } from "@/lib/types";
@@ -96,15 +97,7 @@ export function RunStatTiles({ run }: { run: RunDetail }) {
   // headline for what a run DID.
   const sharedRows = run.shared_rows ?? [];
   const sharedBuilt = sharedRows.filter((row) => row.status === "ok").length;
-  const perPersonRows = new Set<string>();
-  for (const user of run.users) {
-    for (const [slug, decision] of Object.entries(user.rows_considered ?? {})) {
-      if (decision === "due") perPersonRows.add(slug);
-    }
-    for (const entry of user.breakdown ?? []) {
-      if (entry.row_slug) perPersonRows.add(entry.row_slug);
-    }
-  }
+  const perPersonRows = builtRowSlugs(run.users);
   const rowsBuilt = perPersonRows.size + sharedBuilt;
   const rowsHint = [
     perPersonRows.size > 0 ? `${perPersonRows.size} per person` : "",
