@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import secrets
 import time
 from collections.abc import Callable
@@ -31,33 +30,6 @@ from .oauth import OAuthService
 from .policy import AuthorizationDenied, basic_role_capabilities, owner_managed_capabilities
 from .repository import AssistantAuthRepository, GrantRemovalConflict, GrantUpdateConflict, GrantUpdateNotFound
 from .types import ASSISTANT_CAPABILITIES, Capability, GrantConstraints, GrantPreset, GrantSummary
-
-_SAFE_OAUTH_ERRORS = frozenset(
-    {
-        "access_denied",
-        "invalid_client",
-        "invalid_grant",
-        "invalid_request",
-        "invalid_scope",
-        "invalid_target",
-        "temporarily_unavailable",
-        "unauthorized_client",
-        "unsupported_response_type",
-    }
-)
-
-
-def _safe_oauth_error(response: JSONResponse) -> JSONResponse:
-    """Return a browser-safe error when Authlib cannot produce a redirect."""
-    status_code = response.status_code if 400 <= response.status_code < 500 else 400
-    error = "authorization_failed"
-    try:
-        payload = json.loads(response.body)
-    except (TypeError, UnicodeDecodeError, json.JSONDecodeError):
-        payload = None
-    if isinstance(payload, dict) and payload.get("error") in _SAFE_OAUTH_ERRORS:
-        error = payload["error"]
-    return JSONResponse({"error": error}, status_code=status_code)
 
 
 class ConstraintsIn(StrictRequestModel):
@@ -295,6 +267,28 @@ def _runtime(request: Request):
     return runtime
 
 
+def _consent_grant(server: ASGIAuthorizationServer, prepared: PreparedOAuthRequest, owner):
+    """Authlib's own check of an authorization request, as a readable HTTP error."""
+    try:
+        return server.get_consent_grant(prepared, end_user=owner)
+    except OAuth2Error as error:
+        raise HTTPException(
+            status_code=400, detail=f"This sign-in request was refused ({error.error}). Start again from the app."
+        ) from error
+
+
+def _callback_destination(redirect_uri: str) -> dict[str, Any]:
+    """Where approving sends the access, for the consent page to show.
+
+    The app chooses its own name, so this is what tells the owner apart from an impostor. Letters outside
+    ASCII are escaped, so a lookalike host cannot pass for a familiar one.
+    """
+    host = urlsplit(redirect_uri).hostname or ""
+    if not host.isascii():
+        host = host.encode("unicode_escape").decode("ascii")
+    return {"host": host, "loopback": host in _LOOPBACK_HOSTS}
+
+
 def create_owner_grant_router(repository: AssistantAuthRepository | None = None) -> APIRouter:
     """Create explicit browser-only grant list/create/revoke routes."""
     router = APIRouter(prefix="/assistant/grants", tags=["assistant-access"])
@@ -404,8 +398,8 @@ def create_owner_grant_router(repository: AssistantAuthRepository | None = None)
     @router.post("/{grant_id}/revoke")
     def revoke_grant(request: Request, grant_id: str, owner: BrowserOwnerDep) -> dict[str, bool]:
         current_repository = repository or _runtime(request).repository
-        grant = current_repository.get_grant_context(grant_id)
-        if grant is None or grant.owner_account_id != owner.account_id:
+        # Not `get_grant_context`: an expired connection must still be disconnectable, so it can be removed.
+        if not current_repository.has_unrevoked_grant(grant_id, owner_account_id=owner.account_id):
             raise HTTPException(status_code=404, detail="assistant grant not found")
         return {"revoked": current_repository.revoke_grant(grant_id, owner_account_id=owner.account_id)}
 
@@ -469,12 +463,7 @@ def create_oauth_router(
             code_challenge=body.code_challenge,
             code_challenge_method=body.code_challenge_method,
         )
-        try:
-            authorization_server.get_consent_grant(prepared, end_user=owner)
-        except Exception as error:
-            if getattr(error, "error", None):
-                raise HTTPException(status_code=400, detail=error.error) from error
-            raise
+        _consent_grant(authorization_server, prepared, owner)
         client = current_repository.get_oauth_client(body.client_id)
         now = datetime.now(UTC)
         flow_id, csrf_secret = current_repository.create_consent_flow(
@@ -493,6 +482,7 @@ def create_oauth_router(
             "flow_id": flow_id,
             "csrf_token": csrf_secret.take(),
             "client": {"id": client.client_id, "name": client.client_name},
+            "redirect": _callback_destination(body.redirect_uri),
             "requested_scopes": sorted(scopes),
             # The View role's ceiling, so the consent page does not keep its own copy of the list.
             "read_only_scopes": sorted(capability.value for capability in basic_role_capabilities("view")),
@@ -506,10 +496,41 @@ def create_oauth_router(
         current_repository = repository or current_runtime.repository
         current_oauth = oauth or current_runtime.oauth
         authorization_server = ASGIAuthorizationServer(current_oauth)
-        # Before consuming: a malformed approval must not burn the owner's pending flow.
+        # Everything that can refuse an approval is checked before the flow is consumed, so a refusal
+        # leaves the owner's sign-in pending and they can choose again.
         if body.approved and not body.grant_id:
-            raise HTTPException(status_code=400, detail="approved consent requires a grant")
+            raise HTTPException(status_code=400, detail="Choose a connection before allowing access.")
         now = datetime.now(UTC)
+        expired = HTTPException(
+            status_code=400, detail="This sign-in has expired or was already used. Start again from the app."
+        )
+        pending = current_repository.get_pending_consent_flow(
+            body.flow_id, owner_account_id=owner.account_id, csrf_token=body.csrf_token, now=now
+        )
+        if pending is None:
+            raise expired
+        requested_scopes = frozenset(pending.scope.split())
+        approved_scopes = requested_scopes
+        grant_context = None
+        if body.approved:
+            grant_context = current_repository.get_grant_context(body.grant_id, now=now)
+            if (
+                grant_context is None
+                or grant_context.owner_account_id != owner.account_id
+                or grant_context.client_id != pending.client_id
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail="That connection is no longer available for this app. Reload the page and choose another.",
+                )
+            approved_scopes = requested_scopes & frozenset(
+                capability.value for capability in grant_context.capabilities
+            )
+            if not approved_scopes:
+                raise HTTPException(
+                    status_code=400,
+                    detail="That connection has none of the permissions this app asked for. Choose another.",
+                )
         flow = current_repository.consume_consent_flow(
             body.flow_id,
             owner_account_id=owner.account_id,
@@ -519,22 +540,7 @@ def create_oauth_router(
             now=now,
         )
         if flow is None:
-            raise HTTPException(status_code=400, detail="consent flow is invalid, expired, or already used")
-        grant_context = current_repository.get_grant_context(body.grant_id, now=now) if body.grant_id else None
-        if grant_context is not None and (
-            grant_context.owner_account_id != owner.account_id or grant_context.client_id != flow.client_id
-        ):
-            grant_context = None
-        requested_scopes = frozenset(flow.scope.split())
-        approved_scopes = requested_scopes
-        if body.approved:
-            if grant_context is None:
-                return JSONResponse({"error": "invalid_scope"}, status_code=400)
-            approved_scopes = requested_scopes & frozenset(
-                capability.value for capability in grant_context.capabilities
-            )
-            if not approved_scopes:
-                return JSONResponse({"error": "invalid_scope"}, status_code=400)
+            raise expired
         prepared = PreparedOAuthRequest.authorization(
             canonical_url=f"{current_oauth.issuer}/authorize",
             client_id=flow.client_id,
@@ -545,15 +551,17 @@ def create_oauth_router(
             code_challenge=flow.code_challenge,
             code_challenge_method=flow.code_challenge_method,
         )
-        consent_grant = authorization_server.get_consent_grant(prepared, end_user=owner)
+        consent_grant = _consent_grant(authorization_server, prepared, owner)
         response = authorization_server.create_authorization_response(
             prepared,
-            grant_user=grant_context if body.approved else None,
+            grant_user=grant_context,
             grant=consent_grant,
         )
         location = response.headers.get("location")
         if location is None:
-            return _safe_oauth_error(response)
+            raise HTTPException(
+                status_code=400, detail="Shortlist could not finish signing in. Start again from the app."
+            )
         if body.approved and approved_scopes != requested_scopes:
             parsed = urlsplit(location)
             query = [(key, value) for key, value in parse_qsl(parsed.query, keep_blank_values=True) if key != "scope"]
@@ -733,6 +741,9 @@ def _rate_limit_registration() -> None:
         raise HTTPException(status_code=429, detail="too many OAuth client registrations")
 
 
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
+
+
 def _safe_redirect_uri(value: str) -> bool:
     try:
         parsed = urlsplit(value)
@@ -740,6 +751,6 @@ def _safe_redirect_uri(value: str) -> bool:
             return False
         if parsed.scheme == "https":
             return True
-        return parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "::1", "localhost"}
+        return parsed.scheme == "http" and parsed.hostname in _LOOPBACK_HOSTS
     except ValueError:
         return False

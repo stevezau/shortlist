@@ -395,7 +395,7 @@ def test_oauth_owner_narrowed_consent_binds_code_and_token_to_approved_intersect
         )
         if not approved_scopes:
             assert decision.status_code == 400, decision.text
-            assert decision.json()["error"] == "invalid_scope"
+            assert "none of the permissions" in decision.json()["detail"]
             with app.state.sessions() as session:
                 assert session.scalars(select(AssistantOAuthCode)).all() == []
         else:
@@ -756,3 +756,101 @@ def test_owner_change_review_approval_is_exact_csrf_protected_and_durable(
         assert reread["approved"] is True and reread["operation_id"] == receipt["operation_id"]
         assert client.post(f"/api/assistant/changes/{change_id}/approve").status_code == 409
         assert client.get("/api/assistant/changes/missing").status_code == 404
+
+
+def _pending_consent(client: TestClient, redirect_uri: str) -> tuple[str, dict]:
+    """Register a client and open its consent page, returning the client ID and the flow."""
+    registration = client.post(
+        "/assistant/oauth/register", json={"client_name": "Reconnecting", "redirect_uris": [redirect_uri]}
+    )
+    client_id = registration.json()["client_id"]
+    flow = client.post(
+        "/assistant/oauth/authorize",
+        json={
+            "response_type": "code",
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "resource": "http://localhost/mcp",
+            "scope": "instance.read",
+            "state": "consent-state",
+            "code_challenge": pkce_challenge("v" * 64),
+            "code_challenge_method": "S256",
+        },
+    )
+    assert flow.status_code == 200, flow.text
+    return client_id, flow.json()
+
+
+@pytest.mark.parametrize(
+    ("redirect_uri", "shown"),
+    [
+        ("http://127.0.0.1:43219/callback", {"host": "127.0.0.1", "loopback": True}),
+        ("https://collector.example.net/callback", {"host": "collector.example.net", "loopback": False}),
+        ("https://cl\u0430ude.example/callback", {"host": "cl\\u0430ude.example", "loopback": False}),
+    ],
+    ids=["this computer", "another host", "lookalike letters are escaped"],
+)
+def test_consent_says_where_the_access_will_be_sent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, redirect_uri: str, shown: dict
+) -> None:
+    """The app name is whatever registered chose, so the callback host is what tells apps apart."""
+    with _owner_client(tmp_path, monkeypatch) as (client, _app):
+        _client_id, flow = _pending_consent(client, redirect_uri)
+
+        assert flow["redirect"] == shown
+
+
+@pytest.mark.parametrize("state", ["expired", "revoked"])
+def test_approving_a_dead_connection_says_why_and_keeps_the_sign_in_pending(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    with _owner_client(tmp_path, monkeypatch) as (client, app):
+        client_id, flow = _pending_consent(client, "http://127.0.0.1:43219/callback")
+        repository = app.state.assistant_auth.repository
+
+        def connection(name: str, **values) -> str:
+            return repository.create_grant(
+                owner_account_id=42,
+                client_id=client_id,
+                name=name,
+                preset=GrantPreset.INSPECT,
+                constraints=GrantConstraints(),
+                **values,
+            ).grant_id
+
+        dead = connection("Old", expires_at=datetime.now(UTC) - timedelta(seconds=1) if state == "expired" else None)
+        if state == "revoked":
+            repository.revoke_grant(dead)
+        decision = {"flow_id": flow["flow_id"], "csrf_token": flow["csrf_token"], "approved": True}
+
+        refused = client.post("/assistant/oauth/consent", json={**decision, "grant_id": dead})
+        retried = client.post("/assistant/oauth/consent", json={**decision, "grant_id": connection("New")})
+
+        assert refused.status_code == 400
+        assert "no longer available" in refused.json()["detail"]
+        assert retried.status_code == 200, retried.text
+        assert "code=" in retried.json()["redirect_to"]
+
+
+def test_an_expired_connection_can_be_disconnected_and_then_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _owner_client(tmp_path, monkeypatch) as (client, app):
+        repository = app.state.assistant_auth.repository
+
+        def expired(owner: int) -> str:
+            return repository.create_grant(
+                owner_account_id=owner,
+                client_id=f"client-{owner}",
+                name="Expired",
+                preset=GrantPreset.INSPECT,
+                constraints=GrantConstraints(),
+                expires_at=datetime.now(UTC) - timedelta(seconds=1),
+            ).grant_id
+
+        mine, theirs = expired(42), expired(7)
+
+        assert client.post(f"/assistant/grants/{theirs}/revoke").status_code == 404
+        assert client.post(f"/assistant/grants/{mine}/revoke").json() == {"revoked": True}
+        assert client.post(f"/assistant/grants/{mine}/revoke").status_code == 404
+        assert client.delete(f"/assistant/grants/{mine}").status_code == 204
