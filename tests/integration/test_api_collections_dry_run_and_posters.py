@@ -145,5 +145,5 @@ def test_a_bug_while_authoring_a_theme_is_not_reported_as_a_missing_person(
 
     r = client.post(f"/api/collections/{explore['row']['id']}/up-next/regenerate", json={"user_id": explore["ann"]})
 
-    assert r.status_code == 502, r.text
+    assert r.status_code == 500, r.text
     assert "no longer on the server" not in r.text
