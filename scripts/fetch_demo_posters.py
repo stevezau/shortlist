@@ -55,6 +55,15 @@ def _resolve(client: httpx.Client, key: str, kind: str, title: str, year: int) -
     return next((r["poster_path"] for r in results if r.get("poster_path")), None)
 
 
+def _download(client: httpx.Client, poster: str, target: Path) -> None:
+    """Save one poster. The file appears only once it is whole, so a failed run is retried by the next."""
+    response = client.get(f"{TMDB_IMAGE}{poster}")
+    response.raise_for_status()
+    partial = target.with_suffix(".part")
+    partial.write_bytes(response.content)
+    partial.replace(target)
+
+
 def main() -> int:
     key = os.environ.get("TMDB_API_KEY", "").strip()
     if not key:
@@ -71,16 +80,21 @@ def main() -> int:
             target = OUT / f"{rating_key}.jpg"
             if target.exists():
                 continue
-            poster = _resolve(client, key, kind, title, year)
-            if poster is None:
-                missing.append(title)
-                continue
-            target.write_bytes(client.get(f"{TMDB_IMAGE}{poster}").content)
+            try:
+                poster = _resolve(client, key, kind, title, year)
+                if poster is None:
+                    missing.append(title)
+                else:
+                    _download(client, poster, target)
+            except httpx.HTTPError as error:
+                # Never the error's own text: it quotes the request URL, which carries the API key.
+                status = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else None
+                missing.append(f"{title} ({f'HTTP {status}' if status else type(error).__name__})")
 
     have = len(list(OUT.glob("*.jpg")))
     print(f"{have}/{len(wanted)} posters in {OUT}")
     if missing:
-        print("no poster found for: " + ", ".join(missing), file=sys.stderr)
+        print("no poster for: " + ", ".join(missing), file=sys.stderr)
     return 1 if missing else 0
 
 
