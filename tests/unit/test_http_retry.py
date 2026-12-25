@@ -39,9 +39,10 @@ class TestGet:
         assert len(calls) == 3 and len(_no_real_sleep) == 2  # two backoffs before the win
 
     def test_gives_up_after_attempts_and_reraises(self, monkeypatch):
-        _responder(monkeypatch, [httpx.ConnectTimeout("down")])
+        calls = _responder(monkeypatch, [httpx.ConnectTimeout("down")])
         with pytest.raises(httpx.ConnectTimeout):
             http_retry.get("http://svc/x", attempts=3)
+        assert len(calls) == 3
 
     def test_retries_429_and_honours_retry_after(self, monkeypatch, _no_real_sleep):
         _responder(monkeypatch, [httpx.Response(429, headers={"Retry-After": "2"}), httpx.Response(200)])
@@ -54,6 +55,11 @@ class TestGet:
         assert http_retry.get("http://svc/x", attempts=3).status_code == 200
         assert len(calls) == 2
 
+    def test_a_caller_can_keep_a_429_for_itself(self, monkeypatch):
+        calls = _responder(monkeypatch, [httpx.Response(429), httpx.Response(200)])
+        r = http_retry.get("http://svc/x", attempts=3, retry_status=http_retry.SERVER_ERROR_STATUS)
+        assert r.status_code == 429 and len(calls) == 1
+
     def test_does_not_retry_a_404(self, monkeypatch):
         calls = _responder(monkeypatch, [httpx.Response(404), httpx.Response(200)])
         r = http_retry.get("http://svc/x", attempts=3)
@@ -63,9 +69,10 @@ class TestGet:
 class TestWrite:
     def test_does_not_retry_a_read_timeout(self, monkeypatch):
         # A read timeout on a POST/PUT may mean the mutation already applied — retrying could double it.
-        _responder(monkeypatch, [httpx.ReadTimeout("maybe applied")])
+        calls = _responder(monkeypatch, [httpx.ReadTimeout("maybe applied")])
         with pytest.raises(httpx.ReadTimeout):
             http_retry.request("POST", "http://svc/x", attempts=3)
+        assert len(calls) == 1
 
     def test_retries_a_connect_error(self, monkeypatch, _no_real_sleep):
         # A connect error proves the request never reached the server, so re-sending is safe.
@@ -83,6 +90,19 @@ class TestWrite:
         assert len(calls_500) == 1
 
 
+class TestAnAddressThatIsNotAUrl:
+    """httpx raises InvalidURL, which is not an HTTPError, so it slipped past every client's handler."""
+
+    @pytest.mark.parametrize(
+        "send", [http_retry.get, lambda url: http_retry.request("POST", url)], ids=["get", "write"]
+    )
+    def test_it_is_an_http_error_that_never_repeats_the_address(self, send, _no_real_sleep):
+        with pytest.raises(httpx.UnsupportedProtocol) as raised:
+            send("http://radarr:78x8/api/v3/movie")
+        assert "78x8" not in str(raised.value)
+        assert _no_real_sleep == []
+
+
 class TestRedact:
     def test_strips_a_plex_token_from_error_text(self):
         from shortlist.engine.clients.http_retry import redact
@@ -96,7 +116,7 @@ class TestRedact:
     def test_strips_service_api_keys_from_error_text(self):
         from shortlist.engine.clients.http_retry import redact
 
-        # Tautulli/OMDb carry `apikey=` in the URL; TMDB carries `api_key=` — both must be scrubbed,
+        # Tautulli/MDBList carry `apikey=` in the URL; TMDB carries `api_key=` — both must be scrubbed,
         # not just the Plex token, or a client that doesn't suppress raise_for_status could leak one.
         tautulli = redact("HTTPError for http://tautulli:8181/api/v2?apikey=DEADBEEFsecret&cmd=x")
         assert "DEADBEEFsecret" not in tautulli
@@ -141,3 +161,39 @@ class TestRedact:
         out = redact(text)
         assert secret not in out
         assert "REDACTED" in out
+
+
+class TestErrorText:
+    """The one reader for a refusal body, shared by the Radarr/Sonarr and Overseerr clients."""
+
+    def test_a_key_crossing_the_limit_is_redacted_whole(self):
+        # Cut first, this leaves a stub too short for the pattern to recognise.
+        key = "sk-ant-" + "A" * 40
+        body = "x" * (http_retry.MAX_ERROR_TEXT - 12) + " " + key
+        text = http_retry.error_text(httpx.Response(502, text=body))
+        assert "sk-ant" not in text
+        assert text.endswith("REDACTED")
+
+    @pytest.mark.parametrize(
+        "response",
+        [
+            pytest.param(httpx.Response(400, text="y" * 1000), id="text"),
+            pytest.param(httpx.Response(400, json={"message": "y" * 1000}), id="object"),
+            pytest.param(httpx.Response(400, json=[{"errorMessage": "y" * 1000}]), id="validation-list"),
+        ],
+    )
+    def test_every_shape_is_cut_to_the_limit(self, response):
+        assert http_retry.error_text(response) == "y" * http_retry.MAX_ERROR_TEXT
+
+    @pytest.mark.parametrize(
+        ("payload", "expected"),
+        [
+            ([{"errorMessage": "already added"}], "already added"),
+            ([{"message": "no profile"}], "no profile"),
+            ({"message": "quota spent"}, "quota spent"),
+            ({"error": "x"}, "{'error': 'x'}"),
+            ([], "[]"),
+        ],
+    )
+    def test_reads_the_servers_own_message(self, payload, expected):
+        assert http_retry.error_text(httpx.Response(400, json=payload)) == expected

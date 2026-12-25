@@ -107,12 +107,15 @@ class TestPing:
             with pytest.raises(SeerrError, match="rejected the API key"):
                 _client().ping()
 
-    def test_the_error_never_carries_the_api_key(self):
+    def test_the_error_never_carries_the_api_key_or_url(self):
+        target = SeerrTarget(url="http://overseerr.test", api_key="SEERR-KEY-CANARY")
+        cause = httpx.ConnectError(f"refused {BASE}/auth/me with X-Api-Key SEERR-KEY-CANARY")
         with respx.mock:
-            respx.get(f"{BASE}/auth/me").mock(side_effect=httpx.ConnectError("nope"))
+            respx.get(f"{BASE}/auth/me").mock(side_effect=cause)
             with pytest.raises(SeerrError) as excinfo:
-                _client().ping()
-        assert "ok" not in str(excinfo.value).replace("Overseerr", "")
+                _client(target=target).ping()
+        message = str(excinfo.value)
+        assert "SEERR-KEY-CANARY" not in message and "overseerr.test" not in message
 
 
 class TestMediaState:
@@ -175,8 +178,8 @@ class TestMediaState:
     def test_show_ids_are_keyed_by_tmdb_not_tvdb(self):
         """The reason this target needs no TVDB crossing at all.
 
-        The fixture's Game of Thrones row carries BOTH ids (tmdb 1399, tvdb 121361); reading the
-        wrong one would silently key the whole show side against a namespace the inbox never uses.
+        A recorded show row carries BOTH a tmdb and a tvdb id; reading the wrong one would silently
+        key the whole show side against a namespace the inbox never uses.
         """
         with respx.mock:
             respx.get(f"{BASE}/media").mock(return_value=httpx.Response(200, json=_media_page()))
@@ -222,6 +225,35 @@ class TestMediaState:
             seerr_mod.logger.remove(sink)
         assert state == {}
         assert any("mediaType" in line for line in lines)
+
+    @pytest.mark.parametrize(
+        "usable,unusable,level",
+        [(1, 3, "WARNING"), (2, 2, "DEBUG"), (3, 1, "DEBUG")],
+        ids=["most-unusable", "exactly-half", "a-few"],
+    )
+    def test_unusable_rows_are_warned_about_only_past_half(self, usable, unusable, level):
+        results = [{"mediaType": "movie", "tmdbId": i, "status": 5} for i in range(usable)]
+        results += [{"tmdbId": 100 + i, "status": 5} for i in range(unusable)]
+        levels: list[str] = []
+        sink = seerr_mod.logger.add(
+            lambda m: levels.append(m.record["level"].name), level="DEBUG", filter=lambda r: "mediaType" in r["message"]
+        )
+        try:
+            with respx.mock:
+                respx.get(f"{BASE}/media").mock(
+                    return_value=httpx.Response(200, json={"pageInfo": {"pages": 1}, "results": results})
+                )
+                _client().media_state()
+        finally:
+            seerr_mod.logger.remove(sink)
+        assert levels == [level]
+
+    def test_status_6_is_not_a_known_state(self):
+        """6 means blocklisted on one product and deleted on another, so it says nothing."""
+        rows = {"pageInfo": {"pages": 1}, "results": [{"mediaType": "movie", "tmdbId": 1, "status": 6}]}
+        with respx.mock:
+            respx.get(f"{BASE}/media").mock(return_value=httpx.Response(200, json=rows))
+            assert _client().media_state() == {}
 
     def test_state_is_fetched_once_per_client(self):
         """The run's reconcile and the send's presence check must not walk the library twice."""
@@ -287,6 +319,15 @@ class TestUsers:
         # No `permissions` at all reads as no auto-approval — the cautious direction, since the
         # screen uses it to promise whether a title starts downloading.
         assert all(not u["auto_approve_movies"] and not u["auto_approve_tv"] for u in users)
+
+
+class TestAForbiddenUserReadNamesItsPermission:
+    @pytest.mark.parametrize("method", ["users", "user_identities"])
+    def test_listing_accounts_needs_manage_users(self, method):
+        with respx.mock:
+            respx.get(f"{BASE}/user").mock(return_value=httpx.Response(403, json={"message": "no"}))
+            with pytest.raises(SeerrError, match="Manage Users permission"):
+                getattr(_client(), method)()
 
 
 class TestRequestTitle:
@@ -1007,8 +1048,97 @@ class TestRecentlyCompleted:
         assert route.call_count == 1
         assert [r["id"] for r in got] == [753, 752, 751]
 
+    def test_a_row_with_no_date_is_not_called_recent(self):
+        rows = [{"id": 2, "updatedAt": "2026-09-11T00:00:00.000Z"}, {"id": 1}]
+        page = {"pageInfo": {"results": 2}, "results": rows}
+        with respx.mock:
+            respx.get(f"{BASE}/request").mock(return_value=httpx.Response(200, json=page))
+            assert [r["id"] for r in _client().recently_completed(self.SINCE)] == [2]
+
+    def test_recently_completed_stops_at_the_page_cap_and_says_so(self):
+        client = _client()
+        client._PAGE_SIZE, client._RECENT_MAX_PAGES = 1, 2
+        full = {"pageInfo": {"pages": 99}, "results": [{"id": 1, "updatedAt": "2026-09-11T00:00:00.000Z"}]}
+        lines: list[str] = []
+        sink = seerr_mod.logger.add(lines.append, level="WARNING", format="{message}")
+        try:
+            with respx.mock:
+                route = respx.get(f"{BASE}/request").mock(return_value=httpx.Response(200, json=full))
+                got = client.recently_completed(self.SINCE)
+        finally:
+            seerr_mod.logger.remove(sink)
+        assert route.call_count == 2 and len(got) == 2
+        assert any("2-page safety cap" in line for line in lines)
+
     def test_recently_completed_rejects_malformed_page(self):
         with respx.mock:
             respx.get(f"{BASE}/request").mock(return_value=httpx.Response(200, json={"message": "nope"}))
             with pytest.raises(SeerrError):
                 _client().recently_completed(self.SINCE)
+
+    def test_a_server_that_caps_take_is_still_walked_to_the_end(self):
+        page = _fixture("overseerr_requests_page.json")
+        rows = page["results"][:3]
+        info = {"pageInfo": {"results": len(rows)}}
+        with respx.mock:
+            route = respx.get(f"{BASE}/request").mock(
+                side_effect=[
+                    httpx.Response(200, json={**info, "results": rows[:2]}),
+                    httpx.Response(200, json={**info, "results": rows[2:]}),
+                ]
+            )
+            got = _client().recently_completed(self.SINCE)
+        assert [r["id"] for r in got] == [r["id"] for r in rows]
+        assert [c.request.url.params["skip"] for c in route.calls] == ["0", "2"]
+
+
+class TestAReplyThatDoesNotConfirmTheRequest:
+    """A 2xx is not proof: only a reply carrying the new request's id is. Anything else is the uncertain
+    `error` outcome, never `requested`, which would block the title from ever being asked for again."""
+
+    def _file(self, reply: httpx.Response) -> str:
+        with respx.mock:
+            respx.get(f"{BASE}/media").mock(
+                return_value=httpx.Response(200, json={"pageInfo": {"pages": 1}, "results": []})
+            )
+            respx.post(f"{BASE}/request").mock(return_value=reply)
+            with pytest.raises(SeerrError) as raised:
+                _client().request_title(603, MediaType.MOVIE, dry_run=False)
+        return str(raised.value)
+
+    def test_a_proxy_page_answering_200_is_not_a_filed_request(self):
+        assert "non-JSON body" in self._file(httpx.Response(200, text="<html>sign in</html>"))
+
+    def test_a_reply_without_a_request_id_carries_the_apps_own_message(self):
+        message = self._file(httpx.Response(202, json={"message": "No seasons available to request"}))
+        assert "No seasons available to request" in message
+
+
+class TestAFailedBlocklistReadIsSaid:
+    """Failing open is deliberate. Doing it without a word, when the app has the feature, is not."""
+
+    def _warnings(self, status: int) -> list[str]:
+        lines: list[str] = []
+        sink = seerr_mod.logger.add(lines.append, level="WARNING", format="{message}")
+        try:
+            with respx.mock:
+                respx.get(f"{BASE}/blocklist").mock(return_value=httpx.Response(status))
+                respx.get(f"{BASE}/blacklist").mock(return_value=httpx.Response(status))
+                assert _client().blocklisted() == set()
+        finally:
+            seerr_mod.logger.remove(sink)
+        return lines
+
+    def test_a_missing_permission_is_warned_about_by_name(self):
+        (line,) = self._warnings(403)
+        assert "View Blocklist" in line
+
+    def test_a_build_with_no_blocklist_stays_quiet(self):
+        assert self._warnings(404) == []
+
+
+def test_a_server_address_that_is_not_a_url_reads_as_unreachable():
+    client = SeerrClient(SeerrTarget(url="http://overseerr.test:78x8", api_key="ok"))
+
+    with pytest.raises(SeerrError, match="Overseerr unreachable"):
+        client.ping()

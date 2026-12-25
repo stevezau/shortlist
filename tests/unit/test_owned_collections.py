@@ -4,7 +4,7 @@ Pins the ownership filter directly (the endpoint test fakes the whole client): o
 labelled collections are returned, foreign (Kometa) and unlabelled ones are skipped, one entry each.
 """
 
-from shortlist.engine.clients.plex_pms import PlexClient
+from shortlist.engine.clients.plex_pms import PlexClient, owner_labels
 from tests.unit.plex_fakes import FakeColl
 
 
@@ -26,9 +26,11 @@ def test_lists_only_shortlist_labelled_collections_one_entry_each():
     client = _client(
         {
             movies: [
-                FakeColl("Picked for You", ["Shortlist_sarah"], 1),  # Plex title-cases labels
+                # A real private row carries the constant and group labels too; Plex title-cases them all.
+                FakeColl("Picked for You", ["Shortlist", "Shortlistgroup_0_1", "Shortlist_sarah"], 1),
                 FakeColl("Kometa Genre", ["kometa"], 2),  # foreign -> excluded
                 FakeColl("No labels", [], 3),  # unlabelled -> excluded
+                FakeColl("No owner", ["Shortlist", "Shortlistgroup_0_1"], 5),  # names nobody -> excluded
             ],
             tv: [FakeColl("Everyone", ["Shortlist__shared_all"], 4)],  # shared row -> included
         }
@@ -36,7 +38,7 @@ def test_lists_only_shortlist_labelled_collections_one_entry_each():
 
     out = client.list_owned_collections("shortlist")
 
-    assert {r["title"] for r in out} == {"Picked for You", "Everyone"}  # foreign + unlabelled skipped
+    assert {r["title"] for r in out} == {"Picked for You", "Everyone"}  # foreign, unlabelled and ownerless skipped
     assert next(r for r in out if r["title"] == "Picked for You") == {
         "library": "Movies",
         "title": "Picked for You",
@@ -45,3 +47,10 @@ def test_lists_only_shortlist_labelled_collections_one_entry_each():
     }
     # Shared collections are returned too (their label starts with the same prefix).
     assert next(r for r in out if r["title"] == "Everyone")["label"] == "Shortlist__shared_all"
+
+
+def test_an_owner_label_is_the_prefix_and_its_underscore_and_every_one_is_returned():
+    names = ["shortlist", "Shortlist_sarah", "Shortlistgroup_0_1", "kometa", "shortlist__shared_all"]
+
+    assert owner_labels(names) == ["Shortlist_sarah", "shortlist__shared_all"]
+    assert owner_labels(["Shortlist", "shortlistgroup_0_1"]) == []

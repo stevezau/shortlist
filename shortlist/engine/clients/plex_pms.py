@@ -21,10 +21,12 @@ import uuid
 import xml.etree.ElementTree as ET
 from bisect import bisect_left
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Set as AbstractSet
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from itertools import pairwise
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
@@ -40,6 +42,9 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from shortlist.engine.clients import http_retry
+from shortlist.engine.clients.guids import parse_tmdb_guid
+from shortlist.engine.clients.title_marker import has_marker as has_shortlist_marker
+from shortlist.engine.clients.title_marker import log_title, marker_account
 from shortlist.engine.models import (
     GROUP_LABEL_PREFIX,
     LABEL_PREFIX,
@@ -155,19 +160,8 @@ class SectionNotShared(RuntimeError):
 
     Not a failure: the owner simply hasn't shared that library with them, so "nothing watched there"
     is the *correct* answer, not a degraded one. Callers must treat it as a skip rather than an
-    unreadable section — see `PlexPMS.watched_titles`.
+    unreadable section — see `PlexClient.watched_titles`.
     """
-
-
-# Shortlist's invisible per-account title marker is exactly 64 zero-width chars (see
-# delivery.row_marker). Checked locally here rather than imported to avoid a delivery↔client import
-# cycle; the two definitions must stay in lockstep.
-_MARKER_CHARS = ("\u200b", "\u200c")
-
-
-def has_shortlist_marker(title: str) -> bool:
-    suffix = title[-64:]
-    return len(suffix) == 64 and all(c in _MARKER_CHARS for c in suffix)
 
 
 SENTINEL_TITLE_PREFIX = "Shortlist privacy check "
@@ -180,8 +174,37 @@ def sentinel_title() -> str:
     return f"{SENTINEL_TITLE_PREFIX}{uuid.uuid4().hex[:8]}"
 
 
+def is_sentinel_title(title: str) -> bool:
+    """Whether a title is one `sentinel_title` made. Never proof enough to delete (see `_is_sentinel`)."""
+    suffix = title.removeprefix(SENTINEL_TITLE_PREFIX)
+    return title.startswith(SENTINEL_TITLE_PREFIX) and _SENTINEL_SUFFIX.fullmatch(suffix) is not None
+
+
+def _is_ours_by_title(title: str) -> bool:
+    """Whether a title alone says Shortlist made the collection: a row's marker or a privacy check's name."""
+    return has_shortlist_marker(title) or is_sentinel_title(title)
+
+
 def _label_names(collection: Collection) -> list[str]:
     return [tag.tag for tag in collection.labels if tag is not None]
+
+
+def owner_labels(names: Iterable[str], prefix: str = LABEL_PREFIX) -> list[str]:
+    """Every label among ``names`` that makes a collection one person's (or one shared) row of ours.
+
+    ``{prefix}_`` with the underscore (rule 4): the constant ``shortlist`` label and the ``shortlistgroup_``
+    labels name no owner. All of them, because a collection can carry more than one.
+    """
+    wanted = f"{prefix}_".lower()
+    return [name for name in names if name.lower().startswith(wanted)]
+
+
+def _rating_key(collection: Collection) -> int:
+    """The ratingKey of a collection Plex listed. plexapi types it as optional; a listed one always has it."""
+    key = collection.ratingKey
+    if key is None:
+        raise ValueError("Plex listed a collection with no ratingKey")
+    return int(key)
 
 
 def _tag_name(title: str) -> str:
@@ -266,17 +289,17 @@ def _show_was_watched(el: ET.Element) -> bool:
 
 
 #: The identifier family Plex gives a COLLECTION's hub. Prefix only, and deliberately NOT a format.
-#: The two shapes recorded off a real PMS disagree about everything after it:
+#: The two shapes recorded from `/hubs` disagree about everything after it:
 #: `custom.collection.1.527794.527794` (section id, and the ratingKey DOUBLED —
 #: `pms_hubs_shared_account.json`, PMS 1.43.3) and `custom.collection.571285` (no section id at all —
 #: `pms_hubs_home.json`). plexapi's own `custom.collection.<sectionID>.<ratingKey>` (`collection.py`,
-#: `visibility()`) is what it SYNTHESIZES when a hub is missing, and matches neither capture — so
+#: `visibility()`) is what it SYNTHESIZES when a hub is missing, and matches neither `/hubs` capture — so
 #: anything stricter than the family name rejects a real collection and silently disables the guard.
 #: Built-ins are a different family (`home.television.recentlyadded`, `movie.recentlyadded`).
 #:
-#: Both captures are `hubIdentifier` on `/hubs`, not `identifier` on `/hubs/sections/<key>/manage`,
-#: which is what this actually reads — hence the fail-open note below. (The `custom.collection~68`
-#: and bare `custom.collection` strings in those fixtures are `context` values, a different field.)
+#: Those are `hubIdentifier` on `/hubs`. The `identifier` on `/hubs/sections/<key>/manage`, which is what
+#: this reads, is `custom.collection.<sectionID>.<ratingKey>` (`pms_managed_hubs.xml.txt`). The
+#: `custom.collection~68` and bare `custom.collection` strings in the `/hubs` captures are `context` values.
 _COLLECTION_HUB_PREFIX = "custom.collection"
 
 
@@ -289,11 +312,9 @@ def is_collection_hub(hub) -> bool:
     SHORT; a truncated one would reclassify a real collection as a built-in and wave through the very
     burial issue #106 is about. The identifier travels on the hub itself, so neither applies.
 
-    FAILS OPEN, and that is the intended direction. No fixture records
-    ``/hubs/sections/<key>/manage`` itself (plex-safety rule 11) — the identifier captures we have are
-    from ``/hubs`` — so if that endpoint ever names a collection differently this returns False, the
-    hub reads as a built-in, and the row is placed exactly as it was before issue #106 was fixed. That
-    is the old bug back, never a placement that works being refused.
+    The manage listing is recorded (`pms_managed_hubs.xml.txt`, `pms_managed_hub_renamed_collection.json`)
+    and names a collection with this family. `place_rows` finds our own rows through this function, so an
+    identifier it does not recognise means that row is not found and not placed.
     """
     return str(getattr(hub, "identifier", "") or "").startswith(_COLLECTION_HUB_PREFIX)
 
@@ -316,7 +337,7 @@ def hub_rating_key(hub) -> int | None:
     return int(last) if last.isdigit() else None
 
 
-def displaced_rows(current: list[str], wanted: list[str], ours: set[str]) -> list[str]:
+def displaced_rows(current: list[str], wanted: list[str], ours: AbstractSet[str]) -> list[str]:
     """The hubs of ours that were out of place before a pass, in wanted order.
 
     ``current`` and ``wanted`` hold the same hubs. A bottom-build re-sends every one of them, so what it
@@ -369,7 +390,7 @@ def displaced_rows(current: list[str], wanted: list[str], ours: set[str]) -> lis
     return [ident for ident in wanted if ident in ours and out_of_place(ident)]
 
 
-def _nearest_foreign_above(order: list[str], ours: set[str]) -> dict[str, str | None]:
+def _nearest_foreign_above(order: list[str], ours: AbstractSet[str]) -> dict[str, str | None]:
     """For each hub of ours, the closest hub above it that is not ours (None at the top)."""
     nearest: dict[str, str | None] = {}
     last: str | None = None
@@ -408,14 +429,11 @@ def can_anchor(hub) -> bool:
     offers one that will be refused. This rule has been rewritten three times over issue #106 with the
     two copies kept in step by hand, which is a function's job, not a reviewer's.
 
-    It used to read `not is_collection_hub(hub) or is_promoted(hub)` — every built-in usable whatever
-    its flags, on the reasoning that refusing "Recently Released" as an anchor would be the worse
-    bug. It was the worse bug: a built-in the owner switched off in Manage Recommendations reads
-    unpromoted (recorded, `pms_managed_hubs.xml.txt`), `place_rows` builds its backbone from promoted
-    hubs only, so the block spliced onto that anchor left the arrangement entirely — and the pass then
-    compared the backbone with itself, agreed, and answered "already in place" every night with no
-    warning. Refusing it says so out loud instead — `place_rows` names it in `refused`, and the
-    pipeline audits one record per refused anchor into the events feed.
+    A built-in is not exempt: one the owner switched off in Manage Recommendations reads unpromoted
+    (recorded, `pms_managed_hubs.xml.txt`), and `place_rows` builds its backbone from promoted hubs only, so a
+    block spliced onto it would leave the arrangement and the pass would still answer "already in place". An
+    unusable anchor is refused out loud: `place_rows` names it in `refused`, and the pipeline audits one record
+    per refused anchor into the events feed (issue #106).
     """
     return is_promoted(hub)
 
@@ -439,40 +457,149 @@ def _surface_flags(hub) -> tuple[bool, bool, bool]:
     )
 
 
+@dataclass(frozen=True)
+class ShelfHub:
+    """One managed hub of a library's Recommended shelf, as read."""
+
+    identifier: str
+    title: str
+    #: On any surface (`is_promoted`). A hub that is not has no position anyone sees.
+    promoted: bool
+    #: Whether a row can be placed against it (`can_anchor`).
+    anchorable: bool
+    #: The ratingKey of OUR collection behind it, or None.
+    row_key: int | None
+
+
+@dataclass(frozen=True)
+class ShelfPlan:
+    """The arrangement `plan_shelf` wants."""
+
+    #: Identifiers of the hubs being arranged, top first. A hub on no shelf is not in it.
+    wanted: list[str]
+    #: Our rows being placed. Empty when there is nothing to place.
+    spliced: frozenset[str]
+    #: Names of the anchors actually placed against, and of the ones that could not be used.
+    anchors: list[str]
+    refused: list[str]
+
+
+def _row_keys(value: object) -> frozenset[object]:
+    """The ratingKeys of a ``("rows", …)`` entry of a shelf sequence."""
+    if not isinstance(value, Iterable):
+        raise TypeError(f"a shelf row block holds ratingKeys, not {type(value).__name__}")
+    return frozenset(value)
+
+
+def _anchor_title(value: object) -> str:
+    """The hub title an anchor entry of a shelf sequence names."""
+    if not isinstance(value, str):
+        raise TypeError(f"a shelf anchor is named by its title, not {type(value).__name__}")
+    return value
+
+
+def plan_shelf(shelf: list[ShelfHub], sequence: list[tuple[str, object]]) -> ShelfPlan:
+    """Where every hub should sit for ``sequence`` to hold. Pure: reads nothing, moves nothing.
+
+    Args:
+        shelf: The hubs in their current order.
+        sequence: As `PlexClient.place_rows` takes it.
+    """
+    rows = {n: _row_keys(value) for n, (kind, value) in enumerate(sequence) if kind == "rows"}
+    anchor_names = {n: _anchor_title(value) for n, (kind, value) in enumerate(sequence) if kind in ANCHOR_KINDS}
+    ours_keys = {key for keys in rows.values() for key in keys}
+    ours_here = {h.identifier for h in shelf if h.row_key in ours_keys and h.promoted}
+
+    #: Our rows, grouped as the sequence asks and each group in its CURRENT shelf order — the
+    #: order inside a row is one collection per person and nobody sees anyone else's, so
+    #: re-sorting it would be writes nobody asked for.
+    blocks: dict[int, list[str]] = {
+        n: [h.identifier for h in shelf if h.row_key in keys and h.promoted] for n, keys in rows.items()
+    }
+
+    # Every named anchor has to actually be on the shelf. A collection promoted nowhere names
+    # no position a viewer can see, so following it buries the row (issue #106); refused here
+    # rather than silently reinterpreted. The same holds for a built-in (see `can_anchor`).
+    anchor_ident: dict[str, str] = {}
+    # Anchors we cannot use, BY NAME. Giving up on the whole library for one unusable anchor would
+    # let a single row pointed at a hub the owner had switched off in Manage Recommendations stop
+    # every other row here from being placed. So an unusable anchor costs that row its placement
+    # and nothing else, and each name is audited on its own.
+    refused: list[str] = []
+    for value in anchor_names.values():
+        if value in anchor_ident or value in refused:
+            continue
+        hit = next((h for h in shelf if h.title == value and h.identifier not in ours_here and h.anchorable), None)
+        if hit is None:
+            refused.append(value)
+            continue
+        # Keyed by IDENTIFIER from here on. Splicing by title would attach the block to
+        # whichever hub shares that title first in shelf order — not necessarily the one just
+        # validated as being on a shelf.
+        anchor_ident[value] = hit.identifier
+
+    # The backbone is every hub that is not ours, in the order the shelf already has them, so
+    # a co-managing tool's rows keep their own arrangement. Our blocks are spliced in at the
+    # point the owner named; a block with no anchor before it goes to the very top.
+    after_anchor: dict[str, list[str]] = {}
+    before_anchor: dict[str, list[str]] = {}
+    seen_anchor = ""
+    seen_before = False
+    leading: list[str] = []
+    unusable = False
+    for n, (kind, _) in enumerate(sequence):
+        if kind == TOP:
+            seen_anchor, seen_before, unusable = "", False, False
+        elif kind in ANCHOR_KINDS:
+            unusable = anchor_names[n] in refused
+            if unusable:
+                continue
+            seen_anchor = anchor_ident[anchor_names[n]]
+            seen_before = kind == "anchor_before"
+            (before_anchor if seen_before else after_anchor).setdefault(seen_anchor, [])
+        elif unusable:
+            continue  # its landmark is on no shelf, so leave these rows exactly where they are
+        elif not seen_anchor:
+            leading += blocks[n]
+        elif seen_before:
+            before_anchor[seen_anchor] += blocks[n]
+        else:
+            after_anchor[seen_anchor] += blocks[n]
+
+    # Rows we are actually placing. A row of ours whose anchor was REFUSED is not one of
+    # them, and it falls through to the backbone below — so it keeps its position relative to
+    # the hubs we do not move, exactly like a co-managing tool's row, instead of dropping out
+    # of the arrangement altogether and stranding itself between an anchor and its row.
+    spliced = frozenset(
+        ident for block in (leading, *before_anchor.values(), *after_anchor.values()) for ident in block
+    )
+    arrangement = list(leading)
+    for hub in shelf:
+        ident = hub.identifier
+        if ident in spliced:
+            continue
+        if not hub.promoted:
+            # Promoted nowhere, so on no shelf at all. Arranging it spends a write on a hub we
+            # do not own for a position nobody can see.
+            continue
+        arrangement += before_anchor.pop(ident, [])
+        arrangement.append(ident)
+        arrangement += after_anchor.pop(ident, [])
+    # First occurrence wins. An identifier listed TWICE — two row slugs sharing one collection
+    # in the delivery ledger — can never match the comparison in `place_rows`, which sees each hub
+    # once, so the pass rebuilt the whole shelf on every attempt and still answered `verified: False`.
+    return ShelfPlan(
+        wanted=list(dict.fromkeys(arrangement)),
+        spliced=spliced,
+        anchors=list(anchor_ident),
+        refused=refused,
+    )
+
+
 def _collection_key(collection: Collection) -> int | None:
     """A collection's ratingKey as an int, or None when the listing carries none."""
     key = getattr(collection, "rating_key", None) or getattr(collection, "ratingKey", None)
     return int(key) if key is not None else None
-
-
-def _marker_account(title: str) -> int | None:
-    """The Plex account id this title's marker encodes, or None if it carries no marker.
-
-    The local twin of ``delivery.marker_account`` — same reason ``_MARKER_CHARS`` is duplicated above:
-    ``delivery`` imports from this module, so importing it back is a cycle. Kept as one function
-    rather than inlined twice; ``log_title`` reads it too.
-    """
-    if not has_shortlist_marker(title):
-        return None
-    suffix = title[-64:]
-    return sum((1 << bit) for bit, c in enumerate(suffix) if c == _MARKER_CHARS[1])
-
-
-def log_title(title: str) -> str:
-    """A collection title fit for a LOG LINE — never for matching or writing to Plex.
-
-    The per-account marker is 64 zero-width characters, so a raw title renders as
-    `✨ Movies Picked for You` followed by 64 invisible chars. Every delivery, promote and ordering
-    line carried them: the log looked corrupted, wrapped absurdly, and — worst — two users' rows were
-    IMPOSSIBLE to tell apart by eye, because the only thing distinguishing them is invisible.
-
-    Strip the marker and print the account id it encodes instead. Same information, legible, and
-    actually more useful: you can now see whose row a line is about.
-    """
-    account = _marker_account(title)
-    if account is None:
-        return title
-    return f"{title[:-64]} [acct {account}]"
 
 
 def _library_titles(items: list, section: LibrarySection) -> list[LibraryTitle]:
@@ -503,17 +630,9 @@ def _section_media_type(section: LibrarySection) -> MediaType:
 
 
 def _tmdb_guid(item) -> int | None:
-    """The item's TMDB id, or None. The one place the ``tmdb://`` guid grammar lives."""
-    for guid in getattr(item, "guids", []):
-        if guid.id.startswith("tmdb://"):
-            try:
-                return int(guid.id.removeprefix("tmdb://"))
-            except ValueError:
-                # A malformed guid must not raise out of a whole section scan — every other
-                # tolerant spot in this file (label parsing, watched-item ids) skips a bad row
-                # rather than failing the caller; this one didn't, and one bad guid killed it.
-                continue
-    return None
+    """The item's TMDB id, or None."""
+    ids = (parse_tmdb_guid(guid.id) for guid in getattr(item, "guids", []))
+    return next((tmdb_id for tmdb_id in ids if tmdb_id is not None), None)
 
 
 # A PMS call slower than this is logged at WARNING (the rest are DEBUG-timed). Delivery reads on a
@@ -563,7 +682,7 @@ def _retrying_session() -> requests.Session:
         connect=3,
         read=3,
         status=3,
-        backoff_factor=1.5,  # waits ~0s, 1.5s, 3s between tries
+        backoff_factor=1.5,  # waits 0s, ~3s, ~6s between tries
         # urllib3 defaults this to 0.0 — no jitter at all. Every parallel user shares one PMS, so a
         # 429 or a slow read hits them together and they would otherwise retry in step.
         backoff_jitter=0.5,
@@ -590,18 +709,23 @@ _PMS_TIMEOUTS = (
 #: exactly 10.0s while that very collection served eight GETs and a children read as 200 either
 #: side of it — but it arrives as a `BadRequest`, not a timeout, so the retry ladder never saw it
 #: and one wobble failed a whole user for the run.
-_PMS_SERVER_ERROR_PREFIXES = ("(500)", "(502)", "(503)", "(504)")
+_PMS_SERVER_ERROR_STATUSES = frozenset({500, 502, 503, 504})
 
 
-def _is_transient_pms_error(error: BaseException) -> bool:
-    """Whether a plexapi exception is a server-side wobble worth repeating.
+def plex_status(error: BaseException) -> int | None:
+    """The HTTP status a plexapi exception carries, or None.
 
     Anchored on the LEADING token, never ``"500" in``: plexapi formats the message as
     ``f'({status}) {codename}; {url} {errtext}'`` and that url carries the collection's own
-    ratingKey, so a substring test matches keys like 1500 or 45002 — the mistake that once swallowed
-    500s and 401s in ``delivery.rename_or_keep``.
+    ratingKey, so a substring test matches keys like 1500 or 45002, and would swallow a 500 or 401.
     """
-    return str(error).startswith(_PMS_SERVER_ERROR_PREFIXES)
+    match = re.match(r"\((\d{3})\)", str(error))
+    return int(match.group(1)) if match else None
+
+
+def _is_transient_pms_error(error: BaseException) -> bool:
+    """Whether a plexapi exception is a server-side wobble worth repeating."""
+    return plex_status(error) in _PMS_SERVER_ERROR_STATUSES
 
 
 # How many times `place_rows` will re-read the managed shelf and re-place whatever did not end
@@ -672,14 +796,15 @@ def _retry_idempotent(
     """Retry an IDEMPOTENT PMS mutation (promotion, or a delivery collection upsert) on a read/connect
     timeout OR a 5xx, backing off between tries.
 
-    A busy PMS expresses the same overload two ways — it drops the connection, or it answers 500 —
-    and only the first used to be retried. Both mean "try again", and neither says the request was
-    wrong; a 4xx still raises on the first attempt so a genuine rejection is never repeated.
+    A busy PMS expresses the same overload two ways: it drops the connection, or it answers 500. Both
+    mean "try again", and neither says the request was wrong; a 4xx still raises on the first attempt so a
+    genuine rejection is never repeated.
 
     The requests-level ``Retry`` only covers GETs, so every caller here has to carry its own reason
     to be safe to repeat, and they are not all the same reason:
 
-    * promotion — hide + hub visibility is the same state re-applied, so a repeat is a no-op;
+    * promotion and demotion — hide + hub visibility is the same state re-applied, so a repeat is a no-op;
+    * a collection delete — the retry of one that had landed answers NotFound, covered by ``already_done``;
     * ``addItems`` — one PUT with SET semantics, so re-adding a member changes nothing;
     * a per-item removal — see ``_remove_items``; the repeat is bounded to the one item that failed,
       and ``already_done`` covers the item the failed attempt had in fact removed;
@@ -687,8 +812,8 @@ def _retry_idempotent(
       writes the identical set;
     * poster upload/reset — last write wins.
 
-    At scale a busy PMS pushes these into read timeouts, and one un-retried timeout used to fail the
-    whole user (a large production server 48-user rollout, 2026-07-18). The backoff also gives the server air.
+    At scale a busy PMS pushes these into read timeouts, and without a retry one timeout fails the whole
+    user (seen on a large production server, 48 users, 2026-07-18). The backoff also gives the server air.
 
     ``already_done`` is the exception type meaning "the thing you asked for is already true" on a
     RETRY — never on the first attempt, where it is a genuine surprise worth raising. ``retrying``
@@ -917,18 +1042,18 @@ class PlexClient:
             self._collections_cache[section.key] = section.collections()
         return self._collections_cache[section.key]
 
-    def _invalidate_collections(self) -> None:
-        """Drop the collection-list cache so the next read re-fetches from the PMS. Delete uses this
-        (a removed collection must vanish from the list); create instead APPENDS to keep the cache warm
-        (see ``create_collection``) — so the cache is a complete mirror of the server's shortlist rows
-        WITHIN a single (single-flight) run, but the privacy sync still forces a fresh read of its own
-        (``invalidate_collections_cache`` before its enumeration) rather than trusting that."""
-        self._collections_cache.clear()
+    def invalidate_collections_cache(self, section_key: int | None = None) -> None:
+        """Make the next collection read hit the PMS: for one library, or for every library with no key.
 
-    def invalidate_collections_cache(self) -> None:
-        """Public: force the next collection read to hit the PMS. The privacy sync calls this so its
-        row enumeration is a genuine fresh server read, never the in-process (warm) cache."""
-        self._invalidate_collections()
+        A delete passes its library (a removed collection must vanish from that list); create instead APPENDS
+        to keep the cache warm (see ``create_collection``). The privacy sync passes nothing, so its row
+        enumeration is a genuine fresh server read, never the in-process cache.
+        """
+        if section_key is None:
+            self._collections_cache.clear()
+            return
+        for key in [k for k in self._collections_cache if str(k) == str(section_key)]:
+            del self._collections_cache[key]
 
     def sections_by_type(self) -> dict[MediaType, LibrarySection]:
         """One representative library per media type — used for cold-start discovery, NOT for
@@ -942,7 +1067,7 @@ class PlexClient:
         """
         by_type: dict[MediaType, LibrarySection] = {}
         for section in sorted(self.sections(), key=lambda s: int(s.key)):
-            kind = MediaType.MOVIE if section.type == "movie" else MediaType.SHOW
+            kind = _section_media_type(section)
             by_type.setdefault(kind, section)
         return by_type
 
@@ -1144,13 +1269,13 @@ class PlexClient:
         """Every collection in the movie and TV libraries that a season may read its films from.
 
         Read-only, like everything a season does with a collection Shortlist does not own (#137 D6,
-        plex-safety rule 4). Shortlist's own rows are never offered: a row reading another row's picks
-        would feed itself.
+        plex-safety rule 4). Shortlist's own collections are never offered: a row reading another row's picks
+        would feed itself, and a leftover privacy check is deleted by the next run that checks.
         """
         found = []
         for section in self.sections():
             for collection in self._section_collections(section):
-                if has_shortlist_marker(collection.title):
+                if _is_ours_by_title(collection.title):
                     continue
                 found.append(
                     LibraryCollection(
@@ -1175,7 +1300,11 @@ class PlexClient:
             try:
                 episodes = int(section.totalViewSize(libtype="episode", includeCollections=False))
             except Exception as exc:
-                logger.warning("smart collection check skipped for library {}: {}", section.title, exc)
+                logger.warning(
+                    "smart collection check skipped for library {}: {}",
+                    section.title,
+                    http_retry.redact(f"{type(exc).__name__}: {exc}"),
+                )
                 continue
             if episodes <= MIN_EPISODES_FOR_SLOW_RULE:
                 continue
@@ -1208,7 +1337,7 @@ class PlexClient:
             (
                 c
                 for c in self._section_collections(section)
-                if not has_shortlist_marker(c.title) and _tag_name(c.title) == wanted
+                if not _is_ours_by_title(c.title) and _tag_name(c.title) == wanted
             ),
             None,
         )
@@ -1230,17 +1359,25 @@ class PlexClient:
     def search_titles(self, query: str, limit: int = 10) -> list[LibraryTitle]:
         """Titles in the movie and TV libraries whose name contains ``query`` — the season editor's film search.
 
-        Plex's ``title=`` is a substring match (tests/fixtures/pms_section_title_search.xml.txt). Each library
-        is asked for at most ``limit``, and a title two libraries hold (a 4K one and an HD one) is listed once.
+        Plex's ``title=`` is a substring match (tests/fixtures/pms_section_title_search.xml.txt). Every library
+        is asked for at most ``limit``, then an exact name is listed first and a name starting with ``query`` next,
+        so one library full of looser matches cannot push them out. A title two libraries hold (a 4K one and an
+        HD one) is listed once.
         """
         query = query.strip()
+        if not query:
+            return []
         found: dict[tuple[int, MediaType], LibraryTitle] = {}
         for section in self.sections():
-            if not query or len(found) >= limit:
-                break
             for title in _library_titles(section.search(title=query, maxresults=limit), section):
                 found.setdefault((title.tmdb_id, title.media_type), title)
-        return list(found.values())[:limit]
+        wanted = query.casefold()
+
+        def closeness(title: LibraryTitle) -> int:
+            name = title.title.casefold()
+            return 0 if name == wanted else 1 if name.startswith(wanted) else 2
+
+        return sorted(found.values(), key=closeness)[:limit]
 
     def owned_collections(self, label_prefix: str = "shortlist") -> dict[str, OwnedRow]:
         """Map slug -> OwnedRow for every shortlist-owned collection, across every library.
@@ -1251,20 +1388,17 @@ class PlexClient:
         hid a real leak: only the last collection was seen while two other
         rows were visible to everyone.
         """
-        prefix = f"{label_prefix}_".lower()
         owned: dict[str, OwnedRow] = {}
         for section in self.sections():
             for collection in self._section_collections(section):
-                for label in collection.labels:
-                    if label.tag.lower().startswith(prefix):
-                        slug = label.tag[len(prefix) :].lower()
-                        row = owned.setdefault(slug, OwnedRow(label=label.tag))
-                        row.rating_keys.append(collection.ratingKey)
-                        row.section_types.add(section.type)
-                        row.group_labels.append(
-                            frozenset(name.lower() for name in _label_names(collection) if is_group_label(name))
-                        )
-                        row.section_keys.append(str(getattr(section, "key", "")))
+                names = _label_names(collection)
+                for label in owner_labels(names, label_prefix):
+                    slug = label[len(label_prefix) + 1 :].lower()
+                    row = owned.setdefault(slug, OwnedRow(label=label))
+                    row.rating_keys.append(_rating_key(collection))
+                    row.section_types.add(section.type)
+                    row.group_labels.append(frozenset(name.lower() for name in names if is_group_label(name)))
+                    row.section_keys.append(str(getattr(section, "key", "")))
         return owned
 
     def marked_account_ids(self) -> set[int]:
@@ -1306,7 +1440,7 @@ class PlexClient:
         """Every collection in the cached listing whose title carries a marker, with the marker's account id."""
         for section in self.sections():
             for collection in self._section_collections(section):
-                account = _marker_account(collection.title)
+                account = marker_account(collection.title)
                 if account is not None:
                     yield collection, account
 
@@ -1315,11 +1449,10 @@ class PlexClient:
         slug), for a cleanup audit. Read-only and label-based, so it lists rows even for users or rows
         no longer in the database (exactly the drift a cleanup needs to catch). Returns one
         ``{library, title, label, rating_key}`` per collection."""
-        prefix = f"{label_prefix}_".lower()
         out: list[dict] = []
         for section in self.sections():
             for collection in self._section_collections(section):
-                label = next((lbl.tag for lbl in collection.labels if lbl.tag.lower().startswith(prefix)), None)
+                label = next(iter(owner_labels(_label_names(collection), label_prefix)), None)
                 if label is None:
                     continue
                 out.append(
@@ -1360,8 +1493,7 @@ class PlexClient:
                 type(e).__name__,
             )
             return False
-        prefix = f"{label_prefix}_".lower()
-        return not any(label.tag.lower().startswith(prefix) for label in collection.labels)
+        return not owner_labels(_label_names(collection), label_prefix)
 
     def owned_row_surfaces(self, label_prefix: str = "shortlist", *, flags: bool = True) -> list[dict]:
         """Every Shortlist collection with the surfaces it is CURRENTLY claiming. Read-only.
@@ -1381,11 +1513,10 @@ class PlexClient:
         real 46-user server), which is worth paying to answer "where is this row showing" and not
         worth paying to count rows.
         """
-        prefix = f"{label_prefix}_".lower()
         out: list[dict] = []
         for section in self.sections():
             for collection in self._section_collections(section):
-                label = next((lbl.tag for lbl in collection.labels if lbl.tag.lower().startswith(prefix)), None)
+                label = next(iter(owner_labels(_label_names(collection), label_prefix)), None)
                 marked = has_shortlist_marker(collection.title)
                 if label is None and not marked:
                     continue
@@ -1406,7 +1537,7 @@ class PlexClient:
                     except Exception as e:
                         # One unreadable hub must not cost the whole walk — this is the tool someone
                         # reaches for when the server is already misbehaving.
-                        row["error"] = f"{type(e).__name__}: {e}"
+                        row["error"] = http_retry.redact(f"{type(e).__name__}: {e}")
                 out.append(row)
         return out
 
@@ -1577,7 +1708,7 @@ class PlexClient:
         stored_names = {name.lower(): name for name in _label_names(collection)}
         for name in (label, *required):
             if name.lower() not in stored_names:
-                raise RuntimeError(f"label {name!r} did not persist on collection {collection.title!r}")
+                raise RuntimeError(f"label {name!r} did not persist on collection {log_title(collection.title)!r}")
         stored = stored_names[label.lower()]
         if stored != label:
             logger.debug("Plex stored label {!r} as {!r}", label, stored)
@@ -1630,21 +1761,24 @@ class PlexClient:
         or (a run died between creating it and labelling it) nothing but the constant `shortlist` label, or no label.
 
         An empty label read is not proof (rule 4): a collection that reads as holding no real label must also end
-        in the random suffix we add and still read as unlabelled on a fresh re-read.
+        in the random suffix we add, and a fresh re-read must still show one of those label sets.
         """
         # The title first: reading `collection.labels` is a PMS round trip per collection, and a foreign one never
         # has this title.
         if not collection.title.startswith(SENTINEL_TITLE_PREFIX):
             return False
         labels = {name.lower() for name in _label_names(collection)}
-        if any(label.startswith(f"{LABEL_PREFIX}_") for label in labels):
+        if owner_labels(labels):
             return False
-        if {f"{GROUP_LABEL_PREFIX}_0_0", f"{GROUP_LABEL_PREFIX}_0_1"} <= labels:
+        group_zero = {f"{GROUP_LABEL_PREFIX}_0_0", f"{GROUP_LABEL_PREFIX}_0_1"}
+        if group_zero <= labels:
             return True
-        if not labels <= {LABEL_PREFIX}:
+        if not labels <= {LABEL_PREFIX} or not is_sentinel_title(collection.title):
             return False
-        suffix = collection.title.removeprefix(SENTINEL_TITLE_PREFIX)
-        return _SENTINEL_SUFFIX.fullmatch(suffix) is not None and self.confirm_unlabelled(collection, LABEL_PREFIX)
+        if not self.confirm_unlabelled(collection, LABEL_PREFIX):
+            return False
+        reread = {name.lower() for name in _label_names(collection)}
+        return reread <= {LABEL_PREFIX} or group_zero <= reread
 
     def privacy_sentinels(self) -> list[Collection]:
         """Every leftover privacy-check collection (see `_is_sentinel`)."""
@@ -1659,9 +1793,7 @@ class PlexClient:
         """
         if not self._is_sentinel(collection):
             raise PermissionError(f"refusing to delete {collection.title!r}: not a privacy-check collection")
-        collection.visibility().updateVisibility(recommended=False, home=False, shared=False)
-        collection.delete()
-        self._invalidate_collections()
+        self._delete(collection)
 
     def promote(
         self,
@@ -1697,9 +1829,10 @@ class PlexClient:
         # single mutation that a retry (with the server given room to breathe) then completes.
         _retry_idempotent(_apply, label=log_title(collection.title))
         logger.info(
-            "{}: promoted (home={} library={}) in {:.1f}s",
+            "{}: promoted (home={} shared={} library={}) in {:.1f}s",
             log_title(collection.title),
             home,
+            shared,
             recommended,
             time.monotonic() - start,
         )
@@ -1745,7 +1878,10 @@ class PlexClient:
         claims = _surface_flags(hub)
         if not any(claims):
             return False
-        hub.updateVisibility(recommended=False, home=False, shared=False)
+        _retry_idempotent(
+            lambda: hub.updateVisibility(recommended=False, home=False, shared=False),
+            label=log_title(collection.title),
+        )
         logger.info("{}: taken off every surface{}", log_title(collection.title), f" ({reason})" if reason else "")
         return True
 
@@ -1765,7 +1901,10 @@ class PlexClient:
         recommended, own_home, shared_home = _surface_flags(hub)
         if not own_home:
             return False
-        hub.updateVisibility(recommended=recommended, home=False, shared=shared_home)
+        _retry_idempotent(
+            lambda: hub.updateVisibility(recommended=recommended, home=False, shared=shared_home),
+            label=log_title(collection.title),
+        )
         logger.info("{}: demoted off the owner's Home (converge)", log_title(collection.title))
         return True
 
@@ -1783,7 +1922,7 @@ class PlexClient:
         ``sequence`` is the wanted arrangement of OUR rows and the landmarks they are placed against,
         top first. Every ``("rows", …)`` block is preceded by exactly one POSITION marker that applies
         to it alone — ``("anchor", title)`` to sit below that hub, ``("anchor_before", title)`` to sit
-        above it, or ``("top", "")`` for the top of the shelf (see ``POSITION_KINDS``). A marker may
+        above it, or ``("top", "")`` for the top of the shelf (``ANCHOR_KINDS`` and ``TOP``). A marker may
         repeat; blocks against one anchor accumulate in sequence order. An entry is therefore either a
         marker — naming a hub we did not create, chosen by the owner as the thing to sit next to — or
         ``("rows", {ratingKeys})``, one
@@ -1812,11 +1951,10 @@ class PlexClient:
         Writes NOTHING when the shelf already matches: the comparison happens before any move, so a
         settled shelf costs one read.
         """
-        prefix = f"{label_prefix}_".lower()
         owned = [
             c
             for c in self._section_collections(section)
-            if has_shortlist_marker(c.title) or any(label.tag.lower().startswith(prefix) for label in c.labels)
+            if has_shortlist_marker(c.title) or owner_labels(_label_names(c), label_prefix)
         ]
         key_by_title = {c.title: c.ratingKey for c in owned}
         owned_keys = {c.ratingKey for c in owned}
@@ -1840,7 +1978,6 @@ class PlexClient:
         #: anchors that RESOLVED, because naming a refused one here put it in the "we arranged the
         #: shelf" record as well as in its own "could not place" record.
         audit_anchor = TOP
-        ours_keys = {k for kind, v in sequence if kind == "rows" for k in v}
         moved: dict[str, str] = {}
         #: EVERY hub this call repositioned, ours or not. `moved` holds only our row titles, because
         #: that is what the events feed is read for — but the skipped/verified decision has to know a
@@ -1849,88 +1986,36 @@ class PlexClient:
         writes = 0
 
         for attempt in range(1, attempts + 2):
-            order = list(section.managedHubs())
+            order = [hub for hub in section.managedHubs() if hub is not None]
             idents = [h.identifier for h in order]
             by_ident = {h.identifier: h for h in order}
             title_of = {h.identifier: (getattr(h, "title", "") or "") for h in order}
             key_by_ident = {h.identifier: key_of(h) for h in order if is_collection_hub(h)}
             #: Our rows named as they are NOW, for the audit — the manage listing's title can be stale.
             row_title = {ident: title_by_key.get(key) or title_of[ident] for ident, key in key_by_ident.items()}
-            ours_here = {h.identifier for h in order if key_by_ident.get(h.identifier) in ours_keys and is_promoted(h)}
 
-            #: Our rows, grouped as the sequence asks and each group in its CURRENT shelf order — the
-            #: order inside a row is one collection per person and nobody sees anyone else's, so
-            #: re-sorting it would be writes nobody asked for.
-            blocks: dict[int, list[str]] = {}
-            for n, (kind, value) in enumerate(sequence):
-                if kind == "rows":
-                    blocks[n] = [
-                        h.identifier for h in order if key_by_ident.get(h.identifier) in value and is_promoted(h)
-                    ]
-
-            # Every named anchor has to actually be on the shelf. A collection promoted nowhere names
-            # no position a viewer can see, so following it buries the row (issue #106); refused here
-            # rather than silently reinterpreted. Plex's own built-ins are always usable.
-            anchor_ident: dict[str, str] = {}
-            # Anchors we cannot use, BY NAME. Returning for the whole
-            # library on one unusable anchor would let a single row pointed at a hub the owner had
-            # switched off in Manage Recommendations stop every other row here from being placed. So an
-            # unusable anchor costs that row its placement and nothing else, and each name is audited
-            # on its own.
-            refused: list[str] = []
-            for kind, value in sequence:
-                if kind not in ANCHOR_KINDS or value in anchor_ident or value in refused:
-                    continue
-                hit = next(
-                    (
-                        h
-                        for h in order
-                        if title_of[h.identifier] == value and h.identifier not in ours_here and can_anchor(h)
-                    ),
-                    None,
-                )
-                if hit is None:
-                    logger.info(
-                        "hub order: anchor {!r} is not on {}'s shelf — leaving those rows where they are",
-                        value,
-                        section.title,
+            plan = plan_shelf(
+                [
+                    ShelfHub(
+                        identifier=h.identifier,
+                        title=title_of[h.identifier],
+                        promoted=is_promoted(h),
+                        anchorable=can_anchor(h),
+                        row_key=key_by_ident.get(h.identifier),
                     )
-                    refused.append(value)
-                    continue
-                # Keyed by IDENTIFIER from here on. Splicing by title would attach the block to
-                # whichever hub shares that title first in shelf order — not necessarily the one just
-                # validated as being on a shelf.
-                anchor_ident[value] = hit.identifier
-            audit_anchor = ", ".join(anchor_ident) or TOP
-
-            # The backbone is every hub that is not ours, in the order the shelf already has them, so
-            # a co-managing tool's rows keep their own arrangement. Our blocks are spliced in at the
-            # point the owner named; a block with no anchor before it goes to the very top.
-            after_anchor: dict[str, list[str]] = {}
-            before_anchor: dict[str, list[str]] = {}
-            seen_anchor = ""
-            seen_before = False
-            leading: list[str] = []
-            unusable = False
-            for n, (kind, value) in enumerate(sequence):
-                if kind == TOP:
-                    seen_anchor, seen_before, unusable = "", False, False
-                elif kind in ANCHOR_KINDS:
-                    unusable = value in refused
-                    if unusable:
-                        continue
-                    seen_anchor = anchor_ident[value]
-                    seen_before = kind == "anchor_before"
-                    (before_anchor if seen_before else after_anchor).setdefault(seen_anchor, [])
-                elif unusable:
-                    continue  # its landmark is on no shelf, so leave these rows exactly where they are
-                elif not seen_anchor:
-                    leading += blocks[n]
-                elif seen_before:
-                    before_anchor[seen_anchor] += blocks[n]
-                else:
-                    after_anchor[seen_anchor] += blocks[n]
-            if not leading and not any(after_anchor.values()) and not any(before_anchor.values()):
+                    for h in order
+                ],
+                sequence,
+            )
+            wanted, spliced, refused = plan.wanted, plan.spliced, plan.refused
+            for name in refused:
+                logger.info(
+                    "hub order: anchor {!r} is not on {}'s shelf — leaving those rows where they are",
+                    name,
+                    section.title,
+                )
+            audit_anchor = ", ".join(plan.anchors) or TOP
+            if not spliced:
                 return {
                     "anchor": audit_anchor,
                     "moved": list(moved.values()),
@@ -1942,26 +2027,6 @@ class PlexClient:
                     "reason": "anchor not found" if refused else "no rows in this library",
                     "refused": refused,
                 }
-            # Rows we are actually placing. A row of ours whose anchor was REFUSED is not one of
-            # them, and it falls through to the backbone below — so it keeps its position relative to
-            # the hubs we do not move, exactly like a co-managing tool's row, instead of dropping out
-            # of the arrangement altogether and stranding itself between an anchor and its row.
-            spliced = {ident for block in (leading, *before_anchor.values(), *after_anchor.values()) for ident in block}
-            arrangement = list(leading)
-            for ident in idents:
-                if ident in spliced:
-                    continue
-                if not is_promoted(by_ident[ident]):
-                    # Promoted nowhere, so on no shelf at all. Arranging it spends a write on a hub we
-                    # do not own for a position nobody can see.
-                    continue
-                arrangement += before_anchor.pop(ident, [])
-                arrangement.append(ident)
-                arrangement += after_anchor.pop(ident, [])
-            # First occurrence wins. An identifier listed TWICE — two row slugs sharing one collection
-            # in the delivery ledger — can never match the comparison below, which sees each hub once,
-            # so the pass rebuilt the whole shelf on every attempt and still answered `verified: False`.
-            wanted = list(dict.fromkeys(arrangement))
 
             # Compare only the hubs this call is arranging. A hub left OUT — a paused person's row,
             # or anyone's hub promoted nowhere — sits on no shelf, so where it falls is not a reason
@@ -2051,10 +2116,10 @@ class PlexClient:
         NOT order it (that's the deferred ``order_collection`` pass).
 
         The caller passes the ALREADY-FETCHED current membership (``existing_items``) and ONLY the media
-        items to add (``add_items``), so this makes ZERO extra PMS reads. It used to re-fetch
-        ``collection.items()`` here — a second read of what the caller had just read — and the caller
-        fetched ALL wanted items even when only a few changed. On a slow, single-writer PMS those reads
-        were the dominant per-user delivery cost, serialized across users (a large production server, 2026-07-18).
+        items to add (``add_items``), so this makes ZERO extra PMS reads. Re-reading
+        ``collection.items()`` here, or fetching every wanted item when only a few changed, is the dominant
+        per-user delivery cost on a slow, single-writer PMS, serialized across users (a large production
+        server, 2026-07-18).
 
         Ordering (Plex's ``moveItem``, one PMS round-trip per item, no bulk API) is deliberately NOT done
         here: it runs once at the very end via ``order_collection`` — best-effort, so a slow PMS degrades
@@ -2068,11 +2133,7 @@ class PlexClient:
                 # already landed is a no-op, and a partially-applied add converges on the retry.
                 _retry_idempotent(lambda: collection.addItems(add_items), label=log_title(collection.title))
             except Exception as exc:
-                # Anchored on the leading token, never `"400" in`: plexapi formats the message as
-                # `f'({status}) {codename}; {url} {errtext}'` and that url carries the collection's
-                # own ratingKey, so a substring test matches keys like 1400 or 40053 — the mistake
-                # that once swallowed 500s and 401s in `delivery.rename_or_keep`.
-                if not str(exc).startswith("(400)"):
+                if plex_status(exc) != 400:
                     raise
                 # Raised from HERE, not inferred by the caller, so "the collection refuses items" can
                 # never be confused with a 400 from the removeItems or sortUpdate below. Those are
@@ -2152,7 +2213,7 @@ class PlexClient:
         try:
             with os.fdopen(fd, "wb") as handle:
                 handle.write(image)
-            label = f"uploadPoster {collection.title!r}"
+            label = f"uploadPoster {log_title(collection.title)!r}"
             _retry_idempotent(lambda: collection.uploadPoster(filepath=path), label=label)
         finally:
             with contextlib.suppress(OSError):
@@ -2161,24 +2222,33 @@ class PlexClient:
     def reset_poster(self, collection: Collection) -> None:
         """Revert a collection to Plex's own artwork after we set a custom poster (cosmetic, best-effort).
 
-        Selects a Plex-provided poster from the collection's options (falling back to the first that
-        isn't our upload) and unlocks the field so Plex manages it again. Wrapped best-effort: a revert
-        that can't find a default still unlocks, and any failure is swallowed by the caller.
+        Selects a Plex-provided poster from the collection's options (the first that isn't our upload) and
+        unlocks the field so Plex manages it again. A collection with no such poster is only unlocked. A
+        selection that still fails after the retries is logged and the field is unlocked anyway.
+
+        Raises:
+            Exception: The unlock failed after the retries.
         """
 
-        def _op() -> None:
-            with contextlib.suppress(Exception):
-                options = collection.posters()
-                # Our uploads carry provider "upload"/"local"; prefer anything else (a Plex/agent poster).
-                default = next(
-                    (p for p in options if (getattr(p, "provider", None) or "") not in ("upload", "local", "")),
-                    None,
-                )
-                if default is not None:
-                    collection.setPoster(default)
-            collection.unlockPoster()  # hand thumb management back to Plex
+        def _select_default() -> None:
+            options = collection.posters()
+            # Our uploads carry provider "upload"/"local"; prefer anything else (a Plex/agent poster).
+            default = next(
+                (p for p in options if (getattr(p, "provider", None) or "") not in ("upload", "local", "")),
+                None,
+            )
+            if default is not None:
+                collection.setPoster(default)
 
-        _retry_idempotent(_op, label=f"resetPoster {collection.title!r}")
+        name = log_title(collection.title)
+        label = f"resetPoster {name!r}"
+        try:
+            _retry_idempotent(_select_default, label=label)
+        except Exception as e:
+            logger.warning(
+                "{}: could not put Plex's own artwork back, so the custom poster may stay ({})", name, type(e).__name__
+            )
+        _retry_idempotent(collection.unlockPoster, label=label)  # hand thumb management back to Plex
 
     def edit_collection_fields(self, collection: Collection, fields: dict[str, str | None]) -> None:
         """Set or hand back text fields on one of our collections, all in ONE PUT (issue #120).
@@ -2214,16 +2284,34 @@ class PlexClient:
         Ownership is proven by EITHER a ``{label_prefix}_*`` label OR Shortlist's invisible 64-char
         title marker. The marker case matters for an ORPHAN — a per-user row whose label write never
         landed after an interrupted run: with no label, no ``label!=`` share filter can hide it, so it
-        leaks to every user, and the label-only check used to refuse to clean it up. The marker (a
+        leaks to every user, and a label-only check would refuse to clean it up. The marker (a
         64-char zero-width suffix no other tool produces) still identifies it as ours."""
-        labelled = any(label.tag.lower().startswith(f"{label_prefix}_") for label in collection.labels)
+        labelled = bool(owner_labels(_label_names(collection), label_prefix))
         if not labelled and not has_shortlist_marker(collection.title):
             raise PermissionError(
                 f"refusing to delete {collection.title!r}: no {label_prefix}_* label, so it is not ours"
             )
-        collection.visibility().updateVisibility(recommended=False, home=False, shared=False)
-        collection.delete()
-        self._invalidate_collections()  # a removed collection changes the section's list
+        self._delete(collection)
+
+    def _delete(self, collection: Collection) -> None:
+        """Take a collection off every surface, then delete it. The caller has proven it is ours.
+
+        The two writes are retried separately: after a delete lands there is no visibility left to read, and
+        a delete that timed out after applying answers NotFound on the retry.
+        """
+        label = log_title(collection.title)
+        # Read before the delete: plexapi reloads an object to fill a missing attribute, which a deleted one 404s.
+        section_key = getattr(collection, "librarySectionID", None)
+
+        def hide() -> None:
+            collection.visibility().updateVisibility(recommended=False, home=False, shared=False)
+
+        try:
+            _retry_idempotent(hide, label=label)
+            _retry_idempotent(collection.delete, label=label, already_done=NotFound)
+        finally:
+            # An int, or the whole cache goes: not knowing the library must not leave the dead collection listed.
+            self.invalidate_collections_cache(section_key if isinstance(section_key, int) else None)
 
     def fetch_items(self, rating_keys: list[int]) -> tuple[list, list[int]]:
         """``(items, missing)`` for these ratingKeys — what Plex still has, and what has gone.
@@ -2379,11 +2467,14 @@ class PlexClient:
         rather than raising — when the item is simply not visible to that account, which is the
         normal outcome for a title in a library they were not shared, and must not abort a transfer
         of thousands of others.
+
+        Each call ADDS a play, so it is re-sent only when it certainly did not land (no connection, or
+        a 429). A timeout or 5xx raises: the play may have been counted.
         """
         if dry_run:
             logger.info("DRY RUN: would mark ratingKey={} played for the target account", rating_key)
             return True
-        return self._user_write("/:/scrobble", {"key": str(rating_key)}, rating_key, token)
+        return self._user_write("/:/scrobble", {"key": str(rating_key)}, rating_key, token, repeatable=False)
 
     def unscrobble_as(self, rating_key: int, token: str, *, dry_run: bool = False) -> bool:
         """Mark one item UNWATCHED as another account — the only call here that removes state.
@@ -2394,8 +2485,8 @@ class PlexClient:
 
         It ALSO clears any view offset the item carries, and it is the ONLY call that does —
         `/:/progress?time=0` leaves one exactly where it was (live-probed: 1,139,347 stayed
-        1,139,347). An earlier version of this docstring claimed the opposite, and acting on that
-        left 293 items part-watched after an undo that reported success.
+        1,139,347). An undo that relies on `time=0` leaves items part-watched while reporting success
+        (measured: 293 of them).
         """
         if dry_run:
             logger.info("DRY RUN: would mark ratingKey={} UNWATCHED for the target account", rating_key)
@@ -2423,13 +2514,19 @@ class PlexClient:
             token,
         )
 
-    def _user_write(self, path: str, params: dict[str, str], rating_key: int, token: str) -> bool:
+    def _user_write(
+        self, path: str, params: dict[str, str], rating_key: int, token: str, *, repeatable: bool = True
+    ) -> bool:
         """One state write as another account. False (not an exception) when they cannot see the item.
 
         `includeToken=False` keeps the OWNER's token out of the URL — the per-user token goes in the
         header instead (rule 9).
+
+        ``repeatable`` says whether sending the write twice leaves the same state, and so whether a
+        timeout or 5xx may be retried. These writes are GETs, so the method does not say.
         """
-        r = http_retry.get(
+        send = http_retry.get if repeatable else partial(http_retry.request, "GET")
+        r = send(
             self._server.url(path, includeToken=False),
             params={**params, "identifier": "com.plexapp.plugins.library"},
             headers={"X-Plex-Token": token, "Accept": "application/json"},
@@ -2487,7 +2584,7 @@ class PlexClient:
 
         Returns:
             A `WatchState` keyed by rating key. A library this token cannot see is skipped, not an
-            error (`SectionNotShared`).
+            error (`SectionNotShared`). It and a library whose paging never ended are named in `unreadable`.
         """
         items: dict[int, ItemState] = {}
         unreadable: list[str] = []
@@ -2497,7 +2594,12 @@ class PlexClient:
             kind = "movie" if media_type is MediaType.MOVIE else "episode"
             try:
                 for params in ({"unwatched": 0}, {"viewOffset>": 0}):
-                    for el in self._leaf_rows(section_key, plex_type, token, params):
+                    rows, complete = self._leaf_rows(section_key, plex_type, token, params)
+                    if not complete and str(section_key) not in unreadable:
+                        # Same reason as the unshared library below: a copy must not treat this as the whole.
+                        logger.warning("watch state: section {} did not finish paging — read is PARTIAL", section_key)
+                        unreadable.append(str(section_key))
+                    for el in rows:
                         parsed = self._leaf_state(el, kind, rejected)
                         if parsed is None:
                             continue
@@ -2516,33 +2618,24 @@ class PlexClient:
         rejected.warn(self.__dict__.setdefault("_warned_future_stamps", set()), "watch state", "watch state")
         return WatchState(items=items, unreadable=tuple(unreadable))
 
-    def _leaf_rows(self, section_key: str | int, plex_type: int, token: str, extra: dict) -> list[ET.Element]:
-        """Every row of one filtered leaf read, paged.
+    def _leaf_rows(
+        self, section_key: str | int, plex_type: int, token: str, extra: dict
+    ) -> tuple[list[ET.Element], bool]:
+        """``(rows, complete)`` of one filtered leaf read, paged. ``complete`` is False if paging never ended.
 
         BOTH container headers or nothing — `X-Plex-Container-Size` alone is ignored by this PMS and
-        it returns the whole library, the same trap `_history_page` documents.
+        it returns the whole library, the same trap `play_history` documents.
         """
-        out: list[ET.Element] = []
-        start = 0
-        while True:
-            r = http_retry.get(
-                self._server.url(f"/library/sections/{section_key}/all", includeToken=False),
-                params={"type": plex_type, **extra},
-                headers={
-                    "X-Plex-Token": token,
-                    "X-Plex-Container-Start": str(start),
-                    "X-Plex-Container-Size": str(self._WATCHED_PAGE),
-                },
-                timeout=self._timeout,
-            )
-            if r.status_code == 403:
-                raise SectionNotShared(f"section {section_key} is not shared with this user")
-            r.raise_for_status()
-            rows = list(ET.fromstring(r.text))
-            out.extend(rows)
-            if len(rows) < self._WATCHED_PAGE:
-                return out
-            start += self._WATCHED_PAGE
+        rows: list[ET.Element] = []
+        complete = self._page_through(
+            self._server.url(f"/library/sections/{section_key}/all", includeToken=False),
+            token,
+            f"section {section_key} is not shared with this user",
+            rows.extend,
+            params={"type": plex_type, **extra},
+            short_page_ends=True,
+        )
+        return rows, complete
 
     @staticmethod
     def _leaf_state(el: ET.Element, kind: str, rejected: _FutureStamps | None = None) -> ItemState | None:
@@ -2575,10 +2668,9 @@ class PlexClient:
     # already-watched filter — the very 200-row bug the share-token read exists to end).
     _WATCHED_PAGE = 500
 
-    # Safety stop for the episode roll-up, which pages until the server returns an EMPTY page rather
-    # than trusting a short one (see `_newest_episode_stamps`). At 500 a page this is 100,000 watched
-    # episodes — an order of magnitude past the largest library measured (9,563) — so reaching it
-    # means the server is not terminating, not that someone watches a lot.
+    # Safety stop for every paged read (`_page_through` and `watched_titles`). At 500 a page this is
+    # 100,000 rows — an order of magnitude past the largest library measured (9,563 watched episodes) — so
+    # reaching it means the server is not terminating, not that someone watches a lot.
     _EPISODE_PAGE_LIMIT = 200
     #: History pages. Both container headers are required — see `play_history`.
     _HISTORY_PAGE = 1000
@@ -2663,41 +2755,35 @@ class PlexClient:
         """
         out: list[PlayEvent] = []
         rejected = _FutureStamps()
-        start = 0
-        while start < limit:
-            params: dict[str, object] = {"sort": "viewedAt:desc"}
-            if since is not None:
-                params["viewedAt>"] = int(since.timestamp())
-            root = self._history_page(params, start)
-            page = [event for el in root if (event := self._play_event(el, rejected)) is not None]
-            out.extend(page)
-            # `size` is what this page returned; a short page is the end. `totalSize` is the whole
-            # filtered set and is only present when the container headers are sent.
-            if len(list(root)) < self._HISTORY_PAGE:
-                break
-            start += self._HISTORY_PAGE
+        rows_read = 0
+
+        def fold(page: list[ET.Element]) -> bool:
+            nonlocal rows_read
+            rows_read += len(page)
+            out.extend(event for el in page if (event := self._play_event(el, rejected)) is not None)
+            return rows_read >= limit
+
+        params: dict[str, object] = {"sort": "viewedAt:desc"}
+        if since is not None:
+            params["viewedAt>"] = int(since.timestamp())
+        # BOTH container headers or nothing: `X-Plex-Container-Size` alone is IGNORED by this PMS and the
+        # server returns the entire log (101,604 rows, ~40 MB, on a request that asked for 1,000; live-probed
+        # 2026-08-23). Sending Start as well makes it honour both and fill in `totalSize`.
+        finished = self._page_through(
+            self._server.url("/status/sessions/history/all", includeToken=False),
+            self._token,
+            None,
+            fold,
+            params=params,
+            page_size=self._HISTORY_PAGE,
+            short_page_ends=True,
+        )
+        if not finished:
+            logger.warning(
+                "play history did not finish paging in {} pages, so older plays are missing", self._EPISODE_PAGE_LIMIT
+            )
         rejected.warn(self.__dict__.setdefault("_warned_future_stamps", set()), "play history", "play history")
         return out[:limit]
-
-    def _history_page(self, params: dict[str, object], start: int) -> ET.Element:
-        """One page of the play history.
-
-        BOTH container headers or nothing: `X-Plex-Container-Size` alone is IGNORED by this PMS and
-        the server returns the entire log — 101,604 rows, ~40 MB, on a request that asked for 1,000.
-        Live-probed 2026-08-23. Sending Start as well makes it honour both and fill in `totalSize`.
-        """
-        r = http_retry.get(
-            self._server.url("/status/sessions/history/all", includeToken=False),
-            params=params,
-            headers={
-                "X-Plex-Token": self._token,
-                "X-Plex-Container-Start": str(start),
-                "X-Plex-Container-Size": str(self._HISTORY_PAGE),
-            },
-            timeout=self._timeout,
-        )
-        r.raise_for_status()
-        return ET.fromstring(r.text)
 
     @staticmethod
     def _play_event(el: ET.Element, rejected: _FutureStamps | None = None) -> PlayEvent | None:
@@ -2739,7 +2825,7 @@ class PlexClient:
         token: str,
         *,
         since: datetime | None = None,
-    ) -> list[WatchedItem]:
+    ) -> WatchedRead:
         """Every title in one library this user has watched, read from the PMS AS that user.
 
         The filter DIFFERS by media type, and the difference is issue #108:
@@ -2820,7 +2906,7 @@ class PlexClient:
         # cutoff stop trusts the ORDER, so it may only prove coverage once the order has actually
         # been seen holding. Reaching a reported total needs no such evidence — it counts rows.
         order_observed = False
-        while True:
+        for _ in range(self._EPISODE_PAGE_LIMIT):
             root = self._read_watched_page(section_key, plex_type, token, start, since=since)
             entries = list(root)
             # Validate the ORDER before trusting the early stop, not while walking it. The stop is
@@ -2910,6 +2996,11 @@ class PlexClient:
                     "PMS gave no totalSize for section {} — paging on short-page detection alone",
                     section_key,
                 )
+        else:
+            # A server ignoring the paging headers, with no totalSize, answers a full page for ever.
+            logger.warning(
+                "watched read: section {} did not finish paging in {} pages", section_key, self._EPISODE_PAGE_LIMIT
+            )
         # Did this read definitely return everything at or after `since`?
         #
         # This is the difference between an under-read and DELETED WATCH HISTORY. The cache drops
@@ -2961,7 +3052,7 @@ class PlexClient:
             # LIBRARY — its metadata agent — and it is invariant across users and across nights,
             # while this method runs per (person, library). Unguarded it produced one identical line
             # per user per sync: ~100 a day on a 47-user server, which is how a warning becomes
-            # wallpaper. The per-read count stays on the DEBUG line above for anyone counting.
+            # wallpaper. The per-read count is on the DEBUG line below for anyone counting.
             #
             # WARNING, not debug: every one of these is a title the person has watched that Shortlist
             # will keep recommending back to them, and the only cure is fixing the match in Plex.
@@ -3136,37 +3227,64 @@ class PlexClient:
             logger.warning("watched read: show {} did not finish paging its episodes", show_rating_key)
         return newest
 
-    def _page_through(self, url: str, token: str, not_shared_message: str, fold_page) -> bool:
+    def _page_through(
+        self,
+        url: str,
+        token: str,
+        not_shared_message: str | None,
+        fold_page: Callable[[list[ET.Element]], object],
+        *,
+        params: dict[str, object] | None = None,
+        page_size: int | None = None,
+        short_page_ends: bool = False,
+    ) -> bool:
         """GET ``url`` page by page as ``token``, handing each page's elements to ``fold_page``.
 
-        Returns True once the end is proven (an empty page, or ``start`` reaching a reported
-        ``totalSize``), False when `_EPISODE_PAGE_LIMIT` pages passed without it.
+        Each page starts after the rows received, so a server that caps pages below ``page_size`` loses none.
+
+        Args:
+            url: The read. With ``params`` it must carry no query of its own: httpx would replace it.
+            token: The ``X-Plex-Token`` to read as.
+            not_shared_message: Raise `SectionNotShared` with this on a 403, or None to leave a 403 an HTTP error.
+            fold_page: Called with each page's elements. Returning True stops the walk: the caller has enough.
+            params: Query parameters.
+            page_size: Rows asked for per page; `_WATCHED_PAGE` when None.
+            short_page_ends: When the server reports no ``totalSize``, take a page under ``page_size`` as the
+                last one instead of asking until an empty page.
+
+        Returns:
+            True once the end is reached (an empty page, ``start`` reaching a reported ``totalSize``, or
+            ``fold_page`` stopping it), False when `_EPISODE_PAGE_LIMIT` pages passed without that.
 
         Raises:
-            SectionNotShared: The server answered 403.
+            SectionNotShared: The server answered 403 and ``not_shared_message`` was given.
         """
+        size = page_size or self._WATCHED_PAGE
         start = 0
         for _ in range(self._EPISODE_PAGE_LIMIT):
             r = http_retry.get(
                 url,
+                params=params,  # None keeps the query the URL already carries
                 headers={
                     "X-Plex-Token": token,
                     "X-Plex-Container-Start": str(start),
-                    "X-Plex-Container-Size": str(self._WATCHED_PAGE),
+                    "X-Plex-Container-Size": str(size),
                 },
                 timeout=self._timeout,
             )
-            if r.status_code == 403:
+            if r.status_code == 403 and not_shared_message:
                 raise SectionNotShared(not_shared_message)
             r.raise_for_status()
             root = ET.fromstring(r.text)
             page = list(root)
-            fold_page(page)
-            if not page:
+            if fold_page(page) or not page:
                 return True
             start += len(page)
             reported = root.get("totalSize")
-            if reported is not None and start >= int(reported):
+            if reported is not None:
+                if start >= int(reported):
+                    return True
+            elif short_page_ends and len(page) < size:
                 return True
         return False
 
@@ -3302,17 +3420,8 @@ class PlexClient:
         el: ET.Element, media_type: MediaType, rejected: _FutureStamps | None = None
     ) -> WatchedItem | None:
         """Build a WatchedItem from one ``<Video>``/``<Directory>`` element, or None if it has no TMDB id."""
-        tmdb_id: int | None = None
-        for guid in el.iter("Guid"):
-            gid = guid.get("id") or ""
-            if gid.startswith("tmdb://"):
-                try:
-                    tmdb_id = int(gid.removeprefix("tmdb://"))
-                except ValueError:
-                    # A malformed guid must not raise out of the whole watched-titles read — treat
-                    # it the same as no guid at all (see `_tmdb_guid`'s tolerance for the same case).
-                    continue
-                break
+        ids = (parse_tmdb_guid(guid.get("id") or "") for guid in el.iter("Guid"))
+        tmdb_id = next((found for found in ids if found is not None), None)
         if tmdb_id is None:
             return None
         last_viewed = _watch_stamp(el.get("lastViewedAt"), rejected)

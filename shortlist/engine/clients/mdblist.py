@@ -72,10 +72,12 @@ class MdbListClient:
         # cached title is answered from SQLite — so this, not the number of titles inspected, is what
         # a caller rationing the free tier has to budget against. See `requests._gate_by_source`.
         self.live_lookups = 0
-        # Circuit breaker. Consecutive transport/5xx failures; at `_BREAKER_TRIP` the client stops
-        # calling MDBList for the rest of its life and answers None instantly. See `_fetch_all`.
+        # Circuit breaker. Consecutive transport, HTTP and unreadable-reply failures; at `_BREAKER_TRIP`
+        # the client stops calling MDBList for the rest of its life and answers None instantly.
         self._consecutive_failures = 0
         self._circuit_open = False
+        # Sources already warned about for scoring above 10, so a run says it once rather than per title.
+        self._off_scale: set[str] = set()
 
     def rating(self, tmdb_id: int, media_type: MediaType, source: str) -> tuple[float, int] | None:
         """(rating 0..10, votes) for ``source`` on this title, or None if that source has no score.
@@ -83,11 +85,15 @@ class MdbListClient:
         Every source is fetched and cached together, so this is one API call per title regardless of
         which source is asked for, and zero calls once cached. Raises ``MdbListRateLimitError`` when
         the quota is spent (so the caller can alert); any other failure returns None (soft miss).
+        A score still above 10 after scaling is also None, so a source on an unexpected scale cannot pass
+        every title through the request gate.
         """
         key = f"{media_type.value}:{tmdb_id}"
         cached = self._cache.get(key)
         if cached is not None:
             by_source = json.loads(cached)
+        elif self._circuit_open:
+            return None  # no request is made, so nothing is counted
         else:
             # Counted BEFORE the call, and regardless of how it turns out: a request that 404s or
             # times out has still been billed against the daily allowance.
@@ -97,7 +103,21 @@ class MdbListClient:
                 return None
             self._cache.set(key, json.dumps(by_source), RATING_CACHE_TTL_S)
         entry = by_source.get(source)
-        return (entry[0], entry[1]) if entry else None
+        if not entry:
+            return None
+        # Checked here rather than on the reply, so a value cached before this check existed is refused too.
+        if entry[0] > 10:
+            if source not in self._off_scale:
+                self._off_scale.add(source)
+                logger.warning(
+                    "MDBList returned a {} score above 10 ({}), so it is not on the scale Shortlist reads. "
+                    "Titles are left unrated by {}.",
+                    source,
+                    float(entry[0]),
+                    source,
+                )
+            return None
+        return entry[0], entry[1]
 
     def defer_recheck(self, tmdb_id: int, media_type: MediaType, ttl_s: int) -> None:
         """Keep this title's already-cached ratings for ``ttl_s`` instead of the usual week.
@@ -131,14 +151,19 @@ class MdbListClient:
     def _fetch_all(self, tmdb_id: int, media_type: MediaType) -> dict[str, list] | None:
         """Fetch every source's (rating, votes) for one title, normalised to a 0..10 scale.
 
-        Returns ``{source: [rating, votes]}`` for each source with a numeric score, or None on a soft
-        failure. Raises ``MdbListRateLimitError`` on 429.
+        Returns ``{source: [rating, votes]}`` for each source with a numeric score, empty when MDBList
+        does not carry the title (a complete answer, cached like any other), or None on a failure, which
+        is not cached. Raises ``MdbListRateLimitError`` on 429.
         """
         kind = "movie" if media_type is MediaType.MOVIE else "show"
-        if self._circuit_open:
-            return None
         try:
-            r = http_retry.get(f"{API}/tmdb/{kind}/{tmdb_id}", params={"apikey": self._api_key}, timeout=self._timeout)
+            # A 429 here is the daily quota: waiting and asking again only stalls the run.
+            r = http_retry.get(
+                f"{API}/tmdb/{kind}/{tmdb_id}",
+                params={"apikey": self._api_key},
+                timeout=self._timeout,
+                retry_status=http_retry.SERVER_ERROR_STATUS,
+            )
         except httpx.HTTPError as e:
             logger.warning("MDBList unreachable for {} {}: {}", kind, tmdb_id, type(e).__name__)
             self._note_failure("unreachable")
@@ -157,18 +182,27 @@ class MdbListClient:
             # ordering back to TMDB.
             logger.debug("MDBList has no entry for {} {}", kind, tmdb_id)
             self._consecutive_failures = 0
-            return None
+            return {}
         if r.status_code != 200:
             logger.warning("MDBList returned HTTP {} for {} {}", r.status_code, kind, tmdb_id)
             self._note_failure(f"HTTP {r.status_code}")
             return None
-        self._consecutive_failures = 0  # a real answer clears the run of failures behind it
         try:
             data = r.json()
-        except ValueError:  # a 200 with a non-JSON body (proxy/error page)
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):  # a proxy or error page, not MDBList answering
+            logger.warning("MDBList sent an unreadable reply for {} {}", kind, tmdb_id)
+            self._note_failure("unreadable reply")
             return None
+        ratings = data.get("ratings")
+        if not isinstance(ratings, list):
+            # Possibly an answer about this one title, so it does not count toward the breaker.
+            logger.warning("MDBList reply for {} {} has no list of ratings", kind, tmdb_id)
+            return None
+        self._consecutive_failures = 0  # a real answer clears the run of failures behind it
         out: dict[str, list] = {}
-        for entry in data.get("ratings", []) if isinstance(data, dict) else []:
+        for entry in ratings:
             if not isinstance(entry, dict):
                 continue
             source = str(entry.get("source", ""))
@@ -205,6 +239,8 @@ class MdbListClient:
         try:
             data = response.json()
         except ValueError:
+            return None
+        if not isinstance(data, dict):
             return None
         used = _parse_int(data.get("api_requests_count"))
         limit = _parse_int(data.get("api_requests"))

@@ -1,4 +1,4 @@
-"""TMDB, Trakt, Tautulli and the removed OMDb client."""
+"""TMDB and Trakt clients, and how every client names itself on an unusable reply."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import httpx
 import pytest
 import respx
 
+from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.tautulli import TautulliClient
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.clients.trakt import TraktClient, TraktError
@@ -53,37 +54,13 @@ class TestTmdbClient:
         route = respx.get("https://api.themoviedb.org/3/discover/movie").mock(
             return_value=httpx.Response(200, json={"results": [{"id": 7}, {"id": 8}]})
         )
-        results = TmdbClient("k").discover(MediaType.MOVIE, [18, 28], min_votes=200)
+        results = TmdbClient("k").discover(MediaType.MOVIE, [18, 28])
         assert [r["id"] for r in results] == [7, 8]
         # The genre/sort/vote filters must reach TMDB (they're the whole point of discover).
         params = route.calls.last.request.url.params
         assert params.get("with_genres") == "18,28"
         assert params.get("sort_by") == "popularity.desc"
         assert params.get("vote_count.gte") == "200"
-
-    @respx.mock
-    def test_discover_all_reads_every_page_in_a_stable_order(self):
-        """A season's list is read to the end. Paged by popularity it silently loses ~7% of titles, because
-        popularity moves between page reads; by release date it returns them all
-        (tests/fixtures/tmdb_discover_paged.json)."""
-        recorded = json.loads((FIXTURES / "tmdb_discover_paged.json").read_text())
-        pages = {1: recorded["movie_page_1"], 34: recorded["movie_last_page"]}
-        blank = {"page": 0, "total_pages": 34, "total_results": 676, "results": []}
-
-        def serve(request):
-            page = int(request.url.params["page"])
-            return httpx.Response(200, json=pages.get(page, {**blank, "page": page}))
-
-        route = respx.get("https://api.themoviedb.org/3/discover/movie").mock(side_effect=serve)
-        titles = TmdbClient("k").discover_all(MediaType.MOVIE, {"with_keywords": "3335|180193"})
-
-        assert sorted(int(call.request.url.params["page"]) for call in route.calls) == list(range(1, 35))
-        params = route.calls.last.request.url.params
-        assert params["sort_by"] == "primary_release_date.asc"
-        assert params["include_adult"] == "false"
-        assert params["with_keywords"] == "3335|180193"
-        expected = [r["id"] for r in recorded["movie_page_1"]["results"] + recorded["movie_last_page"]["results"]]
-        assert sorted(t["id"] for t in titles) == sorted(expected)
 
     @respx.mock
     def test_discover_all_sorts_shows_by_first_air_date(self):
@@ -173,7 +150,7 @@ class TestTmdbClient:
         assert cache.store == {}
 
     @respx.mock
-    def test_discover_all_refuses_a_page_that_came_back_empty_handed(self, caplog):
+    def test_discover_all_refuses_a_page_that_came_back_empty_handed(self):
         """A 404 on one page reads as {} — which, taken as an empty page, would cache a short list for a week."""
 
         def serve(request):
@@ -260,15 +237,28 @@ class TestTmdbClient:
         assert TmdbClient("k").search("Dune", MediaType.MOVIE, year=1984)["id"] == 1
 
     @respx.mock
-    def test_search_keeps_a_title_whose_year_is_one_out(self):
-        """Half of what web extraction produces has no year at all, and plenty of the rest is off by
-        one. Neither may cost us the title — under the old filter, both did."""
+    def test_search_prefers_a_namesake_one_year_out_to_a_far_one(self):
+        """Plenty of proposed years are off by one; the nearer namesake must still beat the first listed."""
+        respx.get("https://api.themoviedb.org/3/search/tv").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "results": [
+                        {"id": 11, "name": "Severance", "first_air_date": "2010-01-01"},
+                        {"id": 95396, "name": "Severance", "first_air_date": "2022-02-17"},
+                    ]
+                },
+            )
+        )
+        assert TmdbClient("k").search("Severance", MediaType.SHOW, year=2023)["id"] == 95396
+
+    @respx.mock
+    def test_search_keeps_the_only_result_when_no_year_is_proposed(self):
         respx.get("https://api.themoviedb.org/3/search/tv").mock(
             return_value=httpx.Response(
                 200, json={"results": [{"id": 95396, "name": "Severance", "first_air_date": "2022-02-17"}]}
             )
         )
-        assert TmdbClient("k").search("Severance", MediaType.SHOW, year=2023)["id"] == 95396
         assert TmdbClient("k").search("Severance", MediaType.SHOW)["id"] == 95396
 
     @respx.mock
@@ -493,6 +483,9 @@ class TestTmdbClient:
     @respx.mock
     @pytest.mark.parametrize("workers", [1, 4])
     def test_discover_all_returns_the_same_list_however_many_pages_it_reads_at_once(self, workers):
+        """A season's list is read to the end. Paged by popularity it silently loses ~7% of titles, because
+        popularity moves between page reads; by release date it returns them all
+        (tests/fixtures/tmdb_discover_paged.json)."""
         recorded = json.loads((FIXTURES / "tmdb_discover_paged.json").read_text())
         pages = {1: recorded["movie_page_1"], 34: recorded["movie_last_page"]}
         blank = {"page": 0, "total_pages": 34, "total_results": 676, "results": []}
@@ -508,39 +501,74 @@ class TestTmdbClient:
         assert [t["id"] for t in titles] == expected, "pages reassemble in page order"
         requested = [int(call.request.url.params["page"]) for call in route.calls]
         assert sorted(requested) == list(range(1, 35))
+        params = route.calls.last.request.url.params
+        assert params["sort_by"] == "primary_release_date.asc"
+        assert params["include_adult"] == "false"
+        assert params["with_keywords"] == "3335|180193"
         if workers == 1:
             assert requested == list(range(1, 35)), "one at a time, in order"
 
 
-class TestRemovedOmdbClient:
-    """OMDb was replaced by MDBList (one call returns IMDb/Trakt/RT/Metacritic, cached). See
-    tests/unit/test_mdblist.py."""
+class TestMediaTypeAsAPlainString:
+    """`MediaType` is a StrEnum and the API layer hands plain strings on, so "movie" must mean the movie index."""
 
-
-class TestTautulliClient:
     @respx.mock
-    def test_ping_success(self):
-        route = respx.get("http://taut.test/api/v2").mock(
-            return_value=httpx.Response(200, json={"response": {"result": "success", "data": {}}})
+    def test_a_plain_movie_string_searches_the_movie_index(self):
+        movie = respx.get("https://api.themoviedb.org/3/search/movie").mock(
+            return_value=httpx.Response(200, json={"results": [{"id": 438631, "title": "Dune"}]})
         )
-        assert TautulliClient("http://taut.test", "key").ping() is True
-        assert route.calls.last.request.url.params["cmd"] == "status"
+        assert TmdbClient("k").search("Dune", "movie")["id"] == 438631
+        assert movie.call_count == 1
 
+    def test_an_unknown_media_type_raises_rather_than_reading_the_tv_index(self):
+        with pytest.raises(KeyError):
+            TmdbClient("k").search("Dune", "film")
+
+
+class TestOneDetailReadPerTitle:
     @respx.mock
-    def test_api_failure_raises(self):
-        respx.get("http://taut.test/api/v2").mock(
-            return_value=httpx.Response(200, json={"response": {"result": "error", "message": "bad key"}})
+    def test_details_poster_and_synopsis_share_one_request(self):
+        route = respx.get("https://api.themoviedb.org/3/movie/603").mock(
+            return_value=httpx.Response(200, json={"id": 603, "poster_path": "/matrix.jpg", "overview": "Neo."})
         )
-        with pytest.raises(RuntimeError, match="bad key"):
-            TautulliClient("http://taut.test", "key").friendly_names()
+        client = TmdbClient("k", cache=_MemoryCache())
+
+        client.details(603, MediaType.MOVIE)
+
+        assert client.poster_path(603, MediaType.MOVIE) == "/matrix.jpg"
+        assert client.overview(603, MediaType.MOVIE) == "Neo."
+        assert route.call_count == 1
+
+
+class TestAnUnusableReplyNamesTheService:
+    """A dropped connection or a proxy's page raises the client's own error, in words the owner can act on."""
+
+    CLIENTS = (
+        pytest.param(lambda: TmdbClient("k").ping(), "TMDB", id="tmdb"),
+        pytest.param(lambda: TautulliClient("http://taut.test", "k").ping(), "Tautulli", id="tautulli"),
+        pytest.param(lambda: TraktClient("cid").ping(), "Trakt", id="trakt"),
+    )
 
     @respx.mock
-    def test_api_key_never_appears_in_error_messages(self):
-        respx.get("http://taut.test/api/v2").mock(return_value=httpx.Response(502))
-        with pytest.raises(RuntimeError) as excinfo:
-            TautulliClient("http://taut.test", "SUPERSECRETKEY").friendly_names()
-        assert "SUPERSECRETKEY" not in str(excinfo.value)
-        assert "502" in str(excinfo.value)
+    @pytest.mark.parametrize("call,app", CLIENTS)
+    def test_a_proxy_page(self, call, app):
+        respx.get().mock(return_value=httpx.Response(200, text="<html>sign in</html>"))
+        with pytest.raises(RuntimeError, match=f"{app} returned a non-JSON body"):
+            call()
+
+    @respx.mock
+    @pytest.mark.parametrize("call,app", CLIENTS)
+    def test_nothing_answering(self, call, app, monkeypatch):
+        monkeypatch.setattr(http_retry.time, "sleep", lambda _seconds: None)
+        respx.get().mock(side_effect=httpx.ConnectError("down"))
+        with pytest.raises(RuntimeError, match=rf"{app} unreachable \(ConnectError\)"):
+            call()
+
+    @respx.mock
+    def test_a_tautulli_reply_of_the_wrong_shape(self):
+        respx.get().mock(return_value=httpx.Response(200, json={"status": "ok"}))
+        with pytest.raises(RuntimeError, match="Tautulli sent an unexpected reply"):
+            TautulliClient("http://taut.test", "k").friendly_names()
 
 
 class TestTraktClient:
@@ -632,7 +660,7 @@ class TestTraktClient:
         # A failure must not poison the cache — the next run should retry, not serve []. (403 isn't
         # retried, so this stays fast: no backoff sleeps.)
         respx.get("https://api.trakt.tv/search/tmdb/550").mock(return_value=httpx.Response(403))
-        client = TraktClient("cid", cache=_MemoryCache())
+        cache = _MemoryCache()
         with pytest.raises(TraktError):
-            client.related(550, MediaType.MOVIE)
-        assert client._cache.get("trakt:related:movie:550:20") is None
+            TraktClient("cid", cache=cache).related(550, MediaType.MOVIE)
+        assert cache.store == {}

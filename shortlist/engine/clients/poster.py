@@ -8,10 +8,9 @@ raise) and delivery carries on with Plex's own artwork.
 
 from __future__ import annotations
 
-from typing import Protocol, runtime_checkable
+from typing import Protocol
 
 
-@runtime_checkable
 class PosterArtist(Protocol):
     def render(self, *, title: str, subtitle: str, style: str, engine: str) -> bytes | None:
         """Produce a portrait poster image.

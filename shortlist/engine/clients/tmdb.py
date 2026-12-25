@@ -46,6 +46,22 @@ COMPANY_SEARCH_LIMIT = 20
 _KEYWORD_COUNT_WORKERS = 6
 
 
+_KINDS = {MediaType.MOVIE: "movie", MediaType.SHOW: "tv"}
+
+
+def _kind(media_type: MediaType) -> str:
+    """TMDB's path segment for a media type.
+
+    A lookup, not an identity test: ``MediaType`` is a StrEnum, so the plain string "movie" finds the movie
+    index, and an unknown value raises instead of reading the TV one.
+    """
+    return _KINDS[media_type]
+
+
+class TmdbError(RuntimeError):
+    """A TMDB call failed (connection, status, or an unusable reply). Never carries the API key."""
+
+
 class Cache(Protocol):
     """Minimal cache the adapter provides (a DB table for the server)."""
 
@@ -91,8 +107,10 @@ class TmdbClient:
 
     def _fetch(self, path: str, params: dict) -> dict:
         """One uncached read. {} for a 404; raises for any other failure."""
-        r = http_retry.get(
+        r = http_retry.get_reply(
             f"{API}{path}",
+            app="TMDB",
+            error=TmdbError,
             params={"api_key": self._api_key, **params},
             timeout=self._timeout,
         )
@@ -101,8 +119,8 @@ class TmdbClient:
         if r.status_code != 200:
             # Never raise_for_status(): its message embeds the full URL, api_key included
             # (plex-safety rule 9 — secrets never in exception messages).
-            raise RuntimeError(f"TMDB API error HTTP {r.status_code} for {path}")
-        return r.json()
+            raise TmdbError(f"TMDB API error HTTP {r.status_code} for {path}")
+        return http_retry.json_body(r, app="TMDB", error=TmdbError)
 
     def ping(self) -> bool:
         return bool(self._get("/configuration"))
@@ -129,7 +147,7 @@ class TmdbClient:
         Returns:
             ``(item, affinity)`` pairs, best first.
         """
-        kind = "movie" if media_type is MediaType.MOVIE else "tv"
+        kind = _kind(media_type)
         pooled: dict[int, tuple[dict, float]] = {}
         for endpoint, weight in self._ENDPOINT_WEIGHT.items():
             results = self._get(f"/{kind}/{tmdb_id}/{endpoint}").get("results", [])
@@ -180,11 +198,11 @@ class TmdbClient:
         query = (title or "").strip()
         if not query:
             return []
-        kind = "movie" if media_type is MediaType.MOVIE else "tv"
+        kind = _kind(media_type)
         return self._get(f"/search/{kind}", params={"query": query}).get("results", [])
 
     def genre_names(self, media_type: MediaType) -> dict[int, str]:
-        kind = "movie" if media_type is MediaType.MOVIE else "tv"
+        kind = _kind(media_type)
         data = self._get(f"/genre/{kind}/list")
         return {g["id"]: g["name"] for g in data.get("genres", [])}
 
@@ -200,7 +218,7 @@ class TmdbClient:
         Adding the parameter changes the cache key (`_get` keys on path + query), so entries written
         before this existed simply age out on the normal TTL rather than colliding.
         """
-        kind = "movie" if media_type is MediaType.MOVIE else "tv"
+        kind = _kind(media_type)
         return self._get(f"/{kind}/{tmdb_id}", params={"append_to_response": "credits"})
 
     def list_item(self, tmdb_id: int, media_type: MediaType) -> dict | None:
@@ -252,7 +270,8 @@ class TmdbClient:
         if not query:
             return []
         tags = (self._get("/search/keyword", params={"query": query}).get("results") or [])[:limit]
-        kind, counted = ("movie", "movies") if media_type is MediaType.MOVIE else ("tv", "shows")
+        kind = _kind(media_type)
+        counted = "movies" if kind == "movie" else "shows"
 
         def titles(tag: dict) -> int:
             page = self._get(f"/discover/{kind}", params={"with_keywords": str(tag["id"]), "include_adult": "false"})
@@ -320,9 +339,7 @@ class TmdbClient:
         cast = credits.get("cast") or []
         return [c["name"] for c in cast[:limit] if isinstance(c, dict) and c.get("name")]
 
-    def discover(
-        self, media_type: MediaType, genre_ids: list[int], *, min_votes: int = DISCOVER_MIN_VOTES, page: int = 1
-    ) -> list[dict]:
+    def discover(self, media_type: MediaType, genre_ids: list[int]) -> list[dict]:
         """Popular, well-reviewed titles in the given genres — the 'discover by taste' source.
 
         Params go through ``_get(params=…)``, which keys the cache on path + query — so two discover
@@ -330,12 +347,12 @@ class TmdbClient:
         """
         if not genre_ids:
             return []
-        kind = "movie" if media_type is MediaType.MOVIE else "tv"
+        kind = _kind(media_type)
         params = {
             "with_genres": ",".join(str(g) for g in genre_ids),
             "sort_by": "popularity.desc",
-            "vote_count.gte": min_votes,
-            "page": page,
+            "vote_count.gte": DISCOVER_MIN_VOTES,
+            "page": 1,
         }
         return self._get(f"/discover/{kind}", params=params).get("results", [])
 
@@ -369,11 +386,11 @@ class TmdbClient:
         """
         if not any(key.startswith("with_") and str(value).strip(" |,") for key, value in params.items()):
             raise ValueError(f"discover_all needs a with_* filter with a value, got {sorted(params)}")
-        kind = "movie" if media_type is MediaType.MOVIE else "tv"
+        kind = _kind(media_type)
         path = f"/discover/{kind}"
         query = {
             **params,
-            "sort_by": "primary_release_date.asc" if media_type is MediaType.MOVIE else "first_air_date.asc",
+            "sort_by": "primary_release_date.asc" if kind == "movie" else "first_air_date.asc",
             "include_adult": "false",
         }
         cache_key = "tmdb:all:" + path + "?" + urlencode(sorted((k, str(v)) for k, v in query.items()))
@@ -420,7 +437,7 @@ class TmdbClient:
 
     def external_ids(self, tmdb_id: int, media_type: MediaType) -> dict:
         """A title's ids in other databases (``tvdb_id``, ``imdb_id``, …); {} if TMDB has none."""
-        kind = "movie" if media_type is MediaType.MOVIE else "tv"
+        kind = _kind(media_type)
         return self._get(f"/{kind}/{tmdb_id}/external_ids") or {}
 
     def tvdb_id(self, tmdb_id: int, media_type: MediaType) -> int | None:
@@ -444,18 +461,15 @@ class TmdbClient:
         Only needed for a title a NON-TMDB source surfaced: every TMDB list response already carries
         ``poster_path``, so the candidate normally arrives with one and this is never called.
         """
-        kind = "movie" if media_type is MediaType.MOVIE else "tv"
-        return (self._get(f"/{kind}/{tmdb_id}") or {}).get("poster_path") or ""
+        return self.details(tmdb_id, media_type).get("poster_path") or ""
 
     def overview(self, tmdb_id: int, media_type: MediaType) -> str:
         """A title's synopsis, or ``""`` when TMDB has none for it.
 
         Same terms as :meth:`poster_path` — every TMDB list response already carries ``overview``, so
-        this is only reached for a title a non-TMDB source surfaced. It hits the same detail endpoint,
-        which the response cache serves, so a title missing both costs one round-trip, not two.
+        this is only reached for a title a non-TMDB source surfaced. Both read the cached :meth:`details`.
         """
-        kind = "movie" if media_type is MediaType.MOVIE else "tv"
-        return (self._get(f"/{kind}/{tmdb_id}") or {}).get("overview") or ""
+        return self.details(tmdb_id, media_type).get("overview") or ""
 
 
 def rank_companies(companies: list[dict], query: str) -> list[dict]:

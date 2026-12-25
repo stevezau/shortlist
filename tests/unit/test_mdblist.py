@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 import httpx
 import pytest
 import respx
+from loguru import logger
 
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.mdblist import (
     _BREAKER_TRIP,
     RATING_CACHE_TTL_S,
     MdbListClient,
+    MdbListError,
     MdbListRateLimitError,
 )
 from shortlist.engine.models import MediaType
@@ -43,6 +48,16 @@ class _DictCache:
     def set(self, key, value, ttl_s):
         self.store[key] = value
         self.ttls[key] = ttl_s
+
+
+@contextmanager
+def _warnings() -> Iterator[list[str]]:
+    lines: list[str] = []
+    sink = logger.add(lambda m: lines.append(m.record["message"]), level="WARNING")
+    try:
+        yield lines
+    finally:
+        logger.remove(sink)
 
 
 class TestMdbListRating:
@@ -107,24 +122,24 @@ class TestMdbListRating:
 
         # 20 titles asked for, but the client stopped CALLING after it was sure — the point is that
         # the caller still gets a clean None for every one, so nothing downstream has to change.
-        assert route.call_count <= 5 * http_retry.DEFAULT_ATTEMPTS, route.call_count
+        assert route.call_count == _BREAKER_TRIP * http_retry.DEFAULT_ATTEMPTS
+        assert client.live_lookups == _BREAKER_TRIP, "a title nothing was asked about cost no quota"
 
     @respx.mock
     def test_one_good_answer_clears_the_failures_behind_it(self):
         """A blip must not creep the client toward giving up over a whole run."""
-        route = respx.get("https://api.mdblist.com/tmdb/movie/9")
-        route.side_effect = [
-            httpx.Response(500),
-            httpx.Response(500),
-            httpx.Response(200, json=RATINGS),
-            httpx.Response(500),
-            httpx.Response(500),
-            httpx.Response(200, json=RATINGS),
-        ]
+        down = [httpx.Response(500)] * http_retry.DEFAULT_ATTEMPTS * (_BREAKER_TRIP - 1)
+        route = respx.get(url__regex=r"https://api\.mdblist\.com/tmdb/movie/\d+").mock(
+            side_effect=[*down, httpx.Response(200, json=RATINGS), *down, httpx.Response(200, json=RATINGS)]
+        )
         client = MdbListClient("k", cache=_DictCache())
-        for _ in range(6):
-            client.rating(9, MediaType.MOVIE, "imdb")
-        assert client._circuit_open is False
+
+        # One title each: a repeated id would be served from the cache after the first answer.
+        for tmdb_id in range(1, 2 * _BREAKER_TRIP):
+            client.rating(tmdb_id, MediaType.MOVIE, "imdb")
+
+        assert client.rating(2 * _BREAKER_TRIP, MediaType.MOVIE, "imdb") == (8.2, 102000)
+        assert route.call_count == 2 * len(down) + 2
 
     @respx.mock
     def test_a_429_does_not_trip_the_breaker(self):
@@ -175,6 +190,19 @@ class TestMdbListRating:
         assert client._circuit_open is False
 
     @respx.mock
+    def test_a_title_mdblist_does_not_carry_is_asked_about_once(self):
+        route = respx.get("https://api.mdblist.com/tmdb/movie/9").mock(return_value=httpx.Response(404))
+        cache = _DictCache()
+        client = MdbListClient("k", cache=cache)
+
+        assert client.rating(9, MediaType.MOVIE, "imdb") is None
+        assert client.rating(9, MediaType.MOVIE, "imdb") is None
+
+        assert route.call_count == 1
+        assert client.live_lookups == 1
+        assert cache.ttls["movie:9"] == RATING_CACHE_TTL_S
+
+    @respx.mock
     def test_defer_recheck_restamps_the_ttl_without_refetching(self):
         route = respx.get("https://api.mdblist.com/tmdb/movie/273481").mock(
             return_value=httpx.Response(200, json=RATINGS)
@@ -206,16 +234,19 @@ class TestMdbListRating:
 
     @respx.mock
     def test_429_raises_rate_limit_error(self):
-        respx.get("https://api.mdblist.com/tmdb/movie/5").mock(return_value=httpx.Response(429))
+        route = respx.get("https://api.mdblist.com/tmdb/movie/5").mock(
+            return_value=httpx.Response(429, headers={"Retry-After": "60"})
+        )
         with pytest.raises(MdbListRateLimitError):
             MdbListClient("k").rating(5, MediaType.MOVIE, "imdb")
+        assert route.call_count == 1, "a spent daily quota does not come back in a minute"
 
     @respx.mock
-    def test_missing_source_or_soft_error_returns_none(self):
+    def test_a_missing_source_returns_none(self):
         respx.get("https://api.mdblist.com/tmdb/movie/6").mock(
             return_value=httpx.Response(200, json={"ratings": [{"source": "imdb", "value": 8.0, "votes": 10}]})
         )
-        # letterboxd isn't among the ones we surface -> None; a 500 -> None (soft).
+        # letterboxd isn't among the ones we surface.
         assert MdbListClient("k").rating(6, MediaType.MOVIE, "letterboxd") is None
 
     @respx.mock
@@ -228,3 +259,93 @@ class TestMdbListRating:
         # the daily cap every time someone opens Settings.
         assert "137 of 1000" in MdbListClient("k").ping()
         assert route.call_count == 1
+
+
+class TestAFailedPing:
+    @respx.mock
+    @pytest.mark.parametrize(
+        ("outcome", "message"),
+        [
+            (httpx.ConnectError("no route"), "MDBList unreachable (ConnectError)"),
+            (httpx.Response(401), "MDBList rejected the API key"),
+            (httpx.Response(503), "MDBList returned HTTP 503"),
+        ],
+        ids=["unreachable", "bad-key", "server-error"],
+    )
+    def test_the_test_button_says_what_failed_without_the_key(self, outcome, message):
+        route = respx.get("https://api.mdblist.com/user")
+        route.side_effect = [outcome] * http_retry.DEFAULT_ATTEMPTS
+
+        with pytest.raises(MdbListError) as raised:
+            MdbListClient("SECRETKEY").ping()
+
+        assert str(raised.value) == message
+        assert "SECRETKEY" not in str(raised.value)
+
+
+class TestAnUnreadableReply:
+    """A 200 that is not a ratings reply: warned about, never cached, and never read as "no ratings"."""
+
+    URL = r"https://api\.mdblist\.com/tmdb/movie/\d+"
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        "response",
+        [
+            pytest.param(httpx.Response(200, text="<html>proxy</html>"), id="html"),
+            pytest.param(httpx.Response(200, json=[]), id="list"),
+        ],
+    )
+    def test_a_reply_that_is_not_an_object_counts_toward_the_breaker(self, response):
+        route = respx.get(url__regex=self.URL).mock(return_value=response)
+        cache = _DictCache()
+        client = MdbListClient("k", cache=cache)
+
+        with _warnings() as lines:
+            for tmdb_id in range(1, 21):
+                assert client.rating(tmdb_id, MediaType.MOVIE, "imdb") is None
+
+        assert route.call_count == _BREAKER_TRIP
+        assert cache.store == {}
+        assert "unreadable" in lines[0]
+
+    @respx.mock
+    @pytest.mark.parametrize("body", [{"error": "x"}, {"ratings": None}], ids=["no-ratings", "null-ratings"])
+    def test_an_object_without_a_ratings_list_is_not_cached_and_not_an_outage(self, body):
+        route = respx.get(url__regex=self.URL).mock(return_value=httpx.Response(200, json=body))
+        cache = _DictCache()
+        client = MdbListClient("k", cache=cache)
+
+        with _warnings() as lines:
+            for tmdb_id in range(1, 21):
+                assert client.rating(tmdb_id, MediaType.MOVIE, "imdb") is None
+
+        assert route.call_count == 20
+        assert cache.store == {}
+        assert len(lines) == 20
+
+    @respx.mock
+    def test_ping_of_a_user_body_that_is_not_an_object_just_says_connected(self):
+        respx.get("https://api.mdblist.com/user").mock(return_value=httpx.Response(200, json=[1]))
+        assert MdbListClient("k").ping() == "Connected to MDBList"
+
+
+class TestAScoreOffItsScale:
+    """`SCALE_100` says which sources MDBList reports out of 100. If it is wrong for one, every title would
+    clear the request gate, so a score above 10 after scaling is refused."""
+
+    @respx.mock
+    def test_it_is_refused_from_a_fresh_reply_and_from_the_cache_and_warned_once(self):
+        payload = {"ratings": [{"source": "trakt", "value": 79, "votes": 4000}]}
+        route = respx.get("https://api.mdblist.com/tmdb/movie/7").mock(return_value=httpx.Response(200, json=payload))
+        client = MdbListClient("k", cache=_DictCache())
+
+        with _warnings() as lines:
+            assert client.rating(7, MediaType.MOVIE, "trakt") is None
+            assert client.rating(7, MediaType.MOVIE, "trakt") is None
+
+        assert route.call_count == 1
+        assert [line for line in lines if "above 10" in line] == [
+            "MDBList returned a trakt score above 10 (79.0), so it is not on the scale Shortlist reads. "
+            "Titles are left unrated by trakt."
+        ]

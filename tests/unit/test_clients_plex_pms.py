@@ -7,7 +7,7 @@ import threading
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import ClassVar
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -21,11 +21,40 @@ from shortlist.engine.clients.plex_pms import (
     CollectionRejectedItems,
     LibraryTitle,
     PlexClient,
+    log_title,
     parse_pms_version,
+    plex_status,
+    sentinel_title,
 )
+from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import MediaType, OwnedRow
 from tests.conftest import fake_media_item
 from tests.unit.clients_support import FIXTURES
+
+_DEMOTE_THEN_DELETE = [
+    call.visibility(),
+    call.visibility().updateVisibility(recommended=False, home=False, shared=False),
+    call.delete(),
+]
+
+
+class TestLogTitle:
+    def test_a_log_title_is_legible_and_says_whose_row_it_is(self):
+        """Every delivery/promote/ordering line printed the raw title — which carries a 64-character
+        zero-width per-account marker. The log looked corrupted, wrapped absurdly, and two users'
+        rows were impossible to tell apart by eye, because the ONLY thing distinguishing them is
+        invisible. That is the log an operator reads to debug a user's report."""
+        marked = "✨ Movies Picked for You" + row_marker(1000001)
+        assert len(marked) == len("✨ Movies Picked for You") + 64
+
+        rendered = log_title(marked)
+        assert rendered == "✨ Movies Picked for You [acct 1000001]"
+        # No invisible characters survive into the log line.
+        assert not any(c in ("\u200b", "\u200c") for c in rendered)
+
+    def test_a_log_title_leaves_an_unmarked_title_alone(self):
+        """Kometa's collections and anything else on the server must pass through untouched."""
+        assert log_title("Christmas Favourites") == "Christmas Favourites"
 
 
 class TestPmsVersion:
@@ -157,36 +186,18 @@ class TestPlexClient:
         assert mock_plex.stored_label(collection, "shortlist_sarah") == "Shortlist_sarah"
         collection.addLabel.assert_not_called()
 
-    def test_stored_label_keeps_the_labels_already_there(self, mock_plex: PlexClient):
-        """Adding the constant `shortlist` label must not cost a row its OWNER label.
-
-        `addLabel` is not additive on the wire: plexapi builds the new tag list as
-        `collection.labels + [new]` (mixins/edit.py:294) and PUTs it as an ABSOLUTE set. So what
-        protects `Shortlist_sarah` is that it is re-sent from the in-memory list — and a row that
-        lost it would match no `label!=shortlist_sarah` exclude and be visible to every shared
-        account. This asserts the surviving set, which is the thing that actually matters.
-        """
+    def test_stored_label_sends_only_the_missing_label_beside_an_owner_label(self, mock_plex: PlexClient):
+        """That the owner label survives the write is proved against the fake server in
+        ``tests/integration/test_engine_vs_fake.py``: plexapi builds the absolute tag set, not this client."""
         collection = MagicMock()
         collection.labels = [SimpleNamespace(tag="Shortlist_sarah")]
-        added: list[str] = []
-
-        def add(labels):
-            # `stored_label` always hands plexapi a LIST now (it may carry a second label in the
-            # same write); plexapi normalises a bare string to one anyway. What is asserted below is
-            # unchanged: the owner label must still be on the row afterwards.
-            added.extend(labels)
-            # What a real PUT does: the union, written back as the whole set.
-            collection.labels = [*collection.labels, *(SimpleNamespace(tag=x.replace("s", "S", 1)) for x in labels)]
-
-        collection.addLabel.side_effect = add
-
-        stored = mock_plex.stored_label(collection, "shortlist")
-
-        assert stored == "Shortlist"
-        assert added == ["shortlist"]
-        assert [t.tag for t in collection.labels] == ["Shortlist_sarah", "Shortlist"], (
-            "the owner label must still be on the collection — it is the only thing hiding this row"
+        collection.addLabel.side_effect = lambda _labels: setattr(
+            collection, "labels", [SimpleNamespace(tag="Shortlist_sarah"), SimpleNamespace(tag="Shortlist")]
         )
+
+        assert mock_plex.stored_label(collection, "shortlist") == "Shortlist"
+
+        collection.addLabel.assert_called_once_with(["shortlist"])
 
     def test_stored_label_adds_and_reads_back_when_missing(self, mock_plex: PlexClient):
         collection = MagicMock()
@@ -217,12 +228,7 @@ class TestPlexClient:
         orphan.labels = []
         mock_plex.delete_owned_collection(orphan, "shortlist")
         # Demote off every shelf BEFORE deleting, exactly as the labelled path does.
-        assert orphan.visibility.return_value.updateVisibility.call_args.kwargs == {
-            "recommended": False,
-            "home": False,
-            "shared": False,
-        }
-        orphan.delete.assert_called_once()
+        assert orphan.mock_calls == _DEMOTE_THEN_DELETE
 
     def test_the_marker_predicate_matches_delivery_verbatim(self):
         # The orphan-ownership check is duplicated in plex_pms (to avoid an import cycle); if the two
@@ -240,12 +246,10 @@ class TestPlexClient:
             assert has_shortlist_marker(title) == has_marker(title), title
 
     def test_delete_demotes_then_deletes_owned(self, mock_plex: PlexClient):
-        owned = MagicMock()
+        owned = MagicMock(title="Picked for You")
         owned.labels = [SimpleNamespace(tag="Shortlist_sarah")]
         mock_plex.delete_owned_collection(owned, "shortlist")
-        vis = owned.visibility.return_value
-        assert vis.updateVisibility.call_args.kwargs == {"recommended": False, "home": False, "shared": False}
-        owned.delete.assert_called_once()
+        assert owned.mock_calls == _DEMOTE_THEN_DELETE
 
     def test_promote_hides_from_library_and_never_defaults_onto_the_owners_home(self, mock_plex: PlexClient):
         """`home` defaults OFF. It is promotedToOwnHome — the SERVER OWNER's Home shelf — and the
@@ -256,7 +260,6 @@ class TestPlexClient:
         collection.modeUpdate.assert_called_once_with(mode="hide")
         vis = collection.visibility.return_value
         assert vis.updateVisibility.call_args.kwargs == {"recommended": True, "home": False, "shared": True}
-        vis.reload.return_value.move.assert_not_called()  # not pinned by default
 
     def test_hide_from_browse_hides_the_collection_and_touches_nothing_else(self, mock_plex: PlexClient):
         collection = MagicMock()
@@ -274,23 +277,12 @@ class TestPlexClient:
         assert vis.updateVisibility.call_args.kwargs == {"recommended": True, "home": False, "shared": False}
 
     def test_promote_never_moves_the_hub(self, mock_plex):
-        """Promotion sets surfaces; it must not set POSITION.
-
-        It used to honour `pin_top` with `hub.reload().move(after=None)` — the one primitive
-        `place_rows` documents as unusable on its own (a built-in stuck at the minimum float makes
-        everything sent above it land on that value; one rebuild collapsed 72 of 94 hubs). The
-        argument is gone, so assert the write is gone with it rather than that the flag is unread.
-        """
-        import inspect
-
-        from shortlist.engine.clients.plex_pms import PlexClient
-
+        """Promotion sets surfaces; ``place_rows`` owns position."""
         collection = MagicMock()
         mock_plex.promote(collection)
 
         collection.visibility.return_value.reload.assert_not_called()
         collection.visibility.return_value.move.assert_not_called()
-        assert "pin_top" not in inspect.signature(PlexClient.promote).parameters
 
     def test_owned_collections_maps_slug_to_stored_label_and_id(self, mock_plex: PlexClient):
         ours = MagicMock(ratingKey=571285)
@@ -413,6 +405,23 @@ class TestPlexClient:
         assert [(tmdb_id, item.title) for tmdb_id, item in pairs] == [(50, "A"), (60, "B")]
         assert section.search.call_args.kwargs == {"sort": "audienceRating:desc", "limit": 4}
 
+    def test_top_rated_stops_at_the_limit_and_searches_once_per_library_and_limit(self, mock_plex: PlexClient):
+        movies, shows = MagicMock(key="1"), MagicMock(key="2")
+        for section in (movies, shows):
+            section.search.return_value = [fake_media_item(n, f"T{n}", tmdb_id=n) for n in range(1, 7)]
+
+        first = mock_plex.top_rated(movies, 2)
+        again = mock_plex.top_rated(movies, 2)
+
+        assert [tmdb_id for tmdb_id, _item in first] == [1, 2]
+        assert again == first
+        assert movies.search.call_count == 1
+
+        assert len(mock_plex.top_rated(movies, 3)) == 3
+        assert movies.search.call_count == 2
+        mock_plex.top_rated(shows, 2)
+        assert shows.search.call_count == 1
+
     @staticmethod
     def _item(rating_key: int) -> MagicMock:
         it = MagicMock()
@@ -440,10 +449,10 @@ class TestPlexClient:
     def test_set_items_retries_a_transient_500_instead_of_failing_the_user(self, mock_plex: PlexClient, monkeypatch):
         """A 5xx from addItems is Plex under load, not a rejected request.
 
-        a large production server 2026-09-06: `PUT /library/collections/687180/items` answered 500 after exactly 10.0s
-        while that same collection served eight GETs and a children read as 200 either side of it.
+        Measured on a large server, 2026-09-06: `PUT /library/collections/687180/items` answered 500 after
+        exactly 10.0s while that same collection served eight GETs and a children read as 200 either side of it.
         It arrives as a plexapi BadRequest rather than a timeout, so the retry ladder never saw it
-        and user a.bc failed for the whole run after 9.5 minutes of work - having already had their
+        and one user failed for the whole run after 9.5 minutes of work - having already had their
         other row delivered.
         """
         monkeypatch.setattr("shortlist.engine.clients.plex_pms.time.sleep", lambda _s: None)
@@ -485,7 +494,7 @@ class TestPlexClient:
     def test_set_items_retries_a_transient_500_on_REMOVAL_too(self, mock_plex: PlexClient, monkeypatch):
         """The second failure of run 1 was a DELETE, not the add.
 
-        a large production server 2026-09-06: user uid=20 died on
+        Measured on a large server, 2026-09-06: one user died on
         `DELETE /library/collections/687190/items/604259 -> 500`, on a collection that served 11
         GETs and another DELETE as 200. Retrying only the add would have left this user failing.
         """
@@ -706,6 +715,18 @@ class TestPlexClient:
         assert stored == "Shortlist_Alice"
         assert collection.addLabel.call_count == 0, "both already present — no write at all"
 
+    def test_a_label_failure_names_the_account_rather_than_printing_the_invisible_marker(self, mock_plex: PlexClient):
+        collection = MagicMock()
+        collection.title = "Picked for You" + row_marker(4242)
+        collection.labels = []
+        collection.addLabel.side_effect = lambda tags: None
+
+        with pytest.raises(RuntimeError) as failure:
+            mock_plex.stored_label(collection, "shortlist_alice")
+
+        assert "Picked for You [acct 4242]" in str(failure.value)
+        assert "\\u200b" not in str(failure.value)
+
     def test_a_missing_critical_label_still_raises_so_the_caller_deletes_the_row(self, mock_plex: PlexClient):
         """An unlabelled row is one no share filter can hide, so it must never survive."""
         collection = MagicMock()
@@ -747,7 +768,7 @@ class TestPlexClient:
 
     def test_stored_label_retries_a_transient_500_rather_than_losing_the_row(self, mock_plex: PlexClient, monkeypatch):
         """A 5xx here makes the CALLER DELETE the row, so an un-retried wobble bins a good row.
-        a large production server 2026-09-06: creating one collection needed four attempts under load."""
+        Measured on a large server, 2026-09-06: creating one collection needed four attempts under load."""
         monkeypatch.setattr("shortlist.engine.clients.plex_pms.time.sleep", lambda _s: None)
         collection = MagicMock()
         collection.labels = []
@@ -835,23 +856,15 @@ class TestPlexClient:
         mock_plex.order_collection(collection, wanted)
 
         order = [i.ratingKey for i in live]
-        for call in collection.moveItem.call_args_list:
-            key = call.args[0].ratingKey
-            after = call.kwargs.get("after")
+        for move in collection.moveItem.call_args_list:
+            key = move.args[0].ratingKey
+            after = move.kwargs.get("after")
             order.remove(key)
             order.insert(0 if after is None else order.index(after.ratingKey) + 1, key)
 
         assert order == wanted, f"the collection must end up in ranked order, got {order}"
         moved = [c.args[0].ratingKey for c in collection.moveItem.call_args_list]
         assert [k for k in moved if k > 15], "items past the old cap of 15 must move, not sit in the tail"
-
-    def test_sections_by_type_maps_each_media_type_to_its_library(self, mock_plex: PlexClient):
-        movies, shows = MagicMock(), MagicMock()
-        movies.type, movies.key = "movie", "1"
-        shows.type, shows.key = "show", "2"
-        mock_plex._server.library.sections.return_value = [movies, shows]
-
-        assert mock_plex.sections_by_type() == {MediaType.MOVIE: movies, MediaType.SHOW: shows}
 
     def test_a_tv_collection_reads_its_shows_and_skips_episodes(self, mock_plex: PlexClient):
         """Kometa builds season- and episode-level collections. An episode's ``tmdb://`` guid is an EPISODE id,
@@ -948,7 +961,7 @@ class TestSectionsByType:
 
 class TestPmsPromoteRetry:
     """A promote is idempotent, so a PMS read-timeout must be retried, not fail the user (the shape
-    of the a large production server 48-user rollout, where 42 users died on one un-retried promote timeout)."""
+    of a 48-user rollout on a large server, where 42 users died on one un-retried promote timeout)."""
 
     def test_retries_a_timeout_then_succeeds(self, monkeypatch):
         import requests
@@ -1212,4 +1225,192 @@ class TestGroupLabels:
 
         mock_plex.delete_privacy_sentinel(sentinel)
 
-        sentinel.delete.assert_called_once()
+        assert sentinel.mock_calls == _DEMOTE_THEN_DELETE
+
+
+def _video(tmdb_id: int, title: str) -> SimpleNamespace:
+    return SimpleNamespace(type="movie", title=title, year=2020, guids=[SimpleNamespace(id=f"tmdb://{tmdb_id}")])
+
+
+def _library(key: str, kind: str, found: list) -> MagicMock:
+    section = MagicMock(type=kind, key=key, title=f"Library {key}")
+    section.search.return_value = found
+    return section
+
+
+class TestSearchTitles:
+    def test_a_later_library_is_searched_and_its_exact_match_listed_first(self, mock_plex: PlexClient):
+        films = _library("1", "movie", [_video(n, f"The Lost World {n}") for n in range(1, 4)])
+        more = _library("2", "movie", [_video(10, "Lost Highway"), _video(11, "LOST")])
+        mock_plex._server.library.sections.return_value = [films, more]
+
+        found = mock_plex.search_titles("lost", limit=3)
+
+        assert [title.title for title in found] == ["LOST", "Lost Highway", "The Lost World 1"]
+
+    def test_a_blank_query_asks_no_library(self, mock_plex: PlexClient):
+        films = _library("1", "movie", [])
+        mock_plex._server.library.sections.return_value = [films]
+
+        assert mock_plex.search_titles("  ") == []
+        films.search.assert_not_called()
+
+
+class TestPickersHidePrivacyChecks:
+    def test_a_leftover_privacy_check_is_not_offered_or_read(self, mock_plex: PlexClient):
+        leftover = MagicMock(title=sentinel_title(), childCount=2, smart=False)
+        owners = MagicMock(title="Shortlist privacy check list", childCount=3, smart=False)
+        section = MagicMock(type="movie", key="1", title="Movies")
+        section.collections.return_value = [leftover, owners]
+        mock_plex._server.library.sections.return_value = [section]
+
+        assert [c.title for c in mock_plex.list_collections()] == ["Shortlist privacy check list"]
+        assert mock_plex.collection_members("1", leftover.title) is None
+        leftover.items.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("message", "status"),
+    [("(409) conflict; http://pms/x", 409), ("(500) internal", 500), ("bad key 1500 (500)", None), ("", None)],
+)
+def test_a_plexapi_status_is_read_from_the_front_of_the_message_only(message: str, status: int | None):
+    assert plex_status(BadRequest(message)) == status
+
+
+def test_a_shelf_that_cannot_be_read_is_reported_without_a_token_in_the_text(mock_plex: PlexClient):
+    collection = MagicMock(title="Picked for You" + row_marker(1), ratingKey=5)
+    collection.labels = [SimpleNamespace(tag="Shortlist_sarah")]
+    collection.visibility.side_effect = BadRequest("(500) http://pms/x?X-Plex-Token=abcdefgh12345678")
+    section = MagicMock(type="movie", key="1", title="Movies")
+    section.collections.return_value = [collection]
+    mock_plex._server.library.sections.return_value = [section]
+
+    rows = mock_plex.owned_row_surfaces(flags=True)
+
+    assert "abcdefgh12345678" not in rows[0]["error"]
+    assert "BadRequest" in rows[0]["error"]
+
+
+def _overloaded() -> BadRequest:
+    return BadRequest("(500) internal_server_error; http://pms:32400/library/collections/1500")
+
+
+def _doomed(*, section_id: int = 1) -> MagicMock:
+    return MagicMock(
+        title="Picked for You", labels=[SimpleNamespace(tag="shortlist_sarah")], librarySectionID=section_id
+    )
+
+
+class TestRemovalWritesAreRetried:
+    """Deletes and demotes only take visibility away, so a busy server's 500 is worth another try."""
+
+    @pytest.fixture(autouse=True)
+    def _no_backoff(self, monkeypatch):
+        monkeypatch.setattr("shortlist.engine.clients.plex_pms.time.sleep", lambda _s: None)
+
+    def test_a_delete_that_landed_and_then_failed_counts_as_done(self, mock_plex: PlexClient):
+        doomed = _doomed()
+        doomed.delete.side_effect = [_overloaded(), NotFound("gone")]
+
+        mock_plex.delete_owned_collection(doomed, "shortlist")
+
+        assert doomed.delete.call_count == 2
+        # Demoted once: after a delete lands there is no visibility left to read.
+        doomed.visibility.return_value.updateVisibility.assert_called_once_with(
+            recommended=False, home=False, shared=False
+        )
+
+    def test_the_demote_before_a_delete_is_retried_before_anything_is_deleted(self, mock_plex: PlexClient):
+        doomed = _doomed()
+        write = doomed.visibility.return_value.updateVisibility
+        write.side_effect = [_overloaded(), None]
+
+        mock_plex.delete_owned_collection(doomed, "shortlist")
+
+        assert write.call_count == 2
+        doomed.delete.assert_called_once_with()
+
+    @pytest.mark.parametrize("demote", ["demote_all", "demote_own_home"])
+    def test_a_demote_is_retried(self, mock_plex: PlexClient, demote):
+        collection = _doomed()
+        hub = collection.visibility.return_value
+        hub.promotedToRecommended, hub.promotedToOwnHome, hub.promotedToSharedHome = True, True, True
+        hub.updateVisibility.side_effect = [_overloaded(), None]
+
+        assert getattr(mock_plex, demote)(collection) is True
+
+        assert hub.updateVisibility.call_count == 2
+        assert hub.updateVisibility.call_args_list[0] == hub.updateVisibility.call_args_list[1]
+
+
+class TestADeleteRefreshesItsOwnLibrary:
+    @pytest.fixture
+    def libraries(self, mock_plex: PlexClient):
+        movies, shows = MagicMock(type="movie", key=1), MagicMock(type="show", key=2)
+        movies.collections.return_value, shows.collections.return_value = [], []
+        mock_plex._server.library.sections.return_value = [movies, shows]
+        mock_plex.owned_collections()
+        return movies, shows
+
+    def test_only_the_deleted_collections_library_is_read_again(self, mock_plex: PlexClient, libraries):
+        movies, shows = libraries
+
+        mock_plex.delete_owned_collection(_doomed(section_id=1), "shortlist")
+        mock_plex.owned_collections()
+
+        assert (movies.collections.call_count, shows.collections.call_count) == (2, 1)
+
+    def test_a_delete_that_fails_still_reads_that_library_again(self, mock_plex: PlexClient, libraries):
+        movies, _shows = libraries
+        doomed = _doomed(section_id=1)
+        doomed.delete.side_effect = BadRequest("(400) bad_request")
+
+        with pytest.raises(BadRequest):
+            mock_plex.delete_owned_collection(doomed, "shortlist")
+        mock_plex.owned_collections()
+
+        assert movies.collections.call_count == 2
+
+    def test_the_public_clear_with_no_key_reads_every_library_again(self, mock_plex: PlexClient, libraries):
+        movies, shows = libraries
+
+        mock_plex.invalidate_collections_cache()
+        mock_plex.owned_collections()
+
+        assert (movies.collections.call_count, shows.collections.call_count) == (2, 2)
+
+
+class TestResetPosterFailures:
+    """A failed artwork change is retried and said out loud; the unlock still happens."""
+
+    @pytest.fixture(autouse=True)
+    def _no_backoff(self, monkeypatch):
+        monkeypatch.setattr("shortlist.engine.clients.plex_pms.time.sleep", lambda _s: None)
+
+    def test_a_timed_out_selection_is_retried(self, mock_plex: PlexClient):
+        collection = _doomed()
+        default = MagicMock(provider="gracenote")
+        collection.posters.return_value = [default]
+        collection.setPoster.side_effect = [_overloaded(), None]
+
+        mock_plex.reset_poster(collection)
+
+        assert collection.setPoster.call_args_list == [call(default), call(default)]
+        collection.unlockPoster.assert_called_once_with()
+
+    def test_a_selection_that_keeps_failing_is_warned_about(self, mock_plex: PlexClient):
+        collection = _doomed()
+        collection.posters.side_effect = _overloaded()
+        lines: list[str] = []
+        sink = logger.add(lambda m: lines.append(m.record["message"]), level="WARNING")
+        try:
+            mock_plex.reset_poster(collection)
+        finally:
+            logger.remove(sink)
+
+        assert collection.posters.call_count == 4
+        assert (
+            lines[-1]
+            == "Picked for You: could not put Plex's own artwork back, so the custom poster may stay (BadRequest)"
+        )
+        collection.unlockPoster.assert_called_once_with()

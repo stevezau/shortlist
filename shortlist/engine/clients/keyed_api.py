@@ -1,0 +1,77 @@
+"""The transport the Radarr/Sonarr and Overseerr clients share.
+
+Both kinds of app authenticate with an ``X-Api-Key`` header, answer JSON, and take writes that must be
+spaced out and never blindly repeated. Paths, body shapes and what a refusal means stay with each client.
+"""
+
+from __future__ import annotations
+
+import httpx
+
+from shortlist.engine.clients import http_retry
+from shortlist.engine.models import ArrTarget, SeerrTarget
+
+
+class KeyedApiClient[Target: (ArrTarget, SeerrTarget)]:
+    """A client for one server. Subclasses name the app and the error type it raises."""
+
+    app_name: str
+    error: type[RuntimeError]
+
+    def __init__(
+        self,
+        target: Target,
+        *,
+        # These apps run on the same LAN as Plex, not across the internet, so the shared default is
+        # already generous.
+        timeout: float = http_retry.DEFAULT_TIMEOUT_S,
+        min_write_interval: float = 1.0,
+        write_clock: list[float] | None = None,
+    ):
+        self._target = target
+        self._base = target.url.rstrip("/")
+        self._timeout = timeout
+        self._min_write_interval = min_write_interval
+        # The write clock belongs to the SERVER, not to this client. Per-row request settings mean
+        # several clients can point at one server with different root folders, and a clock each would
+        # multiply the write rate to that server by the number of rows, which rule 6 exists to prevent.
+        # Callers building more than one client for the same URL pass a shared list.
+        self._write_clock = write_clock if write_clock is not None else [0.0]
+
+    def _headers(self) -> dict[str, str]:
+        return {"X-Api-Key": self._target.api_key}
+
+    def _send_get(self, path: str, params: dict[str, object]) -> httpx.Response:
+        """GET ``path`` with the transient-failure retry. The caller judges the status and the body."""
+        response = http_retry.get_reply(
+            f"{self._base}{path}",
+            app=self.app_name,
+            error=self.error,
+            headers=self._headers(),
+            params=params or None,
+            timeout=self._timeout,
+        )
+        return self._authenticated(response)
+
+    def _send_post(self, path: str, body: dict, headers: dict[str, str]) -> httpx.Response:
+        """One spaced-out write. The caller judges the status and the body."""
+        self._throttle()
+        try:
+            # Retried only when it provably never landed (connect error) or was rate-limited (429),
+            # never on a read timeout: a repeated write would add or request the title twice.
+            response = http_retry.request(
+                "POST", f"{self._base}{path}", headers=headers, json=body, timeout=self._timeout
+            )
+        except httpx.HTTPError as e:
+            # The type only: str(error) can embed the request URL, and no target detail belongs in events.
+            raise self.error(f"{self.app_name} unreachable ({type(e).__name__})") from e
+        return self._authenticated(response)
+
+    def _authenticated(self, response: httpx.Response) -> httpx.Response:
+        if response.status_code == 401:
+            raise self.error(f"{self.app_name} rejected the API key")
+        return response
+
+    def _throttle(self) -> None:
+        """At most one write per ``min_write_interval`` seconds: be a polite client (rule 6 spirit)."""
+        self._write_clock[0] = http_retry.throttle(self._write_clock[0], self._min_write_interval)

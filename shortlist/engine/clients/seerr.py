@@ -6,8 +6,8 @@ root folder, 4K routing and approval are its rules, and Shortlist stops having a
 
 Two consequences worth knowing before reading the code:
 
-* **Shows are keyed by TMDB id**, not TheTVDB — so none of the Arr path's TVDB crossing exists here,
-  and neither does its ``skipped_no_tvdb`` outcome.
+* **A request is keyed by TMDB id**, but a show still needs a TheTVDB id, because the *seerr passes
+  it on to Sonarr by that id. The caller checks for one first (``requests._tvdb_for_sonarr``).
 * **A request carries no tags.** ``POST /request`` accepts only
   ``mediaType, mediaId, tvdbId, seasons, is4k, serverId, profileId, rootFolder, languageProfileId,
   userId`` — there is no tags field, so Shortlist's ``requests.tag`` and per-person ``auto_user_tag``
@@ -17,13 +17,14 @@ Two consequences worth knowing before reading the code:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 
-import httpx
 from loguru import logger
 
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.arr import json_shape
+from shortlist.engine.clients.keyed_api import KeyedApiClient
 from shortlist.engine.models import MediaType, SeerrTarget
 from shortlist.engine.show_seasons import describe_seasons
 
@@ -65,6 +66,11 @@ _DOWNLOADING = "downloading"
 #: ``mediaType`` as Overseerr spells it, per Shortlist ``MediaType``.
 _MEDIA_TYPE = {MediaType.MOVIE: "movie", MediaType.SHOW: "tv"}
 
+#: `userType` on a Seerr account: 2 is a local account created in Overseerr itself; 1 is a Plex user,
+#: and the live instance this was built against had nothing else. Only LOCAL is named, because the
+#: classification defaults to "person" for anything it cannot read — see `is_plex_user`.
+_USER_TYPE_LOCAL = 2
+
 #: Overseerr's permission bits, read off a live Seerr 3.4.1 (`/app/dist/lib/permissions.js`) rather
 #: than guessed — the same source that settled the status enum, and for the same reason: the
 #: published spec documents `permissions` only as "a number".
@@ -72,11 +78,6 @@ _MEDIA_TYPE = {MediaType.MOVIE: "movie", MediaType.SHOW: "tv"}
 #: ADMIN is special. That file's own comment: "If the user has the admin permission, true will always
 #: be returned from this check" — so an admin auto-approves everything without carrying any of the
 #: AUTO_APPROVE bits, which is exactly the account most owners' API keys belong to.
-#: `userType` on a Seerr account: 2 is a local account created in Overseerr itself; 1 is a Plex user,
-#: and the live instance this was built against had nothing else. Only LOCAL is named, because the
-#: classification defaults to "person" for anything it cannot read — see `is_plex_user`.
-_USER_TYPE_LOCAL = 2
-
 _PERM_ADMIN = 2
 #: Not an auto-approve bit by name, but Overseerr's own approval rule treats it as one. Read from
 #: where the rule lives (`/app/dist/entity/MediaRequest.js` on a live 3.4.1), not from the enum file:
@@ -112,6 +113,11 @@ class SeerrError(RuntimeError):
     *seerr api key is a secret like any other (plex-safety rule 9).
     """
 
+    def __init__(self, message: str, *, status: int | None = None):
+        super().__init__(message)
+        #: The HTTP status of a refused read; None when the failure was not a status.
+        self.status = status
+
 
 class PartialRead(SeerrError):
     """A paged walk ended short of what the server said it held.
@@ -122,10 +128,11 @@ class PartialRead(SeerrError):
     """
 
 
-class SeerrClient:
-    """Talks to one Overseerr/Jellyseerr instance. Mirrors the shape of ``_ArrClient``."""
+class SeerrClient(KeyedApiClient[SeerrTarget]):
+    """Talks to one Overseerr/Jellyseerr instance."""
 
     app_name = "Overseerr"
+    error = SeerrError
 
     #: ``/media``, ``/user`` and ``/blocklist`` are paged. Sized from a measurement, not a guess: a
     #: real server holds 26,941 media rows, and walking it at Overseerr's own UI page size of 100 took
@@ -141,91 +148,51 @@ class SeerrClient:
     #: 25 pages is 500 titles, far past anyone's real watchlist.
     _WATCHLIST_MAX_PAGES = 25
 
-    def __init__(
-        self,
-        target: SeerrTarget,
-        *,
-        timeout: float = http_retry.DEFAULT_TIMEOUT_S,
-        min_write_interval: float = 1.0,
-        write_clock: list[float] | None = None,
-    ):
-        self._target = target
-        self._base = target.url.rstrip("/")
-        self._timeout = timeout
-        self._min_write_interval = min_write_interval
-        # Shared per SERVER by the caller, for the same reason the Arr clients share one: several
-        # clients pointing at one instance must not multiply the write rate (plex-safety rule 6).
-        self._write_clock = write_clock if write_clock is not None else [0.0]
-        # Both memoised per client, and the error deliberately as well: without it a run with an
-        # unreachable Overseerr re-walks /media (three HTTP retries deep) once per title it is about
-        # to send, and every one of those walks fails for the same reason.
-        self._media_state: dict[tuple[str, int], str] | None = None
-        self._media_error: SeerrError | None = None
-        self._blocklist: set[tuple[str, int]] | None = None
+    # Both reads are memoised per client, and the error deliberately as well: without it a run with an
+    # unreachable Overseerr re-walks /media (three HTTP retries deep) once per title it is about to
+    # send, and every one of those walks fails for the same reason.
+    _media_state: dict[tuple[str, int], str] | None = None
+    _media_error: SeerrError | None = None
+    _blocklist: set[tuple[str, int]] | None = None
 
     @property
     def target(self) -> SeerrTarget:
         """Which instance this client talks to — so a caller can key a client cache by it."""
         return self._target
 
-    def _headers(self, *, as_user: int = 0) -> dict[str, str]:
-        headers = {"X-Api-Key": self._target.api_key}
+    def _get(self, path: str, *, permission: str = _MANAGE_REQUESTS, **params: object) -> object:
+        r = self._send_get(f"/api/v1{path}", params)
+        if r.status_code == 403:
+            raise SeerrError(_FORBIDDEN.format(app=self.app_name, permission=permission), status=403)
+        if r.status_code != 200:
+            raise SeerrError(f"{self.app_name} GET {path} returned HTTP {r.status_code}", status=r.status_code)
+        return http_retry.json_body(r, app=self.app_name, error=SeerrError)
+
+    def _post(self, path: str, body: dict, *, as_user: int = 0) -> None:
+        """File a request, and return only when the reply confirms it was filed.
+
+        Raises:
+            SeerrError: Refused, or a 2xx that does not carry the new request's id. The caller records
+                the latter as an uncertain send: it may or may not have landed.
+        """
+        headers = self._headers()
         if as_user:
             # The API key acts AS this account: its permissions, quota and approval, not the key's own
             # (Overseerr, Seerr and Jellyseerr `server/middleware/auth.ts`).
             headers["X-API-User"] = str(as_user)
-        return headers
-
-    def _get(self, path: str, *, permission: str = _MANAGE_REQUESTS, **params: object) -> object:
-        try:
-            r = http_retry.get(
-                f"{self._base}/api/v1{path}", headers=self._headers(), params=params or None, timeout=self._timeout
-            )
-        except httpx.HTTPError as e:
-            raise SeerrError(f"{self.app_name} unreachable ({type(e).__name__})") from e
-        if r.status_code == 401:
-            raise SeerrError(f"{self.app_name} rejected the API key")
-        if r.status_code == 403:
-            raise SeerrError(_FORBIDDEN.format(app=self.app_name, permission=permission))
-        if r.status_code != 200:
-            raise SeerrError(f"{self.app_name} GET {path} returned HTTP {r.status_code}")
-        try:
-            return r.json()
-        except ValueError as e:
-            # A 200 carrying HTML is a reverse proxy or SSO interstitial, not the app. Say which,
-            # because "expecting value: line 1" sends people to the wrong place entirely.
-            raise SeerrError(f"{self.app_name} returned a non-JSON body. Check the URL and any proxy") from e
-
-    def _post(self, path: str, body: dict, *, as_user: int = 0) -> dict:
-        self._throttle()
-        try:
-            # Retried only where it provably never landed (connect error) or was rate-limited, never
-            # on a read timeout — a retried request would file the title twice.
-            r = http_retry.request(
-                "POST",
-                f"{self._base}/api/v1{path}",
-                headers=self._headers(as_user=as_user),
-                json=body,
-                timeout=self._timeout,
-            )
-        except httpx.HTTPError as e:
-            raise SeerrError(f"{self.app_name} unreachable ({type(e).__name__})") from e
-        if r.status_code == 401:
-            raise SeerrError(f"{self.app_name} rejected the API key")
+        r = self._send_post(f"/api/v1{path}", body, headers)
         if r.status_code == 403:
             # Filing a request is refused for the ACCOUNT it is filed as: no Request permission, a
             # spent quota, or a blocklisted title (`routes/request.ts`), and the instance says which.
-            raise SeerrError(f"{self.app_name} refused the request: {_first_error(r)}")
+            raise SeerrError(f"{self.app_name} refused the request: {http_retry.error_text(r)}")
         if r.status_code >= 300:
-            raise SeerrError(f"{self.app_name} refused the request (HTTP {r.status_code}): {_first_error(r)}")
-        try:
-            return r.json()
-        except ValueError:
-            return {}
-
-    def _throttle(self) -> None:
-        """At most one write per ``min_write_interval`` seconds — be a polite client (rule 6 spirit)."""
-        self._write_clock[0] = http_retry.throttle(self._write_clock[0], self._min_write_interval)
+            raise SeerrError(f"{self.app_name} refused the request (HTTP {r.status_code}): {http_retry.error_text(r)}")
+        reply = http_retry.json_body(r, app=self.app_name, error=SeerrError)
+        if not isinstance(reply, dict) or int_or_none(reply.get("id")) is None:
+            # Seerr answers 202 with only a message when there is nothing left to request.
+            raise SeerrError(
+                f"{self.app_name} did not file the request (HTTP {r.status_code}): {http_retry.error_text(r)}"
+            )
 
     def whoami(self) -> int | None:
         """The id of the account this API key acts as, or None if it cannot be read.
@@ -315,10 +282,7 @@ class SeerrClient:
         path = f"/user/{seerr_user_id}/watchlist"
         out: list[dict] = []
         for page in range(1, self._WATCHLIST_MAX_PAGES + 1):
-            payload = self._get(path, page=page)
-            self._require_page(path, payload)
-            if not isinstance(payload, dict):  # _require_page has refused anything else; this tells the checker
-                raise SeerrError(f"{self.app_name}: {path} is not a page")
+            payload = self._require_page(path, self._get(path, page=page))
             out.extend(payload["results"])
             total = int_or_none(payload.get("totalPages")) or 1
             if page >= total:
@@ -342,24 +306,15 @@ class SeerrClient:
         # Imported here: requests_row imports this module, so a top-level import would close the cycle.
         from shortlist.engine.requests_row import parse_iso_utc
 
-        out: list[dict] = []
-        for _page in range(self._RECENT_MAX_PAGES):
-            payload = self._get(
-                "/request", take=self._PAGE_SIZE, skip=_page * self._PAGE_SIZE, filter="completed", sort="modified"
-            )
-            self._require_page("/request", payload)
-            batch = payload["results"]
-            for row in batch:
-                updated = parse_iso_utc(row.get("updatedAt"))
-                if updated is None:
-                    continue  # no usable date to place it by; it cannot be shown to be recent
-                if updated < since:
-                    return out
-                out.append(row)
-            if len(batch) < self._PAGE_SIZE:
-                return out
-        logger.warning("{}: recent completions hit the {}-page cap", self.app_name, self._RECENT_MAX_PAGES)
-        return out
+        def older(row: dict) -> bool:
+            updated = parse_iso_utc(row.get("updatedAt"))
+            return updated is not None and updated < since
+
+        rows = self._paged(
+            "/request", filter="completed", sort="modified", max_pages=self._RECENT_MAX_PAGES, until=older
+        )
+        # A row with no usable date cannot be placed, so it cannot be shown to be recent.
+        return [r for r in rows if isinstance(r, dict) and parse_iso_utc(r.get("updatedAt")) is not None]
 
     def user_identities(self) -> dict[int, dict]:
         """Seerr user id -> ``{"created_at", "plex_id"}``, what tells one account from another with the same id.
@@ -493,7 +448,14 @@ class SeerrClient:
         return state
 
     def _paged(
-        self, path: str, *, permission: str = _MANAGE_REQUESTS, strict: bool = False, **params: object
+        self,
+        path: str,
+        *,
+        permission: str = _MANAGE_REQUESTS,
+        strict: bool = False,
+        max_pages: int | None = None,
+        until: Callable[[dict], bool] | None = None,
+        **params: object,
     ) -> list[object]:
         """Walk a ``{pageInfo, results}`` endpoint to the end.
 
@@ -505,18 +467,27 @@ class SeerrClient:
         A short walk is WARNED about and returned by default — the lenient readers only ever hold a
         request back or leave a date blank. ``strict=True`` raises :class:`PartialRead` instead, for
         the readers whose answer can remove a row, and refuses a page of the wrong shape (`_require_page`).
+
+        ``until`` ends the walk at the first row it answers True for, which is left out: for a list the
+        server orders newest first. It reads rows as objects, so it refuses a wrong-shaped page too.
+        ``max_pages`` replaces the safety cap.
         """
         out: list[object] = []
         expected: int | None = None
-        for _page in range(self._MAX_PAGES):
+        cap = max_pages or self._MAX_PAGES
+        for _page in range(cap):
             payload = self._get(path, permission=permission, take=self._PAGE_SIZE, skip=len(out), **params)
-            if strict:
+            if strict or until:
                 self._require_page(path, payload)
             results = payload.get("results") if isinstance(payload, dict) else None
             batch = results if isinstance(results, list) else []
             info = payload.get("pageInfo") if isinstance(payload, dict) else None
             if isinstance(info, dict) and expected is None:
                 expected = int_or_none(info.get("results"))
+            if until:
+                for index, row in enumerate(batch):
+                    if until(row):
+                        return out + batch[:index]
             out.extend(batch)
             if not batch:
                 break
@@ -527,7 +498,7 @@ class SeerrClient:
             if len(batch) < self._PAGE_SIZE:
                 return out
         else:
-            capped = f"{path} paging hit the {self._MAX_PAGES}-page safety cap"
+            capped = f"{path} paging hit the {cap}-page safety cap"
             if strict:
                 raise PartialRead(f"{self.app_name}: {capped}. The list is incomplete")
             logger.warning("{}: {} — reporting a partial list", self.app_name, capped)
@@ -540,18 +511,21 @@ class SeerrClient:
             logger.warning("{}: {} — the rest are invisible to this run", self.app_name, short)
         return out
 
-    def _require_page(self, path: str, payload: object) -> None:
+    def _require_page(self, path: str, payload: object) -> dict:
         """Refuse a 200 that is not a ``{results: [objects]}`` page, for the reads that can remove a row.
 
         Read as an empty batch, ``{}``, ``null`` or a proxy's bare string says "nobody asked for
         anything" (or "nobody is linked") on a COMPLETE ledger, and that removes requests rows.
 
+        Returns:
+            The page, with ``results`` known to be a list of objects.
+
         Raises:
             SeerrError: The page has the wrong shape; names the endpoint and the JSON type only.
         """
         results = payload.get("results") if isinstance(payload, dict) else None
-        if isinstance(results, list) and all(isinstance(r, dict) for r in results):
-            return
+        if isinstance(payload, dict) and isinstance(results, list) and all(isinstance(r, dict) for r in results):
+            return payload
         got = f"an object whose results are {json_shape(results)}" if isinstance(payload, dict) else json_shape(payload)
         raise SeerrError(f"{self.app_name} GET {path} answered with {got} where a page of results was expected")
 
@@ -565,7 +539,8 @@ class SeerrClient:
 
         ``/blocklist`` is the current name and ``/blacklist`` the deprecated alias; older builds and
         classic Overseerr serve neither. Any failure yields an empty set — no exclusions, which is
-        this whole module's fail-open direction: a redundant request, never a suppressed title.
+        this whole module's fail-open direction: a redundant request, never a suppressed title. A 404
+        means the build has no blocklist; any other failure is warned about.
         """
         if self._blocklist is not None:
             return self._blocklist
@@ -573,11 +548,14 @@ class SeerrClient:
         return self._blocklist
 
     def _fetch_blocklist(self) -> set[tuple[str, int]]:
+        failure: SeerrError | None = None
         for path in ("/blocklist", "/blacklist"):
             try:
                 rows = self._paged(path, permission=_VIEW_BLOCKLIST)
             except SeerrError as e:
-                logger.debug("{}: {} unavailable ({}) — no blocklist applied", self.app_name, path, e)
+                logger.debug("{}: {} unavailable ({})", self.app_name, path, e)
+                if e.status != 404:
+                    failure = failure or e
                 continue
             out: set[tuple[str, int]] = set()
             for row in rows:
@@ -600,6 +578,10 @@ class SeerrClient:
                 else:
                     out.add((kind, tmdb_id))
             return out
+        if failure:
+            logger.warning(
+                "{}: could not read the blocklist ({}) — a blocklisted title may be requested", self.app_name, failure
+            )
         return set()
 
     def request_title(
@@ -698,20 +680,3 @@ def int_or_none(value: object) -> int | None:
         return int(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return None
-
-
-def _first_error(response: httpx.Response) -> str:
-    """Pull the app's own human message out of an error body, if there is one.
-
-    Redacted on every path: this text lands in a ``SeerrError`` message, whose docstring promises no
-    URL or api key appears in it.
-    """
-    try:
-        payload = response.json()
-    except ValueError:
-        return http_retry.redact(response.text)[:200]
-    # Redacted BEFORE truncating, never after: slicing can cut a secret pattern in half, and half a
-    # pattern matches nothing — so `redact(text[:200])` is exactly how a key survives redaction.
-    if isinstance(payload, dict):
-        return http_retry.redact(str(payload.get("message") or payload))[:200]
-    return http_retry.redact(str(payload))[:200]

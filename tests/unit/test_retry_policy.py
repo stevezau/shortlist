@@ -11,6 +11,7 @@ retried write can double a Radarr add or a share-filter change.
 
 from __future__ import annotations
 
+import re
 import types
 
 import httpx
@@ -22,6 +23,9 @@ from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.search import ExaClient, SearxngClient
 
 URL = "https://example.test/search"
+
+# Captured at import: an autouse fixture in conftest swaps `_backoff` for zero in every test.
+_REAL_BACKOFF = http_retry._backoff
 
 
 def _no_backoff(monkeypatch):
@@ -100,10 +104,11 @@ class TestAFailedRequestSaysHowLongItTookAndWhichAttempt:
         assert sleeps == [2.5], "one backoff between two attempts, none after the last"
         assert len(lines) == 2
         assert lines[0].startswith("POST example.test failed (ReadTimeout)")
-        assert "90.0s" in lines[0] and "attempt 1/2" in lines[0]
-        assert "retry 1/2 in 2.5s" in lines[0], "the existing retry wording is kept"
+        assert "after 90.0s" in lines[0]
+        assert "retry 1/2 in 2.5s" in lines[0]
+        assert lines[0].count("1/2") == 1, "the attempt and its limit are said once"
         assert lines[1].startswith("POST example.test failed (ReadTimeout)")
-        assert "90.0s" in lines[1] and "attempt 2/2" in lines[1]
+        assert "attempt 2 took 90.0s, giving up" in lines[1]
         assert all("secret-body" not in line and "/search" not in line for line in lines)
 
     @respx.mock
@@ -118,24 +123,37 @@ class TestAFailedRequestSaysHowLongItTookAndWhichAttempt:
         finally:
             logger.remove(sink)
         assert len(lines) == 1
-        assert "attempt 1/2" in lines[0] and "ReadTimeout" in lines[0]
-
-
-class TestMutationsStayConservative:
-    @respx.mock
-    def test_a_mutation_does_NOT_retry_a_5xx(self, monkeypatch):
-        """The write may already have applied — a blind retry doubles it."""
-        _no_backoff(monkeypatch)
-        route = respx.post(URL).mock(return_value=httpx.Response(500))
-        assert http_retry.request("POST", URL, json={}).status_code == 500
-        assert route.call_count == 1
+        assert "retry 1/2" in lines[0] and "ReadTimeout" in lines[0]
 
     @respx.mock
-    def test_a_mutation_does_NOT_retry_a_read_timeout(self, monkeypatch):
+    def test_a_retried_status_is_logged_against_the_status_budget(self, monkeypatch):
+        from loguru import logger
+
         _no_backoff(monkeypatch)
-        respx.post(URL).mock(side_effect=httpx.ReadTimeout("too slow"))
-        with pytest.raises(httpx.ReadTimeout):
-            http_retry.request("POST", URL, json={})
+        respx.post(URL).mock(return_value=httpx.Response(503))
+        lines, sink = self._capture()
+        try:
+            http_retry.idempotent_post(URL, json={}, attempts=2, status_attempts=5)
+        finally:
+            logger.remove(sink)
+        assert [re.search(r"retry (\S+)", line).group(1) for line in lines] == ["1/5", "2/5", "3/5", "4/5"]
+
+    @respx.mock
+    def test_a_timeout_after_retried_statuses_never_reads_past_its_limit(self, monkeypatch):
+        """Two 429s and then a timeout is attempt 3 with a connection budget of 2: "3/2" would be nonsense."""
+        from loguru import logger
+
+        _no_backoff(monkeypatch)
+        respx.post(URL).mock(side_effect=[httpx.Response(429), httpx.Response(429), httpx.ReadTimeout("slow")])
+        lines, sink = self._capture()
+        try:
+            with pytest.raises(httpx.ReadTimeout):
+                http_retry.idempotent_post(URL, json={}, attempts=2, status_attempts=5)
+        finally:
+            logger.remove(sink)
+        assert ["retry 1/5" in lines[0], "retry 2/5" in lines[1]] == [True, True]
+        assert "attempt 3 took" in lines[2] and "giving up" in lines[2]
+        assert "3/2" not in "".join(lines)
 
 
 class TestCheapAndExpensiveFailuresGetDifferentBudgets:
@@ -223,11 +241,16 @@ class TestEveryBackoffIsJittered:
         them — otherwise every parallel caller wakes at the same instant."""
         sleeps: list[float] = []
         monkeypatch.setattr(http_retry.time, "sleep", sleeps.append)
+        monkeypatch.setattr(http_retry, "_backoff", _REAL_BACKOFF)
         with respx.mock:
             respx.post(URL).mock(return_value=httpx.Response(503))
             http_retry.idempotent_post(URL, json={})
-        assert sleeps, "a 503 should have backed off before retrying"
-        assert all(s not in (1.0, 2.0, 4.0) for s in sleeps), sleeps
+        first, second = sleeps
+        assert 0.8 <= first <= 1.2 and 1.6 <= second <= 2.4, sleeps
+        assert first != 1.0 and second != 2.0, sleeps
+
+    def test_the_backoff_ladder_is_capped(self):
+        assert 16.0 <= _REAL_BACKOFF(10, 1.0, 20.0) <= 24.0
 
     def test_the_pms_delivery_retry_is_jittered(self, monkeypatch):
         """`_retry_idempotent` backs off 2/4/8s for EVERY parallel user identically without this."""

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 
-import httpx
 from loguru import logger
 
 from shortlist.engine.clients import http_retry
@@ -41,10 +40,9 @@ class TraktClient:
         return {"Content-Type": "application/json", "trakt-api-version": "2", "trakt-api-key": self._client_id}
 
     def _get(self, path: str) -> object:
-        try:
-            r = http_retry.get(f"{TRAKT_API}{path}", headers=self._headers(), timeout=self._timeout)
-        except httpx.HTTPError as e:
-            raise TraktError(f"Trakt unreachable ({type(e).__name__})") from e
+        r = http_retry.get_reply(
+            f"{TRAKT_API}{path}", app="Trakt", error=TraktError, headers=self._headers(), timeout=self._timeout
+        )
         if r.status_code == 426:
             # Trakt's own "you are not a VIP" signal — its docs define 426 as exactly that
             # (docs.trakt.tv/docs/vip-methods). This is the ONLY authoritative VIP answer available
@@ -64,7 +62,7 @@ class TraktClient:
             )
         if r.status_code != 200:
             raise TraktError(f"Trakt GET {path} returned HTTP {r.status_code}")
-        return r.json()
+        return http_retry.json_body(r, app="Trakt", error=TraktError)
 
     def ping(self) -> str:
         """A tiny authenticated call for the settings Test button (needs a valid client id)."""
