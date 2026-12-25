@@ -2104,9 +2104,7 @@ class TestSharingCountsLabelsNotClauses:
             "mike": OwnedRow(label="shortlist_mike", section_types={"movie"}),
             "_shared_popular": OwnedRow(label=f"{SHARED_LABEL_PREFIX}popular"),
         }
-        monkeypatch.setattr(
-            support, "_plex_client", lambda _store: _fake(PlexClient, owned_collections=lambda: owned)
-        )
+        monkeypatch.setattr(support, "_plex_client", lambda _store: _fake(PlexClient, owned_collections=lambda: owned))
         with client.app.state.sessions() as session:
             existing = session.query(User).filter(User.slug == "mike").one_or_none()
             if existing is None:
