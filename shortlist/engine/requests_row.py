@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from loguru import logger
 
 from shortlist.engine.clients.arr import ArrError, RadarrClient, SonarrClient
+from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.seerr import SeerrClient, SeerrError, int_or_none
 from shortlist.engine.ledger_rows import is_watched, ledger_picks, record_selection, section_lookup
 from shortlist.engine.models import MediaType, Pick, RequestSources, RowSpec, UserProfile
@@ -377,7 +378,7 @@ def _note_failure(ledger: RequestLedger, source: str, error: Exception, expected
     Anything but the client's own ``expected`` error type is a bug rather than an outage, so it is also logged
     here with its traceback.
     """
-    ledger.problems.append(f"{source} could not be read: {error}")
+    ledger.problems.append(f"{source} could not be read: {describe_error(error)}")
     if not isinstance(error, expected):
         logger.opt(exception=error).warning("requests row: reading {} failed unexpectedly", source)
 

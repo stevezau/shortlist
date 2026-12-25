@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.delivery import section_kind
 from shortlist.engine.models import SHARED_SLUG_PREFIX
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import (
     Collection,
     Delivery,
@@ -35,7 +36,6 @@ from shortlist.server.db.models import (
     WatchEvent,
     WatchSession,
 )
-from shortlist.server.services.delivery_snapshots import utc as _as_utc
 from shortlist.server.services.watch_identity import verified_owner_account_id
 
 #: Where the incremental read resumes from.
@@ -78,7 +78,7 @@ def ingest_play_history(session: Session, plex, store, *, limit: int = 20000) ->
             # Rewound by a minute. The log is written by the server as plays complete, and our read is
             # a moment in time; without the overlap, an event stamped in the second we were reading is
             # simply never seen again.
-            since = _as_utc(datetime.fromisoformat(raw)) - timedelta(minutes=1)
+            since = as_utc(datetime.fromisoformat(raw)) - timedelta(minutes=1)
         except ValueError:
             logger.warning("watch-events: unreadable history cursor {!r}, backfilling instead", raw)
     if since is None:
@@ -101,7 +101,7 @@ def ingest_play_history(session: Session, plex, store, *, limit: int = 20000) ->
     # on every sync — SQLite allows unlimited NULLs in a UNIQUE column, so the constraint does not
     # catch it. `_play_event` does permit `history_key=None`, so this path is contemplated.
     keyless = {
-        (account, rating_key, _as_utc(viewed))
+        (account, rating_key, as_utc(viewed))
         for account, rating_key, viewed in session.query(
             WatchEvent.plex_account_id, WatchEvent.rating_key, WatchEvent.viewed_at
         ).filter(WatchEvent.history_key.is_(None))
@@ -114,8 +114,8 @@ def ingest_play_history(session: Session, plex, store, *, limit: int = 20000) ->
         if event.rating_key in trailers or event.show_rating_key in trailers:
             continue
         account_id = owner_account_id if event.plex_account_id == 1 and owner_account_id else event.plex_account_id
-        original = (event.plex_account_id, event.rating_key, _as_utc(event.viewed_at))
-        natural = (account_id, event.rating_key, _as_utc(event.viewed_at))
+        original = (event.plex_account_id, event.rating_key, as_utc(event.viewed_at))
+        natural = (account_id, event.rating_key, as_utc(event.viewed_at))
         # A prior keyless row may still carry unresolved local ID1. The overlapping cursor must
         # neither duplicate that old evidence under a new identity nor rewrite it retrospectively.
         if not event.history_key and (original in keyless or natural in keyless):
@@ -242,8 +242,8 @@ class RowMembership:
     @classmethod
     def _contains(cls, row: RowDeliverySnapshot, keys: set[tuple[int, str]], when: datetime) -> bool:
         return (
-            _as_utc(row.delivered_at) <= when
-            and (row.ended_at is None or when < _as_utc(row.ended_at))
+            as_utc(row.delivered_at) <= when
+            and (row.ended_at is None or when < as_utc(row.ended_at))
             and bool(keys & {key for pick in row.picks if (key := cls._key(pick)) is not None})
         )
 
@@ -253,7 +253,7 @@ class RowMembership:
             {
                 row.collection_slug
                 for row in self._per_person.get(user.id, [])
-                if self._contains(row, keys, _as_utc(when))
+                if self._contains(row, keys, as_utc(when))
             }
         )
 
@@ -263,7 +263,7 @@ class RowMembership:
             {
                 row.collection_slug
                 for row in self._shared
-                if self._contains(row, keys, _as_utc(when))
+                if self._contains(row, keys, as_utc(when))
                 and (row.audience is None or user.plex_account_id in row.audience)
                 and user.plex_account_id not in row.muted
             }
@@ -299,7 +299,7 @@ def attribution_floor(session: Session) -> datetime | None:
     Pinned by `TestTheAttributionFloorIsCorrectnessNotJustSpeed`.
     """
     oldest = session.query(func.min(PickRow.created_at)).scalar()
-    return _as_utc(oldest) if oldest else None
+    return as_utc(oldest) if oldest else None
 
 
 def title_keys(row: WatchEvent | WatchSession, tmdb_of: dict[int, tuple[int, str]]) -> set[tuple[int, str]]:
@@ -347,7 +347,7 @@ def session_progress(
     for row, keys in _session_starts(session, since, tmdb_of):
         for tmdb_id, media_type in keys:
             slot = (row.plex_account_id, tmdb_id, media_type)
-            started = _as_utc(row.started_at)
+            started = as_utc(row.started_at)
             # A SERIES gets no percentage from a session, only the start. `row.percent` is how far
             # through that EPISODE they got, and the pick it resolves to is the whole show — so one
             # full episode of a sixty-episode series arrived as `max_percent = 100`, which the report
@@ -394,7 +394,7 @@ def scan_plays(
     starts = [
         _StartEvent(
             plex_account_id=row.plex_account_id,
-            viewed_at=_as_utc(row.started_at),
+            viewed_at=as_utc(row.started_at),
             title_keys=frozenset(keys),
         )
         for row, keys in _session_starts(session, floor, tmdb_of)
@@ -414,13 +414,13 @@ def scan_plays(
         events = events.filter(WatchEvent.viewed_at >= floor)
 
     out: list[tuple[int, datetime, set[tuple[int, str]]]] = []
-    for event in sorted([*events.all(), *starts], key=lambda e: _as_utc(e.viewed_at)):
+    for event in sorted([*events.all(), *starts], key=lambda e: as_utc(e.viewed_at)):
         # BOTH keys, resolved to `(tmdb_id, media_type)`: a pick for a series stores the show, the log
         # reports the episode played, and on real history 46 of 78 matches were reachable only via the
         # show. A session arrives already resolved.
         keys = set(event.title_keys) if isinstance(event, _StartEvent) else title_keys(event, tmdb_of)
         if keys:
-            out.append((event.plex_account_id, _as_utc(event.viewed_at), keys))
+            out.append((event.plex_account_id, as_utc(event.viewed_at), keys))
     return out
 
 

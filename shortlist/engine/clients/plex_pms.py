@@ -1358,7 +1358,7 @@ class PlexClient:
                 logger.warning(
                     "smart collection check skipped for library {}: {}",
                     section.title,
-                    http_retry.redact(f"{type(exc).__name__}: {exc}"),
+                    http_retry.describe_error(exc),
                 )
                 continue
             if episodes <= MIN_EPISODES_FOR_SLOW_RULE:
@@ -1594,7 +1594,7 @@ class PlexClient:
                     except Exception as e:
                         # One unreadable hub must not cost the whole walk — this is the tool someone
                         # reaches for when the server is already misbehaving.
-                        row["error"] = http_retry.redact(f"{type(e).__name__}: {e}")
+                        row["error"] = http_retry.describe_error(e)
                 out.append(row)
         return out
 
@@ -3515,4 +3515,72 @@ class PlexClient:
             viewed_leaf_count=viewed_leaf_count,
             leaf_count=int(leaf) if leaf else None,
             user_rating=user_rating,
+        )
+
+
+def create_or_remove_stray(
+    plex: PlexClient,
+    section,
+    title: str,
+    *,
+    create: Callable[[], Collection],
+    delete: Callable[[Collection], None],
+) -> Collection:
+    """Run one collection create; if it raises, delete what Plex made anyway and let the error out.
+
+    A create Plex applies but answers with a timeout or a 5xx hands back nothing to label, and an
+    unlabelled collection is hidden by no share filter. What was there beforehand is noted by ratingKey,
+    so only a collection this create made can be taken: a rebuild creates under a title the old row still
+    holds. The later sweep still covers a create that lands after this re-read. Call it inside the hold of
+    the write lock that covers the create.
+
+    A listing that cannot be read beforehand does not stop the create: the clean-up then takes any unlabelled
+    collection of this exact title, which is one of ours (a marked row title or a privacy check's unique name)
+    and what the sweep would delete anyway.
+
+    Args:
+        plex: The client the create goes through.
+        section: The library the collection is created in.
+        title: The exact title `create` uses.
+        create: Makes the collection.
+        delete: The guarded delete for this kind of collection.
+    """
+    try:
+        before = {_rating_key(c) for c in section.collections()}
+    except Exception as exc:
+        logger.debug("could not list '{}' before a create ({})", section.title, type(exc).__name__)
+        before = set()
+    try:
+        return create()
+    except Exception:
+        _delete_stray_create(plex, section, title, before, delete)
+        raise
+
+
+def _delete_stray_create(
+    plex: PlexClient, section, title: str, before: set[int], delete: Callable[[Collection], None]
+) -> None:
+    """Delete the unlabelled collection titled `title` that appeared since `before`. Never raises: the
+    create's own error is the one the caller has to see."""
+    try:
+        for collection in section.collections():
+            if _rating_key(collection) in before or collection.title != title:
+                continue
+            if not plex.confirm_unlabelled(collection, LABEL_PREFIX):
+                continue
+            delete(collection)
+            logger.warning(
+                "'{}' in '{}': the create failed but Plex had made the collection (ratingKey {}); deleted it, "
+                "because it has no label and no share filter could hide it",
+                log_title(title),
+                section.title,
+                _rating_key(collection),
+            )
+    except Exception as exc:
+        logger.error(
+            "'{}' in '{}': the create failed and Shortlist could not check for or delete what it left ({}). "
+            "If Plex made it, other people may see it until the next sweep deletes it.",
+            log_title(title),
+            section.title,
+            failure_summary(exc),
         )

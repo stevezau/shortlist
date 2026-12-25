@@ -10,9 +10,10 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.services.audit import add_audit
 
-from .credentials import CredentialHasher, IssuedSecret, as_utc, credential_is_active
+from .credentials import CredentialHasher, IssuedSecret, credential_is_active
 from .destinations import DestinationSelection, configured_destinations, validate_selected_destinations
 from .models import (
     AssistantConsentFlow,

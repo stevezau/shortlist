@@ -15,6 +15,7 @@ from typing import NamedTuple
 
 from shortlist.engine.history import RatingsPolicy, distinct_recent
 from shortlist.engine.models import MediaType, Seed, WatchedItem, title_with_year
+from shortlist.engine.timestamps import as_utc
 
 HIGH_RATING = 8.0  # 4 stars of 5; a title rated this high is one they loved
 _FAVOURITE_PLAYS = 2  # a movie played this often counts as a favourite
@@ -145,7 +146,7 @@ def build_taste(
         pool = [i for i in after_recent if id(i) not in taken and not _dropped_show(i)]
         if lookback_years > 0:
             cutoff = now - timedelta(days=lookback_years * 365)
-            pool = [i for i in pool if _aware(i.watched_at) >= cutoff]
+            pool = [i for i in pool if as_utc(i.watched_at) >= cutoff]
         older = _spread_sample(pool, older_limit, int(now.timestamp() // _WEEK_S))
     return TasteProfile(
         recent=recent,
@@ -262,10 +263,6 @@ def _seeds(items: list[WatchedItem], resolve: Callable[[WatchedItem], int | None
                 )
             )
     return seeds
-
-
-def _aware(moment: datetime) -> datetime:
-    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 def _dropped_show(item: WatchedItem) -> bool:
