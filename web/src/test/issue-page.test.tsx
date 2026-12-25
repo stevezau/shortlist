@@ -155,6 +155,7 @@ const TEACUP_BUG: SupportTitleLookup = {
       counts_as_watched: false,
       cap_pct: 0,
       cap_source: "global",
+      rewatch: false,
       delivered: [{ row: "picked", rank: 2, library: "TV Shows" }],
       problem: true,
     },

@@ -74,7 +74,7 @@ function GrantRow({ grant, issuing, onCredential, onEdit, onRevoke, onRemove }: 
           {grant.last_used_at ? ` · Used ${timeAgo(grant.last_used_at)}` : " · Never used"}
           {grant.expires_at ? ` · Expires ${formatDate(grant.expires_at)}` : " · No expiry"}
         </p>
-        <p className="text-xs text-muted-foreground">{plural(grant.local_credential_count ?? 0, "local credential")}</p>
+        <p className="text-xs text-muted-foreground">{plural(grant.local_credential_count, "local credential")}</p>
       </div>
       {revoked ? <Button variant="ghost" size="sm" className="text-destructive-text" onClick={() => onRemove(grant)}><XCircle aria-hidden="true" /> Remove</Button> : !expired && <div className="flex flex-wrap gap-2">
         {!blocked && <Button variant="outline" size="sm" loading={issuing} onClick={() => onCredential(grant)}><KeyRound aria-hidden="true" /> New local credential</Button>}
