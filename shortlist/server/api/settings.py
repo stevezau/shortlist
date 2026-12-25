@@ -114,9 +114,8 @@ class SettingsOut(PassthroughModel):
     redacted to "•••••".
     """
 
-    # Declares no fields on purpose: the key set is open (settings_store.DEFAULTS plus database rows, minus
-    # PRIVATE_KEYS), so listing it here would be a second copy of DEFAULTS that goes stale. extra="allow" passes
-    # every key through.
+    # Declares no fields on purpose: the keys are settings_store.KNOWN_KEYS, and listing them here would be a
+    # second copy that goes stale. extra="allow" passes every key through.
 
 
 @router.get("", response_model=SettingsOut)

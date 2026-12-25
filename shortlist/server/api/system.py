@@ -99,6 +99,7 @@ class ApiTokenStatusOut(PassthroughModel):
     enabled: bool
     created_at: str | None
     token: str | None
+    unreadable: bool  # a token is stored, but this secret.key cannot decrypt it
 
 
 @_authed.get("/api-token", response_model=ApiTokenStatusOut)
@@ -114,6 +115,7 @@ async def api_token_status(request: Request) -> dict:
             "enabled": bool(token),
             "created_at": store.get(_TOKEN_CREATED_KEY) or None,
             "token": token or None,
+            "unreadable": token is None,
         }
 
 
@@ -326,15 +328,16 @@ class OwnedCollectionsOut(PassthroughModel):
 
 @_authed.get("/owned-collections", response_model=OwnedCollectionsOut)
 async def owned_collections_audit(request: Request) -> dict:
-    """Read-only cleanup audit: every Shortlist-labelled collection currently on Plex, one entry each.
+    """Read-only cleanup audit: every Shortlist collection currently on Plex, one entry each.
 
     The list is read from Plex. `orphan` means Shortlist's own records no longer have the owner of the label:
-    the person for a per-person row, or the shared row for a shared collection.
+    the person for a per-person row, or the shared row for a shared collection. A collection with an empty
+    `label` is ours by its title marker alone, which names a person but not which shared row.
     """
     # Per-person rows share one label per user, so orphaning is user-level. Shared collections are 1:1 with their
     # slug (rule 10).
     from shortlist.engine.clients.plex_pms import PlexClient
-    from shortlist.engine.marker import strip_marker
+    from shortlist.engine.marker import marker_account, strip_marker
     from shortlist.engine.models import SHARED_LABEL_PREFIX
 
     state = request.app.state
@@ -343,7 +346,9 @@ async def owned_collections_audit(request: Request) -> dict:
         with state.sessions() as session:
             store = SettingsStore(session, state.secrets)
             url, token = store.get("plex.url"), store.get("plex.token")
-            user_slugs = {u.slug for u in session.query(User).all()}
+            users = session.query(User).all()
+            user_slugs = {u.slug for u in users}
+            slugs_by_account = {u.plex_account_id: u.slug for u in users}
             coll_slugs = {c.slug for c in session.query(Collection).all()}
         if not url or not token:
             raise HTTPException(status_code=409, detail="Plex isn't connected yet")
@@ -354,7 +359,13 @@ async def owned_collections_audit(request: Request) -> dict:
             owned = PlexClient(url, token).list_owned_collections("shortlist")
         for row in owned:
             label = row["label"].lower()
-            if label.startswith(shared_prefix):
+            if not label:
+                # A shared row's marker carries account 0.
+                account = marker_account(row["title"])
+                kind = "user" if account else "shared"
+                slug = slugs_by_account.get(account, f"account {account}") if account else ""
+                known = not account or account in slugs_by_account
+            elif label.startswith(shared_prefix):
                 slug, kind, known = label[len(shared_prefix) :], "shared", label[len(shared_prefix) :] in coll_slugs
             else:
                 slug = label[len("shortlist_") :]
