@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime
 
+import requests
 from loguru import logger
 from plexapi.collection import Collection
 
@@ -2101,6 +2102,13 @@ def promote_user_rows(
     return promoted
 
 
+#: A read or write Plex never answered, as opposed to one it refused.
+_PMS_UNANSWERED = (requests.exceptions.ConnectionError, requests.exceptions.Timeout)
+#: Unanswered calls in a row before a best-effort pass gives up. The client has already retried each read, so
+#: three is a server that is down, and one slow collection or two is not.
+PMS_GONE_AFTER = 3
+
+
 def _converged_row(section, collection, label: str, reason: str | None = None) -> dict:
     """One `RunReport.converge_demotions` / `orphan_deletions` entry: what converge acted on, and where.
 
@@ -2159,108 +2167,149 @@ def converge_phase(
     known = {slug.lower() for slug in ctx.known_slugs.values()}
     demoted: list[str] = []
     deleted: list[str] = []
-    try:
-        for section in ctx.plex.sections():
-            for collection in section.collections():
-                if int(collection.ratingKey) in promoted:
-                    continue
-                label = next((t.tag for t in collection.labels if t.tag.lower().startswith(prefix)), None)
-                if label is None:
-                    continue  # not ours (rule 4)
 
-                # A DISABLED shared row's collection is retired the same way. `retired_rows` only
-                # covers PER-PERSON rows (rows.py filters `not s.shared`), so switching a shared row
-                # off left its collection claiming Friends' Home and the Recommended shelf for ever.
-                # Non-owners stop seeing it (their filter excludes any label the config no longer
-                # declares shared) but the OWNER has no filter, so it sat on their server unchanged.
-                retired_shared = label.lower().startswith(shared_prefix) and label.lower() not in live_shared
+    def demote(section, collection, label: str, *, write: Callable[[], bool], would: str, why: str) -> None:
+        """Take one row off a surface and record it; a dry run only says and records what it would do."""
+        if ctx.config.dry_run:
+            logger.info("[dry-run] {}: would {}", log_title(collection.title), would)
+        else:
+            with ctx.write_lock:
+                if not write():
+                    return
+        demoted.append(label)
+        report.converge_demotions.append(_converged_row(section, collection, label, reason=why))
 
-                # A PAUSED user's row comes off EVERY surface, not just the owner's Home. Pause means
-                # "stop showing it", and a paused person is by definition absent from every run, so
-                # this is the only place it can happen. The collection and its label stay, so
-                # everyone else's exclude still matches and unpausing is a re-promote, not a rebuild.
-                if label.lower() in paused_labels or retired_shared:
-                    reason = "row switched off" if retired_shared else "paused"
-                    why = "shared_row_switched_off" if retired_shared else "paused"
-                    # Read first, exactly as the own-home branch does: a preview must list what would
-                    # actually change, not every candidate considered.
-                    if not ctx.plex.claims_any_surface(collection):
-                        continue
-                    if ctx.config.dry_run:
-                        logger.info("[dry-run] {}: would take off every surface", log_title(collection.title))
-                        demoted.append(label)
-                        report.converge_demotions.append(_converged_row(section, collection, label, reason=why))
-                        continue
-                    with ctx.write_lock:
-                        if ctx.plex.demote_all(collection, reason=reason):
-                            demoted.append(label)
-                            report.converge_demotions.append(_converged_row(section, collection, label, reason=why))
-                    continue
+    def converge_one(section, collection) -> bool:
+        """Apply this pass to one collection. False when it is left alone without asking the server anything."""
+        if int(collection.ratingKey) in promoted:
+            return False
+        label = next((t.tag for t in collection.labels if t.tag.lower().startswith(prefix)), None)
+        if label is None:
+            return False  # not ours (rule 4)
 
-                # ORPHAN: a per-person label whose user Shortlist no longer knows. Deleting is what
-                # clears it out of the Collections tab; demoting only takes it off the shelves and
-                # leaves it there.
-                #
-                # Deleting does not by itself clear the exclude on other accounts' filters: the merge
-                # removes a private-row exclude only once the collection is gone AND its owner is
-                # recorded as departed (`privacy.sync_user_restrictions`).
-                #
-                # Gated on `may_delete_orphans` AND a non-empty roster, both deliberately. Deleting is
-                # the one irreversible action here, and "I could not read the users" is
-                # indistinguishable from "this user does not exist" — so an incomplete picture hides
-                # rather than destroys.
-                # DELETE authority belongs to the CALLER, not the context. `ctx.may_delete_orphans`
-                # only says "the roster read succeeded, so the picture is complete"; it does not say
-                # this particular pass is entitled to destroy something (`privacy.sync` is not).
-                own_slug = label[len(prefix) :].lower()
-                is_orphan = bool(known) and not label.lower().startswith(shared_prefix) and own_slug not in known
+        # A DISABLED shared row's collection is retired the same way. `retired_rows` only
+        # covers PER-PERSON rows (rows.py filters `not s.shared`), so switching a shared row
+        # off left its collection claiming Friends' Home and the Recommended shelf for ever.
+        # Non-owners stop seeing it (their filter excludes any label the config no longer
+        # declares shared) but the OWNER has no filter, so it sat on their server unchanged.
+        retired_shared = label.lower().startswith(shared_prefix) and label.lower() not in live_shared
 
-                if is_orphan and not allowed_to_delete:
-                    if ctx.plex.claims_any_surface(collection):
-                        wrote = ctx.config.dry_run or ctx.plex.demote_all(collection, reason="unknown owner")
-                        if wrote:
-                            demoted.append(label)
-                            report.converge_demotions.append(
-                                _converged_row(section, collection, label, reason="unknown_owner")
-                            )
-                    continue
+        # A PAUSED user's row comes off EVERY surface, not just the owner's Home. Pause means
+        # "stop showing it", and a paused person is by definition absent from every run, so
+        # this is the only place it can happen. The collection and its label stay, so
+        # everyone else's exclude still matches and unpausing is a re-promote, not a rebuild.
+        if label.lower() in paused_labels or retired_shared:
+            reason = "row switched off" if retired_shared else "paused"
+            # Read first, exactly as the own-home branch does: a preview must list what would
+            # actually change, not every candidate considered.
+            if ctx.plex.claims_any_surface(collection):
+                demote(
+                    section,
+                    collection,
+                    label,
+                    write=lambda: ctx.plex.demote_all(collection, reason=reason),
+                    would="take off every surface",
+                    why="shared_row_switched_off" if retired_shared else "paused",
+                )
+            return True
 
-                if is_orphan:
-                    # Read before deleting, as the sweep does: afterwards the object refers to nothing on
-                    # the server.
-                    deletion = _converged_row(section, collection, label)
-                    if ctx.config.dry_run:
-                        logger.info("[dry-run] {}: would DELETE (no such user)", log_title(collection.title))
-                    else:
-                        with ctx.write_lock:
-                            ctx.plex.delete_owned_collection(collection, LABEL_PREFIX)
-                    deleted.append(label)
-                    report.orphan_deletions.append(deletion)
-                    continue
+        # ORPHAN: a per-person label whose user Shortlist no longer knows. Deleting is what
+        # clears it out of the Collections tab; demoting only takes it off the shelves and
+        # leaves it there.
+        #
+        # Deleting does not by itself clear the exclude on other accounts' filters: the merge
+        # removes a private-row exclude only once the collection is gone AND its owner is
+        # recorded as departed (`privacy.sync_user_restrictions`).
+        #
+        # Gated on `may_delete_orphans` AND a non-empty roster, both deliberately. Deleting is
+        # the one irreversible action here, and "I could not read the users" is
+        # indistinguishable from "this user does not exist" — so an incomplete picture hides
+        # rather than destroys.
+        # DELETE authority belongs to the CALLER, not the context. `ctx.may_delete_orphans`
+        # only says "the roster read succeeded, so the picture is complete"; it does not say
+        # this particular pass is entitled to destroy something (`privacy.sync` is not).
+        own_slug = label[len(prefix) :].lower()
+        is_orphan = bool(known) and not label.lower().startswith(shared_prefix) and own_slug not in known
 
-                if label.lower() in allowed:
-                    continue  # legitimately on the owner's Home
-                # Read the hub even in dry-run: the preview an operator reads before running for real
-                # has to be the actual list, not every candidate we considered.
-                if not ctx.plex.reads_as_on_owner_home(collection):
-                    continue
-                if ctx.config.dry_run:
-                    logger.info(
-                        "[dry-run] {}: would demote off the owner's Home (converge)", log_title(collection.title)
-                    )
-                    demoted.append(label)
-                    report.converge_demotions.append(_converged_row(section, collection, label, reason="on_owner_home"))
-                    continue
+        if is_orphan and not allowed_to_delete:
+            if ctx.plex.claims_any_surface(collection):
+                demote(
+                    section,
+                    collection,
+                    label,
+                    write=lambda: ctx.plex.demote_all(collection, reason="unknown owner"),
+                    would="take off every surface (unknown owner)",
+                    why="unknown_owner",
+                )
+            return True
+
+        if is_orphan:
+            # Read before deleting, as the sweep does: afterwards the object refers to nothing on
+            # the server.
+            deletion = _converged_row(section, collection, label)
+            if ctx.config.dry_run:
+                logger.info("[dry-run] {}: would DELETE (no such user)", log_title(collection.title))
+            else:
                 with ctx.write_lock:
-                    if ctx.plex.demote_own_home(collection):
-                        demoted.append(label)
-                        report.converge_demotions.append(
-                            _converged_row(section, collection, label, reason="on_owner_home")
-                        )
+                    ctx.plex.delete_owned_collection(collection, LABEL_PREFIX)
+            deleted.append(label)
+            report.orphan_deletions.append(deletion)
+            return True
+
+        if label.lower() in allowed:
+            return False  # legitimately on the owner's Home
+        # Read the hub even in dry-run: the preview an operator reads before running for real
+        # has to be the actual list, not every candidate we considered.
+        if ctx.plex.reads_as_on_owner_home(collection):
+            demote(
+                section,
+                collection,
+                label,
+                write=lambda: ctx.plex.demote_own_home(collection),
+                would="demote off the owner's Home (converge)",
+                why="on_owner_home",
+            )
+        return True
+
+    def walk() -> None:
+        """Every collection in every library. One failure costs that collection only; a server that has stopped
+        answering ends the pass, rather than repeating each read's retries for every row left."""
+        failed = unanswered = 0
+        for section in ctx.plex.sections():
+            try:
+                collections = section.collections()
+            except Exception as e:
+                failed += 1
+                unanswered += isinstance(e, _PMS_UNANSWERED)
+                logger.warning("converge: could not list '{}' ({})", section.title, type(e).__name__)
+                collections = []
+            for collection in collections:
+                if unanswered >= PMS_GONE_AFTER:
+                    break
+                try:
+                    if converge_one(section, collection):
+                        unanswered = 0
+                except Exception as e:
+                    failed += 1
+                    unanswered = unanswered + 1 if isinstance(e, _PMS_UNANSWERED) else 0
+                    logger.warning(
+                        "converge: could not finish '{}' in '{}' ({})",
+                        log_title(collection.title),
+                        section.title,
+                        type(e).__name__,
+                    )
+            if unanswered >= PMS_GONE_AFTER:
+                logger.warning("converge: Plex stopped answering, so the pass ended early — next run retries")
+                break
+        if failed:
+            logger.warning("converge: {} read(s) or write(s) failed — next run retries them", failed)
+
+    try:
+        walk()
     except Exception:
         # Best-effort: the run's real work is already done and this only ever removes visibility, so a
         # PMS wobble here must not fail the run. Next run converges again.
-        logger.exception("converge: could not finish demoting stranded rows — next run retries")
+        logger.exception("converge: could not list the libraries — next run retries")
     if deleted:
         report.orphans_removed = sorted(deleted)
         logger.warning(
