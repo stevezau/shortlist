@@ -28,4 +28,6 @@ jobs:
           python-version: "3.12"
       - run: pip install pip-audit==2.10.1
       # --no-deps --disable-pip: audit the exact pins, resolving and installing nothing.
-      - run: pip-audit -r requirements.lock --no-deps --disable-pip
+      # Ignored: Pillow's ImageMath divide by -1 (CVE-2026-137940). The app never uses ImageMath, and on 2026-12-26 no
+      # Pillow release had the fix. Drop the ignore when one does.
+      - run: pip-audit -r requirements.lock --no-deps --disable-pip --ignore-vuln GHSA-rr9w-vmjp-9cg9

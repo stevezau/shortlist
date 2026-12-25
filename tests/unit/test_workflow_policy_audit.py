@@ -14,4 +14,4 @@ def test_the_lock_is_audited_on_a_schedule_and_by_hand_but_not_on_pull_requests(
     runs = [step.get("run", "") for step in workflow["jobs"]["audit"]["steps"]]
 
     assert set(triggers) == {"schedule", "workflow_dispatch"}
-    assert "pip-audit -r requirements.lock --no-deps --disable-pip" in runs
+    assert any(run.startswith("pip-audit -r requirements.lock --no-deps --disable-pip") for run in runs)
