@@ -187,7 +187,9 @@ class TestTheVerdictIsAlwaysALiveRead:
 
         assert body["rows_error"], "a failed PMS read must be reported, not swallowed"
         assert body["rows_on_plex"] == []
-        assert all(a["state"] != "hiding" for a in body["accounts"]), "nobody is 'hiding' off a failed read"
+        assert body["summary"] == "rows_unknown"
+        sarah = next(a for a in body["accounts"] if a["slug"] == "sarah")
+        assert sarah["state"] == "unknown", "nobody is 'hiding' off a failed read"
 
     def test_a_server_with_no_rows_yet_is_reported_as_clean_not_as_unknown(self, client: TestClient, monkeypatch):
         """The other half of the fail-safe, and the branch behind the SPA's "there's nothing for
@@ -215,7 +217,7 @@ class TestTheVerdictIsAlwaysALiveRead:
 
         assert "carry no label" in body["rows_error"]
         assert body["summary"] == "rows_unknown"
-        assert all(a["state"] == "unknown" for a in body["accounts"])
+        assert next(a for a in body["accounts"] if a["slug"] == "sarah")["state"] == "unknown"
 
     def test_an_account_missing_an_exclude_names_the_rows_it_can_see(self, client: TestClient, monkeypatch):
         _seed_users(
@@ -267,8 +269,8 @@ class TestTheVerdictIsAlwaysALiveRead:
         assert sarah["hides"] == [], "the count beside it must not say 'hides 2 of 2'"
 
     def test_a_label_applied_in_tv_does_not_cover_movies_ignoring_it(self, client: TestClient, monkeypatch):
-        """Round-6 audit: pooling both fields let TV's enforced exclude vouch for the Movies filter that
-        ORs the same exclude away — #116's own shape, reported clean."""
+        """Each field is judged on its own: pooled, TV's enforced exclude would vouch for the Movies filter that
+        ORs the same exclude away (#116's shape), and the account would read clean."""
         _seed_users(
             client,
             [
@@ -297,8 +299,8 @@ class TestTheVerdictIsAlwaysALiveRead:
     @pytest.mark.parametrize("tv_filter", ["", "contentRating!=R", None], ids=["empty", "owner-only", "absent"])
     def test_a_field_with_none_of_our_excludes_hides_nothing_there(self, client: TestClient, monkeypatch, tv_filter):
         """Every run merges the excludes into BOTH filters, so a filter holding none of them is one the owner
-        cleared or no run has reached, and that account sees every TV row. Skipping such a field let the
-        Movies filter alone report the account as hiding everything (architecture review 2026-09-14)."""
+        cleared or no run has reached, and that account sees every TV row. Skipping such a field would let the
+        Movies filter alone report the account as hiding everything."""
         _seed_users(
             client,
             [
@@ -425,7 +427,7 @@ class TestTheThingsItRefusesToClaim:
         owner = next(a for a in body["accounts"] if a["user_type"] == "owner")
         assert owner["state"] == "owner", "the owner is never a fault"
         assert owner["missing"] == [], "the owner has no share, so nothing is 'missing' from it"
-        assert body["summary"] != "missing", "an owner row must not make the whole server look broken"
+        assert body["summary"] == "clean", "an owner row must not make the whole server look broken"
 
     def test_a_left_alone_account_is_reported_as_a_setting_not_a_fault(self, client: TestClient, monkeypatch):
         _seed_users(
@@ -514,12 +516,12 @@ class TestEnforcement:
     def test_a_measured_exposure_outranks_a_stored_filter_in_the_headline(self, client: TestClient, monkeypatch):
         """The worst thing this screen can do, and the reason the summary exists.
 
-        `_verify_filters_enforced` only spot-checks accounts that ALREADY carry our excludes
-        (`pipeline.py:602` skips the rest) — so the exact state discussion #88 describes is: every
-        filter is stored, every account reads `hiding`, `missing` is empty everywhere, and Plex is
-        serving other people's rows anyway. A summary that only looks at `missing` calls that "clean"
-        and prints "Every account hides all N rows that aren't theirs" directly above the red panel
-        saying Plex is ignoring the filter."""
+        `_verify_filters_enforced` only spot-checks accounts that ALREADY carry our excludes — so the exact state
+        discussion #88 describes is: every filter is stored, every account reads `hiding`, `missing` is empty
+        everywhere, and Plex is serving other people's rows anyway. A summary that only looks at `missing` calls
+        that "clean" and
+        prints "Every account hides all N rows that aren't theirs" directly above the red panel saying Plex is
+        ignoring the filter."""
         self._run(client, stats={"filters_not_enforced": {"sarah": [21, 22]}}, minutes_ago=30)
         _seed_users(
             client,
@@ -576,9 +578,9 @@ class TestEnforcement:
     def test_a_missing_rule_outranks_a_measured_exposure_because_only_it_is_actionable(
         self, client: TestClient, monkeypatch
     ):
-        """The two CAN co-occur, and my first fix assumed they could not.
+        """The two CAN co-occur.
 
-        `pipeline.py:602` gates the spot-check on `any(...)` — at least ONE of our labels, not all of
+        `_verify_filters_enforced` gates the spot-check on `any(...)` — at least ONE of our labels, not all of
         them — and `unhidden_rows_on_home` reports any of our rows on that Home whether or not that
         particular row's exclude was ever stored. So an account carrying mike's exclude but missing
         dan's is both `missing` AND in `filters_not_enforced`. Leading with "Plex saved every hide
@@ -790,13 +792,17 @@ class TestAMeasuredUnhideableRowIsNeverPaintedGreen:
         assert body["enforcement"]["unhideable"] == {"kid": [31]}, "the measurement still reaches the panel"
 
     def test_an_unmeasured_run_reports_nothing_rather_than_exposure(self, client: TestClient, monkeypatch):
+        """A finished run that recorded neither measurement did not look, so it is no reading at all."""
+        TestEnforcement._run(client, stats={}, minutes_ago=10)
         _rows_on_plex(monkeypatch, [])
         _roster(monkeypatch, {})
 
         body = client.get("/api/privacy/status").json()
 
-        assert body["enforcement"]["measured"] is False
-        assert body["enforcement"]["unhideable"] == {}
+        enforcement = body["enforcement"]
+        assert (enforcement["measured"], enforcement["unhideable_measured"]) == (False, False)
+        assert (enforcement["run_id"], enforcement["unhideable_run_id"]) == (None, None)
+        assert body["summary"] == "clean"
 
 
 def _coded_rows_on_plex(monkeypatch, rows: dict[str, set[str]]) -> None:
