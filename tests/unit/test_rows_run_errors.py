@@ -1,6 +1,5 @@
 """What a failed row saves and logs, and which clock a run's rows read."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from dataclasses import replace
@@ -16,7 +15,6 @@ from shortlist.engine.models import RowSpec, UserRunReport
 from shortlist.engine.requests_row import RequestLedger
 from tests.conftest import make_profile, make_watched, plextv_user
 from tests.log_support import captured_messages
-from tests.unit.pipeline_support import ctx  # noqa: F401
 
 LEAKY = "GET http://plex.example:32400/library?X-Plex-Token=SECRETTOKEN failed"
 

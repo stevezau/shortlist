@@ -1,6 +1,5 @@
 """Per-row overrides (mute, size, seeds, sources, libraries), shared rows, cancellation, and settings changes."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from datetime import date, timedelta
@@ -21,12 +20,7 @@ from shortlist.engine.models import (
 )
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
 from tests.unit.candidates_support import FakeCurator
-from tests.unit.pipeline_support import (
-    _ranked,
-    ctx,  # noqa: F401,
-    label_collections,
-    spy_build_picks,
-)
+from tests.unit.pipeline_support import _ranked, label_collections, spy_build_picks
 
 
 class TestPerRowOverrides:

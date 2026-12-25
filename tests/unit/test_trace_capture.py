@@ -3,18 +3,12 @@ feeds the run-detail "View trace" dialog. These assert what each stage RECORDS, 
 — the trace is the operator's only window into "what did the AI search, and what did it propose?"."""
 
 from datetime import UTC, datetime
-from types import SimpleNamespace
 
 from shortlist.engine import rows as rows_mod
 from shortlist.engine.candidates import GatherStats, gather_candidates
 from shortlist.engine.history import ratings_policy
-from shortlist.engine.models import Candidate, MediaType, RowSpec, Seed, UserRunReport, WatchedItem
-from tests.unit.candidates_support import FakeCurator
-from tests.unit.trace_support import _FakeSearch, make_result
-
-
-def seed(tmdb_id: int, title: str = "Seed", media: MediaType = MediaType.MOVIE, weight: float = 1.0) -> Seed:
-    return Seed(tmdb_id=tmdb_id, title=title, media_type=media, weight=weight)
+from shortlist.engine.models import Candidate, MediaType, RowSpec, UserRunReport, WatchedItem
+from tests.unit.candidates_support import FakeSnippetSearch, TextCurator, make_result, seed, web_profile
 
 
 def _row_spec(slug: str = "picked") -> RowSpec:
@@ -27,18 +21,6 @@ def _report() -> UserRunReport:
 
 def _ranked(items: list[dict]) -> list[tuple[dict, float]]:
     return [(item, 1.0) for item in items]
-
-
-class _NonNativeCurator(FakeCurator):
-    """Ollama-shaped: no native web search, `complete` proposes from the Exa results."""
-
-    supports_native_web_search = False
-
-    def __init__(self, reply):
-        self._reply = reply
-
-    def complete(self, system, user):
-        return self._reply
 
 
 class TestGatherTraceSources:
@@ -95,18 +77,18 @@ class TestGatherTraceSources:
 class TestGatherTraceWeb:
     """The web-search detail: the queries sent, the RAG prompt, and resolved vs. hallucinated titles."""
 
-    def test_records_exa_queries_rag_prompt_and_resolved_split(self, mock_tmdb):
+    def test_records_search_queries_rag_prompt_and_resolved_split(self, mock_tmdb):
         mock_tmdb.suggestions.side_effect = lambda tid, mt: _ranked([])
         mock_tmdb.genre_names.return_value = {}
         # "Real Film" resolves to a TMDB id; "Made Up" does not (a hallucination -> unresolved).
         resolved = {"Real Film": {"id": 800, "title": "Found", "genre_ids": [], "vote_average": 7.5}}
         mock_tmdb.search.side_effect = lambda title, mt, year=None: resolved.get(title)
-        search = _FakeSearch([make_result("Best of 2021", "great films")])
+        search = FakeSnippetSearch([make_result("Best of 2021", "great films")])
         reply = (
             '[{"title": "Real Film", "year": 2022, "media": "movie"}, '
             '{"title": "Made Up", "year": null, "media": "movie"}]'
         )
-        curator = _NonNativeCurator(reply)
+        curator = TextCurator(reply)
 
         stats = GatherStats()
         gather_candidates(
@@ -114,13 +96,13 @@ class TestGatherTraceWeb:
             [seed(1, "Arrival")],
             sources=["llm_web"],
             curator=curator,
-            profile=SimpleNamespace(history=[]),
+            profile=web_profile(),
             search=search,
-            web_search_mode="exa",
+            web_search_mode="searxng",
             stats=stats,
         )
         web = stats.trace["web"]
-        assert web["mode"] == "exa"
+        assert web["mode"] == "searxng"
         # One search per seed title, with the query and what it returned.
         assert len(web["searches"]) == 1
         assert web["searches"][0]["seed"] == "Arrival"

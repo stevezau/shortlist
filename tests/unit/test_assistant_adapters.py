@@ -1,7 +1,5 @@
 """The assistant's adapters: each turns an intent into a prepared, approved, atomic change."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
-
 import time
 from types import SimpleNamespace
 
@@ -42,10 +40,7 @@ from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
 from shortlist.server.services.setup_workflow import SetupReadiness
 from tests.db_helpers import create_schema, disposing_engine
 from tests.log_support import captured_messages
-from tests.unit.assistant_fixtures import (
-    candidate,
-    setup_env,  # noqa: F401
-)
+from tests.unit.assistant_fixtures import candidate
 
 
 @pytest.mark.parametrize(

@@ -1,6 +1,5 @@
 """The requests row in the pipeline, and tag ambiguity across every enabled requests row."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from dataclasses import replace
@@ -25,11 +24,7 @@ from shortlist.engine.models import (
 )
 from tests.conftest import fake_media_item, make_profile, plextv_user
 from tests.log_support import captured_messages
-from tests.unit.pipeline_support import (
-    _ledger,
-    _requests_spec,
-    ctx,  # noqa: F401
-)
+from tests.unit.pipeline_support import _ledger, _requests_spec
 
 
 def _run_one(ctx: EngineContext, mock_plextv, profile) -> UserRunReport:

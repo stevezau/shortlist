@@ -94,7 +94,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 type Served = RequestPage & { ids: number[] };
 
 /** A stand-in for the server's filtering, sorting, paging and facets, so the page can be driven by what it
- *  sends. The real thing is tested in `tests/integration/test_api_requests.py`. */
+ *  sends. The real thing is tested in `tests/integration/test_api_requests_inbox.py`. */
 function serveInbox(
   rows: RequestCandidate[],
   params: RequestListParams,

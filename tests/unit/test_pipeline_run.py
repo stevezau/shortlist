@@ -1,6 +1,5 @@
 """Pipeline orchestration: per-user isolation, cold start, dry-run, parallel runs, cancel and cost accounting."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 import threading
@@ -32,14 +31,7 @@ from shortlist.engine.rows import RowPolicy
 from shortlist.server.settings_store import DEFAULTS
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
 from tests.log_support import captured_logs, captured_messages
-from tests.unit.pipeline_support import (
-    _ranked,
-    ctx,  # noqa: F401
-    label_collections,
-    own_one_row,
-    refuse_writes_for,
-    spy_build_picks,
-)
+from tests.unit.pipeline_support import _ranked, label_collections, own_one_row, refuse_writes_for, spy_build_picks
 
 
 def _run_two_row_user(ctx: EngineContext, mock_plextv) -> UserRunReport:

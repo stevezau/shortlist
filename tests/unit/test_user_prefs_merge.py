@@ -26,6 +26,8 @@ class _PrefsWithADefault(BaseModel):
 
 class TestMergedPrefs:
     def test_a_field_the_request_omits_is_left_alone(self):
+        """The clobber: `model_dump()` renders `tone="cheerful"` whether or not the client sent it, so a
+        `is not None` filter writes that default into every user on every unrelated PATCH."""
         stored = {"tone": "dry", "paused": True}
 
         merged = merged_prefs(stored, _PrefsWithADefault(note="hi"))
@@ -33,15 +35,6 @@ class TestMergedPrefs:
         assert merged["tone"] == "dry", "an unmentioned field must keep its stored value"
         assert merged["note"] == "hi"
         assert merged["paused"] is True, "keys the model knows nothing about survive untouched"
-
-    def test_a_non_none_default_is_never_written_by_an_unrelated_patch(self):
-        """The clobber. `model_dump()` renders `tone="cheerful"` whether or not the client sent it, so
-        a `is not None` filter writes that default into every user on every unrelated PATCH."""
-        stored = {"tone": "dry"}
-
-        merged = merged_prefs(stored, _PrefsWithADefault(note="hi"))
-
-        assert merged["tone"] == "dry", "the model's default must not overwrite what the user stored"
 
     def test_an_explicit_null_clears_the_stored_value(self):
         stored = {"tone": "dry", "note": "keep me?"}
