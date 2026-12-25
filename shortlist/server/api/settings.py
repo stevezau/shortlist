@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Annotated
 from urllib.parse import urlsplit
@@ -130,6 +131,28 @@ async def get_setting_defaults() -> dict:
     return {key: value for key, value in DEFAULTS.items() if key not in PRIVATE_KEYS and key not in SECRET_KEYS}
 
 
+def _ai_key_destination(get: Callable[[str], object]) -> tuple[str, str]:
+    """Where the saved AI key may be sent: the provider, plus the server address for a self-hosted one."""
+    provider = str(get("curator.provider") or "none").lower()
+    if provider not in ("openai_compatible", "ollama"):
+        return provider, ""
+    url = str(get("curator.openai_base_url") or get("curator.ollama_url") or "")
+    # "ollama" is the pre-merge name of the same provider.
+    return "openai_compatible", url.strip().rstrip("/")
+
+
+def _drop_an_ai_key_bound_elsewhere(saved: Callable[[str], object], values: dict) -> dict:
+    """``values``, clearing the saved AI key when they move the provider or address without bringing a key."""
+
+    def after(key: str) -> object:
+        return values[key] if key in values else saved(key)
+
+    brings_a_key = values.get("curator.api_key") not in (None, "", REDACTED_PLACEHOLDER)
+    if brings_a_key or _ai_key_destination(after) == _ai_key_destination(saved) or not saved("curator.api_key"):
+        return values
+    return {**values, "curator.api_key": ""}
+
+
 @router.put("", response_model=SettingsOut)
 async def put_settings(
     update: SettingsUpdate,
@@ -153,7 +176,8 @@ async def put_settings(
 
     def save() -> tuple[bool, dict]:
         with state.sessions() as session:
-            mutation = prepare_settings_in_session(session, state.secrets, update.values)
+            values = _drop_an_ai_key_bound_elsewhere(SettingsStore(session, state.secrets).get, update.values)
+            mutation = prepare_settings_in_session(session, state.secrets, values)
             apply_settings_in_session(session, state.secrets, mutation)
             if mutation.changed:
                 add_audit(session, "settings.change", "info", changed=mutation.changed, actor=actor_of(auth, request))
@@ -404,8 +428,8 @@ async def curator_models(request: Request, body: CuratorModelsRequest | None = N
 
     Lists the provider being edited. The request may carry the unsaved provider and key or URL from the
     settings form, so the dropdown updates as the form changes. A blank field falls back to the saved
-    setting, and a redacted key means use the saved key. The key builds the client in memory only and is
-    never logged.
+    setting. A blank or redacted key means the saved key, which is used only for the saved provider and
+    server address. The key builds the client in memory only and is never logged.
 
     Best effort: no key yet, an offline Ollama, or a provider without a models endpoint returns an empty
     list, and the UI falls back to a free-text field.
@@ -435,12 +459,18 @@ async def curator_models(request: Request, body: CuratorModelsRequest | None = N
     with state.sessions() as session:
         saved = SettingsStore(session, state.secrets).get
 
-        def get(key: str) -> object:
+        def typed_or_saved(key: str) -> object:
             # A supplied override wins, except the redacted placeholder which means "the saved key".
             override = overrides.get(key)
             if override and override != REDACTED_PLACEHOLDER:
                 return override
             return saved(key)
+
+        typed_key = body.api_key if body.api_key != REDACTED_PLACEHOLDER else ""
+        key_moved = not typed_key and _ai_key_destination(typed_or_saved) != _ai_key_destination(saved)
+
+        def get(key: str) -> object:
+            return None if key == "curator.api_key" and key_moved else typed_or_saved(key)
 
         provider = (get("curator.provider") or "none").lower()
         kwargs = curator_kwargs(get)
