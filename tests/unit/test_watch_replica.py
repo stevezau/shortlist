@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 
 from shortlist.engine.watch_replica import (
+    OFFSET_TOLERANCE_MS,
     ItemState,
     OpKind,
     WatchState,
@@ -119,17 +120,12 @@ class TestMirroring:
 
         assert [(op.kind, op.view_count) for op in plan] == [(OpKind.UNMARK, 0), (OpKind.MARK, 1)]
 
-    def test_a_count_that_is_too_low_is_topped_up_in_place(self):
-        plan = build_plan(state(movie(1, count=3)), state(movie(1, count=1)))
-
-        assert [(op.kind, op.view_count) for op in plan] == [(OpKind.MARK, 3)]
-
-    def test_topping_up_asks_for_the_shortfall_not_the_total(self):
+    def test_a_count_that_is_too_low_is_topped_up_by_the_shortfall_alone(self):
         """A scrobble only ever adds one. Sending the TOTAL against a film already watched once takes
         it to four, so the count drifts up on every re-run and never reaches a fixed point."""
         plan = build_plan(state(movie(1, count=3)), state(movie(1, count=1)))
 
-        assert (plan[0].view_count, plan[0].scrobbles) == (3, 2)
+        assert [(op.kind, op.view_count, op.scrobbles) for op in plan] == [(OpKind.MARK, 3, 2)]
 
     def test_a_rebuild_after_an_unmark_asks_for_the_whole_count(self):
         """The un-mark zeroes it first, so here the shortfall IS the total."""
@@ -151,7 +147,7 @@ class TestMirroring:
 
         once = apply_plan(target, build_plan(source, target))
 
-        assert build_plan(source, once) == []
+        assert_replicated(source, once)
 
 
 class TestOrder:
@@ -204,8 +200,9 @@ class TestOffsetTolerance:
 def apply_plan(target: WatchState, plan: list) -> WatchState:
     """A model of what the PMS does, used to prove the plan reaches a fixed point.
 
-    Mirrors the probed behaviour: MARK sets viewCount to the requested total, UNMARK zeroes it,
-    SET_OFFSET sets the position, CLEAR_OFFSET zeroes it.
+    Mirrors the probed behaviour and what the client sends: a MARK is `max(1, op.scrobbles)`
+    scrobbles, each adding one to viewCount; UNMARK and CLEAR_OFFSET zero the item; SET_OFFSET sets
+    the position.
     """
     items = {k: v for k, v in target.items.items()}
     for op in plan:
@@ -216,7 +213,7 @@ def apply_plan(target: WatchState, plan: list) -> WatchState:
         if op.kind is OpKind.MARK:
             # A scrobble clears an existing offset (measured), so the model must too — otherwise the
             # fixed-point checks below agree with a server that does something else.
-            cur = replace_state(cur, view_count=op.view_count, view_offset_ms=0)
+            cur = replace_state(cur, view_count=cur.view_count + max(1, op.scrobbles), view_offset_ms=0)
         elif op.kind is OpKind.SET_OFFSET:
             cur = replace_state(cur, view_offset_ms=op.offset_ms)
         else:
@@ -226,6 +223,25 @@ def apply_plan(target: WatchState, plan: list) -> WatchState:
             cur = replace_state(cur, view_count=0, view_offset_ms=0)
         items[op.rating_key] = cur
     return WatchState(items={k: v for k, v in items.items() if v.view_count or v.view_offset_ms})
+
+
+def differences(source: WatchState, replica: WatchState) -> list[tuple[int, str]]:
+    """Where `replica` does not match `source`, judged without the planner that is under test."""
+    out = []
+    for key in sorted(set(source.items) | set(replica.items)):
+        want = source.items.get(key, ItemState(rating_key=key, media_type="movie"))
+        have = replica.items.get(key, ItemState(rating_key=key, media_type="movie"))
+        if have.view_count != want.view_count:
+            out.append((key, f"viewCount {have.view_count}, not {want.view_count}"))
+        if abs(have.view_offset_ms - want.view_offset_ms) > OFFSET_TOLERANCE_MS:
+            out.append((key, f"viewOffset {have.view_offset_ms}, not {want.view_offset_ms}"))
+    return out
+
+
+def assert_replicated(source: WatchState, replica: WatchState) -> None:
+    """The target holds what the source holds, and a second pass has nothing left to write."""
+    assert differences(source, replica) == []
+    assert build_plan(source, replica) == []
 
 
 def replace_state(item: ItemState, **kw) -> ItemState:
@@ -242,11 +258,6 @@ class TestClearingAnOffsetIsAFullReset:
     so clearing an offset can never be a surgical edit.
     """
 
-    def test_clearing_an_offset_alone_is_reported_as_a_rewind(self):
-        plan = build_plan(EMPTY, state(movie(1, offset=500_000)))
-
-        assert [(op.kind, op.rating_key) for op in plan] == [(OpKind.CLEAR_OFFSET, 1)]
-
     def test_a_watched_title_being_rewound_keeps_its_count(self):
         """The case the naive fix breaks. Un-scrobbling to clear the offset also zeroes the count, so
         the count has to be rebuilt from zero — not left, and not topped up from a stale reading."""
@@ -259,14 +270,6 @@ class TestClearingAnOffsetIsAFullReset:
             (OpKind.CLEAR_OFFSET, 0, 0),
             (OpKind.MARK, 2, 2),
         ]
-
-    def test_the_rebuild_asks_for_the_whole_count_not_the_shortfall(self):
-        """`scrobbles` must be the TOTAL here: the reset already took the count to zero, so treating
-        this like a top-up would leave it short."""
-        plan = build_plan(state(movie(1, count=3)), state(movie(1, count=3, offset=9_000)))
-
-        mark = next(op for op in plan if op.kind is OpKind.MARK)
-        assert mark.scrobbles == 3
 
     def test_an_over_count_that_also_needs_rewinding_is_one_reset(self):
         """Both reasons to reset at once must not emit two clears."""
@@ -282,7 +285,7 @@ class TestClearingAnOffsetIsAFullReset:
 
         once = apply_plan(target, build_plan(source, target))
 
-        assert build_plan(source, once) == []
+        assert_replicated(source, once)
 
     def test_a_reset_item_is_repositioned_even_when_the_offsets_already_agree(self):
         """The offset survives the read but not the plan.
@@ -328,13 +331,6 @@ class TestClearingAnOffsetIsAFullReset:
         assert [op.kind for op in plan] == [OpKind.MARK, OpKind.SET_OFFSET]
         assert plan[-1].offset_ms == 490_509
 
-    def test_an_untouched_matching_offset_is_still_left_alone(self):
-        """The counterweight: nothing is written when neither the count nor the position changes, or
-        every re-run would rewrite every position on the account."""
-        both = state(movie(1, count=2, offset=490_509))
-
-        assert build_plan(both, both) == []
-
 
 def test_every_combination_reaches_a_fixed_point():
     """Exhaustive: 625 cells of (want_count, want_offset, have_count, have_offset).
@@ -354,7 +350,7 @@ def test_every_combination_reaches_a_fixed_point():
                     src = state(movie(1, count=want_count, offset=want_offset))
                     tgt = state(movie(1, count=have_count, offset=have_offset))
                     once = apply_plan(tgt, build_plan(src, tgt))
-                    if build_plan(src, once):
+                    if differences(src, once) or build_plan(src, once):
                         bad.append((want_count, want_offset, have_count, have_offset))
     assert bad == []
 
