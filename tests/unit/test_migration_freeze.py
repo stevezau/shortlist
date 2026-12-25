@@ -420,11 +420,11 @@ def _down_revision(tree: ast.Module) -> str | None:
 
 
 def _revisions_built_by(source: str) -> set[str]:
-    """The revisions a test file passes, spelled out, to `upgrade_to(...)` or `command.upgrade(...)`."""
+    """The revisions a test file passes, spelled out, to `upgrade_to`, `command.upgrade` or `database_at`."""
     return {
         argument.value
         for node in ast.walk(ast.parse(source))
-        if isinstance(node, ast.Call) and ast.unparse(node.func) in ("upgrade_to", "command.upgrade")
+        if isinstance(node, ast.Call) and ast.unparse(node.func) in ("upgrade_to", "command.upgrade", "database_at")
         for argument in node.args
         if isinstance(argument, ast.Constant) and isinstance(argument.value, str)
     }
