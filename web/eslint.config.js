@@ -24,6 +24,18 @@ export default tseslint.config(
         { allowConstantExport: true },
       ],
       "@typescript-eslint/no-explicit-any": "error",
+      // `--destructive` is a fill colour; as text it is under 4.5:1 (see index.css).
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "Literal[value=/text-destructive(?!-)/]",
+          message: "text-destructive is the fill colour. Use text-destructive-text for words.",
+        },
+        {
+          selector: "TemplateElement[value.raw=/text-destructive(?!-)/]",
+          message: "text-destructive is the fill colour. Use text-destructive-text for words.",
+        },
+      ],
       // Honor the `_`-prefix convention for intentionally-unused bindings — e.g. a mock's typed
       // parameter that exists only to satisfy a call signature, or a deliberately-ignored catch var.
       "@typescript-eslint/no-unused-vars": [
