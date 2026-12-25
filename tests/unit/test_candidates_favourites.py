@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 
-from shortlist.engine.candidates import GatherStats, gather_candidates
+from shortlist.engine.candidates import GatherStats, WebSearchRequest, gather_candidates
 from shortlist.engine.curator.base import build_web_prompt
 from shortlist.engine.taste import TastePrompt
 from tests.unit.candidates_support import (
@@ -111,10 +111,7 @@ def test_the_native_path_gets_the_taste_and_ignores_favourites(mock_tmdb):
         sources=["llm_web"],
         curator=curator,
         profile=SimpleNamespace(history=[]),
-        web_search_mode="native",
-        taste=TASTE,
-        favourite_seeds=[seed(10, "F1")],
-        favourite_count=1,
+        web=WebSearchRequest(mode="native", taste=TASTE, favourite_seeds=[seed(10, "F1")], favourite_count=1),
     )
     assert [s.title for s in curator.seeds] == ["R1"]
     assert curator.kwargs == {"guidance": None, "taste": TASTE}
@@ -128,7 +125,7 @@ def test_the_native_path_passes_an_empty_taste_when_there_is_none(mock_tmdb):
         sources=["llm_web"],
         curator=curator,
         profile=SimpleNamespace(history=[]),
-        web_search_mode="native",
+        web=WebSearchRequest(mode="native"),
     )
     assert curator.kwargs["taste"] is None
 
@@ -150,8 +147,7 @@ def test_a_recent_taste_leaves_the_native_prompt_as_it_was(mock_tmdb):
         sources=["llm_web"],
         curator=curator,
         profile=SimpleNamespace(history=[]),
-        web_search_mode="native",
-        taste=RECENT,
+        web=WebSearchRequest(mode="native", taste=RECENT),
     )
     profile = SimpleNamespace(history=[])
     handed = curator.kwargs["taste"]

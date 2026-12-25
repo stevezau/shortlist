@@ -20,7 +20,7 @@ import json
 import math
 import threading
 from collections import Counter, defaultdict
-from collections.abc import Callable, Hashable, Iterable, Mapping
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass, field
 from functools import partial
@@ -198,6 +198,46 @@ class GatherStats:
             self.output_tokens += output
 
 
+@dataclass(frozen=True)
+class WebSearchRequest:
+    """What one row asks of the ``llm_web`` source. Built once per gather and passed down whole.
+
+    ``mode`` names the ONE backend to search with:
+
+    * ``native`` — the provider's own web-search tool (Claude/GPT/Gemini only).
+    * ``exa`` / ``searxng`` / ``keenable`` — the external backend the server built for us. Identical branches here;
+      which client it is was decided in ``context_builder.make_search_client``. Either is the only
+      path for a local Ollama model, which has no web search of its own.
+
+    ``cache`` holds the external path's search results, shared by everyone on the server.
+    ``recent_count`` caps how many recent titles the external path searches (one cached search each).
+    ``guidance`` is the row's AI instructions (#138), handed to whichever prompt the backend sends.
+    ``taste`` is the history text for the pick prompt (#152), scoped to the row; None keeps the 20 newest titles.
+    ``favourite_seeds`` / ``favourite_count`` add up to that many long-time favourites, and ``older_seeds`` /
+    ``older_count`` that many older watches, to the external path's searches. The native path takes ``taste``
+    but not the seeds: the model picks its own.
+
+    ``credit`` (#152) gives each proposal the seeds it is credited to, as ``rec["for"]``: the watches whose search
+    found it, else the watched title the model named as its ``because``, which the snippet prompt asks for. A
+    credited title ranks and spreads like a similar title from those watches, at the price
+    `ranking.discount_web_only` sets. Only the external paths credit: native titles stay uncredited, as crediting
+    them cost hits (measured 2026-10-11). Without it the prompts and the proposals are what they always were.
+
+    The defaults send exactly what this source has always sent.
+    """
+
+    mode: str = "native"
+    cache: Cache | None = None
+    recent_count: int = _WEB_SEARCH_MAX_TITLES
+    guidance: Guidance | None = None
+    taste: TastePrompt | None = None
+    favourite_seeds: Sequence[Seed] = ()
+    favourite_count: int = 0
+    older_seeds: Sequence[Seed] = ()
+    older_count: int = 0
+    credit: bool = False
+
+
 def _web_search_capable(curator, search, mode: str) -> bool:
     """Whether the ``llm_web`` source can actually run for this curator + search backend under ``mode``.
 
@@ -219,76 +259,33 @@ def _web_search_capable(curator, search, mode: str) -> bool:
 def web_recommendations(
     curator: Curator,
     search: WebSearchProvider,
-    mode: str,
+    web: WebSearchRequest,
     profile: UserProfile,
     seeds: list[Seed],
     k: int,
     stats: GatherStats,
     *,
-    cache: Cache | None = None,
     breaker: Breaker | None = None,
-    recent_count: int = _WEB_SEARCH_MAX_TITLES,
-    guidance: Guidance | None = None,
-    taste: TastePrompt | None = None,
-    favourite_seeds: list[Seed] | None = None,
-    favourite_count: int = 0,
-    older_seeds: list[Seed] | None = None,
-    older_count: int = 0,
-    credit: bool = False,
 ) -> list[dict]:
     """Titles to watch next from a web search, as ``[{title, year, media}]`` for TMDB resolution.
 
-    ``mode`` names the ONE backend to search with:
-
-    * ``native`` — the provider's own web-search tool (Claude/GPT/Gemini only).
-    * ``exa`` / ``searxng`` / ``keenable`` — the external backend the server built for us. Identical branches here;
-      which client it is was decided in ``context_builder.make_search_client``. Either is the only
-      path for a local Ollama model, which has no web search of its own.
-
-    ``recent_count`` caps how many recent titles the external path searches (one cached search each).
+    ``web`` says which backend to search with and what the row asks of it.
     ``stats`` accumulates this source's token spend (and searches) for per-run AI accounting —
     read ``last_tokens`` right after each LLM call, before the next one overwrites it.
-    ``guidance`` is this row's AI instructions (#138), handed to whichever prompt the backend sends.
-    ``taste`` is the history text for the pick prompt (#152), scoped to the row; None keeps the 20 newest titles.
-    ``favourite_seeds`` / ``favourite_count`` add up to that many long-time favourites, and ``older_seeds`` /
-    ``older_count`` that many older watches, to the external path's searches. The native path takes ``taste``
-    but not the seeds: the model picks its own.
-
-    ``credit`` (#152) gives each proposal the seeds it is credited to, as ``rec["for"]``: the watches whose search
-    found it, else the watched title the model named as its ``because``, which the snippet prompt asks for. Only
-    the external paths credit: native titles stay uncredited, as crediting them cost hits (measured 2026-10-11).
-    Without it the prompts and the proposals are what they always were.
     """
-    web_trace: dict = {"mode": mode}
+    web_trace: dict = {"mode": web.mode}
     stats.trace["web"] = web_trace
-    watched = _watched_titles([*seeds, *(favourite_seeds or []), *(older_seeds or [])], profile)
-    if mode in EXTERNAL_SEARCH_MODES:
+    watched = _watched_titles([*seeds, *web.favourite_seeds, *web.older_seeds], profile)
+    if web.mode in EXTERNAL_SEARCH_MODES:
         if search is None:
             return []
         recs = _web_via_search(
-            curator,
-            search,
-            profile,
-            seeds,
-            k,
-            stats,
-            web_trace,
-            watched=watched,
-            cache=cache,
-            breaker=breaker,
-            recent_count=recent_count,
-            guidance=guidance,
-            taste=taste,
-            favourite_seeds=favourite_seeds,
-            favourite_count=favourite_count,
-            older_seeds=older_seeds,
-            older_count=older_count,
-            credit=credit,
+            curator, search, web, profile, seeds, k, stats, web_trace, watched=watched, breaker=breaker
         )
     elif not curator.supports_native_web_search:
         return []
     else:
-        recs = curator.recommend_web(profile, seeds, k, guidance=guidance, taste=taste)
+        recs = curator.recommend_web(profile, seeds, k, guidance=web.guidance, taste=web.taste)
         stats.add_tokens("llm_web", curator.last_tokens, curator.last_output_tokens)
     recs = _drop_watched_proposals(recs, watched, web_trace)
     # Cap here, not before the filter: the keyless path hands back every extracted title so that
@@ -366,6 +363,7 @@ def _local_model_prose_hint(system: str, user: str) -> str:
 def _web_via_search(
     curator,
     search,
+    web: WebSearchRequest,
     profile,
     seeds: list[Seed],
     k: int,
@@ -373,22 +371,11 @@ def _web_via_search(
     web_trace: dict,
     *,
     watched: TitleSet,
-    cache: Cache | None = None,
     breaker: Breaker | None = None,
-    recent_count: int = _WEB_SEARCH_MAX_TITLES,
-    guidance: Guidance | None = None,
-    taste: TastePrompt | None = None,
-    favourite_seeds: list[Seed] | None = None,
-    favourite_count: int = 0,
-    older_seeds: list[Seed] | None = None,
-    older_count: int = 0,
-    credit: bool = False,
 ) -> list[dict]:
     """External-search path: one CACHED web search per recent title, then the curator picks from the
     union. Caching by (media, tmdb_id) means a title many users watched is searched once server-wide —
     Exa bills per search, so this is what keeps the per-title approach affordable across a big roster.
-
-    ``credit`` (#152) gives each proposal the seeds it is credited to (``rec["for"]``); see `web_recommendations`.
 
     ``web_trace`` collects a display record of the queries sent, whether each was cached,
     the RAG prompt handed to the curator, and the titles it proposed — the raw material of the run
@@ -396,7 +383,8 @@ def _web_via_search(
 
     ``watched`` is the person's watched titles, built once by `web_recommendations`.
     """
-    cache = cache or NullCache()
+    cache = web.cache or NullCache()
+    guidance, taste = web.guidance, web.taste
     breaker = breaker or Breaker()
     trace_queries: list[dict] = []
     per_seed: list[list[SearchResult]] = []
@@ -412,7 +400,7 @@ def _web_via_search(
     # Which backend actually ran, recorded from the provider itself rather than inferred from the configured mode.
     web_trace["provider"] = provider
     web_trace["structured"] = structured
-    searched = _seeds_to_search(seeds, recent_count, favourite_seeds, favourite_count, older_seeds, older_count)
+    searched = _seeds_to_search(seeds, web)
     for seed, kind in searched:
         # `cache_identity`, not the name: it also tells apart settings that change the results (Exa's depth), so
         # neither a backend switch nor a depth change stays invisible for the whole TTL.
@@ -494,14 +482,14 @@ def _web_via_search(
             system, user = build_web_pick_prompt(profile, candidates[:_WEB_PICK_CAP], k, guidance=guidance, taste=taste)
     elif results:
         system, user = build_web_rag_prompt(
-            profile, results[:_WEB_SEARCH_RAG_CAP], k, guidance=guidance, taste=taste, because=credit
+            profile, results[:_WEB_SEARCH_RAG_CAP], k, guidance=guidance, taste=taste, because=web.credit
         )
         read_snippets = True
     else:
         return []
 
     def credited(recs: list[dict]) -> list[dict]:
-        if credit:
+        if web.credit:
             shown = {id(r) for r in results[:_WEB_SEARCH_RAG_CAP]}
             read = [[r for r in snippets if id(r) in shown] for snippets in per_seed] if read_snippets else None
             _credit_proposals(recs, searched, per_seed_titles, read)
@@ -544,25 +532,18 @@ def _web_via_search(
     return credited(titles)
 
 
-def _seeds_to_search(
-    seeds: list[Seed],
-    recent_count: int,
-    favourite_seeds: list[Seed] | None,
-    favourite_count: int,
-    older_seeds: list[Seed] | None,
-    older_count: int,
-) -> list[tuple[Seed, str]]:
+def _seeds_to_search(seeds: list[Seed], web: WebSearchRequest) -> list[tuple[Seed, str]]:
     """The watches the web search is about, as ``(seed, kind)``: recent first, then favourites, then older.
 
     A watch already searched under an earlier kind is not searched again.
     """
-    searched = [(seed, "recent") for seed in seeds[: max(1, recent_count)]]
+    searched = [(seed, "recent") for seed in seeds[: max(1, web.recent_count)]]
     already = {(seed.tmdb_id, seed.media_type) for seed, _ in searched}
     for kind, extra_seeds, extra_count in (
-        ("favourite", favourite_seeds, favourite_count),
-        ("older", older_seeds, older_count),
+        ("favourite", web.favourite_seeds, web.favourite_count),
+        ("older", web.older_seeds, web.older_count),
     ):
-        extra = [f for f in (extra_seeds or []) if (f.tmdb_id, f.media_type) not in already]
+        extra = [f for f in extra_seeds if (f.tmdb_id, f.media_type) not in already]
         chosen = extra[: max(0, extra_count)]
         searched += [(seed, kind) for seed in chosen]
         already |= {(seed.tmdb_id, seed.media_type) for seed in chosen}
@@ -1277,19 +1258,10 @@ def gather_candidates(
     trakt: TraktClient | None = None,
     search: WebSearchProvider | None = None,
     search_breaker: Breaker | None = None,
-    web_search_mode: str = "native",
-    web_search_cache: Cache | None = None,
-    recent_count: int = _WEB_SEARCH_MAX_TITLES,
+    web: WebSearchRequest | None = None,
     stats: GatherStats | None = None,
     season_items: dict[MediaType, list[dict]] | None = None,
     season_source: str = "season",
-    web_guidance: Guidance | None = None,
-    taste: TastePrompt | None = None,
-    favourite_seeds: list[Seed] | None = None,
-    favourite_count: int = 0,
-    older_seeds: list[Seed] | None = None,
-    older_count: int = 0,
-    credit_web_titles: bool = False,
 ) -> list[Candidate]:
     """Pool candidates from every enabled source, deduped by (tmdb_id, media_type).
 
@@ -1299,21 +1271,16 @@ def gather_candidates(
     theme (#138) is read the same way and reports as ``theme``.
 
     ``curator``/``profile`` are only needed by the ``llm_web`` source and ``trakt`` by the Trakt
-    source; the TMDB sources ignore them. ``search``/``web_search_mode`` drive the ``llm_web``
-    source's external-search backend (Exa, SearXNG or Keenable) — ``search`` is None when none is configured.
-    ``search_breaker`` is the run's, so a backend that stopped answering is not asked again; None gives this
-    call its own.
-    ``web_guidance`` is the row's AI instructions for that source's prompt (#138); None = built-in.
-    ``taste`` and the favourite and older seeds and counts widen what the AI sees of the person's history
-    (#152); see `web_recommendations`. The defaults send exactly what this source has always sent.
-    ``credit_web_titles`` credits each AI-search title to the watches that found it, so it ranks and spreads
-    like a similar title from those watches (#152), at the price
-    `ranking.discount_web_only` sets.
+    source; the TMDB sources ignore them. ``search`` is the ``llm_web`` source's external-search backend
+    (Exa, SearXNG or Keenable) — None when none is configured. ``search_breaker`` is the run's, so a backend
+    that stopped answering is not asked again; None gives this call its own.
+    ``web`` is what the row asks of that source (:class:`WebSearchRequest`); None sends the defaults.
 
     Pass a ``stats`` (a :class:`GatherStats`) to have the AI token spend of the ``llm_web`` source
     (and Exa searches) accumulated into it, for per-run AI accounting.
     """
     enabled = set(sources) if sources else set(DEFAULT_SOURCES)
+    web = web or WebSearchRequest()
     stats = stats if stats is not None else GatherStats()
     pool: dict[tuple[int, MediaType], Candidate] = {}
     attempted: set[str] = set()
@@ -1514,7 +1481,7 @@ def gather_candidates(
         "llm_web" in enabled
         and curator is not None
         and profile is not None
-        and _web_search_capable(curator, search, web_search_mode)
+        and _web_search_capable(curator, search, web.mode)
     ):
         attempted.add("llm_web")
         try:
@@ -1530,23 +1497,7 @@ def gather_candidates(
             proposals: list[dict] = []
             guard = _SourceGuard()
             for rec in web_recommendations(
-                curator,
-                search,
-                web_search_mode,
-                profile,
-                seeds,
-                LLM_WEB_K,
-                stats,
-                cache=web_search_cache,
-                breaker=search_breaker,
-                recent_count=recent_count,
-                guidance=web_guidance,
-                taste=taste,
-                favourite_seeds=favourite_seeds,
-                favourite_count=favourite_count,
-                older_seeds=older_seeds,
-                older_count=older_count,
-                credit=credit_web_titles,
+                curator, search, web, profile, seeds, LLM_WEB_K, stats, breaker=search_breaker
             ):
                 media_type = MediaType.SHOW if rec.get("media") == "show" else MediaType.MOVIE
                 if not named(guard, media_type):
@@ -1584,13 +1535,13 @@ def gather_candidates(
                     proposals.append({"title": _rec_label(rec), "tmdb_id": int(found["id"]), "media": media_type.value})
                 else:
                     unresolved.append(_rec_label(rec))  # proposed but no TMDB match — a likely hallucination
-            web = stats.trace.setdefault("web", {})
-            web["resolved"] = resolved
-            web["unresolved"] = unresolved
-            web["proposals"] = proposals
+            web_trace = stats.trace.setdefault("web", {})
+            web_trace["resolved"] = resolved
+            web_trace["unresolved"] = unresolved
+            web_trace["proposals"] = proposals
             settle("llm_web", guard)
-            if "ai_error" in web:
-                unanswered = f"the AI did not answer ({web['ai_error']}), so the search's own titles were used"
+            if "ai_error" in web_trace:
+                unanswered = f"the AI did not answer ({web_trace['ai_error']}), so the search's own titles were used"
                 notes["llm_web"] = "; ".join(filter(None, [unanswered, notes.get("llm_web")]))
         except Exception as e:
             failures["llm_web"] = describe_error(e)

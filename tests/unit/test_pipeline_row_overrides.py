@@ -77,7 +77,7 @@ class TestPerRowOverrides:
         real_gather = candidates_mod.gather_candidates
 
         def spy_gather(*args, **kwargs):
-            seen.append(kwargs["recent_count"])
+            seen.append(kwargs["web"].recent_count)
             return real_gather(*args, **kwargs)
 
         monkeypatch.setattr(pipeline_mod.rows.candidates_mod, "gather_candidates", spy_gather)

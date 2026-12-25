@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from shortlist.engine.candidates import WebSearchRequest
 from shortlist.engine.models import MediaType
 from shortlist.engine.rows import _gather_pool
 from tests.unit.candidates_support import seed
@@ -36,7 +37,7 @@ def _gather(ctx, *, excluded: set[str]):
         {MediaType.MOVIE: {700: 7000}, MediaType.SHOW: {}},
         excluded_genres=excluded,
         sources=["trakt"],
-        recent_count=1,
+        web=WebSearchRequest(recent_count=1),
     )
 
 

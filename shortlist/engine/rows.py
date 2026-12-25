@@ -83,7 +83,7 @@ from shortlist.engine.models import (
 from shortlist.engine.over_time import apply_exclusions, excluded_titles
 from shortlist.engine.placeholders import fill_season, fill_theme, names_a_seed
 from shortlist.engine.requests_row import build_requests_picks
-from shortlist.engine.taste import HistoryMix, TastePrompt, history_mix, recent_taste
+from shortlist.engine.taste import HistoryMix, history_mix, recent_taste
 from shortlist.engine.themes import theme_content_hash
 from shortlist.engine.timestamps import as_utc
 from shortlist.engine.watchlist_row import build_watchlist_picks
@@ -1455,16 +1455,10 @@ def _gather_pool(
     sources: list[str] | None = None,
     media: str = "both",
     watched_exclusions: set[tuple[int, MediaType]] | None = None,
-    recent_count: int | None = None,
+    web: candidates_mod.WebSearchRequest,
     visible: Callable[[list[int]], set[int] | None] | None = None,
     season: seasons_mod.SeasonTitles | None = None,
     season_source: str = "season",
-    guidance: Guidance | None = None,
-    taste: TastePrompt | None = None,
-    favourite_seeds: list[Seed] | None = None,
-    favourite_count: int = 0,
-    older_seeds: list[Seed] | None = None,
-    older_count: int = 0,
 ) -> _Gathered:
     """The first half of the candidate pool: gather, then keep what the libraries hold and this person may see."""
     # The titles this person has already watched (per the row's policy), not just the ~30 seeds — a
@@ -1485,9 +1479,7 @@ def _gather_pool(
         trakt=ctx.trakt,
         search=ctx.search,
         search_breaker=ctx.search_breaker,
-        web_search_mode=ctx.config.web_search_provider,
-        web_search_cache=ctx.web_search_cache,
-        recent_count=recent_count if recent_count is not None else ctx.config.recent_count,
+        web=web,
         stats=gather_stats,
         # Only the kinds of title this row holds: a films row offered the season's shows would count them as a
         # working source, and the media filter below would then empty the pool without the gather failing.
@@ -1497,13 +1489,6 @@ def _gather_pool(
             else None
         ),
         season_source=season_source,
-        web_guidance=guidance,
-        taste=taste,
-        favourite_seeds=favourite_seeds,
-        favourite_count=favourite_count,
-        older_seeds=older_seeds,
-        older_count=older_count,
-        credit_web_titles=ctx.config.credit_web_titles,
     )
     # `dropped` collects (candidate, reason) as filter_candidates works — observation only, it does
     # not change which candidates are kept.
@@ -2947,6 +2932,19 @@ class RowPolicy:
                             # The season's list could not be read tonight. Failing the pool keeps the row as
                             # it is, exactly like a row whose every source is down; its siblings still build.
                             raise candidates_mod.NoWorkingSource(_unreadable_season(self.ctx, spec))
+                    wide = taste is not None and taste.wide
+                    web = candidates_mod.WebSearchRequest(
+                        mode=self.cfg.web_search_provider,
+                        cache=self.ctx.web_search_cache,
+                        recent_count=self.effective_recent_count(spec),
+                        guidance=guidance,
+                        taste=taste,
+                        favourite_seeds=mix.favourite_seeds,
+                        favourite_count=self.effective_favourite_count(spec) if wide else 0,
+                        older_seeds=mix.older_seeds,
+                        older_count=self.effective_older_count(spec) if wide else 0,
+                        credit=self.cfg.credit_web_titles,
+                    )
                     self.gathers[gather_key] = _gather_pool(
                         self.ctx,
                         self.seeds_for(spec),
@@ -2954,7 +2952,7 @@ class RowPolicy:
                         excluded_genres=self.user.excluded_genres,
                         profile=self.user,
                         sources=list(gather_key[0]),
-                        recent_count=self.effective_recent_count(spec),
+                        web=web,
                         media=spec.media,
                         # See `pool_exclusions` for the full rules (0% vs >0, rewatch, unstarted-only) and
                         # for what the None sentinel means here.
@@ -2962,12 +2960,6 @@ class RowPolicy:
                         visible=self.visible,
                         season=season,
                         season_source="theme" if spec.theme is not None else "season",
-                        guidance=guidance,
-                        taste=taste,
-                        favourite_seeds=mix.favourite_seeds,
-                        favourite_count=self.effective_favourite_count(spec) if taste is not None and taste.wide else 0,
-                        older_seeds=mix.older_seeds,
-                        older_count=self.effective_older_count(spec) if taste is not None and taste.wide else 0,
                     )
             except candidates_mod.NoWorkingSource as e:
                 self.pool_failures[gather_key] = describe_error(e)

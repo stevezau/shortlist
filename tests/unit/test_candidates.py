@@ -16,6 +16,7 @@ from shortlist.engine.candidates import (
     WEB_SEARCH_CACHE_TTL_S,
     GatherStats,
     NoWorkingSource,
+    WebSearchRequest,
     _web_search_capable,
     filter_candidates,
     gather_candidates,
@@ -316,7 +317,7 @@ class TestLlmWebBackends:
             curator=curator,
             profile=web_profile(),
             search=search,
-            web_search_mode="exa",
+            web=WebSearchRequest(mode="exa"),
         )
         assert {c.tmdb_id for c in pool} == {55}
         assert curator.complete_calls == 1 and len(search.queries) == 1  # searched, then the model picked
@@ -343,7 +344,7 @@ class TestLlmWebBackends:
             curator=curator,
             profile=web_profile(),
             search=search,
-            web_search_mode="native",
+            web=WebSearchRequest(mode="native"),
         )
         assert {c.tmdb_id for c in pool} == {77}  # the native tool only
         assert curator.recommend_calls == 1 and curator.complete_calls == 0
@@ -360,7 +361,7 @@ class TestLlmWebBackends:
             curator=curator,
             profile=web_profile(),
             search=None,
-            web_search_mode="native",
+            web=WebSearchRequest(mode="native"),
         )
         assert {c.tmdb_id for c in pool} == {77}
         assert curator.recommend_calls == 1 and curator.complete_calls == 0
@@ -382,7 +383,7 @@ class TestLlmWebBackends:
             curator=curator,
             profile=web_profile(),
             search=search,
-            web_search_mode=mode,
+            web=WebSearchRequest(mode=mode),
         )
         assert {c.tmdb_id for c in pool} == {88}
         assert curator.recommend_calls == 0 and curator.complete_calls == 1  # forced onto the external path
@@ -399,9 +400,7 @@ class TestLlmWebBackends:
             search=FakeExtractingSearch(
                 [make_result("a", "b")], [TitleCandidate(title="Dune", year=2021, media="movie")]
             ),
-            web_search_mode="exa",
-            web_search_cache=DictCache(),
-            web_guidance=Guidance(extra="Nothing aimed at kids."),
+            web=WebSearchRequest(mode="exa", cache=DictCache(), guidance=Guidance(extra="Nothing aimed at kids.")),
         )
         assert "The server owner adds, for this row: Nothing aimed at kids." in curator.last_system
 
@@ -416,9 +415,7 @@ class TestLlmWebBackends:
             curator=curator,
             profile=web_profile(),
             search=FakeSnippetSearch([make_result("Best of 2021", "Dune is great")]),
-            web_search_mode="searxng",
-            web_search_cache=DictCache(),
-            web_guidance=Guidance(extra="Nothing aimed at kids."),
+            web=WebSearchRequest(mode="searxng", cache=DictCache(), guidance=Guidance(extra="Nothing aimed at kids.")),
         )
         assert "excerpts from recent web articles" in curator.last_system  # the RAG prompt, not the pick one
         assert "The server owner adds, for this row: Nothing aimed at kids." in curator.last_system
@@ -434,8 +431,7 @@ class TestLlmWebBackends:
             curator=curator,
             profile=web_profile(),
             search=None,
-            web_search_mode="native",
-            web_guidance=g,
+            web=WebSearchRequest(mode="native", guidance=g),
         )
         assert curator.kwargs["guidance"] == g
 
@@ -455,7 +451,7 @@ class TestLlmWebBackends:
             curator=curator,
             profile=object(),
             search=search,
-            web_search_mode="native",
+            web=WebSearchRequest(mode="native"),
         )
         assert {c.tmdb_id for c in pool} == {1}
         assert curator.complete_calls == 0 and search.queries == []  # llm_web never ran under native mode
@@ -478,7 +474,7 @@ class TestLlmWebBackends:
             curator=curator,
             profile=web_profile(),
             search=None,
-            web_search_mode=mode,
+            web=WebSearchRequest(mode=mode),
         )
         assert {c.tmdb_id for c in pool} == {3}
         assert curator.recommend_calls == 0 and curator.complete_calls == 0
@@ -503,7 +499,13 @@ class TestWebSearchWithoutAnLlm:
         stats = GatherStats()
 
         out = web_recommendations(
-            NullCurator(), search, "exa", web_profile(), [seed(1, "Dune")], 5, stats, cache=DictCache()
+            NullCurator(),
+            search,
+            WebSearchRequest(mode="exa", cache=DictCache()),
+            web_profile(),
+            [seed(1, "Dune")],
+            5,
+            stats,
         )
 
         assert [o["title"] for o in out] == ["Andor", "Shogun"]
@@ -516,7 +518,15 @@ class TestWebSearchWithoutAnLlm:
         curator = TextCurator("I'm sorry, I can't help with that.")
         stats = GatherStats()
 
-        out = web_recommendations(curator, search, "exa", web_profile(), [seed(1, "Dune")], 5, stats, cache=DictCache())
+        out = web_recommendations(
+            curator,
+            search,
+            WebSearchRequest(mode="exa", cache=DictCache()),
+            web_profile(),
+            [seed(1, "Dune")],
+            5,
+            stats,
+        )
 
         assert curator.complete_calls == 1  # it DID ask, and only fell back after
         assert [o["title"] for o in out] == ["Andor", "Shogun"]
@@ -529,7 +539,13 @@ class TestWebSearchWithoutAnLlm:
         stats = GatherStats()
 
         out = web_recommendations(
-            TextCurator(reply), search, "exa", web_profile(), [seed(1, "Dune")], 5, stats, cache=DictCache()
+            TextCurator(reply),
+            search,
+            WebSearchRequest(mode="exa", cache=DictCache()),
+            web_profile(),
+            [seed(1, "Dune")],
+            5,
+            stats,
         )
 
         assert [o["title"] for o in out] == ["Silo"]
@@ -543,7 +559,13 @@ class TestWebSearchWithoutAnLlm:
         curator.complete = lambda system, user: calls.append(1) or ""
 
         web_recommendations(
-            curator, search, "exa", web_profile(), [seed(1, "Dune")], 5, GatherStats(), cache=DictCache()
+            curator,
+            search,
+            WebSearchRequest(mode="exa", cache=DictCache()),
+            web_profile(),
+            [seed(1, "Dune")],
+            5,
+            GatherStats(),
         )
 
         assert calls == []
@@ -568,9 +590,7 @@ class TestWebSearchWithoutAnLlm:
             curator=curator,
             profile=web_profile(),
             search=search,
-            web_search_mode="exa",
-            web_search_cache=DictCache(),
-            web_guidance=Guidance(extra="Nothing aimed at kids."),
+            web=WebSearchRequest(mode="exa", cache=DictCache(), guidance=Guidance(extra="Nothing aimed at kids.")),
         )
 
         assert [c.title for c in pool] == ["Andor"]
@@ -580,7 +600,13 @@ class TestWebSearchWithoutAnLlm:
         search = FakeExtractingSearch([make_result("a", "b")], self._titles("A", "B", "C", "D", "E"))
 
         out = web_recommendations(
-            NullCurator(), search, "exa", web_profile(), [seed(1, "Dune")], 2, GatherStats(), cache=DictCache()
+            NullCurator(),
+            search,
+            WebSearchRequest(mode="exa", cache=DictCache()),
+            web_profile(),
+            [seed(1, "Dune")],
+            2,
+            GatherStats(),
         )
 
         assert len(out) == 2
@@ -592,7 +618,13 @@ class TestWebSearchWithoutAnLlm:
         search = FakeSnippetSearch([make_result("Result", "text")])
 
         out = web_recommendations(
-            NullCurator(), search, "searxng", web_profile(), [seed(1, "Dune")], 5, GatherStats(), cache=DictCache()
+            NullCurator(),
+            search,
+            WebSearchRequest(mode="searxng", cache=DictCache()),
+            web_profile(),
+            [seed(1, "Dune")],
+            5,
+            GatherStats(),
         )
 
         assert out == []
@@ -619,8 +651,7 @@ class TestWebSearchWithoutAnLlm:
             curator=NullCurator(),
             profile=web_profile(),
             search=search,
-            web_search_mode="exa",
-            web_search_cache=DictCache(),
+            web=WebSearchRequest(mode="exa", cache=DictCache()),
         )
 
         assert len(search.queries) == 1, "the source never ran"
@@ -639,8 +670,7 @@ class TestWebSearchWithoutAnLlm:
             curator=NullCurator(),
             profile=web_profile(),
             search=search,
-            web_search_mode="searxng",
-            web_search_cache=DictCache(),
+            web=WebSearchRequest(mode="searxng", cache=DictCache()),
         )
 
         assert search.queries == [], "SearXNG searched with nothing able to read the results"
@@ -666,13 +696,11 @@ class TestWebSearchWithoutAnLlm:
         web_recommendations(
             NullCurator(),
             search,
-            "exa",
+            WebSearchRequest(mode="exa", cache=DictCache(), recent_count=2),
             web_profile(),
             [seed(1, "Dune"), seed(2, "Arrival")],
             5,
             stats,
-            cache=DictCache(),
-            recent_count=2,
         )
 
         assert stats.trace["web"]["failed_seeds"] == ["Dune"]
@@ -687,23 +715,22 @@ class TestWebSearchWithoutAnLlm:
 
         cache = DictCache()
         stats = GatherStats()
-        args = (NullCurator(), _GarbageBody([], []), "exa", web_profile(), [seed(1, "Dune"), seed(2, "Arrival")], 5)
+        request = WebSearchRequest(mode="exa", cache=cache, recent_count=2)
+        args = (NullCurator(), _GarbageBody([], []), request, web_profile(), [seed(1, "Dune"), seed(2, "Arrival")], 5)
 
         with pytest.raises(RuntimeError, match="every web search failed"):
-            web_recommendations(*args, stats, cache=cache, recent_count=2)
+            web_recommendations(*args, stats)
         again = GatherStats()
         again_search = _GarbageBody([], [])
         with pytest.raises(RuntimeError, match="every web search failed"):  # a cached failure is still a failure
             web_recommendations(
                 NullCurator(),
                 again_search,
-                "exa",
+                WebSearchRequest(mode="exa", cache=cache, recent_count=2),
                 web_profile(),
                 [seed(1, "Dune")],
                 5,
                 again,
-                cache=cache,
-                recent_count=2,
             )
 
         assert again_search.queries == [], "the unusable answer was searched for again"
@@ -718,13 +745,25 @@ class TestWebSearchWithoutAnLlm:
 
         with pytest.raises(RuntimeError, match="every web search failed"):
             web_recommendations(
-                NullCurator(), _Down([], []), "exa", web_profile(), [seed(1, "Dune")], 5, GatherStats(), cache=cache
+                NullCurator(),
+                _Down([], []),
+                WebSearchRequest(mode="exa", cache=cache),
+                web_profile(),
+                [seed(1, "Dune")],
+                5,
+                GatherStats(),
             )
 
         assert cache.store == {}
         retry = FakeExtractingSearch([make_result("a", "b")], self._titles("Andor"))
         web_recommendations(
-            NullCurator(), retry, "exa", web_profile(), [seed(1, "Dune")], 5, GatherStats(), cache=cache
+            NullCurator(),
+            retry,
+            WebSearchRequest(mode="exa", cache=cache),
+            web_profile(),
+            [seed(1, "Dune")],
+            5,
+            GatherStats(),
         )
         assert len(retry.queries) == 1, "an outage poisoned the cache"
 
@@ -742,7 +781,14 @@ class TestWebSearchWithoutAnLlm:
         for _person in range(2):
             with pytest.raises(RuntimeError, match="every web search failed"):
                 web_recommendations(
-                    NullCurator(), search, "exa", web_profile(), seeds, 5, GatherStats(), breaker=breaker
+                    NullCurator(),
+                    search,
+                    WebSearchRequest(mode="exa"),
+                    web_profile(),
+                    seeds,
+                    5,
+                    GatherStats(),
+                    breaker=breaker,
                 )
 
         assert len(search.queries) == TRIP_AFTER
@@ -757,7 +803,9 @@ class TestWebSearchWithoutAnLlm:
         seeds = [seed(tmdb_id, f"Title {tmdb_id}") for tmdb_id in range(1, TRIP_AFTER + 3)]
 
         with pytest.raises(RuntimeError, match="every web search failed"):
-            web_recommendations(NullCurator(), search, "exa", web_profile(), seeds, 5, GatherStats())
+            web_recommendations(
+                NullCurator(), search, WebSearchRequest(mode="exa"), web_profile(), seeds, 5, GatherStats()
+            )
 
         assert len(search.queries) == len(seeds)
 
@@ -778,13 +826,11 @@ class TestWebSearchWithoutAnLlm:
         web_recommendations(
             NullCurator(),
             _Mixed([make_result("a", "b")], self._titles("Andor")),
-            "exa",
+            WebSearchRequest(mode="exa", cache=DictCache(), recent_count=3),
             web_profile(),
             [seed(1, "Dune"), seed(2, "Arrival"), seed(3, "Heat")],
             5,
             stats,
-            cache=DictCache(),
-            recent_count=3,
         )
 
         assert stats.exa_searches == 2
@@ -806,12 +852,11 @@ class TestWebSearchWithoutAnLlm:
             web_recommendations(
                 TextCurator("[]"),
                 _NotJson(),
-                "searxng",
+                WebSearchRequest(mode="searxng", cache=cache),
                 web_profile(),
                 [seed(1, "Dune")],
                 5,
                 GatherStats(),
-                cache=cache,
             )
 
         assert cache.store == {}
@@ -826,7 +871,13 @@ class TestWebSearchWithoutAnLlm:
         seeds = [seed(1, "Dune"), seed(2, "Arrival")]
         with pytest.raises(RuntimeError, match="every web search failed"):
             web_recommendations(
-                NullCurator(), _GarbageBody([], []), "exa", profile, seeds, 5, GatherStats(), cache=cache
+                NullCurator(),
+                _GarbageBody([], []),
+                WebSearchRequest(mode="exa", cache=cache),
+                profile,
+                seeds,
+                5,
+                GatherStats(),
             )
         assert sorted(cache.ttls.values()) == [3600, 3600]
 
@@ -834,7 +885,15 @@ class TestWebSearchWithoutAnLlm:
         again = GatherStats()
         # Dune is served from the cached failure; Arrival is a miss only because we evict it.
         cache.store.pop(next(k for k in cache.store if k.endswith(":2")))
-        web_recommendations(NullCurator(), good, "exa", profile, seeds, 5, again, cache=cache, recent_count=2)
+        web_recommendations(
+            NullCurator(),
+            good,
+            WebSearchRequest(mode="exa", cache=cache, recent_count=2),
+            profile,
+            seeds,
+            5,
+            again,
+        )
 
         assert again.trace["web"]["failed_seeds"] == ["Dune"]
 
@@ -843,7 +902,15 @@ class TestWebSearchWithoutAnLlm:
         search = FakeExtractingSearch([make_result("a", "b")], self._titles("Andor"))
         stats = GatherStats()
 
-        web_recommendations(NullCurator(), search, "exa", web_profile(), [seed(1, "Dune")], 5, stats, cache=DictCache())
+        web_recommendations(
+            NullCurator(),
+            search,
+            WebSearchRequest(mode="exa", cache=DictCache()),
+            web_profile(),
+            [seed(1, "Dune")],
+            5,
+            stats,
+        )
 
         assert "failed_seeds" not in stats.trace["web"]
 
@@ -871,7 +938,15 @@ class TestWebSearchWithoutAnLlm:
         search = FakeExtractingSearch([make_result("a", "b")], self._titles("Andor"))
         stats = GatherStats()
 
-        web_recommendations(NullCurator(), search, "exa", web_profile(), [seed(1, "Dune")], 5, stats, cache=DictCache())
+        web_recommendations(
+            NullCurator(),
+            search,
+            WebSearchRequest(mode="exa", cache=DictCache()),
+            web_profile(),
+            [seed(1, "Dune")],
+            5,
+            stats,
+        )
 
         assert "no AI provider" in stats.trace["web"]["unpicked"]
         assert "rag_user" not in stats.trace["web"], "no model was asked, so there is no prompt to show"
@@ -899,8 +974,7 @@ class TestPerTitleWebSearchCache:
             curator=curator,
             profile=web_profile(),
             search=search,
-            web_search_mode="exa",
-            web_search_cache=cache,
+            web=WebSearchRequest(mode="exa", cache=cache),
         )
         assert len(search.queries) == 2  # one search per title, not one blended query
         assert any("Dune" in q for q in search.queries) and any("Arrival" in q for q in search.queries)
@@ -926,8 +1000,7 @@ class TestPerTitleWebSearchCache:
             curator=TextCurator("[]"),
             profile=web_profile(),
             search=searxng,
-            web_search_cache=exa_cached,
-            web_search_mode="searxng",
+            web=WebSearchRequest(cache=exa_cached, mode="searxng"),
         )
         assert searxng.queries, "SearXNG must run its own search, not inherit Exa's cached page"
         assert "websearch2:searxng:movie:1" in exa_cached.store
@@ -947,8 +1020,7 @@ class TestPerTitleWebSearchCache:
                 curator=NullCurator(),
                 profile=web_profile(),
                 search=search,
-                web_search_mode="exa",
-                web_search_cache=cache,
+                web=WebSearchRequest(mode="exa", cache=cache),
             )
 
         assert len(instant.queries) == len(deep.queries) == 1
@@ -965,8 +1037,7 @@ class TestPerTitleWebSearchCache:
             curator=TextCurator("[]"),
             profile=web_profile(),
             search=search,
-            web_search_cache=DictCache(),
-            web_search_mode="searxng",
+            web=WebSearchRequest(cache=DictCache(), mode="searxng"),
         )
         assert search.counts == [10]
 
@@ -980,9 +1051,7 @@ class TestPerTitleWebSearchCache:
             curator=curator,
             profile=web_profile(),
             search=search,
-            web_search_cache=DictCache(),
-            web_search_mode=search.name,
-            recent_count=len(seeds),
+            web=WebSearchRequest(cache=DictCache(), mode=search.name, recent_count=len(seeds)),
         )
         assert len(search.queries) == len(seeds), "every recent title is still searched"
         return curator.last_user
@@ -1036,8 +1105,7 @@ class TestPerTitleWebSearchCache:
             curator=TextCurator("[]"),
             profile=web_profile(),
             search=search,
-            web_search_mode="exa",
-            web_search_cache=cache,
+            web=WebSearchRequest(mode="exa", cache=cache),
             stats=stats,
         )
         assert search.queries == []  # served from cache — no billable Exa search
@@ -1056,9 +1124,7 @@ class TestPerTitleWebSearchCache:
             curator=TextCurator("[]"),
             profile=web_profile(),
             search=search,
-            web_search_mode="exa",
-            web_search_cache=DictCache(),
-            recent_count=2,
+            web=WebSearchRequest(mode="exa", cache=DictCache(), recent_count=2),
         )
         assert len(search.queries) == 2  # only the two most-recent titles searched
 
@@ -1329,7 +1395,7 @@ class TestAnAiThatDoesNotAnswer:
             curator=self._curator(),
             profile=web_profile(),
             search=FakeExtractingSearch(titles=extracted("Exa Pick")),
-            web_search_mode="exa",
+            web=WebSearchRequest(mode="exa"),
             stats=stats,
         )
 
@@ -1350,7 +1416,7 @@ class TestAnAiThatDoesNotAnswer:
                 curator=self._curator(),
                 profile=web_profile(),
                 search=FakeSnippetSearch([make_result("Best of 2021", "text")]),
-                web_search_mode=mode,
+                web=WebSearchRequest(mode=mode),
             )
 
         assert failed.value.sources == {"llm_web"}
@@ -1417,7 +1483,7 @@ class TestGatherStats:
             curator=_C(),
             profile=web_profile(),
             search=search,
-            web_search_mode="exa",
+            web=WebSearchRequest(mode="exa"),
             stats=stats,
         )
         assert stats.tokens_by_source == {"llm_web": 99}
@@ -1457,7 +1523,7 @@ class TestGatherStats:
             curator=curator,
             profile=web_profile(),
             search=search,
-            web_search_mode="exa",
+            web=WebSearchRequest(mode="exa"),
             stats=stats,
         )
         assert stats.tokens_by_source == {}
@@ -1719,8 +1785,7 @@ class TestStructuredExtractionPath:
             curator=curator,
             profile=web_profile(),
             search=search,
-            web_search_mode="exa",
-            web_search_cache=cache or DictCache(),
+            web=WebSearchRequest(mode="exa", cache=cache or DictCache()),
         )
 
     def test_the_curator_is_given_the_extracted_titles_not_the_article_prose(self, mock_tmdb):
@@ -1825,8 +1890,7 @@ class TestStructuredExtractionPath:
             curator=curator,
             profile=web_profile(),
             search=search,
-            web_search_mode="searxng",
-            web_search_cache=DictCache(),
+            web=WebSearchRequest(mode="searxng", cache=DictCache()),
         )
         assert "article body text" in curator.last_user
 
@@ -1866,8 +1930,7 @@ class TestStructuredExtractionPath:
                 curator=TextCurator("[]"),
                 profile=web_profile(),
                 search=_DeadSearch([make_result("a", "b")], self._titles("Silo")),
-                web_search_mode="exa",
-                web_search_cache=DictCache(),
+                web=WebSearchRequest(mode="exa", cache=DictCache()),
             )
 
     def test_a_proposal_naming_a_seed_is_dropped(self, mock_tmdb):
@@ -1886,12 +1949,11 @@ class TestStructuredExtractionPath:
         out = web_recommendations(
             TextCurator(reply),
             search,
-            "exa",
+            WebSearchRequest(mode="exa", cache=DictCache()),
             web_profile(),
             [seed(1, "Dune")],
             5,
             stats,
-            cache=DictCache(),
         )
         assert [t["title"] for t in out] == ["Silo"]  # the seed is gone, the real suggestion stays
         assert stats.trace["web"]["already_watched"] == 1
@@ -1916,7 +1978,9 @@ class TestStructuredExtractionPath:
         # Watched but NOT a seed of this pool. Pools carry their own seed subset, so filtering on
         # seeds alone left exactly this case leaking on the live re-run.
         profile = SimpleNamespace(history=[SimpleNamespace(title="Mr. Robot")])
-        out = web_recommendations(_Native(), None, "native", profile, [seed(1, "Dune")], 5, stats)
+        out = web_recommendations(
+            _Native(), None, WebSearchRequest(mode="native"), profile, [seed(1, "Dune")], 5, stats
+        )
         assert [t["title"] for t in out] == ["Silo"]
 
 
@@ -1996,7 +2060,13 @@ class TestAnUnparseableReplyIsDiagnosable:
         stats = GatherStats()
 
         out = web_recommendations(
-            TextCurator(reply), search, "exa", web_profile(), [seed(1, "Dune")], 5, stats, cache=DictCache()
+            TextCurator(reply),
+            search,
+            WebSearchRequest(mode="exa", cache=DictCache()),
+            web_profile(),
+            [seed(1, "Dune")],
+            5,
+            stats,
         )
 
         assert stats.trace["web"]["unparsed_reply"] == reply
@@ -2014,7 +2084,13 @@ class TestAnUnparseableReplyIsDiagnosable:
         stats = GatherStats()
 
         web_recommendations(
-            TextCurator(reply), search, "exa", web_profile(), [seed(1, "Dune")], 5, stats, cache=DictCache()
+            TextCurator(reply),
+            search,
+            WebSearchRequest(mode="exa", cache=DictCache()),
+            web_profile(),
+            [seed(1, "Dune")],
+            5,
+            stats,
         )
 
         kept = stats.trace["web"]["unparsed_reply"]
@@ -2028,12 +2104,11 @@ class TestAnUnparseableReplyIsDiagnosable:
         web_recommendations(
             TextCurator('[{"title": "Shogun", "year": 2024, "media": "show"}]'),
             search,
-            "exa",
+            WebSearchRequest(mode="exa", cache=DictCache()),
             web_profile(),
             [seed(1, "Dune")],
             5,
             stats,
-            cache=DictCache(),
         )
 
         assert "unparsed_reply" not in stats.trace["web"]
@@ -2043,7 +2118,13 @@ class TestAnUnparseableReplyIsDiagnosable:
         stats = GatherStats()
 
         web_recommendations(
-            TextCurator("[]"), search, "exa", web_profile(), [seed(1, "Dune")], 5, stats, cache=DictCache()
+            TextCurator("[]"),
+            search,
+            WebSearchRequest(mode="exa", cache=DictCache()),
+            web_profile(),
+            [seed(1, "Dune")],
+            5,
+            stats,
         )
 
         assert "unparsed_reply" not in stats.trace["web"]

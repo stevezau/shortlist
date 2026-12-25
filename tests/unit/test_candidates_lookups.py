@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from shortlist.engine import candidates as candidates_mod
-from shortlist.engine.candidates import GatherStats, gather_candidates
+from shortlist.engine.candidates import GatherStats, WebSearchRequest, gather_candidates
 from shortlist.engine.models import Candidate, MediaType, Seed
 from tests.unit.candidates_support import (
     DictCache,
@@ -214,8 +214,7 @@ def _two_at_once(search, cache, monkeypatch) -> list[GatherStats]:
                 curator=TextCurator("[]"),
                 profile=web_profile(),
                 search=search,
-                web_search_mode="exa",
-                web_search_cache=cache,
+                web=WebSearchRequest(mode="exa", cache=cache),
                 stats=mine,
             )
         except RuntimeError:
