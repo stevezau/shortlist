@@ -125,7 +125,7 @@ Plex has no "private collection" setting. Shortlist builds privacy from three pi
   is written, because an unpromoted collection still shows in a library's Collections tab.
 
 Nothing re-checks privacy after the write, so the order is what protects people. Every restriction change is
-snapshotted first, so uninstall can put the server back as it was. Plex can't hide rows from the server owner,
+snapshotted first; uninstall removes only Shortlist's own entries from the current filter. Plex can't hide rows from the server owner,
 so the owner sees everyone's rows in each library's Collections tab, and on its Recommended shelf when that
 placement is on. Shortlist keeps other people's rows off the owner's Home. Only labelled `shortlist_*` collections are ever changed. The
 exact rules are in [.claude/rules/plex-safety.md](.claude/rules/plex-safety.md).

@@ -550,6 +550,9 @@ class TestEnforcement:
         enforcement = client.get("/api/privacy/status").json()["enforcement"]
 
         assert (enforcement["run_id"], enforcement["unhideable_run_id"]) == (measured, measured)
+        _seed_users(client, [{"slug": "kid", "plex_account_id": 1002, "enabled": True}])
+        kid = next(u for u in client.get("/api/users").json() if u["slug"] == "kid")
+        assert kid["unhidden_rows"] == 1, "the Users list reads the same run"
 
     def test_a_measured_exposure_outranks_a_stored_filter_in_the_headline(self, client: TestClient, monkeypatch):
         """The worst thing this screen can do, and the reason the summary exists.

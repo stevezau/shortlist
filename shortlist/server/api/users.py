@@ -49,13 +49,11 @@ from shortlist.server.run_measurements import newest_run_with
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import jobs, report_service
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.context_builder import ON_SERVER
 from shortlist.server.services.history_mix import NotFoundError, row_history_mix
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/users", tags=["users"], dependencies=[Depends(require_owner)])
-
-#: Still on the server: neither gone from the Plex share nor removed by the owner.
-CURRENT_PERSON = and_(User.departed_at.is_(None), User.removed_at.is_(None))
 
 
 class BlockSeedBody(BaseModel):
@@ -427,7 +425,7 @@ async def set_all_users_enabled(body: BulkEnabled, request: Request) -> dict:
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
             # Enabling is for people still on the server. Disabling also reaches anyone who left while still
             # enabled, because their rows are still to be removed.
-            covered = CURRENT_PERSON if body.enabled else or_(CURRENT_PERSON, User.enabled.is_(True))
+            covered = and_(*ON_SERVER) if body.enabled else or_(and_(*ON_SERVER), User.enabled.is_(True))
             users = session.query(User).filter(covered).all()
             mutations = [prepare_person_in_session(session, user.id, UserPatch(enabled=body.enabled)) for user in users]
             cleaned = sum(bool(user.enabled and not body.enabled) for user in users)
