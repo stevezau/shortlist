@@ -1058,7 +1058,7 @@ class RequestCandidate(Base):
     # the same list — so the flag means "the app was told never to fetch this" on both routes.
     excluded: Mapped[bool] = mapped_column(Boolean, default=False)
     # Owner cleared this from the Sent log. The row STAYS `status="sent"` — a load-bearing tombstone
-    # that stops a still-downloading title being re-requested (see delete_requests / _persist_request_queue)
+    # that stops a still-downloading title being re-requested (see delete_requests / persist_request_queue)
     # — so we hide it from the UI instead of deleting it. Excluded from the inbox list; engine unaffected.
     hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     first_seen_run_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # which run first surfaced it

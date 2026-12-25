@@ -65,7 +65,7 @@ class _ReconcilePayload(_StrictModel):
     dry_run: bool = False
     template: str | None = Field(default=None, max_length=512)
     in_sections: list[str] | None = Field(default=None, max_length=100)
-    scope: str = Field(default="row.reconcile", min_length=1, max_length=120)
+    scope: str = Field(min_length=1, max_length=120)
 
 
 class _PosterPayload(_StrictModel):
@@ -207,7 +207,7 @@ def reconcile_step(
     dry_run: bool = False,
     template: str | None = None,
     in_sections: list[str] | None = None,
-    scope: str = "row.reconcile",
+    scope: str,
 ) -> dict:
     return _step(
         "row.reconcile",
