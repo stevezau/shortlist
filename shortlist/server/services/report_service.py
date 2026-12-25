@@ -1402,7 +1402,7 @@ def row_effectiveness(session: Session, slug: str, now: datetime | None = None) 
         )
         return delivered, watched, finished
 
-    delivered_all, watched_all, finished_all = counts([])
+    delivered_all = counts([])[0]
     first = session.query(func.min(PickRow.created_at)).filter(*mine).scalar()
     last = session.query(func.max(PickRow.created_at)).filter(*mine).scalar()
 
@@ -1414,24 +1414,19 @@ def row_effectiveness(session: Session, slug: str, now: datetime | None = None) 
     # `delivered` is deliberately left alone, and so is the matured cohort below: a shared row is one
     # collection for the whole server, so there is no per-person delivery to count and therefore no
     # denominator. Watched and finished are real; a rate would not be.
-    shared_watched = (
-        session.query(func.count())
-        .filter(SharedRowWatch.collection_slug == slug, SharedRowWatch.watched_at.isnot(None))
-        .scalar()
-        or 0
+    shared_watch = [SharedRowWatch.collection_slug == slug, SharedRowWatch.watched_at.isnot(None)]
+    # A union, not a sum: a row whose build type changed holds both kinds of history, and one person and title
+    # credited under each is still one.
+    watched_all = _distinct_across_both(
+        session, _PERSON_TITLE, [PickRow.watched_at.isnot(None), *mine], _SHARED_PERSON_TITLE, shared_watch
     )
-    shared_finished = (
-        session.query(func.count())
-        .filter(
-            SharedRowWatch.collection_slug == slug,
-            SharedRowWatch.finished_at.isnot(None),
-            SharedRowWatch.watched_at.isnot(None),
-        )
-        .scalar()
-        or 0
+    finished_all = _distinct_across_both(
+        session,
+        _PERSON_TITLE,
+        [PickRow.finished_at.isnot(None), PickRow.watched_at.isnot(None), *mine],
+        _SHARED_PERSON_TITLE,
+        [SharedRowWatch.finished_at.isnot(None), *shared_watch],
     )
-    watched_all += shared_watched
-    finished_all += shared_finished
     # A shared watch proves only that somebody watched a title, not when that row reached Plex.
     # `RunSharedRow.delivered_at` is stamped at the delivery boundary.  The parent run may later
     # report an error for a different row, so the shared row's own successful outcome is decisive;
