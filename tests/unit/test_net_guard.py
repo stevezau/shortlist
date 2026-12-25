@@ -7,7 +7,8 @@ tests pin BOTH halves: what is refused, and what must keep working.
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+import sqlite3
+from contextlib import closing, contextmanager
 
 import pytest
 
@@ -44,6 +45,7 @@ class TestWhatIsRefused:
             "http://169.254.169.254/latest/meta-data/",  # AWS/GCP/Azure/DO instance credentials
             "http://169.254.169.254",
             "http://100.100.100.200/",  # Alibaba
+            "http://[fe80::1]/",  # IPv6 link-local
             "http://[::ffff:169.254.169.254]/",  # the same address written as IPv4-mapped IPv6
             "http://[::169.254.169.254]/",  # IPv4-compatible
             "http://[64:ff9b::a9fe:a9fe]/",  # NAT64
@@ -84,6 +86,10 @@ class TestWhatIsRefused:
         with pytest.raises(BlockedUrl, match="not a valid address"):
             check_url(url)
 
+    def test_a_url_with_no_host_is_refused(self):
+        with pytest.raises(BlockedUrl, match="no host"):
+            check_url("http://")
+
     def test_a_hostname_resolving_to_metadata_is_caught(self, monkeypatch):
         """The block cannot be by literal string: any DNS name can point at the metadata address."""
         import shortlist.server.net_guard as guard
@@ -113,18 +119,38 @@ def refusing_client(tmp_path_factory):
 class TestTheGuardsAreWired:
     """A guard nothing calls is a guard that does not exist. These pin the call sites."""
 
+    @staticmethod
+    def _database(path, marker: str) -> None:
+        """A SQLite file that would pass every restore check, so only the name guard can refuse it."""
+        with closing(sqlite3.connect(path)) as con, con:
+            con.execute("CREATE TABLE alembic_version (version_num TEXT)")
+            con.execute("CREATE TABLE marker (value TEXT)")
+            con.execute("INSERT INTO marker VALUES (?)", (marker,))
+
     def test_restore_refuses_a_traversing_name_without_touching_the_db(self, tmp_path):
-        """The backups directory must EXIST for the traversal to resolve — `a/backups/../x` is not a
-        path at all if `backups` is missing, so a version of this test without the mkdir passed with
-        the guard removed. The `..` has to actually get somewhere for this to prove anything."""
+        """The backups directory must EXIST for the traversal to resolve: `a/backups/../x` is not a
+        path at all if `backups` is missing."""
         from shortlist.server.services.backup import BACKUP_SUBDIR, restore_backup
 
-        (tmp_path / "shortlist.db").write_text("the real database")
-        (tmp_path / BACKUP_SUBDIR).mkdir(parents=True, exist_ok=True)
-        (tmp_path / "secret.key").write_text("not a database")
+        config = tmp_path / "config"  # tmp_path itself already holds a database
+        (config / BACKUP_SUBDIR).mkdir(parents=True)
+        self._database(config / "shortlist.db", "live")
+        self._database(config / "elsewhere.db", "outside the backups folder")
 
-        assert restore_backup(tmp_path, "../secret.key") is False
-        assert (tmp_path / "shortlist.db").read_text() == "the real database", "the traversal was followed"
+        assert restore_backup(config, "../elsewhere.db") is False
+        with closing(sqlite3.connect(config / "shortlist.db")) as con:
+            assert con.execute("SELECT value FROM marker").fetchone() == ("live",), "the traversal was followed"
+
+    def test_queueing_a_restore_refuses_a_traversing_name(self, tmp_path):
+        """The guard an HTTP request reaches. The backups directory exists, so only the guard can say no."""
+        from shortlist.server.services.backup import BACKUP_SUBDIR, RESTORE_PENDING, request_restore
+
+        config = tmp_path / "config"  # tmp_path itself already holds a database
+        (config / BACKUP_SUBDIR).mkdir(parents=True)
+        self._database(config / "elsewhere.db", "outside the backups folder")
+
+        assert request_restore(config, "../elsewhere.db") is False
+        assert not (config / RESTORE_PENDING).exists()
 
     def test_the_setup_probe_refuses_a_metadata_url(self):
         """The one server-side fetch an UNAUTHENTICATED caller can aim, on a fresh install."""
