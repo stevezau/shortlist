@@ -39,7 +39,7 @@ def dispatch(env, job_id, payload):
     return asyncio.run(dispatch_assistant_requests(env.state, payload, job_id=job_id))
 
 
-@pytest.mark.parametrize("action", ["reject", "restore", "archive"])
+@pytest.mark.parametrize("action", ["reject", "restore", "archive", "delete"])
 def test_local_request_decisions_resolve_the_candidate_row_and_people(request_env, action):
     env = request_env
     with env.state.sessions() as session:

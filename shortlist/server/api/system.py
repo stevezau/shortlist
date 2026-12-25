@@ -1179,11 +1179,16 @@ class JobRunOut(PassthroughModel):
 async def run_job(body: RunJobRequest, request: Request) -> dict:
     """Queue a maintenance job and run it immediately. If the attempt fails, the job stays queued and the
     worker retries it with backoff.
+
+    A `payload.dry_run` sent for a kind that cannot preview is refused with 422: it would do the real work.
     """
-    from shortlist.server.services.jobs import KINDS, enqueue, run_pending
+    from shortlist.server.services.jobs import BY_KIND, KINDS, enqueue, run_pending
 
     if body.kind not in KINDS:
         raise HTTPException(status_code=422, detail=f"unknown job kind; valid: {sorted(KINDS)}")
+    if body.payload.get("dry_run") and not BY_KIND[body.kind].supports_dry_run:
+        previewable = ", ".join(sorted(kind for kind in KINDS if BY_KIND[kind].supports_dry_run))
+        raise HTTPException(status_code=422, detail=f"{body.kind} has no dry run. These do: {previewable}")
     state = request.app.state
     job_id = enqueue(state.sessions, body.kind, body.payload)
     if body.background:

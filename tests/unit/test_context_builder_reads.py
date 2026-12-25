@@ -231,6 +231,29 @@ class TestWatchedPageTimestamps:
         assert page["last_full_sync_at"] == "2026-08-04T10:00:00+00:00"
 
 
+class TestWatchedPageSearch:
+    @pytest.mark.parametrize(("typed", "found"), [("élite", "Élite"), ("100%", "100% Wolf"), ("a_b", "a_b")])
+    def test_it_folds_case_beyond_ascii_and_takes_wildcards_literally(self, builder, sessions, typed, found):
+        with sessions() as session:
+            session.add_all(
+                WatchedTitle(
+                    user_id=1,
+                    section_key="1",
+                    rating_key=key,
+                    tmdb_id=key,
+                    media_type="movie",
+                    title=title,
+                    viewed_at=SYNCED_AT,
+                )
+                for key, title in enumerate(["Élite", "100% Wolf", "1000 Wolves", "a_b", "axb"], start=1)
+            )
+            session.commit()
+
+        page = builder.user_watched(1, q=typed)
+
+        assert [item["title"] for item in page["items"]] == [found]
+
+
 class TestAStoredBlankTakesTheStoresDefault:
     def test_concurrency_falls_back_to_the_same_number_as_an_unset_setting(self, builder, sessions, box, timeouts):
         with sessions() as session:

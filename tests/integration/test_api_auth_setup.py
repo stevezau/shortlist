@@ -82,15 +82,6 @@ PUBLIC_ROUTES = {
     "GET /.well-known/oauth-protected-resource/{resource_path:path}",
 }
 
-#: Setup routes call `require_setup_access` inside the handler, so they are checked by calling them.
-SETUP_ROUTES = {
-    "GET /api/setup/servers": None,
-    "POST /api/setup/probe": {"plex_url": "http://pms:32400"},
-    "POST /api/setup/link": {"plex_url": "http://pms:32400", "machine_id": "m1", "owner_account_id": OWNER_ID},
-    "GET /api/setup/state": None,
-    "PUT /api/setup/state": {"step": 1},
-}
-
 
 class TestAuthBoundary:
     def test_health_needs_no_auth(self, client: TestClient):
@@ -164,27 +155,44 @@ class TestAuthBoundary:
         """A router or route added without its check fails here the day it is written."""
         from fastapi.routing import APIRoute
 
-        from shortlist.server.auth import require_browser_owner, require_owner, require_plex_sign_in
+        from shortlist.server.auth import (
+            require_browser_owner,
+            require_owner,
+            require_plex_sign_in,
+            require_setup_access,
+        )
 
-        gates = {require_owner, require_browser_owner, require_plex_sign_in}
+        gates = {require_owner, require_browser_owner, require_plex_sign_in, require_setup_access}
         routes = {
-            f"{method} {path}": route
+            f"{method} {path}": set(_dependency_calls(route.dependant))
             for path, route in _endpoints(client.app.routes)
             if isinstance(route, APIRoute)
             for method in route.methods
         }
-        open_routes = {name for name, route in routes.items() if not gates & set(_dependency_calls(route.dependant))}
 
-        assert open_routes == PUBLIC_ROUTES | set(SETUP_ROUTES)
+        assert {name for name, calls in routes.items() if not gates & calls} == PUBLIC_ROUTES
+        # The setup gate lets anyone in before a server is linked, so it must never guard anything but the wizard.
+        setup_gated = {name for name, calls in routes.items() if require_setup_access in calls}
+        assert setup_gated == {name for name in routes if name.split(" ")[1].startswith("/api/setup/")}
+        assert len(setup_gated) >= 5
         # A walk that found almost nothing would leave nothing to be open.
         assert len(routes) > 100
 
-    @pytest.mark.parametrize("route", sorted(SETUP_ROUTES))
+    @pytest.mark.parametrize(
+        "route",
+        [
+            "GET /api/setup/servers",
+            "POST /api/setup/probe",
+            "POST /api/setup/link",
+            "GET /api/setup/state",
+            "PUT /api/setup/state",
+        ],
+    )
     def test_a_setup_route_refuses_an_anonymous_caller(self, client: TestClient, route: str):
         method, path = route.split(" ")
         anonymous = TestClient(client.app, headers={CSRF_HEADER: "1"})
 
-        assert anonymous.request(method, path, json=SETUP_ROUTES[route]).status_code == 403
+        assert anonymous.request(method, path, json={}).status_code == 403
 
 
 class TestAuthResponses:
@@ -691,10 +699,11 @@ class TestSetupApi:
 
         assert "INFO|setup probe: a private IP address did not answer (ConnectError: refused)\n" in lines
 
-    def test_linking_a_server_logs_what_kind_of_address_was_saved(self, client: TestClient):
+    def test_linking_a_server_logs_what_kind_of_address_was_saved(self, client: TestClient, answering_pms):
         from loguru import logger
 
         self._sign_in_with_a_plex_token(client)
+        answering_pms("m1")
         owned = [{"clientIdentifier": "m1", "provides": "server", "owned": True}]
         lines: list[str] = []
         sink = logger.add(lines.append, level="INFO", format="{level}|{message}")
@@ -733,10 +742,11 @@ class TestSetupApi:
                 "plex_pass": server.plex_pass,
             }
 
-    def test_relinking_a_server_stores_the_new_address_and_token(self, client: TestClient):
+    def test_relinking_a_server_stores_the_new_address_and_token(self, client: TestClient, answering_pms):
         """The happy path, which only the rejection cases were covered for. plex.tv is asked whether
         the account really OWNS the machine id — a share on someone else's server is not enough."""
         self._sign_in_with_a_plex_token(client)
+        answering_pms("m1")
         owned = [{"clientIdentifier": "m1", "provides": "server", "owned": True}]
         with respx.mock:
             respx.get("https://plex.tv/api/v2/resources").mock(return_value=httpx.Response(200, json=owned))

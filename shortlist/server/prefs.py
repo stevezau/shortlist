@@ -37,6 +37,11 @@ def blocked_entries(prefs: dict | None) -> list[dict]:
     return out
 
 
+def blocked_list_keys(stored: list | None) -> set[BlockedSeed]:
+    """`blocked_keys` for a block list held on its own, as the server-wide setting is."""
+    return blocked_keys({"blocked_seeds": stored})
+
+
 def blocked_keys(prefs: dict | None) -> set[BlockedSeed]:
     """What the engine filters on: ``(tmdb_id, media_type)``, or the bare id where no type was stored."""
     return {

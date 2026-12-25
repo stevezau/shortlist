@@ -19,6 +19,7 @@ from shortlist.server.assistant_auth import AuthorizationDenied, Capability, Res
 from shortlist.server.assistant_auth.repository import require_current_grant_in_session
 from shortlist.server.db.models import CacheRow, Server, Setting
 from shortlist.server.services.connection_checks import READ_ONLY_PROBES, probe_read_only_connection
+from shortlist.server.services.linked_server import linked_server
 from shortlist.server.settings_store import SettingsStore
 
 ConnectionKind = Literal[
@@ -129,7 +130,7 @@ class ConnectionService:
                     value={**self._identity(principal), "service": service, "initial_revision": revision},
                 )
             )
-            server = session.scalar(select(Server).limit(1))
+            server = linked_server(session)
             incomplete_owner_setup = bool(
                 service == "tmdb"
                 and server is not None

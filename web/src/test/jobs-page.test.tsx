@@ -605,6 +605,26 @@ describe("JobsPage — sync check", () => {
     expect(await screen.findByText(/corrected 1/i)).toBeInTheDocument();
   });
 
+  it.each([
+    ["failed", "queued", "ConnectError"],
+    ["still waiting", "queued", null],
+  ])("keeps what the check found, and the Fix button, when the fix %s", async (_case, status, error) => {
+    const found = { kind: "sync.check", detail: "", fixed: ["Shortlist_robin"] };
+    runJob
+      .mockResolvedValueOnce({ ...found, id: 1, status: "done", error: null })
+      .mockResolvedValueOnce({ ...found, id: 2, status, error, fixed: [] });
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /^Run: Check and fix rows on Plex$/ }));
+
+    await userEvent.click(await screen.findByRole("button", { name: /^Fix 1 row$/ }));
+
+    expect(
+      await screen.findByText(error ? /Couldn’t fix those rows/ : /The fix runs after it/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/drifted onto your Home screen/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Fix 1 row$/ })).toBeInTheDocument();
+  });
+
   it("shows each job's last outcome on its own card", async () => {
     // The whole point of the restructure: "did the roster sync work?" is answered on the roster
     // sync's card, not by scanning a flat table where every kind's rows are interleaved.
@@ -885,11 +905,11 @@ describe("JobsPage — sync check", () => {
     expect(await within(row).findByRole("button", { name: /Daily/ })).toBeInTheDocument();
   });
 
-  it("says the job that shows and hides rows changes Plex", async () => {
+  it("says the job that shows and hides rows can delete one, since it runs the same sweep", async () => {
     renderPage();
 
     const row = await screen.findByTestId("job-rows.visibility");
-    expect(within(row).getByText("Changes Plex")).toBeInTheDocument();
+    expect(within(row).getByText("Can delete")).toBeInTheDocument();
   });
 
   it("says why a job would not start", async () => {
@@ -969,7 +989,10 @@ describe("JobsPage — sync check", () => {
     const destructive = await screen.findByTestId("job-sync.check");
     expect(within(destructive).getByText("Can delete")).toBeInTheDocument();
 
-    const writes = await screen.findByTestId("job-privacy.sync");
+    // The privacy sync removes a row no share filter can hide.
+    const sync = await screen.findByTestId("job-privacy.sync");
+    expect(within(sync).getByText("Can delete")).toBeInTheDocument();
+    const writes = await screen.findByTestId("job-sync.users");
     expect(within(writes).getByText("Changes Plex")).toBeInTheDocument();
 
     // The three that never touch Plex carry no tag — which is what the group's note promises.
@@ -1002,7 +1025,7 @@ describe("JobsPage — sync check", () => {
         /Nothing is deleted until you read the preview/i,
       ),
     ).toBeVisible();
-    // Only the destructive tag earns a permanent line; the two "Changes Plex" rows stay one line.
+    // Only the check earns a permanent line: nothing else waits for a second press.
     const writes = await screen.findByTestId("job-privacy.sync");
     expect(within(writes).queryByText(/Nothing is deleted/i)).toBeNull();
   });

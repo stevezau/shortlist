@@ -251,7 +251,8 @@ class ShareTokenWatchSource:
             try:
                 read = self._plex.watched_titles(section.key, media_type, token)
                 read = self._without_trailers(user, section, media_type, read)
-                items.extend(self._note_unmatched(user, section, read).items)
+                matched = self._note_unmatched(user, section, read).items
+                items.extend(replace(item, section_key=str(section.key)) for item in matched)
             except SectionNotShared:
                 # Not shared with them, so "nothing watched there" is the right answer, not a
                 # degraded one. DEBUG, not WARNING: `sections()` is the OWNER's library list, so
