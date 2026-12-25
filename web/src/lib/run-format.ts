@@ -1,5 +1,5 @@
 import type { RunDetail, RunLogEntry } from "@/lib/types";
-import { joinList } from "@/lib/format";
+import { joinList, plural } from "@/lib/format";
 import { personName } from "@/lib/user-names";
 import {
   isServerStage,
@@ -325,7 +325,7 @@ export function currentPhase(
     return {
       // Deliberately the Rows tab's own wording — the two sit on the same screen and disagreeing
       // about the same number in different words is what made the header look broken.
-      label: `building rows: ${people.done} of ${people.total} people done`,
+      label: `building rows: ${people.done} of ${plural(people.total, "person", "people")} done`,
       tail: false,
     };
   }

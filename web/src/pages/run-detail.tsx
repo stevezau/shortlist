@@ -28,6 +28,7 @@ import {
   runStatusVariant,
   timeAgo,
   triggerLabel,
+  people,
 } from "@/lib/format";
 import {
   queryKeys,
@@ -80,8 +81,7 @@ function failuresByReason(
 function peopleFailedHeadline(
   groups: { reason: string; people: string[] }[],
 ): string {
-  const people = groups.reduce((n, g) => n + g.people.length, 0);
-  const who = people === 1 ? "1 person" : `${people} people`;
+  const who = people(groups.reduce((n, g) => n + g.people.length, 0));
   return groups.length > 1
     ? `${who} didn’t get their rows, for ${groups.length} different reasons`
     : `${who} didn’t get their rows`;

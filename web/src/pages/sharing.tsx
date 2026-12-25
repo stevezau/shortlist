@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { formatDate, settingBool } from "@/lib/format";
+import { formatDate, settingBool, plural } from "@/lib/format";
 import { dayTime } from "@/lib/when";
 import { rowsNotHidden, rowsNotTheirs } from "@/lib/privacy-attention";
 import { type GridCell, accountHasProblem, accountSummary, gridCell, rowColumnName } from "@/lib/privacy-grid";
@@ -92,7 +92,7 @@ export function SharingPage() {
       {/* Shortlist's own record, so it stays true when plex.tv cannot be read. */}
       {query.data && (
         <p className="text-sm text-muted-foreground">
-          {`${query.data.snapshots_kept} ${query.data.snapshots_kept === 1 ? "snapshot" : "snapshots"} kept for uninstall`}
+          {`${plural(query.data.snapshots_kept, "snapshot")} kept for uninstall`}
         </p>
       )}
     </div>
@@ -407,14 +407,14 @@ function AccountSummaryLine({ account, data }: { account: AccountPrivacy; data: 
   if (counts.sees > 0) {
     return (
       <Badge variant="warning" className="font-semibold">
-        Sees {counts.sees} {counts.sees === 1 ? "row" : "rows"} that aren’t theirs
+        Sees {plural(counts.sees, "row")} that aren’t theirs
       </Badge>
     );
   }
   if (counts.stored_not_applied > 0) {
     return (
       <Badge variant="warning" className="font-semibold">
-        {counts.stored_not_applied} {counts.stored_not_applied === 1 ? "rule" : "rules"} stored, not applied
+        {plural(counts.stored_not_applied, "rule")} stored, not applied
       </Badge>
     );
   }
@@ -426,8 +426,8 @@ function AccountSummaryLine({ account, data }: { account: AccountPrivacy; data: 
     <span className={cn(muted, "inline-flex items-center gap-1.5")}>
       <EyeOff className="size-4 shrink-0" aria-hidden="true" />
       {counts.unknown > 0
-        ? `Hides ${counts.hidden} other ${counts.hidden === 1 ? "row" : "rows"} · ${counts.unknown} not checked`
-        : `Hides all ${counts.hidden} other ${counts.hidden === 1 ? "row" : "rows"}`}
+        ? `Hides ${plural(counts.hidden, "other row")} · ${counts.unknown} not checked`
+        : `Hides all ${plural(counts.hidden, "other row")}`}
     </span>
   );
 }

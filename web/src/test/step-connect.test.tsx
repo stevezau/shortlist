@@ -163,6 +163,14 @@ describe("StepConnect", () => {
     });
   });
 
+  it("counts one library and one title in the singular", async () => {
+    getServers.mockResolvedValue([serverWith([{ uri: UNREACHABLE, local: true, relay: false, ok: true }])]);
+    setupProbe.mockResolvedValue({ ...RESULT, libraries: [{ key: 1, title: "Movies", type: "movie", count: 1 }] });
+    renderStep();
+
+    expect(await screen.findByText(/1 library: Movies \(1 movie\)$/)).toBeInTheDocument();
+  });
+
   it("keeps the URL field and Run checks behind Server address, and Link as the only action", async () => {
     getServers.mockResolvedValue([
       serverWith([{ uri: UNREACHABLE, local: true, relay: false, ok: true }]),
