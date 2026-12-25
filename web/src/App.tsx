@@ -30,7 +30,7 @@ function page<K extends string>(
   load: () => Promise<{ [P in K]: ComponentType }>,
   name: K,
 ) {
-  const Lazy = lazy(() =>
+  const Lazy = lazy<ComponentType>(() =>
     load().then(
       (module) => ({ default: module[name] }),
       (cause: unknown) => {
