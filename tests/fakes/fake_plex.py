@@ -400,9 +400,6 @@ class FakePlexState:
         self.sections[key] = section
         return section
 
-    def sections_of(self, kind: str) -> list[FakeSection]:
-        return sorted((s for s in self.sections.values() if s.type == kind), key=lambda s: s.key)
-
     def new_rating_key(self) -> int:
         self.next_rating_key += 1
         return self.next_rating_key
@@ -422,18 +419,6 @@ class FakePlexState:
 
     def items_in(self, section_id: int) -> dict[int, FakeMovie]:
         return self.sections[section_id].items
-
-    def titles_of_type(self, kind: str) -> list[FakeMovie]:
-        """Every distinct TMDB title of a type, across every library of that type.
-
-        Deduped by tmdb_id: the same film in "Movies" and "4K Movies" is ONE title as far as
-        anything upstream of Plex (TMDB, the curator) is concerned.
-        """
-        by_tmdb: dict[int, FakeMovie] = {}
-        for section in self.sections_of(kind):
-            for item in section.items.values():
-                by_tmdb.setdefault(item.tmdb_id, item)
-        return list(by_tmdb.values())
 
     def members(self, collection: FakeCollection) -> list[int]:
         """The items a collection actually contains, per Plex's real model.
@@ -511,10 +496,6 @@ class FakePlexState:
             return self.owner_pms_account_id
         user = self.user_for_token(token)
         return user.id if user else None
-
-    def watched_keys(self, account_id: int) -> set[int]:
-        """The rating keys this account has watched (movies and shows), from ``history``."""
-        return {h.rating_key for h in self.history if h.account_id == account_id}
 
     def last_viewed_at(self, account_id: int, rating_key: int) -> int:
         """The most recent watch time for one title, or 0 if never watched by this account."""
@@ -615,11 +596,10 @@ class FakePlexState:
     undated_in_show_read: set[int] = field(default_factory=set)
 
     def watched_now(self, account_id: int) -> set[int]:
-        """Every key this account currently counts as watched, from BOTH sources.
+        """Every key this account currently counts as watched: history plays plus scrobbles.
 
-        `watched_keys` reads history alone and cannot see a scrobble (which writes no history row on
-        a real server, and none here either), so a read filtered on it would report a freshly
-        replicated account as empty.
+        A scrobble writes no history row (none on a real server either), so history alone would report a
+        freshly replicated account as empty.
         """
         keys = {h.rating_key for h in self.history if h.account_id == account_id}
         keys |= {k for k, v in self.leaf_state.get(account_id, {}).items() if v[0] > 0}
