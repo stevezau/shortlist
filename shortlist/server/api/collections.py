@@ -112,13 +112,14 @@ router = APIRouter(prefix="/collections", tags=["collections"], dependencies=[De
 class HubAnchorOut(PassthroughModel):
     """A stored shelf placement for one library."""
 
-    # Defaulted, unlike the other response fields: rows saved before `top` existed carry only `anchor` and
-    # `before`, and the HubAnchorIn default is what those rows already mean.
+    # Defaulted, unlike the other response fields: a stored placement may carry only some keys, and the
+    # HubAnchorIn default is what a missing one means.
 
     anchor: str = ""
     row: str = ""
     before: bool = False
     top: bool = False
+    enabled: bool = True
 
 
 class PosterOut(PassthroughModel):
@@ -193,6 +194,7 @@ class CollectionOut(PassthroughModel):
     # The DEFAULT row's title is the global template, not its own stale `name` column — see `serialize_row`.
     name: str
     last_run_id: int | None  # None until the row has ever built
+    last_delivered_at: str | None  # the row's most recent delivery; None until it has delivered
     #: Up to four titles from the row's most recent delivery, best ranked first. Empty until it has built.
     preview_titles: list[PreviewTitleOut]
     build: str = closed_set_out(BUILDS, "Who the row is built for: one per person, or one shared row.")
@@ -293,7 +295,6 @@ class CollectionOut(PassthroughModel):
         )
     )
     req_auto_user_tag: bool | None = Field(
-        default=None,
         description=(
             "Tag this row's Sonarr/Radarr requests with the wanting person's slug; "
             "null inherits the global requests.auto_user_tag."
@@ -344,10 +345,8 @@ class CollectionOut(PassthroughModel):
     plan: list[PlanEntryOut] | None = None
     #: Why this preview may UNDER-report, in plain English, or null when it is complete.
     #:
-    #: The third state, and the reason it is a field rather than an inference. `stranded_sections`
-    #: answers an unreachable Plex with an EMPTY set — correct for a live edit ("not knowing which
-    #: libraries exist must mean delete nothing") and a lie in a preview, because the planner then
-    #: emits no reconcile at all and "this edit is harmless" and "I could not find out" arrive as the
+    #: The third state, and the reason it is a field rather than an inference. With Plex unreadable a preview
+    #: plans no library removal, so "this edit is harmless" and "I could not find out" would arrive as the
     #: same empty plan. Nothing can be read back off `plan` to tell them apart, so it is said here.
     preview_incomplete: str | None = None
 
@@ -415,6 +414,15 @@ def _moves_libraries(collection: Collection, body: CollectionIn, sent: set[str])
     return (media, keys) != (collection.media, old_keys)
 
 
+def _library_sections(state) -> list | None:
+    """The server's libraries, or None when Plex can't be read. Blocks: call it off the event loop."""
+    try:
+        return state.run_service.build_context(dry_run=True, plex_only=True).plex.sections()
+    except Exception as e:
+        logger.warning("could not read libraries to narrow row scope ({})", type(e).__name__)
+        return None
+
+
 @router.get("", response_model=list[CollectionOut])
 async def list_collections(request: Request) -> list[dict]:
     with request.app.state.sessions() as session:
@@ -425,7 +433,11 @@ async def list_collections(request: Request) -> list[dict]:
         now = context_builder.local_now()
         catalogue = load_catalogue(session)
         previews = preview_titles(session, [c.slug for c in collections])
-        return [serialize_row(session, c, now, catalogue=catalogue, previews=previews) for c in collections]
+        delivered = report_service.last_delivered(session, [c.slug for c in collections])
+        return [
+            serialize_row(session, c, now, catalogue=catalogue, previews=previews, delivered=delivered)
+            for c in collections
+        ]
 
 
 @router.post("", status_code=201, response_model=CollectionOut)
@@ -450,7 +462,9 @@ async def create_collection(body: CollectionIn, request: Request) -> dict:
 
 
 @router.patch("/{collection_id}", response_model=CollectionOut)
-async def update_collection(collection_id: int, body: CollectionIn, request: Request) -> dict:
+async def update_collection(
+    collection_id: int, body: CollectionIn, request: Request, auth: Annotated[dict, Depends(require_owner)]
+) -> dict:
     """Edit a row. Validates the change, applies it, then queues and runs the Plex work it needs."""
     # The table of what an edit owes Plex lives in services/row_changes.py.
     validate_row(body)
@@ -467,13 +481,7 @@ async def update_collection(collection_id: int, body: CollectionIn, request: Req
         with state.sessions() as session:
             reads_libraries = _moves_libraries(_require_collection(session, collection_id), body, sent)
     if reads_libraries:
-        try:
-            section_snapshot = await run_in_threadpool(
-                lambda: state.run_service.build_context(dry_run=True, plex_only=True).plex.sections()
-            )
-        except Exception as e:
-            logger.warning("could not read libraries to narrow row scope ({}) — nothing removed", type(e).__name__)
-            section_snapshot = []
+        section_snapshot = await run_in_threadpool(_library_sections, state)
     queued_effects = False
     steps: list[dict] = []
     with state.sessions() as session:
@@ -722,6 +730,7 @@ async def update_collection(collection_id: int, body: CollectionIn, request: Req
                 body,
                 sent,
                 library_sections=section_snapshot,
+                actor=actor_of(auth, request),
             )
             if steps:
                 job = queue_convergence_in_session(session, steps, domain="rows", effect_key=f"row-{collection.id}")
@@ -734,14 +743,20 @@ async def update_collection(collection_id: int, body: CollectionIn, request: Req
         warnings: list[str] = []
 
         def preview_stranded() -> set[str]:
-            return stranded_sections(
-                state,
+            stranded = stranded_sections(
+                _library_sections(state),
                 old_media=preview_change.media_before,
                 old_keys=list(preview_change.libraries_before),
                 new_media=preview_change.media_after,
                 new_keys=list(preview_change.libraries_after),
-                unreadable=warnings,
             )
+            if stranded is None:
+                warnings.append(
+                    "Plex could not be reached, so which libraries this row would leave is unknown. "
+                    "It may remove collections this preview does not list. Check the connection and preview again."
+                )
+                return set()
+            return stranded
 
         plan = await run_in_threadpool(plan_row_changes, preview_change, preview_stranded)
         return {
@@ -1088,8 +1103,9 @@ async def cleanup_collection(collection_id: int, body: CleanupRequest, request: 
     """Remove this row's collections from Plex for everyone who has it, without waiting for a run.
 
     Removal only: it never creates or promotes, so it cannot expose a row. A per-person row's collection for
-    each person is found by the exact title the last run delivered. A shared row is found by its own label.
-    `dry_run` previews the plan.
+    each person is found by the ratingKey Shortlist recorded when it delivered it, by the title the row renders
+    for them, and by the title the last run used. A shared row is found by its own label. `dry_run` previews
+    the plan.
     """
     if force_dry_run():
         body.dry_run = True  # safe mode: report a preview, and take no writer lock for it
@@ -1131,24 +1147,25 @@ class AiPauseRequest(StrictRequestModel):
 
 
 @router.post("/{collection_id}/ai-pause", response_model=CollectionOut)
-async def pause_ai(collection_id: int, body: AiPauseRequest, request: Request) -> dict:
+async def pause_ai(
+    collection_id: int, body: AiPauseRequest, request: Request, auth: Annotated[dict, Depends(require_owner)]
+) -> dict:
     """Pause or resume an AI row's AI. A paused row keeps its theme and keeps building from it; it just never
     spends tokens writing or refining one (409 from the theme endpoints until resumed)."""
     with request.app.state.sessions() as session:
         collection = _require_collection(session, collection_id)
-        set_ai_paused_in_session(session, collection, body.paused)
+        set_ai_paused_in_session(session, collection, body.paused, actor=actor_of(auth, request))
         session.commit()
         return serialize_row(session, collection, catalogue=load_catalogue(session))
 
 
 class ThemeRefOut(PassthroughModel):
-    """A theme as one person's rotation holds it: which one, when it started, and when it hands over."""
+    """A theme as one person's rotation holds it: which one, and when it was started or queued."""
 
     theme_id: int | None = Field(description="The stored theme; null once it has been deleted.")
     name: str
     emoji: str | None
     started_at: str
-    due_at: str | None
 
 
 class RotationTargetOut(PassthroughModel):
@@ -1194,7 +1211,6 @@ def _theme_ref(row, themes: dict[int, Theme]) -> dict:
         "name": theme.name if theme is not None else row.theme_name,
         "emoji": theme.emoji if theme is not None else None,
         "started_at": iso_utc(row.started_at),
-        "due_at": iso_utc(row.due_at),
     }
 
 
@@ -1353,9 +1369,7 @@ async def regenerate_up_next(collection_id: int, body: RegenerateRequest, reques
                         collection=collection,
                         user_id=body.user_id,
                         author=theme_rotation.author_theme,
-                        curator=tools.curator,
-                        tmdb=tools.tmdb,
-                        plex=tools.plex,
+                        tools=tools,
                         profile_for=profile_for,
                         spent=spent,
                         max_details=PREVIEW_MAX_DETAILS,
@@ -1396,10 +1410,9 @@ async def upload_poster_image(
     The image is downscaled to poster size and saved as JPEG. Any text the person typed for a generated
     poster is kept.
     """
-    # FastAPI has already received the whole body (and spilled a large file to disk) before this runs, so this
-    # only saves reading an obviously oversized upload into memory. The size check on the bytes is the guard.
-    # The 4 KB allowance is the multipart envelope (boundaries + part headers), which Content-Length counts and
-    # the image bytes do not.
+    # `body_limit` has already refused a body far over this. Just over it, this saves reading the upload into
+    # memory; the size check on the bytes is the guard. The 4 KB allowance is the multipart envelope (boundaries
+    # and part headers), which Content-Length counts and the image bytes do not.
     declared = request.headers.get("content-length")
     if declared is not None and declared.isdigit() and int(declared) > poster_service.MAX_UPLOAD_BYTES + 4096:
         raise HTTPException(status_code=413, detail="The image is over 8 MB. Use a smaller one.")
@@ -1486,6 +1499,7 @@ async def preview_poster(collection_id: int, body: PosterIn, request: Request) -
             if not status["capable"]:
                 raise HTTPException(status_code=422, detail=status["reason"])
         studio = poster_service.make_studio(store, state.sessions)
+        missing_model = poster_service.missing_model_message(store)
     try:
         image = await run_in_threadpool(
             poster_service.preview_poster, studio, mode, body.title, body.subtitle, body.style
@@ -1494,7 +1508,8 @@ async def preview_poster(collection_id: int, body: PosterIn, request: Request) -
         # Type only in both the log and the response — an image-provider error can carry the API key
         # (Google embeds it in the URL). Without this line the operator sees only a browser 502.
         logger.warning("poster preview failed (mode {!r}, {})", mode, type(exc).__name__)
-        raise HTTPException(status_code=502, detail=f"couldn't generate a preview ({type(exc).__name__})") from exc
+        reason = missing_model if poster_service.is_missing_model(exc) else f"({type(exc).__name__})"
+        raise HTTPException(status_code=502, detail=f"couldn't generate a preview. {reason}") from exc
     if not image:
         raise HTTPException(status_code=502, detail="couldn't produce a poster image")
     return Response(image, media_type="image/png")

@@ -2,27 +2,20 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as ApiModule from "@/lib/api";
 import { UserRequestedByTag } from "@/components/user-detail/user-requested-by-tag";
 import type { User, UserPatch } from "@/lib/types";
 import { renderWithProviders } from "@/test/render-app";
+import { makeUser } from "@/test/user-fixtures";
 
 const { patchUser } = vi.hoisted(() => ({ patchUser: vi.fn() }));
 
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: { patchUser: (id: number, patch: UserPatch) => patchUser(id, patch) },
-  apiErrorMessage: (_error: unknown, fallback: string) => fallback,
 }));
 
-const USER = {
-  id: 7,
-  username: "kid",
-  display_name: "Kid",
-  slug: "kid",
-  user_type: "managed",
-  request_tag: "",
-  requested_by_tag: "",
-  prefs: {},
-} as unknown as User;
+const USER = makeUser({ id: 7, username: "kid", display_name: "Kid", slug: "kid", user_type: "managed" });
 
 function renderField(user: User = USER) {
   return renderWithProviders(<UserRequestedByTag user={user} />);

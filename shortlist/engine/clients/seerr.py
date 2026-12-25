@@ -25,8 +25,8 @@ from loguru import logger
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.arr import json_shape
 from shortlist.engine.clients.http_retry import describe_error
-from shortlist.engine.clients.keyed_api import KeyedApiClient, NotSentError, RefusedError
-from shortlist.engine.models import MediaType, RequestStatus, SeerrTarget
+from shortlist.engine.clients.keyed_api import AppError, KeyedApiClient, NotSentError, RefusedError
+from shortlist.engine.models import MediaType, RequestStatus, SeerrTarget, TitleKey
 from shortlist.engine.show_seasons import describe_seasons
 from shortlist.engine.timestamps import parse_iso_utc
 
@@ -109,7 +109,7 @@ _MANAGE_USERS = "Manage Users"
 _VIEW_BLOCKLIST = "View Blocklist"
 
 
-class SeerrError(RuntimeError):
+class SeerrError(AppError):
     """An Overseerr/Jellyseerr call failed — connection, auth, or a rejected request.
 
     Never carries the URL or api key: the message is surfaced in the UI and written to events, and a
@@ -164,9 +164,9 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
     # Both reads are memoised per client, and the error deliberately as well: without it a run with an
     # unreachable Overseerr re-walks /media (three HTTP retries deep) once per title it is about to
     # send, and every one of those walks fails for the same reason.
-    _media_state: dict[tuple[str, int], str] | None = None
+    _media_state: dict[TitleKey, str] | None = None
     _media_error: SeerrError | None = None
-    _blocklist: set[tuple[str, int]] | None = None
+    _blocklist: set[TitleKey] | None = None
     #: Why the blocklist could not be read, for the run to report; None when it was, or the app has none.
     blocklist_error: str | None = None
 
@@ -360,29 +360,26 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
             out[kind] = [s for s in payload if isinstance(s, dict)] if isinstance(payload, list) else []
         return out
 
-    def media_dates(self) -> dict[tuple[str, int], dict]:
-        """``(mediaType, tmdbId)`` -> the dates a requests row orders by, for every media row Seerr holds.
+    def media_dates(self) -> dict[TitleKey, dict]:
+        """Title -> the dates a requests row orders by, for every media row Seerr holds.
 
         Read when a tagged title's request is gone: Seerr keeps the media row (and ``mediaAddedAt``)
         after a request is deleted, which is what lets an owner who tidies their queue still get
         arrival order.
-
-        Keyed on Seerr's OWN ``mediaType`` (``movie`` / ``tv``), not Shortlist's, so the key is the
-        same literal string a request row's ``type`` carries and the two join without translation.
         """
-        out: dict[tuple[str, int], dict] = {}
+        out: dict[TitleKey, dict] = {}
         rows = self._paged("/media")
         dropped = 0
         for row in rows:
             if not isinstance(row, dict):
                 dropped += 1
                 continue
-            kind = row.get("mediaType")
+            media_type = _media_type_of(row)
             tmdb_id = int_or_none(row.get("tmdbId"))
-            if kind not in ("movie", "tv") or tmdb_id is None:
+            if media_type is None or tmdb_id is None:
                 dropped += 1
                 continue
-            out[(kind, tmdb_id)] = {
+            out[TitleKey(tmdb_id, media_type)] = {
                 "mediaAddedAt": row.get("mediaAddedAt"),
                 "lastSeasonChange": row.get("lastSeasonChange"),
                 "tvdbId": int_or_none(row.get("tvdbId")),
@@ -398,15 +395,12 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
             )
         return out
 
-    def media_state(self) -> dict[tuple[str, int], str]:
-        """Everything this instance knows about, as ``{(media_type, tmdb_id): status}``.
+    def media_state(self) -> dict[TitleKey, str]:
+        """Everything this instance knows about, and each title's status.
 
         One paged walk answers both questions the Arr path needs four calls for — "does it already
         have this?" and "what is this title's state?" — because Overseerr's media table already IS
         the union of the Plex library and everything requested.
-
-        ``media_type`` is Shortlist's own vocabulary (``movie`` / ``show``), not Overseerr's
-        (``movie`` / ``tv``), so callers can key it against ``MediaType.value`` directly.
 
         Memoised: the run asks once for the presence check and the inbox asks once for the status
         column, and one client should not walk the library twice.
@@ -421,25 +415,25 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
                 raise
         return self._media_state
 
-    def _fetch_media_state(self) -> dict[tuple[str, int], str]:
-        state: dict[tuple[str, int], str] = {}
+    def _fetch_media_state(self) -> dict[TitleKey, str]:
+        state: dict[TitleKey, str] = {}
         rows = 0
         typed = 0
         for row in self._paged("/media"):
             if not isinstance(row, dict):
                 continue
             rows += 1
-            kind = _media_type_of(row)
+            media_type = _media_type_of(row)
             tmdb_id = int_or_none(row.get("tmdbId"))
-            if kind is None or tmdb_id is None:
+            if media_type is None or tmdb_id is None:
                 continue
             typed += 1
             if row.get("downloadStatus"):
-                state[(kind, tmdb_id)] = _DOWNLOADING
+                state[TitleKey(tmdb_id, media_type)] = _DOWNLOADING
                 continue
             status = _STATUS_BY_CODE.get(int_or_none(row.get("status")) or 0)
             if status is not None:
-                state[(kind, tmdb_id)] = status
+                state[TitleKey(tmdb_id, media_type)] = status
         if typed < rows:
             # `mediaType` is on the live response but NOT in the published `MediaInfo` schema, so a
             # fork or a future version dropping it lands exactly here — and an unusable row is
@@ -543,8 +537,8 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
         got = f"an object whose results are {json_shape(results)}" if isinstance(payload, dict) else json_shape(payload)
         raise SeerrError(f"{self.app_name} GET {path} answered with {got} where a page of results was expected")
 
-    def blocklisted(self) -> set[tuple[str, int]]:
-        """Titles the owner has told this instance never to fetch, as ``{(media_type, tmdb_id)}``.
+    def blocklisted(self) -> set[TitleKey]:
+        """Titles the owner has told this instance never to fetch.
 
         The *seerr equivalent of an Arr import-exclusion list, which this route was documented as
         lacking — it does not lack it, it spells it differently. Read from the endpoint rather than
@@ -561,7 +555,7 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
         self._blocklist = self._fetch_blocklist()
         return self._blocklist
 
-    def _fetch_blocklist(self) -> set[tuple[str, int]]:
+    def _fetch_blocklist(self) -> set[TitleKey]:
         failure: SeerrError | None = None
         for path in ("/blocklist", "/blacklist"):
             try:
@@ -571,7 +565,7 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
                 if e.status != 404:
                     failure = failure or e
                 continue
-            out: set[tuple[str, int]] = set()
+            out: set[TitleKey] = set()
             for row in rows:
                 if not isinstance(row, dict):
                     continue
@@ -584,13 +578,13 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
                 # sharing that TMDB id, flagged "on the blocklist". TMDB's two id spaces overlap,
                 # which is the whole reason `_media_type_of` exists.
                 media = row.get("media")
-                kind = _media_type_of(row)
-                if kind is None and isinstance(media, dict):
-                    kind = _media_type_of(media)
-                if kind is None:
-                    out.update({(MediaType.MOVIE.value, tmdb_id), (MediaType.SHOW.value, tmdb_id)})
+                media_type = _media_type_of(row)
+                if media_type is None and isinstance(media, dict):
+                    media_type = _media_type_of(media)
+                if media_type is None:
+                    out.update(TitleKey(tmdb_id, either) for either in MediaType)
                 else:
-                    out.add((kind, tmdb_id))
+                    out.add(TitleKey(tmdb_id, media_type))
             return out
         if failure:
             self.blocklist_error = describe_error(failure)
@@ -617,7 +611,7 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
         if kind is None:
             return "error", f"unsupported media type {media_type!r}", None
         try:
-            known = self.media_state().get((media_type.value, tmdb_id))
+            known = self.media_state().get(TitleKey(tmdb_id, media_type))
         except SeerrError as e:
             # Fails OPEN, matching `_apply_seerr_state`. This check only saves a duplicate, and a
             # duplicate is far cheaper than turning every title in the run into an error — which is
@@ -674,15 +668,14 @@ def _name_of(row: dict) -> str:
     return ""
 
 
-def _media_type_of(row: dict) -> str | None:
-    """Overseerr's ``mediaType`` → Shortlist's ``MediaType.value``; None when absent or unrecognised.
+def _media_type_of(row: dict) -> MediaType | None:
+    """Overseerr's ``mediaType`` → Shortlist's ``MediaType``; None when absent or unrecognised.
 
     Undocumented in the published ``MediaInfo`` schema but present on every live response. Treated as
     optional rather than assumed, because getting it wrong would cross a movie's tmdb id with a
     show's — TMDB's two id spaces overlap, so id 550 is both a film and a series.
     """
-    media_type = SEERR_MEDIA_TYPE.get(str(row.get("mediaType")))
-    return media_type.value if media_type else None
+    return SEERR_MEDIA_TYPE.get(str(row.get("mediaType")))
 
 
 def int_or_none(value: object) -> int | None:

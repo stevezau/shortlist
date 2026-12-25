@@ -43,8 +43,14 @@ def _apply(sessions, action: str) -> tuple[int, dict[str, tuple[str, bool]]]:
             1,
             {"pending": ("pending", False), "rejected": ("pending", False), "sent": ("sent", False)},
         ),
-        # Archive hides a sent title (its record stops a second request) and deletes every other one.
-        ("archive", 3, {"sent": ("sent", True)}),
+        # Archive only hides a sent title (its record stops a second request): the owner's rejection stays.
+        (
+            "archive",
+            1,
+            {"pending": ("pending", False), "rejected": ("rejected", False), "sent": ("sent", True)},
+        ),
+        # Delete removes what was not sent, which lifts a rejection.
+        ("delete", 2, {"sent": ("sent", False)}),
     ],
 )
 def test_each_action_changes_only_the_statuses_the_inbox_would(sessions, action, changed, left):

@@ -54,6 +54,15 @@
             "type": "string"
           },
           "state": {
+            "enum": [
+              "hiding",
+              "missing",
+              "unreadable_filter",
+              "left_alone",
+              "refused_by_plex",
+              "owner",
+              "unknown"
+            ],
             "title": "State",
             "type": "string"
           },
@@ -684,6 +693,11 @@
         "properties": {
           "media_type": {
             "default": "",
+            "enum": [
+              "",
+              "movie",
+              "show"
+            ],
             "title": "Media Type",
             "type": "string"
           },
@@ -1285,8 +1299,8 @@
           "max_year": {
             "anyOf": [
               {
-                "maximum": 2100.0,
-                "minimum": 1870.0,
+                "maximum": 2200.0,
+                "minimum": 1850.0,
                 "type": "integer"
               },
               {
@@ -1328,8 +1342,8 @@
           "min_year": {
             "anyOf": [
               {
-                "maximum": 2100.0,
-                "minimum": 1870.0,
+                "maximum": 2200.0,
+                "minimum": 1850.0,
                 "type": "integer"
               },
               {
@@ -2063,6 +2077,17 @@
             ],
             "title": "Idle Hold Days"
           },
+          "last_delivered_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Delivered At"
+          },
           "last_run_id": {
             "anyOf": [
               {
@@ -2734,6 +2759,7 @@
           "slug",
           "name",
           "last_run_id",
+          "last_delivered_at",
           "preview_titles",
           "build",
           "audience",
@@ -2791,6 +2817,7 @@
           "req_preferred_languages",
           "req_skip_library_keys",
           "req_min_rating_other",
+          "req_auto_user_tag",
           "pick_order",
           "sorted_by",
           "placement",
@@ -2972,6 +2999,16 @@
               }
             ],
             "title": "Grant Id"
+          },
+          "new_connection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NewConnectionIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -3014,6 +3051,13 @@
             "title": "Flow Id",
             "type": "string"
           },
+          "manage_scopes": {
+            "items": {
+              "$ref": "#/components/schemas/Capability"
+            },
+            "title": "Manage Scopes",
+            "type": "array"
+          },
           "read_only_scopes": {
             "items": {
               "$ref": "#/components/schemas/Capability"
@@ -3043,6 +3087,7 @@
           "redirect",
           "requested_scopes",
           "read_only_scopes",
+          "manage_scopes",
           "resource",
           "expires_at"
         ],
@@ -4906,6 +4951,11 @@
             "title": "Before",
             "type": "boolean"
           },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
           "row": {
             "default": "",
             "title": "Row",
@@ -5607,6 +5657,32 @@
         ],
         "title": "MediaType",
         "type": "string"
+      },
+      "NewConnectionIn": {
+        "additionalProperties": false,
+        "description": "The connection to create while approving a sign-in that reuses none.",
+        "properties": {
+          "access_role": {
+            "enum": [
+              "view",
+              "manage"
+            ],
+            "title": "Access Role",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "access_role"
+        ],
+        "title": "NewConnectionIn",
+        "type": "object"
       },
       "NotificationOut": {
         "additionalProperties": true,
@@ -7516,6 +7592,11 @@
             "title": "Excluded",
             "type": "boolean"
           },
+          "held_by": {
+            "default": "",
+            "title": "Held By",
+            "type": "string"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -9391,7 +9472,7 @@
       },
       "RunUserTraceOut": {
         "additionalProperties": true,
-        "description": "The full pipeline trace for one person in one run.\n\nIt also serves a shared row's trace, which has the same stages without `history`. `username` and\n`display_name` carry the row's title there.",
+        "description": "The full pipeline trace for one person in one run.\n\nIt also serves a shared row's trace, which has `history` and no `gathers`, because a shared row is not\nsearched for. `username` and `display_name` carry the row's title there.",
         "properties": {
           "breakdown": {
             "items": {
@@ -9505,12 +9586,26 @@
             ],
             "title": "Last Status"
           },
+          "newest_warned": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WarnedRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "ok": {
             "title": "Ok",
             "type": "integer"
           },
           "total": {
             "title": "Total",
+            "type": "integer"
+          },
+          "warned": {
+            "title": "Warned",
             "type": "integer"
           }
         },
@@ -9519,7 +9614,9 @@
           "ok",
           "error",
           "last_finished",
-          "last_status"
+          "last_status",
+          "warned",
+          "newest_warned"
         ],
         "title": "RunsSummaryOut",
         "type": "object"
@@ -10605,6 +10702,13 @@
       "SettingsUpdate": {
         "additionalProperties": false,
         "properties": {
+          "resets": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Resets",
+            "type": "array"
+          },
           "values": {
             "additionalProperties": true,
             "title": "Values",
@@ -11199,11 +11303,16 @@
           "slug": {
             "title": "Slug",
             "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
           }
         },
         "required": [
           "slug",
           "display_name",
+          "username",
           "enabled"
         ],
         "title": "SupportSuggestedPersonOut",
@@ -12104,19 +12213,8 @@
       },
       "ThemeRefOut": {
         "additionalProperties": true,
-        "description": "A theme as one person's rotation holds it: which one, when it started, and when it hands over.",
+        "description": "A theme as one person's rotation holds it: which one, and when it was started or queued.",
         "properties": {
-          "due_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Due At"
-          },
           "emoji": {
             "anyOf": [
               {
@@ -12153,8 +12251,7 @@
           "theme_id",
           "name",
           "emoji",
-          "started_at",
-          "due_at"
+          "started_at"
         ],
         "title": "ThemeRefOut",
         "type": "object"
@@ -13865,46 +13962,32 @@
         "title": "ViewingShareOut",
         "type": "object"
       },
+      "WarnedRunOut": {
+        "additionalProperties": true,
+        "description": "A run that finished ok with a privacy warning.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "privacy": {
+            "$ref": "#/components/schemas/RunPrivacyOut"
+          }
+        },
+        "required": [
+          "id",
+          "privacy"
+        ],
+        "title": "WarnedRunOut",
+        "type": "object"
+      },
       "WatchItemOut": {
         "additionalProperties": true,
         "description": "One recent watch, from the same source recommendations are built from.",
         "properties": {
-          "episode": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Episode"
-          },
-          "episode_title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Episode Title"
-          },
           "media_type": {
             "title": "Media Type",
             "type": "string"
-          },
-          "season": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Season"
           },
           "title": {
             "title": "Title",
@@ -13942,10 +14025,7 @@
           "tmdb_id",
           "media_type",
           "watched_at",
-          "year",
-          "season",
-          "episode",
-          "episode_title"
+          "year"
         ],
         "title": "WatchItemOut",
         "type": "object"
@@ -14221,7 +14301,7 @@
       },
       "WebPromptPreviewIn": {
         "additionalProperties": false,
-        "description": "What to preview: a row's instructions and Recent releases, and/or unsaved server-wide text; any may be\nomitted.",
+        "description": "What to preview: a row's instructions, Recent releases, history counts and watch budget, and/or unsaved\nserver-wide text; any may be omitted.",
         "properties": {
           "ai_instructions": {
             "anyOf": [
@@ -14232,6 +14312,45 @@
                 "type": "null"
               }
             ]
+          },
+          "favourite_count": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Favourite Count"
+          },
+          "max_seeds": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Seeds"
+          },
+          "older_count": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Older Count"
           },
           "recency": {
             "anyOf": [
@@ -14285,6 +14404,10 @@
           "system": {
             "title": "System",
             "type": "string"
+          },
+          "wide": {
+            "title": "Wide",
+            "type": "boolean"
           }
         },
         "required": [
@@ -14292,7 +14415,8 @@
           "system",
           "builtin_guidance",
           "builtin_template",
-          "inert"
+          "inert",
+          "wide"
         ],
         "title": "WebPromptPreviewOut",
         "type": "object"
@@ -15152,7 +15276,7 @@
     },
     "/api/collections/{collection_id}/cleanup": {
       "post": {
-        "description": "Remove this row's collections from Plex for everyone who has it, without waiting for a run.\n\nRemoval only: it never creates or promotes, so it cannot expose a row. A per-person row's collection for\neach person is found by the exact title the last run delivered. A shared row is found by its own label.\n`dry_run` previews the plan.",
+        "description": "Remove this row's collections from Plex for everyone who has it, without waiting for a run.\n\nRemoval only: it never creates or promotes, so it cannot expose a row. A per-person row's collection for\neach person is found by the ratingKey Shortlist recorded when it delivered it, by the title the row renders\nfor them, and by the title the last run used. A shared row is found by its own label. `dry_run` previews\nthe plan.",
         "operationId": "cleanup_collection_api_collections__collection_id__cleanup_post",
         "parameters": [
           {
@@ -16911,7 +17035,7 @@
     },
     "/api/requests/send": {
       "post": {
-        "description": "Ask Sonarr or Radarr for the chosen pending titles.\n\nA dry run previews the outcomes without asking and leaves every row pending. A real send marks a row\nsent only when the app accepted it. Known skips leave the row available to try again. Uncertain outcomes\nkeep a claim on the row until the owner checks the destination and releases it.",
+        "description": "Ask Sonarr or Radarr for the chosen pending titles.\n\nA dry run previews the outcomes without asking and leaves every row pending. A real send marks a row\nsent only when the app accepted it. Known skips leave the row available to try again. Uncertain outcomes\nkeep a claim on the row until the owner checks the destination and releases it.\n\nSafe mode (``SHORTLIST_DRY_RUN``) makes every send a dry run, and ``sent`` is then 0.",
         "operationId": "send_requests_api_requests_send_post",
         "requestBody": {
           "content": {
@@ -17392,7 +17516,7 @@
     },
     "/api/runs/{run_id}/rows/{collection_slug}/trace": {
       "get": {
-        "description": "The full pipeline trace for one shared row in one run.\n\nSame response model as the person trace. A shared row is built from pooled watching, so it has `gathers`\nand no `history`. The row's title is returned as `username` and `display_name`. The body is `{}` for a\nrun recorded before shared rows were traced.",
+        "description": "The full pipeline trace for one shared row in one run.\n\nSame response model as the person trace. A shared row is a tally of pooled watching: it has `history`\n(the most watched titles, each with an empty `library`) and a filled `breakdown`, and no `gathers`, since\nnothing is searched. The row's title is returned as `username` and `display_name`. The body is `{}` for a\nrun recorded before shared rows were traced.",
         "operationId": "get_run_shared_row_trace_api_runs__run_id__rows__collection_slug__trace_get",
         "parameters": [
           {
@@ -18181,7 +18305,7 @@
     },
     "/api/setup/link": {
       "post": {
-        "description": "Persist the chosen server; the authenticated account must be its owner.",
+        "description": "Persist the chosen server; the authenticated account must be its owner, and the address must answer as it.",
         "operationId": "link_server_api_setup_link_post",
         "requestBody": {
           "content": {
@@ -18443,7 +18567,7 @@
     },
     "/api/support/config": {
       "get": {
-        "description": "Where each setting's value came from: an environment variable or the database.\n\nEnvironment variables seed the database on first boot and are ignored afterwards. Secret values are\nnever shown, only whether one is set.",
+        "description": "Where each setting an environment variable can fill on first start came from: the variable or the database.\n\nEnvironment variables seed the database on first boot and are ignored afterwards. Secret values are\nnever shown, only whether one is set.",
         "operationId": "config_api_support_config_get",
         "responses": {
           "200": {
@@ -18607,7 +18731,7 @@
     },
     "/api/support/funnel": {
       "get": {
-        "description": "Counts at each stage from the TMDB pool to the delivered row, showing why a row is short.",
+        "description": "Counts at each stage from the recorded suggestions to the delivered row, showing why a row is short.",
         "operationId": "funnel_api_support_funnel_get",
         "parameters": [
           {
@@ -18699,7 +18823,7 @@
     },
     "/api/support/libraries": {
       "get": {
-        "description": "Every library with its key, type and TMDB id coverage.",
+        "description": "Every library with its key, type and number of titles.",
         "operationId": "libraries_api_support_libraries_get",
         "responses": {
           "200": {
@@ -18721,7 +18845,7 @@
     },
     "/api/support/missing": {
       "get": {
-        "description": "Why a title never appeared.\n\nWalks the last run's trace for this person and reports the first stage that rejected the title: it was\nnever pooled, the library does not hold it, it counted as already watched, a genre filter dropped it, or\nit lost the ranking cut.",
+        "description": "Why a title is not in someone's rows.\n\nLooks at what is in their rows now, what was there before, and what became of it among the titles their\nlast run recorded: not in the library, already watched, a genre filter, or the ranking cut.",
         "operationId": "why_missing_api_support_missing_get",
         "parameters": [
           {
@@ -19126,7 +19250,7 @@
     },
     "/api/support/surfaces": {
       "get": {
-        "description": "Where every Shortlist row is showing on the server, compared with where it should be.\n\nTwo things are checked. An invariant: a per-person row that is not the owner's must never be on the\nowner's Home screen, and a violation is a bug. A consequence: the Recommended shelf is one flag per\ncollection and the owner has no share filter, so a row set to show on other people's library shelves\nalso appears on the owner's. That is reported as an explanation, and the fix is a settings change.",
+        "description": "Where every Shortlist row is showing on the server, compared with where it should be.\n\nTwo things are checked. An invariant: a per-person row that is not the owner's must never be on the\nowner's Home screen, and a violation is a bug. A consequence: the Recommended shelf is one flag per\ncollection and the owner has no share filter, so a row set to show on other people's Recommended shelves\nalso appears on the owner's. That is reported as an explanation, and the fix is a settings change.",
         "operationId": "surfaces_api_support_surfaces_get",
         "responses": {
           "200": {
@@ -19591,7 +19715,7 @@
         ]
       },
       "post": {
-        "description": "Queue a maintenance job and run it immediately. If the attempt fails, the job stays queued and the\nworker retries it with backoff.",
+        "description": "Queue a maintenance job and run it immediately. If the attempt fails, the job stays queued and the\nworker retries it with backoff.\n\nA `payload.dry_run` sent for a kind that cannot preview is refused with 422: it would do the real work.",
         "operationId": "run_job_api_system_jobs_post",
         "requestBody": {
           "content": {
@@ -20273,7 +20397,7 @@
     },
     "/api/users/{user_id}": {
       "delete": {
-        "description": "Archive someone Plex no longer has: drop their picks and run history and hide them from the list.\n\nThe person's record stays, because it anchors their saved share filter snapshot, which uninstall\nrestores from. Refused with 409 for anyone still on the share. Their share-filter excludes are not\ntouched here; once their collection is gone, the next privacy pass prunes the dead label.",
+        "description": "Archive someone Plex no longer has: erase their watching and run history and hide them from the list.\n\nThe person's record stays, because it anchors their saved share filter snapshot, which uninstall\nrestores from. Refused with 409 for anyone still on the share. Their share-filter excludes are not\ntouched here; once their collection is gone, the next privacy pass prunes the dead label.",
         "operationId": "remove_departed_user_api_users__user_id__delete",
         "parameters": [
           {
@@ -20419,7 +20543,7 @@
     },
     "/api/users/{user_id}/blocked-seeds/{tmdb_id}": {
       "delete": {
-        "description": "Unblock a title so it can be used as a seed again.",
+        "description": "Unblock a title so it can be used as a seed again.\n\nA movie and a show can share a TMDB number. ``media_type`` unblocks only that one; omitted, both.",
         "operationId": "unblock_seed_api_users__user_id__blocked_seeds__tmdb_id__delete",
         "parameters": [
           {
@@ -20438,6 +20562,22 @@
             "schema": {
               "title": "Tmdb Id",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "media_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MediaType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Media Type"
             }
           }
         ],

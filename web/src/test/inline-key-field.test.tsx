@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/lib/api";
+import type * as ApiModule from "@/lib/api";
 import { InlineKeyField } from "@/components/settings/inline-key-field";
 import type { Settings } from "@/lib/types";
 
@@ -9,8 +11,8 @@ const { putSettings } = vi.hoisted(() => ({
   putSettings: vi.fn((v: Settings) => Promise.resolve(v)),
 }));
 
-vi.mock("@/lib/api", () => ({
-  apiErrorMessage: (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback),
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: { putSettings },
 }));
 
@@ -48,7 +50,7 @@ describe("InlineKeyField", () => {
   });
 
   it("says why a save failed, and tries again with what is in the box", async () => {
-    putSettings.mockRejectedValueOnce(new Error("That key is too long."));
+    putSettings.mockRejectedValueOnce(new ApiError(400, "That key is too long."));
     renderField({});
     fireEvent.change(screen.getByLabelText(/Exa API key/i), { target: { value: "exa-first" } });
     fireEvent.click(screen.getByRole("button", { name: /save/i }));

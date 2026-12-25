@@ -338,8 +338,9 @@ export interface paths {
          * @description Remove this row's collections from Plex for everyone who has it, without waiting for a run.
          *
          *     Removal only: it never creates or promotes, so it cannot expose a row. A per-person row's collection for
-         *     each person is found by the exact title the last run delivered. A shared row is found by its own label.
-         *     `dry_run` previews the plan.
+         *     each person is found by the ratingKey Shortlist recorded when it delivered it, by the title the row renders
+         *     for them, and by the title the last run used. A shared row is found by its own label. `dry_run` previews
+         *     the plan.
          */
         post: operations["cleanup_collection_api_collections__collection_id__cleanup_post"];
         delete?: never;
@@ -1047,6 +1048,8 @@ export interface paths {
          *     A dry run previews the outcomes without asking and leaves every row pending. A real send marks a row
          *     sent only when the app accepted it. Known skips leave the row available to try again. Uncertain outcomes
          *     keep a claim on the row until the owner checks the destination and releases it.
+         *
+         *     Safe mode (``SHORTLIST_DRY_RUN``) makes every send a dry run, and ``sent`` is then 0.
          */
         post: operations["send_requests_api_requests_send_post"];
         delete?: never;
@@ -1251,8 +1254,9 @@ export interface paths {
          * Get Run Shared Row Trace
          * @description The full pipeline trace for one shared row in one run.
          *
-         *     Same response model as the person trace. A shared row is built from pooled watching, so it has `gathers`
-         *     and no `history`. The row's title is returned as `username` and `display_name`. The body is `{}` for a
+         *     Same response model as the person trace. A shared row is a tally of pooled watching: it has `history`
+         *     (the most watched titles, each with an empty `library`) and a filled `breakdown`, and no `gathers`, since
+         *     nothing is searched. The row's title is returned as `username` and `display_name`. The body is `{}` for a
          *     run recorded before shared rows were traced.
          */
         get: operations["get_run_shared_row_trace_api_runs__run_id__rows__collection_slug__trace_get"];
@@ -1632,7 +1636,7 @@ export interface paths {
         put?: never;
         /**
          * Link Server
-         * @description Persist the chosen server; the authenticated account must be its owner.
+         * @description Persist the chosen server; the authenticated account must be its owner, and the address must answer as it.
          */
         post: operations["link_server_api_setup_link_post"];
         delete?: never;
@@ -1777,7 +1781,7 @@ export interface paths {
         };
         /**
          * Config
-         * @description Where each setting's value came from: an environment variable or the database.
+         * @description Where each setting an environment variable can fill on first start came from: the variable or the database.
          *
          *     Environment variables seed the database on first boot and are ignored afterwards. Secret values are
          *     never shown, only whether one is set.
@@ -1930,7 +1934,7 @@ export interface paths {
         };
         /**
          * Funnel
-         * @description Counts at each stage from the TMDB pool to the delivered row, showing why a row is short.
+         * @description Counts at each stage from the recorded suggestions to the delivered row, showing why a row is short.
          */
         get: operations["funnel_api_support_funnel_get"];
         put?: never;
@@ -1990,7 +1994,7 @@ export interface paths {
         };
         /**
          * Libraries
-         * @description Every library with its key, type and TMDB id coverage.
+         * @description Every library with its key, type and number of titles.
          */
         get: operations["libraries_api_support_libraries_get"];
         put?: never;
@@ -2010,11 +2014,10 @@ export interface paths {
         };
         /**
          * Why Missing
-         * @description Why a title never appeared.
+         * @description Why a title is not in someone's rows.
          *
-         *     Walks the last run's trace for this person and reports the first stage that rejected the title: it was
-         *     never pooled, the library does not hold it, it counted as already watched, a genre filter dropped it, or
-         *     it lost the ranking cut.
+         *     Looks at what is in their rows now, what was there before, and what became of it among the titles their
+         *     last run recorded: not in the library, already watched, a genre filter, or the ranking cut.
          */
         get: operations["why_missing_api_support_missing_get"];
         put?: never;
@@ -2273,7 +2276,7 @@ export interface paths {
          *
          *     Two things are checked. An invariant: a per-person row that is not the owner's must never be on the
          *     owner's Home screen, and a violation is a bug. A consequence: the Recommended shelf is one flag per
-         *     collection and the owner has no share filter, so a row set to show on other people's library shelves
+         *     collection and the owner has no share filter, so a row set to show on other people's Recommended shelves
          *     also appears on the owner's. That is reported as an explanation, and the fix is a settings change.
          */
         get: operations["surfaces_api_support_surfaces_get"];
@@ -2477,6 +2480,8 @@ export interface paths {
          * Run Job
          * @description Queue a maintenance job and run it immediately. If the attempt fails, the job stays queued and the
          *     worker retries it with backoff.
+         *
+         *     A `payload.dry_run` sent for a kind that cannot preview is refused with 422: it would do the real work.
          */
         post: operations["run_job_api_system_jobs_post"];
         delete?: never;
@@ -2867,7 +2872,7 @@ export interface paths {
         post?: never;
         /**
          * Remove Departed User
-         * @description Archive someone Plex no longer has: drop their picks and run history and hide them from the list.
+         * @description Archive someone Plex no longer has: erase their watching and run history and hide them from the list.
          *
          *     The person's record stays, because it anchors their saved share filter snapshot, which uninstall
          *     restores from. Refused with 409 for anyone still on the share. Their share-filter excludes are not
@@ -2916,6 +2921,8 @@ export interface paths {
         /**
          * Unblock Seed
          * @description Unblock a title so it can be used as a seed again.
+         *
+         *     A movie and a show can share a TMDB number. ``media_type`` unblocks only that one; omitted, both.
          */
         delete: operations["unblock_seed_api_users__user_id__blocked_seeds__tmdb_id__delete"];
         options?: never;
@@ -3395,8 +3402,11 @@ export interface components {
             should_hide: string[];
             /** Slug */
             slug: string;
-            /** State */
-            state: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "hiding" | "missing" | "unreadable_filter" | "left_alone" | "refused_by_plex" | "owner" | "unknown";
             /** User */
             user: string;
             /** User Id */
@@ -3667,8 +3677,9 @@ export interface components {
             /**
              * Media Type
              * @default
+             * @enum {string}
              */
-            media_type: string;
+            media_type: "" | "movie" | "show";
             /**
              * Title
              * @default
@@ -4234,6 +4245,8 @@ export interface components {
             id: number;
             /** Idle Hold Days */
             idle_hold_days: number | null;
+            /** Last Delivered At */
+            last_delivered_at: string | null;
             /** Last Run Id */
             last_run_id: number | null;
             /** Library Keys */
@@ -4315,7 +4328,7 @@ export interface components {
              * Req Auto User Tag
              * @description Tag this row's Sonarr/Radarr requests with the wanting person's slug; null inherits the global requests.auto_user_tag.
              */
-            req_auto_user_tag?: boolean | null;
+            req_auto_user_tag: boolean | null;
             /**
              * Req Language Mode
              * @description How this row treats a title's original language when requesting: 'any' (one bar for everything), 'prefer' (other languages need a higher rating to auto-send), or 'only' (never request another language); null inherits the global requests.language_mode.
@@ -4539,6 +4552,7 @@ export interface components {
             flow_id: string;
             /** Grant Id */
             grant_id?: string | null;
+            new_connection?: components["schemas"]["NewConnectionIn"] | null;
         };
         /** ConsentDecisionOut */
         ConsentDecisionOut: {
@@ -4556,6 +4570,8 @@ export interface components {
             expires_at: string;
             /** Flow Id */
             flow_id: string;
+            /** Manage Scopes */
+            manage_scopes: components["schemas"]["Capability"][];
             /** Read Only Scopes */
             read_only_scopes: components["schemas"]["Capability"][];
             redirect: components["schemas"]["ConsentRedirectOut"];
@@ -5327,6 +5343,11 @@ export interface components {
              */
             before: boolean;
             /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /**
              * Row
              * @default
              */
@@ -5645,6 +5666,19 @@ export interface components {
          * @enum {string}
          */
         MediaType: "movie" | "show";
+        /**
+         * NewConnectionIn
+         * @description The connection to create while approving a sign-in that reuses none.
+         */
+        NewConnectionIn: {
+            /**
+             * Access Role
+             * @enum {string}
+             */
+            access_role: "view" | "manage";
+            /** Name */
+            name: string;
+        };
         /**
          * NotificationOut
          * @description One alert as the bell in the UI shows it. Plain text, no HTML.
@@ -6466,6 +6500,11 @@ export interface components {
              * @default false
              */
             excluded: boolean;
+            /**
+             * Held By
+             * @default
+             */
+            held_by: string;
             /** Id */
             id: number;
             /**
@@ -7172,8 +7211,8 @@ export interface components {
          * RunUserTraceOut
          * @description The full pipeline trace for one person in one run.
          *
-         *     It also serves a shared row's trace, which has the same stages without `history`. `username` and
-         *     `display_name` carry the row's title there.
+         *     It also serves a shared row's trace, which has `history` and no `gathers`, because a shared row is not
+         *     searched for. `username` and `display_name` carry the row's title there.
          */
         RunUserTraceOut: {
             /** Breakdown */
@@ -7219,10 +7258,13 @@ export interface components {
             last_finished: string | null;
             /** Last Status */
             last_status: string | null;
+            newest_warned: components["schemas"]["WarnedRunOut"] | null;
             /** Ok */
             ok: number;
             /** Total */
             total: number;
+            /** Warned */
+            warned: number;
         } & {
             [key: string]: unknown;
         };
@@ -7656,6 +7698,8 @@ export interface components {
         };
         /** SettingsUpdate */
         SettingsUpdate: {
+            /** Resets */
+            resets?: string[];
             /** Values */
             values: {
                 [key: string]: unknown;
@@ -7912,6 +7956,8 @@ export interface components {
             enabled: boolean;
             /** Slug */
             slug: string;
+            /** Username */
+            username: string;
         } & {
             [key: string]: unknown;
         };
@@ -8244,11 +8290,9 @@ export interface components {
         };
         /**
          * ThemeRefOut
-         * @description A theme as one person's rotation holds it: which one, when it started, and when it hands over.
+         * @description A theme as one person's rotation holds it: which one, and when it was started or queued.
          */
         ThemeRefOut: {
-            /** Due At */
-            due_at: string | null;
             /** Emoji */
             emoji: string | null;
             /** Name */
@@ -8939,18 +8983,23 @@ export interface components {
             [key: string]: unknown;
         };
         /**
+         * WarnedRunOut
+         * @description A run that finished ok with a privacy warning.
+         */
+        WarnedRunOut: {
+            /** Id */
+            id: number;
+            privacy: components["schemas"]["RunPrivacyOut"];
+        } & {
+            [key: string]: unknown;
+        };
+        /**
          * WatchItemOut
          * @description One recent watch, from the same source recommendations are built from.
          */
         WatchItemOut: {
-            /** Episode */
-            episode: number | null;
-            /** Episode Title */
-            episode_title: string | null;
             /** Media Type */
             media_type: string;
-            /** Season */
-            season: number | null;
             /** Title */
             title: string;
             /** Tmdb Id */
@@ -9059,11 +9108,17 @@ export interface components {
         };
         /**
          * WebPromptPreviewIn
-         * @description What to preview: a row's instructions and Recent releases, and/or unsaved server-wide text; any may be
-         *     omitted.
+         * @description What to preview: a row's instructions, Recent releases, history counts and watch budget, and/or unsaved
+         *     server-wide text; any may be omitted.
          */
         WebPromptPreviewIn: {
             ai_instructions?: components["schemas"]["AiInstructionsIn"] | null;
+            /** Favourite Count */
+            favourite_count?: number | null;
+            /** Max Seeds */
+            max_seeds?: number | null;
+            /** Older Count */
+            older_count?: number | null;
             /** Recency */
             recency?: number | null;
             /** Server Text */
@@ -9084,6 +9139,8 @@ export interface components {
             inert: boolean;
             /** System */
             system: string;
+            /** Wide */
+            wide: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -13362,7 +13419,9 @@ export interface operations {
     };
     unblock_seed_api_users__user_id__blocked_seeds__tmdb_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                media_type?: components["schemas"]["MediaType"] | null;
+            };
             header?: never;
             path: {
                 user_id: number;

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -376,6 +376,20 @@ function asSaved(collection: Collection) {
 }
 
 describe("opening a row never changes it", () => {
+  it("leaves the retired pin_top flag alone, with no unsaved change", async () => {
+    librariesData.current = [{ key: "2", title: "TV Shows", type: "show" }];
+    const pinned = row({ ...named("✨ {library_name} Picks"), pin_top: true });
+    renderEditor(pinned);
+    await screen.findByRole("option", { name: "Don’t place this row", hidden: true });
+    await act(async () => {});
+
+    expect(screen.queryByText(/unsaved changes?/i)).toBeNull();
+    await save();
+
+    await waitFor(() => expect(updateCollection).toHaveBeenCalledTimes(1));
+    expect(updateCollection.mock.calls[0]?.[1]).toEqual(toInput(pinned));
+  });
+
   it.each(FIXTURES)("%s: no unsaved changes, and Save sends the row exactly as it was", async (_, collection) => {
     renderEditor(collection);
     await screen.findByRole("radiogroup", { name: "What kind of row is this?" });

@@ -2084,7 +2084,7 @@ describe("RowEditor — a shared row hides the dials that do not apply to it", (
   });
 
   it("hides them on a shared row, rather than promising what the engine ignores", () => {
-    // `_shared_row` never calls `_apply_watched_cap`, `_prefer_watched` or `_is_refresh_night`, and
+    // `_shared_row` never calls `_apply_watched_cap`, `_prefer_watched` or `is_refresh_night`, and
     // cold-start is meaningless for a row built from aggregate history. Showing a control the
     // engine drops is worse than showing none — it states a behaviour.
     renderEditor(row({ build: "shared", min_watchers: 2 }));

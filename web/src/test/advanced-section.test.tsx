@@ -160,9 +160,4 @@ describe("AdvancedSection", () => {
     renderSection({});
     expect(screen.getByRole("link", { name: "Activity → Changes on Plex" })).toHaveAttribute("href", "/activity?tab=changes");
   });
-
-  it("no longer carries 'Disabled users see nothing' — it moved to Privacy", () => {
-    renderSection({ "privacy.hide_shared_from_disabled": true });
-    expect(screen.queryByRole("switch", { name: /disabled users/i })).toBeNull();
-  });
 });

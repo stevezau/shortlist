@@ -22,18 +22,19 @@ from sqlalchemy import ColumnElement, and_, func, or_, select, text, true
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.models import HoldFilter, MediaType
-from shortlist.engine.request_config import resolve_request_config
-from shortlist.engine.request_holds import is_story_film, match_exception, match_hold
+from shortlist.engine.models import HoldFilter, MediaType, TitleKey
+from shortlist.engine.request_holds import held_by, is_story_film, match_exception, match_hold
 from shortlist.engine.requests import RequestBatch, request_titles_by_row
 from shortlist.engine.threads import map_in_context
 from shortlist.server.api.offload import MIN_SEARCH_CHARS, off_loop, tmdb_or_503
 from shortlist.server.auth import BrowserOwnerDep, require_owner
 from shortlist.server.db.models import Collection, RequestCandidate, User, iso_utc
+from shortlist.server.db.session import title_contains
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
-from shortlist.server.services.context_builder import row_request_overrides
+from shortlist.server.services.request_actions import UNSETTLED_CLAIM_STATUSES, apply_inbox_action
+from shortlist.server.services.row_views import row_display_name
 
 router = APIRouter(prefix="/requests", tags=["requests"], dependencies=[Depends(require_owner)])
 
@@ -67,6 +68,7 @@ class RequestCandidateOut(PassthroughModel):
     why: list[RequestWhyOut]  # per (person, row) provenance — which row, and why it got here
     status: str
     detail: str
+    held_by: str = ""  # the request filter's reason for not auto-sending it ("genre Music"); "" when not held
     excluded: bool = False  # on a Sonarr/Radarr exclusion list — the inbox warns approving is a no-op
     arr_slug: str | None = None  # the arr titleSlug -> the sent log deep-links straight to its page
     updated_at: str | None  # when this row last changed state (the "sent at" for a sent item)
@@ -177,12 +179,6 @@ class RequestPageOut(PassthroughModel):
     media: MediaCounts  # on this tab, with every filter except `media_type`
 
 
-def _like_pattern(needle: str) -> str:
-    """`needle` as a contains-pattern for `LIKE ... ESCAPE '\\'`, so a typed `%` or `_` matches itself."""
-    escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return f"%{escaped}%"
-
-
 def _wanter_entries(wanters: ColumnElement):
     """One row per entry of a `wanters` list, the entry in column `value`."""
     return func.json_each(wanters).table_valued("value")
@@ -208,13 +204,10 @@ def _inbox_conditions(session: Session, f: InboxFilters) -> dict[str, ColumnElem
     if f.wanted_by:
         conditions["wanted_by"] = _wanters_exist(lambda value: value.in_(f.wanted_by))
     if f.q:
-        pattern = _like_pattern(f.q)
         by_display_name = [u.username for u in session.query(User).all() if f.q in (u.display_name or "").lower()]
         conditions["q"] = or_(
-            func.py_lower(RequestCandidate.title).like(pattern, escape="\\"),
-            _wanters_exist(
-                lambda value: or_(func.py_lower(value).like(pattern, escape="\\"), value.in_(by_display_name))
-            ),
+            title_contains(RequestCandidate.title, f.q),
+            _wanters_exist(lambda value: or_(title_contains(value, f.q), value.in_(by_display_name))),
         )
     return conditions
 
@@ -257,7 +250,9 @@ def _facet_counts(session: Session, conditions: dict[str, ColumnElement], column
     return session.execute(query).all()
 
 
-def _candidate_out(r: RequestCandidate) -> RequestCandidateOut:
+def _candidate_out(r: RequestCandidate, row_names: dict[str, str]) -> RequestCandidateOut:
+    """``row_names`` is what each row is called now, by slug. The stored name is the fallback for a row that has
+    since been deleted, or a title queued before its row's slug was stored."""
     return RequestCandidateOut(
         id=r.id,
         tmdb_id=r.tmdb_id,
@@ -273,9 +268,10 @@ def _candidate_out(r: RequestCandidate) -> RequestCandidateOut:
         demand=r.demand,
         tags=list(r.tags or []),
         wanters=list(r.wanters or []),
-        why=[RequestWhyOut(**w) for w in (r.why or [])],
+        why=[RequestWhyOut(**{**w, "row": row_names.get(w.get("row_slug", ""), w["row"])}) for w in (r.why or [])],
         status=r.status,
         detail=r.detail,
+        held_by=held_by(r.detail or ""),
         excluded=bool(r.excluded),
         arr_slug=r.arr_slug,
         row_slug=r.row_slug,
@@ -318,8 +314,9 @@ def list_requests(
             .where(_matching(conditions, "wanted_by"))
             .group_by(entries.c.value)
         ).all()
+        row_names = {row.slug: row_display_name(session, row) for row in session.scalars(select(Collection))}
     return RequestPageOut(
-        items=[_candidate_out(r) for r in page],
+        items=[_candidate_out(r, row_names) for r in page],
         total=total or 0,
         counts=StatusCounts(
             pending=by_status.get("pending", 0), sent=by_status.get("sent", 0), rejected=by_status.get("rejected", 0)
@@ -351,43 +348,23 @@ class RejectedOut(PassthroughModel):
     rejected: int
 
 
-def _change_inbox(
-    body: RequestAction,
-    request: Request,
-    auth: dict,
-    action: str,
-    changeable: ColumnElement,
-    change: Callable[[Session, RequestCandidate], None],
-) -> int:
-    """Apply one inbox action to the ids `changeable` allows, and return how many that is. A dry run counts them
-    and changes nothing."""
+def _change_inbox(body: RequestAction, request: Request, auth: dict, action: str) -> int:
+    """Apply one inbox action to the ids it owns, and return how many that is. A dry run counts them and
+    changes nothing."""
     with request.app.state.sessions() as session:
-        rows = session.query(RequestCandidate).filter(RequestCandidate.id.in_(body.ids), changeable).all()
-        if not body.dry_run:
-            for row in rows:
-                change(session, row)
+        rows = session.query(RequestCandidate).filter(RequestCandidate.id.in_(body.ids)).all()
+        changed_ids = apply_inbox_action(session, action, rows, dry_run=body.dry_run)
         add_audit(
             session,
             f"requests.{action}",
             "info",
-            ids=body.ids,
-            count=len(rows),
+            ids=changed_ids,
+            count=len(changed_ids),
             dry_run=body.dry_run,
             actor=actor_of(auth, request),
         )
         session.commit()
-    return len(rows)
-
-
-def _set_status(status: InboxStatus) -> Callable[[Session, RequestCandidate], None]:
-    def change(_session: Session, row: RequestCandidate) -> None:
-        row.status = status
-
-    return change
-
-
-def _hide(_session: Session, row: RequestCandidate) -> None:
-    row.hidden = True
+    return len(changed_ids)
 
 
 @router.post("/reject", response_model=RejectedOut)
@@ -399,7 +376,7 @@ def reject_requests(body: RequestAction, request: Request, auth: Annotated[dict,
     `/delete` to remove a title without blocking it, or to lift a rejection so a later run can surface it
     again.
     """
-    count = _change_inbox(body, request, auth, "reject", RequestCandidate.status == "pending", _set_status("rejected"))
+    count = _change_inbox(body, request, auth, "reject")
     return {"rejected": count}
 
 
@@ -413,7 +390,7 @@ def restore_requests(body: RequestAction, request: Request, auth: Annotated[dict
 
     Only rejected rows are restored. The row keeps its recorded demand, wanters, reason and tags.
     """
-    count = _change_inbox(body, request, auth, "restore", RequestCandidate.status == "rejected", _set_status("pending"))
+    count = _change_inbox(body, request, auth, "restore")
     return {"restored": count}
 
 
@@ -431,7 +408,7 @@ def delete_requests(body: RequestAction, request: Request, auth: Annotated[dict,
     Sent rows are never deleted: a sent id in the request is skipped. The sent record stops a title that is
     still downloading from being requested again.
     """
-    count = _change_inbox(body, request, auth, "delete", RequestCandidate.status != "sent", Session.delete)
+    count = _change_inbox(body, request, auth, "delete")
     return {"deleted": count}
 
 
@@ -446,8 +423,7 @@ def clear_requests(body: RequestAction, request: Request, auth: Annotated[dict, 
     The row stays sent, so the title is still not requested again, but it no longer shows in the inbox. Only
     sent rows are cleared. Pending and rejected ids are ignored.
     """
-    uncleared = and_(RequestCandidate.status == "sent", ~RequestCandidate.hidden)
-    return {"cleared": _change_inbox(body, request, auth, "clear", uncleared, _hide)}
+    return {"cleared": _change_inbox(body, request, auth, "clear")}
 
 
 #: Whether an Arr answered this fetch. "off" means it isn't configured at all — a distinct thing
@@ -506,7 +482,7 @@ async def get_arr_status(request: Request) -> dict:
                 state_by_key, reach = {}, "unreachable"
                 logger.warning("request status: Overseerr lookup failed ({})", e)
             return {
-                "statuses": {r.id: state_by_key.get((r.media_type, r.tmdb_id)) for r in rows},
+                "statuses": {r.id: state_by_key.get(TitleKey(r.tmdb_id, MediaType(r.media_type))) for r in rows},
                 "radarr": "off",
                 "sonarr": "off",
                 "overseerr": reach,
@@ -920,23 +896,6 @@ _CLAIMED_DETAIL = {
 }
 
 
-def _settle_unfinished_claims(session: Session, claim_ids: list[int]) -> None:
-    """Close the claims a send reserved and did not finish, so they stop blocking their titles.
-
-    A claim never started was not sent. One that started may have been, so only the owner can clear it.
-    """
-    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
-
-    unfinished = session.query(AssistantRequestDispatch).filter(
-        AssistantRequestDispatch.id.in_(claim_ids),
-        AssistantRequestDispatch.status.in_(("reserved", "external_started")),
-    )
-    for claim in unfinished:
-        claim.status = "outcome_unknown" if claim.status == "external_started" else "refused"
-        claim.finished_at = datetime.now(UTC)
-        claim.result = {"detail": "The send stopped before a final outcome was recorded."}
-
-
 class SendOut(PassthroughModel):
     sent: int  # counts "would_request" too on a requested dry run; 0 when safe mode forced the preview
     dry_run: bool
@@ -969,11 +928,14 @@ async def send_requests(body: RequestAction, request: Request, auth: Annotated[d
         from types import SimpleNamespace
 
         from shortlist.server.services.request_actions import (
+            config_for_row,
             finish_request_dispatch,
             missing_title,
+            request_configs_by_row,
             request_entry_claim_statuses,
             request_send_entry,
             reserve_request_dispatches,
+            settle_unfinished_claims,
             start_manual_request_dispatch,
         )
 
@@ -984,7 +946,8 @@ async def send_requests(body: RequestAction, request: Request, auth: Annotated[d
                 .filter(RequestCandidate.id.in_(body.ids), RequestCandidate.status == "pending")
                 .all()
             )
-            entries = [request_send_entry(session, row, cfg) for row in rows]
+            cfg_by_row = request_configs_by_row(session, cfg)
+            entries = [request_send_entry(row, config_for_row(cfg_by_row, row.row_slug)) for row in rows]
             # One claimed title must not stall the batch: report it and send the rest.
             claimed = {
                 entry["candidate_id"]: status for entry, status in request_entry_claim_statuses(session, entries)
@@ -1001,10 +964,6 @@ async def send_requests(body: RequestAction, request: Request, auth: Annotated[d
             ]
             rows = [row for row in rows if row.id not in claimed]
             entries = [entry for entry in entries if entry["candidate_id"] not in claimed]
-            overrides = {
-                c.slug: row_request_overrides(c) for c in session.query(Collection).all() if c.build != "shared"
-            }
-            cfg_by_row = {"": cfg} | {slug: resolve_request_config(cfg, ov) for slug, ov in overrides.items()}
             claims = []
             if not dry_run:
                 try:
@@ -1069,7 +1028,13 @@ async def send_requests(body: RequestAction, request: Request, auth: Annotated[d
             failed_statuses = ("error", "skipped_not_sent", "skipped_refused")
             failed = any(outcome["status"] in failed_statuses for outcome in outcomes)
             with state.sessions() as session:
-                _settle_unfinished_claims(session, list(dispatch_ids.values()))
+                from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+
+                settle_unfinished_claims(
+                    session,
+                    AssistantRequestDispatch.id.in_(list(dispatch_ids.values())),
+                    detail="The send stopped before a final outcome was recorded.",
+                )
                 add_audit(
                     session,
                     "requests.send",
@@ -1246,7 +1211,7 @@ def request_again(candidate_id: int, request: Request, owner: BrowserOwnerDep) -
             )
             .all()
         )
-        if any(claim.status in {"reserved", "external_started", "outcome_unknown"} for claim in claims):
+        if any(claim.status in UNSETTLED_CLAIM_STATUSES for claim in claims):
             raise HTTPException(
                 status_code=409,
                 detail="This title has a send Shortlist hasn't confirmed. Resolve it under Sends we couldn't confirm, "

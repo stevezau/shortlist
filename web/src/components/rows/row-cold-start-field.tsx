@@ -14,6 +14,7 @@ import { TOP_SEED } from "@/lib/placeholders";
 import { coldStartGlobal } from "@/lib/row-globals";
 import type { RowSettingKey } from "@/lib/row-kinds";
 import type { CollectionInput, Settings } from "@/lib/types";
+import { plural } from "@/lib/format";
 
 /** The live `recommendations.min_history`; null while settings load, so no number is claimed. */
 function minHistory(settings: Settings | undefined): number | null {
@@ -53,7 +54,7 @@ export function ColdStartFields({
             <>
               {count === null
                 ? "Someone counts as new until they’ve watched enough titles. This applies to every row: "
-                : `Someone counts as new until they’ve watched ${count} titles. This applies to every row: `}
+                : `Someone counts as new until they’ve watched ${plural(count, "title")}. This applies to every row: `}
               <Link
                 to="/settings#min-history"
                 className="underline underline-offset-2 hover:text-foreground"

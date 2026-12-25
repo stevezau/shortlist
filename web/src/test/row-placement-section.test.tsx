@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as ApiModule from "@/lib/api";
 import { RowPlacementSection } from "@/components/settings/row-placement-section";
 import { DOCS_SHELF_CONTENTION_URL } from "@/lib/support";
 import type { Settings } from "@/lib/types";
@@ -14,9 +15,8 @@ const { putSettings, getLibraries, getLibraryCollections } = vi.hoisted(() => ({
   getLibraryCollections: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => ({
-  ApiError: class extends Error {},
-  apiErrorMessage: (_e: unknown, fallback: string) => fallback,
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: {
     putSettings: (values: Settings) => putSettings(values),
     getLibraries: () => getLibraries(),

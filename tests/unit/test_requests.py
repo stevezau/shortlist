@@ -17,6 +17,7 @@ from shortlist.engine.models import (
     MissingTitle,
     RequestConfig,
     SeerrTarget,
+    TitleKey,
 )
 from tests.unit.requests_support import (
     RADARR,
@@ -56,8 +57,8 @@ class TestAccumulate:
         requests_mod.accumulate(demand, [_cand(2, MediaType.MOVIE)])
         requests_mod.accumulate(demand, [_cand(2, MediaType.MOVIE)])  # a second user wants it
         requests_mod.accumulate(demand, [_cand(3, MediaType.SHOW)])
-        assert demand[(MediaType.MOVIE, 2)].demand == 2
-        assert demand[(MediaType.SHOW, 3)].demand == 1
+        assert demand[(2, MediaType.MOVIE)].demand == 2
+        assert demand[(3, MediaType.SHOW)].demand == 1
 
     def test_keeps_the_poster_from_whichever_copy_actually_has_one(self):
         # The same title can reach two people from different sources: TMDB's list carries poster_path,
@@ -65,13 +66,13 @@ class TestAccumulate:
         demand: requests_mod.DemandMap = {}
         requests_mod.accumulate(demand, [_cand(2, MediaType.MOVIE, poster="")])  # Trakt first
         requests_mod.accumulate(demand, [_cand(2, MediaType.MOVIE, poster="/art.jpg")])  # then TMDB
-        assert demand[(MediaType.MOVIE, 2)].poster_path == "/art.jpg"
+        assert demand[(2, MediaType.MOVIE)].poster_path == "/art.jpg"
 
         # ...and in the other order, the first one's artwork survives the second, poster-less fold.
         reverse: requests_mod.DemandMap = {}
         requests_mod.accumulate(reverse, [_cand(3, MediaType.MOVIE, poster="/art.jpg")])
         requests_mod.accumulate(reverse, [_cand(3, MediaType.MOVIE, poster="")])
-        assert reverse[(MediaType.MOVIE, 3)].poster_path == "/art.jpg"
+        assert reverse[(3, MediaType.MOVIE)].poster_path == "/art.jpg"
 
     def test_keeps_the_synopsis_from_whichever_copy_actually_has_one(self):
         # Same fold rule as the poster, and it matters for the same reason: a Trakt-surfaced copy
@@ -80,12 +81,12 @@ class TestAccumulate:
         demand: requests_mod.DemandMap = {}
         requests_mod.accumulate(demand, [_cand(2, MediaType.MOVIE, overview="")])
         requests_mod.accumulate(demand, [_cand(2, MediaType.MOVIE, overview="A synopsis.")])
-        assert demand[(MediaType.MOVIE, 2)].overview == "A synopsis."
+        assert demand[(2, MediaType.MOVIE)].overview == "A synopsis."
 
         reverse: requests_mod.DemandMap = {}
         requests_mod.accumulate(reverse, [_cand(3, MediaType.MOVIE, overview="A synopsis.")])
         requests_mod.accumulate(reverse, [_cand(3, MediaType.MOVIE, overview="")])
-        assert reverse[(MediaType.MOVIE, 3)].overview == "A synopsis."
+        assert reverse[(3, MediaType.MOVIE)].overview == "A synopsis."
 
     def test_takes_the_year_from_whichever_copy_has_one(self):
         demand: requests_mod.DemandMap = {}
@@ -100,8 +101,8 @@ class TestAccumulate:
         requests_mod.accumulate(demand, [_cand(2, MediaType.MOVIE)], tags={"sarah", "kids", ""})
         requests_mod.accumulate(demand, [_cand(2, MediaType.MOVIE)], tags={"mike"})
         requests_mod.accumulate(demand, [_cand(3, MediaType.SHOW)], tags=set())
-        assert demand[(MediaType.MOVIE, 2)].tags == {"sarah", "kids", "mike"}
-        assert demand[(MediaType.SHOW, 3)].tags == set()  # no tags configured -> stays empty
+        assert demand[(2, MediaType.MOVIE)].tags == {"sarah", "kids", "mike"}
+        assert demand[(3, MediaType.SHOW)].tags == set()  # no tags configured -> stays empty
 
     def test_wanters_collect_the_usernames_behind_the_demand(self):
         demand: requests_mod.DemandMap = {}
@@ -109,9 +110,9 @@ class TestAccumulate:
         requests_mod.accumulate(demand, [_cand(2, MediaType.MOVIE)], wanter="Sarah")
         requests_mod.accumulate(demand, [_cand(2, MediaType.MOVIE)], wanter="Mike")
         requests_mod.accumulate(demand, [_cand(3, MediaType.SHOW)], wanter="Sarah")
-        assert demand[(MediaType.MOVIE, 2)].wanters == {"Sarah", "Mike"}
-        assert demand[(MediaType.MOVIE, 2)].demand == len(demand[(MediaType.MOVIE, 2)].wanters)
-        assert demand[(MediaType.SHOW, 3)].wanters == {"Sarah"}
+        assert demand[(2, MediaType.MOVIE)].wanters == {"Sarah", "Mike"}
+        assert demand[(2, MediaType.MOVIE)].demand == len(demand[(2, MediaType.MOVIE)].wanters)
+        assert demand[(3, MediaType.SHOW)].wanters == {"Sarah"}
 
     def test_why_collects_per_row_provenance_and_dedupes(self):
         from shortlist.engine.models import RequestWhy
@@ -123,10 +124,10 @@ class TestAccumulate:
         requests_mod.accumulate(demand, [_cand(2, MediaType.MOVIE)], wanter="Sarah", why=[sarah_comedy])
         requests_mod.accumulate(demand, [_cand(2, MediaType.MOVIE)], wanter="Mike", why=[mike_scifi])
         requests_mod.accumulate(demand, [_cand(2, MediaType.MOVIE)], wanter="Sarah", why=[sarah_comedy])
-        why = demand[(MediaType.MOVIE, 2)].why
+        why = demand[(2, MediaType.MOVIE)].why
         assert why == [sarah_comedy, mike_scifi]  # both rows kept, the duplicate merged away
         # The provenance is the fuller answer behind the wanters set — same people, more detail.
-        assert {w.user for w in why} == demand[(MediaType.MOVIE, 2)].wanters
+        assert {w.user for w in why} == demand[(2, MediaType.MOVIE)].wanters
 
 
 class TestRequestMissing:
@@ -148,11 +149,29 @@ class TestRequestMissing:
             FakeTmdb(),
             demand,
             dry_run=False,
-            already_handled={("movie", 1), ("movie", 2)},
+            already_handled={(1, "movie"), (2, "movie")},
         )
 
         assert [c[0] for c in fake.movie_calls] == [3]  # the slot went to the NEW title
         assert report.considered == 1
+
+    def test_a_missing_title_keeps_one_key_from_the_pool_to_the_claim(self, monkeypatch):
+        """Demand, the handled set, `wanted_count` and the claim all join on one key. A side that spells the pair
+        the other way round matches nothing and fails silently: titles requested twice, or credited to nobody.
+        """
+        fake = FakeArr()
+        monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: fake)
+        demand: requests_mod.DemandMap = {}
+        requests_mod.accumulate(demand, [_cand(1, MediaType.MOVIE), _cand(2, MediaType.MOVIE)], wanter="Sarah")
+        cfg = _cfg(radarr=RADARR, auto_min_demand=1)
+
+        # Spelled as the server reads it from its ledger, with plain values: the id, then the media string.
+        report = _request_missing(cfg, FakeTmdb(), demand, dry_run=False, already_handled={(1, "movie")})
+
+        assert report.wanted == 1
+        assert [c[0] for c in fake.movie_calls] == [2]
+        assert report.claimed_by_row == {demand[(2, MediaType.MOVIE)].row_slug: 1}
+        assert demand[(2, MediaType.MOVIE)].row_slug
 
     def test_a_rejected_title_is_never_auto_sent(self, monkeypatch):
         """The owner said no in the inbox. The engine's auto-send never consulted that ledger, so a
@@ -164,7 +183,7 @@ class TestRequestMissing:
         )
         cfg = _cfg(radarr=RADARR, auto_min_demand=1, auto_min_rating=8.0)
 
-        report = _request_missing(cfg, FakeTmdb(), demand, dry_run=False, already_handled={("movie", 9)})
+        report = _request_missing(cfg, FakeTmdb(), demand, dry_run=False, already_handled={(9, "movie")})
 
         assert fake.movie_calls == []
         assert report.queued == []  # nor does it clutter the inbox again
@@ -181,7 +200,7 @@ class TestRequestMissing:
         cfg = _cfg(radarr=RADARR, sonarr=SONARR, auto_min_demand=1, auto_min_rating=8.0)
 
         # The show needs a TVDB id to be requestable at all.
-        _request_missing(cfg, FakeTmdb({550: 1550}), demand, dry_run=False, already_handled={("movie", 550)})
+        _request_missing(cfg, FakeTmdb({550: 1550}), demand, dry_run=False, already_handled={(550, "movie")})
 
         assert fake.movie_calls == []  # the MOVIE was handled
         assert len(fake.series_calls) == 1  # ...but the show that shares its id was still requested
@@ -369,7 +388,7 @@ class TestRequestMissing:
             MissingTitle(20, "tracked show", MediaType.SHOW, 2020, rating=8.0, vote_count=500),
         )
         report = _request_missing(_cfg(radarr=RADARR, sonarr=SONARR), FakeTmdb({20: 55555}), demand, dry_run=False)
-        assert report.arr_present == {("movie", 5), ("movie", 6), ("show", 20), ("show", 21)}
+        assert report.arr_present == {(5, "movie"), (6, "movie"), (20, "show"), (21, "show")}
         assert radarr.movie_calls == [] and sonarr.series_calls == []  # both tracked -> neither sent
 
     def test_a_show_sonarr_tracks_by_tmdb_is_dropped_even_when_tvdb_disagrees(self, monkeypatch):
@@ -385,7 +404,7 @@ class TestRequestMissing:
         report = _request_missing(_cfg(sonarr=SONARR), FakeTmdb({20: 55555}), demand, dry_run=False)
         assert sonarr.series_calls == []  # Sonarr already has it — never sent
         assert report.queued == []  # and never offered for approval either
-        assert ("show", 20) in report.arr_present
+        assert (20, "show") in report.arr_present
 
     def test_show_without_tvdb_is_skipped_not_requested(self, monkeypatch):
         """Approving one from the inbox still reaches the send, and the send is where it is skipped.
@@ -1716,14 +1735,14 @@ class FakeSeerr:
     """A stand-in Overseerr/Jellyseerr client that records requests and can be told to fail.
 
     Deliberately NOT easier than the real client: `media_state` is keyed the way the real one keys
-    it, `(media_type.value, tmdb_id)`, so a test cannot pass against a keying production doesn't use.
+    it, by `TitleKey`, so a test cannot pass against a keying production doesn't use.
     """
 
     def __init__(
         self,
         *,
-        state: dict[tuple[str, int], str] | None = None,
-        blocked: set[tuple[str, int]] | None = None,
+        state: dict[TitleKey, str] | None = None,
+        blocked: set[TitleKey] | None = None,
         raise_on_state: Exception | None = None,
         target: SeerrTarget = OVERSEERR,
     ):
@@ -1739,10 +1758,10 @@ class FakeSeerr:
         self.season_calls: list[list[int] | None] = []  # the seasons each request named; None = all
         self.blocklist_error: str | None = None
 
-    def blocklisted(self) -> set[tuple[str, int]]:
+    def blocklisted(self) -> set[TitleKey]:
         return self.blocked
 
-    def media_state(self) -> dict[tuple[str, int], str]:
+    def media_state(self) -> dict[TitleKey, str]:
         self.state_calls += 1
         if self.raise_on_state:
             raise self.raise_on_state
@@ -1751,7 +1770,7 @@ class FakeSeerr:
     def request_title(self, tmdb_id: int, media_type: MediaType, *, dry_run: bool, seasons: list[int] | None = None):
         self.requests.append((tmdb_id, media_type, dry_run))
         self.season_calls.append(seasons)
-        if (media_type.value, tmdb_id) in self.state:
+        if TitleKey(tmdb_id, media_type) in self.state:
             return "skipped_present", "already in Overseerr", None
         return ("would_request" if dry_run else "requested"), "requested from Overseerr", None
 
@@ -1782,23 +1801,23 @@ class TestOverseerrTarget:
     def test_a_title_overseerr_already_knows_is_dropped_before_the_gate(self, monkeypatch):
         """Overseerr's media table is the union of "in Plex" and "already requested", so a title it
         knows about is not missing — the same drop `_apply_arr_state` does from four Arr calls."""
-        fake = FakeSeerr(state={("movie", 603): "downloading"})
+        fake = FakeSeerr(state={TitleKey(603, MediaType.MOVIE): "downloading"})
         demand = demand_of(
             MissingTitle(603, "on its way", MediaType.MOVIE, 1999, rating=8.7, vote_count=900, demand=3),
             MissingTitle(604, "genuinely missing", MediaType.MOVIE, 1999, rating=8.6, vote_count=900, demand=3),
         )
         _, report = self._run(monkeypatch, fake, demand)
         assert [t for t, _, _ in fake.requests] == [604]
-        assert report.arr_present == {("movie", 603)}
+        assert report.arr_present == {(603, "movie")}
 
     def test_a_show_is_matched_on_tmdb_not_tvdb(self, monkeypatch):
         """`FakeTmdb` would happily hand back a TVDB id; reading one here would be a bug, because
         Overseerr keys shows by TMDB and the inbox's stale-row prune keys `arr_present` the same."""
-        fake = FakeSeerr(state={("show", 1399): "downloaded"})
+        fake = FakeSeerr(state={TitleKey(1399, MediaType.SHOW): "downloaded"})
         demand = demand_of(MissingTitle(1399, "a show", MediaType.SHOW, 2011, rating=9.2, vote_count=900, demand=3))
         _, report = self._run(monkeypatch, fake, demand)
         assert fake.requests == []
-        assert report.arr_present == {("show", 1399)}
+        assert report.arr_present == {(1399, "show")}
 
     def test_a_show_without_a_tvdb_id_is_held_back_on_this_route_too(self, monkeypatch):
         """Asked by TMDB id, but delivered to Sonarr by TVDB id — and Seerr 3.4.1 DELETES a show request
@@ -1925,7 +1944,7 @@ class TestOverseerrTarget:
         """The gap this closes. This route was documented as having no "never fetch this" list — it
         has one, spelled `/blocklist`, and ignoring it meant re-asking every night for exactly the
         titles the owner had gone out of their way to refuse."""
-        fake = FakeSeerr(blocked={("movie", 603)})
+        fake = FakeSeerr(blocked={TitleKey(603, MediaType.MOVIE)})
         demand = demand_of(
             MissingTitle(603, "blocklisted", MediaType.MOVIE, 1999, rating=8.7, vote_count=900, demand=3),
             MissingTitle(604, "fine", MediaType.MOVIE, 1999, rating=8.6, vote_count=900, demand=3),
@@ -1973,7 +1992,7 @@ class TestATitleThatCannotBeSentNeverHoldsASlot:
 
     def test_a_title_refused_lately_waits_in_the_inbox_and_frees_its_slot(self, monkeypatch):
         cfg = _cfg(overseerr=OVERSEERR, target="overseerr", max_per_run=1)
-        refused = {("show", 1399): _refusal("TMDB lists no seasons for this show yet", self.SEERR_ALL)}
+        refused = {(1399, "show"): _refusal("TMDB lists no seasons for this show yet", self.SEERR_ALL)}
         report, sent = self._night(monkeypatch, cfg, recently_refused=refused)
         assert sent == [550]
         [held] = [m for m in report.queued if m.tmdb_id == 1399]
@@ -1989,7 +2008,7 @@ class TestATitleThatCannotBeSentNeverHoldsASlot:
     )
     def test_a_change_of_setup_lifts_the_hold(self, monkeypatch, target):
         cfg = _cfg(overseerr=OVERSEERR, target="overseerr", max_per_run=1)
-        refused = {("show", 1399): _refusal("Sonarr could not find this title", target)}
+        refused = {(1399, "show"): _refusal("Sonarr could not find this title", target)}
         _, sent = self._night(monkeypatch, cfg, recently_refused=refused)
         assert sent == [1399]
 
@@ -2023,7 +2042,7 @@ class TestATitleThatCannotBeSentNeverHoldsASlot:
             "season_mode": ("monitor", "lastSeason"),
         }[change]
         title = MissingTitle(1399, "a title", media, 2011, rating=9.2, vote_count=900, demand=3)
-        refused = {(media.value, 1399): _refusal("could not find this title", target | {key: value})}
+        refused = {(1399, media.value): _refusal("could not find this title", target | {key: value})}
 
         report = _request_missing(
             cfg, FakeTmdb({1399: 81189}), demand_of(title), dry_run=False, recently_refused=refused

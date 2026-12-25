@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 
+import type * as ApiModule from "@/lib/api";
 import { DefaultsSection } from "@/components/settings/defaults-section";
 import { RecommendationsSection } from "@/components/settings/recommendations-section";
 import { SectionsWithJumps } from "@/components/settings/section-layout";
@@ -15,8 +16,8 @@ const { putSettings, getSettingDefaults } = vi.hoisted(() => ({
   getSettingDefaults: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => ({
-  apiErrorMessage: (_error: unknown, fallback: string) => fallback,
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: { putSettings, getSettingDefaults, previewWebPrompt: vi.fn(), testConnection: vi.fn() },
 }));
 

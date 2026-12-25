@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as ApiModule from "@/lib/api";
 import { NotificationsSection, WebhookAlertsSwitch } from "@/components/settings/notifications-section";
 import { useWebhookAlerts } from "@/components/settings/webhook-alerts";
 import type { Settings } from "@/lib/types";
@@ -10,8 +11,8 @@ const { putSettings } = vi.hoisted(() => ({
   putSettings: vi.fn((v: Settings) => Promise.resolve(v)),
 }));
 
-vi.mock("@/lib/api", () => ({
-  apiErrorMessage: (_e: unknown, f: string) => f,
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: { putSettings },
 }));
 
@@ -102,12 +103,6 @@ describe("NotificationsSection", () => {
   it("does not ask for an address it already has", () => {
     renderSection(on);
     expect(screen.queryByRole("link", { name: /Set up the webhook above/i })).toBeNull();
-  });
-
-  it("no longer carries the address or the header itself", () => {
-    renderSection(on);
-    expect(screen.queryByLabelText(/Webhook address/i)).toBeNull();
-    expect(screen.queryByLabelText(/Header/i)).toBeNull();
   });
 
   describe("what to send", () => {

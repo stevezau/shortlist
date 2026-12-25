@@ -58,6 +58,19 @@ def is_loopback(host: str | None) -> bool:
         return False
 
 
+def is_plain_http_url(value: str) -> bool:
+    """Whether ``value`` is an absolute http(s) address with no username, password, query or fragment."""
+    try:
+        parts = urlsplit(value)
+    except ValueError:  # an unclosed IPv6 bracket
+        return False
+    return (
+        parts.scheme in ALLOWED_SCHEMES
+        and bool(parts.hostname)
+        and not (parts.username or parts.password or parts.query or parts.fragment)
+    )
+
+
 def _embedded_ipv4(address: ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
     """The IPv4 address ``address`` is another spelling of, if it is one."""
     if address.ipv4_mapped is not None:

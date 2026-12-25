@@ -74,7 +74,7 @@ _REVIEW_ACTIONS = {
     "configured_run": frozenset(),
     "maintenance": frozenset(),
     "people": frozenset(),
-    "requests": frozenset({"archive", "reject", "restore", "send"}),
+    "requests": frozenset({"archive", "delete", "reject", "restore", "send"}),
     "row": frozenset({"create", "delete", "update"}),
     "run": frozenset(),
     "seasons": frozenset({"create", "delete", "update"}),
@@ -471,7 +471,7 @@ class ChangeService:
             if not self._can_apply(grant, plan.requirements) and not approved:
                 raise ChangeError("missing_permission", "This exact change needs owner approval.")
             if plan.requirements.provider_calls:
-                from .budgets import reserve_provider_calls
+                from shortlist.server.assistant.budgets import reserve_provider_calls
 
                 reserve_provider_calls(
                     session,
@@ -670,7 +670,7 @@ class ChangeService:
                     receipt["status"] = "partially_applied"
             run_id = operation.result.get("run_id")
             if isinstance(run_id, int):
-                from .run_spend import run_outcome_status, run_usage
+                from shortlist.server.assistant.run_spend import run_outcome_status, run_usage
 
                 run = session.get(Run, run_id)
                 usage = run_usage(session, run_id, operation.id)

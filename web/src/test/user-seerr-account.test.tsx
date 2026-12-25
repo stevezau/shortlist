@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
+import { queryKeys } from "@/lib/queries";
 import { UserSeerrAccount } from "@/components/user-detail/user-seerr-account";
 import type { SeerrOptions, User, UserPatch } from "@/lib/types";
 import { renderWithProviders } from "@/test/render-app";
@@ -183,8 +184,10 @@ describe("UserSeerrAccount", () => {
 
   it("does not warn for any other account", async () => {
     getSettings.mockResolvedValue({ "requests.overseerr.request_as_user_id": 1 });
-    renderPicker({ ...SARAH, seerr_user_id: 12 });
+    const { client } = renderPicker({ ...SARAH, seerr_user_id: 12 });
     await screen.findByRole("combobox");
+    // The warning needs the settings reply, so wait for it before saying there is none.
+    await waitFor(() => expect(client.getQueryState(queryKeys.settings)?.status).toBe("success"));
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });

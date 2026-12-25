@@ -48,7 +48,7 @@ class _Author:
             brief=kwargs["brief"],
             stats=ThemeStats(named=1, resolved=1, in_library=1, after_rules=1),
             tokens=self.tokens,
-            titles={(MediaType.MOVIE, i): f"Film {i}" for i in self.new},
+            titles={(i, MediaType.MOVIE): f"Film {i}" for i in self.new},
         )
 
 

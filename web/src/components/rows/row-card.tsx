@@ -25,7 +25,7 @@ import { DEFAULT_ROW_SLUG } from "@/lib/constants";
 import { describeCron } from "@/lib/cron";
 import { renderRowName, sampleLibraryName, settingNumber, people } from "@/lib/format";
 import { seasonStatusLine } from "@/lib/seasons";
-import { useCollectionEffectiveness, useLibraries, useSettings } from "@/lib/queries";
+import { useLibraries, useSettings } from "@/lib/queries";
 import type { Collection, PlexLibrary, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -128,8 +128,7 @@ function scheduleWords(schedule: string | null): string {
 function builtLine(
   collection: Collection,
   reach: number | null,
-  /** undefined while the row's history is loading or failed to load: then nothing is claimed about it. */
-  lastBuilt: string | null | undefined,
+  lastBuilt: string | null,
 ): { text: string; tone: "ok" | "off" | "none" } {
   const last = lastBuilt ? builtAt(lastBuilt) : null;
   if (!collection.enabled) {
@@ -137,7 +136,7 @@ function builtLine(
   }
   const reached =
     reach === null ? null : collection.build === "shared" ? `one row for ${people(reach)}` : people(reach);
-  const built = last ? `Last built ${last}` : lastBuilt === null ? "Not built yet" : null;
+  const built = last ? `Last built ${last}` : "Not built yet";
   const parts = [built, reached].filter(Boolean);
   return { text: parts.join(", "), tone: last ? "ok" : "none" };
 }
@@ -161,7 +160,6 @@ export function RowCard({
 }) {
   const settings = useSettings();
   const libraries = useLibraries();
-  const history = useCollectionEffectiveness(collection.id);
   const isDefault = collection.slug === DEFAULT_ROW_SLUG;
   // null until the library list actually arrives — a half-loaded card must not label a row's
   // libraries with raw Plex section keys, which mean nothing to the owner.
@@ -171,7 +169,7 @@ export function RowCard({
   // backend ignores). Show the effective value so the card can't advertise a size no user gets.
   const effectiveSize = isDefault ? settingNumber(settings.data ?? {}, "row.size", collection.size) : collection.size;
   const kindTitle = rowKindTitle(collection, settings.data);
-  const built = builtLine(collection, rowReach(collection, users), history.data?.last_delivered_at);
+  const built = builtLine(collection, rowReach(collection, users), collection.last_delivered_at);
 
   return (
     <Card>

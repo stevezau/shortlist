@@ -25,7 +25,7 @@ from shortlist.engine import filter_flush, group_labels
 from shortlist.engine import requests as requests_mod
 from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.clients.http_retry import describe_error, redact
-from shortlist.engine.clients.plex_pms import TOP, section_kind
+from shortlist.engine.clients.plex_pms import TOP, ShelfWriteError, section_kind
 from shortlist.engine.clients.plextv import FilterWriteRefused, PlexTvUser
 from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.delivery import (
@@ -49,6 +49,8 @@ from shortlist.engine.models import (
     RequestReport,
     RowSpec,
     RunReport,
+    ShelfRecord,
+    TitleKey,
     UserProfile,
     UserRunReport,
     UserType,
@@ -677,7 +679,9 @@ def _read_server(
         ctx.discover_watched = DiscoverWatched()
     # What the delivery libraries now hold — so the server can drop inbox candidates that have since
     # arrived on the server (grabbed elsewhere) instead of leaving them to linger forever.
-    report.library_present = {(media_type, tmdb_id) for media_type, idx in library_index.items() for tmdb_id in idx}
+    report.library_present = {
+        TitleKey(tmdb_id, media_type) for media_type, idx in library_index.items() for tmdb_id in idx
+    }
     return seed_index, library_index, ctx.plex.owned_collections()
 
 
@@ -704,7 +708,7 @@ def _sweep_phase(ctx: EngineContext, report: RunReport) -> bool:
     sweep to `users` would let one click of "pause" — or `paused_all`, which makes `users` empty
     — turn a live leak into a permanent one, silently, with every run reporting green.
 
-    It also runs before anything that can fail. TMDB rate-limits, Tautulli disappears, the PMS
+    It also runs before anything that can fail. TMDB rate-limits, plex.tv stops answering, the PMS
     times out; none of that may leave a row visible to everyone for another night. So it runs ahead of the
     library indexes and the Discover read.
     """
@@ -2541,15 +2545,13 @@ def _shelf_sequence(
                 section_title,
             )
             report.hub_orderings.append(
-                {
-                    "library": section_title,
-                    "placed": False,
-                    "row": names.get(spec.slug, spec.slug),
-                    "anchor": "",
-                    "moved": [],
-                    "repositioned": 0,
-                    "reason": "row not in the delivery ledger, so it was not placed this run",
-                }
+                ShelfRecord(
+                    library=section_title,
+                    repositioned=0,
+                    placed=False,
+                    row=names.get(spec.slug, spec.slug),
+                    reason="row not in the delivery ledger, so it was not placed this run",
+                )
             )
             continue
         placements[spec.slug] = entry
@@ -2631,15 +2633,13 @@ def _shelf_sequence(
                 section_title,
             )
             report.hub_orderings.append(
-                {
-                    "library": section_title,
-                    "placed": False,
-                    "row": ", ".join(names.get(slug, slug) for slug in pending),
-                    "anchor": "",
-                    "moved": [],
-                    "repositioned": 0,
-                    "reason": "these rows are placed relative to each other in a loop. Put them in row order instead",
-                }
+                ShelfRecord(
+                    library=section_title,
+                    repositioned=0,
+                    placed=False,
+                    row=", ".join(names.get(slug, slug) for slug in pending),
+                    reason="these rows are placed relative to each other in a loop. Put them in row order instead",
+                )
             )
             order.extend(pending)
             pending = []
@@ -2718,14 +2718,9 @@ def _apply_placement(ctx: EngineContext, report: RunReport, section, sequence: l
         # string could not say.
         for title in result.refused:
             report.hub_orderings.append(
-                {
-                    "library": section.title,
-                    "placed": False,
-                    "anchor": title,
-                    "moved": [],
-                    "repositioned": 0,
-                    "reason": "anchor not found",
-                }
+                ShelfRecord(
+                    library=section.title, repositioned=0, placed=False, anchor=title, reason="anchor not found"
+                )
             )
         # Then the pass itself, gated on WORK rather than on our titles: a bottom-build moves the
         # backbone too, and when our only row here is already the shelf's last hub the move loop skips
@@ -2734,20 +2729,19 @@ def _apply_placement(ctx: EngineContext, report: RunReport, section, sequence: l
         # (plex-safety rule 10). Both facts can hold at once — hubs moved AND a placement refused —
         # so this runs alongside the loop above rather than instead of it.
         if not result.skipped and (result.moved or result.repositioned):
-            report.hub_orderings.append({"library": section.title, **result.report_entry()})
+            report.hub_orderings.append(result.record(section.title))
     except Exception as e:
-        logger.warning("{}: hub ordering failed ({}) — left Plex's order", section.title, describe_error(e))
+        cause, moves = (e.__cause__, e.repositioned) if isinstance(e, ShelfWriteError) else (e, None)
+        logger.warning("{}: hub ordering failed ({}) — left Plex's order", section.title, describe_error(cause))
         # A raise can land MID-SEQUENCE: some hubs moved, the rest not. Recorded, because the events
         # feed otherwise says the run touched no shelf at all (plex-safety rule 10).
         report.hub_orderings.append(
-            {
-                "library": section.title,
-                "placed": False,
-                "row": "",
-                "anchor": "",
-                "moved": [],
-                "reason": f"the shelf write failed part-way ({type(e).__name__}), so the order is left as Plex has it",
-            }
+            ShelfRecord(
+                library=section.title,
+                repositioned=moves,
+                placed=False,
+                reason=f"the shelf write failed part-way ({type(cause).__name__}), so the order is left as Plex has it",
+            )
         )
 
 

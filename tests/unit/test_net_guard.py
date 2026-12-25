@@ -12,7 +12,7 @@ from contextlib import closing, contextmanager
 
 import pytest
 
-from shortlist.server.net_guard import BlockedUrl, check_url
+from shortlist.server.net_guard import BlockedUrl, check_url, is_plain_http_url
 from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
 
 
@@ -215,3 +215,27 @@ class TestTheGuardsAreWired:
 
             assert r.status_code == 200
             assert client.get("/api/settings").json()["requests.radarr.url"] == "http://192.168.1.50:7878"
+
+
+class TestPlainHttpUrl:
+    @pytest.mark.parametrize("url", ["http://radarr:7878", "https://media.example.com/searxng", "http://[::1]:9/mcp"])
+    def test_an_address_and_path_alone_is_plain(self, url):
+        assert is_plain_http_url(url)
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "",
+            "radarr:7878",
+            "ftp://radarr",
+            "http://",
+            "http://:7878",
+            "http://user@radarr",
+            "http://:pw@radarr",
+            "http://radarr?key=1",
+            "http://radarr#part",
+            "http://[::1",
+        ],
+    )
+    def test_anything_more_or_less_is_not(self, url):
+        assert not is_plain_http_url(url)

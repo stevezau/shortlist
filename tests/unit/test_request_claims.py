@@ -11,7 +11,7 @@ from sqlalchemy import select, text
 
 from shortlist.engine.models import ArrTarget, MediaType, MissingTitle, RequestConfig, SeerrTarget
 from shortlist.server.assistant.operation_models import AssistantRequestDispatch
-from shortlist.server.db.models import RequestCandidate
+from shortlist.server.db.models import Job, RequestCandidate
 from shortlist.server.services.request_actions import (
     AutomaticRequestGuard,
     durable_handled_requests,
@@ -38,12 +38,12 @@ def test_manual_reservation_blocks_automatic_without_network(request_env):
     with env.state.sessions() as session:
         session.execute(text("BEGIN IMMEDIATE"))
         row = session.get(RequestCandidate, 1)
-        reserve_request_dispatches(session, [row], [request_send_entry(session, row, config())], origin="manual")
+        reserve_request_dispatches(session, [row], [request_send_entry(row, config())], origin="manual")
         session.commit()
     with AutomaticRequestGuard(env.state.sessions)("movies", automatic_title(), config()) as record:
         assert record is None
     with env.state.sessions() as session:
-        assert durable_handled_requests(session) == {("movie", 101)}
+        assert durable_handled_requests(session) == {(101, "movie")}
 
 
 @pytest.mark.parametrize("status", ["sent", "rejected"])
@@ -68,9 +68,7 @@ def test_automatic_checkpoint_blocks_manual_and_releases_sqlite_before_vendor(re
             session.execute(text("BEGIN IMMEDIATE"))
             row = session.get(RequestCandidate, 1)
             with pytest.raises(ValueError, match="acquisition"):
-                reserve_request_dispatches(
-                    session, [row], [request_send_entry(session, row, config())], origin="manual"
-                )
+                reserve_request_dispatches(session, [row], [request_send_entry(row, config())], origin="manual")
             session.rollback()
         record(SimpleNamespace(status="requested", detail="accepted", arr_slug=None))
     with env.state.sessions() as session:
@@ -93,7 +91,7 @@ def test_automatic_uncertainty_survives_missing_candidate_and_blocks_every_fresh
     with env.state.sessions() as session:
         claim = session.scalars(select(AssistantRequestDispatch)).one()
         assert claim.candidate_id is None and claim.status == "outcome_unknown"
-        assert durable_handled_requests(session) == {("movie", 101)}
+        assert durable_handled_requests(session) == {(101, "movie")}
     with AutomaticRequestGuard(env.state.sessions)("another-row", automatic_title(), config()) as record:
         assert record is None
 
@@ -113,7 +111,7 @@ def test_startup_settles_only_orphaned_synchronous_work_and_is_idempotent(reques
     env = request_env
     with env.state.sessions() as session:
         row = session.get(RequestCandidate, 1)
-        entry = request_send_entry(session, row, config())
+        entry = request_send_entry(row, config())
         session.add_all(
             [
                 AssistantRequestDispatch(
@@ -132,11 +130,13 @@ def test_startup_settles_only_orphaned_synchronous_work_and_is_idempotent(reques
                 ),
                 AssistantRequestDispatch(
                     origin="assistant",
+                    operation_id="waiting",
                     candidate_id=1,
                     destination="http://radarr.test",
                     request_body=entry,
                     status="reserved",
                 ),
+                Job(kind="assistant.request_send", operation_id="waiting", payload={}, status="queued"),
             ]
         )
         session.commit()
@@ -148,6 +148,43 @@ def test_startup_settles_only_orphaned_synchronous_work_and_is_idempotent(reques
             "automatic": "outcome_unknown",
             "assistant": "reserved",
         }
+
+
+@pytest.mark.parametrize(
+    ("job_status", "claim_status", "settled"),
+    [
+        ("running", "reserved", "reserved"),
+        ("failed", "reserved", "refused"),
+        ("done", "reserved", "refused"),
+        ("failed", "external_started", "outcome_unknown"),
+        (None, "reserved", "refused"),
+    ],
+)
+def test_startup_settles_an_assistant_claim_only_when_no_job_will_come_back_for_it(
+    request_env, job_status, claim_status, settled
+):
+    from shortlist.server.services.request_actions import recover_abandoned_request_dispatches
+
+    env = request_env
+    with env.state.sessions() as session:
+        entry = request_send_entry(session.get(RequestCandidate, 1), config())
+        session.add(
+            AssistantRequestDispatch(
+                operation_id="send",
+                candidate_id=1,
+                destination="http://radarr.test",
+                request_body=entry,
+                status=claim_status,
+            )
+        )
+        if job_status:
+            session.add(Job(kind="assistant.request_send", operation_id="send", payload={}, status=job_status))
+        session.commit()
+
+    recover_abandoned_request_dispatches(env.state.sessions)
+
+    with env.state.sessions() as session:
+        assert session.scalars(select(AssistantRequestDispatch)).one().status == settled
 
 
 class TestAFailureBeforeSendingNeverBlocksTheTitle:
@@ -229,7 +266,7 @@ class TestAFailureBeforeSendingNeverBlocksTheTitle:
 
         assert outcome.status == "error"
         assert claim_status == "outcome_unknown"
-        assert handled == {("show", 202)}
+        assert handled == {(202, "show")}
 
 
 class TestARefusalThatWillRepeatSitsOutAWhile:
@@ -253,7 +290,7 @@ class TestARefusalThatWillRepeatSitsOutAWhile:
     def test_a_standing_refusal_is_handed_back_with_its_reason(self, request_env):
         self._refuse(request_env, "skipped_not_found", "Radarr could not find this title")
         [(key, refusal)] = self._refused(request_env).items()
-        assert key == ("movie", 101)
+        assert key == (101, "movie")
         assert refusal.detail == "Radarr could not find this title"
         assert refusal.target.service == "radarr"
 
@@ -270,6 +307,28 @@ class TestARefusalThatWillRepeatSitsOutAWhile:
         with AutomaticRequestGuard(request_env.state.sessions)("movies", automatic_title(), config()) as record:
             record(SimpleNamespace(status="requested", detail="accepted", arr_slug=None))
         assert self._refused(request_env) == {}
+
+    def test_a_claim_that_never_reached_the_app_does_not_lift_it(self, request_env):
+        """A claim closed before sending (authority changed, server restarted) records no outcome."""
+        from datetime import UTC, datetime
+
+        self._refuse(request_env, "skipped_not_found", "Radarr could not find this title", days_ago=1)
+        with request_env.state.sessions() as session:
+            session.add(
+                AssistantRequestDispatch(
+                    origin="manual",
+                    destination="http://radarr",
+                    status="refused",
+                    request_body={"title": {"tmdb_id": 101, "media_type": "movie"}},
+                    result={"detail": "The send stopped before a final outcome was recorded."},
+                    finished_at=datetime.now(UTC),
+                )
+            )
+            session.commit()
+
+        assert [refusal.detail for refusal in self._refused(request_env).values()] == [
+            "Radarr could not find this title"
+        ]
 
 
 def test_a_claim_without_a_candidate_flags_only_its_own_title(request_env):

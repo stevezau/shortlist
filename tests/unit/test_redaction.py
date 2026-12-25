@@ -13,6 +13,7 @@ from pathlib import Path
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.services.redaction import known_identifiers, redact_all, redact_literals, shape_hosts
+from shortlist.server.services.secrets import SecretBox
 from tests.db_helpers import disposing_engine
 
 MACHINE_ID = "0123456789abcdef0123456789abcdef01234567"
@@ -120,7 +121,7 @@ class TestKnownIdentifiers:
             session.query(Server).delete()
             session.add(Server(machine_id=MACHINE_ID, url=url, name="Home Server", token_enc=""))
             session.commit()
-            return known_identifiers(session)
+            return known_identifiers(session, SecretBox(tmp_path))
 
     def test_a_machine_id_inside_the_hostname_is_replaced_after_the_hostname(self, tmp_path):
         """Longest first: replacing the id first would leave the LAN address on the front of the hostname."""
@@ -132,7 +133,7 @@ class TestKnownIdentifiers:
             session.query(Server).delete()
             session.add(Server(machine_id=embedded, url=f"https://{host}:32400", name="Home Server", token_enc=""))
             session.commit()
-            found = known_identifiers(session)
+            found = known_identifiers(session, SecretBox(tmp_path))
 
         # No scheme: the URL pattern would hide a host the literals missed.
         assert redact_all(f"GET {host} -> 200", found) == "GET <host> -> 200"
@@ -143,7 +144,7 @@ class TestKnownIdentifiers:
         with self._sessions(tmp_path) as sessions, sessions() as session:
             session.query(Server).delete()
             session.commit()
-            assert known_identifiers(session) == {}
+            assert known_identifiers(session, SecretBox(tmp_path)) == {}
 
     def test_an_unparseable_url_does_not_sink_the_machine_id(self, tmp_path):
         assert self._with_server(tmp_path, "http://[oops") == {MACHINE_ID: "<machine-id>"}
@@ -164,7 +165,7 @@ class TestKnownIdentifiers:
             session.add(Server(machine_id="b" * 40, url="http://new:32400", name="new", token_enc=""))
             session.commit()
 
-            assert known_identifiers(session) == {
+            assert known_identifiers(session, SecretBox(tmp_path)) == {
                 "a" * 40: "<machine-id>",
                 "b" * 40: "<machine-id>",
                 "old": "<host>",

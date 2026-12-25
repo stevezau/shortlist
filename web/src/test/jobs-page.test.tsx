@@ -1,13 +1,17 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
+import type { JobCatalogEntry, ScheduleResponse, UserSyncResult } from "@/lib/types";
 import { ActivityPage } from "@/pages/activity";
 import { JobsPanel } from "@/pages/jobs";
+import { fullCollection } from "@/test/collection-builders";
+import { jobRecord, jobResult } from "@/test/report-builders";
 import { FakeEventSource } from "@/test/fake-event-source";
+import { testClient } from "@/test/render-app";
 
 const {
   syncWatched,
@@ -22,17 +26,17 @@ const {
   putSettings,
   listCollections,
 } = vi.hoisted(() => ({
-  syncWatched: vi.fn(),
-  syncUsers: vi.fn(),
-  getJobs: vi.fn(),
-  getJobCatalog: vi.fn(),
-  runJob: vi.fn(),
-  getSchedule: vi.fn((): Promise<unknown> => Promise.resolve({ rows: [], jobs: [] })),
-  listCollections: vi.fn((): Promise<unknown> => Promise.resolve([])),
-  getUsers: vi.fn(() => Promise.resolve([])),
-  getRuns: vi.fn(),
-  getSettings: vi.fn(() => Promise.resolve({})),
-  putSettings: vi.fn(),
+  syncWatched: vi.fn<typeof ApiModule.api.syncWatched>(),
+  syncUsers: vi.fn<typeof ApiModule.api.syncUsers>(),
+  getJobs: vi.fn<typeof ApiModule.api.getJobs>(),
+  getJobCatalog: vi.fn<typeof ApiModule.api.getJobCatalog>(),
+  runJob: vi.fn<typeof ApiModule.api.runJob>(),
+  getSchedule: vi.fn<typeof ApiModule.api.getSchedule>(() => Promise.resolve({ rows: [], jobs: [] })),
+  listCollections: vi.fn<typeof ApiModule.api.listCollections>(() => Promise.resolve([])),
+  getUsers: vi.fn<typeof ApiModule.api.getUsers>(() => Promise.resolve([])),
+  getRuns: vi.fn<typeof ApiModule.api.getRuns>(),
+  getSettings: vi.fn<typeof ApiModule.api.getSettings>(() => Promise.resolve({})),
+  putSettings: vi.fn<typeof ApiModule.api.putSettings>(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -56,7 +60,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 });
 
 /** A catalogue entry with the shape the page renders from; override what a test cares about. */
-function entry(kind: string, patch: Record<string, unknown> = {}) {
+function entry(kind: string, patch: Partial<JobCatalogEntry> = {}): JobCatalogEntry {
   return {
     kind,
     label: kind,
@@ -64,6 +68,8 @@ function entry(kind: string, patch: Record<string, unknown> = {}) {
     manual: true,
     trigger: "",
     scheduled: false,
+    schedule_setting: "",
+    schedule_optional: false,
     next_run: null,
     last: null,
     total: 0,
@@ -106,8 +112,7 @@ const CATALOG = [
   }),
 ];
 
-// useSSE opens an EventSource; jsdom has none. This capturing stub lets a test drive the sync bars
-// by emitting `sync.progress` / `sync.finished` frames the way the server would.
+// Drives the sync bars with `sync.progress` / `sync.finished` frames, the way the server sends them.
 function emitSse(name: string, data: unknown): void {
   const source = FakeEventSource.instances.at(-1);
   if (!source) throw new Error("no EventSource was created");
@@ -115,9 +120,7 @@ function emitSse(name: string, data: unknown): void {
 }
 
 function renderPage(path = "/jobs") {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = testClient();
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
@@ -130,9 +133,7 @@ function renderPage(path = "/jobs") {
 /** The whole Activity page, for what crosses from the Jobs tab to the Job history tab. The job
  *  history was a switch inside JobsPanel; it is a tab of the page now. */
 function renderActivity(path = "/activity") {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = testClient();
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
@@ -158,7 +159,7 @@ describe("JobsPage — sync users and watch history", () => {
   });
 
   it("reports real added/updated counts after syncing users", async () => {
-    syncUsers.mockResolvedValue({ added: 2, updated: 5, total: 7 });
+    syncUsers.mockResolvedValue({ added: 2, updated: 5, total: 7, queued: false });
     renderPage();
 
     await userEvent.click(
@@ -173,7 +174,7 @@ describe("JobsPage — sync users and watch history", () => {
   });
 
   it("says users are up to date when the sync changed nothing", async () => {
-    syncUsers.mockResolvedValue({ added: 0, updated: 0, total: 7 });
+    syncUsers.mockResolvedValue({ added: 0, updated: 0, total: 7, queued: false });
     renderPage();
 
     await userEvent.click(
@@ -189,7 +190,7 @@ describe("JobsPage — sync users and watch history", () => {
 
   it("shows a live watch-history bar from sync events, then the finished count", async () => {
     // The POST only returns 202 "started" — the outcome must come from the bus, not the mutation.
-    syncWatched.mockResolvedValue({ started: true });
+    syncWatched.mockResolvedValue({ started: true, job_id: 1 });
     renderPage();
 
     await userEvent.click(
@@ -213,7 +214,7 @@ describe("JobsPage — sync users and watch history", () => {
   });
 
   it("surfaces a watch-history sync failure reported on the bus", async () => {
-    syncWatched.mockResolvedValue({ started: true });
+    syncWatched.mockResolvedValue({ started: true, job_id: 1 });
     renderPage();
 
     await userEvent.click(
@@ -237,7 +238,7 @@ describe("JobsPage — sync users and watch history", () => {
   });
 
   it("ends the watch-history bar when the job is over but its finished event never came", async () => {
-    syncWatched.mockResolvedValue({ started: true });
+    syncWatched.mockResolvedValue({ started: true, job_id: 1 });
     const busy = CATALOG.map((e) => (e.kind === "sync.history" ? { ...e, running: 1 } : e));
     getJobCatalog.mockResolvedValue(busy);
     renderPage();
@@ -301,11 +302,7 @@ describe("JobsPage — sync users and watch history", () => {
 
   it("shows the users bar advancing through fetch then save phases", async () => {
     // Hold the POST open so the bar (driven by sync.isPending) stays mounted while events arrive.
-    let resolve!: (v: {
-      added: number;
-      updated: number;
-      total: number;
-    }) => void;
+    let resolve!: (v: UserSyncResult) => void;
     syncUsers.mockReturnValue(
       new Promise((r) => {
         resolve = r;
@@ -338,7 +335,7 @@ describe("JobsPage — sync users and watch history", () => {
     expect(screen.getByText(/saving 3 of 6 people/i)).toBeInTheDocument();
 
     await act(async () => {
-      resolve({ added: 1, updated: 5, total: 6 });
+      resolve({ added: 1, updated: 5, total: 6, queued: false });
     });
     expect(
       await screen.findByText(/synced 6 people: 1 added, 5 updated/i),
@@ -379,14 +376,9 @@ describe("JobsPage — sync check", () => {
   it("previews before it changes anything", async () => {
     // Converge only ever removes visibility, so a live pass is never unsafe — but "press a button,
     // we silently rewrite every library" is the wrong default.
-    runJob.mockResolvedValue({
-      id: 1,
-      kind: "sync.check",
-      status: "done",
-      detail: "",
-      error: null,
+    runJob.mockResolvedValue(jobResult({
       fixed: ["Shortlist_robin", "Shortlist_a_bc"],
-    });
+    }));
     renderPage();
 
     await userEvent.click(
@@ -406,14 +398,9 @@ describe("JobsPage — sync check", () => {
   it("does not claim everything is in sync when the check never ran", async () => {
     // The queue skips a drain while a run is writing to Plex — exactly when someone presses this.
     // The job comes back `queued` with no result: saying "in sync" would be a lie.
-    runJob.mockResolvedValue({
-      id: 1,
-      kind: "sync.check",
+    runJob.mockResolvedValue(jobResult({
       status: "queued",
-      detail: "",
-      error: null,
-      fixed: [],
-    });
+    }));
     renderPage();
 
     await userEvent.click(
@@ -431,15 +418,9 @@ describe("JobsPage — sync check", () => {
   it("warns loudly and separately when a preview would DELETE something", async () => {
     // Deleting is the one irreversible thing the check does. Folding it into the "N rows" count
     // would hide it in the very preview an operator reads to decide whether to run for real.
-    runJob.mockResolvedValue({
-      id: 1,
-      kind: "sync.check",
-      status: "done",
-      detail: "",
-      error: null,
-      fixed: [],
+    runJob.mockResolvedValue(jobResult({
       orphans: ["Shortlist_ghost"],
-    });
+    }));
     renderPage();
 
     await userEvent.click(
@@ -464,15 +445,9 @@ describe("JobsPage — sync check", () => {
     // other irreversible Plex write in this app has (row delete, row cleanup, disable-everyone,
     // backup restore). This one button bundled reversible demotions and an irreversible delete
     // under a single verb and fired both immediately.
-    runJob.mockResolvedValue({
-      id: 1,
-      kind: "sync.check",
-      status: "done",
-      detail: "",
-      error: null,
-      fixed: [],
+    runJob.mockResolvedValue(jobResult({
       orphans: ["Shortlist_ghost"],
-    });
+    }));
     renderPage();
 
     await userEvent.click(
@@ -492,15 +467,9 @@ describe("JobsPage — sync check", () => {
   });
 
   it("does the delete once confirmed", async () => {
-    runJob.mockResolvedValue({
-      id: 1,
-      kind: "sync.check",
-      status: "done",
-      detail: "",
-      error: null,
-      fixed: [],
+    runJob.mockResolvedValue(jobResult({
       orphans: ["Shortlist_ghost"],
-    });
+    }));
     renderPage();
 
     await userEvent.click(
@@ -522,15 +491,9 @@ describe("JobsPage — sync check", () => {
   it("does not confirm when nothing will be deleted", async () => {
     // Demotions are reversible and the run repeats them nightly anyway. A confirm on every fix
     // teaches people to click through the one that matters.
-    runJob.mockResolvedValue({
-      id: 1,
-      kind: "sync.check",
-      status: "done",
-      detail: "",
-      error: null,
+    runJob.mockResolvedValue(jobResult({
       fixed: ["Shortlist_robin"],
-      orphans: [],
-    });
+    }));
     renderPage();
 
     await userEvent.click(
@@ -547,15 +510,7 @@ describe("JobsPage — sync check", () => {
   });
 
   it("offers no fix button when nothing drifted", async () => {
-    runJob.mockResolvedValue({
-      id: 1,
-      kind: "sync.check",
-      status: "done",
-      detail: "",
-      error: null,
-      fixed: [],
-      orphans: [],
-    });
+    runJob.mockResolvedValue(jobResult());
     renderPage();
 
     await userEvent.click(
@@ -572,22 +527,14 @@ describe("JobsPage — sync check", () => {
 
   it("runs the live pass only when the fix button is pressed", async () => {
     runJob
-      .mockResolvedValueOnce({
-        id: 1,
-        kind: "sync.check",
-        status: "done",
-        detail: "",
-        error: null,
+      .mockResolvedValueOnce(jobResult({
         fixed: ["Shortlist_robin"],
-      })
-      .mockResolvedValueOnce({
+      }))
+      .mockResolvedValueOnce(jobResult({
         id: 2,
-        kind: "sync.check",
-        status: "done",
         detail: "Checked every row; corrected 1",
-        error: null,
         fixed: ["Shortlist_robin"],
-      });
+      }));
     renderPage();
 
     await userEvent.click(
@@ -605,6 +552,26 @@ describe("JobsPage — sync check", () => {
     expect(await screen.findByText(/corrected 1/i)).toBeInTheDocument();
   });
 
+  it.each([
+    ["failed", "queued", "ConnectError"],
+    ["still waiting", "queued", null],
+  ] as const)("keeps what the check found, and the Fix button, when the fix %s", async (_case, status, error) => {
+    const found = jobResult({ fixed: ["Shortlist_robin"] });
+    runJob
+      .mockResolvedValueOnce(found)
+      .mockResolvedValueOnce({ ...found, id: 2, status, error, fixed: [] });
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /^Run: Check and fix rows on Plex$/ }));
+
+    await userEvent.click(await screen.findByRole("button", { name: /^Fix 1 row$/ }));
+
+    expect(
+      await screen.findByText(error ? /Couldn’t fix those rows/ : /The fix runs after it/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/drifted onto your Home screen/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Fix 1 row$/ })).toBeInTheDocument();
+  });
+
   it("shows each job's last outcome on its own card", async () => {
     // The whole point of the restructure: "did the roster sync work?" is answered on the roster
     // sync's card, not by scanning a flat table where every kind's rows are interleaved.
@@ -612,18 +579,13 @@ describe("JobsPage — sync check", () => {
       entry("sync.users", {
         label: "Sync people from Plex",
         total: 4,
-        last: {
+        last: jobRecord({
           id: 9,
           kind: "sync.users",
-          status: "done",
-          attempts: 1,
-          max_attempts: 3,
           detail: "Synced 7 people from plex.tv",
-          error: null,
-          created_at: "2026-07-28T10:00:00Z",
           started_at: "2026-07-28T10:00:00Z",
           finished_at: "2026-07-28T10:00:04Z",
-        },
+        }),
       }),
     ]);
     renderPage();
@@ -646,18 +608,14 @@ describe("JobsPage — sync check", () => {
         label: "Sync people from Plex",
         total: 3,
         failed: 1,
-        last: {
+        last: jobRecord({
           id: 9,
           kind: "sync.users",
           status: "failed",
           attempts: 3,
-          max_attempts: 3,
           detail: "",
           error: "ConnectError: plex.tv unreachable",
-          created_at: "2026-07-28T10:00:00Z",
-          started_at: null,
-          finished_at: null,
-        },
+        }),
       }),
     ]);
     renderPage();
@@ -679,18 +637,11 @@ describe("JobsPage — sync check", () => {
       entry("sync.users", { label: "Sync people from Plex", total: 2 }),
     ]);
     getJobs.mockResolvedValue([
-      {
+      jobRecord({
         id: 9,
         kind: "sync.users",
-        status: "done",
-        attempts: 1,
-        max_attempts: 3,
         detail: "Synced 7 people from plex.tv",
-        error: null,
-        created_at: "2026-07-28T10:00:00Z",
-        started_at: null,
-        finished_at: null,
-      },
+      }),
     ]);
     renderPage();
 
@@ -715,17 +666,10 @@ describe("JobsPage — sync check", () => {
 
   it("pages back through a job's history, 50 runs at a time", async () => {
     getJobCatalog.mockResolvedValue([entry("sync.users", { label: "Sync people from Plex", total: 51 })]);
-    const run = (id: number) => ({
+    const run = (id: number) => jobRecord({
       id,
       kind: "sync.users",
-      status: "done",
-      attempts: 1,
-      max_attempts: 3,
       detail: `run number ${id}`,
-      error: null,
-      created_at: "2026-07-28T10:00:00Z",
-      started_at: null,
-      finished_at: null,
     });
     getJobs.mockImplementation((...args: unknown[]) =>
       Promise.resolve(args[4] === 2 ? [run(1)] : Array.from({ length: 50 }, (_, i) => run(51 - i))),
@@ -749,17 +693,10 @@ describe("JobsPage — sync check", () => {
     getJobs.mockImplementation((...args: unknown[]) =>
       args[4] === undefined
         ? Promise.resolve(
-            Array.from({ length: 50 }, (_, i) => ({
+            Array.from({ length: 50 }, (_, i) => jobRecord({
               id: 60 - i,
               kind: "sync.users",
-              status: "done",
-              attempts: 1,
-              max_attempts: 3,
               detail: `run number ${60 - i}`,
-              error: null,
-              created_at: "2026-07-28T10:00:00Z",
-              started_at: null,
-              finished_at: null,
             })),
           )
         : Promise.reject(new Error("offline")),
@@ -782,11 +719,7 @@ describe("JobsPage — sync check", () => {
         manual: false,
         trigger: "Queued when you disable someone.",
         // Has actually RUN, so it gets a row of its own rather than the disclosure below.
-        last: {
-          status: "done",
-          created_at: "2026-08-01T03:31:00Z",
-          detail: "",
-        },
+        last: jobRecord({ kind: "user.cleanup", created_at: "2026-08-01T03:31:00Z" }),
       }),
     ]);
     renderPage();
@@ -816,11 +749,7 @@ describe("JobsPage — sync check", () => {
       entry("user.cleanup", {
         label: "Remove a disabled person's rows",
         manual: false,
-        last: {
-          status: "done",
-          created_at: "2026-08-01T03:31:00Z",
-          detail: "",
-        },
+        last: jobRecord({ kind: "user.cleanup", created_at: "2026-08-01T03:31:00Z" }),
       }),
       entry("watch.credit", {
         label: "Credit a finished playback",
@@ -871,7 +800,7 @@ describe("JobsPage — sync check", () => {
       ...CATALOG,
       entry("example.invented", { label: "An invented job", schedule_setting: "example.invented_cron" }),
     ]);
-    runJob.mockResolvedValue({ id: 3, kind: "example.invented", status: "queued" });
+    runJob.mockResolvedValue(jobResult({ id: 3, kind: "example.invented", status: "queued" }));
     renderPage();
 
     const row = await screen.findByTestId("job-example.invented");
@@ -885,11 +814,11 @@ describe("JobsPage — sync check", () => {
     expect(await within(row).findByRole("button", { name: /Daily/ })).toBeInTheDocument();
   });
 
-  it("says the job that shows and hides rows changes Plex", async () => {
+  it("says the job that shows and hides rows can delete one, since it runs the same sweep", async () => {
     renderPage();
 
     const row = await screen.findByTestId("job-rows.visibility");
-    expect(within(row).getByText("Changes Plex")).toBeInTheDocument();
+    expect(within(row).getByText("Can delete")).toBeInTheDocument();
   });
 
   it("says why a job would not start", async () => {
@@ -905,15 +834,11 @@ describe("JobsPage — sync check", () => {
     // It is `manual: true`, so the "Automatic" group filters it out — and it used to be missing from
     // the hardcoded "Run now" list as well. Its counts still fed the page totals, so a failed prune
     // showed "1 failed" in the header with no row anywhere to click.
-    runJob.mockResolvedValue({
+    runJob.mockResolvedValue(jobResult({
       id: 7,
       kind: "maintenance.prune",
-      status: "done",
       detail: "Pruned 4 run(s), 0 audit event(s) and 12 expired cache row(s)",
-      error: null,
-      fixed: [],
-      orphans: [],
-    });
+    }));
     renderPage();
 
     await userEvent.click(
@@ -935,18 +860,14 @@ describe("JobsPage — sync check", () => {
         label: "Clear out old records",
         total: 2,
         failed: 1,
-        last: {
+        last: jobRecord({
           id: 9,
           kind: "maintenance.prune",
           status: "failed",
           attempts: 3,
-          max_attempts: 3,
           detail: "",
           error: "OperationalError: database is locked",
-          created_at: "2026-07-28T10:00:00Z",
-          started_at: null,
-          finished_at: null,
-        },
+        }),
       }),
     ]);
     renderPage();
@@ -969,7 +890,10 @@ describe("JobsPage — sync check", () => {
     const destructive = await screen.findByTestId("job-sync.check");
     expect(within(destructive).getByText("Can delete")).toBeInTheDocument();
 
-    const writes = await screen.findByTestId("job-privacy.sync");
+    // The privacy sync removes a row no share filter can hide.
+    const sync = await screen.findByTestId("job-privacy.sync");
+    expect(within(sync).getByText("Can delete")).toBeInTheDocument();
+    const writes = await screen.findByTestId("job-sync.users");
     expect(within(writes).getByText("Changes Plex")).toBeInTheDocument();
 
     // The three that never touch Plex carry no tag — which is what the group's note promises.
@@ -1002,7 +926,7 @@ describe("JobsPage — sync check", () => {
         /Nothing is deleted until you read the preview/i,
       ),
     ).toBeVisible();
-    // Only the destructive tag earns a permanent line; the two "Changes Plex" rows stay one line.
+    // Only the check earns a permanent line: nothing else waits for a second press.
     const writes = await screen.findByTestId("job-privacy.sync");
     expect(within(writes).queryByText(/Nothing is deleted/i)).toBeNull();
   });
@@ -1031,7 +955,7 @@ describe("JobsPage — sync check", () => {
   it("reserves no space under a row until that job has something to report", async () => {
     // The live slot sits in a PADDED wrapper. Passing an element whose children are all conditional
     // makes it always truthy, so every row carried a strip of dead space before anything had run.
-    syncUsers.mockResolvedValue({ added: 1, updated: 0, total: 7 });
+    syncUsers.mockResolvedValue({ added: 1, updated: 0, total: 7, queued: false });
     renderPage();
 
     const row = await screen.findByTestId("job-sync.users");
@@ -1047,18 +971,11 @@ describe("JobsPage — sync check", () => {
     // The two questions are different: "is the roster sync healthy?" is per-job, "what has my
     // server been doing?" is chronological. The old page answered only the first.
     getJobs.mockResolvedValue([
-      {
+      jobRecord({
         id: 9,
         kind: "privacy.sync",
-        status: "done",
-        attempts: 1,
-        max_attempts: 3,
         detail: "Share filters merged for every account",
-        error: null,
-        created_at: "2026-07-28T10:00:00Z",
-        started_at: null,
-        finished_at: null,
-      },
+      }),
     ]);
     renderActivity();
 
@@ -1118,14 +1035,9 @@ describe("JobsPage — one place for everything on a timer", () => {
     // carries its own next-run, so a separate tab meant two places each holding half the answer.
     renderActivity();
 
-    expect(
-      await screen.findByRole("tab", { name: "Jobs" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("tab", { name: "Job history" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: "Timeline" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Timeline" })).toBeNull();
+    await screen.findByRole("tab", { name: "Jobs" });
+    const views = within(screen.getByRole("tablist", { name: "Activity" })).getAllByRole("tab");
+    expect(views.map((tab) => tab.textContent)).toEqual(["Jobs", "Job history", "Log", "Changes on Plex"]);
   });
 
   it("lists row schedules in the Jobs list itself", async () => {
@@ -1170,7 +1082,7 @@ describe("JobsPage — one place for everything on a timer", () => {
 
 describe("JobsPage — the schedule panel for a job you can switch off", () => {
   /** The drift check as /api/schedule reports it: `cron` is the EFFECTIVE one, defaults resolved. */
-  function scheduleWithCheck(cron: string) {
+  function scheduleWithCheck(cron: string): ScheduleResponse {
     return {
       jobs: [
         {
@@ -1232,7 +1144,7 @@ describe("JobsPage — the schedule panel for a job you can switch off", () => {
       ],
     });
     listCollections.mockResolvedValue([
-      { id: 7, slug: "theme_emoji_theme", name: "{theme_emoji} {theme}", theme_name: "Heist films", theme_emoji: "💎" },
+      fullCollection({ id: 7, slug: "theme_emoji_theme", name: "{theme_emoji} {theme}", theme_name: "Heist films", theme_emoji: "💎" }),
     ]);
     renderPage();
 
@@ -1276,7 +1188,7 @@ describe("JobsPage — the schedule panel for a job you can switch off", () => {
     // SPA cannot know 05:45 on its own — a second copy of the server's DEFAULT_CRONS is how the
     // drift check came to be documented as off-by-default while it ran nightly.
     getSchedule.mockResolvedValue({
-      jobs: [{ ...scheduleWithCheck("").jobs[0], default_cron: "30 2 * * *" }],
+      jobs: [{ ...scheduleWithCheck("").jobs[0]!, default_cron: "30 2 * * *" }],
       rows: [],
     });
     renderPage();
@@ -1431,48 +1343,33 @@ describe("JobsPage — the failure count has to lead somewhere", () => {
       label: "Privacy sync",
       failed: 8,
       total: 200,
-      last: {
+      last: jobRecord({
         id: 779,
         kind: "privacy.sync",
-        status: "done",
-        attempts: 1,
-        max_attempts: 3,
         detail: "Share filters merged for every account",
-        error: null,
         created_at: "2026-08-16T21:30:00Z",
-        started_at: null,
-        finished_at: null,
-      },
+      }),
     }),
   ];
 
   /** What an unfiltered fetch returns: recent, healthy, and hiding nothing useful. */
-  const RECENT_SUCCESS = {
+  const RECENT_SUCCESS = jobRecord({
     id: 779,
     kind: "privacy.sync",
-    status: "done",
-    attempts: 1,
-    max_attempts: 3,
     detail: "Share filters merged for every account",
-    error: null,
     created_at: "2026-08-16T21:30:00Z",
-    started_at: null,
-    finished_at: null,
-  };
+  });
 
-  const OLD_FAILURE = {
+  const OLD_FAILURE = jobRecord({
     id: 596,
     kind: "privacy.sync",
     status: "failed",
     attempts: 3,
-    max_attempts: 3,
-    detail: null,
+    detail: "",
     error:
       "ConnectionError: Failed to establish a new connection: No route to host",
     created_at: "2026-08-14T06:30:00Z",
-    started_at: null,
-    finished_at: null,
-  };
+  });
 
   it("makes the failure count a way in, not a label", async () => {
     // The badge was a bare <span> while its "N running" sibling was a button. Nothing else on the
@@ -1503,12 +1400,12 @@ describe("JobsPage — the failure count has to lead somewhere", () => {
     // end it replaced, and only a mock that can tell the two requests apart can catch it.
     getJobCatalog.mockResolvedValue(HEALTHY_LOOKING_BUT_FAILED);
     getJobs.mockImplementation(
-      (_kind: string | undefined, _limit: number, status?: string) =>
+      (_kind, _limit, status) =>
         Promise.resolve(status === "failed" ? [OLD_FAILURE] : [RECENT_SUCCESS]),
     );
     renderActivity("/activity?tab=jobs&view=activity&filter=failed");
 
     expect(await screen.findByText(/No route to host/i)).toBeInTheDocument();
-    expect(screen.queryByText(/that's the good outcome/i)).toBeNull();
+    expect(screen.queryByText(/No failed jobs/)).toBeNull();
   });
 });

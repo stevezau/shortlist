@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from sqlalchemy.orm import Session
 
 from shortlist.engine.history import WatchKey, derive_seeds, group_watches, ratings_policy
-from shortlist.engine.models import RowSpec, Seed, UserProfile
+from shortlist.engine.models import RowSpec, Seed, TitleKey, UserProfile
 from shortlist.engine.rows import effective_max_seeds, media_filter, seed_cycle_offset, wide_taste_applies
 from shortlist.engine.taste import HistoryMix, history_mix
 from shortlist.server.db.models import Collection, CollectionUserOverride, User
@@ -23,7 +23,7 @@ class NotFoundError(LookupError):
 def _item(seed: Seed, years: dict[WatchKey, int | None]) -> dict:
     return {
         "title": seed.title,
-        "year": years.get((seed.media_type, seed.tmdb_id)),
+        "year": years.get(TitleKey(seed.tmdb_id, seed.media_type)),
         "media_type": seed.media_type.value,
         "tmdb_id": seed.tmdb_id,
     }

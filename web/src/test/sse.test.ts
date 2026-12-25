@@ -71,6 +71,16 @@ describe("useSSE", () => {
     expect(onSyncFinished).toHaveBeenCalledExactlyOnceWith(finished);
   });
 
+  it("dispatches uninstall.progress to its handler", () => {
+    const onUninstallProgress = vi.fn();
+    renderHook(() => useSSE({ onUninstallProgress }));
+
+    const step = { label: "Restored sam's sharing" };
+    act(() => latestSource().emit("uninstall.progress", step));
+
+    expect(onUninstallProgress).toHaveBeenCalledExactlyOnceWith(step);
+  });
+
   it("tells subscribers of a reconnect on every hello after the first", () => {
     const onReconnect = vi.fn();
     renderHook(() => useSSE({ onReconnect }));

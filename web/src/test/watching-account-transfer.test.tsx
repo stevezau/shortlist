@@ -194,6 +194,15 @@ describe("TransferSteps when the copy would remove things", () => {
     expect(screen.getByText("Alien")).toBeInTheDocument();
   });
 
+  it.each([
+    [1, "This also un-ticks 1 title"],
+    [3, "This also un-ticks 3 titles"],
+  ])("counts %i removal in titles", async (unmarks, sentence) => {
+    await preview({ unmarks, removals_preview: ["Jaws"] });
+
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+  });
+
   it("blocks the real run until the removals are acknowledged", async () => {
     await preview({ unmarks: 3, removals_preview: ["Jaws"] });
 
@@ -714,6 +723,8 @@ describe("TransferSteps does not contradict itself", () => {
     );
 
     expect(await screen.findByText(/safe mode is on/i)).toBeInTheDocument();
+    // Safe mode has no control in Settings, so the notice must name what does switch it off.
+    expect(screen.getByText("SHORTLIST_DRY_RUN")).toBeInTheDocument();
     // The banner is only half the fix. Keying the reset on the LOCAL `dryRun` also wiped the
     // preview and re-disabled the button, so the page told you safe mode was on AND threw away the
     // preview you would need to try again once it was off. Asserting the sentence alone passed with

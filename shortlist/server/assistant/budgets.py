@@ -12,7 +12,7 @@ class AssistantBudget(Base):
     __tablename__ = "assistant_budgets"
 
     grant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    provider_calls_reserved: Mapped[int] = mapped_column(Integer, default=0)
+    provider_calls_reserved: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 def reserve_provider_calls(session: Session, grant_id: str, *, requested: int, limit: int) -> None:
@@ -21,7 +21,7 @@ def reserve_provider_calls(session: Session, grant_id: str, *, requested: int, l
     This limits dispatch count across the grant's lifetime, not currency. SDK
     retries must be disabled by consumers so one reservation is one paid request.
     """
-    from .policy import ChangeError
+    from shortlist.server.assistant.policy import ChangeError
 
     if requested == 0:
         return

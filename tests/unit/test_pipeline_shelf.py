@@ -11,6 +11,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 import shortlist.engine.pipeline as pipeline_mod
+from shortlist.engine.clients.plex_pms import ShelfWriteError
 from shortlist.engine.clients.tmdb import NullCache
 from shortlist.engine.context import EngineContext
 from shortlist.engine.delivery import (
@@ -817,9 +818,27 @@ class TestShelfOrderFailureIsAudited:
 
         assert len(report.hub_orderings) == 1, "a failed shelf write must leave a record"
         entry = report.hub_orderings[0]
-        assert entry["library"] == "Movies"
-        assert entry["placed"] is False
-        assert "RuntimeError" in entry["reason"]
+        assert entry.library == "Movies"
+        assert entry.placed is False
+        assert "RuntimeError" in entry.reason
+
+    @pytest.mark.parametrize(
+        ("error", "moves"), [(ShelfWriteError(2), 2), (RuntimeError("plex 500"), None)], ids=["counted", "unknown"]
+    )
+    def test_the_failure_record_carries_the_move_count_or_says_it_is_unknown(self, error, moves):
+        from types import SimpleNamespace
+
+        from shortlist.engine.pipeline import _apply_placement
+
+        def fail(*args, **kwargs):
+            raise error from RuntimeError("boom")
+
+        ctx = placement_ctx(fail)
+        report = run_report()
+
+        _apply_placement(ctx, report, SimpleNamespace(title="Movies", key=1), [("rows", {11})])
+
+        assert [entry.repositioned for entry in report.hub_orderings] == [moves]
 
     def test_a_pass_that_moved_only_foreign_hubs_is_still_audited(self):
         """The audit used to be gated on `moved`, which holds OUR row titles only.
@@ -841,7 +860,7 @@ class TestShelfOrderFailureIsAudited:
         _apply_placement(ctx, report, SimpleNamespace(title="Movies", key=1), [("rows", {11})])
 
         assert len(report.hub_orderings) == 1, "three hub moves went to Plex with no audit record"
-        assert report.hub_orderings[0]["repositioned"] == 3
+        assert report.hub_orderings[0].repositioned == 3
 
     def test_a_pass_that_wrote_moves_and_did_not_converge_is_still_audited(self):
         """The `verified: False` shape — moves accepted by Plex and not applied, which is the exact
@@ -857,7 +876,7 @@ class TestShelfOrderFailureIsAudited:
         _apply_placement(ctx, report, SimpleNamespace(title="Movies", key=1), [("rows", {11})])
 
         assert len(report.hub_orderings) == 1
-        assert report.hub_orderings[0]["verified"] is False
+        assert report.hub_orderings[0].verified is False
 
     def test_a_pass_with_nothing_to_do_records_nothing(self):
         """The other half of the gate. A settled shelf must stay silent, or the events feed fills with
@@ -1112,8 +1131,8 @@ class TestShelfSequence:
 
         assert seq == []
         assert len(report.hub_orderings) == 1
-        assert report.hub_orderings[0]["placed"] is False
-        assert "delivery ledger" in report.hub_orderings[0]["reason"]
+        assert report.hub_orderings[0].placed is False
+        assert "delivery ledger" in report.hub_orderings[0].reason
 
     def test_two_rows_pointing_at_each_other_fall_back_to_row_order(self):
         """A loop cannot be honoured. Dropping the rows instead would let them sink to the bottom."""
@@ -1131,9 +1150,9 @@ class TestShelfSequence:
         # from the UI (plex-safety rule 10). This was a container-log warning and nothing else.
         assert len(report.hub_orderings) == 1, report.hub_orderings
         entry = report.hub_orderings[0]
-        assert entry["placed"] is False
-        assert "loop" in entry["reason"]
-        assert "a" in entry["row"] and "b" in entry["row"], entry["row"]
+        assert entry.placed is False
+        assert "loop" in entry.reason
+        assert "a" in entry.row and "b" in entry.row, entry.row
 
     def test_one_anchor_named_by_two_rows_is_marked_for_each_of_them(self):
         """The marker repeats on purpose. It used to be emitted once and the second row's block simply

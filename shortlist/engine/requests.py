@@ -49,7 +49,7 @@ from shortlist.engine.models import (
     TitleKey,
 )
 from shortlist.engine.request_alloc import allocate
-from shortlist.engine.request_holds import HOLD_REASON_PREFIX, hold_reason
+from shortlist.engine.request_holds import HOLD_REASON_PREFIX, held_detail, hold_reason
 from shortlist.engine.show_seasons import tmdb_request_seasons, tmdb_season_airing
 
 AcquisitionGuard = Callable[
@@ -132,7 +132,7 @@ DemandMap = dict[TitleKey, MissingTitle]
 RowDemand = dict[str, DemandMap]
 
 
-def wanted_count(row_demands: Iterable[DemandMap], handled: set[tuple[int, str]]) -> int:
+def wanted_count(row_demands: Iterable[DemandMap], handled: set[TitleKey]) -> int:
     """How many titles the owner is missing: distinct across rows, and net of the ones already handled.
 
     DISTINCT, not a sum over rows: a title two rows want is one title the owner does not have. The live
@@ -140,7 +140,7 @@ def wanted_count(row_demands: Iterable[DemandMap], handled: set[tuple[int, str]]
 
     Args:
         row_demands: Each row's demand map.
-        handled: ``(tmdb_id, str(media_type))`` of titles already requested or turned down.
+        handled: Titles already requested or turned down.
     """
     return len({key for demand in row_demands for key in demand if key not in handled})
 
@@ -500,7 +500,7 @@ def _auto_eligible(
             else:
                 reason = "on an Arr exclusion list"
         elif hold := (holds or {}).get(m.key):
-            reason = f"held by your request filter: {hold}"
+            reason = held_detail(hold)
         elif m.demand < cfg.auto_min_demand:
             reason = f"demand below auto_min_demand ({cfg.auto_min_demand})"
         elif m.rating < cfg.auto_min_rating:
@@ -1078,8 +1078,8 @@ def _apply_arr_state(
     if sonarr and want_shows:
         show_present, show_present_tmdb = _fetch_or_empty(sonarr.library_ids, (set(), set()))
         show_excluded = _fetch_or_empty(sonarr.excluded_tvdb_ids, set())
-    arr_present: set[TitleKey] = {(MediaType.MOVIE, tid) for tid in movie_present}
-    arr_present |= {(MediaType.SHOW, tid) for tid in show_present_tmdb}
+    arr_present: set[TitleKey] = {TitleKey(tid, MediaType.MOVIE) for tid in movie_present}
+    arr_present |= {TitleKey(tid, MediaType.SHOW) for tid in show_present_tmdb}
 
     kept: list[MissingTitle] = []
     dropped = 0
@@ -1137,17 +1137,16 @@ def _apply_seerr_state(
         # a shape it cannot parse must not be the one thing in this function that fails the request
         # pass — the whole point here is that a reconcile problem costs a redundant request, never a
         # run.
-        blocked = seerr.blocklisted()
+        blocklisted = seerr.blocklisted()
     except SeerrError as e:
         logger.warning("Overseerr state fetch failed, skipping that check this run: {}", e)
         return pool, 0, set()
-    # The client spells the media type as `MediaType`'s own values, and no others.
-    known = {(MediaType(kind), tmdb_id) for kind, tmdb_id in state}
+    known = set(state)
     kept: list[MissingTitle] = []
     for m in pool:
         if m.key in known:
             continue
-        if m.key in blocked:
+        if m.key in blocklisted:
             m.excluded = True
         kept.append(m)
     return kept, len(pool) - len(kept), known

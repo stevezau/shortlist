@@ -170,7 +170,7 @@ const RUN_12: Run = {
   started_at: "2026-10-03T02:30:00+00:00",
   began_at: "2026-10-03T02:30:00+00:00",
   finished_at: "2026-10-03T02:32:00+00:00",
-  status: "done",
+  status: "ok",
   trigger: "schedule",
   dry_run: false,
   error: null,

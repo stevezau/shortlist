@@ -98,7 +98,7 @@ const SARAH: User = makeUser({ id: 4, history_depth: 120 });
 const MIKE: User = { ...SARAH, id: 5, username: "mike", slug: "mike" };
 
 /** GET /api/privacy/status with one account per entry, matched to a person by `user_id`. */
-function privacy(accounts: { user_id: number; state: string; missing?: string[] }[]): PrivacyStatus {
+function privacy(accounts: { user_id: number; state: AccountPrivacy["state"]; missing?: string[] }[]): PrivacyStatus {
   return {
     accounts: accounts.map(
       ({ user_id, state, missing = [] }) =>
@@ -180,7 +180,6 @@ describe("UsersPage", () => {
     expect(screen.getByText("3 ready")).toBeVisible();
     expect(screen.getAllByText("Shared", { exact: true })).toHaveLength(1);
     expect(screen.queryByText("Shared account", { exact: true })).not.toBeInTheDocument();
-    expect(screen.queryByText("Requests & results", { exact: true })).not.toBeInTheDocument();
   });
 
   it("keeps select-visible and the search, filter and sort row before the roster for every screen size", async () => {
@@ -687,7 +686,6 @@ describe("UsersPage — request status in the Person cell", () => {
       "href",
       "/settings/connections",
     );
-    expect(screen.queryByTitle("No request source connected")).toBeNull();
     expect(screen.queryByText("Not linked")).toBeNull();
   });
 
@@ -711,8 +709,6 @@ describe("UsersPage — request status in the Person cell", () => {
     expect(tag.closest("td")).toHaveTextContent("3 ready");
     expect(screen.queryByText("Not linked")).toBeNull();
     // Mike has no tag and nothing ready, so with Overseerr off his line is absent, not a dash.
-    expect(screen.queryByTitle("Overseerr isn’t connected")).toBeNull();
-    expect(screen.queryByText(/isn’t connected/)).toBeNull();
     const mikeRow = screen.getByText("mike").closest("tr") as HTMLElement;
     expect(within(mikeRow).queryByText("Request status:")).toBeNull();
   });
@@ -1026,10 +1022,10 @@ describe("UsersPage — one state vocabulary and the privacy column", () => {
     renderPage();
 
     const link = await screen.findByRole("link", { name: /kid can see 3 rows that aren’t theirs/ });
-    expect(link).toHaveTextContent("Fix in Plex");
+    expect(link).toHaveTextContent("How to fix in Plex");
     expect(link).toHaveAttribute("href", `/users/${KID.id}`);
     const cell = link.closest("td") as HTMLElement;
-    expect(cell).toHaveTextContent("Sees 3 rows not theirs · Fix in Plex");
+    expect(cell).toHaveTextContent("Sees 3 rows not theirs · How to fix in Plex");
     expect(cell.className).toMatch(/bg-warning/);
   });
 

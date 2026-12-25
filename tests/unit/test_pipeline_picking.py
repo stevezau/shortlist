@@ -21,7 +21,7 @@ from shortlist.engine.models import (
     RowSpec,
     UserProfile,
 )
-from shortlist.engine.rows import RowPolicy, _rating_key_resolver, _too_loose
+from shortlist.engine.rows import RowPolicy, _rating_key_resolver, _too_loose, row_recipe
 from tests.conftest import fake_media_item, make_profile, make_watched, plextv_user
 from tests.unit.pipeline_support import (
     _ranked,
@@ -602,7 +602,7 @@ class TestSeedCycling:
 
     def test_the_cycle_offset_survives_a_restart(self):
         """A per-process-salted `hash` would re-phase every restart, so a row would re-pick its seed
-        and rebuild on every run — the same reason `_is_refresh_night` uses crc32."""
+        and rebuild on every run — the same reason `is_refresh_night` uses crc32."""
         import zlib
 
         from shortlist.engine.rows import seed_cycle_offset
@@ -1153,6 +1153,25 @@ class TestTheTraceShowsWhyATitleWonOrLost:
 
         assert rets[10]["age_weight"] < 0.2, f"stamped at the server's weight, not the row's: {rets[10]}"
 
+    def test_a_title_their_restrictions_hide_says_so(self, ctx: EngineContext, mock_plextv):
+        self._ctx(ctx, recency=0.0)
+        ctx.token_for_user = lambda user: "sarah-token"
+        ctx.plex.visible_to.side_effect = lambda token, keys: {k for k in keys if k != 2010}
+
+        rets = self._returns(ctx, mock_plextv)
+
+        assert rets[10]["fate"] == "hidden_by_their_restrictions"
+        assert rets[20]["fate"] == "kept"
+
+    def test_a_title_outside_the_rows_limits_says_so(self, ctx: EngineContext, mock_plextv):
+        self._ctx(ctx, recency=0.0)
+        ctx.config.rows = [RowSpec(slug="picked", name_template="", size=2, media="movie", max_year=2000)]
+
+        rets = self._returns(ctx, mock_plextv)
+
+        assert rets[20]["fate"] == "outside_row_limits"
+        assert rets[10]["fate"] == "kept"
+
 
 class TestRowLimitsRecipe:
     """#138 phase 2: limits join the recipe only when set, so no existing row rebuilds on upgrade."""
@@ -1315,6 +1334,79 @@ class TestLimitsReachRewatchAndColdStart:
         assert (101, MediaType.MOVIE) in {c.args for c in ctx.tmdb.details.call_args_list}
 
 
+class TestAColdStartRowKeepsThePersonsRules:
+    """A cold-start list is built outside the candidate pool, so the pool's rules never reached it: a finished
+    film in a "0% watched" row, and a horror film in the row of someone whose exclusion keeps horror out."""
+
+    RUN_DAY = date(2026, 6, 15).toordinal()
+    TOP: ClassVar = [100, 101, 102, 103, 104, 105]
+    HORROR = 27
+
+    def _cold(self, ctx: EngineContext, mock_plextv, *, watched=(), excluded=(), **spec_kw) -> list[Pick]:
+        movies = MagicMock(type="movie", key="1", title="Movies")
+        _serve_libraries(ctx, movies)
+        ctx.delivery_sections = [movies]
+        ctx.plex.build_library_index.return_value = {tid: 9000 + tid for tid in self.TOP}
+        ctx.plex.top_rated.side_effect = lambda section, n: [
+            (tid, fake_media_item(9000 + tid, f"Top{tid}", tmdb_id=tid)) for tid in self.TOP[:n]
+        ]
+        ctx.tmdb.genre_names.return_value = {18: "Drama", self.HORROR: "Horror"}
+        ctx.history_source.fetch.return_value = [make_watched(f"Top{t}", days_ago=90, tmdb_id=t) for t in watched]
+        ctx.config.min_history = 5
+        ctx.config.rows = [RowSpec(slug="picked", name_template="Picked", size=3, media="movie", **spec_kw)]
+        ctx.run_day = self.RUN_DAY
+        mock_plextv.users = [plextv_user(100, "sarah")]
+        profile = make_profile("sarah", account_id=100, excluded_genres=set(excluded))
+        return pipeline_mod.run(ctx, [profile]).users[0].picks
+
+    def test_a_watched_title_is_replaced_and_the_row_stays_full(self, ctx, mock_plextv):
+        picks = self._cold(ctx, mock_plextv, watched=[100])
+
+        assert [p.tmdb_id for p in picks] == [101, 102, 103]
+
+    def test_a_row_that_allows_watched_titles_keeps_them(self, ctx, mock_plextv):
+        picks = self._cold(ctx, mock_plextv, watched=[100], watched_pct=1.0)
+
+        assert [p.tmdb_id for p in picks] == [100, 101, 102]
+
+    def test_a_rewatch_row_leads_with_what_they_finished_and_fills_the_rest(self, ctx, mock_plextv):
+        picks = self._cold(ctx, mock_plextv, watched=[100], rewatch=True)
+
+        assert [p.tmdb_id for p in picks] == [100, 101, 102]
+
+    def test_an_excluded_genre_is_left_out(self, ctx, mock_plextv):
+        ctx.tmdb.genre_ids_for.side_effect = lambda tid, mt: [self.HORROR] if tid == 100 else [18]
+
+        picks = self._cold(ctx, mock_plextv, excluded=["horror"])
+
+        assert [p.tmdb_id for p in picks] == [101, 102, 103]
+
+    def test_titles_whose_genres_cannot_be_read_are_not_delivered(self, ctx, mock_plextv):
+        ctx.tmdb.genre_ids_for.side_effect = RuntimeError("TMDB down")
+
+        assert self._cold(ctx, mock_plextv, excluded=["horror"]) == []
+
+    def test_cold_picks_record_what_they_were_built_under(self, ctx, mock_plextv):
+        picks = self._cold(ctx, mock_plextv)
+
+        assert picks and all(p.recipe for p in picks)
+
+
+class TestExcludedGenresRebuildARow:
+    """A genre excluded after a row was built must not wait for the row's refresh night."""
+
+    def _recipe(self, ctx: EngineContext, *excluded: str) -> str:
+        user = make_profile("sarah", account_id=100, excluded_genres=set(excluded))
+        return row_recipe(_policy(ctx, user), RowSpec(slug="picked", name_template="Picked", size=5))
+
+    def test_excluding_a_genre_changes_the_recipe_whatever_its_case(self, ctx: EngineContext):
+        assert self._recipe(ctx, "Horror") != self._recipe(ctx)
+        assert self._recipe(ctx, "Horror") == self._recipe(ctx, "horror")
+
+    def test_nobody_else_gets_a_new_recipe_part(self, ctx: EngineContext):
+        assert "nogenre" not in self._recipe(ctx)
+
+
 class TestLimitsAndRequestDemand:
     """A title a row's limits would never show must not be credited to that row's request tag."""
 
@@ -1367,7 +1459,7 @@ class TestLimitsAndRequestDemand:
         """A title already requested or turned down is not wanted, on the progress line or in the record."""
         emitted = []
         ctx.progress = lambda slug, stage, counts, reason: emitted.append((stage, counts))
-        ctx.handled_requests = {(30, "movie")}
+        ctx.handled_requests = {(30, MediaType.MOVIE)}
         real = pipeline_mod.requests_mod.request_missing
         recorded = []
 
@@ -1417,7 +1509,7 @@ class TestTheInboxNamesTheRowThatWanted:
         pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
 
         (row,) = captured["demand"]
-        assert [why.row for why in row.demand[(MediaType.MOVIE, 30)].why] == ["Tonight's picks"]
+        assert [why.row for why in row.demand[(30, MediaType.MOVIE)].why] == ["Tonight's picks"]
 
 
 class TestRowsDifferingOnlyByLimitsShareOneGather:
@@ -1685,7 +1777,7 @@ class TestTheLooseTitleFloor:
     def test_only_a_title_nothing_else_vouches_for_is_refused(self, sources, named, refused):
         candidate = Candidate(tmdb_id=1, title="T", media_type=MediaType.MOVIE, affinity=0.2, sources=sources)
 
-        assert _too_loose(candidate, frozenset({(MediaType.MOVIE, 1)}) if named else frozenset()) is refused
+        assert _too_loose(candidate, frozenset({(1, MediaType.MOVIE)}) if named else frozenset()) is refused
 
 
 class TestARankingFault:
@@ -1845,6 +1937,8 @@ class TestAHalfReadRequestLedger:
         report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
 
         assert report.users[0].picks == []
+        # Recorded, so an early update does not take this run as having dealt with the request.
+        assert {entry["decision"] for entry in report.users[0].trace["selection"]} == {"sources_unreadable"}
         ctx.plex.create_collection.assert_not_called()
         ctx.plex.set_items.assert_not_called()
         ctx.plex.delete_owned_collection.assert_not_called()

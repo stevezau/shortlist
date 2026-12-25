@@ -34,6 +34,7 @@ import type {
   ApiTokenCreated,
   ApiTokenStatus,
   AssistantConsentFlow,
+  AssistantChangeApproved,
   AssistantChangeReview,
   AssistantCredentialCreated,
   AssistantGrant,
@@ -382,6 +383,7 @@ export const api = {
     csrf_token: string;
     approved: boolean;
     grant_id: string | null;
+    new_connection?: { name: string; access_role: "view" | "manage" };
   }): Promise<AssistantConsentDecided> =>
     request("/assistant/oauth/consent", {
       method: "POST",
@@ -391,7 +393,7 @@ export const api = {
   getAssistantChange: (changeId: string): Promise<AssistantChangeReview> =>
     request(`/api/assistant/changes/${encodeURIComponent(changeId)}`),
 
-  approveAssistantChange: (changeId: string): Promise<Record<string, unknown>> =>
+  approveAssistantChange: (changeId: string): Promise<AssistantChangeApproved> =>
     request(`/api/assistant/changes/${encodeURIComponent(changeId)}/approve`, {
       method: "POST",
     }),
@@ -645,11 +647,12 @@ export const api = {
     level: string;
     q: string;
     limit: number;
+    context: number;
   }): Promise<LogPage> =>
     request(
       `/api/system/logs?level=${encodeURIComponent(params.level)}&q=${encodeURIComponent(
         params.q,
-      )}&limit=${params.limit}`,
+      )}&limit=${params.limit}&context=${params.context}`,
     ),
 
   /** Where the browser downloads the redacted log zip from (a plain link — the session cookie

@@ -1,9 +1,10 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { queryKeys } from "@/lib/queries";
 import { UserDetailBody } from "@/pages/user-detail";
 import type * as ApiModule from "@/lib/api";
-import type { PrivacyStatus, User, UserRow } from "@/lib/types";
+import type { AccountPrivacy, PrivacyStatus, User, UserRow } from "@/lib/types";
 import { renderWithProviders } from "@/test/render-app";
 import { accountPrivacy, privacyReading, userPick, userRow } from "@/test/user-detail-fixtures";
 import { makeUser } from "@/test/user-fixtures";
@@ -40,7 +41,7 @@ function renderBody(user: User) {
   return renderWithProviders(<UserDetailBody user={user} />);
 }
 
-const kidReading = (state: string, missing: string[]) =>
+const kidReading = (state: AccountPrivacy["state"], missing: string[]) =>
   privacyReading({ accounts: [accountPrivacy({ user_id: 2, user: "kid", state, missing })] });
 
 beforeEach(() => {
@@ -179,9 +180,11 @@ describe("an Off person's page", () => {
 
   it("shows no profile banner on a profiled account nothing is exposed on", async () => {
     privacyStatus.current = kidReading("hiding", []);
-    renderBody({ ...KID, enabled: true, restricted: false, unhidden_rows: 0 });
+    const { client } = renderBody({ ...KID, enabled: true, restricted: false, unhidden_rows: 0 });
 
     await screen.findByText("Title 1");
+    // The banner also draws nothing while the privacy reading is pending, so wait for the reading itself.
+    await waitFor(() => expect(client.getQueryState(queryKeys.privacyStatus)?.status).toBe("success"));
     expect(screen.queryByTestId("profile-exposure-banner")).toBeNull();
   });
 

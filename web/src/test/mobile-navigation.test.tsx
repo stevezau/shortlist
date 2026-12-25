@@ -10,17 +10,18 @@ import type * as ApiModule from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
 import type { AccountPrivacy, PrivacyStatus } from "@/lib/types";
 
-const getPrivacyStatus = vi.fn<() => Promise<PrivacyStatus>>();
-const getSettings = vi.fn<() => Promise<Record<string, unknown>>>();
+const getPrivacyStatus = vi.fn<typeof ApiModule.api.getPrivacyStatus>();
+const getSettings = vi.fn<typeof ApiModule.api.getSettings>();
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
+  const { versionInfo } = await import("@/test/report-builders");
   return {
     ...actual,
     api: {
       ...actual.api,
-      getSession: vi.fn().mockResolvedValue({ authenticated: true, login_required: true, username: "owner" }),
-      getVersion: vi.fn().mockResolvedValue({ version: "1.9.3" }),
+      getSession: vi.fn<typeof ApiModule.api.getSession>().mockResolvedValue({ authenticated: true, login_required: true, username: "owner", sso_name: null }),
+      getVersion: vi.fn<typeof ApiModule.api.getVersion>().mockResolvedValue(versionInfo()),
       getPrivacyStatus: () => getPrivacyStatus(),
       getSettings: () => getSettings(),
       // The nav counts both on first render; unmocked they are two real requests that fail. Left
@@ -31,7 +32,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   };
 });
 
-function privacy(states: string[]): PrivacyStatus {
+function privacy(states: AccountPrivacy["state"][]): PrivacyStatus {
   return {
     accounts: states.map(
       (state, i) =>

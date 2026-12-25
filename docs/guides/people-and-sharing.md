@@ -95,9 +95,21 @@ runs unattended. An **empty** roster is ignored, and if **more than half** your 
 appear to vanish at once, nothing happens and an error is recorded. Both are more likely a truncated
 plex.tv response than a real mass departure.
 
-A departed person stays in the list. **Remove** deletes their pick history and run history and drops
-them from the list. It keeps a copy of their original Plex share settings from before Shortlist
-touched them, so uninstalling can still clean up their account.
+A departed person stays in the list until you press **Remove**, which also deletes what Shortlist
+recorded about them:
+
+- pick history, run history and the copy of their watch history
+- their row settings and theme history
+- their nickname, friendly name, avatar and Overseerr link
+- their name on the Requests page
+
+It keeps:
+
+- their account name, request tags and whether you manage their sharing, so a re-invite picks them up
+- the shared rows you chose them for
+- the copies of their share settings and watch state from before Shortlist changed them, so uninstall
+  and undo still work
+- the activity log
 
 You don't have to clean up their share filters. Once two reads agree their row is gone from the
 server, the next privacy pass drops the leftover `label!=` entry from everyone else's filters. With

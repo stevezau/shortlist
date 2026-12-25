@@ -48,6 +48,7 @@ from shortlist.engine.models import (
     LABEL_PREFIX,
     MediaType,
     OwnedRow,
+    ShelfRecord,
     SlowSmartCollection,
     WatchedItem,
     is_group_label,
@@ -97,11 +98,9 @@ class WatchedRead:
 
     items: list[WatchedItem]
     covers_window: bool
-    #: Rows the server returned that carry no `tmdb://` guid, so nothing here could ever match them.
-    #: Zero on a healthy library; a whole library's worth when it is matched with a legacy agent.
-    dropped_no_guid: int = 0
-    #: The ratingKeys of those rows, so a run's summary can count one title once across the people it was
-    #: dropped for.
+    #: The ratingKeys of rows the server returned that carry no `tmdb://` guid, so nothing here could ever
+    #: match them. Empty on a healthy library; a whole library's worth when it is matched with a legacy agent.
+    #: Keys, so a run's summary can count one title once across the people it was dropped for.
     dropped_keys: frozenset[str] = frozenset()
 
 
@@ -494,21 +493,24 @@ class ShelfPlacement:
     verified: bool | None = None
     dry_run: bool = False
 
-    def report_entry(self) -> dict:
-        """The pass as run stats and the events feed store it. ``refused`` gets an entry of its own there."""
-        entry: dict = {
-            "anchor": self.anchor,
-            "moved": self.moved,
-            "repositioned": self.repositioned,
-            "skipped": self.skipped,
-        }
-        if self.reason is not None:
-            entry["reason"] = self.reason
-        if self.verified is not None:
-            entry["verified"] = self.verified
-        if self.dry_run:
-            entry["dry_run"] = True
-        return entry
+    def record(self, library: str) -> ShelfRecord:
+        """The pass as the run's report keeps it. ``refused`` gets a record of its own."""
+        return ShelfRecord(
+            library=library,
+            repositioned=self.repositioned,
+            anchor=self.anchor,
+            moved=self.moved,
+            verified=self.verified,
+            reason=self.reason,
+        )
+
+
+class ShelfWriteError(RuntimeError):
+    """A shelf write failed after hubs had already moved. The failure itself is the ``__cause__``."""
+
+    def __init__(self, repositioned: int) -> None:
+        super().__init__(f"the shelf write failed after {repositioned} move(s)")
+        self.repositioned = repositioned
 
 
 def _row_keys(value: object) -> frozenset[object]:
@@ -1053,7 +1055,7 @@ class PlexClient:
         self._sections_cache: list[LibrarySection] | None = None
         self._collections_cache: dict[str, list[Collection]] = {}
         # Per-run memo for cold-start top-rated: the highest-rated titles of a section are identical for
-        # every cold user, so a cold-heavy night (a Tautulli outage pushes many users below min_history)
+        # every cold user, so a cold-heavy night (failed plex.tv reads push many users below min_history)
         # otherwise repeats the same search O(cold_users x sections). Keyed (section.key, limit).
         self._top_rated_cache: dict[tuple[str, int], list[tuple[int, object]]] = {}
         # Each library's Agregarr trailers, and the lock that makes one thread read them.
@@ -2036,131 +2038,136 @@ class PlexClient:
         #: made a pass that moved one foreign hub report "already in place" on its next attempt.
         writes = 0
 
-        for attempt in range(1, attempts + 2):
-            order = [hub for hub in section.managedHubs() if hub is not None]
-            idents = [h.identifier for h in order]
-            by_ident = {h.identifier: h for h in order}
-            title_of = {h.identifier: (getattr(h, "title", "") or "") for h in order}
-            key_by_ident = {h.identifier: key_of(h) for h in order if is_collection_hub(h)}
-            #: Our rows named as they are NOW, for the audit — the manage listing's title can be stale.
-            row_title = {ident: title_by_key.get(key) or title_of[ident] for ident, key in key_by_ident.items()}
+        try:
+            for attempt in range(1, attempts + 2):
+                order = [hub for hub in section.managedHubs() if hub is not None]
+                idents = [h.identifier for h in order]
+                by_ident = {h.identifier: h for h in order}
+                title_of = {h.identifier: (getattr(h, "title", "") or "") for h in order}
+                key_by_ident = {h.identifier: key_of(h) for h in order if is_collection_hub(h)}
+                #: Our rows named as they are NOW, for the audit — the manage listing's title can be stale.
+                row_title = {ident: title_by_key.get(key) or title_of[ident] for ident, key in key_by_ident.items()}
 
-            plan = plan_shelf(
-                [
-                    ShelfHub(
-                        identifier=h.identifier,
-                        title=title_of[h.identifier],
-                        promoted=is_promoted(h),
-                        anchorable=can_anchor(h),
-                        row_key=key_by_ident.get(h.identifier),
+                plan = plan_shelf(
+                    [
+                        ShelfHub(
+                            identifier=h.identifier,
+                            title=title_of[h.identifier],
+                            promoted=is_promoted(h),
+                            anchorable=can_anchor(h),
+                            row_key=key_by_ident.get(h.identifier),
+                        )
+                        for h in order
+                    ],
+                    sequence,
+                )
+                wanted, spliced, refused = plan.wanted, plan.spliced, plan.refused
+                for name in refused:
+                    logger.info(
+                        "hub order: anchor {!r} is not on {}'s shelf — leaving those rows where they are",
+                        name,
+                        section.title,
                     )
-                    for h in order
-                ],
-                sequence,
-            )
-            wanted, spliced, refused = plan.wanted, plan.spliced, plan.refused
-            for name in refused:
-                logger.info(
-                    "hub order: anchor {!r} is not on {}'s shelf — leaving those rows where they are",
-                    name,
-                    section.title,
-                )
-            audit_anchor = ", ".join(plan.anchors) or TOP
-            if not spliced:
-                return ShelfPlacement(
-                    anchor=audit_anchor,
-                    moved=list(moved.values()),
-                    # `writes`, not 0 — a retry can reach here having already moved hubs, and
-                    # reporting none lost them from the audit (plex-safety rule 10).
-                    repositioned=writes,
-                    skipped=not writes,
-                    # Every block we had was refused, so say THAT rather than "nothing delivered here".
-                    reason="anchor not found" if refused else "no rows in this library",
-                    refused=refused,
-                )
-
-            # Compare only the hubs this call is arranging. A hub left OUT — a paused person's row,
-            # or anyone's hub promoted nowhere — sits on no shelf, so where it falls is not a reason
-            # to rewrite anything. Comparing the whole list made every pass find a difference it could
-            # never fix and rewrite the shelf for ever.
-            in_play = set(wanted)
-            current = [i for i in idents if i in in_play]
-            if current == wanted:
-                if not writes:
+                audit_anchor = ", ".join(plan.anchors) or TOP
+                if not spliced:
                     return ShelfPlacement(
                         anchor=audit_anchor,
-                        moved=[],
-                        repositioned=0,
-                        skipped=True,
-                        reason="already in place",
+                        moved=list(moved.values()),
+                        # `writes`, not 0 — a retry can reach here having already moved hubs, and
+                        # reporting none lost them from the audit (plex-safety rule 10).
+                        repositioned=writes,
+                        skipped=not writes,
+                        # Every block we had was refused, so say THAT rather than "nothing delivered here".
+                        reason="anchor not found" if refused else "no rows in this library",
                         refused=refused,
                     )
-                logger.info(
-                    "hub order: arranged {} hub(s) in {} — {} move(s) over {} attempt(s), verified",
-                    len(wanted),
-                    section.title,
-                    writes,
-                    attempt - 1,
-                )
-                return ShelfPlacement(
-                    anchor=audit_anchor,
-                    moved=list(moved.values()),
-                    repositioned=writes,
-                    skipped=False,
-                    verified=True,
-                    refused=refused,
-                )
-            if attempt > attempts:
-                break
-            if dry_run:
-                logger.info("[dry-run] hub order: would arrange {} hub(s) in {}", len(wanted), section.title)
-                return ShelfPlacement(
-                    anchor=audit_anchor,
-                    # `spliced`, not `ours_here` — the same accounting the real pass uses. Keyed on
-                    # ownership, the preview credited a row whose anchor was REFUSED as one it would
-                    # move, next to a record saying it could not be placed.
-                    moved=[row_title[i] for i in displaced_rows(current, wanted, spliced)],
-                    # The preview must state what a real pass would WRITE, backbone included — an
-                    # owner told to trust it should not be shown a smaller number than the truth.
-                    repositioned=sum(1 for n, i in enumerate(wanted) if not (n == 0 and i == idents[-1])),
-                    skipped=False,
-                    dry_run=True,
-                    refused=refused,
-                )
 
+                # Compare only the hubs this call is arranging. A hub left OUT — a paused person's row,
+                # or anyone's hub promoted nowhere — sits on no shelf, so where it falls is not a reason
+                # to rewrite anything. Comparing the whole list made every pass find a difference it could
+                # never fix and rewrite the shelf for ever.
+                in_play = set(wanted)
+                current = [i for i in idents if i in in_play]
+                if current == wanted:
+                    if not writes:
+                        return ShelfPlacement(
+                            anchor=audit_anchor,
+                            moved=[],
+                            repositioned=0,
+                            skipped=True,
+                            reason="already in place",
+                            refused=refused,
+                        )
+                    logger.info(
+                        "hub order: arranged {} hub(s) in {} — {} move(s) over {} attempt(s), verified",
+                        len(wanted),
+                        section.title,
+                        writes,
+                        attempt - 1,
+                    )
+                    return ShelfPlacement(
+                        anchor=audit_anchor,
+                        moved=list(moved.values()),
+                        repositioned=writes,
+                        skipped=False,
+                        verified=True,
+                        refused=refused,
+                    )
+                if attempt > attempts:
+                    break
+                if dry_run:
+                    logger.info("[dry-run] hub order: would arrange {} hub(s) in {}", len(wanted), section.title)
+                    return ShelfPlacement(
+                        anchor=audit_anchor,
+                        # `spliced`, not `ours_here` — the same accounting the real pass uses. Keyed on
+                        # ownership, the preview credited a row whose anchor was REFUSED as one it would
+                        # move, next to a record saying it could not be placed.
+                        moved=[row_title[i] for i in displaced_rows(current, wanted, spliced)],
+                        # The preview must state what a real pass would WRITE, backbone included — an
+                        # owner told to trust it should not be shown a smaller number than the truth.
+                        repositioned=sum(1 for n, i in enumerate(wanted) if not (n == 0 and i == idents[-1])),
+                        skipped=False,
+                        dry_run=True,
+                        refused=refused,
+                    )
+
+                if not writes:
+                    # Judged once, on the shelf as we found it. A retry starts from our own half-finished
+                    # moves, and rows displaced by those are not evidence of anything. `spliced`, not
+                    # `ours_here`: a row whose anchor was REFUSED rides along in the backbone, and the feed
+                    # must not say "we moved Row A" beside "we could not place Row A".
+                    moved = {ident: row_title[ident] for ident in displaced_rows(current, wanted, spliced)}
+
+                # Bottom-build: each hub in turn to the END of the shelf, which is the one insert with
+                # room to spare. `tail` tracks the hub currently last so the model never re-reads.
+                tail = idents[-1]
+                for ident in wanted:
+                    if ident == tail:
+                        continue
+                    by_ident[ident].reload().move(after=by_ident[tail])
+                    writes += 1
+                    tail = ident
+
+            logger.warning(
+                "hub order: {}'s shelf is still not in the wanted order after {} attempts and {} move(s) — "
+                "Plex accepted the moves and did not apply them, which is what a library whose hub "
+                "positions have collapsed onto one float value looks like from here",
+                section.title,
+                attempts,
+                writes,
+            )
+            return ShelfPlacement(
+                anchor=audit_anchor,
+                moved=list(moved.values()),
+                repositioned=writes,
+                skipped=False,
+                verified=False,
+                refused=refused,
+            )
+        except Exception as e:
             if not writes:
-                # Judged once, on the shelf as we found it. A retry starts from our own half-finished
-                # moves, and rows displaced by those are not evidence of anything. `spliced`, not
-                # `ours_here`: a row whose anchor was REFUSED rides along in the backbone, and the feed
-                # must not say "we moved Row A" beside "we could not place Row A".
-                moved = {ident: row_title[ident] for ident in displaced_rows(current, wanted, spliced)}
-
-            # Bottom-build: each hub in turn to the END of the shelf, which is the one insert with
-            # room to spare. `tail` tracks the hub currently last so the model never re-reads.
-            tail = idents[-1]
-            for ident in wanted:
-                if ident == tail:
-                    continue
-                by_ident[ident].reload().move(after=by_ident[tail])
-                writes += 1
-                tail = ident
-
-        logger.warning(
-            "hub order: {}'s shelf is still not in the wanted order after {} attempts and {} move(s) — "
-            "Plex accepted the moves and did not apply them, which is what a library whose hub "
-            "positions have collapsed onto one float value looks like from here",
-            section.title,
-            attempts,
-            writes,
-        )
-        return ShelfPlacement(
-            anchor=audit_anchor,
-            moved=list(moved.values()),
-            repositioned=writes,
-            skipped=False,
-            verified=False,
-            refused=refused,
-        )
+                raise
+            raise ShelfWriteError(writes) from e
 
     def set_items(self, collection: Collection, existing_items: list, add_items: list, wanted_keys: list[int]) -> None:
         """Add/remove to make the collection exactly ``wanted_keys``, and pin it to custom sort — but do
@@ -3026,9 +3033,7 @@ class PlexClient:
         # refuses stamps for every person in every library, so unguarded this is one line per person
         # per library every night. The count and newest are those of the read that logged it.
         rejected.warn(self._warned_future_stamps, str(section_key), f"section {section_key}")
-        return WatchedRead(
-            items=items, covers_window=read_whole_library, dropped_no_guid=dropped, dropped_keys=frozenset(dropped_keys)
-        )
+        return WatchedRead(items=items, covers_window=read_whole_library, dropped_keys=frozenset(dropped_keys))
 
     def _dates_from_episodes(
         self,

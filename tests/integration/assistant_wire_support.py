@@ -32,7 +32,13 @@ from shortlist.server.services.watch_stream import WatchStream
 from shortlist.server.settings_store import SettingsStore
 from tests.assistant_grants import find_grant_for_client, replace_grant_authority
 from tests.e2e.conftest import OWNER_ACCOUNT_ID, PMS_VERSION, _make_fake_tmdb
-from tests.fakes.fake_plex import FakePlexState, make_fake_plex, make_fake_plextv, seed_state
+from tests.fakes.fake_plex import (
+    FakePlexState,
+    make_fake_plex,
+    make_fake_plextv,
+    redirect_plextv,
+    seed_state,
+)
 from tests.uvicorn_thread import UvicornThread
 
 CLIENT_ID = "mcp-wire-matrix"
@@ -230,10 +236,7 @@ def _wire_app(
         plex_tv_url = f"http://127.0.0.1:{plex_tv.port}"
         tmdb_url = f"http://127.0.0.1:{tmdb.port}"
         state.pms_url = pms_url
-        monkeypatch.setattr("shortlist.engine.clients.plextv.PLEXTV", plex_tv_url)
-        monkeypatch.setattr("shortlist.server.auth.PLEXTV", plex_tv_url)
-        monkeypatch.setattr("shortlist.server.api.setup.PLEXTV", plex_tv_url)
-        monkeypatch.setattr("shortlist.server.services.setup_probe.PLEXTV", plex_tv_url)
+        redirect_plextv(monkeypatch, plex_tv_url)
         monkeypatch.setattr("shortlist.engine.clients.tmdb.API", tmdb_url)
         provider_calls: list[ProviderCall] = []
 

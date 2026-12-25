@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as ApiModule from "@/lib/api";
 import { SettingsTabs } from "@/components/settings/section-layout";
 import { RequestsSettings } from "@/components/requests-settings";
 import type { Settings } from "@/lib/types";
@@ -43,29 +44,18 @@ const { putSettings, getSeerrOptions, getArrOptions } = vi.hoisted(() => ({
   ),
 }));
 
-vi.mock("@/lib/api", () => {
-  class ApiError extends Error {
-    status: number;
-    constructor(status: number, message: string) {
-      super(message);
-      this.status = status;
-    }
-  }
-  return {
-    ApiError,
-    apiErrorMessage: (error: unknown, fallback: string) =>
-      error instanceof ApiError ? error.message : fallback,
-    api: {
-      putSettings: (values: Settings) => putSettings(values),
-      testConnection: () => Promise.resolve({ ok: true, message: "Connected" }),
-      getArrOptions: () => getArrOptions(),
-      getSeerrOptions: () => getSeerrOptions(),
-      previewHolds: () => Promise.resolve({ checked: 0, waiting: 0, held: [], unread: 0 }),
-      getTmdbTags: () => Promise.resolve([]),
-      getTmdbCompanies: () => Promise.resolve([]),
-    },
-  };
-});
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
+  api: {
+    putSettings: (values: Settings) => putSettings(values),
+    testConnection: () => Promise.resolve({ ok: true, message: "Connected" }),
+    getArrOptions: () => getArrOptions(),
+    getSeerrOptions: () => getSeerrOptions(),
+    previewHolds: () => Promise.resolve({ checked: 0, waiting: 0, held: [], unread: 0 }),
+    getTmdbTags: () => Promise.resolve([]),
+    getTmdbCompanies: () => Promise.resolve([]),
+  },
+}));
 
 /** Requests on, judging by IMDb, with an MDBList key already saved (the key lives in Connections now). */
 const WITH_SAVED_MDBLIST_KEY: Settings = {
@@ -93,32 +83,6 @@ describe("RequestsSettings", () => {
     getArrOptions.mockReset();
     getArrOptions.mockResolvedValue({ quality_profiles: [], root_folders: [] });
     getSeerrOptions.mockReset();
-    getSeerrOptions.mockResolvedValue({
-      users: [
-        {
-          id: 1,
-          name: "serverowner",
-          auto_approve_movies: true,
-          auto_approve_tv: true,
-          is_plex_user: true,
-        },
-        {
-          id: 4,
-          name: "Shortlist",
-          auto_approve_movies: false,
-          auto_approve_tv: false,
-          is_plex_user: false,
-        },
-        {
-          id: 7,
-          name: "Guest",
-          auto_approve_movies: true,
-          auto_approve_tv: false,
-          is_plex_user: true,
-        },
-      ],
-      default_user_id: 1,
-    });
   });
 
   it("keeps the config hidden until requests are turned on", async () => {
@@ -940,7 +904,6 @@ const CONNECTION_SHORTCUTS: { label: string; target: string; button: string; ind
 ];
 
 describe("Requests connection shortcuts across the Settings tabs", () => {
-  beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); });
   it.each(CONNECTION_SHORTCUTS)("opens Connections from $label and retains the Requests provider", async ({ target, button, index, connectedMdblist }) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const settings: Settings = { "requests.enabled": true, "requests.target": target, "requests.rating_source": "imdb",

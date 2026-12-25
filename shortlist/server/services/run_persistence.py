@@ -18,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 from functools import cached_property
 
 from loguru import logger
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -789,8 +790,9 @@ def reconcile_watched(
         # or watched before the log existed never generated one. Events run first and win where they
         # have an answer; this catches the rest.
         live = live_picks if live_picks is not None else live_pick_ids(session)
+        users_by_slug = {u.slug: u for u in session.query(User)}
         for profile in profiles:
-            user = session.query(User).filter_by(slug=profile.slug).first()
+            user = users_by_slug.get(profile.slug)
             if user is None:
                 continue
             # Only when this pass actually READ their history: a scoped run (see
@@ -926,6 +928,8 @@ def persist_report(
     with sessions() as session:
         run = session.get(Run, run_id)
         users_by_slug = {u.slug: u for u in session.query(User).all()}
+        # Whoever the live per-user persist already wrote.
+        stored = set(session.scalars(select(RunUser.user_id).where(RunUser.run_id == run_id)))
         # Skipped is its OWN outcome, not a success: a skipped user built nothing, and folding
         # them into `ok` made a run where every single person was skipped report "3 succeeded ·
         # all succeeded" above three rows badged "Skipped".
@@ -957,8 +961,9 @@ def persist_report(
                 ok += 1
             # Skip anyone already written by the live per-user persist — still counted above for
             # the finalize stats. This backstops users the live path missed (e.g. it errored).
-            if session.query(RunUser).filter_by(run_id=run_id, user_id=user.id).first() is None:
+            if user.id not in stored:
                 _persist_user_report(session, run_id, user, user_report, report.dry_run)
+                stored.add(user.id)
         audit_sweep(session, report, dry_run=report.dry_run, run_id=run_id)
         audit_exclusions_skipped(session, report, dry_run=report.dry_run, run_id=run_id)
         audit_filter_writes(session, report, dry_run=report.dry_run, run_id=run_id)
@@ -1247,6 +1252,7 @@ def _persist_shared_row_report(session: Session, run_id: int, user_report, dry_r
     row.status = user_report.status
     row.error = _masked(user_report.error)
     row.reason = user_report.reason
+    row.reason_code = user_report.reason_code
     row.duration_ms = int(user_report.duration_s * 1000)
     row.llm_tokens = user_report.llm_tokens
     row.llm_tokens_by_step = dict(user_report.llm_tokens_by_step)
@@ -1639,26 +1645,25 @@ def _emit_hub_ordering_events(session: Session, run_id: int, report) -> None:
         # An unplaceable entry asked Plex for nothing either, so it carries NO `verified` and gets its
         # own scope — `_shelf_contention` counts repeated moves within a bounded event budget, and a
         # stale anchor re-reported every pass has nothing to tell it.
-        verified = entry.get("verified")
-        unplaced = entry.get("placed") is False
+        unplaced = not entry.placed
         _add_event(
             session,
             "run.hub_unplaced" if unplaced else "run.hub_order",
-            "info" if report.dry_run else ("warning" if unplaced or verified is False else "info"),
+            "info" if report.dry_run else ("warning" if unplaced or entry.verified is False else "info"),
             run_id,
             dry_run=report.dry_run,
-            library=entry.get("library"),
-            anchor=entry.get("anchor"),
-            moved=entry.get("moved", []),
+            library=entry.library,
+            anchor=entry.anchor,
+            moved=entry.moved,
             # How many hubs the pass repositioned in TOTAL. A bottom-build writes to the backbone as
             # well as to our rows, and `moved` names only ours — so without this the feed understates
             # what reached Plex (plex-safety rule 10).
-            repositioned=entry.get("repositioned"),
-            verified=verified,
-            reason=entry.get("reason"),
+            repositioned=entry.repositioned,
+            verified=entry.verified,
+            reason=entry.reason,
             # The row that could not be placed, when the record is about one. Kept apart from
             # `anchor`, which everywhere else names what we anchored TO (rule 10).
-            row=entry.get("row"),
+            row=entry.row,
         )
 
 
@@ -1768,8 +1773,8 @@ def persist_request_queue(session: Session, run_id: int, report) -> int:
     """
     if report.requests is None or report.dry_run:
         return 0
-    waiting: set[tuple[str, int]] = set()
-    existing = {(r.media_type, r.tmdb_id): r for r in session.query(RequestCandidate).all()}
+    waiting: set[tuple[int, str]] = set()
+    existing = {(r.tmdb_id, r.media_type): r for r in session.query(RequestCandidate).all()}
     # Drop pending candidates the library now holds; leave sent/rejected alone (owner-actioned).
     # `arr_present` is best-effort: empty when a check was skipped or failed.
     present = report.library_present | report.requests.arr_present
@@ -1920,6 +1925,8 @@ def _finalize_run(
         # recorded before it was measured — the UI then shows the total alone.
         "llm_output_tokens": sum(u.llm_output_tokens for u in report.users),
         "llm_tokens_by_step": tokens_by_step,
+        "ai_posters_made": report.ai_posters_made,
+        "ai_posters_failed": report.ai_posters_failed,
         "exa_searches": sum(u.exa_searches for u in report.users),
         # Cache hits served from the shared web-search cache (`WEB_SEARCH_CACHE_TTL_S`). Reported so the UI can read
         # "1 searched · N from cache" — without it a fully-cached run shows a bare exa_searches:1

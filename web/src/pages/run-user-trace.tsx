@@ -71,6 +71,7 @@ import {
   watchedSummary,
   webMechanism,
   type LibraryView,
+  type WebSearch,
 } from "@/lib/trace";
 import { traceReadingLine, useScrollSpy } from "@/lib/use-scroll-spy";
 import type {
@@ -584,6 +585,8 @@ function cadenceLine(entry: TraceSelection): string {
         ? `Too little watch history to search from, so ${pool} stand in for new suggestions.`
         : `Too little watch history, so it was filled from ${pool}.`;
     }
+    case "sources_unreadable":
+      return "Left as it was: not every request source could be read on this run.";
     case "requests":
       return "Their own requests that have landed, newest first. Nothing is searched for or ranked. “What they asked for” above lists every one.";
     case "watchlist":
@@ -711,8 +714,7 @@ function LibraryFlow({
   sharedRow?: boolean;
 }) {
   const prose = MEDIA_IN_PROSE[lib.media] ?? MEDIA_IN_PROSE.both;
-  const hasWeb = Boolean(lib.web || lib.webSource);
-  const placesSearched = lib.sources.length + (hasWeb ? 1 : 0);
+  const placesSearched = lib.sources.length + (lib.web.length > 0 ? 1 : 0);
   const totalWatched = lib.watchedMovies + lib.watchedShows;
   const deliveredCount = lib.delivered.reduce((n, b) => n + b.picks.length, 0);
   // Cold start pulls the highest-rated titles on the server, so there's no seed, no search fan-out, and
@@ -728,8 +730,11 @@ function LibraryFlow({
   // steps are dropped — they would narrate a search that never ran. A library holding both kinds
   // keeps the full flow and adds these steps before delivery.
   const ledgerEntries = selection.filter((e) => LEDGER_DECISIONS.has(e.decision));
-  const pickEntries = selection.filter((e) => !LEDGER_DECISIONS.has(e.decision));
-  const ledgerOnly = ledgerEntries.length > 0 && pickEntries.length === 0;
+  const pickEntries = selection.filter(
+    (e) => !LEDGER_DECISIONS.has(e.decision) && e.decision !== "sources_unreadable",
+  );
+  // A row left alone for an unreadable source searched for nothing either; it only gets its delivery line.
+  const ledgerOnly = selection.length > 0 && pickEntries.length === 0;
   const ledgerRows = new Set(ledgerEntries.map((e) => e.row));
   const rankedRows = lib.delivered.filter((b) => !ledgerRows.has(b.row_slug));
   // A shared row is a tally of what people watched: nothing is searched for or scored. Runs that did
@@ -822,7 +827,10 @@ function LibraryFlow({
           <DeliveredList delivered={lib.delivered} />
         </>
       ) : (
-        <Muted>Nothing was delivered to this library this run.</Muted>
+        <>
+          {deliveryNote(selection.filter((e) => e.decision === "sources_unreadable"), rowNames)}
+          <Muted>Nothing was delivered to this library this run.</Muted>
+        </>
       ),
   };
   // Steps are numbered by position so the ranking step can be omitted for cold start without leaving a
@@ -874,7 +882,6 @@ function LibraryFlow({
               <SourcesFlow
                 sources={lib.sources}
                 web={lib.web}
-                webSource={lib.webSource}
                 discoverGenres={lib.discoverGenres}
               />
             ),
@@ -1150,7 +1157,7 @@ function RequestsTable({
       <TableBody>
         {requests.map((request) => (
           <TableRow key={`${request.tmdb_id}:${request.media_type}`}>
-            <TableCell className="font-medium">{request.title}</TableCell>
+            <TableCell className="font-medium">{request.title || `TMDB id ${request.tmdb_id}`}</TableCell>
             {/* A date stays on one line: at phone width the table's own container scrolls, which
                 reads better than "Sep / 16, / 2026" stacked three high. */}
             <TableCell className="whitespace-nowrap text-muted-foreground">
@@ -1410,15 +1417,13 @@ function seedWhy(s: TraceSeed): string {
 function SourcesFlow({
   sources,
   web,
-  webSource,
   discoverGenres,
 }: {
   sources: TraceSource[];
-  web: TraceWeb | null;
-  webSource: TraceSource | null;
+  web: WebSearch[];
   discoverGenres: Record<string, string[]>;
 }) {
-  const branchCount = sources.length + (web || webSource ? 1 : 0);
+  const branchCount = sources.length + (web.length > 0 ? 1 : 0);
   if (branchCount === 0)
     return <Muted>No candidate sources ran for this library.</Muted>;
   return (
@@ -1440,10 +1445,19 @@ function SourcesFlow({
             <SourceCard src={src} discoverGenres={discoverGenres} />
           </li>
         ))}
-        {(web || webSource) && (
-          <li className="relative py-3">
+        {web.length > 0 && (
+          <li className="relative space-y-6 py-3">
             <BranchConnector />
-            <WebSourceCard web={web} source={webSource} />
+            {web.map((search, i) => (
+              <div key={i} className="space-y-2">
+                {web.length > 1 && (
+                  <p className="text-xs font-medium text-muted-foreground">
+                    Search {i + 1} of {web.length}. Some of their rows here search separately.
+                  </p>
+                )}
+                <WebSourceCard web={search.trace} source={search.source} />
+              </div>
+            ))}
           </li>
         )}
       </ul>
@@ -1517,6 +1531,7 @@ function SourceCard({
                 {src.contributed.toLocaleString()} new title
                 {src.contributed === 1 ? "" : "s"} to the pool.
               </p>
+              <PartialFailure source={src} />
               {(kept > 0 || droppedCount > 0) && (
                 <>
                   {/* The two numbers count DIFFERENT things, so the second line names its own
@@ -1785,6 +1800,13 @@ function RequestOutcomeTag({ request }: { request: TraceRequestOutcome }) {
   );
 }
 
+/** A source that still answered but lost something: some lookups, or all of them for one of the
+ *  library's rows while another's worked. */
+function PartialFailure({ source }: { source: TraceSource | null }) {
+  if (source?.status !== "ok" || !source.detail) return null;
+  return <p className="text-xs text-warning">Part of this search failed: {source.detail}</p>;
+}
+
 /** The AI web-search branch. This is a TWO-step source and the UI must say so, because the two
  *  steps look alike but aren't: (A) real web searches run — one per seed, via Exa and/or the model's
  *  own built-in search — and (B) the AI then READS all those results and proposes titles to watch.
@@ -1857,6 +1879,7 @@ function WebSourceCard({
           Couldn’t reach it: {source.detail}
         </p>
       )}
+      <PartialFailure source={source} />
 
       <div className="mt-3 space-y-4">
         {searches.length > 0 && (
@@ -1938,7 +1961,7 @@ function WebSourceCard({
                   Step 2
                 </span>
               )}
-              Titles the AI then suggested
+              {web?.unpicked ? "Titles straight from the web search" : "Titles the AI then suggested"}
               <span className="ml-1 font-normal text-muted-foreground">
                 (a check made this library&rsquo;s shortlist; the rest show why
                 they didn&rsquo;t)

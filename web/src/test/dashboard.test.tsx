@@ -115,7 +115,7 @@ function finishedRun(overrides: Partial<Run> = {}): Run {
   } as Run;
 }
 
-function account(user: string, state: string, overrides: Partial<AccountPrivacy> = {}): AccountPrivacy {
+function account(user: string, state: AccountPrivacy["state"], overrides: Partial<AccountPrivacy> = {}): AccountPrivacy {
   return {
     account_id: user.length,
     display_name: user,
@@ -172,7 +172,7 @@ function schedule(rowsNext: string | null, jobNext: string | null = null): Sched
     jobs: [
       {
         type: "job",
-        kind: "privacy_sync",
+        kind: "privacy.sync",
         label: "Privacy sync",
         description: "",
         setting: "privacy.sync_cron",

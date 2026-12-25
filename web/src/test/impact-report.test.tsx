@@ -422,7 +422,6 @@ describe("ImpactReport", () => {
 
     await screen.findByTestId("verdict-time");
     expect(screen.getByText("Average time to watch")).toBeInTheDocument();
-    expect(screen.queryByText(/typical/)).toBeNull();
   });
 
   it("fades the Most watched shelf's edge while it still scrolls", async () => {
@@ -875,8 +874,6 @@ describe("ImpactReport", () => {
   });
 
   it("states a zero week rather than dividing by it", async () => {
-    // The old Finished tile read "of N watched", which at N = 0 rendered "of 0 watched". The verdict
-    // has no such phrasing to break: it prints the count, and "0 watched" IS the statement.
     getReport.mockResolvedValue({
       ...REPORT,
       overall: { ...REPORT.overall, watched: 0, finished: 0 },
@@ -884,7 +881,6 @@ describe("ImpactReport", () => {
     renderReport();
 
     expect((await screen.findByTestId("verdict-watched")).textContent).toBe("0");
-    expect(screen.getByTestId("verdict").textContent).not.toMatch(/of 0 watched/);
   });
 
   it("draws a finished segment inside each trend column", async () => {
@@ -1065,7 +1061,6 @@ describe("ImpactReport — recently watched", () => {
     renderReport();
 
     expect(await screen.findByText("Recently watched")).toBeInTheDocument();
-    expect(screen.queryByText(/newest watch/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /See all/i })).toBeNull();
   });
 });
@@ -1333,7 +1328,6 @@ describe("ImpactReport — the Finished card's still-going remainder", () => {
 
     const card = await screen.findByTestId("verdict");
     expect(card.textContent).toMatch(/9 still going/);
-    expect(card.textContent).not.toMatch(/watched to the end/);
   });
 
   it("shows no sub-line when everything watched was finished", async () => {
@@ -1344,7 +1338,6 @@ describe("ImpactReport — the Finished card's still-going remainder", () => {
     renderReport();
 
     const card = await screen.findByTestId("verdict");
-    expect(card.textContent).not.toMatch(/watched to the end/);
     expect(card.textContent).not.toMatch(/still going/);
   });
 

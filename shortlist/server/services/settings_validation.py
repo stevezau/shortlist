@@ -256,11 +256,19 @@ def _cron(value: object) -> str | None:
     return "must be a five-field cron schedule such as 0 4 * * *, or empty"
 
 
-def _int_list(value: object) -> str | None:
-    """A list of TMDB ids. Reached only by API/config today (there is no UI for it), which is exactly
-    why it needs validating — an untyped blob here would reach the engine as a set of whatever."""
-    if not isinstance(value, list) or not all(isinstance(v, int) and not isinstance(v, bool) for v in value):
-        return "must be a list of whole numbers (TMDB ids)"
+def _block_list(value: object) -> str | None:
+    """TMDB ids, each bare or with its media type. Reached only by API/config today (there is no UI for it),
+    which is exactly why it needs validating."""
+
+    def valid(entry: object) -> bool:
+        if isinstance(entry, dict):
+            if set(entry) != {"tmdb_id", "media_type"} or entry["media_type"] not in ("movie", "show"):
+                return False
+            entry = entry["tmdb_id"]
+        return isinstance(entry, int) and not isinstance(entry, bool)
+
+    if not isinstance(value, list) or not all(valid(entry) for entry in value):
+        return 'must be a list of TMDB ids, each a whole number or {"tmdb_id": 1, "media_type": "movie" or "show"}'
     return None
 
 
@@ -514,7 +522,7 @@ VALIDATORS = {
     # (and with it the "skip" setting below) in a way no owner would connect to this number.
     "recommendations.min_history": _bounded_int(MIN_MIN_HISTORY, MAX_MIN_HISTORY),
     "recommendations.cold_start": _one_of(*COLD_STARTS),
-    "recommendations.blocked_shared_seeds": _int_list,
+    "recommendations.blocked_shared_seeds": _block_list,
     "recommendations.use_plex_ratings": _is_bool,
     # Ceiling of 6 (three stars), not 10: at 10 every rated title counts as disliked and every rating
     # anyone has ever given stops seeding, which is a setting whose only use is to break the feature.

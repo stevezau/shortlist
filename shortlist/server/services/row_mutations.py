@@ -76,7 +76,9 @@ class DeletedRow:
     anchors_cleared: tuple[str, ...]
 
 
-def set_ai_paused_in_session(session: Session, collection: Collection, paused: bool) -> None:
+def set_ai_paused_in_session(
+    session: Session, collection: Collection, paused: bool, *, actor: dict | None = None
+) -> None:
     """Pause theme generation without changing saved picks or making external calls."""
     from shortlist.server.services.audit import add_audit
 
@@ -84,7 +86,7 @@ def set_ai_paused_in_session(session: Session, collection: Collection, paused: b
         raise HTTPException(status_code=422, detail="Only an AI row has AI to pause.")
     if collection.ai_paused != paused:
         collection.ai_paused = paused
-        add_audit(session, "collection.ai_pause", "info", slug=collection.slug, paused=paused)
+        add_audit(session, "collection.ai_pause", "info", slug=collection.slug, paused=paused, actor=actor)
 
 
 def validate_create_row_in_session(session: Session, secrets, body, *, trusted_theme: Theme | None = None):
@@ -437,6 +439,7 @@ def apply_prevalidated_row_update_in_session(
     sent: set[str],
     *,
     library_sections: list | None = None,
+    actor: dict | None = None,
 ) -> tuple[Collection, list[dict], dict]:
     """Apply a REST-validated patch without repeating changed-field collision checks."""
     from shortlist.server.services.season_catalogue import load_catalogue
@@ -446,7 +449,7 @@ def apply_prevalidated_row_update_in_session(
         raise HTTPException(status_code=404, detail="collection not found")
     current = serialize_row(session, collection, catalogue=load_catalogue(session))
     return _apply_row_update(
-        session, secrets, collection, body, sent, library_sections=library_sections, current=current
+        session, secrets, collection, body, sent, library_sections=library_sections, current=current, actor=actor
     )
 
 
@@ -460,6 +463,7 @@ def _apply_row_update(
     library_sections: list | None,
     current: dict,
     apply: bool = True,
+    actor: dict | None = None,
 ) -> tuple[Collection, list[dict], dict]:
     """Write a validated edit (or only project it, when ``apply`` is false) and plan what it owes Plex.
 
@@ -493,6 +497,7 @@ def _apply_row_update(
             sent,
             is_default=is_default,
             default_rename_to=default_rename_to,
+            actor=actor,
         )
         session.flush()
         after = row_snapshot(session, collection)
@@ -521,14 +526,13 @@ def _row_effects(change, sent: set[str], library_sections: list | None, current:
     Plex (jobs-and-runs-design.md, "Mutation audit").
     """
 
-    def stranded() -> set[str]:
+    def stranded() -> set[str] | None:
         return stranded_sections(
-            None,
+            library_sections,
             old_media=change.media_before,
             old_keys=list(change.libraries_before),
             new_media=change.media_after,
             new_keys=list(change.libraries_after),
-            sections=library_sections,
         )
 
     steps = steps_for_row_plan(plan_row_changes(change, stranded), slug=change.slug, build=change.build_before)
@@ -549,6 +553,7 @@ def steps_for_row_plan(plan: list[PlannedWork] | tuple[PlannedWork, ...], *, slu
                     build=build,
                     only_user_ids=work.only_user_ids,
                     in_sections=work.in_sections,
+                    left_scope=work.left_scope,
                     scope=work.scope,
                 )
             )
@@ -576,9 +581,8 @@ def steps_for_row_plan(plan: list[PlannedWork] | tuple[PlannedWork, ...], *, slu
 def _forget_anchor_row(session: Session, gone: str) -> tuple[str, ...]:
     changed = tuple(rows_anchored_to(session, gone))
     for row in session.query(Collection).filter(Collection.slug.in_(changed)).all():
-        row.hub_anchor = {
-            library: entry for library, entry in (row.hub_anchor or {}).items() if not anchored_to(entry, gone)
-        }
+        following = anchored_to(row.hub_anchor, gone)
+        row.hub_anchor = {library: entry for library, entry in row.hub_anchor.items() if library not in following}
     return changed
 
 
