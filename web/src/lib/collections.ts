@@ -5,6 +5,7 @@ import {
 } from "@/lib/constants";
 import { effectiveSources } from "@/components/rows/row-sources-field";
 import { placementLabel } from "@/lib/placement";
+import { PICK_ORDER_LABELS, SORTED_BY_LABELS, visibleSettings } from "@/lib/row-kinds";
 import {
   GENERATED_OVER_TIME_DEFAULTS,
   generatedRowInputDefaults,
@@ -207,7 +208,9 @@ export function audienceSummary(collection: Collection, users: User[]): string {
  *
  * Every one of these is editable per row, but a row card that only showed "everyone · 15 titles"
  * made the overrides invisible — an owner couldn't tell a Trakt-only, cinephile-toned row from a
- * stock one without opening the editor. Empty array = this row is entirely on the defaults.
+ * stock one without opening the editor. It covers how a row is filled, filtered, ordered, placed and
+ * requested for. It leaves out what the row IS (name, size, audience, kind, schedule) and an AI row's
+ * over-time settings, so an empty array does not mean every field is at its default.
  *
  * `libraries` is null while the library list is still loading or unavailable: a raw section key is
  * not a name an owner recognises, so the libraries part is withheld rather than guessed at.
@@ -381,9 +384,28 @@ export function rowOverrides(
       parts.push(`Owner: ${owner} · Friends: ${friends}`);
     }
   }
-  // Legacy row-level pin, or a per-library "Top" set via the Position control.
+  // A setting the editor hides on this row does nothing there, so it is not badged either.
+  const input = toInput(collection);
+  // None of these context values decides whether the settings below show.
+  const shown = visibleSettings(input, { isDefault: false, globalMaxSeeds: 0, defaultRowName: "", globalSources: [] });
+  if (shown.has("idle_hold_days") && input.idle_hold_days !== null) {
+    const held = input.idle_hold_days === 1 ? "1 day" : `${input.idle_hold_days} days`;
+    parts.push(`Hold for inactive people: ${input.idle_hold_days <= 0 ? "off" : held}`);
+  }
+  if (shown.has("pick_order") && input.pick_order !== "best") {
+    parts.push(`Order: ${PICK_ORDER_LABELS[input.pick_order]}`);
+  }
+  if (shown.has("sorted_by") && input.sorted_by !== "shortlist") {
+    parts.push(`Sorted by ${SORTED_BY_LABELS[input.sorted_by]}`);
+  }
+  const requestKeys = (Object.keys(input) as (keyof CollectionInput)[]).filter((key) => key.startsWith("req_"));
+  if (shown.has("requests") && requestKeys.some((key) => input[key] !== null)) {
+    parts.push("Own request settings");
+  }
+
+  // A per-library "Top" set via the Position control. The engine never reads the old row-wide `pin_top`.
   const anchors = Object.values(collection.hub_anchor ?? {});
-  if (collection.pin_top || anchors.some((a) => a.top))
+  if (anchors.some((a) => a.top))
     parts.push("Pinned to top");
   else if (anchors.some((a) => a.anchor || a.row))
     parts.push("Custom shelf position");

@@ -442,6 +442,10 @@ class UserProfile:
     #: must not be able to get it wrong by omission. A fail-soft read that skipped one unreadable
     #: library still returns the other libraries' titles, which is non-empty and looks complete.
     history_complete: bool = False
+    #: Whether the watch source's last read of this person failed, in part or whole, for a reason that may
+    #: pass (plex.tv or a library not answering). A thin `history` then says nothing about them. Set by
+    #: `HistorySource.fetch`; an account that can never be read is not a failed read.
+    history_read_failed: bool = False
     excluded_genres: set[str] = field(default_factory=set)
     blocked_seeds: set[int] = field(default_factory=set)
     row_name_template: str | None = None

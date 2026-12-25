@@ -855,6 +855,42 @@ class TestUninstall:
         assert data["orphans"] == 2
         assert data["collections"][0]["orphan"] is True
 
+    def test_owned_collections_audit_reports_rows_that_have_only_the_title_marker(
+        self, client: TestClient, monkeypatch
+    ):
+        """An uninstall removes these, so the audit has to list them (plex-safety rule 4)."""
+        from shortlist.engine.marker import row_marker
+        from shortlist.server.db.models import User
+        from shortlist.server.settings_store import SettingsStore
+
+        with client.app.state.sessions() as session:
+            store = SettingsStore(session, client.app.state.secrets)
+            store.set("plex.url", "http://pms:32400")
+            store.set("plex.token", "tok")
+            sarah = session.query(User).filter(User.slug == "sarah").one().plex_account_id
+            session.commit()
+
+        def row(title, account, rating_key):
+            return {"library": "Movies", "title": title + row_marker(account), "label": "", "rating_key": rating_key}
+
+        class FakePlex:
+            def __init__(self, *a, **k):
+                pass
+
+            def list_owned_collections(self, prefix="shortlist"):
+                return [row("Hers", sarah, 1), row("Shared", 0, 2), row("Stranger", 987654, 3)]
+
+        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+
+        data = client.get("/api/system/owned-collections").json()
+
+        found = {c["title"]: (c["kind"], c["slug"], c["orphan"], c["label"]) for c in data["collections"]}
+        assert found == {
+            "Hers": ("user", "sarah", False, ""),
+            "Shared": ("shared", "", False, ""),
+            "Stranger": ("user", "account 987654", True, ""),
+        }
+
     def test_owned_collections_audit_409_when_plex_not_connected(self, client: TestClient):
         # No plex.url/token configured on a fresh app -> a clear 409, not a crash.
         assert client.get("/api/system/owned-collections").status_code == 409

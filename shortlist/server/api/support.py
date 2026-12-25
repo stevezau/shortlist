@@ -41,6 +41,7 @@ from sqlalchemy.orm import defer
 
 import shortlist
 from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.plex_pms import watched_page_request
 from shortlist.engine.models import SHARED_LABEL_PREFIX, EngineConfig, RowSpec
 from shortlist.engine.placeholders import names_a_seed
 from shortlist.engine.rows import effective_idle_hold_days
@@ -1990,20 +1991,12 @@ def settings_history(request: Request) -> dict:
 #:
 #: An allowlist and never a free URL field. This container sits on someone's home network, so an
 #: arbitrary-URL fetcher behind owner auth is a port scanner with extra steps — the same mistake as a
-#: raw SQL console, wearing a better disguise. Every entry is a GET, and the `{key}` placeholder is
-#: filled only from a section key the PMS itself just reported.
-_READ_AS_ENDPOINTS: dict[str, tuple[str, dict[str, object], str]] = {
-    "libraries": ("/library/sections", {}, ""),
-    "watched-movies": ("/library/sections/{key}/all", {"type": 1, "includeGuids": 1, "unwatched": 0}, ""),
-    # The same question `PlexClient._read_watched_page` asks (a test holds the two together). The filter is
-    # URL text, not a param: its operator sits in the key, and encoding `!` makes Plex ignore it.
-    "watched-shows": (
-        "/library/sections/{key}/all",
-        {"type": 2, "includeGuids": 1},
-        "push=1&viewedLeafCount!=0&or=1&unwatched=0&pop=1",
-    ),
-    "home-rows": ("/hubs", {}, ""),
-}
+#: raw SQL console, wearing a better disguise. Every entry is a GET.
+_READ_AS_PATHS = {"libraries": "/library/sections", "home-rows": "/hubs"}
+
+#: The checks that read one library's watched titles, by Plex's `type` number. The request itself comes from
+#: `watched_page_request`, so it is the one a run makes; its section key is only ever one the PMS just reported.
+_READ_AS_WATCHED = {"watched-movies": 1, "watched-shows": 2}
 
 #: Titles asked for by a watched read. The block shows 20 lines; Plex reports the total only when paged.
 _READ_AS_PAGE = 20
@@ -2153,9 +2146,8 @@ def connection(request: Request) -> dict:
         # NOT stated as a fault, because it may not be one — and this ran on a real
         # healthy server and flagged two people whose only "problem" was a Sports library never
         # shared with them. An unshared library and a failing one are indistinguishable from here:
-        # `watch_sync` skips a 403 without recording state, and `force_full_next_time` only touches a
-        # row that already exists, so neither leaves a trace. The check that CAN tell them apart is
-        # the log — a real failure warns, an unshared library does not — so it points there.
+        # `watch_sync` records nothing for a 403 or for a failed read, so neither leaves a trace. The check that
+        # CAN tell them apart is the log — a real failure warns, an unshared library does not — so it points there.
         block.line(f"{len(unread)} person/people have a library we have never read:")
         block.line(f"  {', '.join(unread)}")
         block.line("That is expected if the library is not shared with them. If it IS shared,")
@@ -2180,13 +2172,13 @@ def read_as(
 
     This answers whether a title is marked watched for that person, which the owner's own view cannot.
     """
-    if endpoint not in _READ_AS_ENDPOINTS:
+    choices = sorted([*_READ_AS_PATHS, *_READ_AS_WATCHED])
+    if endpoint not in choices:
         raise HTTPException(
             status_code=400,
-            detail=f"Unknown check {endpoint!r}. Choose one of: {', '.join(sorted(_READ_AS_ENDPOINTS))}",
+            detail=f"Unknown check {endpoint!r}. Choose one of: {', '.join(choices)}",
         )
-    path, params, raw_filter = _READ_AS_ENDPOINTS[endpoint]
-    paged = "{key}" in path
+    plex_type = _READ_AS_WATCHED.get(endpoint)
 
     state = request.app.state
     with state.sessions() as session:
@@ -2218,8 +2210,12 @@ def read_as(
             status_code=409,
             detail=f"No share token for {user}. Plex has not issued one. See the connection check.",
         )
-    # `{key}` is only ever filled from a key the PMS itself just listed, so the path can't be steered.
-    if "{key}" in path:
+    headers = {"X-Plex-Token": token, "Accept": "application/xml"}
+    query = ""
+    if plex_type is None:
+        path = _READ_AS_PATHS[endpoint]
+    else:
+        # Only ever a key the PMS itself just listed, so the path can't be steered.
         valid = {key for key, _title in sections}
         if sections_error:
             raise HTTPException(status_code=502, detail=f"Couldn't list the libraries: {sections_error}")
@@ -2228,15 +2224,11 @@ def read_as(
                 status_code=400,
                 detail=f"Pick a library. This server has: {', '.join(sorted(valid)) or '(none readable)'}",
             )
-        path = path.format(key=section)
+        path, query, paging = watched_page_request(section, plex_type, start=0, size=_READ_AS_PAGE)
+        headers |= paging
 
     import httpx
 
-    # Assembled here because httpx REPLACES a URL's query with `params`.
-    query = "&".join(part for part in (str(httpx.QueryParams(params)), raw_filter) if part)
-    headers = {"X-Plex-Token": token, "Accept": "application/xml"}
-    if paged:
-        headers |= {"X-Plex-Container-Start": "0", "X-Plex-Container-Size": str(_READ_AS_PAGE)}
     try:
         response = httpx.get(
             f"{plex_url.rstrip('/')}{path}" + (f"?{query}" if query else ""),
@@ -2273,7 +2265,7 @@ def read_as(
         "total_size": total,
         "body": body[:20000],
         "sections": [{"key": k, "title": t} for k, t in sections],
-        "choices": sorted(_READ_AS_ENDPOINTS),
+        "choices": choices,
         "text": block.render(),
     }
 
@@ -2527,11 +2519,11 @@ def drift(request: Request) -> dict:
         store = SettingsStore(session, state.secrets)
         ledger = session.query(Delivery).all()
         on_plex: list[dict] = []
-        # Collections that are ours by TITLE MARKER, whatever their label says. `list_owned_collections`
-        # matches on the label alone, so "the rows were deleted" and "we could not read their labels"
-        # both come back as zero and are indistinguishable — which is exactly the ambiguity a reporter
-        # hit (issue #76: `in ledger 14 / on Plex 0`). The marker is independent of the label, so the
-        # two counts disagreeing says which of the two happened.
+        # Collections that are ours by TITLE MARKER, whatever their label says. `on_plex` keeps the labelled
+        # ones alone: by label, "the rows were deleted" and "we could not read their labels" both come back as
+        # zero and are indistinguishable — which is exactly the ambiguity a reporter hit (issue #76:
+        # `in ledger 14 / on Plex 0`). The marker is independent of the label, so the two counts disagreeing
+        # says which of the two happened.
         marked = 0
         error = None
         try:
@@ -2539,7 +2531,7 @@ def drift(request: Request) -> dict:
             if plex is None:
                 error = "Plex isn't connected."
             else:
-                on_plex = plex.list_owned_collections()
+                on_plex = [row for row in plex.list_owned_collections() if row["label"]]
                 # `flags=False`: this only needs the count, and the surface flags cost a round-trip
                 # per collection — 91 of them on a real server, for a number nothing here reads.
                 marked = sum(1 for r in plex.owned_row_surfaces(flags=False) if r.get("marked"))

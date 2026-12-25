@@ -10,7 +10,7 @@
     "1. `label=<name>` and `label!=<name>` take the tag NAME and are honoured: the two partition a library",
     "   exactly (10053 + 11 = 10064). So a reader can check its own answer: positives + negatives must",
     "   equal the library total, and a filter this endpoint ignored (it answers an ignored parameter with",
-    "   the whole library, see pms_watched_incremental.xml.txt) fails that check instead of reading as",
+    "   the whole library, measured on PMS 1.43.3 for `lastViewedAt` and `year` cutoffs) fails that check instead of reading as",
     "   'every item is a placeholder'.",
     "2. The match is case-insensitive (exact, lower and upper case give the same count), which matters",
     "   because Plex title-cases a tag it creates.",
