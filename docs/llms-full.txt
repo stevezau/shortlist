@@ -3265,8 +3265,8 @@ Settings has four tabs, each with its own address:
 - **Requests** (`/settings/requests`): request sources, limits, and the "don't request these
   automatically" hold filter.
 - **System** (`/settings/system`): retention, console log detail, run concurrency, the Plex request
-  timeout, **Pause all people**, the **Plex audit**, API access and the Danger zone (the full
-  uninstall).
+  timeout, **Pause all people**, the **Plex audit**, [Single sign-on](https://shortlistapp.dev/guides/single-sign-on/), API access,
+  [AI assistants](https://shortlistapp.dev/guides/assistant-access/) and the Danger zone (the full uninstall).
 
 The search box finds a setting by name and jumps to it. **Disabled people see no rows at all** is on the Privacy
 page, and the search box points you there. Links such as `/settings#defaults` or
@@ -3325,8 +3325,8 @@ For Ollama, set `OLLAMA_CONTEXT_LENGTH=16384` or higher. See
 [Ollama: raise the context window](https://shortlistapp.dev/guides/ai/#ollama-raise-the-context-window).
 
 Web search cost follows the number of distinct recent watches across your people,
-because a title many people watched is searched once for everyone. The AI web search card in Settings shows
-"Last run: N web searches".
+because a title many people watched is searched once for everyone. With Exa, SearXNG or Keenable set up, the
+AI web search card in Settings shows "Last run: N web searches".
 
 ### Rows and recommendations
 
