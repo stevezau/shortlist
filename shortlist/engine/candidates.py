@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import json
 import math
-import re
 import threading
 from collections import Counter, defaultdict
 from collections.abc import Callable, Hashable
@@ -48,7 +47,7 @@ from shortlist.engine.limits import LookupGuard
 from shortlist.engine.models import MAX_ROW_SIZE, Attribution, Candidate, MediaType, Seed, UserProfile
 from shortlist.engine.ranking import discount_web_only
 from shortlist.engine.taste import TastePrompt
-from shortlist.engine.title_match import TitleSet
+from shortlist.engine.title_match import TitleSet, title_words
 from shortlist.engine.web_guidance import Guidance
 
 # One cached web search PER recent title (Exa bills per search): cache the RESULTS by (media, tmdb_id)
@@ -555,17 +554,10 @@ def _seeds_to_search(
     return searched
 
 
-_NON_WORD = re.compile(r"[^a-z0-9]+")
-
-
-def _normalised(text: str) -> str:
-    return _NON_WORD.sub(" ", text.lower()).strip()
-
-
 def _named_in(title: str, text: str) -> bool:
     """Whether ``title`` appears in ``text`` as whole words, ignoring case and punctuation."""
-    needle = _normalised(title)
-    return len(needle) >= _MIN_SNIPPET_TITLE_CHARS and f" {needle} " in f" {_normalised(text)} "
+    needle = title_words(title)
+    return len(needle) >= _MIN_SNIPPET_TITLE_CHARS and f" {needle} " in f" {title_words(text)} "
 
 
 def _credit_proposals(
@@ -613,15 +605,15 @@ def _credit_by_because(recs: list[dict], listed: list[Seed]) -> None:
     """
     for rec in recs:
         named = rec.get("because")
-        if "for" in rec or not isinstance(named, str) or not _normalised(named):
+        if "for" in rec or not isinstance(named, str) or not title_words(named):
             continue
-        wanted = _normalised(named)
-        matches = {(s.tmdb_id, s.media_type): s for s in listed if _normalised(s.title) == wanted}
+        wanted = title_words(named)
+        matches = {(s.tmdb_id, s.media_type): s for s in listed if title_words(s.title) == wanted}
         if not matches:
             # A model asked for a because on every title shortens about 1 in 15 of them ("Mission Impossible"
             # for "Mission: Impossible - Dead Reckoning", measured 2026-10-11). A whole-word prefix names a watch
             # only when it fits exactly one, so "Alien" credits nothing beside "Alien: Romulus" and "Alien: Earth".
-            matches = {(s.tmdb_id, s.media_type): s for s in listed if _shortens(wanted, _normalised(s.title))}
+            matches = {(s.tmdb_id, s.media_type): s for s in listed if _shortens(wanted, title_words(s.title))}
         if len(matches) == 1:
             rec["for"] = list(matches.values())
 
@@ -1137,8 +1129,8 @@ def mark_shared_genres(
         if seed is None:
             continue
         names = genres_for(seed.media_type)
-        theirs = {_normalised(names[gid]): names[gid] for gid in _seed_genre_ids(tmdb, seed) if gid in names}
-        shared = [theirs[key] for genre in candidate.genres if (key := _normalised(genre)) in theirs]
+        theirs = {title_words(names[gid]): names[gid] for gid in _seed_genre_ids(tmdb, seed) if gid in names}
+        shared = [theirs[key] for genre in candidate.genres if (key := title_words(genre)) in theirs]
         detail = " and ".join(shared[:_REASON_MAX_GENRES]).lower()
         candidate.attributions.append(Attribution("genre", seed.title, seed.tmdb_id, detail))
 

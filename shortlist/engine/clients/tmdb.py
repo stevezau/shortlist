@@ -12,6 +12,7 @@ from loguru import logger
 
 from shortlist.engine.clients import http_retry
 from shortlist.engine.models import MediaType
+from shortlist.engine.title_match import title_words
 
 API = "https://api.themoviedb.org/3"
 CACHE_TTL_S = 7 * 24 * 3600  # design: (tmdb_id, endpoint) cached 7 days
@@ -502,16 +503,6 @@ def _keyword_map(keywords: object) -> dict[int, str]:
     return {k["id"]: str(k.get("name") or k["id"]) for k in keywords}
 
 
-def _normalise(title: str) -> str:
-    """A title reduced to letters and digits, lowercased.
-
-    So "Marvel's Daredevil", the same with a curly apostrophe (what a copy-paste out of an article
-    actually contains) and "marvels daredevil" all compare equal. Deliberately crude: this decides
-    which of TMDB's own results to prefer, not whether two titles are the same work.
-    """
-    return "".join(c for c in title.lower() if c.isalnum())
-
-
 def _match_score(result: dict, query: str, year: int | None) -> tuple[int, int]:
     """Rank one TMDB search result against the title (and year) that was asked for.
 
@@ -524,8 +515,10 @@ def _match_score(result: dict, query: str, year: int | None) -> tuple[int, int]:
     time and quietly wrong for remakes and shared titles — searching "Poor Things (2023)" ahead of
     an unrelated more-popular entry is exactly the case that produced a wrong row.
     """
-    name = _normalise(str(result.get("title") or result.get("name") or ""))
-    wanted = _normalise(query)
+    # Words run together, so "Marvel's", the same with a curly apostrophe and "marvels" compare equal. Deliberately
+    # crude: this decides which of TMDB's own results to prefer, not whether two titles are the same work.
+    name = title_words(str(result.get("title") or result.get("name") or "")).replace(" ", "")
+    wanted = title_words(query).replace(" ", "")
     if name == wanted:
         title_score = 2
     elif wanted and (wanted in name or name in wanted):
