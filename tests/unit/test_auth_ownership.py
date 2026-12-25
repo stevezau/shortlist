@@ -137,9 +137,9 @@ class TestOwnedMachineIds:
 
 
 class TestAgainstTheRecordedPlexTvShape:
-    """plex-safety rule 11: the ownership parse is pinned to a REAL recorded response, not to the
-    hand-built dicts above. This is the check that decides who may write to a Plex server, so the
-    assumption behind it gets a fixture rather than a guess."""
+    """plex-safety rule 11: the ownership parse replays a plex.tv response, because it decides who may
+    write to a Plex server. Only the first entry, the owned server, was recorded from plex.tv. The
+    shared server and the player were written by hand in the same shape."""
 
     @staticmethod
     def _fixture() -> list[dict]:
@@ -154,26 +154,7 @@ class TestAgainstTheRecordedPlexTvShape:
         entries = self._fixture()
         respx.get(url__startswith=RESOURCES).mock(return_value=httpx.Response(200, json=entries))
         owned = asyncio.run(owned_machine_ids("client-1", "tok"))
-        # Exactly the one entry that is both owned AND provides a server.
-        expected = {
-            e["clientIdentifier"] for e in entries if e["owned"] is True and "server" in e["provides"].split(",")
-        }
-        assert owned == expected
-        assert len(owned) == 1
-
-    def test_the_recorded_owned_flag_is_a_real_boolean(self):
-        """If plex.tv ever serialised this as a string, the `(True, 1)` comparison would start
-        rejecting the owner's own server — a loud failure, not a silent one. Pin the shape so that
-        change is caught here rather than in production."""
-        for entry in self._fixture():
-            assert isinstance(entry["owned"], bool), entry["clientIdentifier"]
-
-    def test_a_player_is_owned_but_is_not_a_linkable_server(self):
-        """`owned: true` alone is not enough — an Apple TV is owned and is not a Plex server."""
-        players = [e for e in self._fixture() if "player" in e["provides"].split(",")]
-        assert players, "fixture should carry a player entry"
-        for p in players:
-            assert p["owned"] is True and "server" not in p["provides"].split(",")
+        assert owned == {"00000000000000000000000000000001"}
 
 
 def _pin_routes(*, account_id: int = 42) -> None:
@@ -185,7 +166,7 @@ def _pin_routes(*, account_id: int = 42) -> None:
     )
 
 
-def _request(owner: int | None, *, seeded_token: str = ""):
+def _request(monkeypatch: pytest.MonkeyPatch, owner: int | None, *, seeded_token: str = ""):
     """`seeded_token` is the env-seeded `plex.token` an unclaimed instance may be holding — the thing
     that names whose instance this is before any server is linked."""
 
@@ -196,9 +177,7 @@ def _request(owner: int | None, *, seeded_token: str = ""):
         def get(self, key):
             return seeded_token if key == "plex.token" else ""
 
-    import shortlist.server.settings_store as settings_store
-
-    settings_store.SettingsStore = _Store  # patched per-request; restored by the fixture below
+    monkeypatch.setattr("shortlist.server.settings_store.SettingsStore", _Store)
 
     state = SimpleNamespace(
         client_id="client-1",
@@ -215,58 +194,48 @@ def _request(owner: int | None, *, seeded_token: str = ""):
     )
 
 
-@pytest.fixture(autouse=True)
-def _restore_settings_store():
-    """`_request` monkeypatches SettingsStore in place; put the real one back after every test."""
-    import shortlist.server.settings_store as settings_store
-
-    real = settings_store.SettingsStore
-    yield
-    settings_store.SettingsStore = real
-
-
 class TestLoginRejectsNonOwners:
     @respx.mock
-    def test_rejects_an_account_that_owns_no_plex_server(self):
+    def test_rejects_an_account_that_owns_no_plex_server(self, monkeypatch):
         """The reported bug: someone who only has a SHARE on the owner's server signs in and gets a
         session. They own nothing, so there is nothing they could ever set Shortlist up against."""
         _pin_routes()
         _resources(SHARED)
         response = Response()
         with pytest.raises(HTTPException) as caught:
-            asyncio.run(poll_pin(1, _request(owner=None), response))
+            asyncio.run(poll_pin(1, _request(monkeypatch, owner=None), response))
         assert caught.value.status_code == 403
         assert "doesn't own one" in caught.value.detail
         # Rejected means rejected: no session cookie was minted on the way out.
         assert not response.headers.get("set-cookie")
 
     @respx.mock
-    def test_signs_in_an_account_that_owns_a_server(self):
+    def test_signs_in_an_account_that_owns_a_server(self, monkeypatch):
         _pin_routes()
         _resources(OWNED, SHARED)
         response = Response()
-        body = asyncio.run(poll_pin(1, _request(owner=None), response))
+        body = asyncio.run(poll_pin(1, _request(monkeypatch, owner=None), response))
         assert body["linked"] is True and body["account_id"] == 42
         assert _issued_a_session(response)
 
     @respx.mock
-    def test_fails_closed_when_plextv_cannot_be_reached(self):
+    def test_fails_closed_when_plextv_cannot_be_reached(self, monkeypatch):
         """An unreachable plex.tv must never read as "sure, they own a server"."""
         _pin_routes()
         respx.get(url__startswith=RESOURCES).mock(side_effect=httpx.ConnectError("boom"))
         response = Response()
         with pytest.raises(HTTPException) as caught:
-            asyncio.run(poll_pin(1, _request(owner=None), response))
+            asyncio.run(poll_pin(1, _request(monkeypatch, owner=None), response))
         assert caught.value.status_code == 503
         assert not response.headers.get("set-cookie")
 
     @respx.mock
-    def test_a_claimed_instance_matches_the_stored_owner_without_asking_plextv(self):
+    def test_a_claimed_instance_matches_the_stored_owner_without_asking_plextv(self, monkeypatch):
         """Once claimed, the stored owner id is authoritative — no extra plex.tv round trip per login."""
         _pin_routes(account_id=42)
         resources = _resources(OWNED)
         with pytest.raises(HTTPException) as caught:
-            asyncio.run(poll_pin(1, _request(owner=7), Response()))
+            asyncio.run(poll_pin(1, _request(monkeypatch, owner=7), Response()))
         assert caught.value.status_code == 403
         # The login page shows this, so it has to name the account Plex used and the way out.
         assert "signed in to Plex as friend" in caught.value.detail
@@ -276,13 +245,13 @@ class TestLoginRejectsNonOwners:
 
 class TestTheRefusalNamesTheAccountPlexUsed:
     @respx.mock
-    def test_an_account_with_no_username_is_named_by_its_title(self):
+    def test_an_account_with_no_username_is_named_by_its_title(self, monkeypatch):
         _pin_routes()
         respx.get(f"{PLEXTV}/api/v2/user").mock(
             return_value=httpx.Response(200, json={"id": 42, "username": "", "title": "Sam Example"})
         )
         with pytest.raises(HTTPException) as caught:
-            asyncio.run(poll_pin(1, _request(owner=7), Response()))
+            asyncio.run(poll_pin(1, _request(monkeypatch, owner=7), Response()))
         assert "signed in to Plex as Sam Example," in caught.value.detail
 
 
@@ -295,7 +264,7 @@ class TestASeededTokenNamesWhoMayClaimTheInstance:
     USER = f"{PLEXTV}/api/v2/user"
 
     @respx.mock
-    def test_a_stranger_who_owns_their_own_server_is_still_refused(self):
+    def test_a_stranger_who_owns_their_own_server_is_still_refused(self, monkeypatch):
         _pin_routes(account_id=999)  # the attacker, who genuinely owns a PMS
         respx.get(self.USER).mock(
             side_effect=[
@@ -306,13 +275,13 @@ class TestASeededTokenNamesWhoMayClaimTheInstance:
         _resources(OWNED)  # they DO own a server — the old bar would have let them through
         response = Response()
         with pytest.raises(HTTPException) as caught:
-            asyncio.run(poll_pin(1, _request(owner=None, seeded_token="seed-tok"), response))
+            asyncio.run(poll_pin(1, _request(monkeypatch, owner=None, seeded_token="seed-tok"), response))
         assert caught.value.status_code == 403
         assert "another Plex account" in caught.value.detail
         assert not response.headers.get("set-cookie")
 
     @respx.mock
-    def test_the_account_the_seeded_token_belongs_to_gets_in(self):
+    def test_the_account_the_seeded_token_belongs_to_gets_in(self, monkeypatch):
         _pin_routes(account_id=42)
         respx.get(self.USER).mock(
             side_effect=[
@@ -321,12 +290,12 @@ class TestASeededTokenNamesWhoMayClaimTheInstance:
             ]
         )
         response = Response()
-        body = asyncio.run(poll_pin(1, _request(owner=None, seeded_token="seed-tok"), response))
+        body = asyncio.run(poll_pin(1, _request(monkeypatch, owner=None, seeded_token="seed-tok"), response))
         assert body["linked"] is True and body["account_id"] == 42
         assert _issued_a_session(response)
 
     @respx.mock
-    def test_a_dead_seeded_token_falls_back_rather_than_bricking_first_run(self):
+    def test_a_dead_seeded_token_falls_back_rather_than_bricking_first_run(self, monkeypatch):
         """A revoked token grants nobody anything, so it is not worth locking the wizard over —
         failing closed here would strand anyone whose seeded token had since been rotated."""
         _pin_routes(account_id=7)
@@ -338,7 +307,7 @@ class TestASeededTokenNamesWhoMayClaimTheInstance:
         )
         _resources(OWNED)  # so the weaker owns-a-server bar applies, and they pass it
         response = Response()
-        body = asyncio.run(poll_pin(1, _request(owner=None, seeded_token="stale"), response))
+        body = asyncio.run(poll_pin(1, _request(monkeypatch, owner=None, seeded_token="stale"), response))
         assert body["linked"] is True
         assert _issued_a_session(response)
 
@@ -348,17 +317,17 @@ class TestASeededTokenNamesWhoMayClaimTheInstance:
         ids=["server-error", "not-json"],
     )
     @respx.mock
-    def test_an_unreadable_answer_about_the_seeded_token_defers_the_sign_in(self, answer):
+    def test_an_unreadable_answer_about_the_seeded_token_defers_the_sign_in(self, answer, monkeypatch):
         _pin_routes(account_id=999)
         respx.get(self.USER).mock(side_effect=[httpx.Response(200, json={"id": 999, "username": "attacker"}), answer])
         response = Response()
         with pytest.raises(HTTPException) as caught:
-            asyncio.run(poll_pin(1, _request(owner=None, seeded_token="seed-tok"), response))
+            asyncio.run(poll_pin(1, _request(monkeypatch, owner=None, seeded_token="seed-tok"), response))
         assert caught.value.status_code == 503
         assert not response.headers.get("set-cookie")
 
     @respx.mock
-    def test_an_unreachable_plextv_never_downgrades_to_the_weaker_bar(self):
+    def test_an_unreachable_plextv_never_downgrades_to_the_weaker_bar(self, monkeypatch):
         """ "Couldn't ask" is not "no owner". Treating it as one reopens the whole hole."""
         _pin_routes(account_id=999)
         respx.get(self.USER).mock(
@@ -369,7 +338,7 @@ class TestASeededTokenNamesWhoMayClaimTheInstance:
         )
         response = Response()
         with pytest.raises(HTTPException) as caught:
-            asyncio.run(poll_pin(1, _request(owner=None, seeded_token="seed-tok"), response))
+            asyncio.run(poll_pin(1, _request(monkeypatch, owner=None, seeded_token="seed-tok"), response))
         assert caught.value.status_code == 503
         assert not response.headers.get("set-cookie")
 
