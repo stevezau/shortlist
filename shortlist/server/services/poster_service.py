@@ -20,6 +20,8 @@ import base64
 import colorsys
 import hashlib
 import io
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from loguru import logger
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -39,6 +41,7 @@ MAX_UPLOAD_BYTES = 8 * 1024 * 1024  # a poster is a poster; reject anything absu
 _OPENAI_SIZE = "1024x1536"
 _GOOGLE_ASPECT = "3:4"
 _POSTER_W, _POSTER_H = 1000, 1500  # 2:3 portrait for the built-in text renderer
+_TEXT_RENDERER_VERSION = 2  # 2: a word wider than the poster is broken
 
 
 def image_provider_status(store: SettingsStore) -> dict:
@@ -70,6 +73,25 @@ def image_provider_status(store: SettingsStore) -> dict:
             "reason": f"Add your {provider} API key in Settings → Connections to use AI artwork.",
         }
     return {"capable": True, "provider": provider, "reason": ""}
+
+
+@contextmanager
+def _naming_a_missing_model(provider: str, model: str) -> Iterator[None]:
+    """Log which image model was not found, then let the error carry on.
+
+    Callers log only the exception's type (its message can quote the key), which does not say that a
+    retired model is what failed. OpenAI's errors carry ``status_code``, google-genai's carry ``code``.
+    """
+    try:
+        yield
+    except Exception as e:
+        if 404 in (getattr(e, "status_code", None), getattr(e, "code", None)):
+            logger.warning(
+                "{} has no image model '{}', or this API key cannot use it: AI posters cannot be drawn",
+                provider,
+                model,
+            )
+        raise
 
 
 def make_studio(
@@ -150,13 +172,16 @@ class _OpenAIArtist:
                 else {}
             ),
         )
-        with provider_call(
-            controls,
-            ProviderCall(
-                kind="image",
-                provider="openai",
-                destination="https://api.openai.com/v1",
-                model=OPENAI_IMAGE_MODEL,
+        with (
+            _naming_a_missing_model("OpenAI", OPENAI_IMAGE_MODEL),
+            provider_call(
+                controls,
+                ProviderCall(
+                    kind="image",
+                    provider="openai",
+                    destination="https://api.openai.com/v1",
+                    model=OPENAI_IMAGE_MODEL,
+                ),
             ),
         ):
             resp = client.images.generate(
@@ -194,13 +219,16 @@ class _GoogleArtist:
             http_options=http_options,
             **({"vertexai": False} if controls is not None else {}),
         )
-        with provider_call(
-            controls,
-            ProviderCall(
-                kind="image",
-                provider="google",
-                destination="https://generativelanguage.googleapis.com",
-                model=GOOGLE_IMAGE_MODEL,
+        with (
+            _naming_a_missing_model("Google", GOOGLE_IMAGE_MODEL),
+            provider_call(
+                controls,
+                ProviderCall(
+                    kind="image",
+                    provider="google",
+                    destination="https://generativelanguage.googleapis.com",
+                    model=GOOGLE_IMAGE_MODEL,
+                ),
             ),
         ):
             resp = client.models.generate_images(
@@ -281,7 +309,7 @@ def _gradient(w: int, h: int, top: tuple, bottom: tuple):
 
 def _wrap(draw, text: str, font, max_w: int) -> list[str]:
     lines, current = [], ""
-    for word in text.split():
+    for word in (piece for raw in text.split() for piece in _break_word(draw, raw, font, max_w)):
         trial = f"{current} {word}".strip()
         if draw.textlength(trial, font=font) <= max_w or not current:
             current = trial
@@ -291,6 +319,17 @@ def _wrap(draw, text: str, font, max_w: int) -> list[str]:
     if current:
         lines.append(current)
     return lines
+
+
+def _break_word(draw, word: str, font, max_w: int) -> list[str]:
+    """``word`` cut into pieces that each fit ``max_w``, so one long word cannot run off both sides."""
+    pieces = [""]
+    for char in word:
+        if pieces[-1] and draw.textlength(pieces[-1] + char, font=font) > max_w:
+            pieces.append(char)
+        else:
+            pieces[-1] += char
+    return pieces
 
 
 def _centered_line(draw, text: str, font, y: int, width: int, fill: tuple) -> None:
@@ -303,7 +342,12 @@ def _centered_line(draw, text: str, font, y: int, width: int, fill: tuple) -> No
 
 
 def poster_seed(engine: str, title: str, subtitle: str, style: str) -> str:
-    """The cache seed for a rendered poster — same inputs, same image, across users and runs."""
+    """The cache seed for a rendered poster — same inputs, same image, across users and runs.
+
+    The text renderer's version is part of it, so a change to how it draws replaces what is cached.
+    """
+    if engine == "text":
+        engine = f"text{_TEXT_RENDERER_VERSION}"
     return f"{engine}|{title}|{subtitle}|{style}"
 
 
