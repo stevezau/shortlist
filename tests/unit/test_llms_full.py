@@ -84,10 +84,11 @@ def test_the_faq_answers_survive_the_strip(built: str) -> None:
 
 
 def test_the_privacy_write_order_is_carried_as_prose(built: str) -> None:
-    """The four-step ordering reaches the FAQ through an HTML include, not as markdown.
+    """The three-step ordering reaches the FAQ through an HTML include, not as markdown.
 
     It is the load-bearing claim in these docs — get the order wrong and rows leak — so an agent
     summarising Shortlist's privacy model must be able to read it here, not just see a dropped tag.
     """
-    for step in ("Create the row unpromoted", "Add the share filter to every other account", "Promote it onto Home"):
-        assert step in built
+    steps = ("Create the row unpromoted", "Add the share filter to every other account", "Promote it onto Home")
+    positions = [built.index(step) for step in steps]
+    assert positions == sorted(positions), "the published docs state the write order wrongly"
