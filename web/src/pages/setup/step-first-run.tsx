@@ -198,6 +198,14 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
     },
     onSuccess: (result) => update({ first_run_id: result.run_id }),
   });
+  // Every way out of the wizard goes through this: a server that refuses to finish setup says why here,
+  // and nothing navigates away.
+  const finish = useMutation({
+    mutationFn: async (to?: string) => {
+      await complete();
+      if (to) navigate(to);
+    },
+  });
   const runId = run.data?.run_id ?? data.first_run_id;
   const savedRun = useRun(runId ?? 0, runId !== undefined);
   const storedStatus = savedRun.data?.status;
@@ -338,8 +346,8 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
             <button
               type="button"
               className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline disabled:opacity-50"
-              onClick={() => void complete()}
-              disabled={run.isPending}
+              onClick={() => finish.mutate(undefined)}
+              disabled={run.isPending || finish.isPending}
             >
               Skip for now
             </button>
@@ -404,7 +412,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
                   <div className="flex items-center gap-3 pt-2">
                     {/* Nothing after this step needs the run to have finished — it keeps
                         going server-side, and the Runs page streams the same progress. */}
-                    <Button variant="ghost" onClick={() => void complete()}>
+                    <Button variant="ghost" onClick={() => finish.mutate(undefined)} disabled={finish.isPending}>
                       <ArrowRight aria-hidden="true" />
                       Continue
                     </Button>
@@ -436,7 +444,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
               <RunPrivacyCallout
                 run={savedRun.data}
                 displayName={nameOf}
-                onFix={() => void complete().then(() => navigate("/privacy"))}
+                onFix={() => finish.mutate("/privacy")}
               />
               {(writeFailed.length > 0 || unchecked.length > 0) && (
                 <p className="rounded-lg border border-warning/40 bg-warning/10 px-3.5 py-3 text-sm">
@@ -447,7 +455,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
             </div>
           )}
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t pt-6">
-            <Button onClick={() => void complete()}>
+            <Button onClick={() => finish.mutate(undefined)} disabled={finish.isPending}>
               {failed ? "Finish setup anyway" : "Go to dashboard"}
             </Button>
             {!failed && (
@@ -455,14 +463,16 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
                 <button
                   type="button"
                   className="text-sm text-muted-foreground hover:text-foreground"
-                  onClick={() => void complete().then(() => navigate("/rows/new"))}
+                  disabled={finish.isPending}
+                  onClick={() => finish.mutate("/rows/new")}
                 >
                   Add more rows
                 </button>
                 <button
                   type="button"
                   className="text-sm text-muted-foreground hover:text-foreground"
-                  onClick={() => void complete().then(() => navigate("/settings#requests"))}
+                  disabled={finish.isPending}
+                  onClick={() => finish.mutate("/settings#requests")}
                 >
                   Set up requests
                 </button>
@@ -470,6 +480,12 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
             )}
           </div>
         </div>
+      )}
+
+      {finish.isError && (
+        <p role="alert" className="text-sm text-destructive-text">
+          {apiErrorMessage(finish.error, "Couldn’t finish setup. Try again.")}
+        </p>
       )}
     </div>
   );

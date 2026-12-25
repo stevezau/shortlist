@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import { StepFirstRun } from "@/pages/setup/step-first-run";
 import type { SSEHandlers } from "@/lib/sse";
@@ -12,6 +12,9 @@ vi.mock("@/lib/queries", () => ({
   useRun: () => ({ data: state.run, refetch: state.refetch }),
 }));
 vi.mock("@/lib/sse", () => ({ useSSE: (handlers: SSEHandlers) => { state.handlers = handlers; } }));
+function Location() {
+  return <span data-testid="location">{useLocation().pathname}</span>;
+}
 function mount(id?: number) {
   const update = vi.fn();
   render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><StepFirstRun data={{ first_run_id: id }} update={update} next={vi.fn()} complete={vi.fn()} setHeader={state.header} /></MemoryRouter></QueryClientProvider>);
@@ -116,4 +119,15 @@ it("keeps the success badge and shows no privacy note when nothing was flagged",
   mount(42);
   expect(screen.queryByTestId("first-run-privacy")).not.toBeInTheDocument();
   expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ badge: { text: "run ok", variant: "success" } }));
+});
+
+it("says why setup could not be finished, and stays on the step", async () => {
+  state.run = OK_RUN;
+  const complete = vi.fn().mockRejectedValue(new Error("No people are synced yet."));
+  render(<QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={["/setup"]}><StepFirstRun data={{ first_run_id: 42 }} update={vi.fn()} next={vi.fn()} complete={complete} setHeader={state.header} /><Location /></MemoryRouter></QueryClientProvider>);
+
+  await userEvent.click(screen.getByRole("button", { name: "Add more rows" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t finish setup. Try again.");
+  expect(screen.getByTestId("location")).toHaveTextContent("/setup");
 });
