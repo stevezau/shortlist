@@ -259,6 +259,14 @@ describe("RowEditor — Live on Plex and the save bar", () => {
     expect(within(live).getByRole("link", { name: "See runs →" })).toHaveAttribute("href", "/runs?row=hidden-gems");
   });
 
+  it("lists no theme placeholders in an ordinary row's rename box", async () => {
+    renderEditor(row());
+    await userEvent.click(screen.getByRole("button", { name: "Rename on Plex…" }));
+    const dialog = screen.getByRole("dialog", { name: "Rename on Plex" });
+    expect(within(dialog).getByText("{user}")).toBeInTheDocument();
+    expect(within(dialog).queryByText("{theme}")).toBeNull();
+  });
+
   it("describes the row in the header as a comma list", () => {
     renderEditor(row({ build: "per_person", audience: "everyone" }));
     expect(screen.getByText(/^Per person, everyone( \(\d+\))?, /)).toBeInTheDocument();
@@ -280,7 +288,8 @@ describe("RowEditor — Live on Plex and the save bar", () => {
     };
     renderEditor(row({ build: "shared", placement: "both" }));
     const live = screen.getByRole("region", { name: "Live on Plex" });
-    expect(await within(live).findByText(/40 movies · 40 shows, one shared row/)).toBeInTheDocument();
+    expect(await within(live).findByText(/40 movies and 40 shows, one shared row/)).toBeInTheDocument();
+    expect(live.textContent).not.toContain("·");
   });
 
   it("says how many titles a single-library shared row holds", async () => {
@@ -1927,7 +1936,7 @@ describe("RowEditor — history mix", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: overrideName(/history for ai web search/i) }),
     );
-    await userEvent.click(screen.getByRole("radio", { name: "Deep" }));
+    await userEvent.click(screen.getByRole("button", { name: "Deep" }));
     await userEvent.click(screen.getByRole("button", { name: /Save changes/i }));
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
@@ -2307,7 +2316,7 @@ describe("RowEditor — audience availability", () => {
     expect(screen.queryByText(/No users yet/)).not.toBeInTheDocument();
     const audience = within(screen.getByRole("region", { name: "Who gets it" }));
     expect(audience.getByRole("alert")).toHaveTextContent("Couldn’t load the audience. Your saved audience is unchanged.");
-    await userEvent.click(audience.getByRole("button", { name: "Retry audience" }));
+    await userEvent.click(audience.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledOnce();
   });
 });

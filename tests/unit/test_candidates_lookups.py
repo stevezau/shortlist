@@ -10,7 +10,7 @@ import pytest
 from shortlist.engine import candidates as candidates_mod
 from shortlist.engine.candidates import GatherStats, gather_candidates
 from shortlist.engine.models import Candidate, MediaType, Seed
-from tests.unit.candidates_support import FakeExtractingSearch, TextCurator, make_result, seed, web_profile
+from tests.unit.candidates_support import FakeCurator, FakeExtractingSearch, TextCurator, make_result, seed, web_profile
 
 
 def _item(tmdb_id: int) -> dict:
@@ -107,7 +107,7 @@ def test_one_failed_proposal_lookup_keeps_the_rest_of_a_paid_web_reply(mock_tmdb
 
     mock_tmdb.search.side_effect = search
 
-    class _Native:
+    class _Native(FakeCurator):
         supports_native_web_search = True
 
         def recommend_web(self, profile, seeds, k, **kwargs):
@@ -268,7 +268,7 @@ def test_genre_penalties_count_each_watched_title_once(mock_tmdb):
     horror = Candidate(tmdb_id=5, title="x", media_type=MediaType.MOVIE, genres=["Horror"])
     seeds = [Seed(tmdb_id=n, title=str(n), media_type=MediaType.MOVIE, weight=0.01) for n in range(1, 4)]
 
-    candidates_mod.stamp_genre_penalties(mock_tmdb, [horror], seeds, library)
+    candidates_mod.stamp_genre_penalties(mock_tmdb, [horror], seeds, {MediaType.MOVIE: library})
 
     expected = candidates_mod.genre_avoidance_profile({"Drama": 3}, library)["Horror"]
     assert horror.genre_penalty == pytest.approx(expected)

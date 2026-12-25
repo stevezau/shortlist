@@ -419,13 +419,13 @@ describe("UserRowCard — history mix", () => {
     renderSection();
     await userEvent.click(await screen.findByRole("button", { name: /Customize for this person/i }));
 
-    expect(screen.getByRole("radio", { name: /Row default \(A little older\)/ })).toHaveAttribute("aria-checked", "true");
-    await userEvent.click(screen.getByRole("radio", { name: "Deep" }));
+    expect(screen.getByRole("button", { name: /Row default \(A little older\)/ })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(screen.getByRole("button", { name: "Deep" }));
     await waitFor(() =>
       expect(setUserRowOverride.mock.calls.at(-1)?.[2]).toMatchObject({ favourite_count: 10, older_count: 10 }),
     );
 
-    await userEvent.click(screen.getByRole("radio", { name: /Row default/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Row default/ }));
     await waitFor(() =>
       expect(setUserRowOverride.mock.calls.at(-1)?.[2]).toMatchObject({ favourite_count: null, older_count: null }),
     );

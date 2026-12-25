@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import cached_property
@@ -1765,15 +1765,15 @@ def persist_request_queue(session: Session, run_id: int, report) -> int:
     """
     if report.requests is None or report.dry_run:
         return 0
-    waiting: set[tuple[int, str]] = set()
-    existing = {(r.tmdb_id, r.media_type): r for r in session.query(RequestCandidate).all()}
+    waiting: set[tuple[str, int]] = set()
+    existing = {(r.media_type, r.tmdb_id): r for r in session.query(RequestCandidate).all()}
     # Drop pending candidates the library now holds; leave sent/rejected alone (owner-actioned).
-    present = {(tid, mt.value) for tid, mt in report.library_present}
-    present |= report.requests.arr_present  # best-effort; empty when a check was skipped/failed
+    # `arr_present` is best-effort: empty when a check was skipped or failed.
+    present = report.library_present | report.requests.arr_present
     # A title this run SENT is never pruned, however the presence checks read it: the send is the
     # newer fact, and filing it as `sent` is the whole reason a downloading title isn't re-requested
     # tomorrow night. Without this the sent pass below re-inserts the key the prune just deleted.
-    sent_keys = {(m.tmdb_id, m.media_type.value) for m in report.requests.sent}
+    sent_keys = {m.key for m in report.requests.sent}
     for key in [k for k, r in existing.items() if r.status == "pending" and k in present and k not in sent_keys]:
         session.delete(existing.pop(key))
     # The deletes go out BEFORE any insert below. SQLAlchemy orders a flush by mapper, not by the
@@ -1782,7 +1782,7 @@ def persist_request_queue(session: Session, run_id: int, report) -> int:
     # inbox row (issue #104). Nothing below re-files a pruned key any more; this keeps it that way.
     session.flush()
     for m in report.requests.queued:
-        key = (m.tmdb_id, m.media_type.value)
+        key = m.key
         if key in present:
             # The library or an Arr already has it — the prune above is the right answer, and
             # re-queueing would put the row straight back for the next run to delete again.
@@ -1805,9 +1805,9 @@ def persist_request_queue(session: Session, run_id: int, report) -> int:
     # single night, and the queue starved on the same few titles forever.
     # The Arr's answer per auto-sent title, so the sent log records the outcome ("requested",
     # "already in Radarr", …), not just that it went.
-    auto_outcomes = {(o.tmdb_id, o.media_type.value): o for o in report.requests.outcomes}
+    auto_outcomes = {o.key: o for o in report.requests.outcomes}
     for m in report.requests.sent:
-        key = (m.tmdb_id, m.media_type.value)
+        key = m.key
         row = existing.get(key)
         outcome = auto_outcomes.get(key)
         if row is None:
@@ -1922,6 +1922,14 @@ def _finalize_run(
         # "1 searched · N from cache" — without it a fully-cached run shows a bare exa_searches:1
         # and looks like the source did nothing (it didn't: the cache did the work).
         "exa_cache_hits": sum(u.exa_cache_hits for u in report.users),
+        # Which sources failed, and for how many people. Written only by a run that gathered for somebody, empty
+        # included: the bell reads the newest run carrying the key, so a clean run clears it and a run that never
+        # searched does not.
+        **(
+            {"failed_sources": dict(Counter(source for u in report.users for source in u.failed_sources))}
+            if any(u.pool_costs or u.failed_sources for u in report.users)
+            else {}
+        ),
         "error": _masked(error or report.error),
         # Every account whose share filter Plex refused this run. These are the reason nothing
         # was promoted, so the UI can say so instead of leaving "Failed" unexplained (issue #1).

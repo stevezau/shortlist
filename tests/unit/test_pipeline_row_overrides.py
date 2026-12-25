@@ -20,6 +20,7 @@ from shortlist.engine.models import (
     RowSpec,
 )
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
+from tests.unit.candidates_support import FakeCurator
 from tests.unit.pipeline_support import (
     _ranked,
     ctx,  # noqa: F401,
@@ -996,11 +997,11 @@ class TestSharedRowsAndRunControl:
         source's tokens into the user total AND under its own step bucket. Ranking/pick selection is
         code (picker.build_picks) with no LLM, so there is no 'curate' step and no per-row token spend."""
 
-        class _WebCurator:
+        class _WebCurator(FakeCurator):
             supports_native_web_search = True
             last_tokens = 0
 
-            def recommend_web(self, profile, seeds, k, *, guidance=None):
+            def recommend_web(self, profile, seeds, k, *, guidance=None, taste=None):
                 # Set BY the call, as every real provider does. A value left over from before the call
                 # is exactly what a failed call reads back, and it is no longer billed.
                 self.last_tokens = 50
@@ -1445,7 +1446,7 @@ class TestRequestsWiring:
                 RowSpec(slug="picked", name_template="Picked", size=5, media="both", request_overrides=overrides)
             ]
             pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
-            return {row.slug: {k[0] for k in row.demand} for row in captured["demand"]}.get("picked", set())
+            return {row.slug: {k[1] for k in row.demand} for row in captured["demand"]}.get("picked", set())
 
         assert demand_with(None) == {30, 40, 50}
         assert demand_with(RequestOverrides(skip_library_keys=("2",))) == {30, 50}

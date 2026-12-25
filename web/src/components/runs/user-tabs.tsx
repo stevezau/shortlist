@@ -301,7 +301,7 @@ export function UserTabs({
       <div>
         <div
           role="tablist"
-          aria-label="Users in this run"
+          aria-label="People in this run"
           aria-orientation="vertical"
           className="max-h-96 divide-y divide-border/50 overflow-y-auto"
           onKeyDown={(event) => {

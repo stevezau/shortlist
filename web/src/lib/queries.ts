@@ -484,22 +484,36 @@ const CONNECTION_DEPENDENTS = [
   { setting: /^curator\./, queries: [queryKeys.themeCapabilities, queryKeys.imageProvider] },
 ];
 
-export function useSaveSettings() {
+/** Refetches whatever was read from the settings `keys`, after they change. */
+function useSettingsChanged() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (settings: Settings) => api.putSettings(settings),
+  return (keys: string[]) => {
     // The rows too: the default row's name and size are settings (`row.*`), and an editor opened
     // from a stale row list sends the old name on Save, which the server writes back into Settings.
-    onSuccess: (_saved, patch) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.settings });
-      queryClient.invalidateQueries({ queryKey: queryKeys.collections });
-      // Only for a connection key: every auto-saving section saves through here, and these reads
-      // are slow calls to other apps.
-      for (const { setting, queries } of CONNECTION_DEPENDENTS) {
-        if (!Object.keys(patch).some((key) => setting.test(key))) continue;
-        queries.forEach((queryKey) => void queryClient.invalidateQueries({ queryKey }));
-      }
-    },
+    queryClient.invalidateQueries({ queryKey: queryKeys.settings });
+    queryClient.invalidateQueries({ queryKey: queryKeys.collections });
+    // Only for a connection key: every auto-saving section saves through here, and these reads
+    // are slow calls to other apps.
+    for (const { setting, queries } of CONNECTION_DEPENDENTS) {
+      if (!keys.some((key) => setting.test(key))) continue;
+      queries.forEach((queryKey) => void queryClient.invalidateQueries({ queryKey }));
+    }
+  };
+}
+
+export function useSaveSettings() {
+  const changed = useSettingsChanged();
+  return useMutation({
+    mutationFn: (settings: Settings) => api.putSettings(settings),
+    onSuccess: (_saved, patch) => changed(Object.keys(patch)),
+  });
+}
+
+export function useResetSettings() {
+  const changed = useSettingsChanged();
+  return useMutation({
+    mutationFn: (keys: string[]) => api.resetSettings(keys),
+    onSuccess: (_saved, keys) => changed(keys),
   });
 }
 

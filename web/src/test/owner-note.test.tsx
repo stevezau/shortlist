@@ -5,7 +5,6 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { OwnerNote } from "@/components/owner-note";
-import { WatchingAccountLink } from "@/components/watching-account-link";
 import type * as ApiModule from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
 import type { NotificationsPage } from "@/lib/types";
@@ -64,7 +63,7 @@ describe("OwnerNote", () => {
     renderIn(<OwnerNote />);
 
     expect(
-      await screen.findByRole("link", { name: /see the options/i }),
+      await screen.findByRole("link", { name: /see your options/i }),
     ).toHaveAttribute("href", "/watching-account");
   });
 
@@ -184,15 +183,5 @@ describe("OwnerNote", () => {
     expect(
       screen.getByText(/you.ll see every person.s row/i),
     ).toBeInTheDocument();
-  });
-});
-
-describe("WatchingAccountLink", () => {
-  it("is one component so every warning offers the same escape hatch", () => {
-    renderIn(<WatchingAccountLink />);
-
-    expect(
-      screen.getByRole("link", { name: /see your options/i }),
-    ).toHaveAttribute("href", "/watching-account");
   });
 });
