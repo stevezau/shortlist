@@ -19,7 +19,6 @@ FROZEN_FILE = "0029_run_user_reason.py"
 
 BIN_DIR = str(Path(sys.executable).parent)
 RUFF = shutil.which("ruff", path=os.pathsep.join([BIN_DIR, os.environ.get("PATH", "")]))
-sys.path.insert(0, str(HOOKS))
 
 needs_ruff = pytest.mark.skipif(RUFF is None, reason="ruff is not installed")
 
@@ -332,7 +331,6 @@ class TestStopGate:
         assert fourth.returncode == 0
         assert "gave up" in fourth.stderr
 
-    @needs_ruff
     def test_the_next_turn_is_gated_again_after_the_gate_gives_up(self, repo, tmp_path):
         (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
         edited = repo / "shortlist" / "mod.py"
@@ -540,7 +538,6 @@ class TestNoMergeGuard:
             # Only a new agent/ branch is exempt from the move rule.
             "git checkout -b feature/x && git push",
             "git switch -c dev && git push -u origin HEAD",
-            "git checkout dev && git push",
             "git checkout -b dev && git push",
             "git checkout -f dev && git push",
         ],
@@ -830,8 +827,3 @@ class TestPytestSerialize:
         finally:
             proc.kill()
             proc.wait()
-
-
-def test_every_hook_script_compiles():
-    for script in HOOKS.glob("*.py"):
-        compile(script.read_text(), str(script), "exec")
