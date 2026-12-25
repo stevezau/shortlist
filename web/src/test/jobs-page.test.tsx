@@ -721,6 +721,68 @@ describe("JobsPage — sync check", () => {
     ).toBeInTheDocument();
   });
 
+  it("pages back through a job's history, 50 runs at a time", async () => {
+    getJobCatalog.mockResolvedValue([entry("sync.users", { label: "Sync people from Plex", total: 51 })]);
+    const run = (id: number) => ({
+      id,
+      kind: "sync.users",
+      status: "done",
+      attempts: 1,
+      max_attempts: 3,
+      detail: `run number ${id}`,
+      error: null,
+      created_at: "2026-07-28T10:00:00Z",
+      started_at: null,
+      finished_at: null,
+    });
+    getJobs.mockImplementation((...args: unknown[]) =>
+      Promise.resolve(args[4] === 2 ? [run(1)] : Array.from({ length: 50 }, (_, i) => run(51 - i))),
+    );
+    renderPage();
+
+    const row = await screen.findByTestId("job-sync.users");
+    await userEvent.click(within(row).getByRole("button", { name: /^Sync people from Plex$/ }));
+    await userEvent.click(within(row).getByRole("button", { name: /previous runs/i }));
+    await userEvent.click(await within(row).findByRole("button", { name: "Show older" }));
+
+    expect(await within(row).findByText("run number 1")).toBeInTheDocument();
+    expect(within(row).getByText("run number 51")).toBeInTheDocument();
+    expect(getJobs).toHaveBeenLastCalledWith("sync.users", 50, undefined, false, 2);
+    // A short page is the end of the history.
+    expect(within(row).queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the runs it has when an older page fails to load", async () => {
+    getJobCatalog.mockResolvedValue([entry("sync.users", { label: "Sync people from Plex", total: 60 })]);
+    getJobs.mockImplementation((...args: unknown[]) =>
+      args[4] === undefined
+        ? Promise.resolve(
+            Array.from({ length: 50 }, (_, i) => ({
+              id: 60 - i,
+              kind: "sync.users",
+              status: "done",
+              attempts: 1,
+              max_attempts: 3,
+              detail: `run number ${60 - i}`,
+              error: null,
+              created_at: "2026-07-28T10:00:00Z",
+              started_at: null,
+              finished_at: null,
+            })),
+          )
+        : Promise.reject(new Error("offline")),
+    );
+    renderPage();
+
+    const row = await screen.findByTestId("job-sync.users");
+    await userEvent.click(within(row).getByRole("button", { name: /^Sync people from Plex$/ }));
+    await userEvent.click(within(row).getByRole("button", { name: /previous runs/i }));
+    await userEvent.click(await within(row).findByRole("button", { name: "Show older" }));
+
+    expect(await within(row).findByRole("alert")).toHaveTextContent("Couldn’t load older runs.");
+    expect(within(row).getByText("run number 60")).toBeInTheDocument();
+  });
+
   it("shows an automatic job with no run button, and says what queues it", async () => {
     getJobCatalog.mockResolvedValue([
       entry("user.cleanup", {

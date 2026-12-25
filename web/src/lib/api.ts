@@ -425,6 +425,8 @@ export const api = {
     limit = 25,
     status?: JobStatus,
     excludeRoutine = false,
+    /** A cursor: the id of the oldest job already held, to get the page older than it. */
+    beforeId?: number,
   ): Promise<Job[]> =>
     request(
       `/api/system/jobs?limit=${limit}` +
@@ -434,7 +436,8 @@ export const api = {
         (status ? `&status=${encodeURIComponent(status)}` : "") +
         // Same reason, other direction: `watch.reconcile` was 165 of 197 jobs in a day, so the
         // newest page the header polls was almost all reconciles. Failures still come through.
-        (excludeRoutine ? "&exclude_routine=true" : ""),
+        (excludeRoutine ? "&exclude_routine=true" : "") +
+        (beforeId === undefined ? "" : `&before_id=${beforeId}`),
     ),
 
   /** Every job Shortlist can run, with its schedule and how it went last time. */
