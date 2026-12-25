@@ -30,9 +30,12 @@ target's Continue Watching sort the way the source's does.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 
+import httpx
 from loguru import logger
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -54,6 +57,14 @@ from shortlist.server.services.delivery_snapshots import utc
 #: check, and nobody reads eleven thousand lines — but a bare count is not something anyone can check
 #: either, which is the whole reason the list exists.
 REMOVAL_PREVIEW = 50
+
+#: How many failed writes the report names. They are samples for the audit row; `failed` counts them all.
+ERROR_PREVIEW = 10
+
+#: How many writes in a row may go unanswered before a copy or an undo stops. A dead PMS costs a full
+#: retry ladder or timeout on each of thousands of writes, with the Plex writer lock held throughout.
+#: More than one or two, so a single slow title does not abandon the rest.
+UNANSWERED_LIMIT = 5
 
 #: How many values go into one `IN (...)`. SQLite's default SQLITE_MAX_VARIABLE_NUMBER is 32766, and
 #: these lists carry one entry per title on the account.
@@ -105,6 +116,53 @@ class TransferReport:
 
     def as_dict(self) -> dict:
         return asdict(self)
+
+
+class PlexStoppedAnswering(RuntimeError):
+    """Plex stopped answering part way through the writes. The message is shown to the owner."""
+
+
+def _unanswered(error: Exception) -> bool:
+    """Whether a failed write says Plex is not answering, rather than something about that one title."""
+    if isinstance(error, httpx.HTTPStatusError):
+        return error.response.status_code >= 500
+    return isinstance(error, httpx.TransportError)
+
+
+class _Writes:
+    """Sends the writes of one copy or undo, counting on `report` what did not land."""
+
+    def __init__(self, report: TransferReport) -> None:
+        self.report = report
+        self._unanswered_in_a_row = 0
+
+    def send(self, label: object, write: Callable[[], bool]) -> bool | None:
+        """Make one write.
+
+        Returns:
+            True if Plex took it, False if it refused (401/403/404: not writable for this account),
+            None if it raised. One failure must not abandon the other eleven thousand.
+
+        Raises:
+            PlexStoppedAnswering: `UNANSWERED_LIMIT` writes in a row got no answer.
+        """
+        try:
+            taken = write()
+        except Exception as e:
+            self.report.failed += 1
+            if len(self.report.errors) < ERROR_PREVIEW:
+                self.report.errors.append(f"{label}: {type(e).__name__}")
+            self._unanswered_in_a_row = self._unanswered_in_a_row + 1 if _unanswered(e) else 0
+            if self._unanswered_in_a_row >= UNANSWERED_LIMIT:
+                raise PlexStoppedAnswering(
+                    "Plex stopped answering, so Shortlist stopped writing part way through. What was already "
+                    "written stays. It is tried again; if Plex stays down, run it again once Plex is back."
+                ) from e
+            return None
+        self._unanswered_in_a_row = 0
+        if not taken:
+            self.report.unreachable += 1
+        return taken
 
 
 def candidate_home_users(plextv, session: Session) -> list[dict]:
@@ -257,13 +315,14 @@ def transfer_watch_history(
 
     Returns:
         A `TransferReport`. No database row is written until the last Plex call is done, so the
-        caller's commit never waits on the network with SQLite's write lock held. If a step after the
-        Plex writes raises, the session is rolled back, an audit row of what was written is committed
-        on its own, and the error is re-raised.
+        caller's commit never waits on the network with SQLite's write lock held. If writing to Plex
+        or a later step raises, the session is rolled back, an audit row of what was written is
+        committed on its own, and the error is re-raised.
 
     Raises:
         LookupError: Either user is unknown.
         ValueError: The target is not a Home user, or is the source.
+        PlexStoppedAnswering: Plex stopped answering part way through the writes.
     """
     source_user, target_user = _check_pair(session, from_user_id, to_user_id)
     sections = _section_pairs(plex)
@@ -291,32 +350,20 @@ def transfer_watch_history(
     # then partial, and an undo restoring from a partial snapshot would remove watches it never
     # recorded — so it is flagged here and `undo_transfer` refuses to act on it.
     report.target_unreadable = list(target_state.unreadable)
-    plan = build_plan(source_state, target_state)
-    report.planned = len(plan)
-    counts = summarise(plan)
-    report.marks = counts[OpKind.MARK.value]
-    report.unmarks = counts[OpKind.UNMARK.value]
-    report.offsets_set = counts[OpKind.SET_OFFSET.value]
-    report.offsets_cleared = counts[OpKind.CLEAR_OFFSET.value]
-    report.removals_preview = removals_by_title(plan, limit=REMOVAL_PREVIEW)
 
-    if not dry_run and plan:
-        # Before the first write, never after — a crash between the two is exactly what the snapshot
-        # is for, and one taken afterwards would record our own changes as the user's own state.
-        report.snapshot_id = take_snapshot(sessions, to_user_id, target_state, job_id)
-    elif not dry_run:
-        # A retry that finds nothing left to write still has to name the first attempt's snapshot.
-        report.snapshot_id = _pending_snapshot_id(session, to_user_id, job_id)
-
-    could_not_write = _apply_plan(plex, plan, target_token, report, dry_run=dry_run)
-
-    # AFTER the leaf writes, never before: un-scrobbling a show key clears every episode under it, so
-    # doing it first would wipe the very episodes the plan had just been asked to mark. Dry-run aware
-    # rather than skipped, because a preview that omits them understates what a real run does.
-    _clear_emptied_shows(plex, plan, source_state, target_token, report, dry_run=dry_run)
-
-    if not dry_run:
-        try:
+    try:
+        could_not_write = _mirror(
+            session,
+            sessions,
+            report,
+            plex=plex,
+            wanted=source_state,
+            current=target_state,
+            token=target_token,
+            user_id=to_user_id,
+            job_id=job_id,
+        )
+        if not dry_run:
             # Both Plex reads (the re-read, then the play log) come before the first row is added.
             _verify(plex, sections, source_state, target_token, report, could_not_write)
             report.events_copied = _copy_play_events(session, source_user, target_user, plex, source_state)
@@ -324,9 +371,18 @@ def transfer_watch_history(
             # table rather than the in-memory list, precisely so `WatchSync` can re-run it later.
             session.flush()
             report.titles_cached = stamp_true_dates(session, to_user_id)
-        except Exception as e:
-            _audit_interrupted_transfer(session, sessions, report, from_user_id, to_user_id, e)
-            raise
+    except Exception as e:
+        if not dry_run:
+            _audit_interrupted(
+                session,
+                sessions,
+                "watching_account.transfer",
+                report,
+                e,
+                from_user_id=from_user_id,
+                to_user_id=to_user_id,
+            )
+        raise
 
     logger.info(
         "watch replication {} -> {}: {} planned ({} marks, {} un-marks, {} offsets), "
@@ -345,10 +401,10 @@ def transfer_watch_history(
     return report
 
 
-def _audit_interrupted_transfer(
-    session: Session, sessions, report: TransferReport, from_user_id: int, to_user_id: int, error: Exception
+def _audit_interrupted(
+    session: Session, sessions, scope: str, report: TransferReport, error: Exception, **who: int
 ) -> None:
-    """Record what a failed transfer had already written to Plex (rule 10).
+    """Record what a failed copy or undo had already written to Plex (rule 10).
 
     Rolled back first: a second connection would otherwise wait on this session's own write lock. The
     retry plans from a fresh read and finds those writes done, so no later audit row would name them.
@@ -356,44 +412,74 @@ def _audit_interrupted_transfer(
     session.rollback()
     report.events_copied = report.titles_cached = 0
     with sessions() as audit:
-        add_audit(
-            audit,
-            "watching_account.transfer",
-            "error",
-            from_user_id=from_user_id,
-            to_user_id=to_user_id,
-            error=type(error).__name__,
-            **report.as_dict(),
-        )
+        add_audit(audit, scope, "error", **who, error=type(error).__name__, **report.as_dict())
         audit.commit()
 
 
-def _apply_plan(plex, plan, target_token: str, report: TransferReport, *, dry_run: bool) -> set[int]:
-    """Send each write of the plan to Plex, counting the outcomes on `report`.
+def _mirror(
+    session: Session,
+    sessions,
+    report: TransferReport,
+    *,
+    plex,
+    wanted: WatchState,
+    current: WatchState,
+    token: str,
+    user_id: int,
+    job_id: int | None,
+    clear_shows: bool = True,
+) -> set[int]:
+    """Plan and write what turns `current` into `wanted` on one account, filling in `report`.
 
-    Returns the KEYS Plex refused (401/403/404: not writable for this account), which `_verify` leaves
-    out of its mismatches. A write that raised is not among them: we do not know the title is
-    unwritable, so it has to keep showing as a mismatch.
+    The order is fixed: the snapshot is committed, then the leaf writes, then the show clears.
+
+    Args:
+        wanted: The state the account should end up in.
+        current: The account as just read. It is what gets snapshotted.
+        user_id: Whose account is being written.
+        clear_shows: False when `wanted` does not know its show keys, so no show can be told apart
+            from an emptied one.
+
+    Returns:
+        The rating keys Plex refused, which `_verify` leaves out of its mismatches. A write that
+        raised is not among them: we do not know the title is unwritable.
     """
+    plan = build_plan(wanted, current)
+    report.planned = len(plan)
+    counts = summarise(plan)
+    report.marks = counts[OpKind.MARK.value]
+    report.unmarks = counts[OpKind.UNMARK.value]
+    report.offsets_set = counts[OpKind.SET_OFFSET.value]
+    report.offsets_cleared = counts[OpKind.CLEAR_OFFSET.value]
+    report.removals_preview = removals_by_title(plan, limit=REMOVAL_PREVIEW)
+
+    dry_run = report.dry_run
+    if not dry_run and plan:
+        # Before the first write, never after — a crash between the two is exactly what the snapshot
+        # is for, and one taken afterwards would record our own changes as the user's own state.
+        report.snapshot_id = take_snapshot(sessions, user_id, current, job_id)
+    elif not dry_run:
+        # A retry that finds nothing left to write still has to name the first attempt's snapshot.
+        report.snapshot_id = _pending_snapshot_id(session, user_id, job_id)
+
+    writes = _Writes(report)
     could_not_write: set[int] = set()
     for op in plan:
-        try:
-            if plex.apply_watch_op(op, target_token, dry_run=dry_run):
-                report.applied += 1
-            else:
-                report.unreachable += 1
-                could_not_write.add(op.rating_key)
-        except Exception as e:
-            # One failure must not abandon the other eleven thousand. Recorded, not raised.
-            report.failed += 1
-            if len(report.errors) < 10:
-                report.errors.append(f"{op.title or op.rating_key}: {type(e).__name__}")
+        taken = writes.send(op.title or op.rating_key, partial(plex.apply_watch_op, op, token, dry_run=dry_run))
+        if taken:
+            report.applied += 1
+        elif taken is False:
+            could_not_write.add(op.rating_key)
+
+    # AFTER the leaf writes, never before: un-scrobbling a show key clears every episode under it, so
+    # doing it first would wipe the very episodes the plan had just been asked to mark. Dry-run aware
+    # rather than skipped, because a preview that omits them understates what a real run does.
+    if clear_shows:
+        _clear_emptied_shows(plex, plan, wanted, token, writes, dry_run=dry_run)
     return could_not_write
 
 
-def _clear_emptied_shows(
-    plex, plan, source_state: WatchState, target_token: str, report: TransferReport, *, dry_run: bool = False
-) -> None:
+def _clear_emptied_shows(plex, plan, wanted: WatchState, token: str, writes: _Writes, *, dry_run: bool = False) -> None:
     """Un-scrobble the SHOW key of any show whose episodes we just emptied.
 
     Un-scrobbling an episode does not clear its show: the show row keeps its own `viewCount` and
@@ -406,8 +492,8 @@ def _clear_emptied_shows(
     un-cleared comes back as a show they started (`WatchedItem.only_played_earlier`), and their 0% and
     unstarted-only rows leave it out.
 
-    Only shows we actually emptied, and only when the SOURCE has nothing left in them — never a show
-    the target still has episodes of, and never one the source watches.
+    Only shows we actually emptied, and only when `wanted` has nothing left in them — never a show
+    the account should still have episodes of.
     """
     emptied: set[int] = set()
     for op in plan:
@@ -415,22 +501,13 @@ def _clear_emptied_shows(
             emptied.add(op.show_rating_key)
     if not emptied:
         return
-    # A show the source still watches keeps its row — those episodes were re-marked, not removed.
-    still_wanted = {i.show_rating_key for i in source_state.items.values() if i.show_rating_key}
+    # A show that keeps episodes keeps its row — those episodes were re-marked, not removed.
+    still_wanted = {i.show_rating_key for i in wanted.items.values() if i.show_rating_key}
     for show_key in sorted(emptied - still_wanted):
-        try:
-            # The return value matters, like it does in the leaf loop: a show in a library the target
-            # cannot see answers False, and auditing that as "cleared" is a rule-10 inaccuracy.
-            if plex.unscrobble_as(show_key, target_token, dry_run=dry_run):
-                report.shows_cleared += 1
-            else:
-                report.unreachable += 1
-        except Exception as e:
-            # Counted, not just logged — an audit row that silently drops the eleventh failure cannot
-            # answer what changed (rule 10).
-            report.failed += 1
-            if len(report.errors) < 10:
-                report.errors.append(f"show {show_key}: {type(e).__name__}")
+        # The return value matters, like it does in the leaf loop: a show in a library the target
+        # cannot see answers False, and auditing that as "cleared" is a rule-10 inaccuracy.
+        if writes.send(f"show {show_key}", partial(plex.unscrobble_as, show_key, token, dry_run=dry_run)):
+            writes.report.shows_cleared += 1
 
 
 def _verify(
@@ -683,41 +760,38 @@ def undo_transfer(
     sections = _section_pairs(plex)
     current = plex.read_watch_state(sections, target_token)
 
-    plan = build_plan(wanted, current)
-    report.planned = len(plan)
-    counts = summarise(plan)
-    report.marks = counts[OpKind.MARK.value]
-    report.unmarks = counts[OpKind.UNMARK.value]
-    report.offsets_set = counts[OpKind.SET_OFFSET.value]
-    report.offsets_cleared = counts[OpKind.CLEAR_OFFSET.value]
-
-    report.removals_preview = removals_by_title(plan, limit=REMOVAL_PREVIEW)
-
-    if not dry_run and plan:
-        # Its own snapshot, before its own first write. Restoring is a mirror in the other direction,
-        # so it removes whatever the snapshot lacks — most importantly anything watched on the account
-        # since the transfer.
-        report.snapshot_id = take_snapshot(sessions, snapshot.user_id, current, job_id)
-
-    could_not_write = _apply_plan(plex, plan, target_token, report, dry_run=dry_run)
-
-    # Same show-level residue the transfer has to clear: un-scrobbling an episode leaves its show
-    # flagged, and the restore is the path that empties whole shows.
-    #
-    # ONLY when the snapshot knows its show keys. `_clear_emptied_shows` decides what to spare from
-    # `still_wanted`, which it reads off the source — and a 4-element snapshot yields
-    # `show_rating_key=None` for every item, so `still_wanted` comes out EMPTY while `emptied` (built
-    # from the live read) carries real show keys. It would then un-scrobble a show the snapshot
-    # explicitly asked to keep, and un-scrobbling a show key clears every episode under it: the
-    # restore would destroy the very watches it was restoring, and report success.
-    #
-    # Backfilling the keys from the live read is not a fix either — a snapshot item that needs a MARK
-    # is by definition absent from the live read, so its show would still be cleared right after the
-    # MARK landed.
-    if knows_shows:
-        # Dry-run aware, not skipped: the transfer reports its show clears in a preview for the same
-        # reason — a preview that omits them understates what the real run does.
-        _clear_emptied_shows(plex, plan, wanted, target_token, report, dry_run=dry_run)
+    # Show rows are cleared ONLY when the snapshot knows its show keys. `_clear_emptied_shows` decides
+    # what to spare from `wanted`, and a 4-element snapshot yields `show_rating_key=None` for every
+    # item, so nothing would be spared while the live read supplies real show keys. It would then
+    # un-scrobble a show the snapshot explicitly asked to keep, which clears every episode under it:
+    # the restore would destroy the very watches it was restoring, and report success. Backfilling the
+    # keys from the live read is not a fix either — a snapshot item that needs a MARK is by definition
+    # absent from the live read.
+    try:
+        could_not_write = _mirror(
+            session,
+            sessions,
+            report,
+            plex=plex,
+            wanted=wanted,
+            current=current,
+            token=target_token,
+            user_id=snapshot.user_id,
+            job_id=job_id,
+            clear_shows=knows_shows,
+        )
+    except Exception as e:
+        if not dry_run:
+            _audit_interrupted(
+                session,
+                sessions,
+                "watching_account.undo",
+                report,
+                e,
+                restored_snapshot_id=snapshot_id,
+                to_user_id=snapshot.user_id,
+            )
+        raise
 
     if not dry_run:
         # Read back for the same reason the transfer does: an accepted write may not have taken effect.

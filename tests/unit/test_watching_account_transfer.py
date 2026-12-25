@@ -9,13 +9,15 @@ from __future__ import annotations
 import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
+from typing import ClassVar
 
+import httpx
 import pytest
 from sqlalchemy import event
 
 from shortlist.server.db.models import Event, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
 from shortlist.server.services import watching_account
-from shortlist.server.services.watching_account import stamp_true_dates, undo_transfer
+from shortlist.server.services.watching_account import PlexStoppedAnswering, stamp_true_dates, undo_transfer
 from tests.unit import test_watching_account as base
 from tests.unit.test_watching_account import FakePlex, leaf, replicate
 
@@ -285,3 +287,100 @@ class TestUndoTakesCopiedShowsOutOfTheCache:
             event.remove(engine, "checkout", lower_the_limit)
 
         assert report.titles_cached == -300
+
+
+def _refused() -> Exception:
+    return httpx.ConnectError("connection refused")
+
+
+def _server_error() -> Exception:
+    request = httpx.Request("GET", "http://plex.invalid/:/scrobble")
+    return httpx.HTTPStatusError("boom", request=request, response=httpx.Response(503, request=request))
+
+
+class Dies(FakePlex):
+    """Takes `answers` writes, then every further one raises `error()`."""
+
+    def __init__(self, *args, answers: int = 0, error=_refused, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.answers = answers
+        self.error = error
+        self.attempted = 0
+
+    def _attempt(self) -> None:
+        self.attempted += 1
+        if self.attempted > self.answers:
+            raise self.error()
+
+    def apply_watch_op(self, op, token, *, dry_run=False):
+        self._attempt()
+        return super().apply_watch_op(op, token, dry_run=dry_run)
+
+    def unscrobble_as(self, rating_key, token, *, dry_run=False):
+        self._attempt()
+        return super().unscrobble_as(rating_key, token, dry_run=dry_run)
+
+
+LIMIT = watching_account.UNANSWERED_LIMIT
+
+
+class TestACopyStopsWhenPlexStopsAnswering:
+    FILMS: ClassVar[dict] = {key: leaf(key, count=1) for key in range(100, 130)}
+
+    @pytest.mark.parametrize("error", [_refused, _server_error])
+    def test_it_gives_up_after_a_run_of_unanswered_writes(self, session, error):
+        plex = Dies({"ADMIN": dict(self.FILMS)}, answers=2, error=error)
+
+        with pytest.raises(PlexStoppedAnswering):
+            replicate(session, plex)
+
+        assert plex.attempted == 2 + LIMIT
+        row = session.query(Event).filter(Event.scope == "watching_account.transfer").one()
+        assert (row.level, row.message["error"]) == ("error", "PlexStoppedAnswering")
+        assert (row.message["applied"], row.message["failed"]) == (2, LIMIT)
+        assert row.message["snapshot_id"] == session.query(WatchStateSnapshot).one().id
+
+    def test_an_answer_in_between_starts_the_count_again(self, session):
+        class Patchy(Dies):
+            def _attempt(self):
+                self.attempted += 1
+                if self.attempted % LIMIT:
+                    raise self.error()
+
+        report = replicate(session, Patchy({"ADMIN": dict(self.FILMS)}))
+
+        assert report.applied + report.failed == len(self.FILMS)
+
+    def test_errors_about_one_title_never_stop_it(self, session):
+        plex = Dies({"ADMIN": dict(self.FILMS)}, error=lambda: ValueError("bad row"))
+
+        report = replicate(session, plex)
+
+        assert report.failed == len(self.FILMS)
+
+    def test_it_also_stops_while_clearing_shows(self, session):
+        episodes = {key: episode(key, show=key + 1000) for key in range(10, 30)}
+        plex = Dies({"ADMIN": {100: leaf(100, count=1)}, "TARGET": dict(episodes)}, answers=21)
+
+        with pytest.raises(PlexStoppedAnswering):
+            replicate(session, plex)
+
+        assert plex.attempted == 21 + LIMIT
+
+    def test_a_stopped_undo_is_audited_and_stays_available(self, session):
+        plex = FakePlex({"ADMIN": dict(self.FILMS)})
+        transfer = replicate(session, plex)
+        session.commit()
+        dying = Dies(plex.state)
+
+        with pytest.raises(PlexStoppedAnswering):
+            undo(session, dying, transfer.snapshot_id)
+
+        assert dying.attempted == LIMIT
+        assert session.get(WatchStateSnapshot, transfer.snapshot_id).restored_at is None
+        row = session.query(Event).filter(Event.scope == "watching_account.undo").one()
+        assert (row.level, row.message["restored_snapshot_id"], row.message["failed"]) == (
+            "error",
+            transfer.snapshot_id,
+            LIMIT,
+        )
