@@ -9,6 +9,7 @@ import {
   COLD_START_LABELS,
   COLD_STARTS,
 } from "@/lib/cold-start";
+import { Select } from "@/components/ui/select";
 import { TOP_SEED } from "@/lib/placeholders";
 import { coldStartGlobal } from "@/lib/row-globals";
 import type { RowSettingKey } from "@/lib/row-kinds";
@@ -68,18 +69,17 @@ export function ColdStartFields({
           // control is to differ from the global, and the global is one flip away again.
           onToggle={(on) => set({ cold_start: on ? null : "skip" })}
         >
-          <select
+          <Select
             id="row-cold-start"
             value={input.cold_start ?? "popular"}
             onChange={(e) => set({ cold_start: asColdStart(e.target.value) })}
-            className="h-9 w-full rounded-md border bg-background px-3 text-sm"
           >
             {COLD_STARTS.map((choice) => (
               <option key={choice} value={choice}>
                 {COLD_START_LABELS[choice]}
               </option>
             ))}
-          </select>
+          </Select>
           <p className="text-sm text-muted-foreground">
             {COLD_START_HINTS[asColdStart(input.cold_start)]}
           </p>

@@ -37,6 +37,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Link } from "react-router";
 
+import { Select } from "@/components/ui/select";
 import { formatDate } from "@/lib/format";
 import { type TitleLink, titleLinks } from "@/lib/title-links";
 import { languageName } from "@/lib/request-language";
@@ -872,17 +873,18 @@ export function FilterSelect<T extends string>({
   return (
     <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
       {label}
-      <select
+      <Select
+        compact
         value={value}
         onChange={(e) => onChange(e.target.value as T)}
-        className="rounded-md border bg-background px-2 py-1 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="font-medium"
       >
         {options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
           </option>
         ))}
-      </select>
+      </Select>
     </label>
   );
 }

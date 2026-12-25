@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
 import { PAGE_SIZES } from "@/lib/request-page-size";
 
 /**
@@ -34,17 +35,17 @@ export function RequestPager({
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-2 text-muted-foreground">
           Per page
-          <select
+          <Select
             value={pageSize}
             onChange={(e) => onPageSize(Number(e.target.value))}
-            className="h-9 rounded-md border bg-background px-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="w-auto"
           >
             {PAGE_SIZES.map((size) => (
               <option key={size} value={size}>
                 {size}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <Button variant="outline" size="sm" disabled={offset === 0} onClick={onPrevious}>
           Previous

@@ -4,9 +4,9 @@ import { Link } from "react-router";
 import { ChosenItem } from "@/components/rows/seasons/season-search";
 import { SeasonPicksPicker } from "@/components/rows/seasons/season-picks-picker";
 import { SeasonTagPicker } from "@/components/rows/seasons/season-tag-picker";
-import { SELECT_CLASS } from "@/components/rows/seasons/select-class";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { TMDB_MOVIE_GENRES } from "@/lib/season-draft";
 import { CONNECTIONS_SETTINGS } from "@/lib/row-kinds";
 import { selectsNothing, type PendingTheme } from "@/lib/themes";
@@ -121,9 +121,8 @@ export function AiHandEdit({
         <h4 className="text-sm font-semibold">Genres</h4>
         <div className="space-y-2">
           <Label htmlFor={genreId}>Add a genre</Label>
-          <select
+          <Select
             id={genreId}
-            className={SELECT_CLASS}
             value=""
             onChange={(event) => {
               const genre = event.target.value;
@@ -136,7 +135,7 @@ export function AiHandEdit({
                 {genre.name}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         {draft.genres.length === 0 ? (
           <p className="text-sm text-muted-foreground">No genres yet.</p>

@@ -1,10 +1,10 @@
 import { useId } from "react";
 
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { MAX_EXCLUDED_GENRES, TMDB_MOVIE_GENRES, genreName } from "@/lib/season-draft";
 
 import { ChosenItem } from "./season-search";
-import { SELECT_CLASS } from "./select-class";
 
 /**
  * A season's genres (#137 D3): one whole genre to add, at TMDB's well-rated floor — the way Halloween
@@ -36,10 +36,9 @@ export function SeasonGenreFields({
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor={genreId}>Also include a genre</Label>
-          <select
+          <Select
             id={genreId}
             aria-describedby={genreHintId}
-            className={SELECT_CLASS}
             value={genre ?? ""}
             onChange={(event) => onGenre(event.target.value === "" ? null : Number(event.target.value))}
           >
@@ -49,7 +48,7 @@ export function SeasonGenreFields({
                 {g.name}
               </option>
             ))}
-          </select>
+          </Select>
           <p id={genreHintId} className="text-sm text-muted-foreground">
             Adds that genre’s well-rated films, as Halloween adds Horror.
           </p>
@@ -57,10 +56,9 @@ export function SeasonGenreFields({
 
         <div className="space-y-2">
           <Label htmlFor={leaveOutId}>Leave out films of these genres</Label>
-          <select
+          <Select
             id={leaveOutId}
             aria-describedby={leaveOutHintId}
-            className={SELECT_CLASS}
             value=""
             disabled={full}
             onChange={(event) => {
@@ -73,7 +71,7 @@ export function SeasonGenreFields({
                 {g.name}
               </option>
             ))}
-          </select>
+          </Select>
           {excluded.length > 0 && (
             <ul aria-label="Genres left out" className="flex flex-wrap gap-1.5">
               {excluded.map((id) => (
