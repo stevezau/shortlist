@@ -241,7 +241,7 @@ POST /api/collections/{id}/poster/preview {title, subtitle, style}
 - `picks/{rating_key}/poster` returns image bytes: a pick's artwork, proxied from the PMS. Owner only. It refuses any thumb path that is not on this server.
 - `rename` -> `text/event-stream`. Renames this row's collections on Plex: one `rename` event per person, then a `done` event. `old_template` is the title the row rendered as before, which tells this row's collection apart from the person's other rows. `dry_run` previews and writes nothing. While a run or another change is writing to Plex, the new name is saved, the rename is queued to follow it, and the stream is a single event whose `error` says so, with no `done` event.
 - `cleanup` removes this row's Plex collections for everyone. `dry_run` previews.
-- `poster/upload` takes a multipart image. `poster/image` serves (GET) or removes (DELETE) the uploaded artwork. `poster/preview` returns a generated sample image.
+- `poster/upload` takes a multipart image. `GET poster/image` serves what the row's saved poster mode gives: the uploaded image for `upload`; for `text`, `ai` and `generate`, the rendered preview (a text poster is rendered on demand, an AI one is never generated here); 404 for Plex's own poster or when there is nothing to serve. `DELETE poster/image` removes the uploaded artwork. `poster/preview` returns a generated sample image.
 
 ### Seasons
 
@@ -388,6 +388,7 @@ DELETE /api/runs
 Every run carries a `stats` object, written when it finishes. The keys most worth reading:
 
 - `users_ok`, `users_error`, `users_skipped`: people built, failed, and skipped without error.
+- `shared_ok`, `shared_error`, `shared_skipped`: the same for shared rows, which the three counts above leave out. Runs stored by an earlier version have none.
 - `titles_added`, `titles_removed`: titles that entered or left everyone's rows this run.
 - `rows_swept`, `shares_updated`: rows removed because Plex could not hide them, and share filters written.
 - `titles_requested`: titles sent to Radarr, Sonarr or Overseerr. `requests_queued` is how many a run chose to hold for approval, and `requests_waiting` is the part of that which really sits in the Requests inbox now (the rest was already requested or already in the library). `requests_wanted`, `requests_pool`, `requests_examined` and `requests_lookups` say how many candidates were wanted, pooled, looked at and looked up. `requests_by_row` splits that per row, and `requests_warnings` lists anything a source reported.
@@ -489,7 +490,7 @@ Set up in Settings → Connections → Webhook (`notify.webhook.url`, `notify.we
 Each event in `notify.webhook.events` POSTs JSON `{source, version, id, severity, title, message, event, path, sent_at}` to one webhook, plus `content` and `text` carrying "title\nmessage" for Discord and Slack.
 
 - Events: `run.started`, `run.finished`, `run.partial`, `run.failed`, `run.stopped`, `job.started`, `job.finished`, `job.failed`, `job.skipped`, `privacy.exposure`, `requests.waiting`, `update.available` (and `test` for the button). Default `["run.partial", "run.failed", "privacy.exposure"]`. An unknown name is a 422.
-- `run.failed` is a run that recorded an error of its own, or in which nobody succeeded. `run.partial` is a run where some people failed and others succeeded.
+- `run.failed` is a run that recorded an error of its own, or in which nothing succeeded. `run.partial` is a run where some people or shared rows failed and others succeeded.
 - Dry runs and dry-run jobs send nothing.
 - `job.started` and `job.finished` skip routine jobs (`watch.reconcile`) and retries. A scheduled `privacy.sync` never sends `job.started`, and one that changed nothing never sends `job.finished`.
 - `job.failed` means out of retries. `job.skipped` is a scheduled job that did not run: APScheduler dropped it for starting too late, or Shortlist could not start it. `notify.send` never reports on itself.

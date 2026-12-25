@@ -932,6 +932,8 @@ def persist_report(sessions: sessionmaker[Session], run_id: int, report, *, stat
         # them into `ok` made a run where every single person was skipped report "3 succeeded ·
         # all succeeded" above three rows badged "Skipped".
         ok = errors = skipped = 0
+        # A shared row is nobody, so it is counted apart from the three counters of people.
+        shared = dict.fromkeys(("ok", "error", "skipped"), 0)
         for user_report in report.users:
             user = users_by_slug.get(user_report.slug)
             if user is None:
@@ -941,10 +943,7 @@ def persist_report(sessions: sessionmaker[Session], run_id: int, report, *, stat
                 # (plex-safety rule 10), and a failed shared row produced an errored run with
                 # nothing to show for it.
                 if user_report.slug.startswith(f"{SHARED_SLUG_PREFIX}_"):
-                    if user_report.status == "error":
-                        errors += 1
-                    elif user_report.status == "skipped":
-                        skipped += 1
+                    shared[user_report.status if user_report.status in shared else "ok"] += 1
                     # The event is the AUDIT record (rule 10) and stays. The row beside it is the
                     # queryable one: the event carries status and diff titles, but not the trace,
                     # breakdown, token spend or picks, so "why did this row pick that" had no answer.
@@ -970,7 +969,7 @@ def persist_report(sessions: sessionmaker[Session], run_id: int, report, *, stat
         _emit_request_events(session, run_id, report, waiting=requests_waiting)
         if report.error:
             _add_event(session, "run", "error", run_id, error=_masked(report.error))
-        _finalize_run(run, report, status, ok, errors, skipped, requests_waiting)
+        _finalize_run(run, report, status, ok, errors, skipped, requests_waiting, shared)
         _emit_restored_restriction_events(session, report)
         session.commit()
     # Retention is applied AFTER this transaction commits, as its own `maintenance.prune` job.
@@ -1930,6 +1929,7 @@ def _finalize_run(
     errors: int,
     skipped: int = 0,
     requests_waiting: int = 0,
+    shared: dict[str, int] | None = None,
 ) -> None:
     # `report.ok` — not `errors == 0`. A run-level failure (the sweep could not run, so we
     # refused to write) has no per-user error to count, and must never report success.
@@ -1951,6 +1951,9 @@ def _finalize_run(
         "users_error": errors,
         # Built nothing, but nothing went wrong — see RunUser.reason for which case it was.
         "users_skipped": skipped,
+        "shared_ok": (shared or {}).get("ok", 0),
+        "shared_error": (shared or {}).get("error", 0),
+        "shared_skipped": (shared or {}).get("skipped", 0),
         "dry_run": report.dry_run,
         "rows_swept": sum(
             len(titles) for key, titles in report.swept_rows.items() if not key.startswith(FREED_NAME_HELPER_KEY)

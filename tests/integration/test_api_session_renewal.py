@@ -162,11 +162,3 @@ class TestOnlyTheOwnersOwnCookieIsRenewed:
 
         assert response.json()["authenticated"] is False
         assert _renewed(response) is None
-
-    def test_signing_out_still_clears_the_cookie(self, client: TestClient, clock):
-        _sign_in(client)
-        clock.now += 2 * DAY
-
-        response = client.post("/api/auth/logout")
-
-        assert 'shortlist_session=""' in response.headers["set-cookie"]

@@ -30,15 +30,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { clickedControl } from "@/lib/click-target";
-import {
-  formatDate,
-  formatDuration,
-  runElapsedMs,
-  runStatusVariant,
-  timeAgo,
-  timeUntil,
-  triggerLabel,
-} from "@/lib/format";
+import { formatDate, formatDuration, runElapsedMs, runStatusVariant, sharedRows, timeAgo, timeUntil, triggerLabel } from "@/lib/format";
 import {
   RUNS_PAGE,
   queryKeys,
@@ -226,6 +218,12 @@ function RunRow({ run }: { run: Run }) {
               <span className="text-destructive-text">
                 {" "}
                 · {run.stats.users_error} failed
+              </span>
+            )}
+            {(run.stats.shared_error ?? 0) > 0 && (
+              <span className="text-destructive-text">
+                {" "}
+                · {sharedRows(run.stats.shared_error ?? 0)} failed
               </span>
             )}
           </span>

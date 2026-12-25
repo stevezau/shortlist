@@ -16,6 +16,7 @@ type RunChain = {
   health: RunHealth;
   people: number;
   failed: number;
+  sharedFailed: number;
   elapsedMs: number | null;
   finishedAt: string | null;
   dryRun: boolean;
@@ -69,6 +70,7 @@ export function latestRunChain(runs: Run[] | undefined): RunChain | undefined {
     health,
     people: chain.reduce((sum, run) => sum + people(run), 0),
     failed: chain.reduce((sum, run) => sum + (run.stats.users_error ?? 0), 0),
+    sharedFailed: chain.reduce((sum, run) => sum + (run.stats.shared_error ?? 0), 0),
     elapsedMs: runElapsedMs(
       Number.isNaN(began) ? null : new Date(began).toISOString(),
       Number.isNaN(finished) ? null : new Date(finished).toISOString(),
