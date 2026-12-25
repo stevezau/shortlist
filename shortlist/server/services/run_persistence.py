@@ -967,7 +967,7 @@ def persist_report(
         audit_demotions(session, report, dry_run=report.dry_run, run_id=run_id)
         audit_orphan_deletes(session, report, dry_run=report.dry_run, run_id=run_id)
         audit_converge_failures(session, report, dry_run=report.dry_run, run_id=run_id)
-        _emit_hub_ordering_events(session, run_id, report)
+        audit_hub_orderings(session, report, dry_run=report.dry_run, run_id=run_id)
         # Filed first: the audit event and the run stats both say how many titles truly wait.
         requests_waiting = persist_request_queue(session, run_id, report)
         _emit_request_events(session, run_id, report, waiting=requests_waiting)
@@ -1626,41 +1626,61 @@ def persist_group_verifications(session: Session, report: RunReport, *, dry_run:
             users[account_id].group_verified_code = code
 
 
-def _emit_hub_ordering_events(session: Session, run_id: int, report) -> None:
-    # Recommended-shelf reorders. Moving a managed hub shifts every collection's position on a
-    # server-wide shelf that a co-managing tool (Kometa) also cares about, so each library we
-    # actually moved rows in is audited — "what changed on the shelf at 03:31" (plex-safety rule 10)
-    # — and so is each one whose configured placement could not be applied (a refused anchor).
+def audit_hub_orderings(
+    session: Session, report: RunReport, *, dry_run: bool, run_id: int | None = None, job: str | None = None
+) -> None:
+    """Add one event per Recommended-shelf record: a library we moved rows in, or a placement we did not apply.
+
+    Moving a managed hub shifts every collection's position on a server-wide shelf that a co-managing tool
+    (Kometa) also cares about, so "what changed on the shelf at 03:31" has to be answerable (plex-safety
+    rule 10). A run's events are `run.hub_*`; a job persists no run and writes `shelf.*`.
+
+    An unplaced record gets its OWN scope. `_shelf_contention` reads `shelf.order`/`run.hub_order` within a
+    bounded event budget looking for rows moved over and over; one stale anchor writes a record every pass,
+    so sharing the scope would let a setting nobody has fixed crowd out the evidence contention needs. A row
+    with nothing built in a library yet (`nothing_built`) is expected there, so it is info, not a warning.
+
+    Args:
+        session: An open session; the caller owns the commit.
+        report: The pass's report; one event per `hub_orderings` entry.
+        dry_run: Whether the pass only previewed its moves.
+        run_id: The persisted run, or None when a job ran the pass.
+        job: The job kind that ran the pass. Omitted from a run's event, as on `run.sweep`.
+    """
+    origin = {"job": job} if job is not None else {}
     for entry in report.hub_orderings:
         # `verified` is the whole point of the record. "We asked" and "it happened" are different
         # facts — a co-managing tool (agregarr, Kometa) reorders the same shelf on its own clock — and an
         # audit that only ever said the first would report a shelf owned by another tool as a
-        # successful reorder. A dry run asked for nothing, so it is neither verified nor a warning.
-        #
-        # An unplaceable entry asked Plex for nothing either, so it carries NO `verified` and gets its
-        # own scope — `_shelf_contention` counts repeated moves within a bounded event budget, and a
-        # stale anchor re-reported every pass has nothing to tell it.
+        # successful reorder. An unplaced entry asked Plex for nothing, so it carries no `verified`.
         verified = entry.get("verified")
         unplaced = entry.get("placed") is False
-        _add_event(
-            session,
-            "run.hub_unplaced" if unplaced else "run.hub_order",
-            "info" if report.dry_run else ("warning" if unplaced or verified is False else "info"),
-            run_id,
-            dry_run=report.dry_run,
-            library=entry.get("library"),
-            anchor=entry.get("anchor"),
-            moved=entry.get("moved", []),
+        nothing_built = bool(entry.get("nothing_built"))
+        failed = (unplaced and not nothing_built) or verified is False
+        # A dry run asked Plex for nothing, so it is a preview either way, never a warning.
+        level: Level = "warning" if failed and not dry_run else "info"
+        fields = {
+            "library": entry.get("library"),
+            "anchor": entry.get("anchor"),
+            "moved": entry.get("moved", []),
             # How many hubs the pass repositioned in TOTAL. A bottom-build writes to the backbone as
             # well as to our rows, and `moved` names only ours — so without this the feed understates
             # what reached Plex (plex-safety rule 10).
-            repositioned=entry.get("repositioned"),
-            verified=verified,
-            reason=entry.get("reason"),
+            "repositioned": entry.get("repositioned"),
+            "verified": verified,
+            "reason": entry.get("reason"),
             # The row that could not be placed, when the record is about one. Kept apart from
             # `anchor`, which everywhere else names what we anchored TO (rule 10).
-            row=entry.get("row"),
-        )
+            "row": entry.get("row"),
+            **({"nothing_built": True} if nothing_built else {}),
+            **origin,
+        }
+        fields["dry_run"] = dry_run
+        # Spelled out at each call: `test_plex_write_scopes` reads the scopes off the writers.
+        if run_id is None:
+            _add_event(session, "shelf.unplaced" if unplaced else "shelf.order", level, run_id, **fields)
+        else:
+            _add_event(session, "run.hub_unplaced" if unplaced else "run.hub_order", level, run_id, **fields)
 
 
 def _requests_warnings(requests) -> list[str]:

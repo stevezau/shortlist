@@ -1261,7 +1261,7 @@ def _sync_check(state, payload: dict) -> dict:
     # users names the libraries rows live in without reading a single item inside them.
     build_indexes(ctx, [], ctx.plex.sections())
     order_phase(ctx, report)
-    _audit_hub_orderings(state, report, dry_run)
+    _audit_hub_orderings(state, report, dry_run, job="sync.check")
     # Deletions are reported SEPARATELY and named first. Folding them into `fixed` would hide the one
     # irreversible thing this does behind a number, in the very preview an operator reads to decide
     # whether to run it for real.
@@ -1273,16 +1273,28 @@ def _sync_check(state, payload: dict) -> dict:
             if confirmed and not dry_run
             else f"; {len(removed)} orphaned collection(s) to remove"
         )
+    detail += _shelf_detail(report, dry_run)
+    return {"fixed": report.converged, "orphans": removed, "detail": detail}
+
+
+def _shelf_detail(report, dry_run: bool) -> str:
+    """What a job's detail line says about the Recommended shelf; "" when the pass had nothing to record."""
+
+    def libraries(entries: list[dict]) -> str:
+        return ", ".join(dict.fromkeys(entry.get("library", "?") for entry in entries))
+
+    detail = ""
     moved_in = [e for e in report.hub_orderings if e.get("placed") is not False]
     if moved_in:
-        libraries = ", ".join(entry.get("library", "?") for entry in moved_in)
-        detail += f"; {'would reposition' if dry_run else 'repositioned'} rows on the shelf in {libraries}"
+        detail += f"; {'would reposition' if dry_run else 'repositioned'} rows on the shelf in {libraries(moved_in)}"
     # Placements we could NOT honour (`place_rows`'s `refused`). Said out loud rather than folded into
     # the line above, which would report a burial as a reposition.
     unplaced = [e for e in report.hub_orderings if e.get("placed") is False]
-    if unplaced:
-        detail += f"; could NOT place rows in {', '.join(e.get('library', '?') for e in unplaced)}"
-    return {"fixed": report.converged, "orphans": removed, "detail": detail}
+    if refused := [e for e in unplaced if not e.get("nothing_built")]:
+        detail += f"; could NOT place rows in {libraries(refused)}"
+    if empty := [e for e in unplaced if e.get("nothing_built")]:
+        detail += f"; no row built yet to place in {libraries(empty)}"
+    return detail
 
 
 def _require_filters_merged(report, what: str) -> None:
@@ -1309,41 +1321,13 @@ def _require_filters_merged(report, what: str) -> None:
         raise RuntimeError(f"share filters were not merged, so {what} is unsafe: {why}")
 
 
-def _audit_hub_orderings(state, report, dry_run: bool) -> None:
-    """Audit each library whose Recommended-shelf order we moved, and each one whose configured
-    placement could not be applied at all (an anchor that is on no shelf) — plex-safety rule 10.
+def _audit_hub_orderings(state, report, dry_run: bool, *, job: str) -> None:
+    """Record a job's Recommended-shelf work. `sync.check` orders shelves outside a run, so persists none."""
+    from shortlist.server.services.run_persistence import audit_hub_orderings
 
-    `run_persistence._emit_hub_ordering_events` only fires for a persisted RUN, and `sync.check`, the job
-    that orders shelves outside a run, persists none. Without this a shelf lost to another tool would
-    go unrecorded there.
-
-    An unplaceable entry gets its OWN scope. `_shelf_contention` reads `shelf.order`/`run.hub_order`
-    within a 500-event budget looking for rows moved over and over; one stale anchor writes a record
-    every pass, so sharing the scope would let a setting nobody has fixed crowd out the evidence
-    contention detection actually needs.
-    """
-    for entry in report.hub_orderings:
-        verified = entry.get("verified")
-        unplaced = entry.get("placed") is False
-        write_audit(
-            state,
-            "shelf.unplaced" if unplaced else "shelf.order",
-            # A dry run asked Plex for nothing, so it is a preview either way, never a warning.
-            "info" if dry_run else ("warning" if unplaced or verified is False else "info"),
-            library=entry.get("library"),
-            anchor=entry.get("anchor"),
-            moved=entry.get("moved", []),
-            # How many hubs the pass repositioned in TOTAL. A bottom-build writes to the backbone as
-            # well as to our rows, and `moved` names only ours — so without this the feed understates
-            # what reached Plex (plex-safety rule 10).
-            repositioned=entry.get("repositioned"),
-            verified=verified,
-            reason=entry.get("reason"),
-            # The row that could not be placed, when the record is about one. Kept apart from
-            # `anchor`, which everywhere else names what we anchored TO (rule 10).
-            row=entry.get("row"),
-            dry_run=dry_run,
-        )
+    with state.sessions() as session:
+        audit_hub_orderings(session, report, dry_run=dry_run, job=job)
+        session.commit()
 
 
 def _audit_runless_pass(state, report, dry_run: bool, kind: str) -> None:
@@ -1406,7 +1390,7 @@ def _privacy_sync(state, payload: dict) -> dict:
     """
     ctx, dry_run = _job_context(state, payload)
     report = _merge_filters(state, ctx, dry_run, "privacy.sync", "reporting the filters as merged")
-    _audit_hub_orderings(state, report, dry_run)
+    _audit_hub_orderings(state, report, dry_run, job="privacy.sync")
     swept = sum(len(titles) for key, titles in report.swept_rows.items() if not key.startswith(FREED_NAME_HELPER_KEY))
     helpers_removed = sum(
         len(titles) for key, titles in report.swept_rows.items() if key.startswith(FREED_NAME_HELPER_KEY)
@@ -1442,15 +1426,7 @@ def _privacy_sync(state, payload: dict) -> dict:
     # `manage_shelf_order` is off, so this adds nothing to the detail line — and it is the one place
     # that would say so if that ever changed back. The audit event is written either way
     # (`_audit_hub_orderings`, rule 10).
-    moved_in = [e for e in report.hub_orderings if e.get("placed") is not False]
-    if moved_in:
-        libraries = ", ".join(entry.get("library", "?") for entry in moved_in)
-        detail += f"; {'would reposition' if dry_run else 'repositioned'} rows on the shelf in {libraries}"
-    # Placements we could NOT honour (`place_rows`'s `refused`). Said out loud rather than folded into
-    # the line above, which would report a burial as a reposition.
-    unplaced = [e for e in report.hub_orderings if e.get("placed") is False]
-    if unplaced:
-        detail += f"; could NOT place rows in {', '.join(e.get('library', '?') for e in unplaced)}"
+    detail += _shelf_detail(report, dry_run)
     if report.converged:
         detail += f"; took {len(report.converged)} row(s) off Home that nothing should have promoted"
     if report.filters_not_enforced or report.unhideable_rows:

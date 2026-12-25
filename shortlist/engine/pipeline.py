@@ -2552,6 +2552,8 @@ def _shelf_sequence(
                     "moved": [],
                     "repositioned": 0,
                     "reason": "row not in the delivery ledger, so it was not placed this run",
+                    # Expected for a row nobody qualifies for yet, so it is recorded without a warning.
+                    "nothing_built": True,
                 }
             )
             continue
