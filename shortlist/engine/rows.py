@@ -1412,6 +1412,7 @@ def _gather_pool(
         profile=profile,
         trakt=ctx.trakt,
         search=ctx.search,
+        search_breaker=ctx.search_breaker,
         web_search_mode=ctx.config.web_search_provider,
         web_search_cache=ctx.web_search_cache,
         recent_count=recent_count if recent_count is not None else ctx.config.recent_count,

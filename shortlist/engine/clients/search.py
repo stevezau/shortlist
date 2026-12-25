@@ -356,6 +356,10 @@ def _parse_extracted_titles(payload: dict) -> list[TitleCandidate]:
     return out
 
 
+class SearchServerError(RuntimeError):
+    """The search backend answered with a server error (5xx): as good as no answer."""
+
+
 class SearchUnavailable(RuntimeError):
     """Every engine behind a search failed, so its empty page says nothing about the query."""
 
@@ -488,6 +492,10 @@ class SearxngClient:
             raise RuntimeError(
                 "SearXNG refused the JSON format (403). Add `json` to `search.formats` in its "
                 "settings.yml and restart it. A stock instance only serves HTML."
+            )
+        if response.is_server_error:
+            raise SearchServerError(
+                f"SearXNG answered HTTP {response.status_code}. Check the address and that it is up."
             )
         if response.is_error:
             # Deliberately NOT `raise_for_status()`: its message embeds the full request URL, which
@@ -622,6 +630,8 @@ class KeenableClient:
                 "Keenable rate limited the search (HTTP 429)"
                 + ("." if self._api_key else ". The keyless endpoint is limited per IP; a key lifts that.")
             )
+        if response.is_server_error:
+            raise SearchServerError(f"Keenable answered HTTP {response.status_code}.")
         if not response.is_success:
             # Deliberately NOT `raise_for_status()`, as in the other clients: nothing here is secret,
             # but this text travels to the API response and an `events` row. Not `is_error` either:
