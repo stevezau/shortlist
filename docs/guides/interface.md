@@ -209,8 +209,16 @@ Set how long each history is kept in Settings → System:
 - **Change log kept** covers the record of what Shortlist changed on Plex and in these settings. It
   defaults to **Forever**.
 
-The nightly **Clear out old records** job applies both. Current row membership and watch tracking are
-unaffected.
+Two other records have their own rules:
+
+- **Play history** (what was played and when, for every account on your server, including people who are
+  switched off) is kept for six months, or as long as **Runs kept** if that is longer. Watch history
+  copied to your watching account is kept.
+- **Picks** are never removed by age. They are deleted when you remove someone who has left your server,
+  or clear a deleted row's history on the Dashboard.
+
+The nightly **Clear out old records** job applies these limits. Current row membership and watch tracking
+are unaffected.
 
 ## Settings
 
