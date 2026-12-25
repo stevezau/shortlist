@@ -85,7 +85,7 @@ NOT_PLEX_WRITES = frozenset(
 )
 
 #: The position of the scope argument in each helper that writes an audit event.
-_WRITERS = {"add_audit": 1, "write_audit": 1, "_add_event": 1, "_audit": 1, "_audited_writes": 1}
+_WRITERS = {"add_audit": 1, "write_audit": 1, "add_event": 1, "_WriteAudit": 1, "_audit": 1, "_audited_writes": 1}
 #: Callers that only pass a scope on to one of the writers, by keyword.
 _SCOPE_CARRIERS = {
     "Event",
