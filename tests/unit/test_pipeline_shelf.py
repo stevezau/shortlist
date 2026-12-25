@@ -23,6 +23,7 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.pipeline import _promote_phase
 from tests.conftest import make_profile, make_watched, plextv_user
+from tests.plex_doubles import placement
 from tests.unit.pipeline_support import (
     _ranked,
     ctx,  # noqa: F401
@@ -738,7 +739,7 @@ class TestShelfSequenceIsTotal:
     )
     def test_every_row_is_placed_exactly_once_behind_exactly_one_marker(self, rows):
 
-        from shortlist.engine.clients.plex_pms import POSITION_KINDS
+        from shortlist.engine.clients.plex_pms import ANCHOR_KINDS, TOP
         from shortlist.engine.models import HubAnchor
         from shortlist.engine.pipeline import _shelf_sequence
 
@@ -759,7 +760,7 @@ class TestShelfSequenceIsTotal:
         blocks = [frozenset(value) for kind, value in sequence if kind == "rows"]
         # Alternating marker, block, marker, block … — never a block without a position of its own,
         # which is what made a row on Top inherit the previous row's anchor.
-        assert all(kinds[n] in POSITION_KINDS for n in range(0, len(kinds), 2)), kinds
+        assert all(kinds[n] in (*ANCHOR_KINDS, TOP) for n in range(0, len(kinds), 2)), kinds
         assert all(kinds[n] == "rows" for n in range(1, len(kinds), 2)), kinds
         assert len(kinds) == 2 * len(rows), kinds
         # Every row exactly once: none dropped (it would sink to the bottom of the shelf) and none
@@ -807,7 +808,7 @@ class TestShelfOrderFailureIsAudited:
 
         from shortlist.engine.pipeline import _apply_placement
 
-        result = {"anchor": "top", "moved": [], "repositioned": 3, "skipped": False, "verified": True}
+        result = placement(anchor="top", moved=[], repositioned=3, skipped=False, verified=True)
         ctx = placement_ctx(lambda *a, **k: result)
         report = run_report()
 
@@ -823,7 +824,7 @@ class TestShelfOrderFailureIsAudited:
 
         from shortlist.engine.pipeline import _apply_placement
 
-        result = {"anchor": "top", "moved": [], "repositioned": 9, "skipped": False, "verified": False}
+        result = placement(anchor="top", moved=[], repositioned=9, skipped=False, verified=False)
         ctx = placement_ctx(lambda *a, **k: result)
         report = run_report()
 
@@ -839,7 +840,7 @@ class TestShelfOrderFailureIsAudited:
 
         from shortlist.engine.pipeline import _apply_placement
 
-        result = {"anchor": "top", "moved": [], "repositioned": 0, "skipped": True, "reason": "already in place"}
+        result = placement(anchor="top", moved=[], repositioned=0, skipped=True, reason="already in place")
         ctx = placement_ctx(lambda *a, **k: result)
         report = run_report()
 

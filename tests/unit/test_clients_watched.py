@@ -1614,7 +1614,7 @@ class TestTheRecordedSeasonSourceReads:
             LibraryCollection("2", "TV Shows", "Christmas Specials", 4, False, MediaType.SHOW),
         ]
 
-    def test_search_titles_asks_the_pms_for_no_more_than_the_limit(self, mock_plex: PlexClient):
+    def test_search_titles_asks_each_library_for_more_than_it_shows(self, mock_plex: PlexClient):
         reads = self._serve(
             mock_plex,
             {self.LISTING.format(key="1") + "?title=free": (FIXTURES / "pms_section_title_search.xml.txt").read_text()},
@@ -1628,7 +1628,8 @@ class TestTheRecordedSeasonSourceReads:
             LibraryTitle(913824, MediaType.MOVIE, "Free Chol Soo Lee", 2022),
             LibraryTitle(334521, MediaType.MOVIE, "Free Fire", 2016),
         ]
-        assert [headers["X-Plex-Container-Size"] for _key, headers in reads] == ["3"]
+        # A page Plex cuts at 3 could leave out an exact name listed fourth.
+        assert [headers["X-Plex-Container-Size"] for _key, headers in reads] == ["50"]
 
     def test_search_titles_skips_a_title_with_no_tmdb_guid(self, mock_plex: PlexClient):
         """A film matched by another agent carries other guids but no ``tmdb://`` one; nothing could pick it."""

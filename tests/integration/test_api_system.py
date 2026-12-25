@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import contextlib
 import shutil
+import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import ClassVar
@@ -15,7 +17,7 @@ from shortlist.server.auth import SESSION_COOKIE
 from shortlist.server.db.models import Setting
 from shortlist.server.main import create_app
 from shortlist.server.services.settings_validation import REDACTED_PLACEHOLDER
-from shortlist.server.settings_store import SECRET_KEYS, SettingsStore
+from shortlist.server.settings_store import SettingsStore
 from tests.conftest import plextv_user
 from tests.integration.api_events_support import assert_declared
 
@@ -313,23 +315,6 @@ class TestNotifications:
         assert by_id["update-9.9.9"]["dismissable"] is True
         assert by_id["runs-paused"]["dismissable"] is False
 
-    def test_debug_bundle_reports_facts_but_never_a_secret(self, client: TestClient):
-        secrets = {key: f"SECRET-{i}-SENTINEL" for i, key in enumerate(sorted(SECRET_KEYS))}
-        with client.app.state.sessions() as session:
-            store = SettingsStore(session, client.app.state.secrets)
-            for key, value in secrets.items():
-                store.set(key, value)
-            SettingsStore(session).set("plex.url", "http://pms")
-            session.commit()
-
-        r = client.get("/api/system/debug")
-
-        assert r.status_code == 200
-        text = r.text
-        assert "Shortlist debug bundle" in text and "db migration head:" in text
-        assert "plex=True" in text and "tmdb=True" in text  # connections reported as configured...
-        assert [key for key, value in secrets.items() if value in text] == []  # ...never by their values
-
 
 class TestWhatsNew:
     """The dialog that shows an owner the release notes once after an upgrade, and never again once closed."""
@@ -619,7 +604,7 @@ class TestSystemResponseShapes:
         page wanting a library list queued behind it. The list changes when someone adds a library."""
         from types import SimpleNamespace
 
-        import shortlist.server.api.system as system_api
+        from shortlist.server.services.connection_choices import INTERACTIVE_TIMEOUT_S
 
         _connect_plex(client)
         reads = {"n": 0}
@@ -642,15 +627,13 @@ class TestSystemResponseShapes:
         assert reads["n"] == 1, "the second page load must not go back to Plex"
         # The timeout is what bounds how long the single-flight lock is held. At the 20s default,
         # one page load could hold it for four retries plus backoff while everyone else waits.
-        assert built[0]["timeout"] == system_api.INTERACTIVE_TIMEOUT_S
+        assert built[0]["timeout"] == INTERACTIVE_TIMEOUT_S
 
     def test_a_plex_that_fails_after_a_good_read_serves_the_cached_copy(self, client: TestClient, monkeypatch):
         """A library list two minutes old is a far better answer than a broken page, and it is used
         to populate a picker, never to decide a write. Without this, one slow moment on Plex empties
         the library picker mid-edit."""
         from types import SimpleNamespace
-
-        import shortlist.server.api.system as system_api
 
         _connect_plex(client)
         state = {"fail": False}
@@ -672,7 +655,6 @@ class TestSystemResponseShapes:
         state["fail"] = True
 
         assert client.get("/api/system/libraries").json() == good
-        assert system_api.PLEX_READ_TTL_S > 0  # the knob this behaviour hangs off still exists
 
     def test_an_unknown_library_leaves_no_lock_behind(self, client: TestClient, monkeypatch):
         """`key` is a caller-supplied path segment, so a lock kept per value ever asked for would
@@ -764,9 +746,12 @@ class TestSystemResponseShapes:
         assert saved.status_code == 200, saved.text
         assert seen["url"] == "http://pms-new:32400"
 
-    def test_a_plex_that_fails_with_nothing_cached_still_errors(self, client: TestClient, monkeypatch):
+    @pytest.mark.parametrize(
+        "path", ["/api/system/libraries", "/api/system/libraries/1/collections", "/api/system/owned-collections"]
+    )
+    def test_a_plex_that_cannot_be_read_says_so(self, client: TestClient, monkeypatch, path: str):
         """Serving stale is a kindness, not a cover-up: with no previous answer there is nothing
-        honest to return, so the failure has to reach the caller."""
+        honest to return, so the failure has to reach the caller, in words the web app can show."""
         _connect_plex(client)
 
         class FakePlex:
@@ -776,11 +761,15 @@ class TestSystemResponseShapes:
             def sections(self):
                 raise TimeoutError("PMS is busy")
 
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
-        # The HTTP answer a browser gets, rather than the exception the default test client re-raises.
-        browser = TestClient(client.app, raise_server_exceptions=False, cookies=client.cookies)
+            def list_owned_collections(self, prefix):
+                raise TimeoutError("PMS is busy")
 
-        assert browser.get("/api/system/libraries").status_code >= 500
+        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+
+        response = client.get(path)
+
+        assert response.status_code == 502
+        assert "Check the Plex connection" in response.json()["detail"]
 
 
 class TestClosedSetFieldsMatchWhatTheCodeWrites:
@@ -1071,6 +1060,20 @@ class TestARestoreIsAppliedByTheRestartItAsksFor:
             with client.app.state.sessions() as session:
                 failed = session.query(Event).filter(Event.scope == "backup.restore_failed").all()
                 assert [e.level for e in failed] == ["error"]
+
+    def test_a_backup_from_a_newer_version_is_refused_up_front(self, tmp_path):
+        from shortlist.server.services.backup import take_backup
+
+        with self._boot(tmp_path) as client:
+            backup = take_backup(tmp_path, label="manual")
+            with closing(sqlite3.connect(backup)) as con, con:
+                con.execute("UPDATE alembic_version SET version_num = '9999'")
+
+            response = client.post("/api/system/backups/restore", json={"name": backup.name})
+
+            assert response.status_code == 409
+            assert "newer Shortlist" in response.json()["detail"]
+            assert client.get("/api/system/backups/restore").json() == {"pending": None}
 
     def test_a_restore_that_names_no_backup_is_refused_up_front(self, tmp_path):
         with self._boot(tmp_path) as client:

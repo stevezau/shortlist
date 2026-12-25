@@ -592,7 +592,7 @@ class TestTheSourceCanBeAnAccountOtherThanTheOwner:
         assert kwargs["target_token"] == "canary-555000300"
 
     def test_an_owner_source_uses_the_admin_token_and_asks_plex_tv_for_nothing(self, client):
-        """The default path must not gain a plex.tv round trip: `_token_for` short-circuits on OWNER
+        """The default path must not gain a plex.tv round trip: `server_token_for` short-circuits on OWNER
         before the roster fetch."""
         owner_id, target_id = _seed_owner_and_target(client)
         ctx = _plex_ctx()

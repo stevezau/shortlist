@@ -21,22 +21,17 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from loguru import logger
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from shortlist.engine.clients.plex_pms import FUTURE_WATCH_TOLERANCE
+from shortlist.engine.clients.plex_pms import FUTURE_WATCH_TOLERANCE, UNDATED, is_undated
 from shortlist.engine.models import MediaType, UserProfile, WatchedItem
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import WatchedTitle, WatchSyncState, utcnow
-from shortlist.server.services.delivery_snapshots import utc
 from shortlist.server.services.on_server import OnServer
-
-#: What the reader dates a row it can find no watch date for — a show marked watched rather than
-#: played carries no `lastViewedAt`, and when its episodes cannot date it either this is the honest
-#: answer. A real and common value, so it is compared against, never treated as corrupt.
-_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 #: How far BEHIND the newest thing seen the cursor is left.
 #:
@@ -102,7 +97,7 @@ class WatchCache:
         state = _state(session, user_id, section_key)
         if state is None or state.cursor_viewed_at is None or state.last_full_at is None:
             return True
-        return utc(state.last_full_at) <= now - self._full_every
+        return as_utc(state.last_full_at) <= now - self._full_every
 
     def force_full_next_time(self, session: Session, user_id: int, section_key: str) -> None:
         """Drop the cursor, so an incremental pass reads this (person, library) in full next time."""
@@ -157,7 +152,7 @@ class WatchCache:
         now = now or utcnow()
         full = force_full or self.needs_full(session, user_id, section_key, now=now)
         state = _state(session, user_id, section_key)
-        since = None if full else utc(state.cursor_viewed_at) if state else None
+        since = None if full else as_utc(state.cursor_viewed_at) if state else None
 
         items, covers_window = _read_items(read(since))
         # Loaded once, after the HTTP read: a query per title would hold the cache's write lock for as many
@@ -257,11 +252,11 @@ class WatchCache:
             state.last_full_at = now
             # A full read that returned nothing still establishes a cursor — otherwise a person with
             # an empty library would be read in full for ever.
-            state.cursor_viewed_at = (utc(newest) if newest else now) - CURSOR_OVERLAP
+            state.cursor_viewed_at = (as_utc(newest) if newest else now) - CURSOR_OVERLAP
         else:
             state.last_incremental_at = now
             if newest is not None:
-                state.cursor_viewed_at = utc(newest) - CURSOR_OVERLAP
+                state.cursor_viewed_at = as_utc(newest) - CURSOR_OVERLAP
         state.item_count = total
         session.flush()
 
@@ -518,7 +513,7 @@ def _shows_plex_recounted_but_did_not_redate(rows: Mapping[int, WatchedTitle], i
         # true every pass and a transferred account's marked-watched shows were silently never
         # repaired. `_to_item` still prefers `source_viewed_at`, so the transfer's true date keeps
         # winning everywhere it should.
-        cached_date = utc(row.viewed_at)
+        cached_date = as_utc(row.viewed_at)
         if cached_date is None or item.watched_at > cached_date:
             continue  # Plex moved the date too, so they PLAYED it and Plex is already right
         stale.add(row.rating_key)
@@ -656,13 +651,13 @@ def _upsert(
     # believing such stamps (#162), and keeping it would pin that title as the newest watch for ever.
     # A first insert still records whatever it has, epoch included — it is all that is known.
     incoming = item.watched_at or utcnow()
-    cached = utc(row.viewed_at)
+    cached = as_utc(row.viewed_at)
     keep_cached = (
         cached is not None
         and incoming < cached
         and cached <= utcnow() + FUTURE_WATCH_TOLERANCE
         and (
-            incoming <= _EPOCH
+            is_undated(incoming)
             or (
                 media_type is MediaType.SHOW
                 and previous_leaf_count is not None
@@ -682,7 +677,7 @@ def _to_item(row: WatchedTitle) -> WatchedItem:
         media_type=MediaType(row.media_type),
         # The true date, not the scrobble date — same reason `watched_set` orders on it. Everything
         # downstream (recency windows, "because you recently watched X") reads this field.
-        watched_at=utc(row.source_viewed_at) or utc(row.viewed_at) or _EPOCH,
+        watched_at=as_utc(row.source_viewed_at) or as_utc(row.viewed_at) or UNDATED,
         tmdb_id=row.tmdb_id,
         year=row.year,
         # The negative fallback key is ours, not Plex's — hand back None rather than a rating key

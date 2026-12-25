@@ -136,7 +136,7 @@ def _ctx(pms: FakePms, *, concurrency: int) -> SimpleNamespace:
     return SimpleNamespace(
         plex=pms,
         history_source=ShareTokenWatchSource(pms, plextv, owner_token="owner-token"),
-        config=SimpleNamespace(min_completion=0.7),
+        config=SimpleNamespace(),
         concurrency=concurrency,
     )
 

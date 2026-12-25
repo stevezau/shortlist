@@ -1240,7 +1240,7 @@ class TestTheWatchSyncSaysItsUnmatchedWatchedSummaryOnce:
             history_source=SimpleNamespace(
                 fetch=read, fetch_section=read, log_unmatched_summary=lambda: order.append("summary")
             ),
-            config=SimpleNamespace(min_completion=0.7),
+            config=SimpleNamespace(),
         )
         monkeypatch.setattr(service, "build_context", lambda **k: ctx)
         profiles = [

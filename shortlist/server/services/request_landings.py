@@ -18,12 +18,12 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.seerr import SeerrClient
 from shortlist.engine.models import MediaType, RequestSources, UserProfile
-from shortlist.engine.requests_row import parse_iso_utc, seerr_identity, seerr_request_title, verify_chosen
+from shortlist.engine.requests_row import seerr_identity, seerr_request_title, verify_chosen
+from shortlist.engine.timestamps import as_utc, parse_iso_utc
 from shortlist.server.db.models import Collection, Run, RunUser, User
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.delivery_snapshots import utc
 from shortlist.server.services.theme_rotation import rotating_users, row_media
 from shortlist.server.settings_store import SettingsStore
 
@@ -175,7 +175,7 @@ def still_owed(session: Session, owed: list[Owed]) -> list[Owed]:
         covering = [
             run
             for run, rows, users in runs
-            if utc(run.started_at) > o.completed_at and row_slug in rows and user_slug in users
+            if as_utc(run.started_at) > o.completed_at and row_slug in rows and user_slug in users
         ]
         early = [run for run in covering if run.trigger == _TRIGGER]
         settled = (
@@ -213,7 +213,7 @@ def should_start(session: Session, owed: list[Owed], now: datetime, min_gap: tim
     if session.scalar(select(Run.id).where(Run.status.in_(_BUSY)).limit(1)) is not None:
         return False
     last_early = session.scalar(select(Run.started_at).where(Run.trigger == _TRIGGER).order_by(Run.started_at.desc()))
-    if last_early is not None and now - utc(last_early) < min_gap:
+    if last_early is not None and now - as_utc(last_early) < min_gap:
         return False
     newest = max(o.completed_at for o in owed)
     oldest = min(o.completed_at for o in owed)

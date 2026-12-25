@@ -103,7 +103,7 @@ def _watch_ctx(fetch_section, *, fetch=lambda p, **k: [], plex=None):
     return SimpleNamespace(
         plex=plex or _plex_holding(1, 2, 7, 42),
         history_source=SimpleNamespace(fetch=fetch, fetch_section=fetch_section),
-        config=SimpleNamespace(min_completion=0.7),
+        config=SimpleNamespace(),
     )
 
 
@@ -1045,12 +1045,12 @@ class TestBuildRequestSources:
             assert ContextBuilder.build_request_sources(store) is None
 
     def test_the_engine_config_carries_the_sources(self, sessions, tmp_path):
-        """`_engine_config` is the seam a forgotten field hides in: the setting saves and the engine
+        """`engine_config` is the seam a forgotten field hides in: the setting saves and the engine
         never sees it."""
         with _store(sessions, tmp_path, {"requests.radarr.url": "http://r", "requests.radarr.apikey": "k"}) as store:
             builder = ContextBuilder(sessions, SecretBox(tmp_path), EventBus())
             with sessions() as session:
-                cfg = builder._engine_config(session, store)
+                cfg = builder.engine_config(session, store)
             assert cfg.request_sources is not None and cfg.request_sources.radarr.url == "http://r"
 
 
@@ -1425,7 +1425,7 @@ class TestSyncWatched:
     def test_the_owner_is_read_AS_the_owner_so_the_admin_token_is_the_one_used(self, service, sessions, monkeypatch):
         """`user_type` is the entire token branch for the profile the sweep adds.
 
-        `ShareTokenWatchSource._token_for` hands back the admin token only for an OWNER; any other
+        `ShareTokenWatchSource.server_token_for` hands back the admin token only for an OWNER; any other
         type sends the owner's `plex_account_id` through the roster (which never lists the owner)
         and then a token exchange against the admin account. That failure is caught and logged as
         "treating as no watch history" — so it looks exactly like the empty cache this whole change
@@ -1617,10 +1617,10 @@ class TestSyncWatched:
 
         plex.watched_titles.side_effect = read
         source = ShareTokenWatchSource(plex, MagicMock(), owner_token="OWNER")
-        monkeypatch.setattr(source, "_token_for", lambda user: "TOK")
+        monkeypatch.setattr(source, "server_token_for", lambda user: "TOK")
 
         profile = sarah()
-        profile.history = source.fetch(profile, min_completion=0.7)
+        profile.history = source.fetch(profile)
 
         assert profile.history, "precondition: the fail-soft read comes back NON-empty, so it looks fine"
         assert profile.history_complete is False, "a raw fetch must never assert completeness"
@@ -1671,7 +1671,7 @@ class TestSyncWatched:
                 episode_dates=lambda p, section, keys: seen.append((p.slug, section.key, set(keys))) or {},
                 fetch=lambda p, **k: [],
             ),
-            config=SimpleNamespace(min_completion=0.7),
+            config=SimpleNamespace(),
         )
 
         # First pass seeds the counts; the second is where a rise can be detected.
@@ -1732,7 +1732,7 @@ class TestSyncWatched:
                 ]
             ),
             history_source=SimpleNamespace(fetch=complete_read, fetch_section=read_section),
-            config=SimpleNamespace(min_completion=0.7),
+            config=SimpleNamespace(),
         )
 
         history = service.refresh_watched(ctx, profile)
@@ -1982,7 +1982,7 @@ class TestSyncWatched:
     def test_the_prefill_skips_people_this_run_will_not_build_for(self, service, sessions):
         """Every row carries its own cron, so a SCHEDULED run is always scoped to a subset of rows.
 
-        `_run_user` returns "skipped" before reading any history for anyone with no row in scope, so
+        `run_user` returns "skipped" before reading any history for anyone with no row in scope, so
         pre-filling them is a complete per-user PMS read spent on someone the run then skips.
         """
         from shortlist.engine.models import EngineConfig, RowSpec
@@ -2030,7 +2030,7 @@ class TestSyncWatched:
         ]
         fake_ctx = SimpleNamespace(
             history_source=SimpleNamespace(fetch=lambda p, **k: []),
-            config=SimpleNamespace(min_completion=0.7),
+            config=SimpleNamespace(),
         )
         monkeypatch.setattr(service, "build_context", lambda **k: fake_ctx)
         monkeypatch.setattr(service, "enabled_profiles", lambda session, user_ids=None: profiles)

@@ -30,13 +30,12 @@ _SEEDLESS_REASON = {
     "theme": "Fits the theme",
     "llm_web": "Found by web search",
     "tmdb_discover": "In genres you watch a lot",
-    "cold_start": "Popular on this server",
 }
 # Explicit precedence for a candidate whose sources include MORE THAN ONE of the above (e.g. found by
 # both llm_web and tmdb_discover) — a plain `.items()` walk would pick whichever happened to be
 # inserted first in the dict literal, silently coupling the reason shown to the user to source order.
 # `season` before the search sources: on a seasonal row, being right for the season is why a title is there.
-_SEEDLESS_SOURCE_PRECEDENCE = ("season", "theme", "llm_web", "tmdb_discover", "cold_start")
+_SEEDLESS_SOURCE_PRECEDENCE = ("season", "theme", "llm_web", "tmdb_discover")
 _SEEDLESS_REASON_DEFAULT = "Similar to what you watch"
 
 
@@ -45,7 +44,7 @@ def reason_for(candidate: Candidate) -> str:
 
     Names the seeding title and the genres it shares with it ("Because you watched Dune: more science fiction
     and adventure"), falls back to the bare seed title, and — for a seedless pick (discover / web /
-    cold-start) — to a per-source line that matches how it was actually found.
+    season) — to a per-source line that matches how it was actually found.
 
     "Watched", never "liked": a seed is a title from their history, weighted by watch count and
     recency. Ratings only ever REMOVE a seed (`history.disliked_seed_keys`) — nothing in the engine
@@ -156,8 +155,8 @@ def build_picks(
 ) -> list[Pick]:
     """The top ``k`` picks for a row: spread across the tastes that seeded them, each with a reason.
 
-    ``candidates`` is the already-ranked pool (``ranking.pre_rank`` output — best first). This is the
-    final selection step that used to be the LLM curate call: ``diversify_by_seed`` keeps one
+    ``candidates`` is the already-ranked pool (``ranking.pre_rank`` output — best first). In the final
+    selection, ``diversify_by_seed`` keeps one
     heavily-watched title from swallowing the whole row, and the top-scoring pick still leads.
 
     ``theme_name`` is an AI row's theme: a candidate the ``theme`` source found gets the theme's reason,

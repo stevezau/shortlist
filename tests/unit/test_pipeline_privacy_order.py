@@ -30,6 +30,7 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.privacy import PAIR_CODE, group_excludes, row_group_labels
 from tests.conftest import make_profile, plextv_user
+from tests.plex_doubles import placement
 from tests.unit.pipeline_support import ctx  # noqa: F401
 
 
@@ -308,18 +309,30 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
 
         assert 300 not in report.restrictions_restored
 
-    def test_no_extra_merge_when_nobody_is_new(self, ctx: EngineContext, mock_plextv):
+    def _record_early_merges(self, monkeypatch) -> list[str]:
+        """Who each early merge was for, the merge itself still running."""
+        merged_for: list[str] = []
+        early_merge = pipeline_mod._exclude_first_rows
+
+        def recording(*args, who: str, **kwargs):
+            merged_for.append(who)
+            return early_merge(*args, who=who, **kwargs)
+
+        monkeypatch.setattr(pipeline_mod, "_exclude_first_rows", recording)
+        return merged_for
+
+    def test_no_extra_merge_when_nobody_is_new(self, ctx: EngineContext, mock_plextv, monkeypatch):
         ctx.plex.owned_collections.return_value = {
             "sarah": OwnedRow(label="Shortlist_sarah", rating_keys=[501]),
             "mike": OwnedRow(label="Shortlist_mike", rating_keys=[502]),
         }
         mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
-        events = self._record_writes(ctx, mock_plextv)
+        merged_for = self._record_early_merges(monkeypatch)
 
         pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)])
 
-        last_create = max(i for i, e in enumerate(events) if e[0] == "create")
-        assert all(i > last_create for i, e in enumerate(events) if e[0] == "filter"), events
+        # Only the one check of the rows already on the server, made once before anything is built.
+        assert merged_for == ["rows already on the server"]
 
     def test_the_early_merge_itself_honours_dry_run(self, ctx: EngineContext, mock_plextv):
         # A dry run never stores a label, so the pipeline never reaches this; the function still must not write.
@@ -501,13 +514,12 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         ]
         mock_plextv.users = [plextv_user(a, n) for a, n in ((100, "sarah"), (200, "mike"), (300, "jess"))]
         events = self._record_writes(ctx, mock_plextv)
-        self._mark_end_of_run_merge(events, monkeypatch)
+        merged_for = self._record_early_merges(monkeypatch)
 
         pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)])
 
-        end = events.index(("end-of-run merge",))
-        assert any(e[0] == "create" and e[1].startswith("Popular") for e in events[:end]), events
-        assert not [e for e in events[:end] if e[0] == "filter"], events
+        assert any(e[0] == "create" and e[1].startswith("Popular") for e in events), events
+        assert merged_for == ["rows already on the server"]
 
 
 class TestCollectionOrderPhase:
@@ -590,7 +602,7 @@ class TestCollectionOrderPhase:
         ctx.config.rows = [RowSpec(slug="gems", name_template="Gems", size=5, media="movie", hub_anchors=anchors)]
         ctx.delivery_sections = [MagicMock(key="1", type="movie", title="Movies")]
         ctx.delivered_keys = {("sarah", "gems", "1"): 501}
-        ctx.plex.place_rows.return_value = {"skipped": True}
+        ctx.plex.place_rows.return_value = placement(skipped=True)
 
         order_phase(ctx, RunReport(started_at=datetime.now(UTC)))
         ctx.plex.place_rows.assert_called_once()  # there is something here to reorder

@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING, Any, Literal
 from fastapi import HTTPException
 from loguru import logger
 
-from shortlist.engine.clients.plex_pms import can_anchor, has_shortlist_marker
+from shortlist.engine.clients.plex_pms import can_anchor
+from shortlist.engine.marker import has_marker
 from shortlist.engine.models import ArrTarget
 from shortlist.server.settings_store import SettingsStore
 
@@ -127,7 +128,7 @@ def read_library_anchor_choices(state: Any, key: str) -> list[dict[str, str | bo
         seen: dict[str, bool] = {}
         for hub in section.managedHubs():
             title = getattr(hub, "title", "") or ""
-            if not title or has_shortlist_marker(title):
+            if not title or has_marker(title):
                 continue
             seen[title] = seen.get(title, False) or can_anchor(hub)
         return [{"title": title, "on_shelf": on_shelf} for title, on_shelf in seen.items()]
