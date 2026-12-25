@@ -10,7 +10,6 @@ import asyncio
 from datetime import UTC, datetime
 
 import pytest
-from loguru import logger
 from sqlalchemy import text
 
 from shortlist.engine.clients.plex_pms import PlayEvent
@@ -21,7 +20,8 @@ from shortlist.server.services.sse import EventBus
 from shortlist.server.services.watch_sync import WatchSync
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.api_events_support import assert_declared
-from tests.unit.test_watch_sync import FakePms, _ctx, _history_of, _people, _sync, sessions
+from tests.log_support import captured_messages
+from tests.unit.watch_sync_support import FakePms, _ctx, _history_of, _people, _sync, sessions
 
 __all__ = ["sessions"]
 
@@ -144,12 +144,8 @@ class TestTheNightlySyncStoresThePlayLog:
 
     def test_an_unreadable_log_is_a_warning_and_watched_state_is_still_refreshed(self, sessions):
         profiles = _people(sessions, 2)
-        lines: list[str] = []
-        sink = logger.add(lambda message: lines.append(str(message)), level="WARNING", format="{message}")
-        try:
+        with captured_messages() as lines:
             _sync(WatchSync(sessions, EventBus()), _ctx(LoggingPms([1, 2], broken=True), concurrency=1), profiles)
-        finally:
-            logger.remove(sink)
 
         assert any("play-history read failed" in line for line in lines)
         assert _cached_keys(sessions, "1") == _keys_of(1, "1") | _keys_of(2, "1")

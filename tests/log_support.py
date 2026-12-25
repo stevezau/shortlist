@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
@@ -24,10 +24,15 @@ def captured_logs(level: str = "DEBUG") -> Iterator[list[Record]]:
 
 
 @contextmanager
-def captured_messages(level: str = "WARNING") -> Iterator[list[str]]:
-    """The text of every message logged at ``level`` or above inside the block."""
+def captured_messages(level: str = "WARNING", *, format: str = "{message}", **sink_options: Any) -> Iterator[list[str]]:
+    """Every line logged at ``level`` or above inside the block, in ``format``, without its newline.
+
+    ``sink_options`` go to ``logger.add`` as they are (``diagnose``, ``backtrace``).
+    """
     messages: list[str] = []
-    sink_id = logger.add(messages.append, level=level, format="{message}")
+    sink_id = logger.add(
+        lambda line: messages.append(str(line).removesuffix("\n")), level=level, format=format, **sink_options
+    )
     try:
         yield messages
     finally:

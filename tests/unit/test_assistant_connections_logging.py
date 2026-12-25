@@ -4,11 +4,10 @@
 
 from dataclasses import replace
 
-from loguru import logger
-
 from shortlist.server.assistant_auth.models import AssistantGrant
 from shortlist.server.db.models import Setting
-from tests.unit.test_assistant_connections import connections, principal  # noqa: F401
+from tests.log_support import captured_messages
+from tests.unit.assistant_connections_support import connections, principal  # noqa: F401
 
 
 def test_a_failed_service_check_logs_the_service_and_error_type_only(connections, principal, monkeypatch):
@@ -29,12 +28,8 @@ def test_a_failed_service_check_logs_the_service_and_error_type_only(connections
 
     monkeypatch.setattr("shortlist.server.assistant.connections.probe_read_only_connection", broken)
     monkeypatch.setattr("shortlist.server.assistant.connections.SettingsStore.get", lambda self, key: "made-up")
-    lines = []
-    sink = logger.add(lines.append, level="WARNING")
-    try:
+    with captured_messages() as lines:
         result = connections.check(granted, "tmdb")
-    finally:
-        logger.remove(sink)
 
     assert result.data["ok"] is False
     assert any("tmdb connection check failed (TimeoutError)" in line for line in lines)

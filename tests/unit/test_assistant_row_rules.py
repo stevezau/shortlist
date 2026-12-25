@@ -102,3 +102,22 @@ def test_taking_on_a_theme_that_titles_the_row_like_another_is_refused(sessions)
             update_row_in_session(session, None, row, {"theme_id": theme.id})
 
         assert refused.value.status_code == 422
+
+
+def test_moving_to_a_theme_that_titles_the_row_like_another_is_refused(sessions):
+    """A theme-only edit moves a `{theme}` title, even onto a row that is switched off."""
+    with sessions() as session:
+        trains, heists = Theme(slug="trains", name="Trains"), Theme(slug="heists", name="Heists")
+        session.add_all([trains, heists])
+        session.flush()
+        row, _ = _rows(
+            session,
+            Collection(slug="one", name="{theme}", audience="subset", theme_id=trains.id),
+            Collection(slug="two", name="Heists", enabled=False),
+        )
+
+        with pytest.raises(HTTPException) as refused:
+            update_row_in_session(session, None, row, {"theme_id": heists.id})
+
+        assert refused.value.status_code == 422
+        assert session.get(Collection, row).theme_id == trains.id

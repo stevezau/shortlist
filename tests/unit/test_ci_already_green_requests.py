@@ -2,7 +2,9 @@
 
 from pathlib import Path
 
-from tests.unit.test_ci_already_green import SHA, _check, _fake_gh, _run, _runs, pytestmark  # noqa: F401
+from tests.unit.ci_already_green_support import NEEDS_JQ, SHA, _check, _fake_gh, _run, _runs
+
+pytestmark = NEEDS_JQ
 
 
 def test_it_reads_this_commits_tree_then_the_ci_workflows_runs(tmp_path: Path):

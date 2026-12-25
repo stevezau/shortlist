@@ -37,7 +37,14 @@ from shortlist.server.services.settings_mutations import (
     plan_settings_in_session,
 )
 from shortlist.server.services.settings_validation import check_settings_change, reject_blocked_urls
-from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, REDACTED_PLACEHOLDER, SECRET_KEYS, SettingsStore
+from shortlist.server.settings_store import (
+    DEFAULTS,
+    PRIVATE_KEYS,
+    REDACTED_PLACEHOLDER,
+    SECRET_KEYS,
+    DetachedSettings,
+    SettingsStore,
+)
 
 router = APIRouter(prefix="/settings", tags=["settings"], dependencies=[Depends(require_owner)])
 
@@ -251,10 +258,9 @@ async def test_connection(service: str, request: Request) -> dict:
         raise HTTPException(status_code=404, detail=f"unknown service {service!r}")
 
     def probe() -> str:
-        # Own session in the executor thread, and only the tested service's secret is decrypted — no
-        # reason to Fernet-decrypt every stored key just to ping one connection.
-        with state.sessions() as session:
-            return probe_connection(service, SettingsStore(session, state.secrets))
+        # Reads one setting at a time: only the tested service's secret is decrypted, and no database
+        # connection is held while the service answers.
+        return probe_connection(service, DetachedSettings(state.sessions, state.secrets))
 
     try:
         message = await asyncio.get_running_loop().run_in_executor(None, probe)

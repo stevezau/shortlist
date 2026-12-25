@@ -40,6 +40,7 @@ from shortlist.server.schema_base import StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.redaction import known_identifiers, redact_all
 from shortlist.server.services.report_cache import invalidate_report_cache
+from shortlist.server.services.report_service import shared_delivery_filters_for
 from shortlist.server.services.run_persistence import delete_runs
 from shortlist.server.services.secrets import SecretBox
 
@@ -125,19 +126,11 @@ def _run_summary(run: Run) -> dict:
 def _built_row(slug: str) -> ColumnElement[bool]:
     """Matches the runs that built a row: a per-person row leaves picks, a shared row its own run record.
 
-    The shared-row conditions match the count in `report_service.row_effectiveness`, so a skipped, failed or
-    dry run is not listed.
+    A shared row's skipped, failed or dry run is not listed, as `row_effectiveness` does not count it.
     """
     with_picks = select(PickRow.run_id).where(PickRow.collection_slug == slug)
     shared = (
-        select(RunSharedRow.run_id)
-        .join(Run, Run.id == RunSharedRow.run_id)
-        .where(
-            RunSharedRow.collection_slug == slug,
-            RunSharedRow.status == "ok",
-            RunSharedRow.delivered_at.isnot(None),
-            Run.dry_run.is_(False),
-        )
+        select(RunSharedRow.run_id).join(Run, Run.id == RunSharedRow.run_id).where(*shared_delivery_filters_for([slug]))
     )
     return Run.id.in_(with_picks.union(shared))
 

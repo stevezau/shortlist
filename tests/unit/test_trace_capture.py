@@ -7,14 +7,10 @@ from types import SimpleNamespace
 
 from shortlist.engine import rows as rows_mod
 from shortlist.engine.candidates import GatherStats, gather_candidates
-from shortlist.engine.clients.search import SearchResult
 from shortlist.engine.history import ratings_policy
 from shortlist.engine.models import Candidate, MediaType, RowSpec, Seed, UserRunReport, WatchedItem
 from tests.unit.candidates_support import FakeCurator
-
-
-def make_result(title: str, text: str = "") -> SearchResult:
-    return SearchResult(title=title, url="https://example.com", text=text)
+from tests.unit.trace_support import _FakeSearch, make_result
 
 
 def seed(tmdb_id: int, title: str = "Seed", media: MediaType = MediaType.MOVIE, weight: float = 1.0) -> Seed:
@@ -31,20 +27,6 @@ def _report() -> UserRunReport:
 
 def _ranked(items: list[dict]) -> list[tuple[dict, float]]:
     return [(item, 1.0) for item in items]
-
-
-class _FakeSearch:
-    name = "exa"
-    cache_identity = "exa"
-    results_per_query = 10
-
-    def __init__(self, results):
-        self._results = results
-        self.queries: list[str] = []
-
-    def search(self, query, *, num_results=8):
-        self.queries.append(query)
-        return self._results
 
 
 class _NonNativeCurator(FakeCurator):

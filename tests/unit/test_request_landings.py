@@ -34,12 +34,6 @@ def sessions(threaded_sessions):
     return threaded_sessions
 
 
-@pytest.fixture(autouse=True)
-def _live_mode(monkeypatch):
-    """`still_owed` reads safe mode from the environment, so a shell that exports it must not reach these tests."""
-    monkeypatch.delenv("SHORTLIST_DRY_RUN", raising=False)
-
-
 def seed(sessions, *, people: int = 1, **row) -> tuple[int, list[int]]:
     """An enabled requests row and ``people`` enabled users (plex id 101..). Returns (row id, user ids)."""
     with sessions() as s:
@@ -501,7 +495,7 @@ class TestTick:
     def test_a_request_from_someone_no_run_would_build_starts_nothing(self, sessions, seerr):
         """Paused, a parental profile, or pause all: the run would name nobody, so nothing ever settles it.
 
-        Before, each poll started an empty run once an hour for a day (release review, 2026-12-02).
+        A poll that started one anyway would start an empty run every hour.
         """
         _, ids = seed(sessions, people=2)
         seerr.completed = [request(1, 1), request(2, 2)]

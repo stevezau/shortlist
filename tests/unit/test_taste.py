@@ -5,9 +5,7 @@ from datetime import timedelta
 from shortlist.engine.history import RatingsPolicy
 from shortlist.engine.models import MediaType
 from shortlist.engine.taste import build_taste, history_mix
-from tests.unit.taste_support import NOW, movie, show, titles
-
-TRUSTED = RatingsPolicy(threshold=2, trusted=True)
+from tests.unit.taste_support import NOW, TRUSTED, movie, show, titles
 
 
 def test_recent_is_newest_first_and_capped():

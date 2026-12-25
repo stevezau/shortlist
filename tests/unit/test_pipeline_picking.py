@@ -10,7 +10,6 @@ from typing import ClassVar
 from unittest.mock import MagicMock
 
 import pytest
-from loguru import logger
 
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine.context import EngineContext
@@ -23,12 +22,14 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.rows import RowPolicy, _rating_key_resolver, _too_loose, row_recipe
 from tests.conftest import fake_media_item, make_profile, make_watched, plextv_user
+from tests.log_support import captured_messages
 from tests.unit.pipeline_support import (
+    _ledger,
     _ranked,
+    _requests_spec,
     ctx,  # noqa: F401
 )
-from tests.unit.test_pipeline_requests_row import _ledger, _requests_spec
-from tests.unit.test_trace_capture import _FakeSearch, make_result
+from tests.unit.trace_support import _FakeSearch, make_result
 
 
 def _policy(ctx: EngineContext, user: UserProfile) -> RowPolicy:
@@ -60,9 +61,9 @@ class TestRatingSource:
     """
 
     def _rating_ctx(self, ctx, source: str, mdblist):
-        from tests.unit.test_pipeline_row_overrides_refresh import TestRowPickOrder as T
+        from tests.unit.row_overrides_support import RowCtxHelpers
 
-        T()._ordered_row_ctx(ctx, "rating")
+        RowCtxHelpers()._ordered_row_ctx(ctx, "rating")
         ctx.config.rating_source = source
         ctx.mdblist = mdblist
 
@@ -73,7 +74,7 @@ class TestRatingSource:
     def test_a_rating_row_sorts_on_the_configured_service_not_tmdb(self, ctx: EngineContext, mock_plextv):
         """The whole point: TMDB rates 10 highest and 19 lowest in this fixture, so an IMDb order that
         reverses them cannot be TMDB's numbers by coincidence."""
-        from tests.unit.test_requests import FakeMdbList
+        from tests.unit.requests_support import FakeMdbList
 
         mdblist = FakeMdbList({tid: (float(tid), 5000) for tid in range(10, 20)})  # IMDb: 19 best, 10 worst
         self._rating_ctx(ctx, "imdb", mdblist)
@@ -88,7 +89,7 @@ class TestRatingSource:
     def test_the_default_source_costs_no_lookups_at_all(self, ctx: EngineContext, mock_plextv):
         """TMDB is already on every candidate, so the default must not touch MDBList — otherwise every
         rating-ordered row on the server would spend quota for a number it already had."""
-        from tests.unit.test_requests import FakeMdbList
+        from tests.unit.requests_support import FakeMdbList
 
         mdblist = FakeMdbList({})
         self._rating_ctx(ctx, "tmdb", mdblist)
@@ -104,7 +105,7 @@ class TestRatingSource:
         """A row must never be sorted on two services' scales at once. Falling back only for the
         titles AFTER the 429 would interleave IMDb scores with TMDB ones, which is worse than either.
         """
-        from tests.unit.test_requests import FakeMdbList
+        from tests.unit.requests_support import FakeMdbList
 
         # Reversed vs TMDB, so a partial application would be obvious in the delivered order.
         mdblist = FakeMdbList({tid: (float(tid), 5000) for tid in range(10, 20)}, rate_limit_after=2)
@@ -119,7 +120,7 @@ class TestRatingSource:
     def test_a_title_the_service_cannot_score_sorts_last(self, ctx: EngineContext, mock_plextv):
         """An unrated title is not an error — IMDb simply has no score for some titles. It goes to the
         end of the row rather than dropping out of it or failing the run."""
-        from tests.unit.test_requests import FakeMdbList
+        from tests.unit.requests_support import FakeMdbList
 
         ratings: dict[int, tuple[float, int] | None] = {tid: (float(tid), 5000) for tid in range(10, 20)}
         # 12 is one of the five titles that actually reach this row (selection takes the top 5 by
@@ -156,7 +157,7 @@ class TestRatingSource:
         services' scales, which is worse than sorting it on either.
         """
         from shortlist.engine.rows import _apply_order, _rated_by_source
-        from tests.unit.test_requests import FakeMdbList
+        from tests.unit.requests_support import FakeMdbList
 
         picks = [
             Pick(tmdb_id=1, rating_key=1, title="A", rank=1, reason="", media_type=MediaType.MOVIE, rating=9.0),
@@ -182,7 +183,7 @@ class TestRatingSource:
     def test_the_breakdown_carries_the_score_the_row_was_sorted_on(self, ctx: EngineContext, mock_plextv):
         """The run page renders the breakdown. A row sorted on IMDb but showing TMDB scores looks
         unordered, so each pick carries the sorted-on score and its source beside the TMDB one."""
-        from tests.unit.test_requests import FakeMdbList
+        from tests.unit.requests_support import FakeMdbList
 
         ratings: dict[int, tuple[float, int] | None] = {tid: (float(tid) / 2, 5000) for tid in range(10, 20)}
         ratings[12] = None
@@ -198,7 +199,7 @@ class TestRatingSource:
             assert p["rating"] == 9.5 - (p["tmdb_id"] - 10) * 0.5, "rating stays TMDB's"
 
     def test_a_tmdb_sorted_row_has_no_order_score_but_names_its_rating_source(self, ctx: EngineContext, mock_plextv):
-        from tests.unit.test_requests import FakeMdbList
+        from tests.unit.requests_support import FakeMdbList
 
         self._rating_ctx(ctx, "tmdb", FakeMdbList({}))
         mock_plextv.users = [plextv_user(100, "sarah")]
@@ -212,7 +213,7 @@ class TestRatingSource:
             assert p["rating_source"] == "tmdb"
 
     def test_a_spent_quota_leaves_no_order_score_on_the_picks(self, ctx: EngineContext, mock_plextv):
-        from tests.unit.test_requests import FakeMdbList
+        from tests.unit.requests_support import FakeMdbList
 
         mdblist = FakeMdbList({tid: (float(tid), 5000) for tid in range(10, 20)}, rate_limit_after=2)
         self._rating_ctx(ctx, "imdb", mdblist)
@@ -227,7 +228,7 @@ class TestRatingSource:
             assert p["rating_source"] == "tmdb"
 
     def test_an_mdblist_outage_orders_every_row_by_tmdb_and_latches(self, ctx: EngineContext, mock_plextv):
-        from tests.unit.test_requests import FakeMdbList
+        from tests.unit.requests_support import FakeMdbList
 
         mdblist = FakeMdbList({}, down=True)
         self._rating_ctx(ctx, "imdb", mdblist)
@@ -241,7 +242,7 @@ class TestRatingSource:
         assert mdblist.calls == 1
 
     def test_one_failed_lookup_orders_that_row_by_tmdb(self, ctx: EngineContext, mock_plextv):
-        from tests.unit.test_requests import FakeMdbList
+        from tests.unit.requests_support import FakeMdbList
 
         mdblist = FakeMdbList({tid: (float(tid) / 2, 5000) for tid in range(10, 20)}, error_on=12)
         self._rating_ctx(ctx, "imdb", mdblist)
@@ -256,7 +257,7 @@ class TestRatingSource:
         """Without a latch, every rating-ordered row for every user re-attempts after the first 429 —
         and each attempt is retried three times honouring Retry-After (up to 60s). On a 40-user server
         that is minutes of stall for results that are thrown away."""
-        from tests.unit.test_requests import FakeMdbList
+        from tests.unit.requests_support import FakeMdbList
 
         mdblist = FakeMdbList({tid: (float(tid), 5000) for tid in range(10, 20)}, rate_limit_after=0)
         self._rating_ctx(ctx, "imdb", mdblist)
@@ -1567,14 +1568,9 @@ class TestRowsDifferingOnlyByLimitsShareOneGather:
         assert picks["older"] == [10, 11, 12]
 
     def test_the_limited_pool_is_labelled_and_the_log_names_the_person_and_row(self, ctx, mock_plextv):
-        from loguru import logger
 
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="INFO", format="{message}")
-        try:
+        with captured_messages("INFO") as lines:
             self._run(ctx, mock_plextv, [self._row("all"), self._row("old", max_year=2000)])
-        finally:
-            logger.remove(sink)
 
         assert any(line.startswith("sarah/old: limits: kept=6 dropped=4 unknown=0") for line in lines)
 
@@ -1733,12 +1729,8 @@ class TestTheLooseTitleFloor:
         return pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)]).users[0]
 
     def test_a_first_build_comes_up_short_and_names_a_title_it_left_out(self, ctx, mock_plextv):
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="INFO", format="{message}")
-        try:
+        with captured_messages("INFO") as lines:
             user = self._run(ctx, mock_plextv)
-        finally:
-            logger.remove(sink)
 
         assert {p.tmdb_id for p in user.picks} == {10, 11}
         assert "closest rejected: T12" in "".join(lines)
@@ -1784,7 +1776,6 @@ class TestARankingFault:
     """A bug in ranking is one row's failure, logged with its traceback, not a dead candidate source."""
 
     def test_it_is_logged_as_the_row_failing_with_a_traceback(self, ctx: EngineContext, mock_plextv, monkeypatch):
-        from loguru import logger
 
         import shortlist.engine.rows as rows_mod
 
@@ -1794,12 +1785,8 @@ class TestARankingFault:
         monkeypatch.setattr(rows_mod, "_rank_pool", broken)
         ctx.config.rows = [RowSpec(slug="picked", name_template="Picked", size=3)]
         mock_plextv.users = [plextv_user(100, "sarah")]
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="WARNING", format="{level} {message}")
-        try:
+        with captured_messages(format="{level} {message}") as lines:
             pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
-        finally:
-            logger.remove(sink)
 
         line = next(line for line in lines if "sarah: row 'picked'" in line)
         assert "could not be built" in line and "candidate source" not in line

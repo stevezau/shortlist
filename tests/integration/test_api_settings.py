@@ -13,9 +13,10 @@ from shortlist.engine.clients.arr import ArrError
 from shortlist.engine.clients.search import EXA_SEARCH_TYPES
 from shortlist.engine.curator.base import CuratorError
 from shortlist.server.api.settings import _TESTED_SERVICE
-from shortlist.server.db.models import User
+from shortlist.server.db.models import Setting, User
 from shortlist.server.services.connection_checks import TESTABLE_SERVICES
-from shortlist.server.settings_store import REDACTED_PLACEHOLDER, SettingsStore
+from shortlist.server.settings_store import PRIVATE_KEYS, REDACTED_PLACEHOLDER, SECRET_KEYS, SettingsStore
+from tests.log_support import captured_messages
 
 
 def _web_search_fails(self, profile, seeds, k, **_kwargs):
@@ -281,9 +282,6 @@ class TestSettingsValidation:
         client.put("/api/settings", json={"values": {"curator.provider": "none"}})
         body = client.post("/api/settings/curator/models").json()
         assert body == {"provider": "none", "models": []}
-        # Whole key set, because the endpoint declares a response model now and a model that dropped
-        # `provider` would leave the picker unable to tell a stale reply from a live one.
-        assert set(body) == {"provider", "models"}
 
     def test_curator_models_lists_the_saved_providers_models(self, client: TestClient, monkeypatch):
 
@@ -358,14 +356,9 @@ class TestSettingsValidation:
         # handler logs only the exception CLASS, never the exception itself — prove the secret never
         # reaches the log. loguru doesn't route through stdlib logging, so `caplog` sees nothing here;
         # capture with a real sink instead (same pattern as test_ranking.py's `_captured`).
-        from loguru import logger
 
-        lines: list[str] = []
-        sink_id = logger.add(lines.append, level="DEBUG", format="{message}")
-        try:
+        with captured_messages("DEBUG") as lines:
             body = client.post("/api/settings/curator/models").json()
-        finally:
-            logger.remove(sink_id)
         captured = "".join(lines)
 
         assert body == {"provider": "anthropic", "models": []}
@@ -579,26 +572,19 @@ class TestSettingsApi:
         assert len(expected) > 50, "a vacuous pass if the store were somehow empty"
         assert served["plex.token"] == "•••••"  # …and secrets are still redacted on the way out
 
-    def test_secret_set_then_redacted_and_placeholder_roundtrip_keeps_value(self, client: TestClient):
-        client.put("/api/settings", json={"values": {"plex.token": "real-token"}})
-        settings = client.get("/api/settings").json()
-        assert settings["plex.token"] == "•••••"
-        client.put("/api/settings", json={"values": {"plex.token": "•••••"}})  # UI round-trip
+    @pytest.mark.parametrize("key", sorted(SECRET_KEYS - PRIVATE_KEYS))
+    def test_a_secret_is_encrypted_at_rest_redacted_and_kept_when_echoed_back(self, client: TestClient, key: str):
+        # A webhook address has to parse as one; every other secret is free text.
+        value = "https://hooks.example.com/a-secret-token" if key == "notify.webhook.url" else f"secret-for-{key}"
+        saved = client.put("/api/settings", json={"values": {key: value}})
+        assert saved.status_code == 200, saved.text
+        assert client.get("/api/settings").json()[key] == REDACTED_PLACEHOLDER
+
+        client.put("/api/settings", json={"values": {key: REDACTED_PLACEHOLDER}})  # UI round-trip
+
         with client.app.state.sessions() as session:
-            from shortlist.server.settings_store import SettingsStore
-
-            assert SettingsStore(session, client.app.state.secrets).get("plex.token") == "real-token"
-
-    def test_exa_key_is_encrypted_at_rest_and_redacted_in_the_api(self, client: TestClient):
-        # The Exa web-search key is a secret: stored encrypted, shown as the redacted sentinel, and
-        # a round-tripped sentinel must not overwrite the real value (rule 9).
-        client.put("/api/settings", json={"values": {"exa.apikey": "exa-secret-123"}})
-        assert client.get("/api/settings").json()["exa.apikey"] == "•••••"
-        client.put("/api/settings", json={"values": {"exa.apikey": "•••••"}})  # UI round-trip
-        with client.app.state.sessions() as session:
-            from shortlist.server.settings_store import SettingsStore
-
-            assert SettingsStore(session, client.app.state.secrets).get("exa.apikey") == "exa-secret-123"
+            assert session.get(Setting, key).value["v"] != value
+            assert SettingsStore(session, client.app.state.secrets).get(key) == value
 
     def test_exa_test_connection_probes_the_key(self, client: TestClient, monkeypatch):
         # No key → a plain-English error, not a crash.
@@ -705,19 +691,13 @@ class TestSettingsApi:
         assert probe.status_code == 404
         assert "no-such-service" in probe.json()["detail"]
 
-    def test_searxng_password_is_encrypted_at_rest_and_redacted_in_the_api(self, client: TestClient):
-        """A reverse-proxy password in front of SearXNG is a credential like any other (rule 9). The
-        URL and username are not secrets and stay readable, so the card can show what's configured."""
+    def test_the_searxng_url_and_username_stay_readable_beside_its_password(self, client: TestClient):
         values = {"searxng.url": "http://searx:8080", "searxng.username": "admin", "searxng.password": "hunter2"}
         client.put("/api/settings", json={"values": values})
-        public = client.get("/api/settings").json()
-        assert public["searxng.password"] == "•••••"
-        assert public["searxng.url"] == "http://searx:8080" and public["searxng.username"] == "admin"
-        client.put("/api/settings", json={"values": {"searxng.password": "•••••"}})  # UI round-trip
-        with client.app.state.sessions() as session:
-            from shortlist.server.settings_store import SettingsStore
 
-            assert SettingsStore(session, client.app.state.secrets).get("searxng.password") == "hunter2"
+        public = client.get("/api/settings").json()
+
+        assert (public["searxng.url"], public["searxng.username"]) == ("http://searx:8080", "admin")
 
     def test_a_password_in_the_searxng_url_is_refused_at_the_boundary(self, client: TestClient):
         """`searxng.url` is deliberately NOT a secret: it is shown in the clear so an owner can spot a
@@ -889,14 +869,6 @@ class TestSettingsApi:
         assert body["ok"] is False and "rejected the API key" in body["message"]
         assert "kn-secret" not in body["message"]
 
-    def test_the_keenable_key_is_encrypted_at_rest_and_redacted_in_the_api(self, client: TestClient):
-        from shortlist.server.settings_store import SettingsStore
-
-        client.put("/api/settings", json={"values": {"keenable.apikey": "kn-secret"}})
-        assert client.get("/api/settings").json()["keenable.apikey"] == "•••••"
-        with client.app.state.sessions() as session:
-            assert SettingsStore(session, client.app.state.secrets).get("keenable.apikey") == "kn-secret"
-
     def test_searxng_json_misconfiguration_reaches_the_owner_verbatim(self, client: TestClient, monkeypatch):
         """The 403-means-enable-JSON message is the whole point of the probe — it must survive the
         error path intact and not be flattened into a generic "connection failed"."""
@@ -1014,11 +986,10 @@ class TestSettingsApi:
         body = client.get("/api/settings/arr/radarr/options").json()
         assert built == [("radarr", "http://radarr", "k")]
 
-        assert set(body) == {"quality_profiles", "root_folders"}
-        assert [set(p) for p in body["quality_profiles"]] == [{"id", "name"}]
-        assert [set(f) for f in body["root_folders"]] == [{"id", "path"}]
-        assert body["quality_profiles"] == [{"id": 1, "name": "HD-1080p"}]
-        assert body["root_folders"] == [{"id": 2, "path": "/movies"}]
+        assert body == {
+            "quality_profiles": [{"id": 1, "name": "HD-1080p"}],
+            "root_folders": [{"id": 2, "path": "/movies"}],
+        }
 
     def test_arr_options_say_plainly_when_the_arr_does_not_answer(self, client: TestClient, monkeypatch):
         """The card shows this text as is: no class name, no secret, and the address to check."""
@@ -1271,17 +1242,12 @@ class TestRepointingPlexAtAnotherServer:
         assert client.get("/api/settings").json()["plex.url"] == "http://not-up-yet:32400"
 
     def test_a_changed_plex_address_logs_what_kind_it_now_is(self, client: TestClient, monkeypatch):
-        from loguru import logger
 
         self._machine(client, monkeypatch, None)
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="INFO", format="{level}|{message}")
-        try:
+        with captured_messages("INFO", format="{level}|{message}") as lines:
             client.put("/api/settings", json={"values": {"plex.url": "https://localhost:34000"}})
-        finally:
-            logger.remove(sink)
 
-        assert "INFO|settings: the Plex address is now a loopback address (https)\n" in lines
+        assert "INFO|settings: the Plex address is now a loopback address (https)" in lines
 
     def test_a_redacted_token_sent_with_a_new_address_probes_with_the_stored_one(self, client: TestClient, monkeypatch):
         """Probed with the placeholder, the read fails, a failed read is allowed, and another server saves."""

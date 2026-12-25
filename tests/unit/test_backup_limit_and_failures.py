@@ -13,7 +13,6 @@ from types import SimpleNamespace
 
 import pytest
 from alembic import command
-from loguru import logger
 
 from shortlist.server import sso_store
 from shortlist.server.db.models import Event, Job
@@ -22,6 +21,7 @@ from shortlist.server.services import backup as backup_mod
 from shortlist.server.services import jobs
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
+from tests.log_support import captured_messages
 from tests.migration_helpers import alembic_config, upgrade_to
 
 OLD_FILES = 14
@@ -104,12 +104,8 @@ class TestEveryBackupKeepsTheOwnersNumber:
     @pytest.mark.parametrize("stored", [500, 0, True, "30"])
     def test_a_stored_limit_that_is_ignored_is_logged(self, tmp_path: Path, stored):
         _install(tmp_path, keep=stored)
-        warnings: list[str] = []
-        sink = logger.add(warnings.append, level="WARNING")
-        try:
+        with captured_messages() as warnings:
             _manual(tmp_path)
-        finally:
-            logger.remove(sink)
 
         assert _count(tmp_path) == backup_mod.DEFAULT_MAX_BACKUPS
         assert [line for line in warnings if "backup.max_keep" in line and repr(stored) in line]

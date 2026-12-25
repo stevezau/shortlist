@@ -34,6 +34,7 @@ from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
 from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import disposing_engine
+from tests.log_support import captured_messages
 from tests.watch_fixtures import personal_delivery
 
 
@@ -362,6 +363,9 @@ class TestRunExecution:
             "users_ok": 1,
             "users_error": 1,
             "users_skipped": 0,
+            "shared_ok": 0,
+            "shared_error": 0,
+            "shared_skipped": 0,
             "dry_run": False,
             "rows_swept": 0,
             "shares_updated": 0,
@@ -745,8 +749,9 @@ class TestRunExecution:
 
         run = run_to_completion(service, sessions)
 
-        assert run.stats["users_skipped"] == 1
-        assert run.stats["users_ok"] == 0 and run.stats["users_error"] == 0
+        assert run.stats["shared_skipped"] == 1
+        # A shared row is nobody: none of the three counts of people may move for it.
+        assert [run.stats[f"users_{kind}"] for kind in ("ok", "error", "skipped")] == [0, 0, 0]
         with sessions() as session:
             events = session.query(Event).filter_by(scope="run.shared").all()
             assert len(events) == 1, "a shared row's outcome must still be audited"
@@ -766,7 +771,8 @@ class TestRunExecution:
 
         run = run_to_completion(service, sessions)
 
-        assert run.stats["users_error"] == 1  # it used to be 0 — an errored run naming nobody
+        # Counted, so an errored run still names its cause, but as a row and not as a person.
+        assert (run.status, run.stats["shared_error"], run.stats["users_error"]) == ("error", 1, 0)
         with sessions() as session:
             event = session.query(Event).filter_by(scope="run.shared").one()
             assert event.level == "error"
@@ -1494,12 +1500,8 @@ class TestTheRunLogCarriesTheEnginesWarnings:
             logger.warning("tmdb gave up on 3 titles")
             return fake_report()
 
-        container: list[str] = []
-        sink = logger.add(container.append, level="WARNING", format="{message}")
-        try:
+        with captured_messages() as container:
             service, run_id = self._run(sessions, tmp_path, monkeypatch, engine)
-        finally:
-            logger.remove(sink)
 
         assert any("PMS SLOW" in line for line in container), "the container log keeps the timing"
         assert self._levelled(service, run_id) == [("warning", "warning", "tmdb gave up on 3 titles")]

@@ -11,7 +11,7 @@ from fastapi import HTTPException
 
 from shortlist.server import auth
 from shortlist.server.rate_limit import SlidingWindow
-from tests.unit.test_auth_gate import _request as gate_request
+from tests.unit.auth_support import _request as gate_request
 
 
 def _request(ip: str) -> SimpleNamespace:
@@ -142,7 +142,7 @@ class TestApiTokenBruteForce:
                 for i in range(auth._TOKEN_MAX_FAILS + 3)
             ]
 
-        assert codes[0] in (401, 403), "an early guess should be a plain rejection"
+        assert codes[0] == 401, "an early guess should be a plain rejection"
         assert 429 in codes, "past the budget a wrong token is answered 429"
 
     def test_only_failures_are_counted(self, monkeypatch):
