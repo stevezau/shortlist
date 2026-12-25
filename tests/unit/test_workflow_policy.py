@@ -15,16 +15,16 @@
 """
 
 import fnmatch
-import importlib.util
 import os
 import re
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 import yaml
+
+from scripts.ai_review import COMMENT_MARKER
 
 ROOT = Path(__file__).parents[2]
 WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
@@ -159,14 +159,6 @@ def test_no_workflow_uses_pull_request_target():
         assert "pull_request_target" not in triggers, path.name
 
 
-def _ai_review_module():
-    spec = importlib.util.spec_from_file_location("ai_review_policy", ROOT / "scripts" / "ai_review.py")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module  # dataclasses look their module up while the file runs
-    spec.loader.exec_module(module)
-    return module
-
-
 def _ai_review_jobs() -> dict:
     return _load(ROOT / ".github" / "workflows" / "ai-review.yml")["jobs"]
 
@@ -246,7 +238,7 @@ def test_the_comment_job_posts_this_attempts_result():
     assert post["env"]["ATTEMPT"] == "${{ github.run_attempt }}"
     assert post["env"]["RESULT"] == "${{ needs.ai-review.result }}"
     # The no-result fallback finds the sticky comment by the marker the review script writes.
-    assert f"'{_ai_review_module().COMMENT_MARKER}'" in post["run"]
+    assert f"'{COMMENT_MARKER}'" in post["run"]
 
 
 @pytest.mark.skipif(shutil.which("jq") is None, reason="the comment step needs jq, as on the runner")

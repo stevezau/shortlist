@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.unit.git_support import git, init_repo
+
 SCRIPT = Path(__file__).parents[2] / ".claude" / "hooks" / "review_paths.py"
 spec = importlib.util.spec_from_file_location("review_paths", SCRIPT)
 review_paths = importlib.util.module_from_spec(spec)
@@ -19,6 +21,13 @@ spec.loader.exec_module(review_paths)
 
 def _reviewers(**stats: int) -> list[str]:
     return review_paths.reviewers_for({path.replace("__", "/"): lines for path, lines in stats.items()})
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    init_repo(tmp_path)
+    git(tmp_path, "switch", "-qc", "agent/x")
+    return tmp_path
 
 
 class TestReviewersFor:
@@ -179,20 +188,6 @@ class TestArchitectureReview:
 
 
 class TestDiffStats:
-    @pytest.fixture
-    def repo(self, tmp_path: Path) -> Path:
-        def git(*args: str) -> None:
-            subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
-
-        git("init", "-q", "-b", "dev")
-        git("config", "user.email", "t@example.com")
-        git("config", "user.name", "t")
-        (tmp_path / "a.py").write_text("one\n")
-        git("add", ".")
-        git("commit", "-qm", "base")
-        git("switch", "-qc", "agent/x")
-        return tmp_path
-
     def test_committed_changes_are_counted_per_file(self, repo):
         (repo / "b.py").write_text("1\n2\n3\n")
         subprocess.run(["git", "add", "b.py"], cwd=repo, check=True)
@@ -287,20 +282,6 @@ class TestNeedsOpusSafety:
 
 
 class TestCli:
-    @pytest.fixture
-    def repo(self, tmp_path: Path) -> Path:
-        def git(*args: str) -> None:
-            subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
-
-        git("init", "-q", "-b", "dev")
-        git("config", "user.email", "t@example.com")
-        git("config", "user.name", "t")
-        (tmp_path / "a.py").write_text("one\n")
-        git("add", ".")
-        git("commit", "-qm", "base")
-        git("switch", "-qc", "agent/x")
-        return tmp_path
-
     def test_it_lists_the_reviewers_the_branch_needs_one_per_line(self, repo, monkeypatch, capsys):
         (repo / "shortlist" / "engine").mkdir(parents=True)
         (repo / "shortlist" / "engine" / "x.py").write_text("X = 1\n")

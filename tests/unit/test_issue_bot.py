@@ -5,18 +5,9 @@ allow-list, duplicates that aren't real issues, and any reply a stranger could h
 harmful must be dropped here.
 """
 
-import importlib.util
-import sys
-from pathlib import Path
-
 import pytest
 
-SCRIPT = Path(__file__).parents[2] / "scripts" / "issue_bot.py"
-spec = importlib.util.spec_from_file_location("issue_bot", SCRIPT)
-issue_bot = importlib.util.module_from_spec(spec)
-# dataclasses looks the module up by name while building Actions.
-sys.modules["issue_bot"] = issue_bot
-spec.loader.exec_module(issue_bot)
+from scripts import issue_bot
 
 KNOWN = {3, 7, 12, 40, 41}
 GOOD_REPLY = (

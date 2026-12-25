@@ -1,14 +1,10 @@
 """scripts/check_prose.py: what it flags and what it leaves alone."""
 
-import importlib.util
 from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "check_prose.py"
-spec = importlib.util.spec_from_file_location("check_prose", SCRIPT)
-check_prose = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(check_prose)
+from scripts import check_prose
 
 
 def _check(tmp_path: Path, name: str, text: str) -> list[str]:

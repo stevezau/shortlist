@@ -14,7 +14,6 @@ race dressed up as a test.
 from __future__ import annotations
 
 import ast
-import importlib.util
 import re
 import shutil
 import subprocess
@@ -24,6 +23,8 @@ from pathlib import Path
 
 import pytest
 
+from scripts import check_migration_freeze as freeze
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "scripts" / "check_migration_freeze.py"
 VERSIONS_DIR = REPO_ROOT / "shortlist" / "server" / "db" / "alembic" / "versions"
@@ -32,16 +33,6 @@ MANIFEST = VERSIONS_DIR.parent / "frozen_migrations.txt"
 #: The migration the mutation tests deform. Any would do; a recent, short one keeps the diff obvious.
 VICTIM = "0089_drop_row_shown_state.py"
 
-
-def _load():
-    """Import the checker by path — `scripts/` is not a package, deliberately."""
-    spec = importlib.util.spec_from_file_location("check_migration_freeze", SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-freeze = _load()
 
 BASE = '''\
 """A migration."""

@@ -4,15 +4,11 @@ The model has no tools, so this script is its only window into the repo. It must
 only, chosen from `git ls-files`, and never let a path from the model's answer reach anything else.
 """
 
-import importlib.util
 import json
 import subprocess
 from pathlib import Path
 
-SCRIPT = Path(__file__).parents[2] / "scripts" / "issue_context.py"
-spec = importlib.util.spec_from_file_location("issue_context", SCRIPT)
-issue_context = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(issue_context)
+from scripts import issue_context
 
 
 def _repo(tmp_path: Path) -> Path:
