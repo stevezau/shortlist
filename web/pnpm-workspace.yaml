@@ -20,8 +20,9 @@ overrides:
   # three advisories on this line (2.1.4 fixed only the two above); eslint's minimatch 10 already
   # brings the unaffected 5.x line, which this range leaves alone.
   brace-expansion@>=2.0.0 <2.1.7: 2.1.7
-  # GHSA-rj75-hqrm-r3gf: quadratic selector parsing. Reached only via tailwindcss 3 (build time).
-  postcss-selector-parser@<7.1.6: 7.1.6
+  # GHSA-rj75-hqrm-r3gf and GHSA-67xj-gfww-g738: quadratic selector parsing. Reached only via tailwindcss 3
+  # (build time). 7.1.8 is the first release fixing both.
+  postcss-selector-parser@<7.1.8: 7.1.8
   # GHSA-mrhx-c7xc-m3w5: zod exhausts memory validating oversized constrained collections. Reached
   # only via eslint-plugin-react-hooks (lint time, never the runtime image). 4.6.6 is a same-major
   # patch of the 4.x line the plugin already accepts.
