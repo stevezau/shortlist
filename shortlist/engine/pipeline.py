@@ -1114,7 +1114,7 @@ def _record_unhideable(
     when the context is built, so on a first run it holds nothing and every account would measure as
     clean — silence indistinguishable from the bug.
     """
-    if remote is None or not getattr(remote, "restriction_profile", ""):
+    if remote is None or not remote.restriction_profile:
         return
     if ctx.pms_for_user is None:
         # No way to read the server as one account (the server always wires one; a bare engine may not).
@@ -1272,11 +1272,12 @@ def _verify_filters_enforced(
     # Types passed over only because this run just wrote them. Still owed a reading before the run may
     # claim that type is clean.
     skipped_types: set[str] = set()
+    last_failure: dict[str, str] = {}  # why the latest attempt of a type gave no reading; never error text
     for user in audience:
         if user.user_type is UserType.OWNER or user.plex_account_id in ctx.unmanaged_account_ids:
             continue
         remote = roster.get(user.plex_account_id)
-        if remote is None or getattr(remote, "restriction_profile", ""):
+        if remote is None or remote.restriction_profile:
             continue  # profiled accounts are `_record_unhideable`'s job, and have a different remedy
         kind = str(user.user_type)
         applied_at = filter_flush.write_applied_at(report, user.plex_account_id, _FILTER_APPLY_S)
@@ -1299,11 +1300,13 @@ def _verify_filters_enforced(
         try:
             token = ctx.token_for_user(user)
             if token is None:
-                continue  # no token for this one; try the next account of this type
+                last_failure[kind] = "no token"
+                continue  # try the next account of this type
             exposed = unhidden_rows_on_home(ctx.plex.user_hubs(token), owned, user.slug)
         except Exception as e:
+            last_failure[kind] = type(e).__name__
             logger.debug(
-                "{}: could not spot-check whether the filter is enforced ({})", user.username, type(e).__name__
+                "{}: could not spot-check whether the filter is enforced ({})", user.username, last_failure[kind]
             )
             continue
         seen_types.add(kind)  # only a check that actually RAN counts as covering this type
@@ -1319,6 +1322,15 @@ def _verify_filters_enforced(
             )
         else:
             logger.debug("{}: filter enforcement confirmed for {} accounts", user.username, kind)
+
+    for kind in sorted(attempts.keys() - seen_types):
+        logger.warning(
+            "could not check whether Plex enforces share filters for {} accounts: {} account(s) tried, "
+            "none could be read (last: {})",
+            kind,
+            attempts[kind],
+            last_failure[kind],
+        )
 
     # What this run is entitled to CLAIM, which is not the same as what it looked at. A finding always
     # publishes. An empty result may only publish as "all clear" when every account type that spent
@@ -1889,7 +1901,7 @@ def promote_shared_row(
                 # branch of its own, and an outside-only guard is exactly what let a `SHORTLIST_DRY_RUN`
                 # un-pause preview the hiding and perform the showing once `user.restore` became a
                 # second caller of `promote_user_rows`. This function is written to be reused.
-                logger.info("[dry-run] {}: would promote shared row '{}'", collection.title, spec.slug)
+                logger.info("[dry-run] {}: would promote shared row '{}'", log_title(collection.title), spec.slug)
                 continue
             built = built_for.get((f"{SHARED_SLUG_PREFIX}_{spec.slug}", spec.slug, str(section.key)))
             _promote_one(ctx, collection, _unless_built_for_another_season(spec, built, collection))
@@ -2049,7 +2061,7 @@ def promote_user_rows(
                 # has its own `continue` further up, so this was invisible until `user.restore` became a
                 # second caller — and `PlexClient.promote` has no dry-run branch of its own, so under
                 # SHORTLIST_DRY_RUN an un-pause previewed the hiding and performed the showing.
-                logger.info("[dry-run] {}: would promote for {}", collection.title, user.username)
+                logger.info("[dry-run] {}: would promote for {}", log_title(collection.title), user.username)
                 continue
             # Identity first: a ratingKey cannot be wrong, a title can be stale or unrenderable.
             spec = by_key.get(int(collection.ratingKey)) or placements.get((str(section.key), collection.title))
@@ -2173,7 +2185,7 @@ def converge_phase(
                     if not ctx.plex.claims_any_surface(collection):
                         continue
                     if ctx.config.dry_run:
-                        logger.info("[dry-run] {}: would take off every surface", collection.title)
+                        logger.info("[dry-run] {}: would take off every surface", log_title(collection.title))
                         demoted.append(label)
                         report.converge_demotions.append(_converged_row(section, collection, label, reason=why))
                         continue
@@ -2221,7 +2233,7 @@ def converge_phase(
                     # the server.
                     deletion = _converged_row(section, collection, label)
                     if ctx.config.dry_run:
-                        logger.info("[dry-run] {}: would DELETE (no such user)", collection.title)
+                        logger.info("[dry-run] {}: would DELETE (no such user)", log_title(collection.title))
                     else:
                         with ctx.write_lock:
                             ctx.plex.delete_owned_collection(collection, LABEL_PREFIX)
@@ -2236,7 +2248,9 @@ def converge_phase(
                 if not ctx.plex.reads_as_on_owner_home(collection):
                     continue
                 if ctx.config.dry_run:
-                    logger.info("[dry-run] {}: would demote off the owner's Home (converge)", collection.title)
+                    logger.info(
+                        "[dry-run] {}: would demote off the owner's Home (converge)", log_title(collection.title)
+                    )
                     demoted.append(label)
                     report.converge_demotions.append(_converged_row(section, collection, label, reason="on_owner_home"))
                     continue
@@ -2358,7 +2372,7 @@ def _collection_order_phase(ctx: EngineContext, order_work: list[tuple]) -> None
     # ratingKey, keeping the last (most recent) ranked list for each.
     deduped: dict[int, tuple] = {}
     for collection, wanted_keys in order_work:
-        deduped[getattr(collection, "ratingKey", id(collection))] = (collection, wanted_keys)
+        deduped[collection.ratingKey] = (collection, wanted_keys)
     total = 0
     # Counted out loud, exactly like `filters` and `promoting` above: this is one PMS round-trip per
     # MOVED ITEM, so a cold rollout spends minutes here. The phase announced itself once and then
@@ -2370,8 +2384,9 @@ def _collection_order_phase(ctx: EngineContext, order_work: list[tuple]) -> None
         try:
             total += ctx.plex.order_collection(collection, wanted_keys)
         except Exception as e:  # cosmetic — a stall here must never fail an already-delivered run
-            title = getattr(collection, "title", "?")
-            logger.warning("ordering '{}' failed ({}) — left in delivery order", title, _error_text(e))
+            logger.warning(
+                "ordering '{}' failed ({}) — left in delivery order", log_title(collection.title), _error_text(e)
+            )
     logger.info("ordered {} collection(s), {} move(s) total", len(deduped), total)
 
 
@@ -2416,6 +2431,16 @@ def order_phase(ctx: EngineContext, report: RunReport) -> None:
     _apply_shelf_anchors(ctx, report)
 
 
+def _anchor_of(entry: HubAnchor) -> tuple[str, str]:
+    """The ``(anchor_row, anchor_title)`` this entry is placed against, at most one of them set, by
+    `HubAnchor`'s precedence: ``to_top`` ignores both, and ``anchor_row`` wins over ``anchor_title``."""
+    if entry.to_top:
+        return "", ""
+    if entry.anchor_row:
+        return entry.anchor_row, ""
+    return "", entry.anchor_title
+
+
 def _shelf_sequence(
     rows_here: list,
     key: str,
@@ -2436,7 +2461,7 @@ def _shelf_sequence(
     halves the float gap between two hubs, so a shelf dies after ~50 of them. One sequence, realised
     from the top, needs no sequencing of calls at all.
     """
-    placements: dict[str, object] = {}
+    placements: dict[str, HubAnchor] = {}
     for spec in rows_here:
         # NO entry means the shipped default: on, at the top. Not "leave it alone" — Plex appends a
         # new hub at the BOTTOM, so a new row nothing positions starts out of sight. Opting out is
@@ -2501,7 +2526,7 @@ def _shelf_sequence(
         The editor refuses self-reference for the row being saved but deliberately tolerates one
         further down a chain it did not create, so it reaches here and must not be followed.
         """
-        target = getattr(placements[slug], "anchor_row", "")
+        target, _title = _anchor_of(placements[slug])
         return target if target and target != slug and target in placements else ""
 
     # Built by INSERTION, not by settling a fixpoint. A row is placed next to its target's group as
@@ -2583,10 +2608,9 @@ def _shelf_sequence(
         while current not in seen:
             seen.add(current)
             entry = placements[current]
-            title = getattr(entry, "anchor_title", "")
+            target, title = _anchor_of(entry)
             if title:
                 return ("anchor_before" if entry.before else "anchor", title)
-            target = getattr(entry, "anchor_row", "")
             if not target or target == current or target not in placements:
                 break
             current = target

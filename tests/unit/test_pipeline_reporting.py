@@ -3,8 +3,11 @@
 # ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from datetime import UTC, date, datetime
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 from loguru import logger
@@ -13,6 +16,8 @@ import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine import seasons
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
+    EngineConfig,
+    HubAnchor,
     MediaType,
     RowOverride,
     RowSeason,
@@ -21,6 +26,7 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.themes import ThemeSpec
 from tests.conftest import make_profile, plextv_user
+from tests.unit import test_privacy_hub_enforcement as hub_checks
 from tests.unit.pipeline_support import ctx  # noqa: F401 -- a fixture
 
 TOKEN = "tOkEn1234567890abcdXYZ"
@@ -206,3 +212,76 @@ class TestAThemeNobodyWantsIsNotRead:
 
     def test_someone_without_their_own_theme_still_wants_the_row(self):
         assert pipeline_mod._someone_uses_row_theme(self._spec(), [make_profile("mike", account_id=200)])
+
+
+class TestAHubAnchorFollowsItsPrecedence:
+    """`HubAnchor`: `to_top` ignores both anchors, and `anchor_row` wins over `anchor_title`."""
+
+    def _sequence(self, anchor: HubAnchor) -> list[tuple[str, object]]:
+        specs = [
+            RowSpec(slug="head", name_template="head", size=5),
+            RowSpec(slug="tail", name_template="tail", size=5, hub_anchors={"1": anchor}),
+        ]
+        report = RunReport(started_at=datetime.now(UTC))
+        return pipeline_mod._shelf_sequence(specs, "1", {"head": {1}, "tail": {2}}, "Movies", {}, report)
+
+    def test_a_row_anchor_beats_a_title_anchor(self):
+        sequence = self._sequence(HubAnchor(anchor_title="Gems", anchor_row="head"))
+
+        assert sequence == [("top", ""), ("rows", {1}), ("top", ""), ("rows", {2})]
+
+    def test_top_beats_a_title_anchor(self):
+        sequence = self._sequence(HubAnchor(anchor_title="Gems", to_top=True))
+
+        assert sequence == [("top", ""), ("rows", {1}), ("top", ""), ("rows", {2})]
+
+
+class TestAnEnforcementCheckThatCouldNotLookSaysSo:
+    def _drive(self, accts) -> list[str]:
+        return _logged(lambda: hub_checks.TestTheSpotCheckGivesUp()._drive(accts), level="WARNING")
+
+    def test_every_read_failing_warns_once_per_account_type(self):
+        accts = [hub_checks._Acct(f"user{i}", outcome="raise") for i in range(5)]
+        accts += [hub_checks._Acct(f"kid{i}", kind="managed", outcome="no_token") for i in range(2)]
+
+        lines = [line for line in self._drive(accts) if "enforces" in line]
+
+        assert len(lines) == 2
+        assert any("shared" in line and "3 account(s)" in line and "ConnectionError" in line for line in lines)
+        assert any("managed" in line and "2 account(s)" in line and "no token" in line for line in lines)
+
+    def test_a_type_with_one_good_read_does_not_warn(self):
+        accts = [hub_checks._Acct("user0", outcome="raise"), hub_checks._Acct("user1")]
+
+        assert not [line for line in self._drive(accts) if "enforces" in line]
+
+
+class TestOrderingLogsNameTheRowLegibly:
+    def test_a_failed_ordering_names_the_account_instead_of_the_invisible_marker(self):
+        from shortlist.engine.delivery import row_marker
+
+        plex = MagicMock()
+        plex.order_collection.side_effect = RuntimeError("timed out")
+        ctx = SimpleNamespace(plex=plex, config=EngineConfig(dry_run=False), progress=None)
+        collection = MagicMock(ratingKey=1)
+        collection.title = "Picked for You" + row_marker(100)
+
+        lines = _logged(lambda: pipeline_mod._collection_order_phase(ctx, [(collection, [1, 2])]), level="WARNING")
+
+        assert any("Picked for You [acct 100]" in line for line in lines)
+
+    def test_a_dry_run_promotion_names_the_account(self, ctx: EngineContext):
+        from shortlist.engine.delivery import row_marker
+
+        ctx.config.dry_run = True
+        collection = MagicMock(ratingKey=1)
+        collection.title = "Picked for You" + row_marker(100)
+        ctx.plex.find_owned_collections.return_value = [collection]
+        ctx.write_lock = threading.Lock()
+
+        lines = _logged(
+            lambda: pipeline_mod.promote_user_rows(ctx, make_profile("sarah", account_id=100), built_for={}),
+            level="INFO",
+        )
+
+        assert any("Picked for You [acct 100]: would promote" in line for line in lines)
