@@ -25,7 +25,6 @@ def _cfg(**kw) -> RequestConfig:
         radarr=RADARR,
         sonarr=SONARR,
         rating_source="imdb",
-        mdblist_api_key="mk",
         min_rating=7.0,
         min_votes=100,
         min_demand=2,

@@ -399,7 +399,7 @@ class TestExaTimeouts:
             assert mode in _EXA_TIMEOUTS, f"{mode} has no timeout, so building the client would raise"
 
     def test_instant_is_first_because_the_test_button_pings_whatever_is(self):
-        """`settings.py` pings `EXA_SEARCH_TYPES[0]`, so this order is load-bearing, not cosmetic.
+        """The Test button pings `EXA_SEARCH_TYPES[0]`, so this order is load-bearing, not cosmetic.
 
         Asserts the IDENTITY, not "the smallest timeout": `instant` and `auto` share a 30s ceiling,
         so a timeout comparison stays green if they swap — and `auto` measured the worst of every

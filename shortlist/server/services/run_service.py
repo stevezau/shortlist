@@ -377,10 +377,10 @@ class RunService:
             if run is None or run.trigger != "assistant":
                 raise ChangeError("invalid_selection", "The assistant run does not exist.")
             if run.status not in {"queued", "running"}:
-                return {"run_id": run_id, "status": run.status}
+                return {"run_id": run_id, "status": run.status, "detail": f"Run {run_id} has already finished"}
             if (run.stats or {}).get("assistant_handoff_at"):
                 if run_id in self._cancels:
-                    return {"run_id": run_id, "status": "handed_off"}
+                    return {"run_id": run_id, "status": "handed_off", "detail": f"Run {run_id} is already running"}
                 run.status = "error"
                 run.finished_at = datetime.now(UTC)
                 run.stats = {
@@ -406,7 +406,7 @@ class RunService:
         task = asyncio.create_task(self._execute(run_id, dry_run, intent["person_ids"], intent["row_ids"]))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
-        return {"run_id": run_id, "status": "handed_off"}
+        return {"run_id": run_id, "status": "handed_off", "detail": f"Started run {run_id}"}
 
     def _build_assistant_context(self, run_id: int, *, dry_run: bool, loop, log_sink):
         """Pin credentials and config in an explicit SQLite read snapshot before network I/O."""

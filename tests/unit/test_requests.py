@@ -17,6 +17,7 @@ from shortlist.engine.models import (
     MissingTitle,
     RequestConfig,
     SeerrTarget,
+    TitleKey,
 )
 from tests.unit.requests_support import (
     RADARR,
@@ -1734,14 +1735,14 @@ class FakeSeerr:
     """A stand-in Overseerr/Jellyseerr client that records requests and can be told to fail.
 
     Deliberately NOT easier than the real client: `media_state` is keyed the way the real one keys
-    it, `(media_type.value, tmdb_id)`, so a test cannot pass against a keying production doesn't use.
+    it, by `TitleKey`, so a test cannot pass against a keying production doesn't use.
     """
 
     def __init__(
         self,
         *,
-        state: dict[tuple[str, int], str] | None = None,
-        blocked: set[tuple[str, int]] | None = None,
+        state: dict[TitleKey, str] | None = None,
+        blocked: set[TitleKey] | None = None,
         raise_on_state: Exception | None = None,
         target: SeerrTarget = OVERSEERR,
     ):
@@ -1757,10 +1758,10 @@ class FakeSeerr:
         self.season_calls: list[list[int] | None] = []  # the seasons each request named; None = all
         self.blocklist_error: str | None = None
 
-    def blocklisted(self) -> set[tuple[str, int]]:
+    def blocklisted(self) -> set[TitleKey]:
         return self.blocked
 
-    def media_state(self) -> dict[tuple[str, int], str]:
+    def media_state(self) -> dict[TitleKey, str]:
         self.state_calls += 1
         if self.raise_on_state:
             raise self.raise_on_state
@@ -1769,7 +1770,7 @@ class FakeSeerr:
     def request_title(self, tmdb_id: int, media_type: MediaType, *, dry_run: bool, seasons: list[int] | None = None):
         self.requests.append((tmdb_id, media_type, dry_run))
         self.season_calls.append(seasons)
-        if (media_type.value, tmdb_id) in self.state:
+        if TitleKey(tmdb_id, media_type) in self.state:
             return "skipped_present", "already in Overseerr", None
         return ("would_request" if dry_run else "requested"), "requested from Overseerr", None
 
@@ -1800,7 +1801,7 @@ class TestOverseerrTarget:
     def test_a_title_overseerr_already_knows_is_dropped_before_the_gate(self, monkeypatch):
         """Overseerr's media table is the union of "in Plex" and "already requested", so a title it
         knows about is not missing — the same drop `_apply_arr_state` does from four Arr calls."""
-        fake = FakeSeerr(state={("movie", 603): "downloading"})
+        fake = FakeSeerr(state={TitleKey(603, MediaType.MOVIE): "downloading"})
         demand = demand_of(
             MissingTitle(603, "on its way", MediaType.MOVIE, 1999, rating=8.7, vote_count=900, demand=3),
             MissingTitle(604, "genuinely missing", MediaType.MOVIE, 1999, rating=8.6, vote_count=900, demand=3),
@@ -1812,7 +1813,7 @@ class TestOverseerrTarget:
     def test_a_show_is_matched_on_tmdb_not_tvdb(self, monkeypatch):
         """`FakeTmdb` would happily hand back a TVDB id; reading one here would be a bug, because
         Overseerr keys shows by TMDB and the inbox's stale-row prune keys `arr_present` the same."""
-        fake = FakeSeerr(state={("show", 1399): "downloaded"})
+        fake = FakeSeerr(state={TitleKey(1399, MediaType.SHOW): "downloaded"})
         demand = demand_of(MissingTitle(1399, "a show", MediaType.SHOW, 2011, rating=9.2, vote_count=900, demand=3))
         _, report = self._run(monkeypatch, fake, demand)
         assert fake.requests == []
@@ -1943,7 +1944,7 @@ class TestOverseerrTarget:
         """The gap this closes. This route was documented as having no "never fetch this" list — it
         has one, spelled `/blocklist`, and ignoring it meant re-asking every night for exactly the
         titles the owner had gone out of their way to refuse."""
-        fake = FakeSeerr(blocked={("movie", 603)})
+        fake = FakeSeerr(blocked={TitleKey(603, MediaType.MOVIE)})
         demand = demand_of(
             MissingTitle(603, "blocklisted", MediaType.MOVIE, 1999, rating=8.7, vote_count=900, demand=3),
             MissingTitle(604, "fine", MediaType.MOVIE, 1999, rating=8.6, vote_count=900, demand=3),
