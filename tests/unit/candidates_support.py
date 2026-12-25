@@ -68,6 +68,7 @@ class FakeSnippetSearch:
     def __init__(self, results=(), *, name: str = "searxng", results_per_query: int = 10):
         self._results = results
         self.name = name
+        self.cache_identity = name
         self.results_per_query = results_per_query
         self.queries: list[str] = []
         self.counts: list[int] = []
@@ -92,6 +93,7 @@ class FakeExtractingSearch:
         self._results = [make_result("An article", "body")] if results is None else results
         self._titles = titles
         self.name = name
+        self.cache_identity = name
         self.results_per_query = results_per_query
         self.queries: list[str] = []
         self.counts: list[int] = []

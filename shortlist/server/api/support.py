@@ -569,13 +569,16 @@ def _probe_tokens(session) -> tuple[bool, str]:
 
 def _probe_tmdb(store: SettingsStore) -> tuple[bool, str]:
     """Ask TMDB whether the saved key works: a revoked key looks the same as a good one in the settings."""
-    from shortlist.engine.clients.tmdb import TmdbClient
+    from shortlist.engine.clients.tmdb import TmdbClient, TmdbError
 
     key = store.get("tmdb.apikey")
     if not key:
         return False, "not set"
-    ok = TmdbClient(key, timeout=_PROBE_TIMEOUT_S).ping()
-    return ok, "key works" if ok else "TMDB rejected the key"
+    try:
+        TmdbClient(key, timeout=_PROBE_TIMEOUT_S).ping()
+    except TmdbError as e:
+        return False, str(e)  # written for the owner, and never carries the key
+    return True, "key works"
 
 
 #: Providers that run on the owner's own server, where an API key is optional.

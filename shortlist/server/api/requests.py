@@ -26,6 +26,7 @@ from shortlist.engine.models import HoldFilter, MediaType
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.request_holds import is_story_film, match_exception, match_hold
 from shortlist.engine.requests import RequestBatch, request_titles_by_row
+from shortlist.engine.threads import map_in_context
 from shortlist.server.api.offload import MIN_SEARCH_CHARS, off_loop, tmdb_or_503
 from shortlist.server.auth import BrowserOwnerDep, require_owner
 from shortlist.server.db.models import Collection, RequestCandidate, User, iso_utc
@@ -750,7 +751,7 @@ async def hold_preview(body: HoldPreviewIn, request: Request) -> dict:
 
     def judge_all() -> list[tuple[str, bool, str, list[dict]] | None]:
         with ThreadPoolExecutor(max_workers=_HOLD_PREVIEW_WORKERS, thread_name_prefix="hold-preview") as pool:
-            return list(pool.map(judge, rows))
+            return map_in_context(pool, judge, rows)
 
     verdicts = await asyncio.to_thread(judge_all)
     held, excepted = [], []

@@ -51,7 +51,7 @@ class _Tmdb:
         hit = self.search(title, media)
         return [hit] if hit else []
 
-    def search_keywords(self, query, limit=10):
+    def match_keywords(self, query, limit=10):
         return [{"id": 900, "name": "other"}, {"id": 901, "name": "twist ending"}] if query == "twist ending" else []
 
     def discover_all(self, media, params):
@@ -305,9 +305,9 @@ class _CountingTmdb(_Tmdb):
         self.searches += 1
         return super().search(title, media, year=year)
 
-    def search_keywords(self, query, limit=10):
+    def match_keywords(self, query, limit=10):
         self.keyword_searches += 1
-        return super().search_keywords(query, limit)
+        return super().match_keywords(query, limit)
 
 
 def _run(answer: str, tmdb=None, **kwargs):
@@ -361,7 +361,7 @@ class TestCaps:
                 seen.append(title)
                 return super().search(title, media, year=year)
 
-            def search_keywords(self, query, limit=10):
+            def match_keywords(self, query, limit=10):
                 seen.append(query)
                 return []
 

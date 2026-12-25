@@ -34,6 +34,7 @@ def _ranked(items: list[dict]) -> list[tuple[dict, float]]:
 
 class _FakeSearch:
     name = "exa"
+    cache_identity = name
 
     def __init__(self, results):
         self._results = results

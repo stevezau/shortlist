@@ -12,6 +12,7 @@ from tests.unit.test_candidates import _DictCache, _NonNativeCurator, seed, web_
 
 class _Searx:
     name = "searxng"
+    cache_identity = name
     results_per_query = 10
 
     def __init__(self, pages):

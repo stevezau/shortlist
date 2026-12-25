@@ -9,16 +9,13 @@ from urllib.parse import urlsplit
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.mdblist import API as MDBLIST_API
-from shortlist.engine.clients.search import EXA_SEARCH_URL, KEENABLE_DESTINATION
+from shortlist.engine.clients.search import EXA_DESTINATION, KEENABLE_DESTINATION
 from shortlist.engine.clients.tmdb import API as TMDB_API
 from shortlist.engine.clients.trakt import TRAKT_API
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 
 if TYPE_CHECKING:
     from shortlist.server.settings_store import SettingsStore
-
-# The engine names only Exa's search URL; approval compares hosts' base addresses.
-EXA_DESTINATION = EXA_SEARCH_URL.removesuffix("/search")
 
 
 class ConfiguredDestination(PassthroughModel):

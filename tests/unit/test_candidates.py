@@ -19,7 +19,7 @@ from shortlist.engine.candidates import (
     genre_coherence,
     web_recommendations,
 )
-from shortlist.engine.clients.search import SearchResult, TitleCandidate
+from shortlist.engine.clients.search import SearchAnswerUnreadable, SearchResult, TitleCandidate
 from shortlist.engine.curator import NullCurator
 from shortlist.engine.curator.base import parse_web_titles, try_parse_web_titles
 from shortlist.engine.models import MAX_ROW_SIZE, MediaType, Seed
@@ -657,7 +657,7 @@ class TestWebSearchWithoutAnLlm:
         class _GarbageBody(FakeExtractingSearch):
             def search_detailed(self, query, *, num_results=8):
                 self.queries.append(query)
-                raise ValueError("Expecting value: line 1 column 1 (char 0)")
+                raise SearchAnswerUnreadable("Exa returned a non-JSON body")
 
         cache = DictCache()
         stats = GatherStats()
@@ -744,7 +744,7 @@ class TestWebSearchWithoutAnLlm:
                 if "Dune" in query:
                     raise TimeoutError("Exa took too long")
                 if "Arrival" in query:
-                    raise ValueError("Expecting value: line 1 column 1 (char 0)")
+                    raise SearchAnswerUnreadable("Exa returned a non-JSON body")
                 return super().search_detailed(query, num_results=num_results)
 
         stats = GatherStats()
@@ -793,7 +793,7 @@ class TestWebSearchWithoutAnLlm:
     def test_an_exa_unusable_answer_is_cached_only_briefly_and_still_reported_as_failed(self):
         class _GarbageBody(FakeExtractingSearch):
             def search_detailed(self, query, *, num_results=8):
-                raise ValueError("Expecting value: line 1 column 1 (char 0)")
+                raise SearchAnswerUnreadable("Exa returned a non-JSON body")
 
         cache = DictCache()
         profile = web_profile()
@@ -880,6 +880,26 @@ class TestPerTitleWebSearchCache:
         assert any("Dune" in q for q in search.queries) and any("Arrival" in q for q in search.queries)
         # Cached by (provider, media, tmdb_id) — see test_switching_backends_does_not_reuse... below.
         assert set(cache.store) == {"websearch2:exa:movie:1", "websearch2:exa:movie:2"}
+
+    def test_changing_the_search_depth_does_not_reuse_the_other_depths_results(self, mock_tmdb):
+        self._tmdb(mock_tmdb)
+        cache = DictCache()
+        for identity in ("exa", "exa-instant"):
+            search = FakeExtractingSearch([make_result("Result", "text")], extracted("Silo"))
+            search.cache_identity = identity
+            gather_candidates(
+                mock_tmdb,
+                [seed(1, "Dune")],
+                sources=["llm_web"],
+                curator=TextCurator("[]"),
+                profile=web_profile(),
+                search=search,
+                web_search_mode="exa",
+                web_search_cache=cache,
+            )
+            assert len(search.queries) == 1, f"{identity} was served another depth's entry"
+
+        assert len(cache.store) == 2
 
     def test_switching_backends_does_not_reuse_the_other_backends_cached_results(self, mock_tmdb):
         """The cache key must carry the PROVIDER, or a switch is invisible until the entries expire.

@@ -31,6 +31,7 @@ from loguru import logger
 from shortlist.engine.breaker import TRIP_AFTER, Breaker
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.search import (
+    SearchAnswerUnreadable,
     SearchResult,
     SearchServerError,
     SearchUnavailable,
@@ -38,7 +39,7 @@ from shortlist.engine.clients.search import (
     WebSearchProvider,
     extracts_titles,
 )
-from shortlist.engine.clients.tmdb import Cache, NullCache, TmdbClient
+from shortlist.engine.clients.tmdb import Cache, NullCache, TmdbClient, release_year
 from shortlist.engine.clients.trakt import TraktClient
 from shortlist.engine.curator.base import (
     Curator,
@@ -404,9 +405,9 @@ def _web_via_search(
     per_seed_titles: list[list[TitleCandidate]] = []
     failed_seeds: list[str] = []
     seen_urls: set[str] = set()
-    # The provider is part of the key: Exa returns page text and SearXNG returns engine snippets, so
-    # serving one from the other's entry would make a backend switch invisible for the whole 7-day
-    # TTL. (Pre-1.1 `exasearch:` keys simply age out — nothing reads them again.)
+    # The key holds the provider's `cache_identity`: Exa returns page text and SearXNG engine snippets, and
+    # Exa's depths find very different titles, so serving one's entry for another would make a switch in
+    # Settings invisible until the entry expired. (Pre-1.1 `exasearch:` keys simply age out.)
     provider = search.name
     per_query = getattr(search, "results_per_query", _WEB_SEARCH_PER_TITLE)
     # Exa extracts the recommended titles server-side inside the price of the search; SearXNG has no
@@ -418,7 +419,7 @@ def _web_via_search(
     web_trace["structured"] = structured
     searched = _seeds_to_search(seeds, recent_count, favourite_seeds, favourite_count, older_seeds, older_count)
     for seed, kind in searched:
-        key = f"{_WEB_SEARCH_CACHE_PREFIX}:{provider}:{seed.media_type.value}:{seed.tmdb_id}"
+        key = f"{_WEB_SEARCH_CACHE_PREFIX}:{search.cache_identity}:{seed.media_type.value}:{seed.tmdb_id}"
         query = build_web_query_for_title(seed.title)
         stored = cache.get(key)
         bought = False  # whether this gather paid for the search, rather than reusing one
@@ -708,13 +709,12 @@ def _dedupe_by_url(items: list[dict], seen_urls: set[str]) -> list[SearchResult]
 
 
 def _is_unusable_answer(error: Exception) -> bool:
-    """Did Exa answer 200 with a body that does not parse (a bare ``ValueError``)?
+    """Did the backend answer 200 with a body that cannot be read (only Exa says so)?
 
-    Timeouts and HTTP errors are ``httpx`` errors and do not match. SearXNG's "not SearXNG JSON"
-    ``RuntimeError`` deliberately does not match either: it means a wrong address or an expired
-    login page, a config fault the owner will fix, so it must never be remembered.
+    SearXNG's "not SearXNG JSON" ``RuntimeError`` deliberately does not match: it means a wrong address or
+    an expired login page, a config fault the owner will fix, so it must never be remembered.
     """
-    return isinstance(error, ValueError)
+    return isinstance(error, SearchAnswerUnreadable)
 
 
 def _is_no_answer(error: Exception) -> bool:
@@ -1190,9 +1190,8 @@ class _SourceGuard(LookupGuard):
 def _describe(candidate: Candidate, item: dict, genre_names: dict[int, str]) -> None:
     """Fill in a candidate from TMDB's own item for it. TMDB's genre names replace any another source gave: they
     are what exclusions, genre avoidance and a pick's reason compare against."""
-    date = item.get("release_date") or item.get("first_air_date") or ""
     candidate.genres = [genre_names[g] for g in item.get("genre_ids", []) if g in genre_names]
-    candidate.year = candidate.year or (int(date[:4]) if len(date) >= 4 and date[:4].isdigit() else None)
+    candidate.year = candidate.year or release_year(item)
     candidate.rating = float(item.get("vote_average") or 0.0)
     candidate.vote_count = int(item.get("vote_count") or 0)
     candidate.poster_path = candidate.poster_path or (item.get("poster_path") or "")

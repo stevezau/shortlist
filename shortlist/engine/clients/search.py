@@ -35,7 +35,9 @@ from loguru import logger
 from shortlist.engine.clients import http_retry
 from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, ProviderCallRefused, provider_call
 
-EXA_SEARCH_URL = "https://api.exa.ai/search"
+#: What a connection grant and a provider call name Exa by.
+EXA_DESTINATION = "https://api.exa.ai"
+EXA_SEARCH_URL = f"{EXA_DESTINATION}/search"
 KEENABLE_DESTINATION = "https://api.keenable.ai"
 KEENABLE_SEARCH_URL = f"{KEENABLE_DESTINATION}/v1/search"
 KEENABLE_PUBLIC_SEARCH_URL = f"{KEENABLE_DESTINATION}/v1/search/public"
@@ -127,6 +129,9 @@ class WebSearchProvider(Protocol):
     """A web search backend for the ``llm_web`` source. ``name`` labels it in logs/settings."""
 
     name: str
+    #: What a cached answer is filed under: ``name``, plus any setting that changes what the backend finds.
+    #: No colons, which separate the parts of a cache key.
+    cache_identity: str
     # How many results to pull per per-title search. A per-provider number rather than one constant
     # because the right depth follows the provider's economics AND its result quality: see each class.
     results_per_query: int
@@ -227,6 +232,11 @@ class ExaClient:
         self._search_type = search_type if search_type in EXA_SEARCH_TYPES else DEFAULT_EXA_SEARCH_TYPE
         if self._search_type != search_type:
             logger.warning("exa: unknown search type {!r}; using {!r}", search_type, self._search_type)
+        # The depths find very different title counts (see `EXA_SEARCH_TYPES`), so each caches apart. The
+        # default keeps the bare name, so answers already cached at it are not bought again.
+        self.cache_identity = self.name
+        if self._search_type != DEFAULT_EXA_SEARCH_TYPE:
+            self.cache_identity = f"{self.name}-{self._search_type}"
         # Per mode, not one number: a `deep-lite` search legitimately runs far longer than an `instant`
         # one, so a single timeout either cuts the slow mode off or leaves the fast mode
         # waiting half a minute on a search that has already hung. See `_EXA_TIMEOUTS`.
@@ -265,14 +275,14 @@ class ExaClient:
         return self.search_detailed(query, num_results=num_results)[0]
 
     def _post(self, query: str, num_results: int) -> dict:
-        """One raw search response. Raises for status; a non-JSON body raises too and is caught by
-        the source's own guard — Exa answered 200 with an unparseable body once during testing."""
+        """One raw search response. Raises for status, and `SearchAnswerUnreadable` for a 200 whose body is
+        not a JSON object (Exa answered 200 with an unparseable body once during testing)."""
         with provider_call(
             self._provider_controls,
             ProviderCall(
                 kind="external_search",
                 provider=self.name,
-                destination="https://api.exa.ai",
+                destination=EXA_DESTINATION,
                 model=self._search_type,
             ),
         ):
@@ -303,7 +313,10 @@ class ExaClient:
             timeout=self._timeout,
         )
         response.raise_for_status()
-        return response.json()
+        payload = http_retry.json_body(response, app="Exa", error=SearchAnswerUnreadable)
+        if not isinstance(payload, dict):
+            raise SearchAnswerUnreadable("Exa answered with JSON that is not an object")
+        return payload
 
     def ping(self) -> str:
         """A cheap probe for the Settings 'test connection' button. Raises on an unusable key.
@@ -364,6 +377,10 @@ class SearchUnavailable(RuntimeError):
     """Every engine behind a search failed, so its empty page says nothing about the query."""
 
 
+class SearchAnswerUnreadable(RuntimeError):
+    """The backend answered 200 with a body that cannot be read. The request was served, so it is billed."""
+
+
 class SearxngClient:
     """SearXNG metasearch (https://docs.searxng.org), self-hosted by the owner.
 
@@ -386,6 +403,7 @@ class SearxngClient:
     """
 
     name = "searxng"
+    cache_identity = name
     # It costs nothing to ask: SearXNG returns a whole page per search either way, so this only changes
     # how much of that page we keep. The depth is worth having because `content` is an upstream engine's
     # SNIPPET (~150-400 chars measured) rather than page text. It cannot crowd other seeds out of the RAG
@@ -544,6 +562,7 @@ class KeenableClient:
     """
 
     name = "keenable"
+    cache_identity = name
     # Snippets run a few hundred characters, so take as wide a slice as SearXNG does; `_interleave`
     # shares the RAG prompt's cap across seeds, so this cannot crowd other seeds out.
     results_per_query = 10
