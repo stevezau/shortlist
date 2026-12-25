@@ -257,9 +257,9 @@ CATALOG: tuple[JobKind, ...] = (
             "40 more titles for that theme and adds them. A theme is topped up once, ever; if the AI "
             "doesn't answer, the next pass tries again."
             "\n\nIt changes nothing on Plex. A row picks up its new theme the next time the row itself "
-            "builds. If something goes wrong (the AI is paused or unreachable, TMDB has no key) the "
-            "person keeps the theme they have, the problem is listed under Activity, Errors, and the next "
-            "pass tries again."
+            "builds. While AI is paused for a row, its people keep the theme they have. If the AI is "
+            "unreachable or TMDB has no key, they keep it too, the problem is listed under Activity, Errors, "
+            "and the next pass tries again."
             "\n\nRuns once a day by default. How often a theme changes is set on each row, not here."
         ),
         manual=True,

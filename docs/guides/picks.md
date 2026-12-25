@@ -62,8 +62,8 @@ library such as "4K Movies". See
   0%, the default, finished titles and shows they have started are both left out. Above 0%, finished titles are
   listed after the unwatched ones, unless the row has another order.
 - **Recent watches for AI web search**: how many of each person's recent titles the AI web-search
-  source looks up, one cached search each, taken off the front of the list above. It is the main cost
-  lever on that source.
+  source looks up, one cached search each, taken off the front of the list above. It applies to Exa,
+  SearXNG and Keenable, where it is the main cost lever. It has no effect with your AI provider's own search.
 - **History for AI web search**: recent watches are always included. The presets
   add long-time favourites (films watched twice or more, shows finished or with 20+ episodes watched,
   anything rated 4 stars or more) and older watches from across the years. Recent only is the

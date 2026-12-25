@@ -185,8 +185,9 @@ rows are never shared rows, so two people on the same row can be on different th
 - The last six themes for each person are listed, and Shortlist won't pick those again soon.
 
 The **Pick new row themes** job does the switching and writing. It runs once a day by default. Change
-or switch off its schedule on the **Jobs** page. If the AI is paused or unreachable, the person keeps
-their current theme and the problem shows on **Activity → Errors**.
+or switch off its schedule on the **Jobs** page. While the AI is paused for the row, the person keeps
+their current theme, and this is not counted as an error. If the AI is unreachable or TMDB has no key,
+they keep it too and the problem shows on **Activity → Errors**.
 
 ### How a row changes over time
 

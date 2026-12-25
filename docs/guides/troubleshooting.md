@@ -221,8 +221,8 @@ looked before Shortlist touched it. Everything else you could rebuild by hand.
   Shortlist keeps the first and the newest copy it took before upgrading that version, and no copies
   between them.
 - A backup made by a newer Shortlist can't be restored. Update Shortlist, then restore it.
-- Restoring a backup disconnects [single sign-on](single-sign-on.md). Sign in with Plex and connect your account
-  again.
+- Restoring a backup disconnects [single sign-on](single-sign-on.md), removes the API token and disconnects every
+  AI assistant. Sign in with Plex, then set up again whichever of the three you use.
 - Backups sit beside the database in the `/config` volume. They survive recreating the container but
   not losing the volume. Copy them off the host if that matters to you.
 
