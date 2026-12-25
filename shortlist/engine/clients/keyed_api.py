@@ -12,11 +12,24 @@ from shortlist.engine.clients import http_retry
 from shortlist.engine.models import ArrTarget, SeerrTarget
 
 
+class NotSentError(RuntimeError):
+    """A write that certainly never reached the app, or that it turned away unread: safe to send again."""
+
+
+class RefusedError(RuntimeError):
+    """The app answered a write with a 4xx: nothing was created, and the same request would be refused again."""
+
+
 class KeyedApiClient[Target: (ArrTarget, SeerrTarget)]:
-    """A client for one server. Subclasses name the app and the error type it raises."""
+    """A client for one server. Subclasses name the app and the error types it raises.
+
+    ``not_sent`` and ``refused`` are subclasses of ``error``, and of `NotSentError` and `RefusedError`.
+    """
 
     app_name: str
     error: type[RuntimeError]
+    not_sent: type[RuntimeError]
+    refused: type[RuntimeError]
 
     def __init__(
         self,
@@ -54,7 +67,15 @@ class KeyedApiClient[Target: (ArrTarget, SeerrTarget)]:
         return self._authenticated(response)
 
     def _send_post(self, path: str, body: dict, headers: dict[str, str]) -> httpx.Response:
-        """One spaced-out write. The caller judges the status and the body."""
+        """One spaced-out write. The caller judges a 2xx, 3xx or 5xx reply and its body.
+
+        The error says what is known about the write, because a request that may have landed is never repeated:
+
+        Raises:
+            self.not_sent: No connection, an address or key that cannot be sent, a rejected key or a rate limit.
+            self.refused: Any other 4xx.
+            self.error: The connection failed after the request may have gone, such as a read timeout.
+        """
         self._throttle()
         try:
             # Retried only when it provably never landed (connect error) or was rate-limited (429),
@@ -64,8 +85,17 @@ class KeyedApiClient[Target: (ArrTarget, SeerrTarget)]:
             )
         except httpx.HTTPError as e:
             # The type only: str(error) can embed the request URL, and no target detail belongs in events.
-            raise self.error(f"{self.app_name} unreachable ({type(e).__name__})") from e
-        return self._authenticated(response)
+            failure = self.not_sent if isinstance(e, http_retry.NEVER_SENT_ERRORS) else self.error
+            raise failure(f"{self.app_name} unreachable ({type(e).__name__})") from e
+        if response.status_code == 401:
+            raise self.not_sent(f"{self.app_name} rejected the API key")
+        if response.status_code == 429:
+            raise self.not_sent(f"{self.app_name} is limiting how fast it takes requests (HTTP 429)")
+        if response.is_client_error:
+            raise self.refused(
+                f"{self.app_name} refused the request (HTTP {response.status_code}): {http_retry.error_text(response)}"
+            )
+        return response
 
     def _authenticated(self, response: httpx.Response) -> httpx.Response:
         if response.status_code == 401:

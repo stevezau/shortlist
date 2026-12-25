@@ -24,7 +24,7 @@ from loguru import logger
 
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.arr import json_shape
-from shortlist.engine.clients.keyed_api import KeyedApiClient
+from shortlist.engine.clients.keyed_api import KeyedApiClient, NotSentError, RefusedError
 from shortlist.engine.models import MediaType, SeerrTarget
 from shortlist.engine.show_seasons import describe_seasons
 from shortlist.engine.timestamps import parse_iso_utc
@@ -120,6 +120,14 @@ class SeerrError(RuntimeError):
         self.status = status
 
 
+class SeerrNotSentError(SeerrError, NotSentError):
+    """A request that did not reach Overseerr, so it was certainly not filed."""
+
+
+class SeerrRefusedError(SeerrError, RefusedError):
+    """Overseerr refused a request: no permission, a spent quota, a blocklisted title."""
+
+
 class PartialRead(SeerrError):
     """A paged walk ended short of what the server said it held.
 
@@ -134,6 +142,8 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
 
     app_name = "Overseerr"
     error = SeerrError
+    not_sent = SeerrNotSentError
+    refused = SeerrRefusedError
 
     #: ``/media``, ``/user`` and ``/blocklist`` are paged. Sized from a measurement, not a guess: a
     #: real server holds 26,941 media rows, and walking it at Overseerr's own UI page size of 100 took
@@ -172,9 +182,14 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
     def _post(self, path: str, body: dict, *, as_user: int = 0) -> None:
         """File a request, and return only when the reply confirms it was filed.
 
+        A 403 is the ACCOUNT the request is filed as (no Request permission, a spent quota) or a blocklisted
+        title (`routes/request.ts`); the instance says which, and its words go in the error.
+
         Raises:
-            SeerrError: Refused, or a 2xx that does not carry the new request's id. The caller records
-                the latter as an uncertain send: it may or may not have landed.
+            SeerrNotSentError: The request did not reach the instance.
+            SeerrRefusedError: The instance refused it.
+            SeerrError: A redirect, a server error, or a 2xx that does not carry the new request's id. The
+                caller records these as an uncertain send: it may or may not have landed.
         """
         headers = self._headers()
         if as_user:
@@ -182,10 +197,6 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
             # (Overseerr, Seerr and Jellyseerr `server/middleware/auth.ts`).
             headers["X-API-User"] = str(as_user)
         r = self._send_post(f"/api/v1{path}", body, headers)
-        if r.status_code == 403:
-            # Filing a request is refused for the ACCOUNT it is filed as: no Request permission, a
-            # spent quota, or a blocklisted title (`routes/request.ts`), and the instance says which.
-            raise SeerrError(f"{self.app_name} refused the request: {http_retry.error_text(r)}")
         if r.status_code >= 300:
             raise SeerrError(f"{self.app_name} refused the request (HTTP {r.status_code}): {http_retry.error_text(r)}")
         reply = http_retry.json_body(r, app=self.app_name, error=SeerrError)

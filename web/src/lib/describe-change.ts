@@ -307,7 +307,8 @@ function requestsSentence(message: Message, dry: boolean): string {
   // `waiting`, not `queued`: queued also counts titles already requested or already in the library,
   // which wait nowhere. An event from before `waiting` existed says nothing rather than guess.
   const waiting = num(message.waiting);
-  const failed = titlesWith("error").length;
+  // An add the app refused or never received failed too; it is only safe to send again.
+  const failed = ["error", "skipped_not_sent", "skipped_refused"].flatMap(titlesWith).length;
   const asked = titlesWith(dry ? "would_request" : "requested");
   const askedCount = asked.length || num(message.sent);
   const parts = [

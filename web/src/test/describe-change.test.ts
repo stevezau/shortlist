@@ -245,6 +245,25 @@ const EXAMPLES: {
     change: "Requested Dune: Part Two and Shogun; 2 titles waiting in Requests",
   },
   {
+    scope: "run.requests",
+    source: "run_persistence.py:_emit_request_events (adds the app never got or refused)",
+    event: event("run.requests", {
+      run_id: 12,
+      dry_run: false,
+      considered: 2,
+      queued: 2,
+      waiting: 0,
+      sent: 0,
+      outcomes: [
+        { tmdb_id: 1, title: "Heat", media_type: "movie", status: "skipped_refused", detail: "Radarr refused" },
+        { tmdb_id: 2, title: "Jaws", media_type: "movie", status: "skipped_not_sent", detail: "unreachable" },
+      ],
+    }),
+    who: "Requests",
+    what: "2 titles considered",
+    change: "2 requests failed",
+  },
+  {
     scope: "collection.poster",
     source: "collection_reconcile.py:run_poster_reset (a real reset)",
     event: event("collection.poster", {

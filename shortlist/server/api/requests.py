@@ -1067,7 +1067,8 @@ async def send_requests(body: RequestAction, request: Request, auth: Annotated[d
                         finish_request_dispatch(session, dispatch_id, outcome)
                         session.commit()
         finally:
-            failed = any(outcome["status"] == "error" for outcome in outcomes)
+            failed_statuses = ("error", "skipped_not_sent", "skipped_refused")
+            failed = any(outcome["status"] in failed_statuses for outcome in outcomes)
             with state.sessions() as session:
                 _settle_unfinished_claims(session, list(dispatch_ids.values()))
                 add_audit(
