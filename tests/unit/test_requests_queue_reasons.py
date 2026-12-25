@@ -6,9 +6,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from shortlist.engine.clients.seerr import SeerrError, SeerrNotSentError, SeerrRefusedError
 from shortlist.engine.models import MediaType, MissingTitle, RequestConfig
-from shortlist.engine.requests import QUEUE_REASON_PREFIXES, _request_one_seerr, _send_claims
-from shortlist.server.services.run_persistence import _is_failure_detail
+from shortlist.engine.requests import _request_one_seerr, _send_claims
 
 
 def _show() -> MissingTitle:
@@ -40,8 +40,7 @@ def test_a_send_held_back_before_the_post_reads_as_a_note(tmdb, monitor):
 
     seerr.request_title.assert_not_called()
     assert outcome.status.startswith("skipped_")
-    assert outcome.detail.startswith(QUEUE_REASON_PREFIXES)
-    assert not _is_failure_detail(outcome.detail)
+    assert not outcome.send_failed
 
 
 def test_a_title_that_could_not_be_claimed_reads_as_a_note():
@@ -57,20 +56,15 @@ def test_a_title_that_could_not_be_claimed_reads_as_a_note():
     )
 
     assert outcome.status == "skipped_not_sent"
-    assert not _is_failure_detail(outcome.detail)
+    assert not outcome.send_failed
 
 
-@pytest.mark.parametrize(
-    "detail",
-    [
-        "wanted by fewer than 4 people, your minimum for automatic sending",
-        "rated below 7.5, your minimum for automatic sending",
-        "over your per-run limit of 5",
-        # Stored by earlier versions: read as a failed send, they would never be replaced.
-        "demand below auto_min_demand (4)",
-        "rating below auto_min_rating (7.5)",
-        "max_per_run (5) already filled",
-    ],
-)
-def test_a_threshold_note_is_never_a_failed_send(detail):
-    assert not _is_failure_detail(detail)
+@pytest.mark.parametrize("error", [SeerrNotSentError, SeerrRefusedError, SeerrError])
+def test_a_send_the_app_failed_reads_as_a_failed_send(error):
+    """Including one that never reached it: "couldn't connect" is what the owner has to fix."""
+    seerr = MagicMock()
+    seerr.request_title.side_effect = error("Overseerr said no")
+
+    outcome = _request_one_seerr(_show(), seerr, _tmdb(), dry_run=False, monitor="all")
+
+    assert outcome.send_failed

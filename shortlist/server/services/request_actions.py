@@ -595,7 +595,7 @@ def finish_candidate_in_session(session: Session, candidate_id: int, outcome) ->
     row = session.get(RequestCandidate, candidate_id) if candidate_id is not None else None
     if row is None:
         return
-    row.detail = outcome.detail
+    row.detail, row.send_failed = outcome.detail, outcome.send_failed
     if outcome.arr_slug:
         row.arr_slug = outcome.arr_slug
     if outcome.status == "requested":
