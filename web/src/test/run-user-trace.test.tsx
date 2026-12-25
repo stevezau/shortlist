@@ -1723,9 +1723,16 @@ describe("TraceView — what went wrong with a source, and what the searches ret
     return data;
   };
 
+  /** The fixture's one search source, to change in place. */
+  const firstSource = (data: RunUserTraceResponse) => {
+    const source = data.trace?.gathers?.[0]?.sources?.[0];
+    if (!source) throw new Error("the fixture has no source");
+    return source;
+  };
+
   it("says why a source could not be reached", () => {
     const data = okTrace();
-    const source = data.trace.gathers![0]!.sources[0]!;
+    const source = firstSource(data);
     source.status = "failed";
     source.detail = "TMDB answered 503";
     render(<TraceView data={data} />);
@@ -1735,7 +1742,7 @@ describe("TraceView — what went wrong with a source, and what the searches ret
 
   it("says why the AI web search failed", () => {
     const data = okTrace();
-    data.trace.gathers![0]!.sources.push({
+    data.trace?.gathers?.[0]?.sources?.push({
       source: "llm_web",
       status: "failed",
       contributed: 0,
@@ -1753,7 +1760,9 @@ describe("TraceView — what went wrong with a source, and what the searches ret
 
   it("says when the list is only the recorded part of what was returned", () => {
     const data = shortlisted();
-    data.trace.gathers![0]!.sources[0]!.queries![0]!.total = 40;
+    const query = firstSource(data).queries?.[0];
+    if (!query) throw new Error("the fixture has no search");
+    query.total = 40;
     render(<TraceView data={data} />);
 
     expect(screen.getByText("What happened to the 2 returned titles the run recorded")).toBeInTheDocument();
