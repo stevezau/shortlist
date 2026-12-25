@@ -20,6 +20,7 @@ export function PosterField({
   onChange,
   collectionId,
   hasImage,
+  storedVersion = "",
   seasonal = false,
   themed = false,
 }: {
@@ -27,6 +28,8 @@ export function PosterField({
   onChange: (poster: PosterInput) => void;
   collectionId: number | null;
   hasImage: boolean;
+  /** When the saved upload was stored, so a picture replaced earlier is not served from the cache. */
+  storedVersion?: string;
   /** The row follows seasons, so its poster text may carry the season too. */
   seasonal?: boolean;
   /** An AI row, so its poster text may carry its theme too. */
@@ -37,7 +40,7 @@ export function PosterField({
   const fileRef = useRef<HTMLInputElement>(null);
   const captionId = useId();
   const [uploadedNow, setUploadedNow] = useState(false);
-  const [imageVersion, setImageVersion] = useState(0);
+  const [replaced, setReplaced] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -70,7 +73,7 @@ export function PosterField({
   const imageSaved = async (mode: PosterInput["mode"]) => {
     set({ mode });
     setUploadedNow(mode === "upload");
-    setImageVersion((v) => v + 1);
+    setReplaced((v) => v + 1);
     await queryClient.invalidateQueries({ queryKey: queryKeys.collections });
   };
 
@@ -150,7 +153,7 @@ export function PosterField({
           <div className="space-y-3">
             {showImage && (
               <img
-                src={`${api.posterImageUrl(collectionId)}?v=${imageVersion}`}
+                src={api.posterImageUrl(collectionId, `${storedVersion}-${replaced}`)}
                 alt="Current row poster"
                 className="h-48 w-32 rounded-md border object-cover"
               />

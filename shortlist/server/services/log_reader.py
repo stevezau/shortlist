@@ -22,7 +22,7 @@ from __future__ import annotations
 import io
 import re
 import zipfile
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -136,12 +136,11 @@ def _at_least(level: str) -> set[str]:
 _CONTEXT_FLOOR = "INFO"
 
 
-def _with_context(entries: list[LogLine], matches: Callable[[LogLine], bool], context: int) -> list[LogLine]:
-    """The matching entries and ``context`` entries either side of each, in file order and without repeats."""
+def _with_context(entries: list[LogLine], hits: list[int], context: int) -> list[LogLine]:
+    """The entries at ``hits`` and ``context`` entries either side of each, in file order and without repeats."""
     kept: set[int] = set()
-    for i, entry in enumerate(entries):
-        if matches(entry):
-            kept.update(range(max(0, i - context), min(len(entries), i + context + 1)))
+    for i in hits:
+        kept.update(range(max(0, i - context), min(len(entries), i + context + 1)))
     return [entries[i] for i in sorted(kept)]
 
 
@@ -152,9 +151,9 @@ def read_lines(config_dir: Path, *, level: str = "DEBUG", query: str = "", limit
         config_dir: The app's config directory (its ``logs/`` subdirectory holds the files).
         level: Minimum level to include.
         query: Case-insensitive substring the message or source must contain.
-        limit: Maximum entries to return (the newest are kept).
+        limit: Maximum matches to return (the newest are kept).
         context: Also keep this many entries either side of each match, taken from INFO and louder
-            whatever they say. They count towards ``total_matched`` and ``limit``.
+            whatever they say. They are added after ``limit`` and are not counted in ``total_matched``.
 
     Returns:
         ``{"lines": [...], "total_matched": int, "truncated": bool, "file": str | None}``
@@ -175,23 +174,24 @@ def read_lines(config_dir: Path, *, level: str = "DEBUG", query: str = "", limit
     def matches(e: LogLine) -> bool:
         return e.level in wanted and (not needle or needle in e.message.lower() or needle in e.source.lower())
 
-    def scan(window: int) -> list[LogLine]:
+    def scan(window: int) -> tuple[list[LogLine], list[int]]:
         entries = parse(scrub(tail_text(files[-1], max_bytes=window)))
-        if context <= 0:
-            return [e for e in entries if matches(e)]
-        return _with_context([e for e in entries if e.level in surrounding], matches, context)
+        if context > 0:
+            entries = [e for e in entries if e.level in surrounding]
+        return entries, [i for i, e in enumerate(entries) if matches(e)]
 
-    matched = scan(4_000_000 if needle else 1_000_000)
+    entries, matched = scan(4_000_000 if needle else 1_000_000)
     # The window is bytes, not lines: a run's DEBUG chatter can fill 1 MB with no INFO line in it,
     # and the Log tab then read "nothing logged yet" on a server that had just finished a run. An
     # empty quiet view pays for the wider read once instead of lying.
     if not matched and not needle and _size(files[-1]) > 1_000_000:
-        matched = scan(4_000_000)
-    kept = matched[-limit:] if limit > 0 else matched
+        entries, matched = scan(4_000_000)
+    newest = matched[-limit:] if limit > 0 else matched
+    kept = _with_context(entries, newest, max(context, 0))
     return {
         "lines": [e.as_dict() for e in kept],
         "total_matched": len(matched),
-        "truncated": len(kept) < len(matched),
+        "truncated": len(newest) < len(matched),
         "file": files[-1].name,
     }
 

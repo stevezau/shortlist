@@ -110,6 +110,28 @@ def seed(sessions, *, people: int = 1, **row) -> tuple[int, list[int]]:
         return collection.id, [u.id for u in users]
 
 
+def _only_theme_id(sessions) -> int:
+    with sessions() as s:
+        return s.query(Theme).one().id
+
+
+def add_sibling_row(sessions, **overrides) -> int:
+    """Another per-person row beside the seeded one, whose name a new theme must not clash with."""
+    fields = {
+        "slug": "sib",
+        "name": "Theme 1",
+        "media": "movie",
+        "library_keys": ["1"],
+        "enabled": True,
+        "build": "per_person",
+    }
+    with sessions() as s:
+        sibling = Collection(**{**fields, **overrides})
+        s.add(sibling)
+        s.commit()
+        return sibling.id
+
+
 def add_history(sessions, collection_id, user_id, state, *, started: datetime, name="Old", theme=True, due=None):
     with sessions() as s:
         theme_id = None
@@ -564,13 +586,7 @@ class TestSpendSurvivesAFailedSave:
         # library is already called what the AI names the theme.
         row_id, (uid,) = seed(sessions, name_template="{theme}", build="per_person")
         add_history(sessions, row_id, uid, "current", started=NAIVE_NOW - timedelta(days=9), name="Cosy")
-        with sessions() as s:
-            s.add(
-                Collection(
-                    slug="sibling", name="Theme 1", media="movie", library_keys=["1"], enabled=True, build="per_person"
-                )
-            )
-            s.commit()
+        add_sibling_row(sessions, slug="sibling")
 
         outcomes = rotate(sessions, FakeAuthor(tokens=60))
 
@@ -585,13 +601,7 @@ class TestSpendSurvivesAFailedSave:
 
     def test_a_clashing_theme_name_is_kept_out_of_the_next_try(self, sessions):
         seed(sessions, name_template="{theme}", build="per_person")
-        with sessions() as s:
-            s.add(
-                Collection(
-                    slug="sibling", name="Theme 1", media="movie", library_keys=["1"], enabled=True, build="per_person"
-                )
-            )
-            s.commit()
+        add_sibling_row(sessions, slug="sibling")
         first = FakeAuthor()
         rotate(sessions, first)
         second = FakeAuthor()
@@ -604,13 +614,7 @@ class TestSpendSurvivesAFailedSave:
 
     def test_a_row_in_another_library_does_not_clash(self, sessions):
         seed(sessions, name_template="{theme}", build="per_person")
-        with sessions() as s:
-            s.add(
-                Collection(
-                    slug="sibling", name="Theme 1", media="show", library_keys=["2"], enabled=True, build="per_person"
-                )
-            )
-            s.commit()
+        add_sibling_row(sessions, slug="sibling", media="show", library_keys=["2"])
 
         outcomes = rotate(sessions, FakeAuthor())
 
@@ -618,20 +622,9 @@ class TestSpendSurvivesAFailedSave:
 
     def test_another_ai_rows_current_theme_is_in_the_brief(self, sessions):
         _, (uid,) = seed(sessions, name_template="{theme}", build="per_person")
-        with sessions() as s:
-            other = Collection(
-                slug="other-ai",
-                name="Other",
-                media="movie",
-                library_keys=["1"],
-                enabled=True,
-                build="per_person",
-                theme_mode="explore",
-                theme_id=s.query(Theme).one().id,
-            )
-            s.add(other)
-            s.commit()
-            other_id = other.id
+        other_id = add_sibling_row(
+            sessions, slug="other-ai", name="Other", theme_mode="explore", theme_id=_only_theme_id(sessions)
+        )
         add_history(sessions, other_id, uid, "current", started=NAIVE_NOW - timedelta(days=1), name="Noir Nights")
         author = FakeAuthor()
 
@@ -821,13 +814,7 @@ class TestQueuedThemesAndPromotionClashes:
         started = NAIVE_NOW - timedelta(days=8)
         add_history(sessions, row_id, uid, "current", started=started, name="Old")
         add_history(sessions, row_id, uid, "next", started=started, name="Taken")
-        with sessions() as s:
-            s.add(
-                Collection(
-                    slug="sib", name="Taken", media="movie", library_keys=["1"], enabled=True, build="per_person"
-                )
-            )
-            s.commit()
+        add_sibling_row(sessions, name="Taken")
 
         first = rotate(sessions, FakeAuthor())
 
@@ -845,21 +832,14 @@ class TestQueuedThemesAndPromotionClashes:
 
     def test_two_explore_rows_cannot_queue_one_theme_name_for_one_person(self, sessions):
         row_id, (uid,) = seed(sessions, name_template="{theme}", build="per_person")
-        with sessions() as s:
-            other = Collection(
-                slug="other-ai",
-                name="Other",
-                name_template="{theme}",
-                media="movie",
-                library_keys=["1"],
-                enabled=True,
-                build="per_person",
-                theme_mode="explore",
-                theme_id=s.query(Theme).one().id,
-            )
-            s.add(other)
-            s.commit()
-            other_id = other.id
+        other_id = add_sibling_row(
+            sessions,
+            slug="other-ai",
+            name="Other",
+            name_template="{theme}",
+            theme_mode="explore",
+            theme_id=_only_theme_id(sessions),
+        )
         add_history(sessions, other_id, uid, "next", started=NAIVE_NOW, name="Theme 1")
         author = FakeAuthor()
 
@@ -874,19 +854,7 @@ class TestFallbackNamesCountInRotation:
     def test_a_theme_named_like_a_siblings_fallback_name_keeps_the_current_theme(self, sessions):
         row_id, (uid,) = seed(sessions, name_template="{theme}", build="per_person")
         add_history(sessions, row_id, uid, "current", started=NAIVE_NOW - timedelta(days=9), name="Cosy")
-        with sessions() as s:
-            s.add(
-                Collection(
-                    slug="sib",
-                    name="Plain",
-                    fallback_name="Theme 1",
-                    media="movie",
-                    library_keys=["1"],
-                    enabled=True,
-                    build="per_person",
-                )
-            )
-            s.commit()
+        add_sibling_row(sessions, name="Plain", fallback_name="Theme 1")
 
         outcomes = rotate(sessions, FakeAuthor())
 

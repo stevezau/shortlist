@@ -959,8 +959,9 @@ export const api = {
     request("/api/system/image-provider"),
 
   /** The <img src> for a row's current poster image (add a cache-buster after changing it). */
-  posterImageUrl: (id: number): string =>
-    apiUrl(`/api/collections/${id}/poster/image`),
+  // The path never changes when the image is replaced, so `version` is what gets past a cached picture.
+  posterImageUrl: (id: number, version = ""): string =>
+    apiUrl(`/api/collections/${id}/poster/image${version ? `?v=${encodeURIComponent(version)}` : ""}`),
 
   /** Store an uploaded poster image and switch the row into upload mode. */
   uploadPosterImage: (

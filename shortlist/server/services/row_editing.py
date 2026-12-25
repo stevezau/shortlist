@@ -927,8 +927,10 @@ def poster_view(session: Session, collection: Collection) -> dict:
     """
     cfg = collection.poster or {}
     mode = (cfg.get("mode") or "").strip()
+    image_version = None
     if mode == "upload":
-        has_image = poster_service.has_upload(session, collection.id)
+        image_version = poster_service.upload_version(session, collection.id)
+        has_image = image_version is not None
     elif mode == "text":
         has_image = True
     elif mode in ("ai", "generate"):
@@ -943,6 +945,7 @@ def poster_view(session: Session, collection: Collection) -> dict:
         "subtitle": cfg.get("subtitle") or "",
         "style": cfg.get("style") or "",
         "has_image": has_image,
+        "image_version": image_version,
     }
 
 

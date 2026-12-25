@@ -135,7 +135,7 @@ class TestContext:
         result = log_reader.read_lines(tmp_path, level="WARNING", context=2)
 
         assert self._messages(result) == ["b", "c", "w", "e", "f"]
-        assert result["total_matched"] == 5
+        assert result["total_matched"] == 1
 
     def test_debug_chatter_is_not_the_context(self, tmp_path: Path):
         write_log(
@@ -170,6 +170,17 @@ class TestContext:
         result = log_reader.read_lines(tmp_path, level="WARNING", query="plex.tv", context=1)
 
         assert self._messages(result) == ["before", "plex.tv was slow", "after"]
+
+    def test_the_limit_counts_warnings_and_each_keeps_its_context(self, tmp_path: Path):
+        lines = [LINE.format(level="INFO", message=m) for m in "abcdefg"]
+        lines[1] = LINE.format(level="WARNING", message="first")
+        lines[5] = LINE.format(level="WARNING", message="second")
+        write_log(tmp_path, *lines)
+
+        result = log_reader.read_lines(tmp_path, level="WARNING", context=1, limit=1)
+
+        assert self._messages(result) == ["e", "second", "g"]
+        assert (result["total_matched"], result["truncated"]) == (2, True)
 
     def test_a_megabyte_with_no_warning_in_it_is_read_past(self, tmp_path: Path):
         old = LINE.format(level="WARNING", message="old warning")
