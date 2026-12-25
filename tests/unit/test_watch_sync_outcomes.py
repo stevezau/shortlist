@@ -68,11 +68,11 @@ class TestAFailedLibraryWrite:
         real_upsert = watch_cache._upsert
         written: list[str] = []
 
-        def upsert(session, user_id, section_key, *args):
+        def upsert(session, user_id, section_key, *args, **kwargs):
             if section_key == "1" and written:
                 raise ValueError("an item the cache cannot store")
             written.append(section_key)
-            real_upsert(session, user_id, section_key, *args)
+            real_upsert(session, user_id, section_key, *args, **kwargs)
 
         monkeypatch.setattr(watch_cache, "_upsert", upsert)
 

@@ -26,7 +26,7 @@ from shortlist.engine import filter_flush, group_labels
 from shortlist.engine import requests as requests_mod
 from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.clients.plex_pms import TOP, log_title
+from shortlist.engine.clients.plex_pms import TOP, section_kind
 from shortlist.engine.clients.plextv import FilterWriteRefused, PlexTvUser
 from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.delivery import (
@@ -38,6 +38,7 @@ from shortlist.engine.delivery import (
     target_sections,
 )
 from shortlist.engine.discover_watched import DiscoverWatched, read_discover_watched
+from shortlist.engine.marker import log_title
 from shortlist.engine.models import (
     LABEL_PREFIX,
     SHARED_LABEL_PREFIX,
@@ -187,7 +188,7 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
         _group_label_step(group_labels.remove_leftover_sentinels, ctx, report)
 
     # Missing-title demand, accumulated across users only when requests are on — the common case
-    # (feature off) pays nothing for it. None -> _run_user does no missing-title bookkeeping at all.
+    # (feature off) pays nothing for it. None -> run_user does no missing-title bookkeeping at all.
     requests_on = bool(ctx.config.requests and ctx.config.requests.enabled)
     demand: requests_mod.RowDemand = {}
 
@@ -458,7 +459,7 @@ def build_indexes(
     # Naming the sections is pure in-memory filtering of a list we already hold; it is the INDEXING
     # below that costs thousands of PMS reads, and that is what stays gated on there being users.
     ctx.delivery_sections = [section for section in sections if str(section.key) in wanted_keys]
-    # Only when there is someone to recommend to. The indexes are read only inside _run_user, so with
+    # Only when there is someone to recommend to. The indexes are read only inside run_user, so with
     # no users they are thousands of PMS reads thrown away, in front of the sweep, on the one path (a
     # closed gate) where the sweep and merge are the entire point.
     index_sections = ctx.delivery_sections if users else []
@@ -466,7 +467,7 @@ def build_indexes(
     # genre avoidance on pays nothing — not even the dict churn.
     want_genres = ctx.config.genre_avoidance > 0
     for section in index_sections:
-        kind = MediaType.MOVIE if section.type == "movie" else MediaType.SHOW
+        kind = section_kind(section)
         index = _library_index(ctx, section, ctx.library_genre_counts if want_genres else None)
         seed_index.update({rating_key: tmdb_id for tmdb_id, rating_key in index.items()})
         # Every library of a deliverable type is both a recommendation source (union) and a possible
@@ -889,10 +890,10 @@ def _deliver_phase(
         started = time.monotonic()
         delivered = False
         try:
-            # PMS timeouts are retried at the DELIVERY write (idempotent) inside _run_user, never by
+            # PMS timeouts are retried at the DELIVERY write (idempotent) inside run_user, never by
             # re-running the person's gather and ranking. A timeout that exhausts the delivery retries, or
             # one from a non-delivery PMS read, falls through here and fails just this user.
-            delivered = rows._run_user(
+            delivered = rows.run_user(
                 ctx,
                 user,
                 seed_index,
@@ -941,7 +942,7 @@ def _deliver_phase(
         return user, user_report, delivered
 
     # Users are independent, so their READ + LLM work overlaps across a bounded pool while every Plex
-    # and plex.tv WRITE is serialized inside _run_user by ctx.write_lock — the leak-safe ordering is
+    # and plex.tv WRITE is serialized inside run_user by ctx.write_lock — the leak-safe ordering is
     # untouched. `pool.map` preserves order, so report.users and to_promote read exactly as they would
     # sequentially; concurrency=1 (the default) skips the pool entirely and stays fully sequential.
     if ctx.concurrency > 1 and len(users) > 1:
@@ -984,7 +985,7 @@ def _deliver_phase(
         if spec.dormant:
             continue
         is_new = not spec.label or spec.label.lower() not in labels_on_server
-        _shared_report, agg = rows._run_shared(
+        _shared_report, agg = rows.run_shared(
             ctx,
             spec,
             users,
@@ -1948,7 +1949,7 @@ def any_row_hidden_today(config: EngineConfig) -> bool:
         True when at least one per-person row is `off` for its owner or for everyone else.
     """
     return any(
-        spec.dormant or spec.placement == "off" or spec._effective_friends_placement == "off"
+        spec.dormant or spec.placement == "off" or spec.effective_friends_placement == "off"
         for spec in config.per_person_rows()
     )
 

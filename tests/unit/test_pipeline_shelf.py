@@ -738,7 +738,7 @@ class TestShelfSequenceIsTotal:
     )
     def test_every_row_is_placed_exactly_once_behind_exactly_one_marker(self, rows):
 
-        from shortlist.engine.clients.plex_pms import POSITION_KINDS
+        from shortlist.engine.clients.plex_pms import ANCHOR_KINDS, TOP
         from shortlist.engine.models import HubAnchor
         from shortlist.engine.pipeline import _shelf_sequence
 
@@ -759,7 +759,7 @@ class TestShelfSequenceIsTotal:
         blocks = [frozenset(value) for kind, value in sequence if kind == "rows"]
         # Alternating marker, block, marker, block … — never a block without a position of its own,
         # which is what made a row on Top inherit the previous row's anchor.
-        assert all(kinds[n] in POSITION_KINDS for n in range(0, len(kinds), 2)), kinds
+        assert all(kinds[n] in (*ANCHOR_KINDS, TOP) for n in range(0, len(kinds), 2)), kinds
         assert all(kinds[n] == "rows" for n in range(1, len(kinds), 2)), kinds
         assert len(kinds) == 2 * len(rows), kinds
         # Every row exactly once: none dropped (it would sink to the bottom of the shelf) and none

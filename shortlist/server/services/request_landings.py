@@ -18,7 +18,8 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.seerr import SeerrClient
 from shortlist.engine.models import MediaType, RequestSources, UserProfile
-from shortlist.engine.requests_row import parse_iso_utc, seerr_identity, seerr_request_title, verify_chosen
+from shortlist.engine.requests_row import seerr_identity, seerr_request_title, verify_chosen
+from shortlist.engine.timestamps import parse_iso_utc
 from shortlist.server.db.models import Collection, Run, RunUser, User
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.scheduler import crontab_trigger

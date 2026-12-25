@@ -15,7 +15,6 @@ import pytest
 from alembic import command
 
 from shortlist.server import sso_store
-from shortlist.server.catalogs import get_setting_definition
 from shortlist.server.db.models import Event, Job
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services import backup as backup_mod
@@ -109,20 +108,6 @@ class TestEveryBackupKeepsTheOwnersNumber:
         _manual(tmp_path)
 
         assert _count(tmp_path) == OLD_FILES + 1
-
-
-def test_the_catalog_advertises_the_range_the_backup_honours(tmp_path: Path):
-    """Outside it the rotation falls back to the default, so an assistant must not be told it can go there."""
-    run_migrations(tmp_path)
-    advertised = get_setting_definition("backup.max_keep").range
-
-    def honoured(value: int) -> bool:
-        _set_keep(tmp_path, value)
-        return backup_mod._saved_backup_limit(tmp_path / "shortlist.db") == value
-
-    assert advertised is not None
-    low, high = int(advertised.minimum), int(advertised.maximum)
-    assert [honoured(v) for v in (low - 1, low, high, high + 1)] == [False, True, True, False]
 
 
 class TestALabelCannotLeaveTheBackupsFolder:

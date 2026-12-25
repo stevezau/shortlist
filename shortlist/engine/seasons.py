@@ -406,7 +406,7 @@ MAX_PLEX_SOURCED = 1000
 _DETAIL_WORKERS = 4
 
 
-class _ListReader(Protocol):
+class ListReader(Protocol):
     def discover_all(self, media_type: MediaType, params: dict) -> list[dict]: ...
 
     def list_item(self, tmdb_id: int, media_type: MediaType) -> dict | None: ...
@@ -478,7 +478,7 @@ def _left_out(season: Season, media_type: MediaType, item: dict) -> bool:
     )
 
 
-def _read_items(tmdb: _ListReader, titles: list[tuple[int, MediaType]]) -> list[dict | None]:
+def _read_items(tmdb: ListReader, titles: list[tuple[int, MediaType]]) -> list[dict | None]:
     """``tmdb.list_item`` for each title, ``_DETAIL_WORKERS`` at once, in order. Raises on the first failure."""
     if not titles:
         return []
@@ -512,8 +512,8 @@ class _SourceReads:
         return merged
 
 
-def _read_sources(
-    tmdb: _ListReader,
+def read_sources(
+    tmdb: ListReader,
     plex: CollectionReader,
     season: Season,
     discover: Callable[[MediaType, dict], list[dict]],
@@ -564,7 +564,7 @@ def _read_sources(
 
 
 def load_titles(
-    tmdb: _ListReader,
+    tmdb: ListReader,
     plex: CollectionReader,
     season: Season,
     library_index: dict[MediaType, dict[int, int]],
@@ -585,7 +585,7 @@ def load_titles(
     hand pick. Raises when TMDB or Plex fails, so the rows that need this season keep what they have tonight
     rather than rebuild from half a list.
     """
-    reads = _read_sources(tmdb, plex, season, tmdb.discover_all)
+    reads = read_sources(tmdb, plex, season, tmdb.discover_all)
     found: dict[MediaType, dict[int, dict]] = {MediaType.MOVIE: {}, MediaType.SHOW: {}}
     for (tmdb_id, media_type), item in reads.all_titles().items():
         found[media_type][tmdb_id] = item
@@ -600,7 +600,7 @@ def load_titles(
     )
 
 
-class _PagedListReader(_ListReader, Protocol):
+class _PagedListReader(ListReader, Protocol):
     def discover_all(self, media_type: MediaType, params: dict, *, workers: int = ...) -> list[dict]: ...
 
 
@@ -688,7 +688,7 @@ def preview(
     discover = functools.partial(tmdb.discover_all, workers=workers)
     # A draft naming a collection Kometa only makes in season is normal while the owner edits; a WARNING per
     # preview would bury the ones a nightly run logs, which owners do read.
-    reads = _read_sources(tmdb, plex, season, discover, missing_level="DEBUG")
+    reads = read_sources(tmdb, plex, season, discover, missing_level="DEBUG")
     in_library = {title: item for title, item in reads.all_titles().items() if held(title)}
 
     from_tags = reads.tagged.keys() & in_library.keys()

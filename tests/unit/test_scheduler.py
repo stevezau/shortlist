@@ -8,11 +8,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from zoneinfo import ZoneInfo
 
 import pytest
 from apscheduler.events import EVENT_JOB_ERROR, JobExecutionEvent
 
 from shortlist.server import notifications
+from shortlist.server import scheduler as scheduler_mod
+from shortlist.server.catalogs import get_setting_definition
 from shortlist.server.db.models import Collection, Event, Job, Run, Setting
 from shortlist.server.schedule_defaults import SCHEDULE_FAILED_SCOPE
 from shortlist.server.scheduler import (
@@ -27,6 +30,7 @@ from shortlist.server.scheduler import (
     schedule_groups,
 )
 from shortlist.server.services import jobs
+from shortlist.server.services.backup import _saved_backup_limit
 from shortlist.server.settings_store import SettingsStore
 
 _SCHEDULED = [entry for entry in jobs.CATALOG if entry.schedule_job_id]
@@ -320,6 +324,28 @@ class TestSchedulerLateness:
 
         assert asyncio.run(execute()) == due
 
+    @pytest.mark.parametrize(("new_cron", "carried"), [("0 3 * * *", True), ("0 5 * * *", False)])
+    def test_a_rebuild_keeps_a_due_fixed_job_due_unless_its_cron_changed(
+        self, app: SimpleNamespace, new_cron: str, carried: bool
+    ) -> None:
+        due = datetime.now(UTC) - timedelta(minutes=10)
+
+        async def execute() -> datetime:
+            scheduler = build_scheduler(app)
+            app.state.scheduler = scheduler
+            scheduler.start(paused=True)
+            try:
+                scheduler.get_job("db-backup").modify(next_run_time=due)
+                with app.state.sessions() as session:
+                    SettingsStore(session).set("backup.cron", new_cron)
+                rebuild_schedule(app)
+                return scheduler.get_job("db-backup").next_run_time
+            finally:
+                scheduler.shutdown(wait=False)
+                await asyncio.sleep(0)
+
+        assert (asyncio.run(execute()) == due) is carried
+
     def test_a_missed_timer_job_is_named_from_the_jobs_catalogue(self, app: SimpleNamespace) -> None:
         from apscheduler.events import EVENT_JOB_MISSED, JobExecutionEvent
 
@@ -482,8 +508,9 @@ class TestScheduledWorkIsDurable:
             # Only a scheduled pass may count as quiet and stay out of Recent.
             assert queued[0][1] == {"scheduled": True}
         if kind == "backup.take":
-            # The keep limit is not in the payload: the backup reads the owner's setting when it runs.
-            assert queued[0][1] == {"label": "scheduled"}
+            # No keep limit and no label in the payload: the backup reads the limit when it runs, so a saved change
+            # applies at once, and labels itself "scheduled".
+            assert queued[0][1] == {}
 
     def test_a_scheduled_privacy_sync_is_not_queued_behind_one_still_waiting(self, app, monkeypatch):
         """Every 30 minutes, and writer jobs wait out a run: a two-hour run used to leave four passes queued,
@@ -848,46 +875,45 @@ class TestCrontabDayOfMonthAndWeekday:
             crontab_trigger("0 4 32 * 1")
 
 
-class TestRepeatedHourOnTheAutumnClockChange:
-    """Sydney falls back 2027-04-04 03:00 -> 02:00, so 02:30 happens twice, an hour apart."""
+class TestClockChanges:
+    """A cron with a set hour runs once for each day it names, through a skipped and a repeated hour."""
 
     @staticmethod
-    def _fire_at(app: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, times: list[datetime]) -> AsyncMock:
-        from zoneinfo import ZoneInfo
+    def _fires(cron: str, zone: str, start: datetime, count: int) -> list[str]:
+        trigger = crontab_trigger(cron, timezone=ZoneInfo(zone))
+        now, previous, fired = start, None, []
+        for _ in range(count):
+            previous = trigger.get_next_fire_time(previous, now)
+            fired.append(previous.astimezone(UTC).strftime("%m-%d %H:%M"))
+            # Added in UTC: adding to the local time would drop which pass of a repeated hour it was.
+            now = previous.astimezone(UTC) + timedelta(seconds=1)
+        return fired
 
-        from shortlist.server import scheduler as scheduler_mod
+    @pytest.mark.parametrize("cron", ["0 0 * * *", "0 0 1,23,24,25 * 1", "0,30 0 * * *"])
+    def test_a_midnight_the_clocks_jump_over_runs_at_the_first_minute_after_it(self, cron):
+        # Cairo jumps 2026-04-24 00:00 -> 01:00, which is 22:00 UTC on the 23rd.
+        fired = self._fires(cron, "Africa/Cairo", datetime(2026, 4, 23, 12, tzinfo=UTC), 2)
 
-        start_run = AsyncMock()
-        app.state.run_service = SimpleNamespace(start_run=start_run)
-        fire = scheduler_mod._make_job(app, "30 2 * * *", [1])
-        clock = iter(t.astimezone(ZoneInfo("Australia/Sydney")) for t in times)
-        monkeypatch.setattr(scheduler_mod, "_local_now", lambda: next(clock))
+        assert fired[0] == "04-23 22:00"
+        assert fired[1] > "04-23 22:00", "two slots inside the gap are still one run"
 
-        async def go() -> None:
-            for _ in times:
-                await fire()
+    def test_a_cron_inside_the_repeated_hour_runs_on_the_first_pass_only(self):
+        # Sydney falls back 2027-04-04 03:00 -> 02:00: 02:30 is 15:30 UTC and again 16:30 UTC on the 3rd.
+        fired = self._fires("30 2 * * *", "Australia/Sydney", datetime(2027, 4, 3, 12, tzinfo=UTC), 2)
 
-        asyncio.run(go())
-        return start_run
+        assert fired == ["04-03 15:30", "04-04 16:30"]
 
-    def test_the_second_pass_through_the_same_wall_clock_slot_queues_no_run(
-        self, app: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        # 02:30 AEDT (+11) = 15:30 UTC on the 3rd; 02:30 AEST (+10) = 16:30 UTC.
-        first = datetime(2027, 4, 3, 15, 30, 1, tzinfo=UTC)
-        second = datetime(2027, 4, 3, 16, 30, 1, tzinfo=UTC)
+    def test_asking_again_inside_the_second_pass_does_not_bring_the_first_back(self):
+        trigger = crontab_trigger("30 2 * * *", timezone=ZoneInfo("Australia/Sydney"))
 
-        start_run = self._fire_at(app, monkeypatch, [first, second])
+        due = trigger.get_next_fire_time(None, datetime(2027, 4, 3, 16, 0, tzinfo=UTC))
 
-        assert start_run.await_count == 1
-        assert start_run.await_args.kwargs["collection_ids"] == [1]
+        assert due.astimezone(UTC) == datetime(2027, 4, 4, 16, 30, tzinfo=UTC)
 
-    def test_a_normal_day_fires_every_night(self, app: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
-        nights = [datetime(2027, 4, d, 16, 30, 1, tzinfo=UTC) for d in (5, 6, 7)]
+    def test_an_interval_cron_keeps_running_every_half_hour_through_both_passes(self):
+        fired = self._fires("*/30 * * * *", "Australia/Sydney", datetime(2027, 4, 3, 14, 45, tzinfo=UTC), 5)
 
-        start_run = self._fire_at(app, monkeypatch, nights)
-
-        assert start_run.await_count == 3
+        assert fired == ["04-03 15:00", "04-03 15:30", "04-03 16:00", "04-03 16:30", "04-03 17:00"]
 
 
 class TestRequestLandingsJob:
@@ -945,6 +971,21 @@ class TestRequestLandingsJob:
         assert any("request-landings poll failed" in m for m in messages)
 
 
+class TestBackupLimit:
+    def test_the_catalog_advertises_the_range_a_backup_honours(self, app):
+        """Outside it a backup falls back to the default, so an assistant must not be told it can go there."""
+        advertised = get_setting_definition("backup.max_keep").range
+
+        def honoured(value: int) -> bool:
+            with app.state.sessions() as session:
+                SettingsStore(session).set("backup.max_keep", value)
+            return _saved_backup_limit(Path(app.state.sessions.kw["bind"].url.database)) == value
+
+        assert advertised is not None
+        low, high = int(advertised.minimum), int(advertised.maximum)
+        assert [honoured(v) for v in (low - 1, low, high, high + 1)] == [False, True, True, False]
+
+
 class TestScheduledRunsDoNotPileUp:
     """A cron shorter than its run queued one more identical run per fire, and a queued run blocks writer jobs."""
 
@@ -994,6 +1035,10 @@ class TestScheduledRunsDoNotPileUp:
 
 
 class TestAStartThatFailsIsRecorded:
+    @pytest.fixture(autouse=True)
+    def no_wait_before_the_retry(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(scheduler_mod, "_START_RETRY_S", 0)
+
     @staticmethod
     def _events(app: SimpleNamespace) -> list[Event]:
         with app.state.sessions() as session:
@@ -1019,6 +1064,46 @@ class TestAStartThatFailsIsRecorded:
         assert alert["id"] == f"schedule-failed-{event.id}"
         assert '"Scheduled run" due at' in alert["body"].replace("“", '"')
         assert "busy" not in alert["body"]
+
+    def test_a_start_that_works_the_second_time_is_not_recorded(self, app):
+        start_run = AsyncMock(side_effect=[RuntimeError("database is locked"), None])
+        app.state.run_service = SimpleNamespace(start_run=start_run)
+
+        asyncio.run(_make_job(app, "0 2 * * *", [1])())
+
+        assert start_run.await_count == 2
+        assert self._events(app) == []
+
+    def test_a_job_that_cannot_be_queued_once_is_queued_on_the_retry(self, app, monkeypatch):
+        attempts: list[str] = []
+        drained = AsyncMock()
+
+        def locked_once(sessions, kind, payload):
+            attempts.append(kind)
+            if len(attempts) == 1:
+                raise RuntimeError("database is locked")
+
+        monkeypatch.setattr(jobs, "enqueue", locked_once)
+        monkeypatch.setattr(jobs, "drain_now", drained)
+
+        asyncio.run(_queue_and_drain(app, "backup.take"))
+
+        assert attempts == ["backup.take", "backup.take"]
+        drained.assert_awaited_once()
+        assert self._events(app) == []
+
+    def test_a_start_that_fails_is_sent_to_the_webhook(self, app):
+        with app.state.sessions() as session:
+            store = SettingsStore(session)
+            store.set("notify.webhook.enabled", True)
+            store.set("notify.webhook.events", ["job.skipped"])
+
+        self._failing_run(app)
+
+        with app.state.sessions() as session:
+            (job,) = session.query(Job).filter(Job.kind == "notify.send").all()
+        assert job.payload["item"]["title"] == "Scheduled job didn't start: Scheduled run"
+        assert "too late" not in job.payload["item"]["body"]
 
     def test_nothing_is_recorded_while_the_app_is_shutting_down(self, app):
         app.state.shutting_down = True

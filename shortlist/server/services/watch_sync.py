@@ -398,7 +398,7 @@ class WatchSync:
         Best-effort per person: anyone whose top-up fails is left with an empty history, and the
         engine falls back to its own complete read for them — the behaviour before the cache existed.
         """
-        # Only people this run will actually build for. `_run_user` returns early — before its own
+        # Only people this run will actually build for. `run_user` returns early — before its own
         # history read — for anyone with no row in scope, so pre-filling them is a complete per-user
         # PMS read spent on someone the run then skips.
         wanted = [p for p in profiles if self.has_a_row_in_scope(ctx, p)]
@@ -440,7 +440,7 @@ class WatchSync:
     def has_a_row_in_scope(ctx, profile) -> bool:
         """Will this run build anything for this person?
 
-        Mirrors the engine's own gate in `rows._run_user` — a row this person is in the audience for,
+        Mirrors the engine's own gate in `rows.run_user` — a row this person is in the audience for,
         not muted, and in this run's scope — rather than inventing a second rule. If it is empty the
         engine returns "skipped" BEFORE reading any history, so pre-filling theirs is a complete
         per-user PMS read spent on someone the run then skips. Every row carries its own cron, so a

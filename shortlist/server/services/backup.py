@@ -33,7 +33,7 @@ from shortlist.server.db.session import ALEMBIC_DIR, script_revisions
 from shortlist.server.services.delivery_snapshots import utc
 
 DEFAULT_MAX_BACKUPS = 10
-#: The largest `backup.max_keep` honoured, the same range the scheduler accepts.
+#: The largest `backup.max_keep` honoured, the same range the settings validator accepts.
 MAX_BACKUPS_CEILING = 100
 BACKUP_SUBDIR = "backups"
 #: A backup is written under its final name plus this, and renamed only once complete. The listing and

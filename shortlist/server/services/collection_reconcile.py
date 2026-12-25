@@ -505,7 +505,7 @@ def rows_titled_from(
     # An unrenderable template has no title to collide on. That includes every
     # `{top_seed}` template, which renders to "" without picks: rendering the same substitute name
     # would refuse them against each other and against any row genuinely titled that. A `{top_seed}` row's real
-    # collision is between two PEOPLE-less renders at delivery time, which `_run_user` logs when it happens.
+    # collision is between two PEOPLE-less renders at delivery time, which `run_user` logs when it happens.
     if not wanted_keys:
         return []
     clashes: list[Collection] = []
