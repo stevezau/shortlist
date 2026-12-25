@@ -134,6 +134,9 @@ function RepeatGroup({ jobs, label, first }: { jobs: Job[]; label: string; first
   );
 }
 
+/** How many job rows one page shows, and how many each "Show older" adds. */
+const PAGE = 100;
+
 /**
  * Every job run on this server, newest first, whatever kind it was.
  *
@@ -141,9 +144,6 @@ function RepeatGroup({ jobs, label, first }: { jobs: Job[]; label: string; first
  * "what has my server actually been doing?" — which no amount of opening nine separate collapsibles
  * gets you. Both views exist because they are genuinely different questions.
  */
-/** How many job rows one page shows, and how many each "Show older" adds. */
-const PAGE = 100;
-
 export function ActivityFeed({
   catalog,
   initialFilter = "all",

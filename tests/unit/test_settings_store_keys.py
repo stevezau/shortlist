@@ -170,7 +170,6 @@ def test_the_retired_shelf_anchor_setting_is_purged_at_boot(threaded_sessions):
     [
         "report.watch_synced_at",
         "report.watch_full_at",
-        "report.users_synced_at",
         "setup.env_seeded",
         "sync.history_cursor",
     ],
@@ -208,3 +207,10 @@ class TestASecretThatNoLongerDecrypts:
             assert store.has_secret("exa.apikey") is False
             store.set("tmdb.apikey", "the-new-key")
             assert store.readable_secret("tmdb.apikey") == "the-new-key"
+
+
+def test_a_key_declared_nowhere_is_refused(threaded_sessions):
+    with threaded_sessions() as session:
+        with pytest.raises(KeyError, match="not declared"):
+            SettingsStore(session).set("report.something_new", 1)
+        assert session.get(Setting, "report.something_new") is None

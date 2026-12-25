@@ -243,7 +243,7 @@ function Trend({ trend }: { trend: EffectivenessReport["trend"] }) {
       </p>
     );
   const total = trend.reduce((s, t) => s + t.watched, 0);
-  // The server sends only weeks that had a watch, so a short trend can be old: name its oldest week.
+  // Under three weeks (a new install) is too few to read as a chart: give the total and say since when.
   if (trend.length < 3)
     return (
       <div className="flex h-20 flex-col items-center justify-center gap-1">
@@ -335,9 +335,7 @@ function Trend({ trend }: { trend: EffectivenessReport["trend"] }) {
         })}
       </div>
 
-      {/* The axis. Only weeks with a watch get a bucket (`report_service` groups over rows that
-          exist), so the bars are not evenly spaced in time — naming both ends is what stops the
-          chart being read as sixteen consecutive weeks when it might span twenty. */}
+      {/* The axis: the bars are consecutive weeks, quiet ones included, so its two ends date them all. */}
       <div
         aria-hidden="true"
         className="flex justify-between text-xs text-muted-foreground/80"
@@ -354,7 +352,7 @@ function Trend({ trend }: { trend: EffectivenessReport["trend"] }) {
  * value in its own list.
  *
  * Not a percentage of anything: a share of a 0–100% hit rate would make real values (0–3%) a
- * one-pixel sliver on every row. Scaling to the list's own maximum is what makes "Luke watched four times what Cassie did" visible at a glance. The bar is
+ * one-pixel sliver on every row. Scaling to the list's own maximum is what makes "one person watched four times what another did" visible at a glance. The bar is
  * the chart hue: amber marks the one action on a screen, not a data series.
  */
 function CountLine({
@@ -669,6 +667,7 @@ function WhoIsWatching({ report, reportWindow }: { report: EffectivenessReport; 
   };
   return (
     <ReportPanel
+      testId="who-is-watching"
       title="Who’s watching"
       hint="Most watched first"
       flush

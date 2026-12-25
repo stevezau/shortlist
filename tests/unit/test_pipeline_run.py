@@ -569,7 +569,7 @@ class TestRun:
 
     def test_cold_start_files_a_trace_so_the_how_we_picked_button_appears(self, ctx: EngineContext, mock_plextv):
         # A cold user used to file picks but NO trace, so the run page showed no "How we picked" button
-        # and they read as skipped (the reported Cassie bug). The cold path must file a history stage
+        # so a cold-start person read as skipped when they were not. The cold path must file a history stage
         # (their thin watches, no seeds — nothing was searched) plus a synthetic cold_start gather.
         sarah = make_profile("sarah", account_id=100)
         mock_plextv.users = [plextv_user(100, "sarah")]
