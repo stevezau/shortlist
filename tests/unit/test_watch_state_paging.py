@@ -6,6 +6,7 @@ A truncated source is the dangerous case: the watch copy removes from the target
 from __future__ import annotations
 
 import httpx
+import pytest
 import respx
 
 from shortlist.engine.clients.plex_pms import PlexClient
@@ -67,3 +68,22 @@ def test_a_short_page_without_a_total_does_not_end_the_read(mock_plex: PlexClien
 
     assert sorted(state.items) == list(range(1, 451))
     assert state.is_complete
+
+
+@respx.mock
+@pytest.mark.parametrize("served", [0, 500])
+def test_an_empty_page_below_the_total_is_a_partial_read(mock_plex: PlexClient, served: int):
+    """The watch copy would remove from the target every title the source never served."""
+    mock_plex._server.url.return_value = MOVIES_URL
+    paged = _capped_server(total=900, cap=500)
+
+    def stops(request: httpx.Request) -> httpx.Response:
+        if "unwatched" in request.url.params and int(request.headers["X-Plex-Container-Start"]) >= served:
+            return httpx.Response(200, text='<MediaContainer size="0" totalSize="900"/>')
+        return paged(request)
+
+    respx.get(MOVIES_URL).mock(side_effect=stops)
+
+    state = mock_plex.read_watch_state([("1", MediaType.MOVIE)], "TOKEN")
+
+    assert state.unreadable == ("1",)

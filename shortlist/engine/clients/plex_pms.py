@@ -2380,9 +2380,7 @@ class PlexClient:
             page_size=self._HISTORY_PAGE,
         )
         if not finished:
-            logger.warning(
-                "play history did not finish paging in {} pages, so older plays are missing", self._EPISODE_PAGE_LIMIT
-            )
+            logger.warning("play history did not finish paging, so older plays are missing")
         if rows_read >= limit:
             logger.warning("play history stopped at its limit of {} rows, so any older plays were not read", limit)
         rejected.warn(self._warned_future_stamps, "play history", "play history")
@@ -2746,8 +2744,9 @@ class PlexClient:
             page_size: Rows asked for per page; `_WATCHED_PAGE` when None.
 
         Returns:
-            True once the end is reached (an empty page, ``start`` reaching a reported ``totalSize``, or
-            ``fold_page`` stopping it), False when `_EPISODE_PAGE_LIMIT` pages passed without that.
+            True once the end is reached (``start`` reaching a reported ``totalSize``, an empty page when none is
+            reported, or ``fold_page`` stopping it). False on an empty page below the reported total, or when
+            `_EPISODE_PAGE_LIMIT` pages passed without reaching the end.
 
         Raises:
             SectionNotShared: The server answered 403 and ``not_shared_message`` was given.
@@ -2770,12 +2769,14 @@ class PlexClient:
             r.raise_for_status()
             root = ET.fromstring(r.text)
             page = list(root)
-            if fold_page(page) or not page:
+            if fold_page(page):
                 return True
             start += len(page)
             reported = root.get("totalSize")
             if reported is not None and start >= int(reported):
                 return True
+            if not page:
+                return reported is None
         return False
 
     def _newest_episode_stamps(
