@@ -557,7 +557,10 @@ function PersonRow({
         <GatedSwitch
           checked={user.enabled && !blocked}
           reason={
-            blocked
+            // Still switchable off: a departed person can be on after the sync refused a mass switch-off.
+            user.departed && !user.enabled
+              ? "No longer on this Plex server"
+              : blocked
               ? `Plex's ${profileName(user)} restriction profile blocks Shortlist from hiding rows here. Clear it in Plex (Settings → Users & Sharing).`
               : undefined
           }

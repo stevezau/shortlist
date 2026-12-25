@@ -20,8 +20,6 @@ from tests.integration.test_assistant_mcp_tool_matrix import (
     _wire_app,
 )
 
-pytestmark = pytest.mark.integration
-
 SETTING_VALUES = {
     "plex.orphan_confirm_delay_s": 0.1,
     "plex.timeout_s": 20,

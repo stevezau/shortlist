@@ -19,8 +19,6 @@ from shortlist.engine.models import OwnedRow
 from shortlist.server.db.models import RestrictionSnapshotRow, Run, User
 from tests.integration.conftest import OWNER_ID
 
-pytestmark = pytest.mark.integration
-
 ACCOUNT_KEYS = {
     "user",
     "display_name",

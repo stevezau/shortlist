@@ -22,8 +22,6 @@ from shortlist.engine.clients import seerr as seerr_mod
 from shortlist.engine.clients.seerr import PartialRead, SeerrClient, SeerrError
 from shortlist.engine.models import MediaType, MissingTitle, RequestConfig, SeerrTarget, TitleKey
 
-pytestmark = pytest.mark.integration
-
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
 TARGET = SeerrTarget(url="http://overseerr.test", api_key="ok")

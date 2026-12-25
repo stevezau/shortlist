@@ -804,6 +804,15 @@ describe("UsersPage — Plex Home accounts", () => {
     expect(screen.getAllByRole("button", { name: /remove/i })).toHaveLength(1);
   });
 
+  it("will not switch a departed person back on, and says why", async () => {
+    getUsers.mockResolvedValue([{ ...SARAH, enabled: false, departed: true }]);
+    renderPage();
+
+    const toggle = await screen.findByRole("switch", { name: /shortlist row for/i });
+    expect(toggle).toHaveAttribute("aria-disabled", "true");
+    expect(toggle).toHaveAccessibleDescription("No longer on this Plex server");
+  });
+
   it("removes the person and says what it dropped", async () => {
     getUsers.mockResolvedValue([{ ...SARAH, enabled: false, departed: true }]);
     removeUser.mockResolvedValue({

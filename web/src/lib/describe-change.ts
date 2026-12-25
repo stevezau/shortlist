@@ -275,7 +275,7 @@ function privacyCheckChange(message: Message, dry: boolean): ChangeDescription {
   return { who: "Privacy check", what: "Share filters", change: capitalise(parts.join("; ") || "Nothing to check") };
 }
 
-/** `run.hub_order` / `shelf.order` (run_persistence.py `_emit_hub_ordering_events`, jobs.py `_audit_hub_orderings`). */
+/** `run.hub_order` / `shelf.order` (run_persistence.py `audit_hub_orderings`). */
 function shelfOrder(message: Message, dry: boolean): ChangeDescription {
   const moved = strings(message.moved).length;
   const rows = plural(moved, "row");
@@ -297,7 +297,9 @@ function shelfUnplaced(message: Message): ChangeDescription {
   return {
     who: str(message.row) || "Recommended shelf",
     what: str(message.library),
-    change: `Not placed on the shelf: ${reason}${anchor ? ` (${anchor})` : ""}`,
+    change: message.nothing_built
+      ? "Nothing to place yet: the row hasn't been built in this library"
+      : `Not placed on the shelf: ${reason}${anchor ? ` (${anchor})` : ""}`,
   };
 }
 

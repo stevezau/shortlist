@@ -9,8 +9,6 @@ from shortlist.server.assistant.operation_models import AssistantRequestDispatch
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.test_api_safety_and_writers import _requests_to, _wanted
 
-pytestmark = pytest.mark.integration
-
 _APP_URL_KEYS = ["requests.overseerr.url", "requests.radarr.url", "requests.sonarr.url"]
 
 

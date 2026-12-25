@@ -88,8 +88,6 @@ def _hold_event_stream(url: str, token: str, first_frame: threading.Event, statu
         pass  # the server going away mid-stream is the expected end
 
 
-@pytest.mark.integration
-@pytest.mark.slow
 @pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="runs the entrypoint's non-root branch")
 def test_docker_stop_with_a_browser_tab_open_still_runs_the_lifespan_shutdown(tmp_path: Path):
     """The real entrypoint, a real uvicorn, an SSE client that has received a frame, then SIGTERM.

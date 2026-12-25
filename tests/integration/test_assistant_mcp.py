@@ -21,8 +21,6 @@ from tests.integration.assistant_wire_support import assert_refusal
 from tests.shared_app import app_for
 from tests.uvicorn_thread import UvicornThread
 
-pytestmark = pytest.mark.integration
-
 
 @contextmanager
 def _client(tmp_path, monkeypatch, *, prefix="", enabled=True, capabilities=None, constraints=None):

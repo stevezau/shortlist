@@ -42,7 +42,6 @@ from shortlist.server.db.models import (
     Collection,
     Theme,
     ThemeHistory,
-    User,
     iso_utc,
 )
 from shortlist.server.safe_mode import force_dry_run
@@ -51,7 +50,11 @@ from shortlist.server.services import collection_reconcile as reconcile
 from shortlist.server.services import jobs, poster_service, report_service, theme_rotation, theme_store
 from shortlist.server.services.audit import actor_of, add_audit, write_audit
 from shortlist.server.services.local_effects import apply_local_steps
-from shortlist.server.services.person_up_next import apply_up_next_in_session, prepare_up_next_in_session
+from shortlist.server.services.person_up_next import (
+    apply_up_next_in_session,
+    prepare_up_next_in_session,
+    rotating_person,
+)
 from shortlist.server.services.row_changes import (
     POSTER_RESET,
     PRIVACY_SYNC,
@@ -104,6 +107,7 @@ from shortlist.server.services.row_mutations import (
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.services.theme_author import PREVIEW_MAX_DETAILS, ThemeAuthorError
 from shortlist.server.services.theme_store import PAUSED, spec_from_row
+from shortlist.server.services.year_range import refuse_reversed_years
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/collections", tags=["collections"], dependencies=[Depends(require_owner)])
@@ -184,6 +188,11 @@ class AiInstructionsOut(PassthroughModel):
     text: str
 
 
+def _row_field_text(field: str) -> str:
+    """The description `CollectionIn` gives this field, so a row reads the same going in and coming out."""
+    return CollectionIn.model_fields[field].description or ""
+
+
 class CollectionOut(PassthroughModel):
     """A curated row definition."""
 
@@ -234,7 +243,7 @@ class CollectionOut(PassthroughModel):
     min_rating: float | None
     cold_start: str | None = Field(
         json_schema_extra={"enum": [*sorted(COLD_STARTS), None]},
-        description="What this row does for someone with too little watch history; null inherits the global setting.",
+        description=_row_field_text("cold_start"),
     )
     seed_window: int
     req_min_rating: float | None
@@ -253,69 +262,38 @@ class CollectionOut(PassthroughModel):
     # Required, not defaulted (see `closed_set_out`): every one of these comes from `serialize_row`,
     # and a default would let a handler that stopped sending it INVENT the key instead of failing.
     req_sonarr_monitor: str | None = Field(
-        description=(
-            "How much of a show Sonarr monitors for this row's requests "
-            "(Sonarr's Add Series 'Monitor' choice); null inherits the global requests.sonarr.monitor."
-        ),
+        description=_row_field_text("req_sonarr_monitor"),
         json_schema_extra={"enum": [*SONARR_MONITOR_MODES, None]},
     )
     req_season_count: int | None = Field(
-        description=(
-            "How many seasons 'firstSeason'/'lastSeason' take for this row's requests; "
-            "null inherits the global requests.season_count."
-        ),
+        description=_row_field_text("req_season_count"),
         ge=MIN_SEASON_COUNT,
         le=MAX_SEASON_COUNT,
     )
     req_language_mode: str | None = Field(
-        description=(
-            "How this row treats a title's original language when requesting: 'any' (one bar for "
-            "everything), 'prefer' (other languages need a higher rating to auto-send), or 'only' "
-            "(never request another language); null inherits the global requests.language_mode."
-        ),
+        description=_row_field_text("req_language_mode"),
         json_schema_extra={"enum": [*LANGUAGE_MODES, None]},
     )
-    req_preferred_languages: list[str] | None = Field(
-        description=(
-            "ISO 639-1 codes this row treats as preferred; null inherits the global "
-            "requests.preferred_languages. An empty list is a row that cleared its languages."
-        )
-    )
-    req_skip_library_keys: list[str] | None = Field(
-        description=(
-            "Keys of this row's libraries it does not request titles for; null or empty requests for "
-            "all of them. A library added to Plex later is on by default."
-        )
-    )
-    req_min_rating_other: float | None = Field(
-        description=(
-            "Rating another language must reach for this row to auto-send it. Null uses the global "
-            "requests.min_rating_other. If that is also unset, the row uses its own req_min_rating "
-            "plus 1.5."
-        )
-    )
+    req_preferred_languages: list[str] | None = Field(description=_row_field_text("req_preferred_languages"))
+    req_skip_library_keys: list[str] | None = Field(description=_row_field_text("req_skip_library_keys"))
+    req_min_rating_other: float | None = Field(description=_row_field_text("req_min_rating_other"))
     req_auto_user_tag: bool | None = Field(
-        description=(
-            "Tag this row's Sonarr/Radarr requests with the wanting person's slug; "
-            "null inherits the global requests.auto_user_tag."
-        ),
+        description=_row_field_text("req_auto_user_tag"),
     )
     pick_order: str = closed_set_out(ORDERS, "How the delivered collection is ordered.")
     sorted_by: str = closed_set_out(SORTERS, "Who sorts the delivered row: Shortlist or Plex.")
     placement: str = closed_set_out(PLACEMENTS, "Where the owner's own collection appears.")
     placement_friends: str = closed_set_out(PLACEMENTS, "Where each friend's own collection appears.")
-    show_days: list[int] = Field(
-        description="Days this row appears, as ISO weekdays (1=Monday .. 7=Sunday). Empty means every day."
-    )
+    show_days: list[int] = Field(description=_row_field_text("show_days"))
     shown_today: bool = Field(
         description=(
             "Whether this row is on its surfaces today, judged on the server's clock. That is the "
             "clock the midnight schedule and Plex follow, not your browser's."
         )
     )
-    seasons: list[str] = Field(description="Seasons this row follows, in calendar order. Empty means not seasonal.")
-    season_lead_days: int = Field(description="How many days before each season's day the row starts showing.")
-    season_after_days: int = Field(description="How many days after each season's day the row stays up.")
+    seasons: list[str] = Field(description=_row_field_text("seasons"))
+    season_lead_days: int = Field(description=_row_field_text("season_lead_days"))
+    season_after_days: int = Field(description=_row_field_text("season_after_days"))
     season_status: SeasonStatusOut | None = Field(
         description="Where the row is in its calendar today; null for a row that follows no season."
     )
@@ -689,8 +667,7 @@ async def update_collection(
                 template_before, template_after = previous, new_template
         merged_min_year = body.min_year if "min_year" in sent else collection.min_year
         merged_max_year = body.max_year if "max_year" in sent else collection.max_year
-        if merged_min_year is not None and merged_max_year is not None and merged_min_year > merged_max_year:
-            raise HTTPException(status_code=422, detail="The earliest year can't be later than the latest year.")
+        refuse_reversed_years(merged_min_year, merged_max_year)
         # Checked against the MERGED row, never the request body — see `validate_pairing`.
         validate_pairing(
             rewatch=body.rewatch if "rewatch" in sent else bool(collection.rewatch),
@@ -1171,6 +1148,7 @@ class ThemeRefOut(PassthroughModel):
 class RotationTargetOut(PassthroughModel):
     user_id: int
     name: str
+    muted: bool = Field(description="They muted this row, so no new theme is written for them.")
     current: ThemeRefOut | None
     next: ThemeRefOut | None = Field(description="The theme queued to start when the current one ends.")
     started_at: str | None = Field(description="When the current theme started.")
@@ -1214,13 +1192,6 @@ def _theme_ref(row, themes: dict[int, Theme]) -> dict:
     }
 
 
-def _audience_person(session, collection: Collection, user_id: int) -> User:
-    person = next((u for u in theme_rotation.audience_users(session, collection) if u.id == user_id), None)
-    if person is None:
-        raise HTTPException(status_code=404, detail="That person isn't in this row's audience.")
-    return person
-
-
 def _shown_history(session, collection_id: int, user_ids: list[int]) -> dict[int, list]:
     """Each person's newest history entries of every state, newest first: all the rotation view shows.
 
@@ -1256,6 +1227,7 @@ async def get_theme_rotation(collection_id: int, request: Request) -> dict:
         collection = _ai_row(session, collection_id)
         days = collection.theme_days or theme_rotation.DEFAULT_THEME_DAYS
         people = theme_rotation.audience_users(session, collection)
+        rotating = {person.id for person in theme_rotation.rotating_users(session, collection)}
         rows_by_person = _shown_history(session, collection.id, [person.id for person in people])
         theme_ids = {row.theme_id for rows in rows_by_person.values() for row in rows if row.theme_id}
         # Not the whole Theme: each carries its full list of picks.
@@ -1272,6 +1244,7 @@ async def get_theme_rotation(collection_id: int, request: Request) -> dict:
                 {
                     "user_id": person.id,
                     "name": person.display_name,
+                    "muted": person.id not in rotating,
                     "current": None if current is None else _theme_ref(current, themes),
                     "next": None if upcoming is None else _theme_ref(upcoming, themes),
                     "started_at": None if current is None else iso_utc(current.started_at),
@@ -1330,12 +1303,13 @@ async def regenerate_up_next(collection_id: int, body: RegenerateRequest, reques
             raise HTTPException(status_code=422, detail="Turn on Explore for this row first.")
         if collection.ai_paused:
             raise HTTPException(status_code=409, detail=PAUSED)
-        person = _audience_person(session, collection, body.user_id)
-        # Before the AI call: nothing is built for a muted person, so the theme would never be used.
-        if person not in theme_rotation.rotating_users(session, collection):
-            raise HTTPException(
-                status_code=422, detail=f"{person.display_name} muted this row, so it isn't built for them."
-            )
+        # Before the AI call, so a person who cannot be given a theme costs nothing.
+        try:
+            rotating_person(session, collection, body.user_id)
+        except LookupError as error:
+            raise HTTPException(status_code=404, detail=str(error)) from None
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
 
     def write() -> dict:
         tools = theme_rotation.authoring_tools(state)
