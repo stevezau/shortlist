@@ -1,4 +1,4 @@
-"""Fixtures and builders the assistant tests share; moved verbatim from the first module that needed each."""
+"""The assistant tests' request, run and setup environments, and a request candidate builder."""
 
 from types import SimpleNamespace
 
