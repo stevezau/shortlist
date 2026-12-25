@@ -1963,7 +1963,6 @@ describe("RequestsPage", () => {
   const REFUSED = "The server said no to that.";
   const refuse = () => Promise.reject(new ApiError(500, REFUSED));
   const click = async (name: string | RegExp) => userEvent.click(screen.getByRole("button", { name }));
-  const openTab = async (name: RegExp) => userEvent.click(await screen.findByRole("tab", { name }));
 
   it.each([
     {
