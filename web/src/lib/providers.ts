@@ -54,7 +54,7 @@ export const CURATOR_PROVIDERS: readonly CuratorProviderInfo[] = [
     // Must match DEFAULT_MODEL in shortlist/engine/curator/openai.py — the wizard WRITES this into
     // `curator.model`, so a disagreement means two different defaults depending on how you set up.
     // gpt-4o-mini and gpt-4.1-mini shut down on 14 Jan 2027; gpt-6-luna is OpenAI's replacement.
-    // The engine sends it with reasoning effort "none" to keep it fast; see that file.
+    // The reasoning effort it is sent with differs by request type; that file owns it.
     defaultModel: "gpt-6-luna",
     needsKey: true,
     needsUrl: false,
