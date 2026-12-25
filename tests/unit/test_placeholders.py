@@ -1,6 +1,8 @@
 """The one place a row name's placeholders are asked about (`shortlist/engine/placeholders.py`)."""
 
+import re
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -27,6 +29,8 @@ class TestWhatATemplateDependsOn:
             ("{user}'s {library_name} picks", False, False, False),
             ("Because you watched {top_seed}", True, False, True),
             ("{season} picks", False, True, True),
+            ("{theme} night", False, False, True),
+            ("{theme_emoji} picks", False, False, True),
             ("{season_emoji} picks", False, True, True),
             ("{season} for {top_seed}", True, True, True),
             ("{Season} and {top_seed", False, False, False),
@@ -86,13 +90,14 @@ class TestRefusal:
         assert refusal("{season} picks", "row_name", row_has_seasons=True) is None
         assert refusal("Because you watched {top_seed}", "row_name") is None
 
-    def test_the_token_constants_are_the_engines_spelling(self):
-        assert (placeholders.USER, placeholders.LIBRARY_NAME, placeholders.TOP_SEED) == (
-            "{user}",
-            "{library_name}",
-            "{top_seed}",
-        )
-        assert placeholders.SEASON_PLACEHOLDERS == ("{season}", "{season_emoji}")
+
+def test_the_web_apps_copy_lists_the_same_placeholders() -> None:
+    """`web/src/lib/placeholders.ts` is typed out by hand, so a token added on one side alone shows here."""
+    web = (Path(__file__).parents[2] / "web/src/lib/placeholders.ts").read_text(encoding="utf-8")
+    web_tokens = set(re.findall(r'^export const \w+ = "(\{\w+\})";', web, flags=re.MULTILINE))
+    engine_tokens = {v for k, v in vars(placeholders).items() if k.isupper() and isinstance(v, str)}
+
+    assert engine_tokens == web_tokens
 
 
 def test_season_renderings_include_custom_seasons() -> None:

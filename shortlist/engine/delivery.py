@@ -17,8 +17,10 @@ from plexapi.library import LibrarySection
 from shortlist.engine import placeholders
 from shortlist.engine.clients.plex_pms import CollectionRejectedItems, PlexClient, is_smart, log_title, smart_row_sort
 from shortlist.engine.clients.poster import PosterArtist
+from shortlist.engine.marker import MARKER_LENGTH, has_marker, marker_account, row_marker, strip_marker
 from shortlist.engine.models import (
     LABEL_PREFIX,
+    PLEX_SORTS,
     SHARED_LABEL_PREFIX,
     SHARED_SLUG_PREFIX,
     CollectionDiff,
@@ -160,16 +162,17 @@ def rename_or_keep(
 
 
 def _required_group_labels(profile: UserProfile) -> tuple[str, ...]:
-    """The group labels an existing row's label write must carry, so a stale empty label read cannot strip them."""
+    """The group labels a row's label write must carry, so a stale empty label read cannot strip them.
+
+    Empty for an uncoded person and for a shared row, whose stand-in profile never has a code.
+    """
     return () if profile.group_code is None else row_group_labels(profile.group_code)
 
 
 def _group_label_kwargs(profile: UserProfile) -> dict[str, tuple[str, ...]]:
-    """`required` group labels for a coded person's new row. Empty for an uncoded person and a shared row, whose
-    stand-in profile never has a code, so their writes keep today's shape."""
-    if profile.group_code is None:
-        return {}
-    return {"required": row_group_labels(profile.group_code)}
+    """`_required_group_labels` as a new row's label-write kwargs: no `required` at all when there are none."""
+    required = _required_group_labels(profile)
+    return {"required": required} if required else {}
 
 
 def _reclaim_orphaned_name(
@@ -197,7 +200,9 @@ def _reclaim_orphaned_name(
     helper = None
     labelled = False
     try:
-        helper = plex.create_collection(section, title, [spare_item])
+        helper = _create_or_remove_stray(
+            plex, section, title, lambda: plex.create_collection(section, title, [spare_item])
+        )
         freed = f"{FREED_NAME_PREFIX}{uuid.uuid4().hex[:12]}{marker}"
         helper.editTitle(freed)
         # plexapi leaves the object's title as it was, and `delete_owned_collection` proves ownership by the
@@ -254,7 +259,11 @@ def _failure_reason(exc: BaseException) -> str:
     return f"{type(exc).__name__}, HTTP {status}" if status else type(exc).__name__
 
 
-_SORT_WORDS = {"audienceRating:desc": "Plex rating", "originallyAvailableAt:desc": "release date", "random": "shuffle"}
+_SORT_WORDS = {
+    PLEX_SORTS["rating"]: "Plex rating",
+    PLEX_SORTS["newest"]: "release date",
+    PLEX_SORTS["shuffle"]: "shuffle",
+}
 
 
 def _sort_change_words(current: str | None, wanted: str | None) -> str:
@@ -262,22 +271,29 @@ def _sort_change_words(current: str | None, wanted: str | None) -> str:
     return " -> ".join(_SORT_WORDS.get(t, t) if t else "none" for t in (current, wanted))
 
 
+@dataclass(frozen=True, kw_only=True)
+class _RowWrite:
+    """What one library's write of one row needs, whichever way it gets written. Built by `_deliver_one`."""
+
+    plex: PlexClient
+    section: Any
+    profile: UserProfile
+    picks: list[Pick]
+    title: str  #: the display name plus the owner's invisible marker: what Plex is told
+    label: str
+    display: str
+    poster: PosterSpec | None
+    artist: PosterArtist | None
+    order_work: list[tuple] | None
+    on_write: Callable[[dict], None] | None
+    plex_sort: str | None  #: set when Plex sorts the row (a smart collection)
+    dry_run: bool
+
+
 def _rebuild_under_name(
-    plex: PlexClient,
-    section,
-    profile: UserProfile,
-    picks: list[Pick],
+    row: _RowWrite,
     old,
     *,
-    title: str,
-    label: str,
-    display: str,
-    label_prefix: str,
-    poster: PosterSpec | None,
-    artist: PosterArtist | None,
-    order_work: list[tuple] | None,
-    on_write: Callable[[dict], None] | None,
-    plex_sort: str | None = None,
     removed: list[str] | None = None,
     on_failure: Callable[[str], None] | None = None,
 ) -> tuple[CollectionDiff, str, object] | None:
@@ -291,53 +307,40 @@ def _rebuild_under_name(
     #119 trade-off, chosen by the owner). Created and labelled before the old one is deleted, so a failed
     create costs a stale row, never the row.
 
-    `plex_sort` is the sort of the NEW row: set, it is created as a smart row Plex sorts. `removed` names what
+    `row.plex_sort` is the sort of the NEW row: set, it is created as a smart row Plex sorts. `removed` names what
     the old row held that the new one does not, for the diff. A failed create is logged by the caller, which
     knows why it was rebuilding;
     `on_failure` hands it the failure's type and message to put in that warning.
     """
     try:
-        stored, collection, vanished = _create_labelled_collection(
-            plex,
-            section,
-            profile,
-            picks,
-            title=title,
-            label=label,
-            display=display,
-            poster=poster,
-            artist=artist,
-            order_work=order_work,
-            on_write=on_write,
-            plex_sort=plex_sort,
-        )
+        stored, collection, vanished = _create_labelled_collection(row)
     except Exception as exc:
         reason = _failure_reason(exc)
-        logger.debug("{}: rebuilding '{}' failed ({})", profile.username, display, reason)
+        logger.debug("{}: rebuilding '{}' failed ({})", row.profile.username, row.display, reason)
         if on_failure is not None:
             on_failure(reason)
         return None
     try:
-        plex.delete_owned_collection(old, label_prefix)
+        row.plex.delete_owned_collection(old, LABEL_PREFIX)
     except Exception as exc:
         logger.warning(
             "{}: rebuilt the row as '{}' in '{}' but could not delete the old collection (ratingKey {}, {}). "
             "It keeps their label, so no one else can see it.",
-            profile.username,
-            display,
-            section.title,
+            row.profile.username,
+            row.display,
+            row.section.title,
             getattr(old, "ratingKey", "?"),
             type(exc).__name__,
         )
     dead = set(vanished)
     diff = CollectionDiff(
-        added=[p.title for p in picks if p.rating_key not in dead],
+        added=[p.title for p in row.picks if p.rating_key not in dead],
         removed=list(removed or []),
-        collection_title=display,
+        collection_title=row.display,
         created=True,
     )
     diff.rating_key = _rating_key(collection)
-    diff.delivered_keys = [p.rating_key for p in picks if p.rating_key not in dead]
+    diff.delivered_keys = [p.rating_key for p in row.picks if p.rating_key not in dead]
     return diff, stored, collection
 
 
@@ -351,60 +354,6 @@ def _log_kept(profile: UserProfile, collection, title: str, section, why: str) -
         getattr(section, "title", "?"),
         why,
     )
-
-
-# Zero-width space / zero-width non-joiner. Both render as nothing.
-_INVISIBLE = ("​", "‌")
-
-
-def row_marker(plex_account_id: int) -> str:
-    """An invisible per-account suffix that makes a row's title unique within its library.
-
-    A Plex collection is a TAG on items, keyed by TITLE within a library — not an independent bag
-    with its own membership. Two rows sharing a title in one library are therefore ONE membership,
-    and every user's row shows the union of everyone's picks: on a live server a film picked for a
-    single user turned up in another user's row, carrying one collection tag (a large production server, 2026-07-13).
-    "Picked for You" has to mean picked for YOU, so the titles must differ.
-
-    They must also LOOK identical — nobody wants their own name stapled to their row — so the
-    difference is invisible: the account id, written in zero-width characters. Verified against a
-    real PMS: the suffix survives the round trip, and two titles differing only by it have separate
-    memberships.
-
-    The encoding is injective over the full 64-bit id, so distinct accounts always get distinct
-    markers. Truncating it would quietly reintroduce the bug for any two ids congruent modulo the
-    cutoff — a collision no test could see.
-    """
-    return "".join(_INVISIBLE[(plex_account_id >> bit) & 1] for bit in range(64))
-
-
-def strip_marker(title: str) -> str:
-    """A collection's human title with the invisible per-account marker removed — for display in
-    audits and for matching a delivered display name against what Plex stores.
-
-    The marker is ALWAYS exactly 64 marker-chars (``row_marker``), so strip that fixed-width suffix
-    rather than every trailing invisible char — a human title that legitimately ends in one is kept.
-    """
-    suffix = title[-64:]
-    if len(suffix) == 64 and all(c in _INVISIBLE for c in suffix):
-        return title[:-64]
-    return title
-
-
-def has_marker(title: str) -> bool:
-    """Whether a title ends with a valid 64-char Shortlist marker — proof the collection is ours even
-    when its ``shortlist_*`` label is missing (an orphan from an interrupted run). No other tool
-    produces a 64-char zero-width suffix, so this is a safe ownership test (plex-safety rule 4)."""
-    return strip_marker(title) != title
-
-
-def marker_account(title: str) -> int | None:
-    """Decode the Plex account id a marker encodes (inverse of ``row_marker``), or None if unmarked —
-    so an unlabelled orphan can still be attributed to a user in the audit trail."""
-    if not has_marker(title):
-        return None
-    suffix = title[-64:]
-    return sum((1 << bit) for bit, c in enumerate(suffix) if c == _INVISIBLE[1])
 
 
 def named_seed_pick(picks: list[Pick]) -> Pick | None:
@@ -500,7 +449,7 @@ def render_row_name(
     **Returning "" is the point of this function** (issue #84). A `{top_seed}` template needs a pick
     that traces back to something the person watched, and someone below the history threshold has
     none — their picks come from the cold-start fill and carry no seed at all. This used to answer
-    with the hardcoded DEFAULT_ROW_NAME, which on a 22-user server with a French row-name template
+    with a hardcoded "✨ Picked for You", which on a 22-user server with a French row-name template
     put "✨ Picked for You" on 19 people's Plex: not the operator's words, and a claim about a watch
     that never happened. `fallback_name` is the operator's own answer to that — and when they have
     not given one, the honest result is no name, which the caller must read as "do not build this row
@@ -1007,6 +956,7 @@ def deliver_rows(
         # row, which points straight at removeItems (one DELETE per item) on a full-turnover row. The
         # PMS timing adapter breaks each of those calls down further (perf diag 2026-07-19).
         _one_start = time.monotonic()
+        duplicates_before = len(combined.duplicates_removed)
         one, stored, collection = _deliver_one(
             plex,
             section,
@@ -1021,7 +971,7 @@ def deliver_rows(
             # Must be the SAME value every other renderer of this row's title uses — remove, the
             # placement stamp, promote, rename. A site that forgets it renders a different title, and
             # then looks for a collection delivery never wrote (issue #84).
-            fallback_name=spec.fallback_name if spec else "",
+            fallback_name=spec.fallback_name,
             # This library's entry only: a row has one collection per library, and a key from a
             # DIFFERENT library must never be allowed to match here.
             delivered_key=(delivered_keys or {}).get(str(section.key)),
@@ -1031,7 +981,7 @@ def deliver_rows(
             # wrapper, so if this library's own write then raises, `one` never comes back and a delete that
             # happened would reach no events row (rule 10).
             duplicates_audit=combined.duplicates_removed,
-            poster=season_poster(spec) if spec else None,
+            poster=season_poster(spec),
             artist=poster_artist,
             order_work=order_work,
             on_write=on_write,
@@ -1076,7 +1026,7 @@ def deliver_rows(
                 "removed": list(one.removed),
                 "kept": list(one.kept),
                 "deleted": list(one.deleted),
-                "duplicates_removed": list(one.duplicates_removed),
+                "duplicates_removed": combined.duplicates_removed[duplicates_before:],
                 "created": one.created,
                 "sort_change": one.sort_change,
                 "picks": [
@@ -1164,6 +1114,7 @@ def remove_row(
     sections: list | None = None,
     delivered_keys: dict[str, int] | None = None,
     other_rows: list[RowSpec] | None = None,
+    removed_in: list[str] | None = None,
 ) -> list[str]:
     """Delete a user's collection for a row they've muted or that a cold start skips, in every library.
 
@@ -1176,8 +1127,8 @@ def remove_row(
     Static-titled rows — the default row and most custom rows — match on their rendered title. A row
     whose title depends on its picks (a `{top_seed}` template) renders to NOTHING with no picks, and
     per-person rows share one label and are told apart by title ONLY — so there is no title to match
-    on at all. It used to render the bare `DEFAULT_ROW_NAME`, and matching on THAT would find and
-    delete whatever else was titled that: the user's live default row, in every library, every run.
+    on at all. A made-up substitute such as "✨ Picked for You" must never be matched: it would find and
+    delete whatever else is titled that: the user's live default row, in every library, every run.
     `_retired_rows` guards the identical collision for
     DISABLED rows (`context_builder._retired_rows`).
 
@@ -1202,9 +1153,10 @@ def remove_row(
 
     Returns the section keys a collection was actually deleted in, so the caller can have those ledger
     entries forgotten — a key whose collection is gone must not be re-presented on the next run.
-    Empty in a dry run: nothing was deleted, so nothing may be forgotten.
+    Empty in a dry run: nothing was deleted, so nothing may be forgotten. ``removed_in`` is the
+    caller's own list for them, filled as each delete returns, so it survives a later library failing.
     """
-    removed_in: list[str] = []
+    removed_in = [] if removed_in is None else removed_in
     wanted_label = spec.label or f"{LABEL_PREFIX}_{profile.slug}"
     marker = row_marker(0) if spec.shared else row_marker(profile.plex_account_id)
     template = resolve_row_template(spec, profile, config)
@@ -1274,8 +1226,8 @@ def remove_row(
                 # Another of this person's rows builds here under this very title (issue #121), so the
                 # title alone names THAT row's collection. Only this row's ledger entry can say otherwise.
                 continue
-            # The collection's OWN title, not the computed one — for a `{top_seed}` row matched by
-            # identity the computed name is the bare default, which would misreport what was deleted.
+            # The collection's OWN title, not the computed one — for a `{top_seed}` row matched by identity
+            # the computed name is empty or the fallback, which would misreport what was deleted.
             removed_title = strip_marker(collection.title)
             if dry_run:
                 logger.info(
@@ -1301,6 +1253,7 @@ def remove_row_collections(
     in_sections: set[str] | None = None,
     rating_keys: set[int] | None = None,
     claimed_titles: set[tuple[str, str]] | None = None,
+    gone: list[tuple[str, str]] | None = None,
 ) -> list[str]:
     """Delete Shortlist collections carrying ``label`` — an on-demand reconcile OUTSIDE a run (a
     config change, or a manual "remove from Plex").
@@ -1330,7 +1283,10 @@ def remove_row_collections(
     the server more private. Scans EVERY library by default,
     so a copy left in a library the row no longer targets is still removed. ``delete_owned_collection``
     refuses anything without a ``shortlist_`` label, so a foreign (Kometa) collection is never touched.
-    Returns the display titles removed (or, in a dry run, that would be).
+    Returns the display titles removed (or, in a dry run, that would be). ``gone`` is the caller's own
+    list of ``(section key, display title)``, appended as each real delete returns: it survives an
+    exception part-way through, so the caller can still audit and forget exactly what went (rule 10). A
+    dry run adds nothing to it.
     """
     if not label.lower().startswith(f"{LABEL_PREFIX}_"):
         # Lowercased because `find_owned_collections` matches case-insensitively and `User.label`
@@ -1360,6 +1316,8 @@ def remove_row_collections(
             else:
                 plex.delete_owned_collection(collection, LABEL_PREFIX)
                 logger.info("removed '{}' in '{}' (label {})", display, section.title, label)
+                if gone is not None:
+                    gone.append((str(section.key), display))
     return removed
 
 
@@ -1484,33 +1442,71 @@ def _apply_shortlist_label(plex: PlexClient, collection, username: str, *, group
         )
 
 
-def _create_labelled_collection(
-    plex: PlexClient,
-    section,
-    profile: UserProfile,
-    picks: list[Pick],
-    *,
-    title: str,
-    label: str,
-    display: str,
-    poster: PosterSpec | None = None,
-    artist: PosterArtist | None = None,
-    order_work: list[tuple] | None = None,
-    on_write: Callable[[dict], None] | None = None,
-    plex_sort: str | None = None,
-) -> tuple[str, object, list[int]]:
+def _create_or_remove_stray(plex: PlexClient, section, title: str, create: Callable[[], Any]) -> Any:
+    """Run one collection create; if it raises, delete what Plex made anyway and let the error out.
+
+    A create Plex applies but answers with a timeout or a 5xx hands back nothing to label, and an
+    unlabelled collection is hidden by no share filter. What was there beforehand is noted by ratingKey,
+    so only a collection this create made can be taken: a rebuild creates under a title the old row still
+    holds. The later sweep still covers a create that lands after this re-read.
+
+    A listing that cannot be read beforehand does not stop the create: the clean-up then takes any unlabelled
+    collection of this exact marked title, which is what the sweep would delete anyway.
+    """
+    try:
+        before = {_rating_key(c) for c in section.collections()}
+    except Exception as exc:
+        logger.debug("could not list '{}' before a create ({})", section.title, type(exc).__name__)
+        before = set()
+    try:
+        return create()
+    except Exception:
+        _delete_stray_create(plex, section, title, before)
+        raise
+
+
+def _delete_stray_create(plex: PlexClient, section, title: str, before: set[int]) -> None:
+    """Delete the unlabelled collection titled `title` that appeared since `before`. Never raises: the
+    create's own error is the one the caller has to see."""
+    try:
+        for collection in section.collections():
+            if _rating_key(collection) in before or collection.title != title:
+                continue
+            if not plex.confirm_unlabelled(collection, LABEL_PREFIX):
+                continue
+            plex.delete_owned_collection(collection, LABEL_PREFIX)
+            logger.warning(
+                "'{}' in '{}': the create failed but Plex had made the collection (ratingKey {}); deleted it, "
+                "because it has no label and no share filter could hide it",
+                log_title(title),
+                section.title,
+                _rating_key(collection),
+            )
+    except Exception as exc:
+        logger.error(
+            "'{}' in '{}': the create failed and Shortlist could not check for or delete what it left ({}). "
+            "If Plex made it, other people may see it until the next sweep deletes it.",
+            log_title(title),
+            section.title,
+            _failure_reason(exc),
+        )
+
+
+def _create_labelled_collection(row: _RowWrite) -> tuple[str, object, list[int]]:
     """Create the collection, apply its label, and delete it if the label doesn't stick.
 
-    With `plex_sort` the collection is a smart row over the ids of the picks Plex still holds, sorted by
+    With `row.plex_sort` the collection is a smart row over the ids of the picks Plex still holds, sorted by
     Plex, so it is never queued for the ordering pass.
 
-    A collection with no shortlist_* label is invisible to every lookup we have — all of them key off
-    that prefix — so nothing would ever find it again, no filter could hide it, and it would be
-    visible to everyone forever. Create and label must therefore succeed together or not at all.
+    A collection with no shortlist_* label is invisible to every label lookup, so no share filter can
+    hide it and only the sweep can find it, by its title marker. Create and label therefore succeed
+    together, or the row is deleted here.
     Returns the stored (Plex title-cased) label, the new collection — whose ratingKey is the ledger's
     handle on it, and the only one that survives a title the next run renders differently — and the
     ratingKeys of picks that had vanished from Plex, which the new collection does not hold.
     """
+    plex, section, profile, picks = row.plex, row.section, row.profile, row.picks
+    title, label, display, plex_sort = row.title, row.label, row.display, row.plex_sort
     items, vanished = plex.fetch_items([p.rating_key for p in picks])
     if vanished:
         # Deleted from the library since the picks were made. The row is created from the survivors;
@@ -1520,7 +1516,7 @@ def _create_labelled_collection(
             "{}: {} pick(s) vanished from Plex before '{}' was created: {}",
             profile.username,
             len(vanished),
-            title,
+            display,
             ", ".join(sorted(gone)),
         )
     if picks and not items and vanished:
@@ -1542,12 +1538,18 @@ def _create_labelled_collection(
             f"'{getattr(section, 'title', '?')}' vanished from Plex before the row could be created. "
             "It is not built tonight and the next run rebuilds it"
         )
-    if on_write is not None:
-        on_write({"row": display, "library": section.title, "creating": len(items)})
-    if plex_sort is not None:
-        collection = plex.create_smart_collection(section, title, [item.ratingKey for item in items], plex_sort)
-    else:
-        collection = plex.create_collection(section, title, items)
+    if row.on_write is not None:
+        row.on_write({"row": display, "library": section.title, "creating": len(items)})
+    collection = _create_or_remove_stray(
+        plex,
+        section,
+        title,
+        lambda: (
+            plex.create_smart_collection(section, title, [item.ratingKey for item in items], plex_sort)
+            if plex_sort is not None
+            else plex.create_collection(section, title, items)
+        ),
+    )
     try:
         # BOTH labels in one PUT. A label write costs ~9.3s on a big library whatever it carries,
         # and this row is brand new — it has no labels, so the replace-semantics hazard that
@@ -1559,18 +1561,17 @@ def _create_labelled_collection(
         logger.error("{}: could not label the new row in '{}' — removing it", profile.username, section.title)
         try:
             collection.delete()
-        except Exception:
-            # Two PMS failures back to back. Name the orphan loudly: it is unlabelled, so no
-            # future run can find it, and only a human with this ratingKey can remove it.
-            logger.critical(
-                "{}: ORPHANED COLLECTION — '{}' (ratingKey {}) in '{}' exists with NO shortlist "
-                "label. Shortlist cannot find or remove it and no share filter can hide it. "
-                "Delete it in Plex (find it by ratingKey — the title carries invisible "
-                "characters and will not match a search).",
+        except Exception as exc:
+            # Two PMS failures back to back. The label may still have landed (`stored_label` can raise after
+            # its write), so this does not claim the row has none. The sweep finds it by its title marker.
+            logger.error(
+                "{}: the new row '{}' (ratingKey {}) in '{}' could not be labelled, and Shortlist could not delete it "
+                "({}). If it has no label, other people may see it until the next sweep deletes it.",
                 profile.username,
                 display,
                 getattr(collection, "ratingKey", "?"),
                 section.title,
+                _failure_reason(exc),
             )
         raise
     # Normally a FREE no-op now: the label went on in the create write above, so this sees it in the
@@ -1592,15 +1593,17 @@ def _create_labelled_collection(
             section.title,
             type(e).__name__,
         )
-    if order_work is not None and plex_sort is None:
-        order_work.append((collection, [p.rating_key for p in picks]))
-    apply_poster(plex, collection, poster, profile, picks, library_name=section.title, artist=artist, dry_run=False)
+    if row.order_work is not None and plex_sort is None:
+        row.order_work.append((collection, [p.rating_key for p in picks]))
+    apply_poster(
+        plex, collection, row.poster, profile, picks, library_name=section.title, artist=row.artist, dry_run=False
+    )
     logger.info(
         "{}: delivered '{}' to '{}' ({} items, label {})",
         profile.username,
         display,
         section.title,
-        len(picks),
+        len(items),
         stored,
     )
     return stored, collection, vanished
@@ -1616,12 +1619,11 @@ def _remove_row_duplicates(
     marker: str,
     shared: bool,
     wants_smart: bool,
-    label_prefix: str,
     dry_run: bool,
     who: str,
     audit: list[str],
     claimed_keys: frozenset[int] = frozenset(),
-) -> list[str]:
+) -> None:
     """Delete the other copies of a row, keeping the collection already resolved as the row.
 
     Two shapes leave a second copy of one row in a library, and this one function settles both:
@@ -1669,18 +1671,14 @@ def _remove_row_duplicates(
             NOTHING, instead of every other row of that person in this library.
         shared: Whether this is a shared row, which also clears its unmarked leftovers.
         wants_smart: Whether the row is meant to be a smart row Plex sorts.
-        label_prefix: The label prefix Shortlist owns.
         dry_run: Log the would-be delete and change nothing.
         who: For the log line only.
         audit: The caller's run-wide accumulator (``CollectionDiff.duplicates_removed``). Each title is
             appended the moment its delete returns, because the row's own write comes next and may raise,
-            and then this function's return value never reaches the audit trail (rule 10).
+            and a delete that happened must still reach the audit trail (rule 10). A dry run appends what it
+            would delete. A failed delete is not appended: the duplicate is still on Plex, and the WARNING
+            says why.
         claimed_keys: ratingKeys of this person's other rows in this library, never deleted.
-
-    Returns:
-        The human titles of the collections removed (or, in a dry run, that would be), for this library's
-        ``CollectionDiff.duplicates_removed``. A failed delete is not among them: the duplicate is still on
-        Plex, and the WARNING says why.
     """
     keep_key = _rating_key(keep)
 
@@ -1696,9 +1694,7 @@ def _remove_row_duplicates(
     strays = _other_kind_twins(candidates, keep, title, wants_smart) + (
         _shared_row_leftovers(candidates, marker) if shared else []
     )
-    return _delete_strays(
-        plex, section, strays, title=title, label_prefix=label_prefix, dry_run=dry_run, who=who, audit=audit
-    )
+    _delete_strays(plex, section, strays, title=title, dry_run=dry_run, who=who, audit=audit)
 
 
 def _other_kind_twins(candidates: list, keep, title: str, wants_smart: bool) -> list:
@@ -1719,13 +1715,11 @@ def _delete_strays(
     strays: list,
     *,
     title: str,
-    label_prefix: str,
     dry_run: bool,
     who: str,
     audit: list[str],
-) -> list[str]:
+) -> None:
     """Delete each stray (or log that it would be) and record its title in `audit` as soon as it is gone."""
-    removed: list[str] = []
     for other in strays:
         if dry_run:
             logger.info(
@@ -1737,7 +1731,7 @@ def _delete_strays(
             )
         else:
             try:
-                plex.delete_owned_collection(other, label_prefix)
+                plex.delete_owned_collection(other, LABEL_PREFIX)
             except Exception as exc:
                 # Rule 9: `_failure_reason` keeps the message, which can carry a tokened URL, out of the log.
                 logger.warning(
@@ -1750,9 +1744,7 @@ def _delete_strays(
                     _failure_reason(exc),
                 )
                 continue
-        removed.append(strip_marker(other.title))
         audit.append(strip_marker(other.title))
-    return removed
 
 
 def _find_this_rows_collection(
@@ -1764,6 +1756,7 @@ def _find_this_rows_collection(
     delivered_key: int | None,
     sole_row: bool,
     who: str,
+    claimed_keys: frozenset[int] = frozenset(),
 ) -> Collection | None:
     """Which (if any) of this user's OWNED collections in `section` is this row.
 
@@ -1800,6 +1793,8 @@ def _find_this_rows_collection(
             collections already exclusively theirs.
         delivered_key: The ratingKey the ledger recorded for this row in this library, or None.
         sole_row: Whether this is the only row this user could have in this library.
+        claimed_keys: ratingKeys the ledger gives this person's other rows here. A titled one of those gives
+            way to this row's own ledger collection: the other row is only still wearing this name.
         who: The username, for the log lines only. A run narrates 45 people through this function and
             every one of them can render the same row title, so the log is unreadable without it.
 
@@ -1810,26 +1805,31 @@ def _find_this_rows_collection(
     # Several can carry the title (a switch whose old-row delete failed leaves one of each kind): the ledger's
     # own is the row.
     titled = [c for c in owned if c.title == title]
-    collection = next((c for c in titled if delivered_key and _rating_key(c) == delivered_key), None) or next(
-        iter(titled), None
-    )
-    if collection is None and delivered_key:
-        # The ledger names the exact object this row built here. If it is still under our label, it IS
-        # this row — whatever it is currently called, and however many rows the user has.
-        #
-        # `endswith(marker)` is the same clause the sole_row branch below insists on, and for the same
-        # reason: a pre-marker collection shares its tag with other users, so retitling one would hand
-        # this person exclusive ownership of an object holding several people's picks. The sweep
-        # removes those before delivery, but that guarantee lives in another module — restate it here.
-        collection = next((c for c in owned if _rating_key(c) == delivered_key and c.title.endswith(marker)), None)
-        if collection is not None:
-            logger.debug(
-                "{}: matched '{}' in '{}' by ledger ratingKey {} — retitling in place",
-                who,
-                title,
-                section.title,
-                delivered_key,
-            )
+    # The ledger names the exact object this row built here. If it is still under our label, it IS this
+    # row — whatever it is currently called, and however many rows the user has.
+    #
+    # `endswith(marker)` is the same clause the sole_row branch below insists on, and for the same
+    # reason: a pre-marker collection shares its tag with other users, so retitling one would hand this
+    # person exclusive ownership of an object holding several people's picks. The sweep removes those
+    # before delivery, but that guarantee lives in another module — restate it here.
+    ledgers = None
+    if delivered_key:
+        ledgers = next((c for c in owned if _rating_key(c) == delivered_key and c.title.endswith(marker)), None)
+    unclaimed = [c for c in titled if _rating_key(c) not in claimed_keys]
+    if ledgers in titled:
+        collection = ledgers
+    elif unclaimed:
+        collection = unclaimed[0]
+    else:
+        collection = ledgers or next(iter(titled), None)
+    if collection is not None and collection is ledgers and ledgers not in titled:
+        logger.debug(
+            "{}: matched '{}' in '{}' by ledger ratingKey {} — retitling in place",
+            who,
+            log_title(title),
+            section.title,
+            delivered_key,
+        )
     if collection is None and sole_row and len(owned) == 1 and owned[0].title.endswith(marker):
         # The sole row was renamed by a template change but still carries this account's marker, so
         # its membership is its own: update it in place rather than leave a stale duplicate. Only
@@ -1849,11 +1849,18 @@ def _find_this_rows_collection(
 
 
 def _kept_row_diff(
-    plex: PlexClient, old, display: str, label: str, profile: UserProfile, items: list
+    plex: PlexClient, old, label: str, profile: UserProfile, items: list
 ) -> tuple[CollectionDiff, str, object]:
-    """The result for a row left exactly as it is tonight: no membership write, its label confirmed."""
+    """The result for a row left exactly as it is tonight: no membership write, its label confirmed.
+
+    Recorded under the title Plex holds, not tonight's rendering: the reconcile finds a `{top_seed}` row by its
+    recorded title, and the sort title is built from it.
+    """
     diff = CollectionDiff(
-        kept=[i.title for i in items], collection_title=display, rating_key=_rating_key(old), membership_unchanged=True
+        kept=[i.title for i in items],
+        collection_title=strip_marker(old.title),
+        rating_key=_rating_key(old),
+        membership_unchanged=True,
     )
     diff.delivered_keys = [i.ratingKey for i in items]
     return diff, plex.stored_label(old, label, required=_required_group_labels(profile)), old
@@ -1892,24 +1899,7 @@ def _prefer_wanted_kind(
     return twin or collection
 
 
-def _switch_who_sorts(
-    plex: PlexClient,
-    section,
-    profile: UserProfile,
-    picks: list[Pick],
-    old,
-    *,
-    title: str,
-    label: str,
-    display: str,
-    label_prefix: str,
-    poster: PosterSpec | None,
-    artist: PosterArtist | None,
-    order_work: list[tuple] | None,
-    on_write: Callable[[dict], None] | None,
-    plex_sort: str | None,
-    dry_run: bool,
-) -> tuple[CollectionDiff, str, object | None]:
+def _switch_who_sorts(row: _RowWrite, old) -> tuple[CollectionDiff, str, object | None]:
     """A row that is hand-picked while Plex should sort it, or smart while Shortlist should: rebuild it.
 
     A dry run says so and writes nothing. A real run creates and labels the new row first and deletes the old
@@ -1921,14 +1911,15 @@ def _switch_who_sorts(
     row cannot be created empty, labelled and then filled. A smart row created with a blank or non-matching id
     list holds no titles, and a later PUT of real ids to it is refused with HTTP 400 (measured 2026-12-13).
     """
-    sorter = "Plex" if plex_sort is not None else "Shortlist"
+    plex, section, profile, picks, display = row.plex, row.section, row.profile, row.picks, row.display
+    sorter = "Plex" if row.plex_sort is not None else "Shortlist"
     diff = CollectionDiff(added=[p.title for p in picks], collection_title=display, created=True)
-    if dry_run:
+    if row.dry_run:
         logger.info(
             "[dry-run] {}: would rebuild '{}' in '{}' so {} sorts it", profile.username, display, section.title, sorter
         )
-        apply_poster(plex, old, poster, profile, picks, library_name=section.title, artist=artist, dry_run=True)
-        return diff, label, old
+        apply_poster(plex, old, row.poster, profile, picks, library_name=section.title, artist=row.artist, dry_run=True)
+        return diff, row.label, old
     try:
         old_items = old.items()
     except Exception as exc:  # the audit loses what the old row held; the rebuild itself does not need it
@@ -1947,22 +1938,7 @@ def _switch_who_sorts(
     )
     reasons: list[str] = []
     rebuilt = _rebuild_under_name(
-        plex,
-        section,
-        profile,
-        picks,
-        old,
-        title=title,
-        label=label,
-        display=display,
-        label_prefix=label_prefix,
-        poster=poster,
-        artist=artist,
-        order_work=order_work,
-        on_write=on_write,
-        plex_sort=plex_sort,
-        removed=[i.title for i in old_items if i.ratingKey not in wanted],
-        on_failure=reasons.append,
+        row, old, removed=[i.title for i in old_items if i.ratingKey not in wanted], on_failure=reasons.append
     )
     if rebuilt is not None:
         return rebuilt
@@ -1974,52 +1950,27 @@ def _switch_who_sorts(
         sorter,
         reasons[0],
     )
-    return _kept_row_diff(plex, old, display, label, profile, old_items)
+    return _kept_row_diff(plex, old, row.label, profile, old_items)
 
 
-def _create_row(
-    plex: PlexClient,
-    section,
-    profile: UserProfile,
-    picks: list[Pick],
-    *,
-    title: str,
-    label: str,
-    display: str,
-    poster: PosterSpec | None,
-    artist: PosterArtist | None,
-    order_work: list[tuple] | None,
-    on_write: Callable[[dict], None] | None,
-    plex_sort: str | None,
-    dry_run: bool,
-) -> tuple[CollectionDiff, str, object | None]:
+def _create_row(row: _RowWrite) -> tuple[CollectionDiff, str, object | None]:
     """Create this row's collection in a library that has none of its own, labelled and in pick order."""
+    plex, section, profile, picks = row.plex, row.section, row.profile, row.picks
     wanted_titles = [p.title for p in picks]
-    diff = CollectionDiff(added=wanted_titles, collection_title=display, created=True)
-    if dry_run:
+    diff = CollectionDiff(added=wanted_titles, collection_title=row.display, created=True)
+    if row.dry_run:
         logger.info(
             "[dry-run] {}: would create '{}' in '{}' with {} items",
             profile.username,
-            display,
+            row.display,
             section.title,
             len(picks),
         )
-        apply_poster(plex, None, poster, profile, picks, library_name=section.title, artist=artist, dry_run=True)
-        return diff, label, None
-    stored, collection, vanished = _create_labelled_collection(
-        plex,
-        section,
-        profile,
-        picks,
-        title=title,
-        label=label,
-        display=display,
-        poster=poster,
-        artist=artist,
-        order_work=order_work,
-        on_write=on_write,
-        plex_sort=plex_sort,
-    )
+        apply_poster(
+            plex, None, row.poster, profile, picks, library_name=section.title, artist=row.artist, dry_run=True
+        )
+        return diff, row.label, None
+    stored, collection, vanished = _create_labelled_collection(row)
     diff.rating_key = _rating_key(collection)
     diff.delivered_keys = [p.rating_key for p in picks if p.rating_key not in set(vanished)]
     if vanished:
@@ -2047,7 +1998,6 @@ def _deliver_one(
     claimed_keys: frozenset[int] = frozenset(),
     dry_run: bool,
     duplicates_audit: list[str],
-    label_prefix: str = LABEL_PREFIX,
     poster: PosterSpec | None = None,
     artist: PosterArtist | None = None,
     order_work: list[tuple] | None = None,
@@ -2118,14 +2068,13 @@ def _deliver_one(
     label = wanted_label
     owned = plex.find_owned_collections(section, label)
     collection = _find_this_rows_collection(
-        plex, section, owned, title, marker, delivered_key, sole_row, profile.username
+        plex, section, owned, title, marker, delivered_key, sole_row, profile.username, claimed_keys
     )
     collection = _prefer_wanted_kind(
         plex, section, owned, collection, title, wants_smart=plex_sort is not None, claimed_keys=claimed_keys
     )
-    removed_duplicates: list[str] = []
     if collection is not None:
-        removed_duplicates = _remove_row_duplicates(
+        _remove_row_duplicates(
             plex,
             section,
             owned,
@@ -2134,7 +2083,6 @@ def _deliver_one(
             marker=marker,
             shared=label.lower().startswith(SHARED_LABEL_PREFIX.lower()),
             wants_smart=plex_sort is not None,
-            label_prefix=label_prefix,
             dry_run=dry_run,
             who=profile.username,
             audit=duplicates_audit,
@@ -2150,41 +2098,26 @@ def _deliver_one(
         # row its own collection and leave that one be.
         collection = None
 
+    row = _RowWrite(
+        plex=plex,
+        section=section,
+        profile=profile,
+        picks=picks,
+        title=title,
+        label=label,
+        display=display,
+        poster=poster,
+        artist=artist,
+        order_work=order_work,
+        on_write=on_write,
+        plex_sort=plex_sort,
+        dry_run=dry_run,
+    )
     if collection is None:
-        return _create_row(
-            plex,
-            section,
-            profile,
-            picks,
-            title=title,
-            label=label,
-            display=display,
-            poster=poster,
-            artist=artist,
-            order_work=order_work,
-            on_write=on_write,
-            plex_sort=plex_sort,
-            dry_run=dry_run,
-        )
+        return _create_row(row)
 
     if is_smart(collection) != (plex_sort is not None):
-        return _switch_who_sorts(
-            plex,
-            section,
-            profile,
-            picks,
-            collection,
-            title=title,
-            label=label,
-            display=display,
-            label_prefix=label_prefix,
-            poster=poster,
-            artist=artist,
-            order_work=order_work,
-            on_write=on_write,
-            plex_sort=plex_sort,
-            dry_run=dry_run,
-        )
+        return _switch_who_sorts(row, collection)
 
     existing_items = cast(
         "list[Any]", collection.items()
@@ -2203,10 +2136,6 @@ def _deliver_one(
         removed=[i.title for i in existing_items if i.ratingKey not in wanted_set],
         kept=[title_by_key.get(k, str(k)) for k in wanted_keys if k in current_keys],
         collection_title=display,  # the human title: the marker is Plex's business, not the owner's
-        # This library's share of what `duplicates_audit` already holds, for its breakdown entry. Only this
-        # branch can carry any: the cleanup runs solely when a collection was RESOLVED, which is what
-        # sends us down this path.
-        duplicates_removed=list(removed_duplicates),
     )
     # A Plex-sorted row's sort can change with no membership change, which would otherwise leave no trace.
     sort_note = ""
@@ -2243,23 +2172,7 @@ def _deliver_one(
         )
         if outcome == REBUILD:
             reasons: list[str] = []
-            rebuilt = _rebuild_under_name(
-                plex,
-                section,
-                profile,
-                picks,
-                collection,
-                title=title,
-                label=label,
-                display=display,
-                label_prefix=label_prefix,
-                poster=poster,
-                artist=artist,
-                order_work=order_work,
-                on_write=on_write,
-                plex_sort=plex_sort,
-                on_failure=reasons.append,
-            )
+            rebuilt = _rebuild_under_name(row, collection, on_failure=reasons.append)
             if rebuilt is not None:
                 return rebuilt
             _log_kept(
@@ -2331,7 +2244,7 @@ def _deliver_one(
             display,
             section.title,
         )
-        return _kept_row_diff(plex, collection, display, label, profile, existing_items)
+        return _kept_row_diff(plex, collection, label, profile, existing_items)
     if on_write is not None and (add_items or to_remove_count):
         on_write({"row": display, "library": section.title, "adding": len(add_items), "removing": to_remove_count})
     try:
@@ -2370,20 +2283,8 @@ def _deliver_one(
             display,
             section.title,
         )
-        plex.delete_owned_collection(collection, label_prefix)
-        stored, collection, vanished = _create_labelled_collection(
-            plex,
-            section,
-            profile,
-            picks,
-            title=title,
-            label=label,
-            display=display,
-            poster=poster,
-            artist=artist,
-            order_work=order_work,
-            on_write=on_write,
-        )
+        plex.delete_owned_collection(collection, LABEL_PREFIX)
+        stored, collection, vanished = _create_labelled_collection(row)
         diff.rating_key = _rating_key(collection)
         diff.delivered_keys = [p.rating_key for p in picks if p.rating_key not in set(vanished)]
         if vanished:
@@ -2406,7 +2307,7 @@ def _deliver_one(
         profile.username,
         display,
         section.title,
-        len(picks),
+        len(wanted_keys),
         stored,
         sort_note,
     )
@@ -2545,7 +2446,9 @@ def sweep_broken_rows(
                     log_title(collection.title),
                 )
                 continue
-            orphan_slug = slug_by_marker.get(collection.title[-64:]) or f"orphan:{marker_account(collection.title)}"
+            orphan_slug = (
+                slug_by_marker.get(collection.title[-MARKER_LENGTH:]) or f"orphan:{marker_account(collection.title)}"
+            )
             if is_name_freeing_helper(collection.title):
                 # Stopped between the helper's rename and its label: not a row of this person's either.
                 orphan_slug = f"{FREED_NAME_HELPER_KEY}{orphan_slug}"

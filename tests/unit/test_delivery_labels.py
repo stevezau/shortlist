@@ -21,6 +21,14 @@ from tests.unit.delivery_support import (
 )
 
 
+def _one_library_plex(movies: MagicMock) -> MagicMock:
+    plex = MagicMock(spec=PlexClient)
+    plex.sections.return_value = [movies]
+    plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
+    plex.find_owned_collections.return_value = []
+    return _labelling_plex_mock(plex)
+
+
 class TestTheConstantLabel:
     """Every row carries a constant `shortlist` label beside its `shortlist_<user>` one.
 
@@ -29,19 +37,11 @@ class TestTheConstantLabel:
     the moment somebody joins or leaves. This one never changes, so it is a single entry forever.
     """
 
-    def _plex(self, movies):
-        plex = MagicMock(spec=PlexClient)
-        plex.fetch_items.return_value = ([], [])
-        plex.sections.return_value = [movies]
-        plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
-        plex.find_owned_collections.return_value = []
-        return _labelling_plex_mock(plex)
-
     def test_the_owner_label_is_still_applied_and_is_what_delivery_reports(self, engine_config: EngineConfig, movies):
         """The constant label is ADDITIVE. If it ever replaced the per-user one, every other
         account's `label!=shortlist_<user>` exclude would stop matching and the row would be visible
         to the whole server — the leak this app exists to prevent."""
-        plex = self._plex(movies)
+        plex = _one_library_plex(movies)
 
         _diff, stored = deliver_rows(plex, make_profile(), picks(), engine_config)
 
@@ -61,7 +61,7 @@ class TestTheConstantLabel:
         carries none of that: without it a co-managing tool merely keeps reordering this one row. So
         its failure must not reach that delete, or a cosmetic label would start destroying rows.
         """
-        plex = self._plex(movies)
+        plex = _one_library_plex(movies)
         # Keep the honest labelling for the OWNER label and fail only the constant one. Replacing
         # `stored_label` wholesale left the owner label off the collection, so `_apply_shortlist_label`
         # tripped its own guard and returned before ever writing — the swallow this test exists for
@@ -102,8 +102,6 @@ class TestTheConstantLabel:
         from shortlist.engine.delivery import _apply_shortlist_label
 
         plex = MagicMock(spec=PlexClient)
-
-        plex.fetch_items.return_value = ([], [])
         blind = MagicMock()
         blind.title = "✨ Movies Picked for You"
         blind.labels = []  # Plex answered, and said this row has no labels at all
@@ -117,8 +115,6 @@ class TestTheConstantLabel:
         from shortlist.engine.delivery import _apply_shortlist_label
 
         plex = MagicMock(spec=PlexClient)
-
-        plex.fetch_items.return_value = ([], [])
         collection = MagicMock()
         collection.title = "✨ Movies Picked for You"
         collection.labels = [SimpleNamespace(tag="Shortlist_sarah")]
@@ -133,8 +129,6 @@ class TestTheConstantLabel:
         from shortlist.engine.delivery import _apply_shortlist_label
 
         plex = MagicMock(spec=PlexClient)
-
-        plex.fetch_items.return_value = ([], [])
         collection = MagicMock()
         collection.title = "✨ Movies Picked for You"
         collection.labels = [SimpleNamespace(tag="Shortlist_sarah"), SimpleNamespace(tag="Shortlist")]
@@ -177,29 +171,34 @@ class TestTheOwnerPrefixIsLoadBearing:
         assert "" not in owned, "an empty slug here becomes `label!=Shortlist` on every share filter"
         assert owned["sarah"].label == "Shortlist_sarah"
 
-    def test_sweep_reads_the_owner_from_the_real_label_not_the_constant_one(self, engine_config, movies):
+    @pytest.mark.parametrize(
+        ("well_typed", "title"),
+        [
+            pytest.param(False, "✨ Movies Picked for You" + row_marker(100), id="wrong-type"),
+            pytest.param(True, "✨ Movies Picked for You", id="shares-a-tag"),
+        ],
+    )
+    def test_sweep_reads_the_owner_from_the_real_label_not_the_constant_one(
+        self, engine_config: EngineConfig, movies, well_typed: bool, title: str
+    ):
         """`sweep_broken_rows` is the OTHER path that turns a label into an owner and then DELETES.
 
         Driven through the real function: a row carrying the constant label FIRST must still be
-        attributed to sarah. An empty slug here belongs to nobody, which is what that path removes.
+        attributed to sarah. An empty slug has no marker, so a shared-tag row would be left in place.
         """
         from shortlist.engine.delivery import sweep_broken_rows
 
         collection = MagicMock()
-        collection.title = "✨ Movies Picked for You" + row_marker(100)
-        collection.ratingKey = 9001
+        collection.title = title
         collection.labels = [SimpleNamespace(tag="Shortlist"), SimpleNamespace(tag="Shortlist_sarah")]
+        movies.collections.return_value = [collection]
         plex = MagicMock(spec=PlexClient)
-        plex.fetch_items.return_value = ([], [])
         plex.sections.return_value = [movies]
-        plex.owned_collections.return_value = {}
-        plex._section_collections = lambda _s: [collection]
-        plex.matches_section.return_value = True
+        plex.matches_section.return_value = well_typed
 
-        swept = sweep_broken_rows(plex, engine_config, dry_run=True)
+        swept = sweep_broken_rows(plex, engine_config, markers={"sarah": row_marker(100)}, dry_run=True)
 
-        assert "" not in swept, "an empty owner slug is a deletion candidate and must never appear"
-        assert set(swept) <= {"sarah"}, "a row is attributed to its OWNER, never to the constant label"
+        assert swept == {"sarah": [title]}, "a row is attributed to its OWNER, never to the constant label"
 
 
 class TestTheConstantLabelCannotSelectEveryRow:
@@ -212,8 +211,6 @@ class TestTheConstantLabelCannotSelectEveryRow:
         from shortlist.engine.delivery import remove_row_collections
 
         plex = MagicMock(spec=PlexClient)
-
-        plex.fetch_items.return_value = ([], [])
         plex.sections.return_value = [movies]
         plex.find_owned_collections.return_value = [MagicMock(title="✨ Movies Picked for You")]
 
@@ -233,35 +230,25 @@ class TestTheConstantLabelCannotSelectEveryRow:
         from shortlist.engine.delivery import reset_row_posters
 
         plex = MagicMock(spec=PlexClient)
-
-        plex.fetch_items.return_value = ([], [])
         plex.sections.return_value = [movies]
 
         assert reset_row_posters(plex, engine_config, label="shortlist", displays=None, dry_run=False) == []
         plex.find_owned_collections.assert_not_called()
 
     def test_they_still_accept_the_title_cased_label_plex_actually_stores(self, engine_config: EngineConfig, movies):
-        """The other half of the guard, and the half that was wrong.
-
-        `User.label` holds Plex's title-cased `Shortlist_sarah`, so a case-SENSITIVE
-        `startswith("shortlist_")` rejects a legitimate caller — and both of these return `[]` on
-        rejection, which is indistinguishable from "nothing matched". A rename would leave the row
-        under its old title and a poster reset would leave the old artwork, with a warning in the log
-        and no error anywhere the operator looks. Removal already had the `.lower()`; these two were
-        edited in the same commit and did not.
+        """`User.label` holds Plex's title-cased `Shortlist_sarah`, so a case-SENSITIVE
+        `startswith("shortlist_")` would reject a legitimate caller. `reset_row_posters` returns `[]` on
+        rejection, which reads like "nothing matched", and the old artwork would stay.
         """
         from shortlist.engine.delivery import reset_row_posters
 
         plex = MagicMock(spec=PlexClient)
-
-        plex.fetch_items.return_value = ([], [])
         plex.sections.return_value = [movies]
         plex.find_owned_collections.return_value = []
 
         reset_row_posters(plex, engine_config, label="Shortlist_sarah", displays=None, dry_run=True)
 
-        # Reached the search rather than being turned away at the door — asserted per function, since
-        # one of the two passing would otherwise hide the other failing.
+        # Reached the search rather than being turned away at the door.
         assert plex.find_owned_collections.call_count == 1
         assert {c.args[1] for c in plex.find_owned_collections.call_args_list} == {"Shortlist_sarah"}
 
@@ -273,7 +260,6 @@ class TestTheDiffReportsWhatLandedNotWhatWasAsked:
     run says it delivered it" is exactly what plex-safety rule 10 exists to make answerable."""
 
     def test_a_vanished_pick_is_not_reported_as_added(self, engine_config: EngineConfig):
-        from shortlist.engine.delivery import deliver_rows
         from shortlist.engine.models import RowSpec
 
         movies = _section("Movies", "movie", "1")
@@ -289,7 +275,7 @@ class TestTheDiffReportsWhatLandedNotWhatWasAsked:
         gone = Pick(2, 202, "Deleted Since", rank=2, reason="r", media_type=MediaType.MOVIE)
         breakdown = []
 
-        reports = deliver_rows(
+        diff, _ = deliver_rows(
             plex,
             make_profile(),
             [alive, gone],
@@ -301,11 +287,8 @@ class TestTheDiffReportsWhatLandedNotWhatWasAsked:
             breakdown=breakdown,
         )
 
-        # `deliver_rows` returns (diff, label) — the diff is what the run report and the stats read.
-        diff = reports[0] if isinstance(reports, tuple) else reports
-        added = diff.added if hasattr(diff, "added") else diff[0].added
-        assert "Still Here" in added
-        assert "Deleted Since" not in added, "the run must not claim it delivered a title Plex dropped"
+        assert "Still Here" in diff.added
+        assert "Deleted Since" not in diff.added, "the run must not claim it delivered a title Plex dropped"
         assert [p["rating_key"] for p in breakdown[0]["picks"]] == [101], "watch membership must use actual delivery"
 
 
@@ -342,18 +325,10 @@ class TestGroupLabelsOnNewRows:
     """Once share filters are trimmed, a coded person's group labels are the only thing hiding a new row from
     some accounts. They go on in the same write as the person label, and a row without them does not live."""
 
-    def _plex(self, movies):
-        plex = MagicMock(spec=PlexClient)
-        plex.fetch_items.return_value = ([], [])
-        plex.sections.return_value = [movies]
-        plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
-        plex.find_owned_collections.return_value = []
-        return _labelling_plex_mock(plex)
-
     def test_a_coded_persons_new_row_gets_all_seven_in_the_person_label_write(
         self, engine_config: EngineConfig, movies
     ):
-        plex = self._plex(movies)
+        plex = _one_library_plex(movies)
 
         deliver_rows(plex, make_profile(group_code=5), picks(), engine_config)
 
@@ -364,8 +339,15 @@ class TestGroupLabelsOnNewRows:
         assert creating[0].kwargs["extra"] == LABEL_PREFIX
 
     def test_a_new_row_whose_group_labels_fail_is_deleted(self, engine_config: EngineConfig, movies):
-        plex = self._plex(movies)
-        plex.stored_label.side_effect = RuntimeError("label 'shortlistgroup_0_1' did not persist")
+        plex = _one_library_plex(movies)
+        labelling = plex.stored_label.side_effect
+
+        def group_labels_do_not_persist(collection, label, *, required=(), extra=None):
+            if required:
+                raise RuntimeError("label 'shortlistgroup_0_1' did not persist")
+            return labelling(collection, label, extra=extra)
+
+        plex.stored_label.side_effect = group_labels_do_not_persist
 
         with pytest.raises(RuntimeError, match="did not persist"):
             deliver_rows(plex, make_profile(group_code=5), picks(), engine_config)
@@ -373,7 +355,7 @@ class TestGroupLabelsOnNewRows:
         plex.create_collection.return_value.delete.assert_called_once()
 
     def test_the_rename_helper_carries_the_owners_code(self, engine_config: EngineConfig, movies):
-        plex = self._plex(movies)
+        plex = _one_library_plex(movies)
         collection = MagicMock()
 
         _reclaim_orphaned_name(
@@ -392,7 +374,7 @@ class TestGroupLabelsOnNewRows:
         assert call.kwargs["required"] == row_group_labels(9)
 
     def test_an_uncoded_person_and_a_shared_row_get_no_group_labels(self, engine_config: EngineConfig, movies):
-        plex = self._plex(movies)
+        plex = _one_library_plex(movies)
 
         deliver_rows(plex, make_profile(), picks(), engine_config)
         deliver_rows(plex, make_profile(username="Everyone", account_id=0), picks(), engine_config)

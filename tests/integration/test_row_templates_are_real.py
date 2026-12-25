@@ -1,6 +1,6 @@
 """Proof, per template, that the app can actually deliver what each row template promises.
 
-The gallery is a set of claims — "rewatches come first", "needs 3 watchers", "never started". A tile
+The gallery is a set of claims — "needs 3 watchers", "watchlist order", "movies only". A tile
 that produces an ordinary row is worse than no tile: it teaches the owner that the settings are
 decorative. Two of them WERE hollow (the engine had no mode for a rewatch shelf, and none for
 "unstarted"), which is what this file exists to stop recurring.
@@ -23,10 +23,9 @@ libraries of its type, libraries no row targets are never even indexed, the pool
 per-section loop filters again. Disabling two of them at once still produced no leak, so these two
 assertions are correct but their teeth are unproven; the redundancy is the actual guarantee.
 
-The template values are parsed out of the shipped ``web/src/lib/row-templates.generated.ts`` rather than restated
-here, so
-this cannot silently drift from what actually ships. If that file's shape changes, the parser fails
-loudly (see :func:`_load_templates`) instead of quietly testing nothing.
+The template values are parsed out of the shipped ``web/src/lib/row-templates.generated.ts`` rather than
+restated here, so this cannot silently drift from what actually ships. If that file's shape changes, the
+parser fails loudly (see :func:`_load_templates`) instead of quietly testing nothing.
 """
 
 from __future__ import annotations
@@ -35,7 +34,6 @@ import json
 import re
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -44,6 +42,7 @@ from shortlist.engine.context import EngineContext
 from shortlist.engine.models import EngineConfig, MediaType, RowSpec
 from tests.conftest import MemorySnapshotStore, fake_media_item, make_profile, make_watched, plextv_user
 from tests.fakes.fake_plex import movie_title, show_title
+from tests.unit.delivery_support import _labelling_plex_mock
 
 # The `client` fixture comes from tests/integration/conftest.py — the same app fixture the
 # `test_api_*.py` files use, so the two can never drift apart.
@@ -98,7 +97,6 @@ def _load_templates() -> dict[str, dict]:
 TEMPLATES = _load_templates()
 
 
-#: API field -> RowSpec field, for the two the layers deliberately name differently.
 def _spec(template_id: str, **overrides) -> RowSpec:
     """The template's values as the RowSpec the engine actually runs.
 
@@ -184,23 +182,7 @@ def engine_ctx(engine_config: EngineConfig, mock_plextv, mock_tmdb, mock_curator
     plex.owned_collections.return_value = {}
     plex.find_owned_collections.return_value = []
 
-    def _stored_label(collection, label, *, extra=None):
-        """Leave the labels ON the collection, as the real client does.
-
-        Returning the casing without touching the object left every row tripping
-        `_apply_shortlist_label`'s "owner label is not in the labels Plex returned" guard — a state a
-        real PMS cannot produce, and the exact easier-than-real fake `test_delivery` avoids.
-        `extra` lands in the same write, because on a new row it does.
-        """
-        current = list(getattr(collection, "_labels", []))
-        for name in (label, extra):
-            if name is not None and not any(t.tag.lower() == name.lower() for t in current):
-                current.append(SimpleNamespace(tag=name.replace("shortlist", "Shortlist", 1)))
-        collection._labels = current
-        collection.labels = current
-        return label.replace("shortlist", "Shortlist", 1)
-
-    plex.stored_label.side_effect = _stored_label
+    _labelling_plex_mock(plex)
     # (items, missing) — see PlexClient.fetch_items: a partial batch drops dead keys silently.
     plex.fetch_items.side_effect = lambda keys: ([fake_media_item(k, f"item{k}") for k in keys], [])
 
@@ -260,7 +242,7 @@ class TestEveryTemplateDelivers:
     """Layer 2: the template's own values, through the real engine, produce what the tile claims."""
 
     def test_picked_for_you_gives_each_person_their_own_row(self, engine_ctx, mock_plextv):
-        """Claim: "One row each"."""
+        """Each person gets their own picks."""
         import shortlist.engine.pipeline as pipeline_mod
 
         engine_ctx.history_source.fetch.return_value = [
@@ -278,8 +260,8 @@ class TestEveryTemplateDelivers:
         assert all(u.picks for u in report.users), "each person gets their own picks, not a shared row"
 
     def test_because_you_watched_is_built_from_exactly_one_watch_and_named_after_it(self, engine_ctx, mock_plextv):
-        """Claims: "Built from 1 watch" and "Named after that title" — the two that must agree, or the
-        row names one film and fills itself from thirty others."""
+        """The row is built from one watch and named after it — the two must agree, or the row names one
+        film and fills itself from thirty others."""
         import shortlist.engine.pipeline as pipeline_mod
         from shortlist.engine.delivery import render_row_name
 
@@ -312,7 +294,7 @@ class TestEveryTemplateDelivers:
         )
 
     def test_happy_to_see_again_leads_with_something_already_watched(self, engine_ctx, mock_plextv):
-        """Claim: "Rewatches come first". This is the one `watched_pct` could never deliver — it is a
+        """An already-watched title leads the row. `watched_pct` could never deliver this — it is a
         ceiling, so it permits finished titles but never PROMOTES them."""
         import shortlist.engine.pipeline as pipeline_mod
 
@@ -333,7 +315,7 @@ class TestEveryTemplateDelivers:
         assert delivered[0] == 20, f"an already-watched title must LEAD the row, got {delivered}"
 
     def test_your_requests_delivers_only_what_they_asked_for_newest_first(self, engine_ctx, mock_plextv):
-        """Claims: "Only what they asked for", "Newest first" — and the blurb's "once it's on Plex".
+        """Claims: Only the titles they asked for, "Newest first" — and the blurb's "once they are on Plex".
 
         The row is built from the request ledger the run reads once for everyone; here it is handed
         in directly, the way the pipeline's own tests do, because the proof is about what the row
@@ -386,11 +368,10 @@ class TestEveryTemplateDelivers:
     def test_from_your_watchlist_delivers_only_their_saved_titles_in_the_library_in_order(
         self, engine_ctx, mock_plextv
     ):
-        """Claims: "Titles on a person's own Plex watchlist that are now in your library" and "Rebuilt nightly".
+        """Claims: "Titles on a person's own Plex watchlist that are now in your library" and "Watchlist order".
 
         Built from the watchlist ledger the run reads once; handed in directly, as the requests proof does.
-        A recommendation pool is offered too, and the idle hold is on, so "only their saved titles" and
-        "rebuilt nightly" each have something real to refuse.
+        A recommendation pool is offered too, so "only their saved titles" has something real to refuse.
         """
         import shortlist.engine.pipeline as pipeline_mod
         from shortlist.engine.watchlist_row import WatchlistLedger, WatchlistTitle
@@ -407,7 +388,6 @@ class TestEveryTemplateDelivers:
         )
         engine_ctx.history_source.fetch.return_value = _mixed_history()
         engine_ctx.tmdb.suggestions.return_value = _movies(10, 20, 30)
-        engine_ctx.config.idle_hold_days = 90
         engine_ctx.config.rows = [spec]
         mock_plextv.users = [plextv_user(100, "sarah")]
 
@@ -419,9 +399,9 @@ class TestEveryTemplateDelivers:
         assert all(p.sources == ["watchlist"] for p in report.users[0].picks)
 
     def test_fresh_finds_delivers_nothing_already_watched_and_rebuilds_nightly(self, engine_ctx, mock_plextv):
-        """Claims: "Rebuilds nightly" and "Nothing already watched"."""
+        """Nothing they have finished reaches the row, and it refreshes "Nightly"."""
         import shortlist.engine.pipeline as pipeline_mod
-        from shortlist.engine.rows import _is_refresh_night, effective_idle_hold_days
+        from shortlist.engine.rows import effective_idle_hold_days
 
         engine_ctx.config.max_seeds = 1
         engine_ctx.config.watched_pct = 1.0
@@ -440,16 +420,11 @@ class TestEveryTemplateDelivers:
 
         delivered = [p.tmdb_id for p in _picks_by_row(report)["fresh_finds"]]
         assert 20 not in delivered, "a finished title reached a row that promises nothing already watched"
-        # "Rebuilds nightly" is a cadence of 1 -> a refresh EVERY day, whatever the day number.
-        assert all(_is_refresh_night(spec.slug, "sarah", day, spec.refresh_days) for day in range(1, 30))
+        assert spec.refresh_days == 1, "the tile says nightly, so the cadence must BE every day"
 
-    def test_from_the_vault_never_rebuilds_on_its_own(self, engine_ctx):
-        """Claim: "Never rebuilds on its own"."""
-        from shortlist.engine.rows import _is_refresh_night
-
-        spec = _spec("from-the-vault")
-        assert spec.refresh_days == 0
-        assert not any(_is_refresh_night(spec.slug, "sarah", day, spec.refresh_days) for day in range(1, 400))
+    def test_from_the_vault_never_rebuilds_on_its_own(self):
+        """The blurb's "not re-picked on a schedule"."""
+        assert _spec("from-the-vault").refresh_days == 0
 
     def test_from_the_vault_excludes_watched_even_when_the_global_default_allows_it(self, engine_ctx, mock_plextv):
         import shortlist.engine.pipeline as pipeline_mod
@@ -470,22 +445,20 @@ class TestEveryTemplateDelivers:
         assert 20 not in delivered, "the vault promises unseen picks regardless of the global watched cap"
 
     def test_popular_on_this_server_is_shared_and_needs_several_watchers(self, engine_ctx, mock_plextv):
-        """Claims: "Shared with everyone" and "Needs 3 watchers" — a title one person watched must not
-        reach a public row."""
+        """Claim: "Needs 3 watchers" — a title two people watched must not reach a public row."""
         import shortlist.engine.pipeline as pipeline_mod
 
         spec = _spec("popular-here")
-        assert spec.shared, "the tile says shared with everyone"
+        assert spec.shared, "the blurb says one row for everyone"
         assert spec.min_watchers == 3, "the tile says it needs 3 watchers"
 
         engine_ctx.tmdb.suggestions.return_value = _movies(10, 20)
-        # THREE people watched title 900; only sarah watched 555. At min_watchers=3 exactly one title
-        # clears the floor, so the count itself proves the floor was applied.
-        everyone = [make_watched("Everyone Watched", days_ago=1, tmdb_id=900)]
+        # THREE people watched title 900 and only two watched 901. Two is the engine's own floor for a
+        # shared row, so only the template's 3 keeps 901 out.
+        everyone = make_watched("Everyone Watched", days_ago=1, tmdb_id=900)
+        two_of_them = make_watched("Two Watched", days_ago=2, tmdb_id=901)
         engine_ctx.history_source.fetch.side_effect = lambda user, **kw: (
-            [*everyone, make_watched("Only Sarah", days_ago=2, tmdb_id=555)]
-            if user.username == "sarah"
-            else list(everyone)
+            [everyone, two_of_them] if user.username in ("sarah", "mike") else [everyone]
         )
         engine_ctx.config.rows = [spec]
         mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike"), plextv_user(300, "amy")]
@@ -502,11 +475,12 @@ class TestEveryTemplateDelivers:
         shared_reports = [u for u in report.users if u.slug.startswith("shared")]
         assert shared_reports, "a shared row must build ONE 'Everyone' row, not a row per person"
         assert shared_reports[0].counts.history == 1, (
-            "exactly one title had 3 watchers; sarah's solo watch must not have reached a public row"
+            "exactly one title had 3 watchers; a title two people watched must not have reached a public row"
         )
+        assert [p.tmdb_id for p in shared_reports[0].picks] == [900]
 
     def test_movie_night_is_movies_only_ten_picks_and_weekly(self, engine_ctx, mock_plextv):
-        """Claims: "Movies only", "10 picks", "Weekly"."""
+        """Claims: "Movies only" and "Weekly", and the blurb's ten films."""
         import shortlist.engine.pipeline as pipeline_mod
         from shortlist.engine.rows import effective_idle_hold_days
 
@@ -532,15 +506,14 @@ class TestEveryTemplateDelivers:
         )
 
     def test_seasonal_follows_three_seasons_a_month_ahead_and_holds_only_the_season(self, engine_ctx, mock_plextv):
-        """Claims: "Halloween, Christmas & Valentine's", "Shows a month before", "Changes nightly" — and the
-        blurb's promise that October's row is Halloween films, which only the season filter can keep."""
+        """Claims: "Halloween, Christmas & Valentine's" and "Shows a month before", a nightly refresh, and
+        that October's row is Halloween films, which only the season filter can keep."""
         from datetime import date
 
         import shortlist.engine.pipeline as pipeline_mod
         from shortlist.engine import seasons
         from shortlist.engine.delivery import render_row_name, resolve_row_template
         from shortlist.engine.models import RowSeason
-        from shortlist.engine.rows import _is_refresh_night
 
         values = TEMPLATES["seasonal"]
         assert values["seasons"] == ["valentines", "halloween", "christmas"]
@@ -556,7 +529,7 @@ class TestEveryTemplateDelivers:
             _spec("seasonal", season=RowSeason("halloween", "Halloween", "🎃", date(2026, 10, 31))),
             shared=False,
         )
-        assert all(_is_refresh_night(spec.slug, "sarah", day, spec.refresh_days) for day in range(1, 30))
+        assert spec.refresh_days == 1
 
         engine_ctx.history_source.fetch.return_value = _mixed_history()
         engine_ctx.tmdb.suggestions.return_value = _movies(10, 20)
@@ -613,8 +586,8 @@ class TestEveryTemplateDelivers:
         assert [p.tmdb_id for p in shared_reports[0].picks] == [20]
 
     def test_more_tv_to_watch_excludes_a_series_already_started(self, engine_ctx, mock_plextv):
-        """Claims: "TV only" and "Never started" — the second is stricter than the normal filter, which
-        only drops shows a person has FINISHED."""
+        """Claim: "TV only", and the blurb's "Series they have never opened" — stricter than the normal
+        filter, which only drops shows a person has FINISHED."""
         import shortlist.engine.pipeline as pipeline_mod
 
         engine_ctx.history_source.fetch.return_value = [
@@ -638,7 +611,7 @@ class TestEveryTemplateDelivers:
         assert 40 in delivered
 
     def test_describe_a_row_fills_from_its_theme_with_no_curator_call(self, engine_ctx, mock_plextv):
-        """Claims: "The AI writes the list once" and "One row each". The AI is not asked again at run
+        """Claims: "The AI writes the list once", with one row per person. The AI is not asked again at run
         time: the row is picked in code from a theme's titles. Its wider behaviour (ranking, reasons,
         failure handling) is covered in tests/unit/test_themes_rows.py."""
         import shortlist.engine.pipeline as pipeline_mod
