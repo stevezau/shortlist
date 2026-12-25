@@ -67,8 +67,8 @@ library such as "4K Movies". See
   anything rated 4 stars or more) and older watches from across the years. Recent only is the
   default. With the AI's own search the extra titles are added to what the AI is told. With Exa,
   SearXNG or Keenable each one is one more search. **Older watches from** limits how far back the older ones
-  reach. On a person's page, **Show this week's mix** lists the titles a row is using, and **Don't
-  use** keeps one out of their picks from then on.
+  reach. On a person's page, **Show this week's mix** lists the titles a row is using, and **Block
+  title** keeps one out of their picks from then on.
 
 ### If a watched title still gets recommended
 

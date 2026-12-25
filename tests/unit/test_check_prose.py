@@ -22,6 +22,15 @@ def test_padding_words_are_flagged(tmp_path: Path) -> None:
     assert _check(tmp_path, "page.md", "It genuinely works.\n") == ["1: padding word 'genuinely'"]
 
 
+@pytest.mark.parametrize("word", ["privacy filter", "Privacy filters", "viewer", "viewers"])
+def test_a_word_the_glossary_replaced_is_flagged(tmp_path: Path, word: str) -> None:
+    assert _check(tmp_path, "page.md", f"Hidden by the {word}.\n") == [f"1: '{word}' is not in the glossary"]
+
+
+def test_a_name_in_code_that_only_contains_a_banned_word_is_left_alone(tmp_path: Path) -> None:
+    assert _check(tmp_path, "x.tsx", "const n = row.hidden_viewers;\n") == []
+
+
 def test_markdown_code_is_ignored(tmp_path: Path) -> None:
     text = "Run `a — b` here.\n\n```\nx — y\n```\n"
     assert _check(tmp_path, "page.md", text) == []
