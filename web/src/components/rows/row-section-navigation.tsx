@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 
+import { scrollBehavior } from "@/lib/scroll-behavior";
 import { selectedClass } from "@/lib/selected";
 import { scrollStrip, useScrollStrip } from "@/lib/use-scroll-strip";
 import { cn } from "@/lib/utils";
@@ -70,8 +71,7 @@ export function RowSectionNavigation({ sections }: { sections: RowSection[] }) {
     const section = document.getElementById(id);
     if (!section) return;
     event.preventDefault();
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-    section.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth", block: "start" });
+    section.scrollIntoView?.({ behavior: scrollBehavior(), block: "start" });
     // Focus follows the jump so the next Tab continues inside the section, not back at the list.
     section.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
     // Keep the router's own history state: only the hash changes, so the URL stays linkable.

@@ -14,6 +14,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorState, QueryBoundary } from "@/components/query-boundary";
 import { apiErrorMessage } from "@/lib/api";
+import { scrollBehavior } from "@/lib/scroll-behavior";
 import { cn } from "@/lib/utils";
 import { formatDate } from "@/lib/format";
 import {
@@ -181,8 +182,7 @@ function AiHalf({
   // The brief is the one thing a new AI row needs, and it sits below Name & look and Who gets it.
   useEffect(() => {
     if (!focusBrief) return;
-    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-    briefRef.current?.scrollIntoView?.({ behavior: reduce ? "auto" : "smooth", block: "center" });
+    briefRef.current?.scrollIntoView?.({ behavior: scrollBehavior(), block: "center" });
     briefRef.current?.focus({ preventScroll: true });
   }, [focusBrief]);
   const builder = useThemeBuild({ input, collectionId: collection?.id ?? null, onSpent });

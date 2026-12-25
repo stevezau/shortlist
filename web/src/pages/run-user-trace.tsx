@@ -51,6 +51,7 @@ import {
   useRunUserTrace,
 } from "@/lib/queries";
 import { ApiError } from "@/lib/api";
+import { scrollBehavior } from "@/lib/scroll-behavior";
 import {
   buildLibraries,
   fateLabel,
@@ -918,7 +919,7 @@ function LibraryFlow({
     section.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
     window.scrollTo({
       top: Math.max(0, window.scrollY + section.getBoundingClientRect().top - offset),
-      behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+      behavior: scrollBehavior(),
     });
     if (highlight.current) {
       clearTimeout(highlight.current.timer);

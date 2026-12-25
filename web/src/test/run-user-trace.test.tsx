@@ -1343,7 +1343,7 @@ describe("Trace step navigation", () => {
     vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: true }));
     render(<TraceView data={okTrace()} />);
     fireEvent.change(screen.getByRole("combobox", { name: "Trace step" }), { target: { value: "Movies-searched" } });
-    expect(scroll).toHaveBeenLastCalledWith({ top: 734, behavior: "instant" });
+    expect(scroll).toHaveBeenLastCalledWith({ top: 734, behavior: "auto" });
   });
   it("tracks the heading below the measured picker when scrolling between steps", () => {
     const { setSearchedTop } = layout();
