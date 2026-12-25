@@ -500,6 +500,8 @@ def _undo_trims(ctx: EngineContext, leaked: list[_Candidate], report: RunReport,
                 written[name] = (before, merge_label_excludes(before, set(labels)))
             put_filters(ctx.plextv, account_id, written)
         except Exception as exc:
+            if isinstance(exc, FilterWriteUnconfirmed):
+                filter_flush.record_unconfirmed_write(ctx, report, candidate.user, exc.diff)
             entry["undo_error"] = describe_error(exc)
             logger.error("{}: the trim could not be put back ({})", candidate.user.username, describe_error(exc))
             continue
@@ -603,6 +605,7 @@ def _apply_trims(
         except FilterWriteUnconfirmed as exc:
             # Kept in the report and unverified: an unchecked trim must not pass as a failed one.
             logger.error("{}: {}", user.username, describe_error(exc))
+            filter_flush.record_unconfirmed_write(ctx, report, user, exc.diff)
             report.group_verifications_cleared.append(user.plex_account_id)
             unconfirmed = True
             continue
@@ -615,6 +618,8 @@ def _apply_trims(
         filter_flush.record_filter_write(ctx, report, user, written)
         trimmed.append(candidate)
     if not trimmed:
+        if unconfirmed:
+            filter_flush.flush_filters(ctx, report)  # plex.tv may hold the write
         return not unconfirmed, False
     flushed = filter_flush.flush_filters(ctx, report)
     if not flushed:

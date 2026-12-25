@@ -35,6 +35,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Protocol
 from urllib.parse import unquote
 
+import httpx
 from loguru import logger
 
 from shortlist.engine.clients.http_retry import describe_error
@@ -855,7 +856,13 @@ def plan_trim(
 
 
 class FilterWriteUnconfirmed(RuntimeError):
-    """A filter write raised and plex.tv could not be read back, so it may or may not be stored."""
+    """A filter write that may or may not be stored: it raised and plex.tv could not be read back, or plex.tv
+    never answered and does not show it yet. Carries the `diff` that was sent, which the caller records as an
+    attempted write (rule 10, and it is flushed with the rest)."""
+
+    def __init__(self, message: str, diff: Mapping[str, tuple[str, str]]) -> None:
+        super().__init__(message)
+        self.diff = dict(diff)
 
 
 def put_filters(plextv: PlexTvClient, account_id: int, diff: Mapping[str, tuple[str, str]]) -> None:
@@ -867,8 +874,9 @@ def put_filters(plextv: PlexTvClient, account_id: int, diff: Mapping[str, tuple[
 
     Raises:
         FilterWriteRefused: plex.tv answered 422; nothing was stored.
-        FilterWriteUnconfirmed: The write raised and the account could not be read back.
-        Exception: The write's own error, when plex.tv does not hold the new values.
+        FilterWriteUnconfirmed: The write raised and the account could not be read back, or it went unanswered
+            and plex.tv does not hold the new values yet.
+        Exception: The write's own error, when plex.tv answered it and does not hold the new values.
     """
     try:
         plextv.update_user_filters(account_id, {name: after for name, (_before, after) in diff.items()})
@@ -880,9 +888,15 @@ def put_filters(plextv: PlexTvClient, account_id: int, diff: Mapping[str, tuple[
         except Exception:
             raise FilterWriteUnconfirmed(
                 f"the filter write may or may not be stored: it raised {describe_error(e)}, "
-                "and plex.tv could not be read back"
+                "and plex.tv could not be read back",
+                diff,
             ) from e
         if not all(held.get(name, "") == after for name, (_before, after) in diff.items()):
+            if isinstance(e, httpx.TimeoutException):
+                # Sent and never answered: plex.tv may still store it after this read.
+                raise FilterWriteUnconfirmed(
+                    f"the filter write may or may not be stored: {describe_error(e)}", diff
+                ) from e
             raise
         logger.warning(
             "plex.tv account {}: the filter write raised ({}) but plex.tv holds it", account_id, type(e).__name__

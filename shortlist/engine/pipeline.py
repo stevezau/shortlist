@@ -60,6 +60,7 @@ from shortlist.engine.placeholders import names_a_seed
 from shortlist.engine.privacy import (
     RESTRICTED_FILTER_FIELDS,
     FilterParseError,
+    FilterWriteUnconfirmed,
     clear_our_excludes,
     credited_for_account,
     row_group_labels,
@@ -1067,6 +1068,8 @@ def _exclude_first_rows(
         except FilterWriteRefused:
             continue  # this one account's Plex settings refuse label filters; the end pass measures it
         except Exception as e:
+            if isinstance(e, FilterWriteUnconfirmed):
+                filter_flush.record_unconfirmed_write(ctx, report, user, e.diff)
             # Every failing write retries with backoff under the write lock, and every other delivery waits
             # on it. Stop here rather than repeat that for each account and each new person.
             logger.warning(
@@ -1202,6 +1205,8 @@ def _leave_sharing_alone(ctx: EngineContext, user: UserProfile, remote: PlexTvUs
         )
         return
     except Exception as e:
+        if isinstance(e, FilterWriteUnconfirmed):
+            filter_flush.record_unconfirmed_write(ctx, report, user, e.diff)
         report.left_alone_failures[user.plex_account_id] = f"{user.username}: {describe_error(e)}"
         logger.warning(
             "{}: could not remove Shortlist's excludes from this left-alone account ({}) — retried next run",
@@ -1625,6 +1630,8 @@ def _privacy_sync_phase(
                 # One user's filter not being written means the rows are not private. Nothing gets
                 # promoted this run — including for users whose own sync succeeded.
                 sync_failed = True
+                if isinstance(e, FilterWriteUnconfirmed):
+                    filter_flush.record_unconfirmed_write(ctx, report, user, e.diff)
                 message = f"privacy sync for {user.username}: {describe_error(e)}"
                 # Named, not just counted: this is the reason nothing gets promoted, so it has to reach
                 # the operator's screen rather than only the container log.
