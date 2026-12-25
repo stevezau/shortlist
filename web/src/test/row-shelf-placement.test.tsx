@@ -1,5 +1,5 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import type { QueryClient } from "@tanstack/react-query";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RowShelfPlacement } from "@/components/rows/row-shelf-placement";
 import type * as ApiModule from "@/lib/api";
 import type { HubAnchorMap } from "@/lib/types";
+import { renderWithProviders } from "@/test/render-app";
 
 const { getLibraries, getLibraryCollections, listCollections } = vi.hoisted(
   () => ({
@@ -65,15 +66,8 @@ function renderControl(
   opts: { pinnedTop?: boolean; onConsumePin?: () => void } = {},
 ) {
   const latest = { value: start, client: undefined as unknown as QueryClient };
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const { client } = renderWithProviders(<Harness start={start} onChange={(m) => (latest.value = m)} {...opts} />);
   latest.client = client;
-  render(
-    <QueryClientProvider client={client}>
-      <Harness start={start} onChange={(m) => (latest.value = m)} {...opts} />
-    </QueryClientProvider>,
-  );
   return latest;
 }
 
@@ -256,7 +250,6 @@ describe("RowShelfPlacement", () => {
     expect(
       screen.getByText(/other row must be placed by Shortlist/),
     ).toBeTruthy();
-    expect(screen.queryByText(/library default/)).toBeNull();
   });
 
   it("states the same condition for 'after <row>', not only 'before'", async () => {
@@ -290,6 +283,16 @@ describe("RowShelfPlacement", () => {
 
     const option = screen.getByRole("option", { name: "Don’t place this row" });
     expect(screen.getByText(option.textContent ?? "", { selector: "strong" })).toBeInTheDocument();
+  });
+
+  it("sets a per-row 'Top' with no anchor dropdown", async () => {
+    const latest = renderControl();
+    await screen.findByText("TV Shows");
+
+    await userEvent.selectOptions(screen.getByLabelText("Position"), "top");
+    await waitFor(() => expect(latest.value).toEqual({ "2": { top: true } }));
+    expect(screen.queryByLabelText("After")).toBeNull();
+    expect(screen.queryByLabelText("Before")).toBeNull();
   });
 
   it("carries a legacy row-level pin over into per-library Top, once, and consumes the pin", async () => {

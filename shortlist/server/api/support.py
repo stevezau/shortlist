@@ -37,7 +37,6 @@ from fastapi.responses import PlainTextResponse
 from loguru import logger
 from sqlalchemy import func, or_
 from sqlalchemy import text as sa_text
-from sqlalchemy.orm import defer
 
 import shortlist
 from shortlist.engine.clients.http_retry import redact
@@ -73,6 +72,7 @@ from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import plex_reachability, privacy_status
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.context_builder import BUILT_FOR, curator_kwargs
+from shortlist.server.services.linked_server import linked_server
 
 # Under these names because the tools' tests replace them on this module.
 from shortlist.server.services.privacy_status import PROBE_TIMEOUT_S, _plex_client, _plextv_client
@@ -2199,9 +2199,8 @@ _MEDIA_PATH_ATTR = re.compile(r"\b(path|file)=\"[^\"]*\"", re.IGNORECASE)
 
 
 def _machine_id(session) -> str:
-    from shortlist.server.db.models import Server
 
-    server = session.query(Server).first()
+    server = linked_server(session)
     return server.machine_id if server else ""
 
 
@@ -2845,7 +2844,7 @@ def recent_runs(request: Request) -> dict:
         users = {u.id: u.slug for u in session.query(User).all()}
         out: list[dict] = []
         for run in session.query(Run).order_by(Run.id.desc()).limit(5).all():
-            per_user = session.query(RunUser).options(defer(RunUser.trace)).filter(RunUser.run_id == run.id).all()
+            per_user = session.query(RunUser).filter(RunUser.run_id == run.id).all()
             failed = [
                 {"user": users.get(ru.user_id, str(ru.user_id)), "error": _scrub(ru.error or "")[:200]}
                 for ru in per_user

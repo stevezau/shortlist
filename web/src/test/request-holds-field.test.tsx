@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as ApiModule from "@/lib/api";
 import { RequestHoldsField } from "@/components/request-holds-field";
 import {
   exceptionCount,
@@ -22,8 +23,8 @@ const { previewHolds, getTmdbTags, getTmdbCompanies } = vi.hoisted(() => ({
   getTmdbCompanies: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => ({
-  apiErrorMessage: (_error: unknown, fallback: string) => fallback,
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: {
     previewHolds: (body: unknown) => previewHolds(body),
     getTmdbTags: (q: string, media: string) => getTmdbTags(q, media),

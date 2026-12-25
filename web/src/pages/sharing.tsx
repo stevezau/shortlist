@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { formatDate, settingBool } from "@/lib/format";
 import { dayTime } from "@/lib/when";
+import { PRIVACY_STATES } from "@/lib/privacy-states";
 import { rowsNotHidden, rowsNotTheirs } from "@/lib/privacy-attention";
 import { type GridCell, accountHasProblem, accountSummary, gridCell, rowColumnName } from "@/lib/privacy-grid";
 import { usePrivacyStatus, useSaveSettings, useSettings, useStartRun } from "@/lib/queries";
@@ -366,7 +367,7 @@ function accountNote(account: AccountPrivacy, exposed: number): { text: string; 
       };
     case "unknown":
       return { text: "Not checked.", tone: "text-muted-foreground" };
-    default:
+    case "hiding":
       return null;
   }
 }
@@ -400,9 +401,9 @@ function Cell({ kind }: { kind: GridCell }) {
 /** The one-line answer for an account, from its cell counts. Nothing reads as hiding while any cell says otherwise. */
 function AccountSummaryLine({ account, data }: { account: AccountPrivacy; data: PrivacyStatus }) {
   const muted = "text-sm text-muted-foreground";
-  if (account.state === "owner") return <span className={muted}>Sees every row</span>;
-  if (account.state === "left_alone") return <span className={muted}>Left alone</span>;
-  if (account.state === "unknown") return <span className={muted}>Not checked</span>;
+  if (account.state === "owner" || account.state === "left_alone" || account.state === "unknown") {
+    return <span className={muted}>{PRIVACY_STATES[account.state].label}</span>;
+  }
 
   const counts = accountSummary(account, data);
   if (counts.sees > 0) {

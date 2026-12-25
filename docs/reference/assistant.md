@@ -128,8 +128,9 @@ generation is available in the owner browser, not through MCP.
 ### Requests and maintenance
 
 `shortlist_list_requests`, `shortlist_plan_requests` and
-`shortlist_plan_maintenance`. Request actions are reject, restore, archive and send; each plan
-has an explicit bounded set of candidate IDs. Maintenance supports named cache refresh and row
+`shortlist_plan_maintenance`. Request actions are reject, restore, archive, delete and send; each plan
+has an explicit bounded set of candidate IDs. Archive only hides sent titles from the send log. Delete removes titles that have not
+been sent, which lifts a rejection, so a later run can suggest them again. Maintenance supports named cache refresh and row
 cleanup, plus owner-reviewed `people.sync` and `setup.complete`. `people.sync` queues only the
 durable roster/privacy reconciliation job. `setup.complete` revalidates ownership, metadata,
 libraries and roster before finishing the wizard. Cleanup removes delivered Shortlist-owned

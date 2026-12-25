@@ -24,6 +24,7 @@ const ITEM: RequestCandidate = {
   why: [],
   status: "pending",
   detail: "",
+  held_by: "",
   excluded: false,
   arr_slug: null,
   updated_at: null,
