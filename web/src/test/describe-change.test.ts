@@ -662,6 +662,23 @@ describe("describeChange — the variants inside a scope", () => {
     expect(changeFailed(e)).toBe(true);
   });
 
+  it("names a collection an uninstall may not have deleted", () => {
+    const e = event(
+      "system.uninstall",
+      {
+        filters_restored: 0,
+        collections_deleted: [],
+        collections_unconfirmed: [{ library: "Movies", person: "mike", title: "Picked for mike" }],
+        rows_disabled: 1,
+        stopped_by: "TimeoutError: read timed out",
+        dry_run: false,
+      },
+      "warning",
+    );
+
+    expect(describeChange(e).change).toContain("may not have deleted Picked for mike");
+  });
+
   it("uses row and person names when the page can supply them", () => {
     const names = {
       row: (slug: string) => (slug === "movie-night" ? "Movie night" : undefined),
