@@ -1009,7 +1009,7 @@ class TestPerTitleWebSearchCache:
         assert set(cache.store) == {"websearch2:exa:movie:1", "websearch2:exa:movie:2"}
 
     def test_switching_backends_does_not_reuse_the_other_backends_cached_results(self, mock_tmdb):
-        """The cache key must carry the PROVIDER, or a switch is invisible for the 14-day TTL.
+        """The cache key must carry the PROVIDER, or a switch is invisible until the entries expire.
 
         Exa returns page text and SearXNG returns engine snippets; serving one from the other's cache
         would silently keep the old backend's results after the owner changed the setting.

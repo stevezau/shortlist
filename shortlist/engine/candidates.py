@@ -8,10 +8,10 @@ recommendation engine is not locked to TMDB's per-seed similarity. Sources today
 * ``tmdb_discover`` — TMDB /discover in the genres a person's history skews toward (widens recall).
 * ``trakt`` — Trakt's related-titles graph for each seed.
 * ``llm_web`` — a live web search proposes titles to watch next, each resolved via TMDB search.
-  Backed by the model's own web-search tool (Claude/GPT/Gemini) or an external provider (Exa),
-  chosen by ``web_search_provider`` — an external backend is the only path for a local Ollama
-  model, which cannot search on its own. This is the
-  only AI-powered source: the providers are used to FIND titles, never to rank them.
+  Backed by the model's own web-search tool (Claude/GPT/Gemini) or an external provider (Exa, SearXNG or
+  Keenable), chosen by ``web_search_provider`` — an external backend is the only path for a local Ollama
+  model, which cannot search on its own. This is the only AI-powered source: the providers are used to FIND
+  titles, never to rank them.
 """
 
 from __future__ import annotations
@@ -54,14 +54,11 @@ from shortlist.engine.web_guidance import Guidance
 # One cached web search PER recent title (Exa bills per search): cache the RESULTS by (media, tmdb_id)
 # so a title many users watched is searched once server-wide.
 #
-# 7 days, and the number is a freshness/cost trade, not a technical limit. A cached search cannot
-# contain anything released after it was made, so the TTL is the worst-case blind spot for new
-# releases and new seasons. Measured 2026-09-05: re-running 2-day-old searches returned titles 2
-# years OLDER on average and agreed with the cached set only ~54% of the time, so re-buying sooner
-# than this mostly re-rolls Exa's own variance rather than surfacing news — which is why it is not
-# lower. It was 14 days until the same date; that only ever got measured against 2-day-old entries,
-# which cannot detect staleness (little is released in 2 days), and the error is asymmetric — too
-# long is invisible (nobody reports the title they never saw) while too short shows up on the bill.
+# 7 days is a freshness/cost trade, not a technical limit. A cached search cannot contain anything released after it
+# was made, so the TTL is the worst-case blind spot for new releases and seasons. Not lower: re-running 2-day-old
+# searches returned titles 2 years OLDER on average and agreed with the cached set only ~54% of the time (measured
+# 2026-09-05), so re-buying sooner mostly re-rolls Exa's variance. Not higher: a title nobody was shown is never
+# reported, so staleness is invisible while the bill is not.
 WEB_SEARCH_CACHE_TTL_S = 7 * 24 * 3600
 _WEB_SEARCH_PER_TITLE = 5  # results per per-title search (many titles → keep each lean for the RAG)
 _WEB_SEARCH_MAX_TITLES = 10  # default number of recent titles to search; overridden by recent_count
@@ -100,13 +97,9 @@ KNOWN_SOURCES = ("tmdb_similar", "tmdb_discover", "trakt", "llm_web")
 EXTERNAL_SEARCH_MODES = ("exa", "searxng", "keenable")
 DEFAULT_SOURCES = ("tmdb_similar",)
 _DISCOVER_TOP_GENRES = 3  # how many of a person's dominant genres to widen into
-# How many titles the web-search LLM proposes (each resolved to TMDB, then verified). Derived from
-# the largest legal row, so this source can fill one on its own — it was a flat 20 against a row that
-# may be 40, so an owner who enabled `llm_web` ALONE and asked for 40 titles could never get more
-# than 20, with nothing saying why. Only the proposal count moves: `k` is asked for in ONE completion
-# (`curator.recommend_web` / the RAG's single `complete`), never one call per title, and the per-seed
-# web searches are driven by `recent_count` instead — so this costs output tokens for the extra
-# titles, not extra requests.
+# How many titles the web-search LLM proposes (each resolved to TMDB, then verified): the largest legal row, so
+# this source can fill one on its own. They are asked for in ONE completion, and the per-seed searches are driven by
+# `recent_count`, so a larger number costs output tokens, not extra requests.
 LLM_WEB_K = MAX_ROW_SIZE  # public: the server's prompt preview shows the same count
 _TRACE_SEEDS_SAMPLE = 12  # per source, how many seeds' queries to record in the trace (display only)
 _TRACE_RETURNS_SAMPLE = 25  # per seed, how many returned titles to record in the trace (display only —
@@ -243,11 +236,6 @@ def web_recommendations(
       which client it is was decided in ``context_builder.make_search_client``. Either is the only
       path for a local Ollama model, which has no web search of its own.
 
-    There was a fourth mode, ``auto``, which unioned native with whichever external was configured.
-    It was removed in 1.3 (owner decision): it was the default, so it was what almost everyone ran,
-    and the name told them nothing about the only thing it uniquely did. Migration 0063 pins each
-    install to the backend it was actually using.
-
     ``recent_count`` caps how many recent titles the external path searches (one cached search each).
     ``stats`` accumulates this source's token spend (and searches) for per-run AI accounting —
     read ``last_tokens`` right after each LLM call, before the next one overwrites it.
@@ -291,7 +279,7 @@ def web_recommendations(
         return []
     else:
         _clear_last_tokens(curator)
-        # Only passed when there is one, so a curator that predates the argument is called as it always was.
+        # Only passed when there is one: `recommend_web`'s `taste` is optional.
         native_extras = {"taste": taste} if taste is not None and taste.wide else {}
         recs = curator.recommend_web(profile, seeds, k, guidance=guidance, **native_extras)
         stats.add_tokens("llm_web", getattr(curator, "last_tokens", 0), getattr(curator, "last_output_tokens", 0))
@@ -322,18 +310,13 @@ def _watched_titles(seeds: list[Seed], profile) -> TitleSet:
 def _drop_watched_proposals(recs: list[dict], watched: TitleSet, web_trace: dict) -> list[dict]:
     """Drop proposals naming a title this person has already watched.
 
-    Both prompts say not to recommend one, and the structured path additionally removes watched titles
-    from the candidate list before the model ever sees them — and the model proposes them anyway. On
-    a live 30-seed run it returned six: Ted Lasso, Reacher, Slow Horses, Mr. Robot, The Capture and
-    Star Trek: Strange New Worlds, all watched, all from its own knowledge rather than the list.
+    Both prompts say not to recommend one, the structured path also removes watched titles from the list the model
+    sees, and models still propose them from their own knowledge. `filter_candidates` would drop them later, but
+    they would have used up some of the k proposals and read as real suggestions in the run trace. Filtering here
+    covers every mode, native included, in the one place they converge.
 
-    Nothing broken reaches a row — `filter_candidates` drops watched titles downstream — but 6 of 40
-    proposals were spent on titles that could never be used, and they read as real suggestions in the
-    run trace. Filtering here covers every mode, native included, in the one place they converge.
-
-    Matched against the whole HISTORY, not just this pool's seeds. Filtering on seeds alone left one
-    leak on the live re-run: pools carry their own seed subset, so a title seeded in one pool is not
-    seeded in another, and "Mr. Robot" came back as a proposal in the pool that had not seeded it.
+    Matched against the whole HISTORY, not just this pool's seeds: pools carry their own seed subset, so a title
+    seeded in one pool is not seeded in another.
     """
     kept = [r for r in recs if not watched.matches(r.get("title", ""), r.get("year"))]
     dropped = len(recs) - len(kept)
@@ -509,13 +492,6 @@ def _web_via_search(
     else:
         return []
 
-    # No model to ask: Exa's `outputSchema` already returned clean titles, so hand those straight to
-    # the pipeline, which ranks and explains every candidate in code anyway. Before this, the Exa
-    # branch of `_web_search_capable` was unreachable — `gather_candidates` refused the whole source
-    # without a real curator — so Exa-without-AI produced nothing. It did NOT bill: a claim that it
-    # cost $7.94 a night was made and retracted — that figure is run 18's real, productive spend
-    # under Claude (see docs/reference/settings.md). Only Exa reaches here with candidates; SearXNG returns
-    # snippets something must still read, and native search IS the model.
     def credited(recs: list[dict]) -> list[dict]:
         if credit:
             shown = {id(r) for r in results[:_WEB_SEARCH_RAG_CAP]}
@@ -523,6 +499,9 @@ def _web_via_search(
             _credit_proposals(recs, searched, per_seed_titles, read)
         return recs
 
+    # No model to ask: Exa's `outputSchema` already returned clean titles, so they go straight to the pipeline, which
+    # ranks and explains every candidate in code. Only Exa reaches here with candidates; SearXNG returns snippets
+    # something must still read, and native search IS the model.
     if not getattr(curator, "can_complete", True):
         return credited(_titles_as_proposals(candidates, web_trace, reason="no AI provider configured"))
     _clear_last_tokens(curator)
@@ -852,12 +831,9 @@ def _drop_watched_titles(candidates: list[TitleCandidate], watched: TitleSet) ->
 def _interleave[T](per_seed: list[list[T]]) -> list[T]:
     """Round-robin the per-seed result lists into one, best-first within each seed.
 
-    The RAG prompt is capped (``_WEB_SEARCH_RAG_CAP``), and the cap used to fall on a list built by
-    appending each seed's results in turn — so the first few seeds consumed the whole budget and the
-    later ones were searched, cached, counted, then silently dropped before the curator saw them.
-    That got worse the MORE results a backend returned: at 10 per search only 4 of 10 recent watches
-    reached the prompt, against 8 at Exa's 5. Taking one result per seed per pass means the cap is
-    shared, so every seed is represented and a wider page adds depth instead of crowding others out.
+    The prompt is capped (``_WEB_SEARCH_RAG_CAP``). Appending each seed's results in turn would let the first few
+    seeds consume the whole cap, so later ones would be searched and counted, then never seen. One result per seed
+    per pass shares it: every seed is represented, and a wider page adds depth instead of crowding others out.
 
     Used for both shapes — prose snippets and extracted TitleCandidates — because the reasoning is
     the same either way: whatever the cap is, every seed should be represented under it.
@@ -1027,7 +1003,7 @@ def enrich_cast_affinity(ranked: list[Candidate], tmdb: TmdbClient, seeds: list[
     Cast overlap needs BOTH sides' cast lists, unlike the franchise signal which only needs the
     seeds'. That makes it the one signal here with a real per-candidate cost, so it must run after
     the pool has been cut — bounded by `candidates_pre_rank` (a few dozen) rather than the raw gather
-    (hundreds). Same "cheap cut, then a bounded expensive re-rank" layering `cut_for_recency` uses.
+    (hundreds). Same "cheap cut, then a bounded expensive re-rank" layering `cut_per_media_type` uses.
 
     ORDERS, NEVER SELECTS. This mutates scores and nothing else: no candidate is added and none is
     removed, so it can change the row's order but can never change what was eligible for it. The same
@@ -1048,12 +1024,6 @@ def enrich_cast_affinity(ranked: list[Candidate], tmdb: TmdbClient, seeds: list[
                 casts[key] = set()
         return casts[key]
 
-    # Idempotent: drop any cast attribution we left last time before adding this one. Candidates are
-    # SHARED objects, and both cut sites enrich — `_candidate_pool` on the pool's own cut, and
-    # `RowPolicy.cut_at_recency` on an overlapping subset for a row that overrides recency. Appending
-    # blindly made a reason read "shares Zendaya with Dune, and shares Zendaya with Dune", and a
-    # third row stacked a third copy. Ordering the call sites would be the fragile fix; being
-    # idempotent lets either run in any order, which is what "ORDERS, NEVER SELECTS" already implies.
     candidate_casts = [cast_for(c.tmdb_id, c.media_type) for c in ranked]
     idf = cast_idf([c for c in candidate_casts if c])
     for candidate, own_cast in zip(ranked, candidate_casts, strict=True):
@@ -1071,11 +1041,10 @@ def enrich_cast_affinity(ranked: list[Candidate], tmdb: TmdbClient, seeds: list[
                 best, best_seed = score, seed
                 best_actor = max(shared, key=lambda a: idf.get(a, 0.0))
         candidate.cast_overlap = best
-        # REPLACE, never delete-then-maybe-replace. Dropping the old attribution up front lost the
-        # reason whenever the rebuild could not run — a transient TMDB failure between the two
-        # enrichment call sites left the cast BOOST applied (`cast_overlap` survives) while the row
-        # stopped explaining it. Same hazard plex-safety rule 3 codifies for filters: never clear
-        # something before you know what replaces it.
+        # Candidates are SHARED objects and both cut sites enrich (`rows._rank_pool` on the pool's cut,
+        # `RowPolicy.cut_at_recency` for a row that overrides recency), so the cast reason is REPLACED, never appended
+        # to. Replaced only once the overlap has been worked out: clearing it first left the boost applied and the
+        # reason gone when a TMDB failure stopped the rebuild.
         candidate.attributions = [a for a in candidate.attributions if a.signal != "cast"]
         if best_seed is not None and best > 0:
             # The single highest-IDF shared name, because "shares Timothée Chalamet with Dune" is an
@@ -1195,7 +1164,7 @@ def gather_candidates(
 
     ``curator``/``profile`` are only needed by the ``llm_web`` source and ``trakt`` by the Trakt
     source; the TMDB sources ignore them. ``search``/``web_search_mode`` drive the ``llm_web``
-    source's external-search backend (Exa) — ``search`` is None when no key is configured.
+    source's external-search backend (Exa, SearXNG or Keenable) — ``search`` is None when none is configured.
     ``web_guidance`` is the row's AI instructions for that source's prompt (#138); None = built-in.
     ``taste`` and the favourite and older seeds and counts widen what the AI sees of the person's history
     (#152); see `web_recommendations`. The defaults send exactly what this source has always sent.
@@ -1267,15 +1236,13 @@ def gather_candidates(
                 overview=item.get("overview") or "",
                 language=str(item.get("original_language") or "").lower(),
             )
-        # Artwork folds like the rest: `merge()` (Trakt, and any other non-TMDB source) has no poster
-        # to give and runs BEFORE the TMDB-backed sources, so a title both found would otherwise keep
-        # the poster-less copy's "" and buy the path again with a detail call in `request_missing` —
-        # while a list response carrying it was already in hand. Same rule `accumulate` uses.
+        # Artwork folds like the rest: Trakt (`merge()`) has no poster to give, so a title it found first would
+        # otherwise keep "" and cost a detail call in `request_missing` while a list response carrying the poster was
+        # in hand. Same rule `accumulate` uses.
         pool[key].poster_path = pool[key].poster_path or (item.get("poster_path") or "")
         pool[key].overview = pool[key].overview or (item.get("overview") or "")
-        # Language folds the same way, and for the same reason: `merge()` (Trakt) runs first and has
-        # none to give, so a title both sources found would otherwise keep the unknown "" and be
-        # judged as preferred when TMDB knew perfectly well it was not.
+        # Language folds the same way: Trakt has none to give, and the unknown "" is judged as preferred when TMDB
+        # knew perfectly well it was not.
         pool[key].language = pool[key].language or str(item.get("original_language") or "").lower()
         # A title two sources both found belongs to both — it competes in each one's share, and
         # keeps the STRONGEST claim any of them made for it. A source with nothing to claim
@@ -1300,7 +1267,7 @@ def gather_candidates(
 
     # Per-source, per-seed "what we asked for → what came back" records for the trace, so the operator
     # can follow a TMDB/Trakt query the same way they can an AI web search. Each returned title carries
-    # its tmdb_id so the disposition pass (in _candidate_pool) can mark it kept/dropped precisely, not
+    # its tmdb_id so the disposition pass (in rows._rank_pool) can mark it kept/dropped precisely, not
     # by fuzzy title match. Bounded to a sample.
     seed_queries: dict[str, list[dict]] = {}
     # How many searches each source ACTUALLY ran, per media — counted before the sample cap below.
