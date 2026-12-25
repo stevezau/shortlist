@@ -22,7 +22,6 @@ pytestmark = pytest.mark.e2e
 DISLIKED_KEY = 103
 DISLIKED_TITLE = movie_title(3)
 LIKED_KEY = 104
-LIKED_TITLE = movie_title(4)
 
 
 class TestRatingsOnScreen:

@@ -70,3 +70,4 @@ is something else: hand-written, reconstructed or a measurement log.
 | `ollama_api_ps.json` | Ollama 0.40.2 `GET /api/ps`, a real reply listing one loaded model | 2026-10-11 |
 | `ollama_api_version.json` | Ollama 0.40.2 `GET /api/version`, a real reply | 2026-10-11 |
 | `pms_smart_collection_rules.json` | PMS 1.43.6.11212 `GET /library/sections/{id}/collections` (JSON) smart rules, with each show library's episode count; machine identifier replaced, and the file's own `_why` says what it settles | 2026-12-03 |
+| `mdblist_ratings.json` | MDBList `GET https://api.mdblist.com/tmdb/{movie\|show}/{id}`, two real replies keyed by path and cut down to `ratings`; values verbatim. Settles each source's scale: `trakt` and `tmdb` are out of 100 like `tomatoes` and `metacritic`, only `imdb` is out of 10 | 2026-12-26 |

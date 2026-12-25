@@ -50,7 +50,7 @@ def test_nickname_conflict_does_not_write(people_db):
 
 
 def test_person_config_and_convergence_rollback_together(people_db):
-    from shortlist.server.assistant.row_effects import queue_convergence_in_session
+    from shortlist.server.services.convergence import queue_convergence_in_session
 
     with people_db.sessions() as session:
         mutation = prepare_person_in_session(session, 1, UserPatch(enabled=False))

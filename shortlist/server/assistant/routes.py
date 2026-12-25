@@ -7,13 +7,13 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from shortlist.server.assistant.changes import ChangeError
-from shortlist.server.assistant.operation_models import AssistantChange
 from shortlist.server.assistant.review_wording import review_lines
 from shortlist.server.assistant_auth import Capability, GrantPreset, capabilities_for_preset
 from shortlist.server.auth import BrowserOwner, require_browser_owner
 from shortlist.server.catalogs.responses import RowTemplateDefinitionOut, SettingDefinitionOut
 from shortlist.server.catalogs.settings import get_settings_catalog
 from shortlist.server.catalogs.templates import get_template_catalog
+from shortlist.server.db.assistant_models import AssistantChange
 from shortlist.server.schema_base import PassthroughModel
 
 router = APIRouter(prefix="/assistant", tags=["assistant"], dependencies=[Depends(require_browser_owner)])

@@ -9,9 +9,13 @@ from pydantic import ConfigDict, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy import and_, select
 
-from shortlist.server.api.schemas_seasons import DateRuleIO, PickIO, SeasonIn
-from shortlist.server.api.schemas_users import BlockSeedBody, UserPatch, UserPrefs
-from shortlist.server.assistant.changes import AccessRequirements, DomainPlan, DomainResult, fingerprint
+from shortlist.server.assistant.changes import (
+    AccessRequirements,
+    DomainPlan,
+    DomainResult,
+    convergence_effect,
+    fingerprint,
+)
 from shortlist.server.assistant.contracts import StrictModel
 from shortlist.server.assistant.snapshots import audience_ids, configuration_dependencies, table_snapshot
 from shortlist.server.assistant.theme_adapter import title_refusals
@@ -29,7 +33,9 @@ from shortlist.server.services.person_row_overrides import (
 )
 from shortlist.server.services.person_up_next import apply_up_next_in_session, prepare_up_next_in_session
 from shortlist.server.services.season_changes import apply_season_in_session, prepare_season_in_session
+from shortlist.server.services.season_models import DateRuleIO, PickIO, SeasonIn
 from shortlist.server.services.theme_models import CollectionIO, TagIO
+from shortlist.server.services.user_models import BlockSeedBody, UserPatch, UserPrefs
 
 
 class PersonBlockedSeed(BlockSeedBody):
@@ -176,8 +182,6 @@ class PeopleAdapter:
         return selections
 
     def prepare(self, session, intent: dict) -> DomainPlan:
-        from shortlist.server.assistant.row_effects import convergence_effect
-
         body = PeopleIntent.model_validate(intent)
         person_mutation = prepare_person_in_session(session, body.person_id, body.patch)
         override_mutations = self._override_mutations(session, body)
@@ -297,8 +301,6 @@ class SeasonsAdapter:
         self.state = state
 
     def prepare(self, session, intent: dict) -> DomainPlan:
-        from shortlist.server.assistant.row_effects import convergence_effect
-
         body = SeasonsIntent.model_validate(intent)
         mutation = prepare_season_in_session(session, body.action, slug=body.slug, body=body.definition)
         rows = [session.get(Collection, row_id) for row_id in mutation.following_ids]

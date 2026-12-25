@@ -28,7 +28,6 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.plex_pms import FUTURE_WATCH_TOLERANCE, UNDATED, WatchedRead, is_undated
 from shortlist.engine.models import MediaType, UserProfile, WatchedItem
-from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import WatchedTitle, WatchSyncState, utcnow
 from shortlist.server.services.on_server import OnServer
 from shortlist.server.services.plex_reachability import log_failure
@@ -79,7 +78,6 @@ class WatchCache:
         read: Callable[[], WatchedRead | list[WatchedItem]],
         *,
         library: str = "",
-        reconcile: bool = False,
         repair_dates=None,
         on_server: OnServer | None = None,
         now: datetime | None = None,
@@ -93,8 +91,6 @@ class WatchCache:
             library: The library's display name, for the watched page to group and filter on. Blank
                 from a caller that doesn't know it, which never CLEARS a name already on record —
                 see `_upsert`.
-            reconcile: May this pass drop cached titles the read did not return? The guards on the
-                replace branch below are what make deleting at sync cadence safe.
             repair_dates: ``f(show_keys) -> {rating_key: datetime}`` — the real watch date for shows
                 Plex re-counted without re-dating (see `_shows_plex_recounted_but_did_not_redate`).
                 Optional: without it those shows keep their stale date, which is what happened before
@@ -114,15 +110,12 @@ class WatchCache:
         if repair_dates is not None:
             items = _repair_stale_show_dates(rows, section_key, items, repair_dates)
 
-        # THREE conditions before this section may be REPLACED — deleted, then refilled from what the
-        # read returned. It is the only path here that destroys watch history, and every one of them
-        # answers a way it has been shown to go wrong:
+        # TWO conditions before this section may be REPLACED: cached titles the read did not return are
+        # deleted. It is the only path here that destroys watch history, every sync may take it (issue #108), and
+        # each condition answers a way it has been shown to go wrong:
         #
-        # * `reconcile` — every sync sets this, so an un-watch lands on the next one (issue #108). The
-        #   two conditions below are therefore the whole guarantee, with no rare cadence behind them.
         # * `covers_window` — a PMS that omits `totalSize` and caps the container answers a short
         #   page with a 200, indistinguishable from "they un-watched all of it".
-        #
         # * a SECOND read agreeing, when the first would delete most of the section. `covers_window`
         #   is derived from the same response it validates, so a server that under-reports
         #   `totalSize` proves itself complete — and `totalSize="0"` is the extreme of that, erasing
@@ -130,7 +123,7 @@ class WatchCache:
         #   that would drop half a library, is the same shape as plex-safety rule 4's second read
         #   before an orphan delete. A server lying CONSISTENTLY still defeats it; a transient short
         #   answer, which is the realistic failure, does not.
-        replace = reconcile and covers_window
+        replace = covers_window
         refused_by_confirm = False
         if replace:
             candidates = _unreturned(rows, items)
@@ -164,13 +157,13 @@ class WatchCache:
                 _delete(session, deletable, user.username, section_key)
                 for row in deletable:
                     del rows[row.rating_key]
-        elif reconcile and not refused_by_confirm:
+        elif not refused_by_confirm:
             # Only for genuine unproven coverage. `_confirm_shrink` has already said its piece, and
             # adding this line after it sent the operator hunting a `totalSize` problem that isn't
             # there — the read DID prove coverage; a second read disagreed with it.
             logger.warning(
                 "watch cache: {} section {} — the complete read could not prove it saw the whole "
-                "library, so this reconcile tops up without deleting",
+                "library, so this sync tops up without deleting",
                 user.username,
                 section_key,
             )
@@ -183,8 +176,7 @@ class WatchCache:
         if state is None:
             state = WatchSyncState(user_id=user_id, section_key=section_key)
             session.add(state)
-        # Only a PROVEN complete read stamps `last_full_at`. Not gated on `reconcile`: this records the
-        # READ, not the deletion.
+        # Only a PROVEN complete read stamps `last_full_at`: it records the READ, not the deletion.
         if covers_window:
             state.last_full_at = now
         else:
@@ -273,7 +265,7 @@ def _from_plex(row: WatchedTitle) -> bool:
     either, which would put the two sides of the shrink comparison on different populations. A scrobbled copy
     is dated the day of the copy by Plex, so its two dates differ and an un-watch drops it like any other.
     """
-    return row.source_viewed_at is None or as_utc(row.viewed_at) != as_utc(row.source_viewed_at)
+    return row.source_viewed_at is None or row.viewed_at != row.source_viewed_at
 
 
 def _unreturned(rows: Mapping[int, WatchedTitle], items: list[WatchedItem]) -> list[WatchedTitle]:
@@ -440,7 +432,7 @@ def _shows_plex_recounted_but_did_not_redate(rows: Mapping[int, WatchedTitle], i
         # true every pass and a transferred account's marked-watched shows were silently never
         # repaired. `_to_item` still prefers `source_viewed_at`, so the transfer's true date keeps
         # winning everywhere it should.
-        cached_date = as_utc(row.viewed_at)
+        cached_date = row.viewed_at
         if cached_date is None or item.watched_at > cached_date:
             continue  # Plex moved the date too, so they PLAYED it and Plex is already right
         stale.add(row.rating_key)
@@ -577,7 +569,7 @@ def _upsert(
     # believing such stamps (#162), and keeping it would pin that title as the newest watch for ever.
     # A first insert still records whatever it has, epoch included — it is all that is known.
     incoming = item.watched_at or utcnow()
-    cached = as_utc(row.viewed_at)
+    cached = row.viewed_at
     keep_cached = (
         cached is not None
         and incoming < cached
@@ -591,8 +583,6 @@ def _upsert(
             )
         )
     )
-    # Compared as UTC: SQLite hands the date back naive, so assigning the same instant with its zone would
-    # read as a change and rewrite every row on every sync.
     if not keep_cached and cached != incoming:
         # A date Plex moved FORWARD on a copied row is the person watching it themselves, so the copied date stops
         # standing for it. `stamp_true_dates` puts it back when the newer date was only a repeat copy's write.
@@ -607,7 +597,7 @@ def _to_item(row: WatchedTitle) -> WatchedItem:
         media_type=MediaType(row.media_type),
         # The true date, not the scrobble date — same reason `watched_set` orders on it. Everything
         # downstream (recency windows, "because you recently watched X") reads this field.
-        watched_at=as_utc(row.source_viewed_at) or as_utc(row.viewed_at) or UNDATED,
+        watched_at=row.source_viewed_at or row.viewed_at or UNDATED,
         tmdb_id=row.tmdb_id,
         year=row.year,
         # The negative fallback key is ours, not Plex's — hand back None rather than a rating key

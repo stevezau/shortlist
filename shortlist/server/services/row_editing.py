@@ -11,7 +11,6 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Literal
 
-from fastapi import HTTPException
 from loguru import logger
 from pydantic import Field, field_validator
 from sqlalchemy import func, text
@@ -83,6 +82,7 @@ from shortlist.server.services.row_changes import (
     RowChange,
 )
 from shortlist.server.services.row_views import ai_instructions_view, live_avoid_rows, row_display_name
+from shortlist.server.services.rule_error import RuleError
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.year_range import refuse_reversed_years
@@ -691,58 +691,47 @@ def stored_instructions(body: AiInstructionsIn) -> dict[str, str]:
 
 def validate_row(body: CollectionIn) -> None:
     if body.ai_instructions.mode not in INSTRUCTION_MODES:
-        raise HTTPException(status_code=422, detail="AI instructions must be default, add or own")
+        raise RuleError("AI instructions must be default, add or own", safe_to_show=True)
     # A row that names its sources without AI web search has no instructions field on screen to fill in.
     web_search_off = bool(body.candidate_sources) and "llm_web" not in body.candidate_sources
     if body.ai_instructions.mode != "default" and not body.ai_instructions.text.strip() and not web_search_off:
-        raise HTTPException(status_code=422, detail="Write the AI instructions, or choose Use the default.")
+        raise RuleError("Write the AI instructions, or choose Use the default.", safe_to_show=True)
     if body.build not in BUILDS:
-        raise HTTPException(status_code=422, detail=f"build must be one of {sorted(BUILDS)}")
+        raise RuleError(f"build must be one of {sorted(BUILDS)}", safe_to_show=True)
     if body.audience not in AUDIENCES:
-        raise HTTPException(status_code=422, detail=f"audience must be one of {sorted(AUDIENCES)}")
+        raise RuleError(f"audience must be one of {sorted(AUDIENCES)}", safe_to_show=True)
     if body.media not in MEDIA:
-        raise HTTPException(status_code=422, detail=f"media must be one of {sorted(MEDIA)}")
+        raise RuleError(f"media must be one of {sorted(MEDIA)}", safe_to_show=True)
     unknown = [s for s in body.candidate_sources if s not in KNOWN_SOURCES]
     if unknown:
-        raise HTTPException(
-            status_code=422, detail=f"unknown candidate source(s) {unknown}; valid: {sorted(KNOWN_SOURCES)}"
-        )
+        raise RuleError(f"unknown candidate source(s) {unknown}; valid: {sorted(KNOWN_SOURCES)}", safe_to_show=True)
     refuse_reversed_years(body.min_year, body.max_year)
     if body.pick_order not in ORDERS:
-        raise HTTPException(status_code=422, detail=f"pick_order must be one of {sorted(ORDERS)}")
+        raise RuleError(f"pick_order must be one of {sorted(ORDERS)}", safe_to_show=True)
     if body.sorted_by not in SORTERS:
-        raise HTTPException(status_code=422, detail=f"sorted_by must be one of {sorted(SORTERS)}")
+        raise RuleError(f"sorted_by must be one of {sorted(SORTERS)}", safe_to_show=True)
     if body.sorted_by == SORTED_BY_PLEX:
         if body.requests_row or body.watchlist_row:
-            raise HTTPException(
-                status_code=422,
-                detail="Plex can't sort a requests or watchlist row. Set Who sorts this row to Shortlist.",
+            raise RuleError(
+                "Plex can't sort a requests or watchlist row. Set Who sorts this row to Shortlist.", safe_to_show=True
             )
         if body.pick_order not in PLEX_SORTS:
-            raise HTTPException(status_code=422, detail=PLEX_ORDER_REFUSAL)
+            raise RuleError(PLEX_ORDER_REFUSAL, safe_to_show=True)
     if body.cold_start is not None and body.cold_start not in COLD_STARTS:
-        raise HTTPException(status_code=422, detail=f"cold_start must be null or one of {sorted(COLD_STARTS)}")
+        raise RuleError(f"cold_start must be null or one of {sorted(COLD_STARTS)}", safe_to_show=True)
     if body.req_sonarr_monitor is not None and body.req_sonarr_monitor not in SONARR_MONITOR_MODES:
-        raise HTTPException(
-            status_code=422,
-            detail=f"req_sonarr_monitor must be null or one of {sorted(SONARR_MONITOR_MODES)}",
-        )
+        raise RuleError(f"req_sonarr_monitor must be null or one of {sorted(SONARR_MONITOR_MODES)}", safe_to_show=True)
     if body.req_language_mode is not None and body.req_language_mode not in LANGUAGE_MODES:
-        raise HTTPException(
-            status_code=422,
-            detail=f"req_language_mode must be null or one of {sorted(LANGUAGE_MODES)}",
-        )
+        raise RuleError(f"req_language_mode must be null or one of {sorted(LANGUAGE_MODES)}", safe_to_show=True)
     if body.req_preferred_languages is not None:
         bad = [c for c in body.req_preferred_languages if not is_language_code(str(c))]
         if bad:
             more = f" (+{len(bad) - 5} more)" if len(bad) > 5 else ""
-            raise HTTPException(
-                status_code=422,
+            raise RuleError(
                 # Only the first few, but the rest are COUNTED — otherwise an owner fixes what they
                 # were shown and is rejected again for values the message implied were fine.
-                detail=(
-                    f"req_preferred_languages must be ISO 639-1 codes (two letters, e.g. 'en'); got {bad[:5]}{more}"
-                ),
+                (f"req_preferred_languages must be ISO 639-1 codes (two letters, e.g. 'en'); got {bad[:5]}{more}"),
+                safe_to_show=True,
             )
         # Normalised on the way IN as well as on the way out. This is defence in depth, not a guard
         # anything currently depends on: `serialize_row` normalises this column on the way out, so the
@@ -754,33 +743,31 @@ def validate_row(body: CollectionIn) -> None:
         keys = (str(key).strip() for key in body.req_skip_library_keys)
         body.req_skip_library_keys = list(dict.fromkeys(key for key in keys if key))
     if body.placement not in PLACEMENTS:
-        raise HTTPException(status_code=422, detail=f"placement must be one of {sorted(PLACEMENTS)}")
+        raise RuleError(f"placement must be one of {sorted(PLACEMENTS)}", safe_to_show=True)
     if body.placement_friends not in PLACEMENTS:
-        raise HTTPException(status_code=422, detail=f"placement_friends must be one of {sorted(PLACEMENTS)}")
+        raise RuleError(f"placement_friends must be one of {sorted(PLACEMENTS)}", safe_to_show=True)
     if body.poster.mode not in POSTER_MODES:
-        raise HTTPException(status_code=422, detail=f"poster mode must be one of {sorted(POSTER_MODES)}")
+        raise RuleError(f"poster mode must be one of {sorted(POSTER_MODES)}", safe_to_show=True)
     if body.schedule.strip():
         try:
             crontab_trigger(body.schedule.strip())
         except ValueError as e:
-            raise HTTPException(
-                status_code=422, detail=f"Invalid schedule. It needs a 5-field cron (e.g. '30 3 * * *'): {e}"
+            raise RuleError(
+                f"Invalid schedule. It needs a 5-field cron (e.g. '30 3 * * *'): {e}", safe_to_show=True
             ) from e
     for lib, anchor in body.hub_anchor.items():
         if not anchor.enabled:
             continue  # "never position this row" needs no anchor of any kind
         if not anchor.top and not anchor.anchor.strip() and not anchor.row.strip():
-            raise HTTPException(
-                status_code=422, detail=f"hub_anchor[{lib}]: needs 'top', a 'row' slug, or a non-empty 'anchor'"
-            )
+            raise RuleError(f"hub_anchor[{lib}]: needs 'top', a 'row' slug, or a non-empty 'anchor'", safe_to_show=True)
         if anchor.row.strip() and anchor.anchor.strip():
             # The engine resolves `row` first, so accepting both would silently ignore one of them and
             # leave the editor showing a placement that is not the one in force.
-            raise HTTPException(status_code=422, detail=f"hub_anchor[{lib}]: set either 'row' or 'anchor', not both")
+            raise RuleError(f"hub_anchor[{lib}]: set either 'row' or 'anchor', not both", safe_to_show=True)
     validate_pairing(rewatch=body.rewatch, unstarted_only=body.unstarted_only, media=body.media)
     pattern = body.requests_tag_pattern.strip()
     if pattern and "{username}" not in pattern and "{name}" not in pattern:
-        raise HTTPException(status_code=422, detail="Tag pattern needs {username} or {name} in it")
+        raise RuleError("Tag pattern needs {username} or {name} in it", safe_to_show=True)
     validate_ledger_row(
         requests_row=body.requests_row,
         watchlist_row=body.watchlist_row,
@@ -808,7 +795,7 @@ def validate_ledger_row(
     `rewatch` on a requests row is refused as surely as flipping `requests_row` on a rewatch row.
     """
     if requests_row and watchlist_row:
-        raise HTTPException(status_code=422, detail="A watchlist row can't also be a requests row")
+        raise RuleError("A watchlist row can't also be a requests row", safe_to_show=True)
     if requests_row:
         kind, whenever = "requests", "what they asked for whenever it lands"
     elif watchlist_row:
@@ -816,13 +803,13 @@ def validate_ledger_row(
     else:
         return
     if build != "per_person":
-        raise HTTPException(status_code=422, detail=f"A {kind} row is always one row per person")
+        raise RuleError(f"A {kind} row is always one row per person", safe_to_show=True)
     if rewatch:
-        raise HTTPException(status_code=422, detail=f"A {kind} row can't also be a rewatch row")
+        raise RuleError(f"A {kind} row can't also be a rewatch row", safe_to_show=True)
     if seasons:
-        raise HTTPException(status_code=422, detail=f"A {kind} row can't be seasonal. It shows {whenever}.")
+        raise RuleError(f"A {kind} row can't be seasonal. It shows {whenever}.", safe_to_show=True)
     if has_theme:
-        raise HTTPException(status_code=422, detail=ai_row_refusal(kind))
+        raise RuleError(ai_row_refusal(kind), safe_to_show=True)
 
 
 def followed_rows(hub_anchor: object) -> dict[str, str]:
@@ -853,18 +840,15 @@ def validate_anchor_rows(session: Session, body: CollectionIn, editing_slug: str
     rows = {c.slug: followed_rows(c.hub_anchor) for c in session.query(Collection).all()}
     for lib, target in wanted.items():
         if target == editing_slug:
-            raise HTTPException(status_code=422, detail=f"hub_anchor[{lib}]: a row can't be positioned after itself")
+            raise RuleError(f"hub_anchor[{lib}]: a row can't be positioned after itself", safe_to_show=True)
         if target not in rows:
-            raise HTTPException(status_code=422, detail=f"hub_anchor[{lib}]: there's no row called '{target}'")
+            raise RuleError(f"hub_anchor[{lib}]: there's no row called '{target}'")
         # Walk the chain this edge would create. Every row's own anchor for THIS library is the next
         # hop; landing back on the row being edited means the chain closes on itself.
         seen, hop = set(), target
         while hop:
             if hop == editing_slug:
-                raise HTTPException(
-                    status_code=422,
-                    detail=f"hub_anchor[{lib}]: that would make a loop. '{target}' already leads back here",
-                )
+                raise RuleError(f"hub_anchor[{lib}]: that would make a loop. '{target}' already leads back here")
             if hop in seen:
                 # A loop further down the chain that this edit did not create. Refusing here would
                 # blame the person for someone else's tangle and give them nothing to act on; the
@@ -911,18 +895,15 @@ def validate_pairing(*, rewatch: bool, unstarted_only: bool, media: str) -> None
     # fills entirely with new titles — a shelf of unseen shows under a "things you've already seen"
     # title. Refusing is the only outcome that can't mislead.
     if rewatch and unstarted_only:
-        raise HTTPException(
-            status_code=422,
-            detail="A rewatch row can't also exclude everything already started. They ask for opposite things.",
+        raise RuleError(
+            "A rewatch row can't also exclude everything already started. They ask for opposite things.",
+            safe_to_show=True,
         )
     # "Shows only" in the field's own docs, and structurally: `started_shows` yields only show keys, so
     # on a movies row the flag is inert. Storing an inert setting the editor won't even show is how a
     # row ends up behaving unlike what its settings say.
     if unstarted_only and media == "movie":
-        raise HTTPException(
-            status_code=422,
-            detail="unstarted_only applies to shows only.",
-        )
+        raise RuleError("unstarted_only applies to shows only.", safe_to_show=True)
 
 
 def poster_view(session: Session, collection: Collection) -> dict:
@@ -1189,7 +1170,7 @@ def reject_season_name_without_seasons(template: str, seasons: list[str], *, row
     """Refuse a name that uses the season on a row that follows none, or the theme on a row that is not an AI
     row: it could never be filled in, so the row would never be built for anyone (discussion #124, #138)."""
     if why := refusal(template or "", "row_name", row_has_seasons=bool(seasons), row_has_theme=row_has_theme):
-        raise HTTPException(status_code=422, detail=why)
+        raise RuleError(why, safe_to_show=True)
 
 
 def validate_theme(
@@ -1217,17 +1198,17 @@ def validate_theme(
         return None
     theme = trusted_theme if trusted_theme is not None else session.get(Theme, theme_id)
     if theme is None:
-        raise HTTPException(status_code=422, detail="That theme doesn't exist. Write or pick one first.")
+        raise RuleError("That theme doesn't exist. Write or pick one first.", safe_to_show=True)
     if build != "per_person":
-        raise HTTPException(status_code=422, detail="An AI row is always one row per person.")
+        raise RuleError("An AI row is always one row per person.", safe_to_show=True)
     if seasons:
-        raise HTTPException(status_code=422, detail="An AI row can't also follow seasons.")
+        raise RuleError("An AI row can't also follow seasons.", safe_to_show=True)
     if rewatch:
-        raise HTTPException(status_code=422, detail="An AI row can't also be a rewatch row")
+        raise RuleError("An AI row can't also be a rewatch row", safe_to_show=True)
     if requests_row:
-        raise HTTPException(status_code=422, detail=ai_row_refusal("requests"))
+        raise RuleError(ai_row_refusal("requests"), safe_to_show=True)
     if watchlist_row:
-        raise HTTPException(status_code=422, detail=ai_row_refusal("watchlist"))
+        raise RuleError(ai_row_refusal("watchlist"), safe_to_show=True)
     return theme
 
 
@@ -1262,22 +1243,19 @@ def validate_explore(
     if not (theme_id is not None if has_theme is None else has_theme):
         stray = [c for c in (only if only is not None else EXPLORE_COLUMNS) if values[c] != EXPLORE_DEFAULTS[c]]
         if stray:
-            raise HTTPException(
-                status_code=422,
-                detail="Explore and the over-time controls only apply to an AI row. Give the row a theme.",
+            raise RuleError(
+                "Explore and the over-time controls only apply to an AI row. Give the row a theme.", safe_to_show=True
             )
     for slug in values["avoid_rows"] or []:
         if slug in already_avoided:
             continue
         if slug == own_slug:
-            raise HTTPException(status_code=422, detail=f"A row can't keep out its own titles (“{slug}”).")
+            raise RuleError(f"A row can't keep out its own titles (“{slug}”).", safe_to_show=True)
         other = session.query(Collection).filter(Collection.slug == slug).first()
         if other is None:
-            raise HTTPException(status_code=422, detail=f"There is no row “{slug}” to keep out.")
+            raise RuleError(f"There is no row “{slug}” to keep out.")
         if other.build != "per_person":
-            raise HTTPException(
-                status_code=422, detail=f"“{slug}” is a shared row. Only per-person rows can be kept out."
-            )
+            raise RuleError(f"“{slug}” is a shared row. Only per-person rows can be kept out.")
 
 
 def unattributed_theme_tokens(session: Session, theme: Theme | None, *, exclude_id: int | None) -> int:
@@ -1356,11 +1334,10 @@ def reject_duplicate_name(
     ):
         culprit = fallback_name
         where = "\u201cName for new people\u201d"
-    raise HTTPException(
-        status_code=422,
-        detail=f"{culprit!r} is already the title of {whose}, which can build in the same library. "
+    raise RuleError(
+        f"{culprit!r} is already the title of {whose}, which can build in the same library. "
         f"Rows in one library need different titles. Pick a different {where} "
-        "or build the two rows in different libraries.",
+        "or build the two rows in different libraries."
     )
 
 
@@ -1424,11 +1401,10 @@ def reject_new_person_title_clash(
         return
     other, person, title = clash
     who = person.display_name
-    raise HTTPException(
-        status_code=422,
-        detail=f"{title!r} would be the title of this row for {who}"
+    raise RuleError(
+        f"{title!r} would be the title of this row for {who}"
         f" and of the row {other.name!r} ({other.slug}) too, in a library both build in. "
-        "Rows in one library need different titles. Pick a different name, theme or library.",
+        "Rows in one library need different titles. Pick a different name, theme or library."
     )
 
 
@@ -1523,7 +1499,7 @@ def validate_audience_ids(session: Session, body: CollectionIn) -> None:
     writes nothing, refuses the same ids the save would.
 
     Raises:
-        HTTPException: 422 naming the unknown ids. `CollectionAudience.user_id` is a foreign key and
+        RuleError: 422 naming the unknown ids. `CollectionAudience.user_id` is a foreign key and
             the connection runs with ``PRAGMA foreign_keys=ON``, so an unknown id otherwise surfaces
             as an `IntegrityError` at commit — an unhandled 500 carrying a SQL string, where every
             other bad input on this router is a 422. And on a SHARED row this list decides who is
@@ -1537,7 +1513,7 @@ def validate_audience_ids(session: Session, body: CollectionIn) -> None:
         return
     known = {user_id for (user_id,) in session.query(User.id).filter(User.id.in_(wanted)).all()}
     if unknown := [user_id for user_id in wanted if user_id not in known]:
-        raise HTTPException(status_code=422, detail=f"No such user(s): {unknown}. The audience must be existing users.")
+        raise RuleError(f"No such user(s): {unknown}. The audience must be existing users.")
 
 
 def known_seasons(slugs: list[str], *, catalogue: seasons_mod.Catalogue) -> list[str]:
@@ -1549,7 +1525,7 @@ def known_seasons(slugs: list[str], *, catalogue: seasons_mod.Catalogue) -> list
     try:
         return seasons_mod.normalise_slugs(slugs, catalogue=catalogue)
     except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e)) from None
+        raise RuleError(str(e)) from None
 
 
 #: This row's own request floors and Arr target; null on any of them means inherit the global. Named once

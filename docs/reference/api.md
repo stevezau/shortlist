@@ -464,7 +464,7 @@ The list returns only claims with status `outcome_unknown`. Release accepts `out
 ## Events and notifications
 
 - `GET /api/events` is an SSE stream.
-- `GET /api/events/log?scope=&scope_prefix=&plex_writes=&limit=&before_id=` -> `[{id, ts, level, scope, message}]`, the audit feed. `before_id` is a cursor, since events are appended while you read. `scope_prefix` matches scopes that start with it (case-insensitive on SQLite). `plex_writes=true` keeps only the scopes that record a write to Plex or plex.tv, dry-run previews included (they carry `message.dry_run: true`). Filters combine.
+- `GET /api/events/log?scope=&scope_prefix=&plex_writes=&errors=&limit=&before_id=` -> `[{id, ts, level, scope, message}]`, the audit feed. `before_id` is a cursor, since events are appended while you read. `scope_prefix` matches scopes that start with it (case-insensitive on SQLite). `plex_writes=true` keeps only the scopes that record a write to Plex or plex.tv, dry-run previews included (they carry `message.dry_run: true`). `errors=true` keeps only the errors recorded outside a run that no other alert covers, which is what the bell's error alert counts. Filters combine.
 - `GET /api/notifications` -> `{items[]}`. `POST /api/notifications/dismiss {id}` dismisses one alert.
 - `GET /api/notifications/whats-new` -> `{version, releases[{version, url, published_at, notes}]}`: the release notes the owner has not read since upgrading, newest first, taken from the GitHub releases. Empty on a fresh install, on a downgrade, and once closed. `POST /api/notifications/whats-new/seen {version}` records the newest release the dialog showed and never moves backwards. A version newer than the running build is refused (422).
 
@@ -479,10 +479,12 @@ A scheduled run or job that could not be started at all, for example because the
 
 These scopes describe what a pass did to Plex. Each can come from a run (carrying its `run_id`) or from a background job, which carries `job` (`privacy.sync`, `user.restore`, `rows.visibility` or `sync.check`) and a null `run_id`.
 
-- `run.privacy_sync` (info): one per share filter written, with the account and each field's before and after.
-- `run.sweep` (warning): rows deleted because no share filter could hide them.
-- `run.demote` (info): rows taken off Home, each with the reason.
-- `run.orphan_delete` (warning): orphaned rows deleted because their label names no one Shortlist knows.
+The first four are added as each change is made, one event per change, so a run that fails or is killed part way still shows what it had done.
+
+- `run.privacy_sync` (info): one per share filter write, with the account and each field's before and after.
+- `run.sweep` (warning): one per row deleted because no share filter could hide it.
+- `run.demote` (info): one per row taken off Home, with the reason.
+- `run.orphan_delete` (warning): one per orphaned row deleted because its label names no one Shortlist knows.
 
 ## Outgoing notifications
 

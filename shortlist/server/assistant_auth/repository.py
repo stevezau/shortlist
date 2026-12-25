@@ -73,7 +73,7 @@ _LAST_USED_RESOLUTION = timedelta(minutes=1)
 
 def _note_use(now: datetime, *records) -> None:
     for record in records:
-        if record.last_used_at is None or now - as_utc(record.last_used_at) >= _LAST_USED_RESOLUTION:
+        if record.last_used_at is None or now - record.last_used_at >= _LAST_USED_RESOLUTION:
             record.last_used_at = now
 
 
@@ -95,7 +95,7 @@ def _grant_context(row: AssistantGrant) -> GrantContext:
         capabilities=capabilities,
         constraints=constraints,
         revision=row.revision,
-        expires_at=as_utc(row.expires_at).astimezone(UTC) if row.expires_at is not None else None,
+        expires_at=row.expires_at,
     )
 
 
@@ -177,7 +177,7 @@ def require_current_grant_in_session(
     current = _now(now)
     if row is None or row.revoked_at is not None:
         raise AuthorizationDenied("assistant grant is revoked or missing")
-    if row.expires_at is not None and as_utc(row.expires_at) <= current:
+    if row.expires_at is not None and row.expires_at <= current:
         raise AuthorizationDenied("assistant grant has expired")
     if row.owner_account_id != principal.owner_account_id or row.client_id != principal.client_id:
         raise AuthorizationDenied("assistant grant identity changed")
@@ -319,7 +319,7 @@ class AssistantAuthRepository:
 
     def list_grant_summaries(self, owner_account_id: int) -> list[GrantSummary]:
         """List owner-visible status without returning credential bodies or digests."""
-        from shortlist.server.assistant.budgets import AssistantBudget
+        from shortlist.server.db.assistant_models import AssistantBudget
 
         with self.sessions() as session:
             counts = (
@@ -342,10 +342,10 @@ class AssistantAuthRepository:
             return [
                 GrantSummary(
                     context=_grant_context(row),
-                    created_at=as_utc(row.created_at),
-                    updated_at=as_utc(row.updated_at),
-                    revoked_at=as_utc(row.revoked_at) if row.revoked_at else None,
-                    last_used_at=as_utc(row.last_used_at) if row.last_used_at else None,
+                    created_at=row.created_at,
+                    updated_at=row.updated_at,
+                    revoked_at=row.revoked_at,
+                    last_used_at=row.last_used_at,
                     local_credential_count=count,
                     provider_calls_reserved=reserved,
                 )
@@ -481,7 +481,7 @@ class AssistantAuthRepository:
         now: datetime | None = None,
     ) -> GrantContext:
         """Explicit owner profile upgrade or paid edit, atomically guarded by revision."""
-        from shortlist.server.assistant.budgets import AssistantBudget
+        from shortlist.server.db.assistant_models import AssistantBudget
 
         timestamp = _now(now)
         if expected_revision <= 0 or (paid_enabled is None and max_provider_calls is not None):
@@ -798,7 +798,7 @@ class AssistantAuthRepository:
             or row.owner_account_id != owner_account_id
             or row.status != "pending"
             or row.consumed_at is not None
-            or as_utc(row.expires_at) <= now
+            or row.expires_at <= now
             or not self.hasher.matches(csrf_token, row.csrf_digest)
         ):
             return None
@@ -1019,8 +1019,8 @@ class AssistantAuthRepository:
                 client_id=token.client_id,
                 scopes=frozenset(token.scope.split()),
                 resource=token.resource,
-                expires_at=as_utc(token.access_expires_at),
-                issued_at=as_utc(token.issued_at),
+                expires_at=token.access_expires_at,
+                issued_at=token.issued_at,
                 claims={"grant_id": grant.grant_id, "grant_revision": grant.revision},
             )
 
@@ -1113,6 +1113,6 @@ class AssistantAuthRepository:
     def _active_context(session: Session, row: AssistantGrant | None, now: datetime) -> GrantContext | None:
         if row is None or row.revoked_at is not None:
             return None
-        if row.expires_at is not None and as_utc(row.expires_at) <= now:
+        if row.expires_at is not None and row.expires_at <= now:
             return None
         return _effective_grant_context(session, row)

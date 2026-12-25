@@ -416,8 +416,8 @@ class TestReportApi:
         The question is "did asking for this lead to a watch", so any watch after the send answers
         yes. Someone who saw it once before it was requested and again after — the ordinary case for
         a title deleted and re-requested — is a request that paid off. Taking the earliest instead
-        reports the pre-request viewing and scores it zero. Both directions survived a mutation audit
-        of this merge, because no fixture had a title watched twice.
+        reports the pre-request viewing and scores it zero. Only a title watched twice tells the two
+        apart.
         """
         from shortlist.server.db.models import RequestCandidate, SharedRowWatch
 

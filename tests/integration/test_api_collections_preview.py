@@ -529,8 +529,8 @@ class TestPreviewTitles:
                     collection_slug=slug,
                     status="ok",
                     picks=[
-                        {"rating_key": 51, "title": "Up", "rank": 1},
-                        {"rating_key": 52, "title": "Coco", "rank": 2},
+                        {"rating_key": 51, "tmdb_id": 51, "media_type": "movie", "title": "Up", "rank": 1},
+                        {"rating_key": 52, "tmdb_id": 52, "media_type": "movie", "title": "Coco", "rank": 2},
                     ],
                 )
             )

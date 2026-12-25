@@ -21,9 +21,9 @@ from shortlist.server.assistant.changes import (
     EffectIntent,
     fingerprint,
 )
-from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
 from shortlist.server.assistant.runtime import build_change_service
 from shortlist.server.assistant_auth import GrantConstraints
+from shortlist.server.db.assistant_models import AssistantChange, AssistantOperation
 from shortlist.server.db.models import Collection, Event, Job, Run, Setting
 from tests.db_helpers import create_schema, disposing_engine
 
@@ -341,8 +341,11 @@ def test_exact_approval_does_not_carry_detailed_disclosure_across_scope_revision
     assert env.service.get_operation(env.principal, receipt["operation_id"])["details_available"] is False
 
 
-@pytest.mark.parametrize("failure", ["raise", "commit"])
-def test_operation_reservation_failure_rolls_back_configuration_receipt_and_outbox(env, failure):
+@pytest.mark.parametrize(
+    ("failure", "error", "refusal"),
+    [("raise", RuntimeError, "injected reservation failure"), ("commit", ChangeError, "attempted to commit")],
+)
+def test_operation_reservation_failure_rolls_back_configuration_receipt_and_outbox(env, failure, error, refusal):
     def reserve(session, operation, intent):
         assert operation.id and session.get(AssistantOperation, operation.id) is operation
         session.add(Setting(key="test.reservation", value={"operation_id": operation.id}))
@@ -353,7 +356,7 @@ def test_operation_reservation_failure_rolls_back_configuration_receipt_and_outb
 
     env.adapter.stage_operation = reserve
     plan = env.service.prepare(env.principal, "test.setting", {"value": 9})
-    with pytest.raises((ChangeError, RuntimeError)):
+    with pytest.raises(error, match=refusal):
         env.service.apply(env.principal, plan["change_id"], "reservation-failure")
     with env.sessions() as session:
         assert session.get(Setting, "test.value") is None

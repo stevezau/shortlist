@@ -3786,6 +3786,7 @@ export interface components {
             grant_id: string;
             /** Kind */
             kind: string;
+            lines: components["schemas"]["ReviewLinesOut"];
             /** Operation Id */
             operation_id: string | null;
             /** Requirements */
@@ -6241,6 +6242,8 @@ export interface components {
         PosterOut: {
             /** Has Image */
             has_image: boolean;
+            /** Image Version */
+            image_version: string | null;
             /**
              * Mode
              * @description Poster source; "" leaves Plex artwork alone.
@@ -6582,6 +6585,8 @@ export interface components {
         };
         /** ReportRequestsOut */
         ReportRequestsOut: {
+            /** Old Unwatched */
+            old_unwatched: number;
             /** Pending */
             pending: number;
             /** Sent */
@@ -6742,6 +6747,20 @@ export interface components {
         RestoredOut: {
             /** Restored */
             restored: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * ReviewLinesOut
+         * @description The plan in everyday words: what changes, what it may touch, and what happens next.
+         */
+        ReviewLinesOut: {
+            /** Access */
+            access: string[];
+            /** After */
+            after: string[];
+            /** Change */
+            change: string[];
         } & {
             [key: string]: unknown;
         };

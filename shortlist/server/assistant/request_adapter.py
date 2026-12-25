@@ -10,14 +10,13 @@ from loguru import logger
 from pydantic import Field, model_validator
 from sqlalchemy import select, text
 
-from shortlist.engine.requests import request_titles_by_row
 from shortlist.server.assistant.changes import AccessRequirements, DomainPlan, DomainResult, EffectIntent, fingerprint
 from shortlist.server.assistant.contracts import StrictModel
-from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation, AssistantRequestDispatch
 from shortlist.server.assistant.policy import AuthGrantPolicy, ChangeError
 from shortlist.server.assistant.snapshots import settings_revision, table_snapshot
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.repository import StoredGrantIdentity, require_current_grant_in_session
+from shortlist.server.db.assistant_models import AssistantChange, AssistantOperation, AssistantRequestDispatch
 from shortlist.server.db.models import Job, RequestCandidate
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
@@ -32,13 +31,13 @@ from shortlist.server.services.request_actions import (
     ensure_request_claims_available,
     finish_request_dispatch,
     inbox_outcome,
-    missing_title,
     normalize_candidate_ids,
     request_candidates_in_session,
     request_configs_by_row,
     reserve_request_dispatches,
     settle_unfinished_claims,
 )
+from shortlist.server.services.request_send import send_entry
 from shortlist.server.settings_store import SettingsStore
 
 #: What the plan shows as a title's "after" for each inbox outcome.
@@ -246,15 +245,11 @@ def _begin_dispatch(state, job_id: int, entry: dict, planned_settings: str):
 
 
 def _send_once(cfg, metadata_key: str, entry: dict, batch=None):
-    """Reuse the engine's target, exclusion, identity and safe non-idempotent HTTP rules."""
+    """Send one title under the target frozen for it, through the same step as the owner's inbox."""
     from shortlist.engine.clients.tmdb import TmdbClient
 
     tmdb = TmdbClient(metadata_key) if metadata_key else None
-    key = entry.get("row_slug") or ""
-    report = request_titles_by_row({key: cfg}, tmdb, [(key, missing_title(entry["title"]))], dry_run=False, batch=batch)
-    if not report.outcomes:
-        raise RuntimeError("The acquisition service returned no outcome.")
-    return report.outcomes[0]
+    return send_entry({entry.get("row_slug") or "": cfg}, tmdb, entry, dry_run=False, batch=batch)
 
 
 def _finish_dispatch(state, dispatch_id: int, outcome) -> str:

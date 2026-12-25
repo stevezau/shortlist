@@ -11,7 +11,6 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
 from shortlist.server.assistant.retention import UNAPPLIED_CHANGE_RETENTION, prune_assistant_state
 from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
 from shortlist.server.assistant_auth.credentials import CredentialHasher
@@ -25,6 +24,7 @@ from shortlist.server.assistant_auth.models import (
 from shortlist.server.assistant_auth.oauth import OAuthService
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
 from shortlist.server.assistant_auth.retention import REVOKED_FAMILY_TTL, UNUSED_CLIENT_TTL
+from shortlist.server.db.assistant_models import AssistantChange, AssistantOperation
 from shortlist.server.services import jobs
 from tests.db_helpers import create_schema, disposing_engine
 

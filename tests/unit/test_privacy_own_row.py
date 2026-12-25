@@ -306,7 +306,7 @@ class TestTheNightlySync:
         assert wrote["filterMovies"][1] == "label=Kids&label!=Shortlist_other"
 
     def test_a_lone_own_label_is_not_dropped_before_an_old_pipe_exclude_beside_it_is_repaired(self):
-        """Found by review 2026-09-13. Dropping `label=Shortlist_Me` out of its group first left
+        """Dropping `label=Shortlist_Me` out of its group first left
         `label!=shortlist_a|label!=Foo` behind, where an item labelled Foo passes the first alternative:
         the owner's Foo exclude switched off. The drop waits for the merge to lift our exclude."""
         raw = "label=Kids,shortlist_me|label=Fam&label=Shortlist_Me|label!=shortlist_a|label!=Foo,shortlist_b"

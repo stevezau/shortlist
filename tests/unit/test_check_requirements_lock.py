@@ -1,7 +1,7 @@
 """scripts/check_requirements_lock.py: the image installs requirements.lock, so it must satisfy pyproject.toml.
 
-Dependabot's pip PRs bump pyproject.toml alone. A check that compared package names only passed authlib pinned
-at 1.9.1 while the image shipped the 1.8.0 still in the lock (v1.12.2 release review).
+Dependabot's pip PRs bump pyproject.toml alone. A check that compares package names only passes authlib pinned
+at 1.9.1 while the image ships the 1.8.0 still in the lock, so the versions are compared too.
 """
 
 from __future__ import annotations

@@ -12,7 +12,7 @@ import httpx
 import pytest
 import respx
 
-from shortlist.engine.candidates import GatherStats, gather_candidates
+from shortlist.engine.candidates import GatherStats, WebSearchRequest, gather_candidates
 from shortlist.engine.clients.search import TitleCandidate
 from shortlist.engine.curator.openai_compatible import OpenAICompatibleCurator, ollama_context_warning
 from tests.log_support import captured_messages
@@ -31,7 +31,7 @@ def _gather(curator, stats):
         curator=curator,
         profile=web_profile(),
         search=search,
-        web_search_mode="exa",
+        web=WebSearchRequest(mode="exa"),
         stats=stats,
     )
 

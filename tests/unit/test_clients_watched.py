@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 import respx
+from sqlalchemy.orm import sessionmaker
 
 from shortlist.engine.clients.plex_pms import (
     LibraryCollection,
@@ -17,7 +18,6 @@ from shortlist.engine.clients.plex_pms import (
     PlexClient,
 )
 from shortlist.engine.models import MediaType
-from tests.db_helpers import disposing_engine
 from tests.log_support import captured_messages
 from tests.unit.clients_support import FIXTURES
 
@@ -333,66 +333,59 @@ class TestWatchedWindowCoverage:
         assert read.covers_window is False
 
     @respx.mock
-    def test_a_truncated_COMPLETE_read_does_not_wipe_the_section(self, mock_plex, tmp_path):
+    def test_a_truncated_COMPLETE_read_does_not_wipe_the_section(self, seeded_sessions: sessionmaker, mock_plex):
         """A complete read DELETES the section and reinserts what came back, so a short page answered
         with a 200 — the shape a server that omits `totalSize` and caps the container produces — used
         to erase every title behind it and stamp the sync a success. Now the delete waits for proof,
         and an unproven read tops up instead.
         """
         from shortlist.server.db.models import User, WatchedTitle, WatchSyncState
-        from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
         from shortlist.server.services.on_server import OnServer
         from shortlist.server.services.watch_cache import WatchCache
 
-        run_migrations(tmp_path)
-        with disposing_engine(make_engine(tmp_path)) as engine:
-            sessions = make_session_factory(engine)
-            with sessions() as session:
-                user = User(username="sarah", slug="sarah", plex_account_id=1, user_type="shared", enabled=True)
-                session.add(user)
+        with seeded_sessions() as session:
+            user = User(username="sarah", slug="sarah", plex_account_id=1, user_type="shared", enabled=True)
+            session.add(user)
+            session.commit()
+            user_id = user.id
+
+        cache = WatchCache()
+        person = SimpleNamespace(username="sarah", slug="sarah")
+        everything = [(1, "Newest", self._NOW), (2, "Older", self._NOW - 100)]
+        self._mock_url(mock_plex)
+
+        def complete_read(now=None):
+            with seeded_sessions() as session:
+                cache.sync_section(
+                    session,
+                    person,
+                    user_id,
+                    "1",
+                    MediaType.MOVIE,
+                    lambda: mock_plex.watched_titles("1", MediaType.MOVIE, "TOK"),
+                    now=now,
+                    # Both titles are on the server, so only the missing
+                    # proof of coverage can stop it.
+                    on_server=OnServer(frozenset({1, 2}), frozenset()),
+                )
                 session.commit()
-                user_id = user.id
 
-            cache = WatchCache()
-            person = SimpleNamespace(username="sarah", slug="sarah")
-            everything = [(1, "Newest", self._NOW), (2, "Older", self._NOW - 100)]
-            self._mock_url(mock_plex)
+        respx.get(self._URL).mock(return_value=httpx.Response(200, text=self._page(everything, size=2, total=2)))
+        complete_read()
+        with seeded_sessions() as session:
+            assert {r.title for r in session.query(WatchedTitle).all()} == {"Newest", "Older"}
+            stamped = session.query(WatchSyncState).one().last_full_at
 
-            def complete_read(now=None):
-                with sessions() as session:
-                    cache.sync_section(
-                        session,
-                        person,
-                        user_id,
-                        "1",
-                        MediaType.MOVIE,
-                        lambda: mock_plex.watched_titles("1", MediaType.MOVIE, "TOK"),
-                        now=now,
-                        # Deleting is asked for and both titles are on the server, so only the missing
-                        # proof of coverage can stop it.
-                        reconcile=True,
-                        on_server=OnServer(frozenset({1, 2}), frozenset()),
-                    )
-                    session.commit()
+        respx.get(self._URL).mock(return_value=httpx.Response(200, text=self._page(everything[:1], size=1, total=None)))
+        complete_read(now=datetime.now(UTC) + timedelta(seconds=1))
 
-            respx.get(self._URL).mock(return_value=httpx.Response(200, text=self._page(everything, size=2, total=2)))
-            complete_read()
-            with sessions() as session:
-                assert {r.title for r in session.query(WatchedTitle).all()} == {"Newest", "Older"}
-                stamped = session.query(WatchSyncState).one().last_full_at
-
-            respx.get(self._URL).mock(
-                return_value=httpx.Response(200, text=self._page(everything[:1], size=1, total=None))
+        with seeded_sessions() as session:
+            assert {r.title for r in session.query(WatchedTitle).all()} == {"Newest", "Older"}, (
+                "an unproven complete read wiped a title nobody un-watched"
             )
-            complete_read(now=datetime.now(UTC) + timedelta(seconds=1))
-
-            with sessions() as session:
-                assert {r.title for r in session.query(WatchedTitle).all()} == {"Newest", "Older"}, (
-                    "an unproven complete read wiped a title nobody un-watched"
-                )
-                assert session.query(WatchSyncState).one().last_full_at == stamped, (
-                    "an unproven complete read reset the clock on the reconcile it never did"
-                )
+            assert session.query(WatchSyncState).one().last_full_at == stamped, (
+                "an unproven complete read reset the clock on a full read it never made"
+            )
 
     @respx.mock
     def test_a_finished_series_whose_show_date_lagged_its_episodes_is_read(self, mock_plex):

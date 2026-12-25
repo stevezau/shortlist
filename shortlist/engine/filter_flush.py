@@ -17,7 +17,7 @@ from loguru import logger
 
 from shortlist.engine.clients.plextv import FilterWriteRefused, PlexTvUser
 from shortlist.engine.context import EngineContext
-from shortlist.engine.models import LABEL_PREFIX, RunReport, UserProfile
+from shortlist.engine.models import LABEL_PREFIX, FilterWritten, RunReport, UserProfile, VerificationCleared
 from shortlist.engine.privacy import (
     RESTRICTED_FILTER_FIELDS,
     FilterParseError,
@@ -26,7 +26,13 @@ from shortlist.engine.privacy import (
     shortlist_labels_in,
 )
 
-__all__ = ["flush_filters", "record_filter_write", "record_unconfirmed_write", "write_applied_at"]
+__all__ = [
+    "clear_group_verification",
+    "flush_filters",
+    "record_filter_write",
+    "record_unconfirmed_write",
+    "write_applied_at",
+]
 
 #: After the re-PUT, time for the PMS to apply what the push carried (a narrowing that arrives applies in ~3 s),
 #: so a read that follows sees the applied filters.
@@ -34,16 +40,24 @@ _SETTLE_S = 5.0
 
 
 def record_filter_write(
-    ctx: EngineContext, report: RunReport, user: UserProfile, written: dict[str, tuple[str, str]]
+    ctx: EngineContext,
+    report: RunReport,
+    user: UserProfile,
+    written: dict[str, tuple[str, str]],
+    *,
+    unconfirmed: bool = False,
 ) -> None:
-    """Audit a share-filter write (rule 10), keeping the earliest `before` when one account is written twice
-    in a run, so the record still says what the account started as. The write is unflushed until a flush covers
-    it (`report.unflushed_filter_writes`)."""
+    """Audit a share-filter write (rule 10): handed to `ctx.on_write`, and tallied on the report keeping the
+    earliest `before` when one account is written twice in a run, so the tally still says what the account started
+    as. The write is unflushed until a flush covers it (`report.unflushed_filter_writes`)."""
     entry = report.filter_writes.setdefault(user.plex_account_id, {"username": user.username, "fields": {}})
     entry.pop("unconfirmed", None)
     for field_name, (before, after) in written.items():
         entry["fields"][field_name] = (entry["fields"].get(field_name, (before, after))[0], after)
+    if unconfirmed:
+        entry["unconfirmed"] = True
     report.unflushed_filter_writes[user.plex_account_id] = ctx.clock()
+    ctx.on_write(FilterWritten(user.plex_account_id, user.username, dict(written), unconfirmed=unconfirmed))
 
 
 def record_unconfirmed_write(
@@ -51,8 +65,13 @@ def record_unconfirmed_write(
 ) -> None:
     """Record a write that may or may not be stored: audited as unconfirmed, and flushed like any other, since
     plex.tv may hold it."""
-    record_filter_write(ctx, report, user, written)
-    report.filter_writes[user.plex_account_id]["unconfirmed"] = True
+    record_filter_write(ctx, report, user, written, unconfirmed=True)
+
+
+def clear_group_verification(ctx: EngineContext, report: RunReport, account_id: int) -> None:
+    """Stop trusting an account's group-label verification, on the report and through `ctx.on_write`."""
+    report.group_verifications_cleared.append(account_id)
+    ctx.on_write(VerificationCleared(account_id))
 
 
 def _mark_flushed(ctx: EngineContext, report: RunReport) -> None:

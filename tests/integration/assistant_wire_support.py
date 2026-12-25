@@ -225,11 +225,13 @@ def loopback_app(tmp_path: Path, monkeypatch) -> Iterator[tuple[FastAPI, str, Fa
         pms, plex_tv, tmdb = servers
         state.pms_url = pms.url
         redirect_plextv(monkeypatch, plex_tv.url)
-        monkeypatch.setattr("shortlist.engine.clients.tmdb.API", tmdb.url)
         monkeypatch.setenv("SHORTLIST_MCP_URL", f"{url}/mcp")
         monkeypatch.delenv("APP_BASE_PATH", raising=False)
         monkeypatch.setattr("shortlist.server.main._start_watch_stream", _idle_watch_stream)
         app = create_app(config_dir=tmp_path)
+        # After create_app, which first imports the assistant modules: they copy tmdb.API when imported, and must
+        # copy the real address, the one a grant approves.
+        monkeypatch.setattr("shortlist.engine.clients.tmdb.API", tmdb.url)
         servers.append(UvicornThread(app, sock=sock, log_level="error", access_log=False).start())
         # The half-hourly privacy sync queued a Job mid-test on dev CI (00:30 UTC), breaking the job-count asserts.
         app.state.scheduler.pause()

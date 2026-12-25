@@ -20,6 +20,7 @@ from shortlist.engine.models import (
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
 from tests.unit.candidates_support import FakeCurator
 from tests.unit.pipeline_support import (
+    _policy,
     _ranked,
     _serve_libraries,
     capture_demand,
@@ -27,6 +28,7 @@ from tests.unit.pipeline_support import (
     radarr_requests,
     spy_build_picks,
 )
+from tests.unit.requests_support import FakeArr
 from tests.unit.row_overrides_support import RowCtxHelpers
 
 
@@ -51,6 +53,7 @@ class TestPerRowOverrides:
 
         report = pipeline_mod.run(ctx, [sarah])
 
+        assert report.users[0].status != "error"
         assert report.users[0].picks == []
         ctx.plex.create_collection.assert_not_called()
         ctx.plex.promote.assert_not_called()
@@ -74,7 +77,7 @@ class TestPerRowOverrides:
         real_gather = candidates_mod.gather_candidates
 
         def spy_gather(*args, **kwargs):
-            seen.append(kwargs["recent_count"])
+            seen.append(kwargs["web"].recent_count)
             return real_gather(*args, **kwargs)
 
         monkeypatch.setattr(pipeline_mod.rows.candidates_mod, "gather_candidates", spy_gather)
@@ -690,8 +693,9 @@ class TestPerRowOverrides:
         sarah = make_profile("sarah", account_id=100)
         mock_plextv.users = [plextv_user(100, "sarah")]
 
-        pipeline_mod.run(ctx, [sarah])
+        report = pipeline_mod.run(ctx, [sarah])
 
+        assert report.users[0].status != "error"
         ctx.plex.create_collection.assert_not_called()
         ctx.plex.promote.assert_not_called()
 
@@ -1483,7 +1487,6 @@ class TestAutoUserTag:
         at the other, and every test either side of this stops at `MissingTitle.tags`. Runs the REAL
         request pass so a break anywhere in between shows up here."""
         from shortlist.engine import requests as requests_mod
-        from tests.unit.requests_support import FakeArr
 
         radarr = FakeArr()
         monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: radarr)
@@ -1577,17 +1580,9 @@ class TestASettingsChangeRebuildsTheRow(RowCtxHelpers):
     def test_a_frozen_row_still_redelivers_unchanged_when_nothing_changed(self, ctx, mock_plextv):
         """The control. Same settings, frozen row — the cadence must still do its job."""
         self._ctx(ctx, recency=0.0)
-        from shortlist.engine.rows import RowPolicy, _rating_key_resolver, row_recipe
+        from shortlist.engine.rows import row_recipe
 
-        policy = RowPolicy(
-            ctx=ctx,
-            user=make_profile("sarah", account_id=100),
-            cfg=ctx.config,
-            specs=ctx.config.rows,
-            library_index={},
-            report=MagicMock(),
-            resolve=_rating_key_resolver({}),
-        )
+        policy = _policy(ctx, make_profile("sarah", account_id=100), specs=ctx.config.rows)
         same = row_recipe(policy, ctx.config.rows[0])
         ctx.previous_picks = {self.KEY: self._prior_movies([10, 11, 12, 13], recipe=same, key_base=2000)}
         ctx.previous_recipes = {self.KEY: same}

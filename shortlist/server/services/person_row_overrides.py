@@ -136,7 +136,7 @@ def prepare_person_row_override_in_session(
     }
     steps: tuple[dict, ...] = ()
     if not legacy_shared and changed.get("muted", {}).get("after") is True:
-        from shortlist.server.assistant.row_effects import reconcile_step
+        from shortlist.server.services.convergence import reconcile_step
 
         steps = (
             reconcile_step(

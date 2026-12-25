@@ -188,7 +188,7 @@ class TestPlexClient:
 
     def test_stored_label_sends_only_the_missing_label_beside_an_owner_label(self, mock_plex: PlexClient):
         """That the owner label survives the write is proved against the fake server in
-        ``tests/integration/test_engine_vs_fake.py``: plexapi builds the absolute tag set, not this client."""
+        ``tests/integration/test_engine_vs_fake_labels.py``: plexapi builds the absolute tag set, not this client."""
         collection = MagicMock()
         collection.labels = [SimpleNamespace(tag="Shortlist_sarah")]
         collection.addLabel.side_effect = lambda _labels: setattr(
@@ -423,7 +423,7 @@ class TestPlexClient:
         wanted_keys = [4, 1, 3]
         collection = MagicMock()
 
-        mock_plex.set_items(collection, existing, add_items, wanted_keys)
+        mock_plex.set_items(collection, existing, add_items, wanted_keys, attempts=4)
 
         collection.items.assert_not_called()  # no re-read — uses the passed-in membership
         assert [i.ratingKey for i in collection.addItems.call_args.args[0]] == [4]
@@ -445,7 +445,7 @@ class TestPlexClient:
         collection = MagicMock()
         collection.addItems.side_effect = [BadRequest("(500) internal_server_error; http://pms/1500"), None]
 
-        mock_plex.set_items(collection, [item(1)], [item(4)], [1, 4])
+        mock_plex.set_items(collection, [item(1)], [item(4)], [1, 4], attempts=4)
 
         assert collection.addItems.call_count == 2, "a 500 must be retried, not raised"
         collection.sortUpdate.assert_called_once_with(sort="custom")
@@ -459,7 +459,7 @@ class TestPlexClient:
         collection.addItems.side_effect = BadRequest("(400) bad_request; http://pms/500")
 
         with pytest.raises(CollectionRejectedItems):
-            mock_plex.set_items(collection, [item(1)], [item(4)], [1, 4])
+            mock_plex.set_items(collection, [item(1)], [item(4)], [1, 4], attempts=4)
 
         assert collection.addItems.call_count == 1, "a 400 must fail on the first attempt"
 
@@ -472,7 +472,7 @@ class TestPlexClient:
         collection.addItems.side_effect = BadRequest("(400) bad_request; http://pms/library/collections/1500/items")
 
         with pytest.raises(CollectionRejectedItems):
-            mock_plex.set_items(collection, [item(1)], [item(4)], [1, 4])
+            mock_plex.set_items(collection, [item(1)], [item(4)], [1, 4], attempts=4)
 
         assert collection.addItems.call_count == 1
 
@@ -488,7 +488,7 @@ class TestPlexClient:
         collection = MagicMock()
         collection.removeItems.side_effect = [BadRequest("(500) internal_server_error; http://pms/1"), None]
 
-        mock_plex.set_items(collection, [item(1), item(2)], [], [1])
+        mock_plex.set_items(collection, [item(1), item(2)], [], [1], attempts=4)
 
         assert collection.removeItems.call_count == 2, "a 500 on removal must be retried"
 
@@ -498,7 +498,7 @@ class TestPlexClient:
         item = self._item
         collection = MagicMock()
 
-        mock_plex.set_items(collection, [item(1), item(2), item(3)], [], [1])
+        mock_plex.set_items(collection, [item(1), item(2), item(3)], [], [1], attempts=4)
 
         sent = [c.args[0] for c in collection.removeItems.call_args_list]
         assert [len(batch) for batch in sent] == [1, 1], "each removal must be its own call"
@@ -519,7 +519,9 @@ class TestPlexClient:
 
         collection.removeItems.side_effect = remove
         existing = [item(key) for key in range(1, 10)]  # keep 1, remove eight
-        delivery = threading.Thread(target=mock_plex.set_items, args=(collection, existing, [], [1]))
+        delivery = threading.Thread(
+            target=mock_plex.set_items, args=(collection, existing, [], [1]), kwargs={"attempts": 4}
+        )
         delivery.start()
         try:
             for _ in range(4):
@@ -563,7 +565,7 @@ class TestPlexClient:
         collection.removeItems.side_effect = remove
         existing = [item(key) for key in range(1, 10)]  # keep 1, remove eight
 
-        mock_plex.set_items(collection, existing, [], [1])
+        mock_plex.set_items(collection, existing, [], [1], attempts=4)
 
         assert seen["peak_after_failure"] == 1, "after a failure, no two removals may overlap"
         sent = [c.args[0][0].ratingKey for c in collection.removeItems.call_args_list]
@@ -580,7 +582,7 @@ class TestPlexClient:
         existing = [item(key) for key in range(1, 42)]  # keep 1, remove forty
 
         with pytest.raises(BadRequest):
-            mock_plex.set_items(collection, existing, [], [1])
+            mock_plex.set_items(collection, existing, [], [1], attempts=4)
 
         assert 1 <= collection.removeItems.call_count <= 4, "only the removals in flight may run"
         collection.sortUpdate.assert_not_called()
@@ -593,7 +595,7 @@ class TestPlexClient:
         collection.removeItems.side_effect = BadRequest("(400) bad_request; http://pms/1")
 
         with pytest.raises(BadRequest):
-            mock_plex.set_items(collection, [item(1), item(2)], [], [1])
+            mock_plex.set_items(collection, [item(1), item(2)], [], [1], attempts=4)
 
         assert collection.removeItems.call_count == 1
 
@@ -606,7 +608,7 @@ class TestPlexClient:
         overloaded = BadRequest("(500) internal_server_error; http://pms/1")
         collection.removeItems.side_effect = [overloaded, overloaded, None]
 
-        mock_plex.set_items(collection, [item(1), item(2)], [], [1])
+        mock_plex.set_items(collection, [item(1), item(2)], [], [1], attempts=4)
 
         assert collection.removeItems.call_count == 3
         collection.sortUpdate.assert_called_once_with(sort="custom")
@@ -619,7 +621,7 @@ class TestPlexClient:
         collection = MagicMock()
         collection.removeItems.side_effect = [BadRequest("(500) internal_server_error; http://pms/1"), NotFound("gone")]
 
-        mock_plex.set_items(collection, [item(1), item(2)], [], [1])
+        mock_plex.set_items(collection, [item(1), item(2)], [], [1], attempts=4)
 
         assert collection.removeItems.call_count == 2
         collection.sortUpdate.assert_called_once_with(sort="custom")
@@ -648,7 +650,7 @@ class TestPlexClient:
         existing = [item(key) for key in range(1, 7)]  # keep 1, remove five
 
         with pytest.raises(NotFound):
-            mock_plex.set_items(collection, existing, [], [1])
+            mock_plex.set_items(collection, existing, [], [1], attempts=4)
 
         collection.sortUpdate.assert_not_called()
 
@@ -659,7 +661,7 @@ class TestPlexClient:
         collection = MagicMock()
         collection.removeItems.side_effect = [BadRequest("(500) internal_server_error; http://pms/1"), None]
         with captured_logs("WARNING") as records, logger.contextualize(probe_run=7):
-            mock_plex.set_items(collection, [item(1), item(2)], [], [1])
+            mock_plex.set_items(collection, [item(1), item(2)], [], [1], attempts=4)
 
         assert [r["extra"].get("probe_run") for r in records if "one at a time" in r["message"]] == [7]
 
@@ -987,7 +989,7 @@ class TestTimingHTTPAdapter:
 
     def _real_request(self, method: str):
         # A REAL PreparedRequest, so the redaction is exercised against how `requests` actually shapes
-        # path_url (the load-bearing rule-9 assumption), not a hand-built string (review, rule 11).
+        # path_url (the load-bearing rule-9 assumption), not a hand-built string (rule 11).
         import requests
 
         pr = requests.PreparedRequest()

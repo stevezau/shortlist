@@ -4,7 +4,6 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.engine.models import SkipReason, UserRunReport
@@ -34,27 +33,23 @@ from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.watch_events import RowMembership, tmdb_by_rating_key
 from shortlist.server.settings_store import SettingsStore
-from tests.db_helpers import create_schema, disposing_engine
 
 NOW = datetime(2026, 10, 5, 12, tzinfo=UTC)
 
 
 @pytest.fixture
-def sessions():
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        factory = sessionmaker(engine)
-        with factory() as session:
-            session.add_all(
-                [
-                    User(id=1, plex_account_id=99, username="alex", slug="alex", enabled=True),
-                    User(id=2, plex_account_id=100, username="sam", slug="sam", enabled=True),
-                    Collection(id=1, slug="picked", name="Picked", enabled=True),
-                    Collection(id=2, slug="shared", name="Shared", enabled=True, build="shared"),
-                ]
-            )
-            session.commit()
-        yield factory
+def sessions(sessions: sessionmaker):
+    with sessions() as session:
+        session.add_all(
+            [
+                User(id=1, plex_account_id=99, username="alex", slug="alex", enabled=True),
+                User(id=2, plex_account_id=100, username="sam", slug="sam", enabled=True),
+                Collection(id=1, slug="picked", name="Picked", enabled=True),
+                Collection(id=2, slug="shared", name="Shared", enabled=True, build="shared"),
+            ]
+        )
+        session.commit()
+    yield sessions
 
 
 def persist(session, report, status="ok") -> Run:
@@ -396,7 +391,7 @@ def retry_delivery(monkeypatch):
     plex.stored_label.side_effect = lambda collection, label, **kw: label
     report = UserRunReport(username="alex", slug="alex", status="ok")
 
-    def set_items(collection, existing, added, wanted):
+    def set_items(collection, existing, added, wanted, **_retry):
         key = next(key for key, candidate in collections.items() if candidate is collection)
         if key == world.fail_library and world.first_entries is None:
             world.first_entries = deepcopy(report.breakdown)

@@ -283,6 +283,15 @@ def _seed_settings_and_configure_logging(
     # leaves a full on-disk trail to diagnose a run after the fact.
     (config_dir / "logs").mkdir(parents=True, exist_ok=True)
     configure_logging(store.get("log.level"), log_file=str(config_dir / "logs" / "shortlist.log"))
+    # Said again here: the restore is applied before the file sink exists, so a failure reached the console only.
+    if restore is not None and restore["status"] != "restored":
+        level, outcome = ("ERROR", "failed") if restore["status"] == "failed" else ("WARNING", "had expired")
+        logger.log(
+            level,
+            "restoring the backup {} {}, so the previous database is still in use",
+            restore["backup"] or "(unreadable request)",
+            outcome,
+        )
     if healed:
         logger.warning("encrypted {} setting(s) that were stored in the clear: {}", len(healed), ", ".join(healed))
     if unreadable:

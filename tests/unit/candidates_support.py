@@ -7,7 +7,7 @@ neither would send a test down a path its provider never takes.
 
 from types import SimpleNamespace
 
-from shortlist.engine.candidates import gather_candidates
+from shortlist.engine.candidates import WebSearchRequest, gather_candidates
 from shortlist.engine.clients.search import SearchResult, TitleCandidate
 from shortlist.engine.models import MediaType, Seed
 from shortlist.engine.taste import TastePrompt
@@ -158,7 +158,7 @@ class NativeCurator(TextCurator):
 TASTE = TastePrompt("What this person has watched. TASTE-MARKER", True)
 
 
-def _gather(mock_tmdb, search, curator, seeds, stats, *, cache=None, **kwargs):
+def _gather(mock_tmdb, search, curator, seeds, stats, *, cache=None, **web):
     return gather_candidates(
         quiet_tmdb(mock_tmdb),
         seeds,
@@ -166,8 +166,6 @@ def _gather(mock_tmdb, search, curator, seeds, stats, *, cache=None, **kwargs):
         curator=curator,
         profile=SimpleNamespace(history=[]),
         search=search,
-        web_search_mode="exa",
-        web_search_cache=cache or DictCache(),
+        web=WebSearchRequest(mode="exa", cache=cache or DictCache(), **web),
         stats=stats,
-        **kwargs,
     )

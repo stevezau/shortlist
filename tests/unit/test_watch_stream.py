@@ -244,7 +244,7 @@ class TestOrphanedSessions:
         assert row.end_reason == "orphaned"
         # Compared naive: SQLite stores no offset, so everything read back is naive UTC. That is the
         # whole codebase's convention, not a quirk of this test.
-        assert row.ended_at == last_seen.replace(tzinfo=None), "ended when we last SAW it, not when we noticed"
+        assert row.ended_at == last_seen, "ended when we last SAW it, not when we noticed"
 
     def test_already_closed_sessions_are_left_alone(self, sessions):
         ended = datetime(2026, 8, 20, 21, 0, tzinfo=UTC)
@@ -1150,9 +1150,8 @@ class TestAPartialWatchIsNotLostToOneSlowWrite:
 
 class TestPlexReusesSessionKeys:
     """`sessionKey` is not unique over time — Plex recycles a number once that session ends. Two
-    guards keep a recycled key from feeding the previous title's tally, and the audit of 2026-08-24
-    found NEITHER of them pinned: both could be deleted with the whole suite green, because every
-    fixture here sends one rating key and one snapshot that always agrees with it.
+    guards keep a recycled key from feeding the previous title's tally, and only a test that reuses a key
+    can see them: every other fixture here sends one rating key and one snapshot that agrees with it.
     """
 
     def test_a_recycled_key_playing_a_different_title_is_not_fed_to_the_old_session(self, sessions, ctx):
@@ -1411,8 +1410,8 @@ class TestTheWakeKnowsWhenNotToFire:
             )
 
     def test_a_second_session_re_wakes_even_when_a_pass_is_already_queued(self, sessions, ctx):
-        """`run_pending` returns immediately if a drain is in flight, so a wake can no-op and leave
-        its job sitting. Returning early on the coalesce meant nothing ever retried the nudge."""
+        """A wake can fail and leave its job sitting. Returning early on the coalesce meant nothing ever
+        retried the nudge."""
         woken: list[int] = []
 
         async def drain():

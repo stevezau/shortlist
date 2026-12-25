@@ -65,7 +65,6 @@ from shortlist.engine.provider_calls import ProviderCallControls
 from shortlist.engine.requests import AcquisitionGuard
 from shortlist.engine.rows import row_shown_today
 from shortlist.engine.themes import ThemeSpec
-from shortlist.engine.timestamps import as_utc
 from shortlist.engine.web_guidance import AiInstructions
 from shortlist.server.db.adapters import DbCache, DbFlushDebt, DbSnapshotStore, forget_group_verification
 from shortlist.server.db.models import (
@@ -1042,7 +1041,7 @@ class ContextBuilder:
                     # Dropped here and the engine sees every carried row as unstamped, which reads as
                     # "unknown" and silently falls back to the plain cadence: the feature goes inert
                     # on a live server with nothing failing.
-                    built_at=as_utc(r.built_at),
+                    built_at=r.built_at,
                     # The watch a `{top_seed}` row was built from. `_seed_moved` compares it with tonight's
                     # for a row whose picks carried no seed; dropped here, such a row never sees its watch
                     # move on and carries the old watch's picks forward under the new name (issue #133).

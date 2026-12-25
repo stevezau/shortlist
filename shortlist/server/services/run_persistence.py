@@ -13,6 +13,7 @@ from __future__ import annotations
 import threading
 import time
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import cached_property
@@ -24,9 +25,20 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.delivery import FREED_NAME_HELPER_KEY
-from shortlist.engine.models import SHARED_SLUG_PREFIX, RunReport
+from shortlist.engine.models import (
+    SHARED_SLUG_PREFIX,
+    FilterWritten,
+    OrphanDeleted,
+    RowDemoted,
+    RowSwept,
+    RunReport,
+    TrimChanged,
+    VerificationCleared,
+    WriteEvent,
+)
 from shortlist.engine.requests import QUEUE_REASON_PREFIXES
 from shortlist.engine.timestamps import as_utc
+from shortlist.server.db.assistant_models import AssistantOperation
 from shortlist.server.db.models import (
     Delivery,
     Event,
@@ -51,6 +63,7 @@ from shortlist.server.services.delivery_snapshots import (
     record_snapshots,
 )
 from shortlist.server.services.plex_reachability import log_failure
+from shortlist.server.services.run_outcomes import run_outcome_status, run_usages
 from shortlist.server.services.watch_events import (
     RowMembership,
     attribution_floor,
@@ -392,7 +405,7 @@ def _apply_outcomes(session: Session, user: User, desired: dict[tuple[int, str],
             before = (pick.watched_at, pick.finished_at, pick.max_percent)
             eligible = (
                 out.watched_at is not None
-                and as_utc(pick.created_at) <= out.watched_at
+                and pick.created_at <= out.watched_at
                 and (not out.slugs or pick.collection_slug in out.slugs)
             )
             if eligible and pick.watched_at is None:
@@ -401,7 +414,7 @@ def _apply_outcomes(session: Session, user: User, desired: dict[tuple[int, str],
             # one — a series finished months after the row dropped it still finished.
             if out.finished_at is not None and pick.finished_at is None and (eligible or pick.watched_at is not None):
                 # Never before this row's own credit.
-                pick.finished_at = max(out.finished_at, as_utc(pick.watched_at or out.finished_at))
+                pick.finished_at = max(out.finished_at, pick.watched_at or out.finished_at)
             # Progress is monotonic and applies to any row of the title, credited or not: retention
             # deletes old sessions, so the maximum a session can report SHRINKS over time, and a fresh
             # short session must never overwrite a real earlier one.
@@ -512,7 +525,7 @@ def _apply_shared(
             row.watched_at = out.watched_at
         # Only onto a credited watch, and never before its own credit.
         if out.finished_at is not None and row.finished_at is None and row.watched_at is not None:
-            row.finished_at = max(out.finished_at, as_utc(row.watched_at))
+            row.finished_at = max(out.finished_at, row.watched_at)
         # Monotonic, same as `picks.max_percent`: retention deletes old sessions, so the maximum a
         # session can report shrinks over time and a fresh short one must not overwrite a real
         # earlier one.
@@ -990,15 +1003,13 @@ def audit_server_writes(
 ) -> None:
     """Add the events for what a pass did to Plex and plex.tv (plex-safety rule 10), and store what it verified.
 
-    The one list of them, shared by a saved run, a failed run and a job that persists no run. Each emitter adds
-    nothing for an empty list.
+    The one list of what is still read off the report at the end, shared by a saved run, a failed run and a job
+    that persists no run. Sweep deletes, share-filter writes, trims, demotions, orphan deletes and cleared
+    verifications are not here: each was recorded as it happened (`WriteRecorder`). Each emitter adds nothing
+    for an empty list.
     """
-    audit_sweep(session, report, dry_run=dry_run, run_id=run_id, job=job)
-    audit_filter_writes(session, report, dry_run=dry_run, run_id=run_id, job=job)
     audit_group_labels(session, report, dry_run=dry_run, run_id=run_id, job=job)
     persist_group_verifications(session, report, dry_run=dry_run)
-    audit_demotions(session, report, dry_run=dry_run, run_id=run_id, job=job)
-    audit_orphan_deletes(session, report, dry_run=dry_run, run_id=run_id, job=job)
     audit_converge_failures(session, report, dry_run=dry_run, run_id=run_id, job=job)
 
 
@@ -1152,10 +1163,6 @@ def _keep_assistant_outcomes(session: Session, runs: list[Run]) -> None:
     """
     if not runs:
         return
-    # Imported here: the assistant package imports this module.
-    from shortlist.server.assistant.operation_models import AssistantOperation
-    from shortlist.server.assistant.run_spend import run_outcome_status, run_usages
-
     operation_ids = {run.id: (run.stats or {}).get("assistant_actor", {}).get("operation_id") for run in runs}
     usages = run_usages(session, operation_ids)
     for run in runs:
@@ -1395,41 +1402,6 @@ def _persist_user_report(session: Session, run_id: int, user: User, user_report,
     )
 
 
-def audit_sweep(
-    session: Session, report: RunReport, *, dry_run: bool, run_id: int | None = None, job: str | None = None
-) -> None:
-    """Add one `run.sweep` event for the rows and helpers a sweep deleted (plex-safety rule 10).
-
-    The sweep is SERVER-wide, so it can touch users who were not in the run at all (paused, disabled) —
-    those have no RunUser row to carry the audit, and deleting someone's row is the most destructive thing
-    a pass does. Jobs that run the pass persist no run, so they call this too.
-
-    Args:
-        session: An open session; the caller owns the commit.
-        report: The pass's report; nothing is added when `swept_rows` is empty.
-        dry_run: Whether the pass only previewed its deletes.
-        run_id: The persisted run, or None when a job ran the pass.
-        job: The job kind that ran the pass. Omitted from a run's event, which predates the field.
-    """
-    if not report.swept_rows:
-        return
-    origin = {"job": job} if job is not None else {}
-    _add_event(
-        session,
-        "run.sweep",
-        "warning",
-        run_id,
-        dry_run=dry_run,
-        reason="row was broken beyond repair in place: no share filter could hide it (wrong "
-        "type for its library, or no shortlist label at all, an orphan from an interrupted "
-        "run), or it shared a collection tag with other people's rows and held their picks. Keys "
-        "starting 'freed-name helper:' are not rows: a helper a stopped run left behind while "
-        "freeing a row's name",
-        deleted=report.swept_rows,
-        **origin,
-    )
-
-
 def audit_exclusions_skipped(session: Session, report: RunReport, *, dry_run: bool, run_id: int | None = None) -> None:
     """Add one `row.exclusions_skipped` event per person and row whose no-repeat or keep-out rules were set aside.
 
@@ -1458,28 +1430,6 @@ def audit_exclusions_skipped(session: Session, report: RunReport, *, dry_run: bo
             )
 
 
-def audit_demotions(
-    session: Session, report: RunReport, *, dry_run: bool, run_id: int | None = None, job: str | None = None
-) -> None:
-    """Add one `run.demote` event for the rows converge took off Home (plex-safety rule 10).
-
-    Converge reaches exactly the rows no run promoted — a paused person's, a switched-off shared row's, one whose
-    owner is unknown — so most belong to nobody in the run's user list, and `report.converged` names only labels.
-    Info, not warning: each demotion is the intended effect of a setting or a correction that only hides more.
-
-    Args:
-        session: An open session; the caller owns the commit.
-        report: The pass's report; nothing is added when `converge_demotions` is empty.
-        dry_run: Whether the pass only previewed its demotions.
-        run_id: The persisted run, or None when a job ran the pass.
-        job: The job kind that ran the pass. Omitted from a run's event, as on `run.sweep`.
-    """
-    if not report.converge_demotions:
-        return
-    origin = {"job": job} if job is not None else {}
-    _add_event(session, "run.demote", "info", run_id, dry_run=dry_run, demoted=report.converge_demotions, **origin)
-
-
 def audit_converge_failures(
     session: Session, report: RunReport, *, dry_run: bool, run_id: int | None = None, job: str | None = None
 ) -> None:
@@ -1490,83 +1440,203 @@ def audit_converge_failures(
         _add_event(session, "run.converge_incomplete", "warning", run_id, dry_run=dry_run, failed=failed, **origin)
 
 
-def audit_orphan_deletes(
-    session: Session, report: RunReport, *, dry_run: bool, run_id: int | None = None, job: str | None = None
-) -> None:
-    """Add one `run.orphan_delete` event for the collections converge deleted (plex-safety rule 10).
+@dataclass(frozen=True)
+class _WriteAudit:
+    """The audit event one write belongs on. Writes with the same ``key`` in one pass share one event: ``merge``
+    takes the stored message and returns the fields that change."""
 
-    The one irreversible thing converge does, so it has its own scope: "what was destroyed at 03:31" must be
-    answerable without reading through demotions. Off the run path only `sync.check` ever has one to record —
-    when the owner pressed Fix, or as a preview; the run-less privacy passes are handed no authority to delete
-    (`pipeline.run` passes `may_delete=bool(users)`).
+    key: tuple
+    scope: str
+    level: Level
+    fields: dict
+    merge: Callable[[dict], dict]
 
-    Args:
-        session: An open session; the caller owns the commit.
-        report: The pass's report; nothing is added when `orphan_deletions` is empty.
-        dry_run: Whether the pass only previewed its deletes.
-        run_id: The persisted run, or None when a job ran the pass.
-        job: The job kind that ran the pass. Omitted from a run's event, as on `run.sweep`.
+
+def _write_audit(write: WriteEvent) -> _WriteAudit:
+    match write:
+        case RowSwept():
+            # The sweep is SERVER-wide, and deleting someone's row is the most destructive thing a pass does.
+            return _WriteAudit(
+                ("run.sweep",),
+                "run.sweep",
+                "warning",
+                {
+                    "reason": "row was broken beyond repair in place: no share filter could hide it (wrong "
+                    "type for its library, or no shortlist label at all, an orphan from an interrupted "
+                    "run), or it shared a collection tag with other people's rows and held their picks. Keys "
+                    "starting 'freed-name helper:' are not rows: a helper a stopped run left behind while "
+                    "freeing a row's name",
+                    "deleted": {write.slug: [write.title]},
+                },
+                lambda old: {
+                    "deleted": {**old["deleted"], write.slug: [*old["deleted"].get(write.slug, []), write.title]}
+                },
+            )
+        case FilterWritten():
+            # Changing someone's Plex share permissions is the most sensitive thing Shortlist does. A write
+            # plex.tv never answered may or may not be stored: say so, as the uninstall audit does.
+            fields = {field: {"before": before, "after": after} for field, (before, after) in write.fields.items()}
+
+            def rewritten(old: dict) -> dict:
+                # The earliest `before` stands, so the event says what the account started as.
+                kept = {
+                    name: {"before": old["fields"].get(name, value)["before"], "after": value["after"]}
+                    for name, value in fields.items()
+                }
+                return {"fields": {**old["fields"], **kept}, "verified": False if write.unconfirmed else None}
+
+            return _WriteAudit(
+                ("run.privacy_sync", write.account_id),
+                "run.privacy_sync",
+                "info",
+                {
+                    "plex_account_id": write.account_id,
+                    "username": write.username,
+                    "fields": fields,
+                    **({"verified": False} if write.unconfirmed else {}),
+                },
+                rewritten,
+            )
+        case TrimChanged():
+            trim = write.trim
+            undone = bool(trim.get("undone"))
+            undo_error = trim.get("undo_error")
+            stands = {
+                "step": "trim_undo_failed" if undo_error else "trim_undo" if undone else "trim",
+                "plex_account_id": write.account_id,
+                "username": trim["username"],
+                "fields": {
+                    field: {"before": before, "after": after} for field, (before, after) in trim["fields"].items()
+                },
+                "removed": trim["removed"],
+                "verified": trim["verified"],
+                **({"undo_error": undo_error} if undo_error else {}),
+            }
+            return _WriteAudit(
+                ("run.privacy_sync", write.account_id, "trim"),
+                "run.privacy_sync",
+                "error" if undone or undo_error else "info",
+                stands,
+                lambda old: stands,
+            )
+        case RowDemoted():
+            # Info, not warning: each demotion is the intended effect of a setting or a correction that only
+            # hides more.
+            return _WriteAudit(
+                ("run.demote",),
+                "run.demote",
+                "info",
+                {"demoted": [write.entry]},
+                lambda old: {"demoted": [*old["demoted"], write.entry]},
+            )
+        case OrphanDeleted():
+            # The one irreversible thing converge does, so it has its own scope: "what was destroyed at 03:31"
+            # must be answerable without reading through demotions.
+            return _WriteAudit(
+                ("run.orphan_delete",),
+                "run.orphan_delete",
+                "warning",
+                {
+                    "reason": "its label names no one Shortlist knows (the person was removed from the server or "
+                    "from Shortlist) and the roster read was complete, so the collection was deleted",
+                    "deleted": [write.entry],
+                },
+                lambda old: {"deleted": [*old["deleted"], write.entry]},
+            )
+        case VerificationCleared():
+            return _WriteAudit(
+                ("run.privacy_check",),
+                "run.privacy_check",
+                "info",
+                {"cleared": [write.account_id]},
+                lambda old: {"cleared": [*old["cleared"], write.account_id]},
+            )
+
+
+class WriteRecorder:
+    """`EngineContext.on_write` for the server: each write is stored the moment it is made, so a pass that raises,
+    or a process that is killed, keeps the record of what it had already done (plex-safety rule 10).
+
+    Most of the accounts and rows these name are NOT in the run's user list — people the server is merely shared
+    with, paused and disabled people — so they have no RunUser row to carry the audit.
+
+    Called from the engine's worker threads. A write the database would not take is kept and saved with the next
+    one, or by `save` at the end of the pass.
     """
-    if not report.orphan_deletions:
-        return
-    origin = {"job": job} if job is not None else {}
-    _add_event(
-        session,
-        "run.orphan_delete",
-        "warning",
-        run_id,
-        dry_run=dry_run,
-        reason="its label names no one Shortlist knows (the person was removed from the server or from Shortlist) "
-        "and the roster read was complete, so the collection was deleted",
-        deleted=report.orphan_deletions,
-        **origin,
-    )
 
+    def __init__(
+        self, sessions: sessionmaker[Session], *, dry_run: bool, run_id: int | None = None, job: str | None = None
+    ) -> None:
+        """Args:
+        sessions: The app's session factory.
+        dry_run: Whether the pass only previews.
+        run_id: The persisted run, or None when a job runs the pass.
+        job: The job kind running the pass. Omitted from a run's event.
+        """
+        self._sessions = sessions
+        self._dry_run = dry_run
+        self._run_id = run_id
+        self._job = job
+        self._unsaved: list[WriteEvent] = []
+        self._events: dict[tuple, int] = {}  # `_WriteAudit.key` -> the event this pass stored for it
+        self._lock = threading.Lock()
 
-def audit_filter_writes(
-    session: Session, report: RunReport, *, dry_run: bool, run_id: int | None = None, job: str | None = None
-) -> None:
-    """Add one `run.privacy_sync` event per share filter a privacy pass wrote (plex-safety rule 10).
+    def __call__(self, write: WriteEvent) -> None:
+        with self._lock:
+            self._unsaved.append(write)
+        try:
+            self.save()
+        except Exception as e:
+            log_failure("could not record a Plex write yet; it is kept and tried again", e, "WARNING")
 
-    Most of these accounts are NOT in the run's user list — they are simply people the server is shared
-    with — so they have no RunUser row to carry the audit. Changing someone's Plex share permissions is the
-    most sensitive thing Shortlist does; "what changed on whose share at 03:31" has to be answerable for
-    every one of them, including when a job ran the pass and persisted no run.
+    def save(self) -> None:
+        """Store every write not stored yet; raises when the database will not take them."""
+        with self._lock:
+            if not self._unsaved:
+                return
+            events = dict(self._events)
+            with self._sessions() as session:
+                for write in self._unsaved:
+                    self._store(session, write, events)
+                session.commit()
+            self._events = events
+            self._unsaved.clear()
 
-    Args:
-        session: An open session; the caller owns the commit.
-        report: The pass's report; one event per `filter_writes` entry.
-        dry_run: Whether the pass only previewed its writes.
-        run_id: The persisted run, or None when a job ran the pass.
-        job: The job kind that ran the pass. Omitted from a run's event, which predates the field.
-    """
-    origin = {"job": job} if job is not None else {}
-    for account_id, write in report.filter_writes.items():
-        # A write plex.tv never answered may or may not be stored: say so, as the uninstall audit does.
-        unconfirmed = {"verified": False} if write.get("unconfirmed") else {}
-        _add_event(
-            session,
-            "run.privacy_sync",
-            "info",
-            run_id,
-            dry_run=dry_run,
-            plex_account_id=account_id,
-            username=write["username"],
-            fields={field: {"before": before, "after": after} for field, (before, after) in write["fields"].items()},
-            **unconfirmed,
-            **origin,
+    def _store(self, session: Session, write: WriteEvent, events: dict[tuple, int]) -> None:
+        if isinstance(write, VerificationCleared):
+            user = session.scalar(select(User).where(User.plex_account_id == write.account_id))
+            # The engine clears an account left alone every night, whether or not anything was stored for it.
+            if user is None or user.group_verified_code is None:
+                return
+            if not self._dry_run:
+                user.group_verified_code = None
+        audit = _write_audit(write)
+        stored = session.get(Event, events[audit.key]) if audit.key in events else None
+        if stored is not None:
+            changes = audit.merge(stored.message)
+            # A change to None says the key no longer applies.
+            dropped = {name for name, value in changes.items() if value is None}
+            stored.message = {
+                name: value for name, value in {**stored.message, **changes}.items() if name not in dropped
+            }
+            stored.level = audit.level
+            return
+        origin = {"job": self._job} if self._job is not None else {}
+        event = add_audit(
+            session, audit.scope, audit.level, run_id=self._run_id, dry_run=self._dry_run, **audit.fields, **origin
         )
+        session.flush()
+        events[audit.key] = event.id
 
 
 def audit_group_labels(
     session: Session, report: RunReport, *, dry_run: bool, run_id: int | None = None, job: str | None = None
 ) -> None:
-    """Audit the group-label side of a pass next to `audit_filter_writes` (plex-safety rule 10).
+    """Audit the group-label side of a pass (plex-safety rule 10).
 
     One `run.group_labels` event per label write (backfill adds and removes, privacy-check collections deleted,
-    code conflicts); one `run.privacy_sync` event per trimmed account, `step="trim"`, or `step="trim_undo"` at
-    level error when the trim was merged back after a leak; and one `run.privacy_check` event for what the pass
-    verified, cleared, skipped and flushed. Each adds nothing when the pass had nothing to say.
+    code conflicts), and one `run.privacy_check` event for what the pass verified, skipped and flushed. Each adds
+    nothing when the pass had nothing to say.
     """
     origin = {"job": job} if job is not None else {}
     for entry in report.group_label_writes:
@@ -1587,26 +1657,8 @@ def audit_group_labels(
             **({"code": entry["code"], "slugs": entry["slugs"]} if conflict else {}),
             **origin,
         )
-    for account_id, trim in report.filter_trims.items():
-        undone = bool(trim.get("undone"))
-        undo_error = trim.get("undo_error")
-        _add_event(
-            session,
-            "run.privacy_sync",
-            "error" if undone or undo_error else "info",
-            run_id,
-            dry_run=dry_run,
-            step="trim_undo_failed" if undo_error else "trim_undo" if undone else "trim",
-            plex_account_id=account_id,
-            username=trim["username"],
-            fields={field: {"before": before, "after": after} for field, (before, after) in trim["fields"].items()},
-            removed=trim["removed"],
-            verified=trim["verified"],
-            **({"undo_error": undo_error} if undo_error else {}),
-            **origin,
-        )
     flushed = report.filter_flushed
-    if report.group_verifications or report.group_verifications_cleared or report.trim_skipped or flushed:
+    if report.group_verifications or report.trim_skipped or flushed:
         _add_event(
             session,
             "run.privacy_check",
@@ -1614,7 +1666,6 @@ def audit_group_labels(
             run_id,
             dry_run=dry_run,
             verified=dict(report.group_verifications),
-            cleared=list(report.group_verifications_cleared),
             skipped=dict(report.trim_skipped),
             flushed=flushed,
             **origin,
@@ -1886,6 +1937,38 @@ def kept_stats(stats: dict | None) -> dict:
     }
 
 
+def privacy_measurements(report: RunReport) -> dict:
+    """What a pass actually looked at of who can see whose rows, under the keys `Run.stats` uses.
+
+    A key is present only when this pass measured it, so an empty value is a finding that clears an alert and an
+    absent one says nothing. A saved run and the privacy sync both store exactly this.
+    """
+    stats: dict = {}
+    # Present ONLY when the pass reached the privacy phase and actually looked. Readers pick the
+    # latest run or privacy sync carrying this key and treat it as the truth, so writing it unconditionally meant a
+    # run that died in the sweep phase published an empty finding and silently cleared a live alert
+    # and every badge. Absent now means "this run did not measure", which is what they already
+    # assumed it meant.
+    if report.unhideable_measured:
+        stats["unhideable_rows"] = dict(report.unhideable_rows)
+        # Same measured-flag discipline, same reason: the privacy loop that fills it ran, so empty is a
+        # finding that clears the alert (#116 — filters Plex itself cannot read).
+        stats["unreadable_filters"] = dict(report.unreadable_filters)
+        # Accounts the privacy loop could not vouch for, written empty too: absent reads as "not recorded",
+        # which the run page shows as not fully measured, never as "nobody".
+        stats["privacy_unchecked"] = list(report.privacy_unchecked)
+        stats["privacy_write_failed"] = list(report.privacy_write_failed)
+        stats["privacy_left_alone"] = list(report.privacy_left_alone)
+    # Accounts whose filter Shortlist wrote and Plex is not applying. Written on every run that
+    # actually MEASURED, empty included — that empty dict is what lets a fixed server clear the
+    # alert. Keyed on the measured flag rather than on emptiness, because the notification reads the
+    # newest run carrying the key: writing only when non-empty pinned an undismissable error card
+    # through every clean run that followed one bad night.
+    if report.filters_enforcement_measured:
+        stats["filters_not_enforced"] = dict(report.filters_not_enforced)
+    return stats
+
+
 def _finalize_run(
     run: Run,
     report,
@@ -1994,28 +2077,7 @@ def _finalize_run(
     # Accounts Plex refuses a hide-list for that can nonetheless SEE other people's rows. Not a
     # blocker — nothing we do hides them — so the run succeeds and this is how the owner finds out.
     #
-    # Present ONLY when the run reached the privacy phase and actually looked. Both readers pick the
-    # latest run carrying this key and treat it as the truth, so writing it unconditionally meant a
-    # run that died in the sweep phase published an empty finding and silently cleared a live alert
-    # and every badge. Absent now means "this run did not measure", which is what they already
-    # assumed it meant.
-    if report.unhideable_measured:
-        stats["unhideable_rows"] = dict(report.unhideable_rows)
-        # Same measured-flag discipline, same reason: the privacy loop that fills it ran, so empty is a
-        # finding that clears the alert (#116 — filters Plex itself cannot read).
-        stats["unreadable_filters"] = dict(report.unreadable_filters)
-        # Accounts the privacy loop could not vouch for, written empty too: absent reads as "not recorded",
-        # which the run page shows as not fully measured, never as "nobody".
-        stats["privacy_unchecked"] = list(report.privacy_unchecked)
-        stats["privacy_write_failed"] = list(report.privacy_write_failed)
-        stats["privacy_left_alone"] = list(report.privacy_left_alone)
-    # Accounts whose filter Shortlist wrote and Plex is not applying. Written on every run that
-    # actually MEASURED, empty included — that empty dict is what lets a fixed server clear the
-    # alert. Keyed on the measured flag rather than on emptiness, because the notification reads the
-    # newest run carrying the key: writing only when non-empty pinned an undismissable error card
-    # through every clean run that followed one bad night.
-    if report.filters_enforcement_measured:
-        stats["filters_not_enforced"] = dict(report.filters_not_enforced)
+    stats.update(privacy_measurements(report))
     # Written only on a run that measured, empty included: the notification reads the newest run carrying the key.
     if report.slow_smart_collections is not None:
         stats["slow_smart_collections"] = [

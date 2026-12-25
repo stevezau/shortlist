@@ -11,10 +11,10 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from shortlist.server.assistant.operation_models import AssistantChange
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES
 from shortlist.server.auth import CSRF_HEADER
 from shortlist.server.catalogs.settings import get_settings_catalog
+from shortlist.server.db.assistant_models import AssistantChange
 from shortlist.server.db.models import Job, User
 from tests.integration.assistant_wire_support import McpWire, _wait_for_operation, loopback_app
 from tests.integration.conftest import _wait_for_idle_jobs

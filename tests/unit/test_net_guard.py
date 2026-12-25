@@ -153,7 +153,8 @@ class TestTheGuardsAreWired:
         assert not (config / RESTORE_PENDING).exists()
 
     def test_the_setup_probe_refuses_a_metadata_url(self):
-        """The one server-side fetch an UNAUTHENTICATED caller can aim, on a fresh install."""
+        """While the instance is unclaimed, any signed-in Plex account that owns a server can aim this fetch, so a
+        caller who is not yet the owner reaches it."""
         from shortlist.server.net_guard import BlockedUrl
         from shortlist.server.services.setup_probe import run_capability_probe
 

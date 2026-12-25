@@ -246,7 +246,7 @@ def test_broad_row_access_does_not_export_personal_theme_history(service, princi
 
 
 def test_instance_projects_only_own_lifetime_provider_reservations(service, principal):
-    from shortlist.server.assistant.budgets import AssistantBudget
+    from shortlist.server.db.assistant_models import AssistantBudget
 
     with service.state.sessions() as session:
         session.add_all(

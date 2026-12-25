@@ -7,10 +7,10 @@ import json
 import threading
 import time
 from datetime import UTC, datetime
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy.orm import sessionmaker
 
 import shortlist.server.services.run_service as run_service_mod
 from shortlist.engine.models import (
@@ -24,7 +24,6 @@ from shortlist.engine.models import (
 )
 from shortlist.server.db.adapters import DbCache, DbSnapshotStore
 from shortlist.server.db.models import Delivery, Event, Job, PickRow, Run, RunLogLine, RunUser, User
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.services.plex_reachability import PlexUnreachable
 from shortlist.server.services.run_log import _RUN_KEY, RunLogBuffer
@@ -32,9 +31,9 @@ from shortlist.server.services.run_service import RunService
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
 from shortlist.server.settings_store import SettingsStore
-from tests.db_helpers import disposing_engine
 from tests.log_support import captured_messages
 from tests.watch_fixtures import personal_delivery, watch_context
+from tests.write_events import announce
 
 
 def _fake_ctx() -> SimpleNamespace:
@@ -48,15 +47,12 @@ def _fake_ctx() -> SimpleNamespace:
 
 
 @pytest.fixture
-def sessions(tmp_path: Path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        factory = make_session_factory(engine)
-        with factory() as session:
-            session.add(User(plex_account_id=555000100, username="sarah", slug="sarah", enabled=True))
-            session.add(User(plex_account_id=555000200, username="mike", slug="mike", enabled=True))
-            session.commit()
-        yield factory
+def sessions(seeded_sessions: sessionmaker):
+    with seeded_sessions() as session:
+        session.add(User(plex_account_id=555000100, username="sarah", slug="sarah", enabled=True))
+        session.add(User(plex_account_id=555000200, username="mike", slug="mike", enabled=True))
+        session.commit()
+    yield seeded_sessions
 
 
 class TestDbCache:
@@ -192,10 +188,11 @@ def cancel_while_queued(service: RunService) -> int:
     return asyncio.run(scenario())
 
 
-def _sweep_on(report: RunReport) -> None:
+def _sweep_on(ctx, report: RunReport) -> None:
     """What an engine run has recorded once it has deleted a row and written a shared one."""
     report.swept_rows = {"mike": ["Picked for mike"]}
     report.users = [UserRunReport(username="Shared", slug="shared_trending", status="ok")]
+    announce(ctx, report)
 
 
 def healthy_report() -> RunReport:
@@ -221,7 +218,7 @@ class TestARunThatRaisesKeepsItsAudit:
 
     def test_an_engine_that_raises_after_its_sweep(self, service, sessions, monkeypatch):
         def sweep_then_fail(ctx, profiles, *, report):
-            _sweep_on(report)
+            _sweep_on(ctx, report)
             raise ConnectionError("plex went away")
 
         monkeypatch.setattr(run_service_mod, "engine_run", sweep_then_fail)
@@ -233,7 +230,7 @@ class TestARunThatRaisesKeepsItsAudit:
 
     def test_a_save_that_raises(self, service, sessions, monkeypatch):
         def sweep(ctx, profiles, *, report):
-            _sweep_on(report)
+            _sweep_on(ctx, report)
             return report
 
         def refuse(*args, **kwargs):
@@ -249,7 +246,7 @@ class TestARunThatRaisesKeepsItsAudit:
 
     def test_a_run_that_raises_after_it_was_saved_is_not_audited_twice(self, service, sessions, monkeypatch):
         def sweep(ctx, profiles, *, report):
-            _sweep_on(report)
+            _sweep_on(ctx, report)
             return report
 
         def refuse(*args):

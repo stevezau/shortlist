@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -19,7 +19,7 @@ from shortlist.server.db.models import Server, Setting
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
 from tests.fakes.fake_oidc import CLIENT_ID, CLIENT_SECRET, FakeOidc
-from tests.integration.conftest import OWNER_ID
+from tests.integration.conftest import OWNER_ID, link_server
 from tests.integration.sso_support import (  # noqa: F401
     CONNECT,
     CONNECTED,
@@ -308,50 +308,33 @@ class TestConnectAndSignIn:
         assert client.get("/api/settings").status_code == 200
 
 
+#: Each way a provider's token can be dishonest, as the attributes to set on the fake provider.
+KNOBS: dict[str, Callable[[FakeOidc], dict]] = {
+    "another issuer": lambda provider: {"claims": {"iss": "https://someone-else.example.com"}},
+    "another audience": lambda provider: {"claims": {"aud": "another-app"}},
+    "another audience naming us as azp": lambda provider: {"claims": {"aud": "another-app", "azp": CLIENT_ID}},
+    "no audience": lambda provider: {"claims": {"aud": None}},
+    "another nonce": lambda provider: {"claims": {"nonce": "not-the-one"}},
+    "no nonce": lambda provider: {"claims": {"nonce": None}},
+    "expired": lambda provider: {"claims": {"exp": int(time.time()) - 600}},
+    "no expiry": lambda provider: {"claims": {"exp": None}},
+    "no subject": lambda provider: {"claims": {"sub": None}},
+    "empty subject": lambda provider: {"claims": {"sub": ""}},
+    "unsigned": lambda provider: {"alg": "none"},
+    "signed with the client secret": lambda provider: {"alg": "HS256-secret"},
+    "signed with the public key as a secret": lambda provider: {"alg": "HS256-public"},
+    "signed with another key": lambda provider: {"wrong_key": True},
+    "no id token": lambda provider: {"send_id_token": False},
+    "no id token but a userinfo member": lambda provider: {
+        "send_id_token": False,
+        "token_extra": {"userinfo": {"iss": provider.issuer, "sub": provider.subject}},
+    },
+}
+
+
 def _tampered(provider: FakeOidc, knob: str) -> None:
-    changes = {
-        "another issuer": {"claims": {"iss": "https://someone-else.example.com"}},
-        "another audience": {"claims": {"aud": "another-app"}},
-        "another audience naming us as azp": {"claims": {"aud": "another-app", "azp": CLIENT_ID}},
-        "no audience": {"claims": {"aud": None}},
-        "another nonce": {"claims": {"nonce": "not-the-one"}},
-        "no nonce": {"claims": {"nonce": None}},
-        "expired": {"claims": {"exp": int(time.time()) - 600}},
-        "no expiry": {"claims": {"exp": None}},
-        "no subject": {"claims": {"sub": None}},
-        "empty subject": {"claims": {"sub": ""}},
-        "unsigned": {"alg": "none"},
-        "signed with the client secret": {"alg": "HS256-secret"},
-        "signed with the public key as a secret": {"alg": "HS256-public"},
-        "signed with another key": {"wrong_key": True},
-        "no id token": {"send_id_token": False},
-        "no id token but a userinfo member": {
-            "send_id_token": False,
-            "token_extra": {"userinfo": {"iss": provider.issuer, "sub": provider.subject}},
-        },
-    }[knob]
-    for name, value in changes.items():
+    for name, value in KNOBS[knob](provider).items():
         setattr(provider, name, value)
-
-
-KNOBS = [
-    "another issuer",
-    "another audience",
-    "another audience naming us as azp",
-    "no audience",
-    "another nonce",
-    "no nonce",
-    "expired",
-    "no expiry",
-    "no subject",
-    "empty subject",
-    "unsigned",
-    "signed with the client secret",
-    "signed with the public key as a secret",
-    "signed with another key",
-    "no id token",
-    "no id token but a userinfo member",
-]
 
 
 class TestADishonestToken:
@@ -703,15 +686,7 @@ def subpath_client(tmp_path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestCl
     monkeypatch.setenv("APP_BASE_PATH", "/shortlist")
     app = app_for(tmp_path)
     with TestClient(app) as test_client:
-        with app.state.sessions() as session:
-            session.add(
-                Server(
-                    machine_id="m1",
-                    url="http://pms:32400",
-                    owner_account_id=OWNER_ID,
-                )
-            )
-            session.commit()
+        link_server(app)
         _plex_session(test_client)
         test_client.headers[CSRF_HEADER] = "1"
         yield test_client

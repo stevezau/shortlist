@@ -329,7 +329,8 @@ class TestPosterStudio:
         ai.render.return_value = b"AIIMG"
         studio = PosterStudio(sessions, ai=ai)
         assert studio.render(title="Hi", subtitle="Sub", style="noir", engine="ai") == b"AIIMG"
-        assert ai.render.call_args.kwargs == {"title": "Hi", "subtitle": "Sub", "style": "noir", "engine": "ai"}
+        assert studio.render(title="Hi", subtitle="Sub", style="noir", engine="ai") == b"AIIMG"  # from the cache
+        ai.render.assert_called_once_with(title="Hi", subtitle="Sub", style="noir", engine="ai")
 
 
 class TestProviderArtists:

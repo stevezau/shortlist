@@ -1,13 +1,15 @@
-"""Reading what past runs measured, from the stats each run stores."""
+"""Reading what past runs measured, from the stats each run stores, and what the privacy sync measured between them."""
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import NamedTuple
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from shortlist.server.db.models import Run
+from shortlist.engine.timestamps import parse_iso_utc
+from shortlist.server.db.models import Job, Run
 
 
 def newest_run_with(session: Session, key: str) -> Run | None:
@@ -32,6 +34,47 @@ def newest_run_with(session: Session, key: str) -> Run | None:
         .order_by(Run.finished_at.desc())
         .first()
     )
+
+
+class Measurement(NamedTuple):
+    """One privacy reading, from whichever of a run or a privacy sync took it last."""
+
+    #: The measured keys as `Run.stats` stores them (`run_persistence.privacy_measurements`).
+    stats: dict
+    measured_at: datetime
+    #: Which of the two took it: exactly one is set.
+    run_id: int | None
+    job_id: int | None
+
+
+def newest_measurement(session: Session, key: str) -> Measurement | None:
+    """The newest privacy reading that carries ``key``, from a run's stats or a privacy sync's result.
+
+    The privacy sync looks every half hour and saves no run, so a run alone can be a day or a week behind it,
+    both ways: an account newly exposed, or one the owner has since fixed. As with `newest_run_with`, only a
+    pass that measured ``key`` counts, and a dry run of the sync records nothing.
+
+    Args:
+        session: A database session.
+        key: A privacy key of `Run.stats`.
+
+    Returns:
+        The measurement, or None when nothing kept has measured it.
+    """
+    found: list[Measurement] = []
+    if run := newest_run_with(session, key):
+        found.append(Measurement(run.stats, run.finished_at, run.id, None))
+    job = (
+        session.query(Job)
+        .filter(Job.kind == "privacy.sync", Job.status == "done")
+        .filter(func.json_type(Job.result, f"$.privacy.{key}").isnot(None))
+        .order_by(Job.finished_at.desc(), Job.id.desc())
+        .first()
+    )
+    if job:
+        stats = job.result["privacy"]
+        found.append(Measurement(stats, parse_iso_utc(stats["measured_at"]), None, job.id))
+    return max(found, key=lambda m: m.measured_at, default=None)
 
 
 class Finding(NamedTuple):

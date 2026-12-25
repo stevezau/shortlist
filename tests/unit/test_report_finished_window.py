@@ -16,7 +16,6 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.db.models import Collection, PickRow, Run, SharedRowWatch, User, WatchSession
@@ -31,7 +30,6 @@ from shortlist.server.services.report_service import (
     row_effectiveness,
 )
 from tests.conftest import freeze_clock
-from tests.db_helpers import create_schema, disposing_engine
 
 # A fixed Saturday, away from New Year. The trend groups by Monday-based week, and counting a finish in the
 # week it happened instead of the week it was credited only shows if those two weeks differ for these offsets.
@@ -44,15 +42,12 @@ def _report_read_at_now(monkeypatch):
 
 
 @pytest.fixture
-def sessions():
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        factory = sessionmaker(engine)
-        with factory() as session:
-            session.add(User(id=1, plex_account_id=7, username="alex", slug="alex", enabled=True))
-            session.add(Collection(slug="picked", name="Picked for You", enabled=True))
-            session.commit()
-        yield factory
+def sessions(sessions: sessionmaker):
+    with sessions() as session:
+        session.add(User(id=1, plex_account_id=7, username="alex", slug="alex", enabled=True))
+        session.add(Collection(slug="picked", name="Picked for You", enabled=True))
+        session.commit()
+    yield sessions
 
 
 def seed(
@@ -773,3 +768,12 @@ class TestADisabledPersonIsNotCountedAmongThoseWatching:
         # 1 watcher now (alex), 1 enabled watcher before (alex; sam is disabled): no change.
         assert report["coverage"]["users_watched"] == 1
         assert report["coverage"]["users_watched_delta"] == 0
+
+    @pytest.mark.parametrize("gone", ["departed_at", "removed_at"])
+    def test_someone_who_left_the_server_is_not_counted_even_while_still_switched_on(self, sessions, gone):
+        self._two_watchers(sessions, second_enabled=True)
+        with sessions() as session:
+            setattr(session.get(User, 2), gone, datetime.now(UTC))
+            session.commit()
+            report = effectiveness(session, "7")
+        assert (report["coverage"]["users_watched"], report["coverage"]["users_enabled"]) == (1, 1)

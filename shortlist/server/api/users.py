@@ -19,9 +19,7 @@ from sqlalchemy.orm import Session
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.tmdb import release_year
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE, MediaType
-from shortlist.engine.timestamps import as_utc
 from shortlist.server.api.offload import MAX_SEARCH_CHARS, SearchText, off_loop, service_error_detail, tmdb_or_503
-from shortlist.server.api.schemas_users import BlockSeedBody, UserPatch, UserPrefs
 from shortlist.server.api.serializers import UserOut, UserPickOut, pick_dict, user_dict
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
@@ -46,7 +44,7 @@ from shortlist.server.db.models import (
     iso_utc,
 )
 from shortlist.server.prefs import blocked_entries
-from shortlist.server.run_measurements import newest_run_with, privacy_findings
+from shortlist.server.run_measurements import newest_measurement, privacy_findings
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs, report_service
 from shortlist.server.services.audit import actor_of, add_audit
@@ -54,6 +52,7 @@ from shortlist.server.services.connection_choices import AppNotConfigured, confi
 from shortlist.server.services.context_builder import ON_SERVER
 from shortlist.server.services.history_mix import NotFoundError, row_history_mix
 from shortlist.server.services.theme_store import delete_themes, themes_only_in
+from shortlist.server.services.user_models import BlockSeedBody, UserPatch, UserPrefs
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/users", tags=["users"], dependencies=[Depends(require_owner)])
@@ -246,8 +245,8 @@ def _unhidden_row_counts(session) -> dict[int | str, int]:
     Plex refuses a label hide-list for a managed account with a parental Restriction Profile, so those
     accounts are left out of the privacy filters, and some of them can see collections. Each run measures it.
     """
-    run = newest_run_with(session, "unhideable_rows")
-    found = privacy_findings((run.stats or {}).get("unhideable_rows")) if run else []
+    newest = newest_measurement(session, "unhideable_rows")
+    found = privacy_findings(newest.stats.get("unhideable_rows")) if newest else []
     return {f.username if f.account_id is None else f.account_id: len(f.found) for f in found}
 
 
@@ -349,7 +348,7 @@ async def set_all_users_enabled(
     same cleanup the per-person toggle does. Enabling gives back the shared rows that disabling hid, and
     their own rows rebuild on the next run. Best effort and audited.
     """
-    from shortlist.server.assistant.row_effects import queue_convergence_in_session
+    from shortlist.server.services.convergence import queue_convergence_in_session
     from shortlist.server.services.person_changes import apply_person_in_session, prepare_person_in_session
 
     state = request.app.state
@@ -434,7 +433,7 @@ def fetch_seerr_identity(state, account_id: int) -> dict:
 async def patch_user(
     user_id: int, patch: UserPatch, request: Request, auth: Annotated[dict, Depends(require_owner)]
 ) -> dict:
-    from shortlist.server.assistant.row_effects import queue_convergence_in_session
+    from shortlist.server.services.convergence import queue_convergence_in_session
     from shortlist.server.services.person_changes import apply_person_in_session, prepare_person_in_session
 
     state = request.app.state
@@ -576,13 +575,13 @@ def user_outcomes(user_id: int, request: Request) -> list[dict]:
     with request.app.state.sessions() as session:
         if session.get(User, user_id) is None:
             raise HTTPException(status_code=404, detail="user not found")
-        outcomes = report_service.resolve_outcomes(session, None)
-        # Filtered on the USER only. An extra `watched_at is not None` test here would be redundant with
-        # `resolve_outcomes`' own gate for the ordinary case and wrong for
+        outcomes = report_service.resolve_outcomes(session, None, user_id=user_id)
+        # Nothing further is filtered out. An extra `watched_at is not None` test here would be redundant
+        # with `resolve_outcomes`' own gate for the ordinary case and wrong for
         # the rest: an entry it lets through — finished, never separately credited — is one the
         # dashboard counts and this page hid, so the two disagreed about the same title. One place
         # decides what an outcome is, and it is not this one.
-        mine = [(key, entry) for key, entry in outcomes.items() if key[0] == user_id]
+        mine = list(outcomes.items())
         namer = report_service.RowNamer(
             session, SettingsStore(session).get("row.name_template") or DEFAULT_ROW_TEMPLATE
         )
@@ -594,7 +593,7 @@ def user_outcomes(user_id: int, request: Request) -> list[dict]:
         # reversed it sorted to the very top: an untimestamped row from any era announced as the most
         # recent thing they watched.
         floor = datetime.min.replace(tzinfo=UTC)
-        mine.sort(key=lambda kv: as_utc(kv[1]["watched_at"] or kv[1]["finished_at"] or floor), reverse=True)
+        mine.sort(key=lambda kv: kv[1]["watched_at"] or kv[1]["finished_at"] or floor, reverse=True)
         return [
             {
                 "tmdb_id": key[1],

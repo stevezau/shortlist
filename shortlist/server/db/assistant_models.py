@@ -1,13 +1,17 @@
-"""Durable assistant proposals and receipts; execution uses the existing jobs table."""
+"""The assistant's tables: proposals, receipts, acquisition claims and provider budgets.
+
+They live with the schema rather than in `assistant/` because the core reads the claims whether or not the
+assistant is on.
+"""
 
 from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, ForeignKey, Index, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from shortlist.server.db.models import Base, utcnow
+from shortlist.server.db.models import Base, UtcDateTime, utcnow
 
 
 class AssistantChange(Base):
@@ -28,12 +32,12 @@ class AssistantChange(Base):
     effects: Mapped[list] = mapped_column(JSON)
     summary: Mapped[dict] = mapped_column(JSON)
     content_hash: Mapped[str] = mapped_column(String(64))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime, index=True)
     approved_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     approved_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    approval_consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approval_consumed_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     operation_id: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
 
 
@@ -57,9 +61,9 @@ class AssistantOperation(Base):
     authorization_basis: Mapped[str] = mapped_column(String(32))
     result: Mapped[dict] = mapped_column(JSON, default=dict)
     job_ids: Mapped[list] = mapped_column(JSON, default=list)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    committed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    committed_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
 
 class AssistantOperationKey(Base):
@@ -72,7 +76,7 @@ class AssistantOperationKey(Base):
     key: Mapped[str] = mapped_column(String(128), primary_key=True)
     operation_id: Mapped[str] = mapped_column(String(64), index=True)
     request_hash: Mapped[str] = mapped_column(String(64))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
 
 class AssistantRequestDispatch(Base):
@@ -94,9 +98,9 @@ class AssistantRequestDispatch(Base):
     request_body: Mapped[dict] = mapped_column(JSON, nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="reserved", index=True, server_default="reserved")
     result: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    external_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    external_started_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
 
 class AssistantRunCall(Base):
@@ -115,5 +119,14 @@ class AssistantRunCall(Base):
     output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     native_tool_uses: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="external_started")
-    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    started_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+
+
+class AssistantBudget(Base):
+    """Lifetime reservations; an uncertain external result consumes its reservation."""
+
+    __tablename__ = "assistant_budgets"
+
+    grant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    provider_calls_reserved: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

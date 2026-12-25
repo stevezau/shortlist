@@ -34,7 +34,7 @@ from shortlist.server.services.watching_account import (
     transfer_watch_history,
     undo_transfer,
 )
-from tests.unit.watching_account_support import FakePlex, _factory_for, leaf, replicate, session, sessions  # noqa: F401
+from tests.unit.watching_account_support import FakePlex, _factory_for, leaf, replicate, session  # noqa: F401
 
 OLD = datetime(2024, 3, 1, tzinfo=UTC)
 NEWER = datetime(2026, 1, 1, tzinfo=UTC)
@@ -113,7 +113,6 @@ class TestTransferredRowsSurviveTheSync:
             "1",
             MediaType.MOVIE,
             lambda: WatchedRead(items=[reported], covers_window=True),
-            reconcile=True,
             on_server=OnServer(frozenset({100}), frozenset()),
         )
         session.commit()
@@ -137,7 +136,6 @@ class TestTransferredRowsSurviveTheSync:
             "1",
             MediaType.MOVIE,
             lambda: WatchedRead(items=[], covers_window=True),
-            reconcile=True,
             on_server=OnServer(frozenset({100, 101, 102}), frozenset()),
         )
         session.commit()
@@ -160,7 +158,6 @@ class TestTransferredRowsSurviveTheSync:
             "1",
             MediaType.MOVIE,
             lambda: WatchedRead(items=[], covers_window=True),
-            reconcile=True,
             on_server=OnServer(frozenset({100}), frozenset()),
         )
         session.commit()
@@ -824,7 +821,7 @@ class TestDatesWhenThereIsNoPlayLog:
 
 
 class TestAPartialReadNeverDeletes:
-    """The most dangerous shape in the feature, found by reviewing rather than by a failure.
+    """The most dangerous shape in the feature, because nothing fails when it happens.
 
     `build_plan` treats the source as authoritative and REMOVES whatever it does not contain. A source
     read that quietly skipped a library — a 403, an unshared library, a token that lost access — would

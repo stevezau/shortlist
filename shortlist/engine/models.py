@@ -1996,6 +1996,62 @@ class ShelfRecord:
     reason: str | None = None
 
 
+# One write a pass has just made (in a dry run, would have made), handed to `EngineContext.on_write` so the adapter
+# can audit it there and then (plex-safety rule 10). The report keeps its own tally, but a report is only saved if
+# the process lives to the end of the pass.
+
+
+@dataclass(frozen=True)
+class RowSwept:
+    """A row or helper the sweep deleted, under the key `RunReport.swept_rows` files it."""
+
+    slug: str
+    title: str
+
+
+@dataclass(frozen=True)
+class FilterWritten:
+    """A share-filter write on one account: {field: (before, after)}. ``unconfirmed``: plex.tv may not hold it."""
+
+    account_id: int
+    username: str
+    fields: dict[str, tuple[str, str]]
+    unconfirmed: bool = False
+
+
+@dataclass(frozen=True)
+class TrimChanged:
+    """A trim of one account as it stands now: the account's `RunReport.filter_trims` entry, told when its write is
+    made and again when the leak check or an undo changes it."""
+
+    account_id: int
+    trim: dict
+
+
+@dataclass(frozen=True)
+class RowDemoted:
+    """A row converge took off a surface: one `RunReport.converge_demotions` entry."""
+
+    entry: dict
+
+
+@dataclass(frozen=True)
+class OrphanDeleted:
+    """A collection converge deleted: one `RunReport.orphan_deletions` entry."""
+
+    entry: dict
+
+
+@dataclass(frozen=True)
+class VerificationCleared:
+    """An account whose group-label verification is no longer to be trusted."""
+
+    account_id: int
+
+
+WriteEvent = RowSwept | FilterWritten | TrimChanged | RowDemoted | OrphanDeleted | VerificationCleared
+
+
 @dataclass
 class RunReport:
     """Aggregate outcome of one engine run."""

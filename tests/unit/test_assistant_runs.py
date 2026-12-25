@@ -6,6 +6,7 @@ import pytest
 
 from shortlist.server.assistant.changes import ChangeError
 from shortlist.server.assistant.run_adapter import RunAdapter, RunIntent
+from shortlist.server.assistant_auth.policy import AuthorizationDenied
 from shortlist.server.db.models import Collection, Theme
 
 
@@ -198,7 +199,7 @@ def test_revocation_rejects_before_context_construction(run_env, monkeypatch):
         session.commit()
     calls = []
     monkeypatch.setattr(run_env.run_service, "build_context", lambda **kwargs: calls.append(kwargs))
-    with pytest.raises((ChangeError, PermissionError)):
+    with pytest.raises(AuthorizationDenied, match="revoked"):
         run_env.run_service._build_assistant_context(
             receipt["result"]["run_id"], dry_run=True, loop=None, log_sink=None
         )
@@ -342,7 +343,7 @@ def test_an_operation_keeps_how_its_run_ended_once_history_is_cleared(run_env, e
 
 @pytest.mark.parametrize(("call_status", "expected"), [(None, "completed"), ("external_started", "outcome_unknown")])
 def test_an_operation_whose_run_history_was_removed_is_judged_by_its_ledgers(run_env, call_status, expected):
-    from shortlist.server.assistant.operation_models import AssistantRunCall
+    from shortlist.server.db.assistant_models import AssistantRunCall
     from shortlist.server.db.models import Run
 
     principal, service, receipt = _authorized_run(run_env)
@@ -378,8 +379,8 @@ def test_an_operation_whose_run_history_was_removed_is_judged_by_its_ledgers(run
     ],
 )
 def test_a_run_outcome_says_when_external_work_was_cut_short(run_status, stats, expected):
-    from shortlist.server.assistant.run_spend import run_outcome_status
     from shortlist.server.db.models import Run
+    from shortlist.server.services.run_outcomes import run_outcome_status
 
     usage = {"outcome_unknown": False, "stopped": False}
 

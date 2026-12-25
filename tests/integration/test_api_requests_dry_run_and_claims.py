@@ -11,9 +11,9 @@ from sqlalchemy import select
 
 from shortlist.engine.models import RequestConfig
 from shortlist.server.api.offload import off_loop
-from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+from shortlist.server.db.assistant_models import AssistantRequestDispatch
 from shortlist.server.db.models import Event, RequestCandidate
-from shortlist.server.services import request_actions
+from shortlist.server.services import request_send
 from tests.integration.requests_support import _RADARR, FakeArr, _fake_requests_ctx, client  # noqa: F401
 from tests.log_support import captured_messages
 
@@ -71,7 +71,7 @@ def test_an_unexpected_send_error_is_logged_and_worded(client, monkeypatch, logs
     def boom(*args, **kwargs):
         raise TypeError("bad thing apikey=SECRETKEY")
 
-    monkeypatch.setattr("shortlist.server.api.requests.request_titles_by_row", boom)
+    monkeypatch.setattr("shortlist.server.services.request_send.request_titles_by_row", boom)
 
     body = client.post("/api/requests/send", json={"ids": [1], "dry_run": dry_run}).json()
 
@@ -89,7 +89,7 @@ def test_a_batch_that_dies_partway_leaves_no_claim_in_flight(client, monkeypatch
         session.add(RequestCandidate(id=5, tmdb_id=50, media_type="movie", title="Third Film", rating=7.0))
         session.commit()
     _connect(monkeypatch, client, FakeArr())
-    real = request_actions.finish_request_dispatch
+    real = request_send.finish_request_dispatch
     calls = []
 
     def second_fails(session, dispatch_id, outcome):
@@ -98,7 +98,7 @@ def test_a_batch_that_dies_partway_leaves_no_claim_in_flight(client, monkeypatch
             raise RuntimeError("database is locked")
         real(session, dispatch_id, outcome)
 
-    monkeypatch.setattr(request_actions, "finish_request_dispatch", second_fails)
+    monkeypatch.setattr(request_send, "finish_request_dispatch", second_fails)
 
     with pytest.raises(RuntimeError, match="database is locked"):
         client.post("/api/requests/send", json={"ids": [1, 4, 5]})

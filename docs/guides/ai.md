@@ -186,7 +186,7 @@ rows are never shared rows, so two people on the same row can be on different th
 
 The **Pick new row themes** job does the switching and writing. It runs once a day by default. Change
 or switch off its schedule on the **Jobs** page. If the AI is paused or unreachable, the person keeps
-their current theme and the problem shows in the change log.
+their current theme and the problem shows on **Activity → Errors**.
 
 ### How a row changes over time
 

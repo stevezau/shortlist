@@ -16,7 +16,6 @@ from shortlist.engine.clients.http_retry import without_url_credentials
 from shortlist.engine.models import MediaType, MissingTitle, RequestConfig, TitleKey
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.requests import STANDING_REFUSALS, Refusal, SendSetup
-from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import Collection, Job, RequestCandidate, User
 from shortlist.server.net_guard import is_plain_http_url
 from shortlist.server.services.audit import add_audit
@@ -216,7 +215,7 @@ def request_entry_claim_statuses(session: Session, entries: list[dict]) -> list[
 
     Compares immutable title identities, so a claim still matches after the inbox candidate was archived.
     """
-    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+    from shortlist.server.db.assistant_models import AssistantRequestDispatch
 
     if not entries:
         return []
@@ -339,7 +338,7 @@ def reserve_request_dispatches(
     Explicit inbox send entry points use this lock and ledger before I/O. NULL operation IDs retain
     manual claims, and SET NULL on operation deletion preserves uncertain external outcomes.
     """
-    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+    from shortlist.server.db.assistant_models import AssistantRequestDispatch
 
     if origin not in {"assistant", "manual"} or (origin == "assistant" and not operation_id):
         raise ValueError("Invalid acquisition origin")
@@ -364,7 +363,7 @@ def reserve_request_dispatches(
 
 def start_manual_request_dispatch(session: Session, dispatch_id: int) -> dict | None:
     """Persist before-call uncertainty; the caller commits before contacting a vendor."""
-    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+    from shortlist.server.db.assistant_models import AssistantRequestDispatch
 
     claim = session.get(AssistantRequestDispatch, dispatch_id)
     if claim is None or claim.origin != "manual" or claim.status != "reserved":
@@ -387,7 +386,7 @@ def start_manual_request_dispatch(session: Session, dispatch_id: int) -> dict | 
 
 def finish_request_dispatch(session: Session, dispatch_id: int, outcome) -> None:
     """Finish a manual or automatic claim conservatively; uncertain errors never permit another send."""
-    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+    from shortlist.server.db.assistant_models import AssistantRequestDispatch
 
     claim = session.get(AssistantRequestDispatch, dispatch_id)
     if claim is None:
@@ -420,7 +419,7 @@ def claim_acquisition(
     has it sent or rejected. ``check`` runs only for a title that may be sent, before its claim is written,
     and raises to refuse it.
     """
-    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+    from shortlist.server.db.assistant_models import AssistantRequestDispatch
 
     body = {"candidate_id": None, "row_slug": row_slug, "title": title_body(title), "target": target}
     if request_entry_claim_statuses(session, [body]):
@@ -451,7 +450,7 @@ def claim_acquisition(
 
 def abandon_claim(session: Session, claim_id: int) -> None:
     """Close a started claim whose outcome was never recorded: it may have been sent."""
-    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+    from shortlist.server.db.assistant_models import AssistantRequestDispatch
 
     settle_unfinished_claims(
         session,
@@ -509,7 +508,7 @@ def sent_services(session: Session, titles: list[TitleKey]) -> dict[TitleKey, Se
 
     A title with no recorded send has no entry. Keyed on the title, not the candidate id, which SQLite reuses.
     """
-    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+    from shortlist.server.db.assistant_models import AssistantRequestDispatch
 
     if not titles:
         return {}
@@ -529,7 +528,7 @@ def sent_services(session: Session, titles: list[TitleKey]) -> dict[TitleKey, Se
 
 
 def durable_handled_requests(session: Session) -> set[TitleKey]:
-    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+    from shortlist.server.db.assistant_models import AssistantRequestDispatch
 
     titles = session.execute(
         select(
@@ -554,19 +553,18 @@ def recently_refused_requests(session: Session) -> dict[TitleKey, Refusal]:
     A claim refused before it reached the app (it records no ``outcome``) says nothing about the title, so it
     neither sets nor lifts a hold.
     """
-    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+    from shortlist.server.db.assistant_models import AssistantRequestDispatch
 
     cutoff = datetime.now(UTC) - REFUSAL_HOLD
     claims = session.scalars(
         select(AssistantRequestDispatch)
-        # A day of slack in SQL covers a stored time with no zone; `as_utc()` below makes the exact cut.
-        .where(AssistantRequestDispatch.finished_at >= cutoff - timedelta(days=1))
+        .where(AssistantRequestDispatch.finished_at >= cutoff)
         .order_by(AssistantRequestDispatch.finished_at)
     )
     latest: dict[TitleKey, AssistantRequestDispatch] = {}
     for claim in claims:
         never_sent = claim.status == "refused" and "outcome" not in (claim.result or {})
-        if as_utc(claim.finished_at) >= cutoff and not never_sent:
+        if not never_sent:
             title = claim.request_body["title"]
             latest[TitleKey(title["tmdb_id"], MediaType(title["media_type"]))] = claim
     return {
@@ -610,7 +608,7 @@ def settle_unfinished_claims(session: Session, *conditions: ColumnElement[bool],
 
     A claim never started was not sent. One that started may have been, so only the owner can clear it.
     """
-    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+    from shortlist.server.db.assistant_models import AssistantRequestDispatch
 
     claims = session.scalars(
         select(AssistantRequestDispatch).where(
@@ -630,7 +628,7 @@ def recover_abandoned_request_dispatches(sessions) -> int:
     A claim whose send job is still queued or running is left alone, because that job comes back to it.
     Run this after the stale jobs were requeued or failed, so their state is final.
     """
-    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+    from shortlist.server.db.assistant_models import AssistantRequestDispatch
 
     with sessions() as session:
         session.execute(text("BEGIN IMMEDIATE"))

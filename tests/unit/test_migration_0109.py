@@ -14,8 +14,8 @@ from alembic.operations import Operations
 from sqlalchemy import delete, insert, text
 from sqlalchemy.orm import Session
 
-from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
 from shortlist.server.assistant_auth.models import AssistantGrant
+from shortlist.server.db.assistant_models import AssistantChange, AssistantOperation
 from shortlist.server.db.models import (
     Collection,
     CollectionAudience,

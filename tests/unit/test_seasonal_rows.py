@@ -14,7 +14,7 @@ from unittest.mock import MagicMock
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine.candidates import GatherStats, gather_candidates
+from shortlist.engine.candidates import GatherStats, WebSearchRequest, gather_candidates
 from shortlist.engine.context import EngineContext
 from shortlist.engine.delivery import (
     remove_row,
@@ -440,6 +440,7 @@ class TestASeasonalRowInARun:
                 excluded_genres=set(),
                 sources=["tmdb_similar"],
                 media="movie",
+                web=WebSearchRequest(),
                 season=season,
             )
 

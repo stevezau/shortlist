@@ -355,7 +355,7 @@ class TestSettingsValidation:
         # rule 9: an LLM SDK error can embed the api_key in a shape redact() doesn't cover, so the
         # handler logs only the exception CLASS, never the exception itself — prove the secret never
         # reaches the log. loguru doesn't route through stdlib logging, so `caplog` sees nothing here;
-        # capture with a real sink instead (same pattern as test_ranking.py's `_captured`).
+        # capture with a real sink instead.
 
         with captured_messages("DEBUG") as lines:
             body = client.post("/api/settings/curator/models").json()

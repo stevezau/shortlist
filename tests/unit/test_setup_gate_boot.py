@@ -48,7 +48,7 @@ def _booted(config_dir: Path, **env: str) -> Iterator[TestClient]:
 
 
 class TestASeededTautulliKeyClosesTheGate:
-    """HIGH from review: `holds_secrets` used to count only the Plex token, so an instance seeded
+    """`holds_secrets` once counted only the Plex token, so an instance seeded
     with just a Tautulli key booted 'empty' — and its owner-only routes opened to anonymous
     callers, one of whom could POST /settings/test/tautulli and have the key mailed to their host.
     """

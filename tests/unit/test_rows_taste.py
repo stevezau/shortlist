@@ -154,5 +154,6 @@ class TestHistoryMixCounts:
         with patch("shortlist.engine.rows._gather_pool", side_effect=RuntimeError("stop")) as gather:
             policy.pools_for(spec)
         kwargs = gather.call_args.kwargs
-        assert kwargs["favourite_count"] == 2 and kwargs["older_count"] == 3
-        assert kwargs["taste"].wide and kwargs["older_seeds"] and kwargs["favourite_seeds"]
+        web = kwargs["web"]
+        assert web.favourite_count == 2 and web.older_count == 3
+        assert web.taste.wide and web.older_seeds and web.favourite_seeds

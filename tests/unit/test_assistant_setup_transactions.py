@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import select
 
 from shortlist.server.assistant.changes import ChangeError
-from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
+from shortlist.server.db.assistant_models import AssistantChange, AssistantOperation
 from shortlist.server.db.models import Collection, Job, Theme, User
 
 

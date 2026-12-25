@@ -1,5 +1,5 @@
 /**
- * One audit event, said in a sentence: the Activity page's "Changes on Plex" tab.
+ * One audit event, said in a sentence: the Activity page's "Changes on Plex" and "Errors" tabs.
  *
  * Every write Shortlist makes to Plex or plex.tv leaves an `events` row whose `message` is the
  * writer's own structured diff (plex-safety rule 10). The keys differ per scope, so this file is the
@@ -26,6 +26,9 @@ export interface ChangeDescription {
 export interface NameLookup {
   row?: (slug: string) => string | undefined;
   person?: (slug: string) => string | undefined;
+  /** The theme events name their row and person by database id. */
+  rowById?: (id: number) => string | undefined;
+  personById?: (id: number) => string | undefined;
 }
 
 /**
@@ -436,6 +439,7 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
   const dry = m.dry_run === true;
   const rowName = (slug: string) => names.row?.(slug) ?? slug;
   const personName = (slug: string) => names.person?.(slug) ?? slug;
+  const rowById = (id: number) => names.rowById?.(id) ?? "An AI row";
 
   switch (event.scope) {
     case "run.user": {
@@ -606,6 +610,42 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
     case "privacy.restriction_restored":
       // audit.py `audit_restored_restrictions` (#116) — a `|` the pre-#116 merge wrote had switched the owner's own restriction off.
       return { who: str(m.username), what: "Share filter", change: "Repaired: the restriction you set in Plex applies again" };
+    case "user.departed.refused": {
+      // user_sync.py `_refuse` — `half` is which of the two things it declined to do.
+      const declined = str(m.half) === "disable" ? "switch anyone off" : "mark anyone as gone";
+      return {
+        who: "People sync",
+        what: plural(strings(m.users).length, "person", "people"),
+        change: `plex.tv listed far fewer accounts than usual, so Shortlist did not ${declined}. Remove anyone who has really left on the Users page.`,
+      };
+    }
+    case "theme.rotate": {
+      // theme_rotation.py — `failed` could not write a theme; `discarded` dropped a written one whose title clashed.
+      const what = m.action === "discarded" ? "The next theme was discarded" : "A theme change failed";
+      return {
+        who: rowById(num(m.collection_id)),
+        what: names.personById?.(num(m.user_id)) ?? "",
+        change: str(m.detail) ? `${what}: ${str(m.detail)}` : what,
+      };
+    }
+    case "theme.topped_up":
+      // theme_rotation.py `_top_up` — the one extra ask when a theme's list runs low.
+      return { who: rowById(num(m.collection_id)), what: "Theme top-up", change: "Adding titles to the theme failed" };
+    case "backup.restore_failed": {
+      // main.py `_RESTORE_AUDIT`
+      const backup = str(m.backup);
+      return {
+        who: "Backup restore",
+        what: backup,
+        change: "Restoring the backup failed, so the previous database is still in use",
+      };
+    }
+    case "requests.failed": {
+      // run_persistence.py — the request pass raised.
+      const detail = str(m.detail);
+      const failed = "The request pass failed, so nothing was sent to your download apps";
+      return { who: "Requests", what: "", change: detail ? `${failed}: ${detail}` : failed };
+    }
     default:
       return { who: event.scope, what: "", change: summarise(m) };
   }

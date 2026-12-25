@@ -196,7 +196,7 @@ describe("RowCard", () => {
           title: "",
           subtitle: "",
           style: "",
-          has_image: true,
+          has_image: true, image_version: null,
         },
       }),
     );
@@ -206,7 +206,7 @@ describe("RowCard", () => {
     expect(container.querySelector('[title^="No poster"]')).toBeNull();
   });
 
-  const POSTER = { mode: "upload", title: "", subtitle: "", style: "", has_image: true } as Collection["poster"];
+  const POSTER = { mode: "upload", title: "", subtitle: "", style: "", has_image: true, image_version: null } as Collection["poster"];
   const picks = (...keys: number[]) => keys.map((rating_key) => ({ rating_key, title: `Title ${rating_key}` }));
 
   it("shows a cached configured poster ahead of four latest picks", () => {
@@ -233,7 +233,7 @@ describe("RowCard", () => {
           title: "{season_emoji} {season} Favourites",
           subtitle: "From {library_name}",
           style: "midnight cinema",
-          has_image: true,
+          has_image: true, image_version: null,
         },
         season_status: {
           showing: { slug: "christmas", name: "Christmas", emoji: "🎄", starts: "2026-12-01", ends: "2026-12-26" },

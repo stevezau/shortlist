@@ -71,14 +71,13 @@ from shortlist.server.notifications import failed_summary, unresolved_run_proble
 from shortlist.server.run_measurements import findings_by_username
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.schema_base import PassthroughModel
-from shortlist.server.services import plex_reachability, privacy_status
+from shortlist.server.services import connection_choices, plex_reachability, privacy_status
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.context_builder import BUILT_FOR, curator_kwargs
 from shortlist.server.services.linked_server import linked_server
 
 # Under these names because the tools' tests replace them on this module.
-from shortlist.server.services.privacy_status import PROBE_TIMEOUT_S, _plex_client, _plextv_client
-from shortlist.server.services.redaction import known_identifiers, redact_all
+from shortlist.server.services.redaction import describe_failure, known_identifiers, redact_all
 from shortlist.server.services.run_persistence import live_pick_ids
 from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
 from shortlist.server.settings_store import DEFAULTS, SettingsStore
@@ -435,7 +434,7 @@ def _fail(e: BaseException) -> str:
     single choke point every such string passes through. Formatting them inline is what let the JSON
     error fields bypass the scrubber that the copy blocks had.
     """
-    return _scrub(f"{type(e).__name__}: {e}")
+    return describe_failure(e, _KNOWN.get())
 
 
 class _Block:
@@ -632,7 +631,7 @@ def health(request: Request) -> dict:
         started = datetime.now(UTC)
         plex, plex_error = None, None
         try:
-            plex = _plex_client(store)
+            plex = connection_choices.saved_plex_client(store)
         except Exception as e:
             plex_error = _fail(e)
         elapsed_ms = int((datetime.now(UTC) - started).total_seconds() * 1000)
@@ -699,7 +698,7 @@ def _probe_tmdb(store: SettingsStore) -> tuple[bool, str]:
     if not key:
         return False, "not set"
     try:
-        TmdbClient(key, timeout=PROBE_TIMEOUT_S).ping()
+        TmdbClient(key, timeout=connection_choices.INTERACTIVE_TIMEOUT_S).ping()
     except TmdbError as e:
         return False, str(e)  # written for the owner, and never carries the key
     return True, "key works"
@@ -718,7 +717,9 @@ def _probe_curator(store: SettingsStore) -> tuple[bool, str]:
         return False, f"{provider}: no API key saved"
     try:
         # Listing models is free and is refused for a dead key. No retries: the page waits on this.
-        make_curator(provider, **curator_kwargs(store.get), timeout=PROBE_TIMEOUT_S, max_retries=0).list_models()
+        make_curator(
+            provider, **curator_kwargs(store.get), timeout=connection_choices.INTERACTIVE_TIMEOUT_S, max_retries=0
+        ).list_models()
     except Exception as e:
         # The type only: an SDK's message can carry part of the key.
         return False, f"{provider}: the model list could not be read ({type(e).__name__})"
@@ -845,7 +846,7 @@ def title_lookup(request: Request, q: str = Query(min_length=1, max_length=MAX_S
                 verdict = _row_verdict(w, collections.get(p.collection_slug), global_pct)
                 # The pick is persisted again by every run that redelivers it, so `created_at` is the latest
                 # delivery. Watching a pick afterwards is the point of it: it leaves at the next run.
-                since = w is not None and as_utc(w.source_viewed_at or w.viewed_at) > as_utc(p.created_at)
+                since = w is not None and (w.source_viewed_at or w.viewed_at) > p.created_at
                 # A rewatch row is built from watched titles, so it is never at fault for delivering one.
                 zero_row = verdict["cap_pct"] == 0.0 and not verdict["rewatch"]
                 delivered.append(
@@ -1081,7 +1082,7 @@ def libraries(request: Request) -> dict:
         # in its constructor, so an unreachable PMS raises here — and the tool whose job is to report
         # that Plex cannot be read must not be the thing that 500s when Plex cannot be read.
         try:
-            client = _plex_client(store)
+            client = connection_choices.saved_plex_client(store)
             if client is None:
                 error = "Plex isn't connected."
             else:
@@ -1439,7 +1440,7 @@ def row_schedule(request: Request) -> dict:
             # UTC day than the moment this is read prints one day younger than the engine believes —
             # a row showing `age 27d` against `hold 28d` reads as "still held" on the night it in
             # fact rebuilds, in the one readout whose job is explaining why nothing happened.
-            days_since = (datetime.now(UTC).date() - as_utc(oldest).date()).days if oldest else None
+            days_since = (datetime.now(UTC).date() - oldest.date()).days if oldest else None
             out.append(
                 {
                     "slug": c.slug,
@@ -2036,8 +2037,7 @@ def timeline(request: Request, user: str = "") -> dict:
             entries.append({"at": event.ts, "kind": "event", "what": _event_summary(event)})
         _audit(session, "timeline", {"user": user})
 
-    # SQLite hands the times back without a zone; they are UTC.
-    entries = [{**e, "at": as_utc(e["at"])} for e in entries if e["at"] is not None]
+    entries = [e for e in entries if e["at"] is not None]
     entries.sort(key=lambda e: e["at"], reverse=True)
     entries = entries[:40]
 
@@ -2130,19 +2130,17 @@ def settings_history(request: Request) -> dict:
             for e in events
         ]
         enabled = {slug for (slug,) in session.query(Collection.slug).filter(Collection.enabled.is_(True))}
-        builds = {slug: as_utc(at) for slug, at in _last_built(session).items()}
+        builds = _last_built(session)
         built = [at for slug, at in builds.items() if slug in enabled]
         last_run = (
             session.query(func.max(Run.started_at))
             .filter(Run.dry_run.is_(False), Run.status.in_(("ok", "error")))
             .scalar()
         )
-        if last_run is not None:
-            last_run = as_utc(last_run)
         # A flag, not just a sentence in the block: the page needs to render this as a warning, and
         # asserting on prose breaks the moment the line wraps (it did).
         pending = any(
-            _change_pending(_changed_keys(e.message), as_utc(e.ts), built, last_run) for e in events if e.ts is not None
+            _change_pending(_changed_keys(e.message), e.ts, built, last_run) for e in events if e.ts is not None
         )
         _audit(session, "settings-history", {"count": len(rows)})
 
@@ -2201,7 +2199,7 @@ def _machine_id(session) -> str:
 def _listed_sections(store: SettingsStore) -> tuple[list[tuple[str, str, str]], str | None]:
     """The PMS's libraries as ``(key, title, type)``, or why they could not be listed."""
     try:
-        plex = _plex_client(store)
+        plex = connection_choices.saved_plex_client(store)
         if plex is None:
             return [], "Plex isn't connected."
         return [(str(s.key), s.title, s.type) for s in plex.sections()], None
@@ -2246,7 +2244,7 @@ def connection(request: Request) -> dict:
 
         states: dict[int, str] = {}
         token_error = None
-        client = _plextv_client(store, _machine_id(session))
+        client = connection_choices.saved_plextv_client(store, _machine_id(session))
         if client is None:
             token_error = "Plex isn't linked."
         else:
@@ -2357,7 +2355,7 @@ def read_as(
         store = SettingsStore(session, state.secrets)
         plex_url = str(store.get("plex.url") or "")
         owner_token = str(store.get("plex.token") or "")
-        client = _plextv_client(store, _machine_id(session))
+        client = connection_choices.saved_plextv_client(store, _machine_id(session))
         token = ""
         token_failure = None
         if profile.user_type == "owner":
@@ -2406,7 +2404,7 @@ def read_as(
         response = httpx.get(
             f"{plex_url.rstrip('/')}{path}" + (f"?{query}" if query else ""),
             headers=headers,
-            timeout=PROBE_TIMEOUT_S,
+            timeout=connection_choices.INTERACTIVE_TIMEOUT_S,
         )
         status_code, body = response.status_code, response.text
     except Exception as e:
@@ -2461,8 +2459,6 @@ def sharing(request: Request) -> dict:
             _machine_id(session),
             fail=_fail,
             # This module's own client builders, so the tools' existing stubs stay one seam.
-            plex_factory=_plex_client,
-            plextv_factory=_plextv_client,
         )
         _audit(session, "sharing", {"accounts": len(status.accounts)})
     rows, error = status.accounts, status.error
@@ -2579,7 +2575,7 @@ def surfaces(request: Request) -> dict:
         rows: list[dict] = []
         error = None
         try:
-            plex = _plex_client(store)
+            plex = connection_choices.saved_plex_client(store)
             if plex is None:
                 error = "Plex isn't connected."
             else:
@@ -2698,7 +2694,7 @@ def drift(request: Request) -> dict:
         marked = 0
         error = None
         try:
-            plex = _plex_client(store)
+            plex = connection_choices.saved_plex_client(store)
             if plex is None:
                 error = "Plex isn't connected."
             else:

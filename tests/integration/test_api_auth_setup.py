@@ -807,6 +807,29 @@ class TestUninstall:
         assert data["orphans"] == 2
         assert data["collections"][0]["orphan"] is True
 
+    def test_owned_collections_audit_waits_only_as_long_as_a_screen_can(self, client: TestClient, monkeypatch):
+        from shortlist.server.services.connection_choices import INTERACTIVE_TIMEOUT_S
+        from shortlist.server.settings_store import SettingsStore
+
+        with client.app.state.sessions() as session:
+            store = SettingsStore(session, client.app.state.secrets)
+            store.set("plex.url", "http://pms:32400")
+            store.set("plex.token", "tok")
+            session.commit()
+        timeouts = []
+
+        class FakePlex:
+            def __init__(self, *_a, **kwargs):
+                timeouts.append(kwargs.get("timeout"))
+
+            def list_owned_collections(self):
+                return []
+
+        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+
+        assert client.get("/api/system/owned-collections").status_code == 200
+        assert timeouts == [INTERACTIVE_TIMEOUT_S]
+
     def test_owned_collections_audit_reports_rows_that_have_only_the_title_marker(
         self, client: TestClient, monkeypatch
     ):

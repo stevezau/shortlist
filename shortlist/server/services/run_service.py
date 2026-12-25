@@ -35,7 +35,6 @@ from shortlist.engine.models import EngineConfig, RequestConfig, RequestSources,
 from shortlist.engine.pipeline import run as engine_run
 from shortlist.engine.provider_calls import ProviderCallControls
 from shortlist.engine.requests import AcquisitionGuard
-from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import Collection, Run, RunTrigger, RunUser, User
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services import jobs, notify, run_persistence
@@ -87,7 +86,7 @@ def missed_by_restart(session: Session, run: Run, now: datetime) -> tuple[list[i
     """
     if run.trigger != "schedule" or run.dry_run or run.started_at is None:
         return None
-    started = as_utc(run.started_at)
+    started = run.started_at
     if now - started > RESUME_WITHIN:
         return None
     stats = run.stats if isinstance(run.stats, dict) else {}
@@ -289,9 +288,6 @@ class RunService:
         return self._ctx.user_watched(user_id, q=q, media_type=media_type, library=library, limit=limit, offset=offset)
 
     # -- watch-cache orchestration (delegated to WatchSync) -------------------------------
-
-    def refresh_watched(self, ctx: EngineContext, profile: UserProfile, *, sweep_dead: bool = False) -> list:
-        return self._watch.refresh_watched(ctx, profile, sweep_dead=sweep_dead)
 
     async def sync_watched(self) -> WatchSyncCounts | None:
         """Run a watch sweep owned by this service, even if its caller is cancelled.
@@ -793,7 +789,12 @@ class RunService:
         # and it stops existing the moment the run persists tonight's picks — so it has to be
         # read here, not at the reconcile below. See `reconcile_watched`.
         live_picks = await loop.run_in_executor(None, self._live_pick_ids)
-        report = await loop.run_in_executor(None, _engine_run_logged, run_id, log_sink, ctx, profiles, report)
+        writes = run_persistence.WriteRecorder(self._sessions, dry_run=ctx.config.dry_run, run_id=run_id)
+        ctx.on_write = writes
+        try:
+            report = await loop.run_in_executor(None, _engine_run_logged, run_id, log_sink, ctx, profiles, report)
+        finally:
+            await loop.run_in_executor(None, self._retried, run_id, "what it changed on Plex", writes.save)
         return ctx, profiles, report, live_picks, reached
 
     async def _drain_jobs_after_run(self, run_id: int) -> None:

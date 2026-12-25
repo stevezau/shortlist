@@ -609,7 +609,7 @@ class TestDeliverRows:
         plex.delete_owned_collection.assert_not_called()
         plex.create_collection.assert_not_called()
         plex.fetch_items.assert_called_once_with([1001, 1002])  # only the delta is fetched
-        plex.set_items.assert_called_once_with(existing, stale, fetched, [1001, 1002])
+        plex.set_items.assert_called_once_with(existing, stale, fetched, [1001, 1002], attempts=1, removals=None)
         assert breakdown[0]["rating_key"] == 4242  # the ledger keeps pointing at the same collection
         assert breakdown[0]["added_keys"] == [1001, 1002]
         assert diff.removed == [f"Stale {k}" for k in range(20)]
@@ -662,7 +662,7 @@ class TestDeliverRows:
         diff, _ = deliver_rows(plex, profile, picks(), engine_config)
 
         plex.create_collection.assert_not_called()
-        plex.set_items.assert_called_once_with(existing, stale, [alive], [1001])
+        plex.set_items.assert_called_once_with(existing, stale, [alive], [1001], attempts=1, removals=None)
         assert diff.added == ["Movie 1"]
         assert diff.removed == ["Stale 0"]
 
@@ -767,7 +767,7 @@ class TestDeliverRows:
         plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []
         plex.fetch_items.return_value = ([MagicMock(ratingKey=1001), MagicMock(ratingKey=1002)], [])
         events: list = []
-        plex.set_items.side_effect = lambda *args: events.append("set_items")
+        plex.set_items.side_effect = lambda *args, **kwargs: events.append("set_items")
 
         deliver_rows(plex, profile, picks(), engine_config, on_write=events.append)
 
@@ -1047,7 +1047,7 @@ class TestDeliverRows:
 
         diff, _ = deliver_rows(plex, profile, picks(1), engine_config)
 
-        plex.set_items.assert_called_once_with(existing, stale, [alive], [1001])
+        plex.set_items.assert_called_once_with(existing, stale, [alive], [1001], attempts=1, removals=None)
         plex.create_collection.assert_not_called()
         plex.delete_owned_collection.assert_not_called()
         assert diff.added == ["Movie 1"]

@@ -70,6 +70,11 @@ FREED_NAME_HELPER_KEY = "freed-name helper:"
 _FREED_NAME = re.compile(rf"^{re.escape(FREED_NAME_PREFIX)}[0-9a-f]{{12}}$")
 
 
+#: A row's membership, sort and smart-rule writes are tried once: the row's own retry
+#: (`rows._deliver_with_retry`) repeats them, and backs off with the write lock released.
+_ROW_WRITE_ATTEMPTS = 1
+
+
 def is_name_freeing_helper(title: str) -> bool:
     """Is this collection a helper `_reclaim_orphaned_name` left behind (its marker aside)?"""
     return isinstance(title, str) and bool(_FREED_NAME.match(strip_marker(title)))
@@ -863,6 +868,8 @@ class RowDeliveryRetry:
 
     confirmations: dict[tuple[int, str, str, str], dict] = field(default_factory=dict)
     boundaries: dict[tuple[int, str, str, str], dict] = field(default_factory=dict)
+    #: The item removals this chain has sent, so a retry does not repeat one that answered (`_remove_items`).
+    removals: dict[tuple[int, int], bool] = field(default_factory=dict)
 
     @staticmethod
     def _same_membership(left: dict, right: dict) -> bool:
@@ -1033,6 +1040,7 @@ def deliver_rows(
             order_work=order_work,
             on_write=on_write,
             plex_sort=plex_sort,
+            removals=retry_state.removals if retry_state is not None else None,
         )
         if written is None:  # left for another run: nothing of this row's is there to record
             continue
@@ -2061,6 +2069,7 @@ def _deliver_one(
     order_work: list[tuple] | None = None,
     on_write: Callable[[dict], None] | None = None,
     plex_sort: str | None = None,
+    removals: dict[tuple[int, int], bool] | None = None,
 ) -> tuple[CollectionDiff, str, object | None] | None:
     """Upsert one library's collection to exactly `picks`, in order. Returns (diff, stored label, collection).
 
@@ -2323,9 +2332,11 @@ def _deliver_one(
     try:
         if plex_sort is not None:
             # One PUT swaps the whole rule: no per-item removals, no sortUpdate, no ordering pass.
-            plex.set_smart_items(collection, wanted_keys, plex_sort)
+            plex.set_smart_items(collection, wanted_keys, plex_sort, attempts=_ROW_WRITE_ATTEMPTS)
         else:
-            plex.set_items(collection, existing_items, add_items, wanted_keys)
+            plex.set_items(
+                collection, existing_items, add_items, wanted_keys, attempts=_ROW_WRITE_ATTEMPTS, removals=removals
+            )
     except CollectionRejectedItems:
         # A Plex collection can end up in a state where it refuses EVERY add. Observed on a real
         # server (one user, a large production server, runs 21 and 22): an empty collection of ours 400'd on a batch of
@@ -2418,6 +2429,7 @@ def sweep_broken_rows(
     markers: dict[str, str] | None = None,
     dry_run: bool = False,
     deleted: dict[str, list[str]] | None = None,
+    on_delete: Callable[[str, str], None] | None = None,
 ) -> dict[str, list[str]]:
     """Delete every Shortlist row on the SERVER that is broken beyond repair-in-place.
 
@@ -2439,6 +2451,7 @@ def sweep_broken_rows(
     exception part-way through the walk. Deleting rows and then losing the record of it because
     the next PMS call timed out would leave "whose row did you delete at 03:31" unanswerable —
     which is the one question the audit trail exists to answer (plex-safety rule 10).
+    `on_delete` is told (slug, title) of each as it is recorded, so it survives the process dying too.
 
     A row whose type doesn't match its library is matched by neither `filterMovies` nor
     `filterTelevision`. Its `label!=` exclude does nothing, so it is visible to EVERY user on the
@@ -2461,6 +2474,12 @@ def sweep_broken_rows(
     markers = markers or {}
     slug_by_marker = {marker: slug for slug, marker in markers.items()}  # attribute an unlabelled orphan
     deleted = {} if deleted is None else deleted
+
+    def record(slug: str, title: str) -> None:
+        deleted.setdefault(slug, []).append(title)
+        if on_delete is not None:
+            on_delete(slug, title)
+
     # Whether ANY of our labels came back at all this pass. The per-collection re-read below defeats a
     # transient miss, but not a SYSTEMIC one: a PMS mid library-index rebuild, or a version that stops
     # serving labels, answers both reads the same way, and then every marked row looks like an orphan
@@ -2541,7 +2560,7 @@ def sweep_broken_rows(
             title = collection.title
             if not dry_run:
                 plex.delete_owned_collection(collection)
-            deleted.setdefault(orphan_slug, []).append(title)
+            record(orphan_slug, title)
             continue
         slug = label[len(LABEL_PREFIX) + 1 :].lower()
         marker = markers.get(slug)
@@ -2565,7 +2584,5 @@ def sweep_broken_rows(
         title = collection.title
         if not dry_run:
             plex.delete_owned_collection(collection)
-        deleted.setdefault(
-            f"{FREED_NAME_HELPER_KEY}{slug}" if leftover_helper and not (unhidable or shares_tag) else slug, []
-        ).append(title)
+        record(f"{FREED_NAME_HELPER_KEY}{slug}" if leftover_helper and not (unhidable or shares_tag) else slug, title)
     return deleted

@@ -28,7 +28,6 @@ from authlib.oauth2.rfc7636 import CodeChallenge
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from shortlist.engine.timestamps import as_utc
 from shortlist.server.assistant_auth.models import AssistantOAuthClient, AssistantOAuthCode, AssistantOAuthToken
 from shortlist.server.assistant_auth.oauth import OAuthService, opaque_family_id
 from shortlist.server.assistant_auth.repository import OAuthTokenIssuanceDenied
@@ -206,7 +205,7 @@ class ShortlistAuthorizationCodeGrant(AuthorizationCodeGrant):
 
     def query_authorization_code(self, code: str, client: AssistantOAuthClient) -> AssistantOAuthCode | None:
         stored = self.oauth.repository.get_authorization_code(code)
-        if stored is None or stored.client_id != client.client_id or as_utc(stored.expires_at) <= datetime.now(UTC):
+        if stored is None or stored.client_id != client.client_id or stored.expires_at <= datetime.now(UTC):
             return None
         return stored
 
@@ -243,7 +242,7 @@ class ShortlistRefreshTokenGrant(RefreshTokenGrant):
         if stored.refresh_revoked_at is not None:
             self.oauth.repository.revoke_refresh_family(stored.refresh_family_id, now=now)
             return None
-        if as_utc(stored.refresh_expires_at) <= now or stored.issuer != self.oauth.issuer:
+        if stored.refresh_expires_at <= now or stored.issuer != self.oauth.issuer:
             return None
         return stored
 

@@ -1,18 +1,20 @@
 import { useSearchParams } from "react-router";
 
 import { ChangesOnPlex } from "@/components/activity/changes-on-plex";
+import { ErrorsList } from "@/components/activity/errors-list";
 import { PageHeader } from "@/components/page-header";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { JobHistoryPanel, JobsPanel } from "@/pages/jobs";
 import { LogsPanel } from "@/pages/logs";
 
-type ActivityTab = "jobs" | "history" | "log" | "changes";
+type ActivityTab = "jobs" | "history" | "log" | "changes" | "errors";
 
 const TABS: readonly { value: ActivityTab; label: string }[] = [
   { value: "jobs", label: "Jobs" },
   { value: "history", label: "Job history" },
   { value: "log", label: "Log" },
   { value: "changes", label: "Changes on Plex" },
+  { value: "errors", label: "Errors" },
 ];
 
 /**
@@ -27,8 +29,8 @@ function tabFor(params: URLSearchParams): ActivityTab {
 }
 
 /**
- * What Shortlist is doing, what it did, and what it changed on Plex: the background jobs, their run
- * history, the live log, and the audit trail of every Plex write. The tab is in `?tab=` so a link can
+ * What Shortlist is doing, what it did, what it changed on Plex and what went wrong: the background jobs,
+ * their run history, the live log, the audit trail of every Plex write, and the errors outside a run. The tab is in `?tab=` so a link can
  * open any one; /jobs and /logs redirect here, and anything that is not a known tab is Jobs rather
  * than an empty page.
  */
@@ -57,6 +59,8 @@ export function ActivityPage() {
           <JobHistoryPanel />
         ) : tab === "changes" ? (
           <ChangesOnPlex />
+        ) : tab === "errors" ? (
+          <ErrorsList />
         ) : (
           <JobsPanel />
         )}
