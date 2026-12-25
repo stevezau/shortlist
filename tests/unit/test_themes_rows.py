@@ -1081,6 +1081,7 @@ class TestAnAiRowLeavesLibrariesItsThemeDropped:
         def removes_the_tv_copy(*_args, **kwargs):
             if any(section.key == "2" for section in kwargs["sections"]):
                 kwargs["removed_in"].append("2")
+            return kwargs["removed_in"]
 
         with patch("shortlist.engine.rows.remove_row", side_effect=removes_the_tv_copy) as removal:
             report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
