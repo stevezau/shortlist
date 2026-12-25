@@ -350,6 +350,36 @@ class RejectedOut(PassthroughModel):
     rejected: int
 
 
+def _change_inbox(
+    body: RequestAction,
+    request: Request,
+    action: str,
+    changeable: ColumnElement,
+    change: Callable[[Session, RequestCandidate], None],
+) -> int:
+    """Apply one inbox action to the ids `changeable` allows, and return how many that is. A dry run counts them
+    and changes nothing."""
+    with request.app.state.sessions() as session:
+        rows = session.query(RequestCandidate).filter(RequestCandidate.id.in_(body.ids), changeable).all()
+        if not body.dry_run:
+            for row in rows:
+                change(session, row)
+        add_audit(session, f"requests.{action}", "info", ids=body.ids, count=len(rows), dry_run=body.dry_run)
+        session.commit()
+    return len(rows)
+
+
+def _set_status(status: InboxStatus) -> Callable[[Session, RequestCandidate], None]:
+    def change(_session: Session, row: RequestCandidate) -> None:
+        row.status = status
+
+    return change
+
+
+def _hide(_session: Session, row: RequestCandidate) -> None:
+    row.hidden = True
+
+
 @router.post("/reject", response_model=RejectedOut)
 def reject_requests(body: RequestAction, request: Request) -> dict:
     """Permanently dismiss the given waiting titles. Sent and already rejected ids are skipped, and the count
@@ -359,17 +389,8 @@ def reject_requests(body: RequestAction, request: Request) -> dict:
     `/delete` to remove a title without blocking it, or to lift a rejection so a later run can surface it
     again.
     """
-    with request.app.state.sessions() as session:
-        rows = (
-            session.query(RequestCandidate)
-            .filter(RequestCandidate.id.in_(body.ids), RequestCandidate.status == "pending")
-            .all()
-        )
-        for row in rows:
-            row.status = "rejected"
-        add_audit(session, "requests.reject", "info", ids=body.ids, count=len(rows))
-        session.commit()
-    return {"rejected": len(rows)}
+    count = _change_inbox(body, request, "reject", RequestCandidate.status == "pending", _set_status("rejected"))
+    return {"rejected": count}
 
 
 class RestoredOut(PassthroughModel):
@@ -382,17 +403,8 @@ def restore_requests(body: RequestAction, request: Request) -> dict:
 
     Only rejected rows are restored. The row keeps its recorded demand, wanters, reason and tags.
     """
-    with request.app.state.sessions() as session:
-        rows = (
-            session.query(RequestCandidate)
-            .filter(RequestCandidate.id.in_(body.ids), RequestCandidate.status == "rejected")
-            .all()
-        )
-        for row in rows:
-            row.status = "pending"
-        add_audit(session, "requests.restore", "info", ids=body.ids, count=len(rows))
-        session.commit()
-    return {"restored": len(rows)}
+    count = _change_inbox(body, request, "restore", RequestCandidate.status == "rejected", _set_status("pending"))
+    return {"restored": count}
 
 
 class DeletedOut(PassthroughModel):
@@ -409,17 +421,7 @@ def delete_requests(body: RequestAction, request: Request) -> dict:
     Sent rows are never deleted: a sent id in the request is skipped. The sent record stops a title that is
     still downloading from being requested again.
     """
-    with request.app.state.sessions() as session:
-        rows = (
-            session.query(RequestCandidate)
-            .filter(RequestCandidate.id.in_(body.ids), RequestCandidate.status != "sent")
-            .all()
-        )
-        count = len(rows)
-        for row in rows:
-            session.delete(row)
-        add_audit(session, "requests.delete", "info", ids=body.ids, count=count)
-        session.commit()
+    count = _change_inbox(body, request, "delete", RequestCandidate.status != "sent", Session.delete)
     return {"deleted": count}
 
 
@@ -434,20 +436,8 @@ def clear_requests(body: RequestAction, request: Request) -> dict:
     The row stays sent, so the title is still not requested again, but it no longer shows in the inbox. Only
     sent rows are cleared. Pending and rejected ids are ignored.
     """
-    with request.app.state.sessions() as session:
-        rows = (
-            session.query(RequestCandidate)
-            .filter(RequestCandidate.id.in_(body.ids), RequestCandidate.status == "sent")
-            .all()
-        )
-        count = 0
-        for row in rows:
-            if not row.hidden:
-                row.hidden = True
-                count += 1
-        add_audit(session, "requests.clear", "info", ids=body.ids, count=count)
-        session.commit()
-    return {"cleared": count}
+    uncleared = and_(RequestCandidate.status == "sent", ~RequestCandidate.hidden)
+    return {"cleared": _change_inbox(body, request, "clear", uncleared, _hide)}
 
 
 #: Whether an Arr answered this fetch. "off" means it isn't configured at all — a distinct thing
