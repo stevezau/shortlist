@@ -1440,11 +1440,14 @@ describe("TransferSteps failure wording", () => {
     expect(await screen.findByText(/and 2 more\./)).toBeInTheDocument();
   });
 
-  it("counts failed writes in words and never prints an exception name", async () => {
+  it("says the server's sentence for failed writes and never prints an exception name", async () => {
     renderSteps();
-    await transferOnto(/steve tv/i, result({ applied: 2, failed: 1, errors: ["show 12: ReadTimeout"] }));
+    const sentence = "1 change could not be written. Run the copy again.";
+    const errors = [sentence, "show 12: ReadTimeout"];
+    await transferOnto(/steve tv/i, result({ applied: 2, failed: 1, verify_mismatched: 1, errors }));
 
-    expect(await screen.findByText(/1 change failed/i)).toBeInTheDocument();
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+    expect(screen.queryByText(/didn.t take effect/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/ReadTimeout/)).not.toBeInTheDocument();
     expect(screen.queryByText(/now matches yours/i)).not.toBeInTheDocument();
   });

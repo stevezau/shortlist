@@ -48,11 +48,12 @@ from shortlist.engine.watch_replica import (
     ItemState,
     OpKind,
     WatchState,
+    WriteOp,
     build_plan,
     removals_by_title,
     summarise,
 )
-from shortlist.server.db.models import User, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
+from shortlist.server.db.models import Delivery, User, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.watch_cache import COPY_CLOCK_SKEW
 
@@ -87,6 +88,9 @@ class TransferReport:
     #: "we don't know what happened". Folding them together made three timeouts render as "3 were in
     #: libraries that account can't see" AND "that account now matches yours", both false.
     failed: int = 0
+    #: How many of `failed` got no answer (a timeout, a refused connection, a 5xx), so running it again can
+    #: still land them. The job retries on it; it is not part of the report (`as_dict`).
+    unanswered: int = 0
     marks: int = 0
     unmarks: int = 0
     offsets_set: int = 0
@@ -114,7 +118,9 @@ class TransferReport:
     errors: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict:
-        return asdict(self)
+        report = asdict(self)
+        del report["unanswered"]
+        return report
 
 
 class PlexStoppedAnswering(RuntimeError):
@@ -149,6 +155,7 @@ class _Writes:
             taken = write()
         except Exception as e:
             self.report.failed += 1
+            self.report.unanswered += _unanswered(e)
             if len(self.report.errors) < ERROR_PREVIEW:
                 self.report.errors.append(f"{label}: {type(e).__name__}")
             self._unanswered_in_a_row = self._unanswered_in_a_row + 1 if _unanswered(e) else 0
@@ -167,12 +174,11 @@ class _Writes:
 def candidate_home_users(plextv, session: Session) -> list[dict]:
     """Home users on the owner's account that could become their watching account.
 
-    Excludes the owner themselves. Lists and flags anyone already registered in Shortlist with a row,
-    since moving to an account that has its own Picked-for-You would merge two people's taste into one.
-    PIN-protected accounts are listed but flagged: `home_user_server_token` cannot switch to them, so a
+    Excludes the owner themselves. Lists and flags anyone who already has a row of their own, since moving
+    to an account that has its own Picked-for-You would merge two people's taste into one. PIN-protected accounts are listed but flagged: `home_user_server_token` cannot switch to them, so a
     transfer to one cannot mint the token it needs.
     """
-    known = {u.plex_account_id for u in session.query(User).filter(User.enabled.is_(True))}
+    known = _accounts_with_a_row(session)
     out = []
     for home_user in plextv.home_users():
         account_id = int(home_user.get("id") or 0)
@@ -189,6 +195,61 @@ def candidate_home_users(plextv, session: Session) -> list[dict]:
     return out
 
 
+def _accounts_with_a_row(session: Session) -> set[int]:
+    """Plex account ids that have a row on the server, by the delivery ledger.
+
+    Not `User.enabled`: the setup wizard switches everyone on before anything is built. Not past picks
+    either: they outlive switching someone off, while the ledger is cleared with their collections.
+    """
+    rows = session.query(User.plex_account_id).join(Delivery, Delivery.user_slug == User.slug)
+    return {account_id for (account_id,) in rows}
+
+
+def _has_left_home(user: User) -> bool:
+    """Whether this is no longer one of the owner's Home users, whose watching is theirs to overwrite.
+
+    The type alone does not say: someone who left keeps `managed`.
+    """
+    return UserType(user.user_type) is not UserType.MANAGED or bool(user.departed_at or user.removed_at)
+
+
+def target_refusal(session: Session, target: User) -> str | None:
+    """Why a history must not be copied onto `target`, or None when it may."""
+    # A WATCHING account is one of the owner's own Home profiles. Copying their history onto a SHARED
+    # user would build that person's Picked-for-You from the owner's taste and exclude titles they
+    # have never seen — one person's data silently wearing another's name. Now it would also DELETE
+    # that person's real watch history, since the mirror removes whatever the source lacks. The UI
+    # only ever offers Home users; this is the same rule at the layer that actually writes.
+    if UserType(target.user_type) is not UserType.MANAGED:
+        return (
+            "A watching account must be one of your own Plex Home users. "
+            f"{target.username!r} is a {target.user_type} account"
+        )
+    if _has_left_home(target):
+        return f"{target.username!r} is no longer one of your own Plex Home users"
+    if target.plex_account_id in _accounts_with_a_row(session):
+        return (
+            f"{target.username!r} already has a row of its own, so copying onto it would blend two people's "
+            "taste. Switch it off under Users first"
+        )
+    return None
+
+
+def undo_refusal(target: User | None) -> str | None:
+    """Why a snapshot must not be restored onto `target`, or None when it may.
+
+    The same identity rule as the copy, checked again because it can drift: `user_sync` reassigns
+    `user_type` on every roster sync, so a Home user removed from Home and re-invited as a shared account
+    flips MANAGED → SHARED while their snapshot stays undoable. The undo is a mirror too, and would delete
+    that person's real watch history.
+    """
+    if target is None or _has_left_home(target):
+        return (
+            "That account is no longer one of your own Plex Home users, so its watch history will not be overwritten."
+        )
+    return None
+
+
 def _check_pair(session: Session, from_user_id: int, to_user_id: int) -> tuple[User, User]:
     """The two users, or a refusal."""
     source = session.get(User, from_user_id)
@@ -197,16 +258,9 @@ def _check_pair(session: Session, from_user_id: int, to_user_id: int) -> tuple[U
         raise LookupError("both the source and the target must be known users")
     if from_user_id == to_user_id:
         raise ValueError("cannot transfer a watch history onto the same account")
-    # A WATCHING account is one of the owner's own Home profiles. Copying their history onto a SHARED
-    # user would build that person's Picked-for-You from the owner's taste and exclude titles they
-    # have never seen — one person's data silently wearing another's name. Now it would also DELETE
-    # that person's real watch history, since the mirror removes whatever the source lacks. The UI
-    # only ever offers Home users; this is the same rule at the layer that actually writes.
-    if UserType(target.user_type) is not UserType.MANAGED:
-        raise ValueError(
-            "A watching account must be one of your own Plex Home users. "
-            f"{target.username!r} is a {target.user_type} account"
-        )
+    refusal = target_refusal(session, target)
+    if refusal:
+        raise ValueError(refusal)
     return source, target
 
 
@@ -319,8 +373,8 @@ def transfer_watch_history(
 
     Raises:
         LookupError: Either user is unknown.
-        ValueError: The target is not a Home user, or is the source, or the source could not be read
-            in full.
+        ValueError: The target is refused (`target_refusal`), or is the source, or the source could not
+            be read in full.
         PlexStoppedAnswering: Plex stopped answering part way through the writes.
     """
     source_user, target_user = _check_pair(session, from_user_id, to_user_id)
@@ -365,6 +419,7 @@ def transfer_watch_history(
             plex=plex,
             wanted=source_state,
             current=target_state,
+            sections=sections,
             token=target_token,
             user_id=to_user_id,
             job_id=job_id,
@@ -390,6 +445,10 @@ def transfer_watch_history(
             )
         raise
 
+    if report.failed:
+        # FIRST: the page shows `errors[0]`, and the per-title entries behind it are for the audit row.
+        report.errors.insert(0, f"{_failed_writes(report.failed)}. Run the copy again.")
+
     logger.info(
         "watch replication {} -> {}: {} planned ({} marks, {} un-marks, {} offsets), "
         "{} applied, {} unreachable, {} mismatched after verify (dry_run={})",
@@ -405,6 +464,11 @@ def transfer_watch_history(
         dry_run,
     )
     return report
+
+
+def _failed_writes(failed: int) -> str:
+    """The owner's words for writes that raised, for a copy and an undo alike."""
+    return f"{failed} change{'' if failed == 1 else 's'} could not be written"
 
 
 def _audit_interrupted(
@@ -430,6 +494,7 @@ def _mirror(
     plex,
     wanted: WatchState,
     current: WatchState,
+    sections: list[tuple[str, MediaType]],
     token: str,
     user_id: int,
     job_id: int | None,
@@ -437,7 +502,8 @@ def _mirror(
 ) -> set[int]:
     """Plan and write what turns `current` into `wanted` on one account, filling in `report`.
 
-    The order is fixed: the snapshot is committed, then the leaf writes, then the show clears.
+    The order is fixed: the snapshot is committed, then the leaf writes, then one repair pass over the
+    writes that raised, then the show clears.
 
     Args:
         wanted: The state the account should end up in.
@@ -470,12 +536,18 @@ def _mirror(
 
     writes = _Writes(report)
     could_not_write: set[int] = set()
+    raised: list[WriteOp] = []
     for op in plan:
         taken = writes.send(op.title or op.rating_key, partial(plex.apply_watch_op, op, token, dry_run=dry_run))
         if taken:
             report.applied += 1
         elif taken is False:
             could_not_write.add(op.rating_key)
+        else:
+            raised.append(op)
+
+    if raised:
+        _repair(plex, sections, wanted, token, writes, raised, could_not_write)
 
     # AFTER the leaf writes, never before: un-scrobbling a show key clears every episode under it, so
     # doing it first would wipe the very episodes the plan had just been asked to mark. Dry-run aware
@@ -483,6 +555,47 @@ def _mirror(
     if clear_shows:
         _clear_emptied_shows(plex, plan, wanted, token, writes, dry_run=dry_run)
     return could_not_write
+
+
+def _repair(
+    plex,
+    sections: list[tuple[str, MediaType]],
+    wanted: WatchState,
+    token: str,
+    writes: _Writes,
+    raised: list[WriteOp],
+    could_not_write: set[int],
+) -> None:
+    """Read the account again and write what is still missing for the titles whose write raised.
+
+    A scrobble is never re-sent blindly, because a timed-out one may have landed and a second would count
+    the play twice. A fresh read says which happened, and the plan rebuilt from it holds only the shortfall.
+    The counts on the report then describe the outcome rather than the first try.
+
+    Args:
+        raised: The leaf writes that raised. Their tally on `writes.report` is replaced here.
+        could_not_write: Added to for any title Plex refuses this time.
+    """
+    report = writes.report
+    after = plex.read_watch_state(sections, token)
+    keys = {op.rating_key for op in raised}
+    # A read that did not cover everything cannot say a missing title is unwatched: re-sending its
+    # scrobble could count it twice, so those stay failed.
+    unseen = set() if after.is_complete else keys - after.items.keys()
+    left = [op for op in build_plan(wanted, after) if op.rating_key in keys - unseen]
+
+    unknown = [op for op in raised if op.rating_key in unseen]
+    report.failed = report.unanswered = len(unknown)
+    report.errors.clear()
+    report.errors.extend(f"{op.title or op.rating_key}: not re-read" for op in unknown[:ERROR_PREVIEW])
+    still_missing = set(unseen)
+    for op in left:
+        taken = writes.send(op.title or op.rating_key, partial(plex.apply_watch_op, op, token))
+        if not taken:
+            still_missing.add(op.rating_key)
+        if taken is False:
+            could_not_write.add(op.rating_key)
+    report.applied += sum(1 for op in raised if op.rating_key not in still_missing)
 
 
 def _clear_emptied_shows(plex, plan, wanted: WatchState, token: str, writes: _Writes, *, dry_run: bool = False) -> None:
@@ -718,24 +831,18 @@ def undo_transfer(
         raise LookupError("No snapshot with that id. Nothing to restore.")
     report = TransferReport(dry_run=dry_run)
     if snapshot.restored_at is not None:
-        report.errors.append("that transfer has already been undone")
+        report.errors.append("That transfer has already been undone.")
         return report
-    # The identity rule `_check_pair` enforces, checked again because it can drift: `user_sync`
-    # reassigns `user_type` on every roster sync, so a Home user removed from Home and re-invited as a
-    # shared account flips MANAGED → SHARED while their snapshot stays undoable. The undo is a mirror
-    # too, and would delete that person's real watch history.
-    target = session.get(User, snapshot.user_id)
-    if target is None or UserType(target.user_type) is not UserType.MANAGED:
-        report.errors.append(
-            "that account is no longer one of your own Plex Home users, so its watch history will not be overwritten"
-        )
+    refusal = undo_refusal(session.get(User, snapshot.user_id))
+    if refusal:
+        report.errors.append(refusal)
         return report
     # A snapshot taken from a partial read describes less than the account held, and this restore is a
     # MIRROR of it, so it would un-mark every watch the snapshot never recorded.
     if not snapshot.complete:
         report.errors.append(
-            "that snapshot is incomplete. A library was not readable when it was taken, so restoring "
-            "from it could remove watches it never recorded"
+            "That snapshot is incomplete. A library was not readable when it was taken, so restoring "
+            "from it could remove watches it never recorded."
         )
         return report
 
@@ -779,6 +886,7 @@ def undo_transfer(
             plex=plex,
             wanted=wanted,
             current=current,
+            sections=sections,
             token=target_token,
             user_id=snapshot.user_id,
             job_id=job_id,
@@ -818,7 +926,13 @@ def undo_transfer(
     if not dry_run and not landed:
         # INSERTED first, not appended: the UI renders `errors[0]`, and the per-title entries from the
         # write loop are not sentences a person can act on. They stay behind it for the audit row.
-        report.errors.insert(0, "the restore did not complete, so this transfer can still be undone")
+        sentence = "The restore did not complete, so this transfer can still be undone."
+        if report.failed:
+            sentence = (
+                f"The restore did not complete: {_failed_writes(report.failed)}. This transfer can still be "
+                "undone, so run the undo again."
+            )
+        report.errors.insert(0, sentence)
     if landed:
         snapshot.restored_at = utcnow()
         # The copied play events describe watches that are no longer on the account, so they go with the

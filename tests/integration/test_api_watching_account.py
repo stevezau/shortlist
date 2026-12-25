@@ -179,6 +179,47 @@ class TestTransfer:
 
         assert r.status_code == 400
 
+    @pytest.mark.parametrize(
+        ("block", "expected"),
+        [("row", "already has a row of its own"), ("departed_at", "no longer"), ("removed_at", "no longer")],
+    )
+    def test_a_target_that_may_not_be_written_is_refused_before_it_is_queued(self, client, block, expected):
+        from shortlist.server.db.models import Delivery, Job
+
+        _, target_id = _seed_owner_and_target(client)
+        with client.app.state.sessions() as session:
+            target = session.get(User, target_id)
+            if block == "row":
+                session.add(Delivery(collection_slug="picked", user_slug=target.slug, library_key="1", rating_key=1))
+            else:
+                setattr(target, block, utcnow())
+            session.commit()
+
+        r = client.post("/api/watching-account/transfer", json={"to_user_id": target_id})
+
+        assert r.status_code == 400
+        assert expected in r.json()["detail"]
+        with client.app.state.sessions() as session:
+            assert session.query(Job).filter(Job.kind == "watching_account.transfer").count() == 0
+
+    def test_unanswered_writes_are_audited_then_retried_and_worded_for_a_person(self, client):
+        from shortlist.server.db.models import Event, Job
+
+        _, target_id = _seed_owner_and_target(client)
+
+        with (
+            patch.object(client.app.state.run_service, "build_context", return_value=_plex_ctx()),
+            patch(TRANSFER, return_value=_report(planned=3, applied=1, failed=2, unanswered=2)),
+        ):
+            r = client.post("/api/watching-account/transfer", json={"to_user_id": target_id})
+
+        assert r.status_code == 502
+        assert r.json()["detail"].startswith("Plex did not answer for 2 change(s).")
+        with client.app.state.sessions() as session:
+            assert session.query(Job).filter(Job.kind == "watching_account.transfer").one().status == "queued"
+            event = session.query(Event).filter(Event.scope == "watching_account.transfer").one()
+            assert (event.level, event.message["failed"]) == ("warning", 2)
+
     def test_no_owner_registered_yet_says_so(self, client):
         """The stock `client` fixture has sarah and mike but no owner row."""
         with client.app.state.sessions() as session:
@@ -245,6 +286,28 @@ class TestUndoEndpoint:
         assert r.status_code == 200, r.text
         build.assert_called_once_with(dry_run=requested, plex_only=True)
         assert service.call_args.kwargs["dry_run"] is expected
+
+    def test_an_account_that_left_is_refused_without_asking_plex_tv_for_its_token(self, client):
+        from shortlist.server.db.models import Job, WatchStateSnapshot
+
+        snapshot_id = _seed_snapshot(client)
+        with client.app.state.sessions() as session:
+            session.get(User, session.get(WatchStateSnapshot, snapshot_id).user_id).departed_at = utcnow()
+            session.commit()
+        ctx = _plex_ctx()
+
+        with (
+            patch.object(client.app.state.run_service, "build_context", return_value=ctx),
+            patch(UNDO) as service,
+        ):
+            r = client.post("/api/watching-account/undo", json={"snapshot_id": snapshot_id})
+
+        assert r.status_code == 200, r.text
+        assert "no longer one of your own Plex Home users" in r.json()["errors"][0]
+        ctx.plextv.home_user_server_token.assert_not_called()
+        service.assert_not_called()
+        with client.app.state.sessions() as session:
+            assert session.query(Job).filter(Job.kind == "watching_account.undo").one().status == "done"
 
     def test_an_undo_waiting_behind_a_run_says_plex_is_busy_and_stays_queued(self, client, monkeypatch):
         from shortlist.server.db.models import Job

@@ -2101,7 +2101,7 @@ def _watching_account_transfer(state, payload: dict, job_id: int | None = None) 
     from shortlist.engine.history import ShareTokenWatchSource
     from shortlist.server.db.models import User
     from shortlist.server.services.user_profiles import user_profile
-    from shortlist.server.services.watching_account import transfer_watch_history
+    from shortlist.server.services.watching_account import PlexStoppedAnswering, transfer_watch_history
 
     to_user_id = int(payload["to_user_id"])
     ctx, dry_run = _job_context(state, payload, plex_only=True)
@@ -2155,6 +2155,14 @@ def _watching_account_transfer(state, payload: dict, job_id: int | None = None) 
         session.commit()
         out = report.as_dict()
 
+    if report.unanswered:
+        # Raised only now, so the audit row and the copied play events are kept. The retry plans from a
+        # fresh read of both accounts and writes only what is still missing.
+        raise PlexStoppedAnswering(
+            f"Plex did not answer for {report.unanswered:,} change(s). What was written stays, and the rest is "
+            "tried again. If it keeps failing, run the copy again once Plex is back."
+        )
+
     out["detail"] = _transfer_detail(report, dry_run)
     return out
 
@@ -2184,7 +2192,8 @@ def _watching_account_undo(state, payload: dict, job_id: int | None = None) -> d
     to replay: the snapshot is stamped `restored_at` on success and a second pass refuses rather than
     planning against a state it no longer describes.
     """
-    from shortlist.server.services.watching_account import undo_transfer
+    from shortlist.server.db.models import User
+    from shortlist.server.services.watching_account import TransferReport, undo_refusal, undo_transfer
 
     snapshot_id = int(payload["snapshot_id"])
     with state.sessions() as session:
@@ -2192,24 +2201,31 @@ def _watching_account_undo(state, payload: dict, job_id: int | None = None) -> d
         if snapshot is None:
             raise LookupError("No snapshot with that id. Nothing to restore.")
         user_id = snapshot.user_id
-        from shortlist.server.db.models import User
-
         user = session.get(User, user_id)
         account_id = user.plex_account_id if user else 0
+        # Before plex.tv is asked for the account's token: it cannot mint one for someone who left, and
+        # that error is retried although no retry can succeed.
+        refusal = undo_refusal(user)
 
-    ctx, dry_run = _job_context(state, payload, plex_only=True)
-    token = ctx.plextv.home_user_server_token(account_id)
+    if refusal:
+        dry_run = force_dry_run() or bool(payload.get("dry_run"))
+    else:
+        ctx, dry_run = _job_context(state, payload, plex_only=True)
+        token = ctx.plextv.home_user_server_token(account_id)
 
     with state.sessions() as session:
-        report = undo_transfer(
-            session,
-            sessions=state.sessions,
-            job_id=job_id,
-            snapshot_id=snapshot_id,
-            plex=ctx.plex,
-            target_token=token,
-            dry_run=dry_run,
-        )
+        if refusal:
+            report = TransferReport(dry_run=dry_run, errors=[refusal])
+        else:
+            report = undo_transfer(
+                session,
+                sessions=state.sessions,
+                job_id=job_id,
+                snapshot_id=snapshot_id,
+                plex=ctx.plex,
+                target_token=token,
+                dry_run=dry_run,
+            )
         add_audit(
             session,
             "watching_account.undo",
