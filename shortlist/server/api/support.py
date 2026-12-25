@@ -72,6 +72,7 @@ from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import plex_reachability, privacy_status
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.context_builder import BUILT_FOR, curator_kwargs
+from shortlist.server.services.linked_server import linked_server
 
 # Under these names because the tools' tests replace them on this module.
 from shortlist.server.services.privacy_status import PROBE_TIMEOUT_S, _plex_client, _plextv_client
@@ -2198,9 +2199,8 @@ _MEDIA_PATH_ATTR = re.compile(r"\b(path|file)=\"[^\"]*\"", re.IGNORECASE)
 
 
 def _machine_id(session) -> str:
-    from shortlist.server.db.models import Server
 
-    server = session.query(Server).first()
+    server = linked_server(session)
     return server.machine_id if server else ""
 
 

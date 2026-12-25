@@ -23,7 +23,6 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import HoldFilter, MediaType
-from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.request_holds import held_by, is_story_film, match_exception, match_hold
 from shortlist.engine.requests import RequestBatch, request_titles_by_row
 from shortlist.engine.threads import map_in_context
@@ -33,15 +32,7 @@ from shortlist.server.db.models import Collection, RequestCandidate, User, iso_u
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
-from shortlist.server.services.context_builder import row_request_overrides
-from shortlist.server.services.request_actions import (
-    UNSETTLED_CLAIM_STATUSES,
-    changed_by_action,
-    clear_candidates,
-    delete_candidates,
-    reject_candidates,
-    restore_candidates,
-)
+from shortlist.server.services.request_actions import UNSETTLED_CLAIM_STATUSES, apply_inbox_action
 from shortlist.server.services.row_views import row_display_name
 
 router = APIRouter(prefix="/requests", tags=["requests"], dependencies=[Depends(require_owner)])
@@ -365,29 +356,23 @@ class RejectedOut(PassthroughModel):
     rejected: int
 
 
-def _change_inbox(
-    body: RequestAction,
-    request: Request,
-    auth: dict,
-    action: str,
-    change: Callable[[Session, list[RequestCandidate]], int],
-) -> int:
+def _change_inbox(body: RequestAction, request: Request, auth: dict, action: str) -> int:
     """Apply one inbox action to the ids it owns, and return how many that is. A dry run counts them and
     changes nothing."""
     with request.app.state.sessions() as session:
         rows = session.query(RequestCandidate).filter(RequestCandidate.id.in_(body.ids)).all()
-        count = len(changed_by_action(action, rows)) if body.dry_run else change(session, rows)
+        changed_ids = apply_inbox_action(session, action, rows, dry_run=body.dry_run)
         add_audit(
             session,
             f"requests.{action}",
             "info",
-            ids=body.ids,
-            count=count,
+            ids=changed_ids,
+            count=len(changed_ids),
             dry_run=body.dry_run,
             actor=actor_of(auth, request),
         )
         session.commit()
-    return count
+    return len(changed_ids)
 
 
 @router.post("/reject", response_model=RejectedOut)
@@ -399,7 +384,7 @@ def reject_requests(body: RequestAction, request: Request, auth: Annotated[dict,
     `/delete` to remove a title without blocking it, or to lift a rejection so a later run can surface it
     again.
     """
-    count = _change_inbox(body, request, auth, "reject", lambda _session, rows: reject_candidates(rows))
+    count = _change_inbox(body, request, auth, "reject")
     return {"rejected": count}
 
 
@@ -413,7 +398,7 @@ def restore_requests(body: RequestAction, request: Request, auth: Annotated[dict
 
     Only rejected rows are restored. The row keeps its recorded demand, wanters, reason and tags.
     """
-    count = _change_inbox(body, request, auth, "restore", lambda _session, rows: restore_candidates(rows))
+    count = _change_inbox(body, request, auth, "restore")
     return {"restored": count}
 
 
@@ -431,7 +416,7 @@ def delete_requests(body: RequestAction, request: Request, auth: Annotated[dict,
     Sent rows are never deleted: a sent id in the request is skipped. The sent record stops a title that is
     still downloading from being requested again.
     """
-    count = _change_inbox(body, request, auth, "delete", delete_candidates)
+    count = _change_inbox(body, request, auth, "delete")
     return {"deleted": count}
 
 
@@ -446,7 +431,7 @@ def clear_requests(body: RequestAction, request: Request, auth: Annotated[dict, 
     The row stays sent, so the title is still not requested again, but it no longer shows in the inbox. Only
     sent rows are cleared. Pending and rejected ids are ignored.
     """
-    return {"cleared": _change_inbox(body, request, auth, "clear", lambda _session, rows: clear_candidates(rows))}
+    return {"cleared": _change_inbox(body, request, auth, "clear")}
 
 
 #: Whether an Arr answered this fetch. "off" means it isn't configured at all — a distinct thing
@@ -951,8 +936,10 @@ async def send_requests(body: RequestAction, request: Request, auth: Annotated[d
         from types import SimpleNamespace
 
         from shortlist.server.services.request_actions import (
+            config_for_row,
             finish_request_dispatch,
             missing_title,
+            request_configs_by_row,
             request_entry_claim_statuses,
             request_send_entry,
             reserve_request_dispatches,
@@ -967,7 +954,8 @@ async def send_requests(body: RequestAction, request: Request, auth: Annotated[d
                 .filter(RequestCandidate.id.in_(body.ids), RequestCandidate.status == "pending")
                 .all()
             )
-            entries = [request_send_entry(session, row, cfg) for row in rows]
+            cfg_by_row = request_configs_by_row(session, cfg)
+            entries = [request_send_entry(row, config_for_row(cfg_by_row, row.row_slug)) for row in rows]
             # One claimed title must not stall the batch: report it and send the rest.
             claimed = {
                 entry["candidate_id"]: status for entry, status in request_entry_claim_statuses(session, entries)
@@ -984,10 +972,6 @@ async def send_requests(body: RequestAction, request: Request, auth: Annotated[d
             ]
             rows = [row for row in rows if row.id not in claimed]
             entries = [entry for entry in entries if entry["candidate_id"] not in claimed]
-            overrides = {
-                c.slug: row_request_overrides(c) for c in session.query(Collection).all() if c.build != "shared"
-            }
-            cfg_by_row = {"": cfg} | {slug: resolve_request_config(cfg, ov) for slug, ov in overrides.items()}
             claims = []
             if not dry_run:
                 try:
