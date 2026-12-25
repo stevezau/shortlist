@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from urllib.parse import urlsplit
 
 from pydantic import Field, JsonValue
 from sqlalchemy import select
@@ -106,19 +105,7 @@ class SettingsAdapter:
             "rows": snapshot(column_values(row) for row in rows),
             "people": snapshot(people),
         }
-        from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
-
         destinations = []
-        for key in sorted(keys & set(FETCHED_URL_KEYS)):
-            value = body.values.get(key) if key in body.values else get_setting_definition(key).default
-            if not value or key not in mutation.changed:
-                continue
-            parsed = urlsplit(str(value))
-            if parsed.username or parsed.password or parsed.query or parsed.fragment:
-                raise ValueError(
-                    "Assistant-configured service URLs must not contain credentials, queries or fragments."
-                )
-            destinations.append(str(value).rstrip("/"))
         # Exa and SearXNG need a key or address the owner enters in the browser; Keenable needs neither,
         # so choosing it is what starts sending queries to a new host, and the approval must name it.
         if "llm_web.search_provider" in mutation.changed and body.values.get("llm_web.search_provider") == "keenable":

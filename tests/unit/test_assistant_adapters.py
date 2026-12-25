@@ -38,6 +38,7 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.services.request_actions import apply_request_action_in_session
 from shortlist.server.services.settings_mutations import apply_settings_in_session, prepare_settings_in_session
+from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
 from tests.db_helpers import create_schema, disposing_engine
 from tests.unit.assistant_fixtures import (
     candidate,
@@ -105,15 +106,11 @@ def test_choosing_keenable_names_its_destination_for_approval(backend, destinati
             assert plan.requirements.requires_approval
 
 
-def test_assistant_service_url_cannot_smuggle_credentials():
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        with Session(engine) as session:
-            with pytest.raises((ValueError, HTTPException)):
-                SettingsAdapter(None).prepare(
-                    session, {"values": {"requests.radarr.url": "https://example.test/?apikey=secret"}}
-                )
-            assert session.get(Setting, "requests.radarr.url") is None
+@pytest.mark.parametrize("key", sorted(FETCHED_URL_KEYS))
+def test_an_address_the_server_fetches_is_only_ever_set_in_the_browser(key):
+    for intent in (SettingsIntent(values={key: "http://service.test"}), SettingsIntent(resets=[key])):
+        with pytest.raises(ValueError, match="owner's browser"):
+            validate_assistant_values(intent)
 
 
 def draft():
