@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Loader2, X } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -66,59 +66,72 @@ export function StepConnect({ data, update }: StepProps) {
     staleTime: 30_000,
   });
 
+  // Only these can be linked, so only these are preselected, checked unasked or counted as answering.
+  // A check sends the owner's plex.tv token to the address, which must not reach a shared server
+  // without a click.
+  const owned = servers.data?.filter((server) => server.owned);
+
   // Preselect the first address that actually answered — the common case is one click.
+  const firstWorking = owned
+    ?.flatMap((server) => server.connections)
+    .find((connection) => connection.ok)?.uri;
   // Suppressed deliberately: this seeds a user-editable field once from data that arrives async,
-  // and then must stop (note the `plexUrl ||` guard). Deriving it would fight the user's own
-  // choice on every refetch.
+  // and then must stop, or a field the owner has just emptied fills itself again. Deriving it would
+  // fight the user's own choice on every refetch.
+  const seeded = useRef(plexUrl !== "");
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
-    if (plexUrl || !servers.data) return;
-    for (const server of servers.data) {
-      const working = server.connections.find((connection) => connection.ok);
-      if (working) {
-        setPlexUrl(working.uri);
-        return;
-      }
-    }
-  }, [servers.data, plexUrl]);
+    if (seeded.current || !firstWorking) return;
+    seeded.current = true;
+    setPlexUrl((typed) => typed || firstWorking);
+  }, [firstWorking]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
+  // The address is the variable, so a result is only ever shown and linked for the address it checked.
   const probe = useMutation({
-    mutationFn: () => api.setupProbe({ plex_url: plexUrl }),
+    mutationFn: (url: string) => api.setupProbe({ plex_url: url }),
   });
+  const { mutate: runProbe } = probe;
+  const autoChecked = useRef<string | null>(null);
+  const runCheck = useCallback(
+    (url: string) => {
+      autoChecked.current = url;
+      runProbe(url);
+    },
+    [runProbe],
+  );
+  const isCurrent = probe.variables === plexUrl;
+  const result = isCurrent ? probe.data : undefined;
+  const checkError = isCurrent ? probe.error : null;
+  const checking = isCurrent && probe.isPending;
 
   // Auto-run the deep checks the moment a discovered address is chosen — whether or not discovery
   // could reach it. Discovery probes plex.direct hostnames, which often fail from where Shortlist
   // runs even when the server's plain LAN address works, so "unreachable" is a hint, not a verdict:
   // clicking one runs the real check so the owner sees for themselves. A manually typed address
   // (not in the discovered list) still uses the Run checks button.
-  const autoChecked = useRef<string | null>(null);
+  const discovered = owned?.some((server) =>
+    server.connections.some((c) => c.uri === plexUrl),
+  );
   useEffect(() => {
-    if (!plexUrl || autoChecked.current === plexUrl) return;
-    const discovered = servers.data?.some((server) =>
-      server.connections.some((c) => c.uri === plexUrl),
-    );
-    if (discovered) {
-      autoChecked.current = plexUrl;
-      probe.mutate();
-    }
-  }, [plexUrl, servers.data, probe]);
+    if (discovered && autoChecked.current !== plexUrl) runCheck(plexUrl);
+  }, [discovered, plexUrl, runCheck]);
 
   const link = useMutation({
-    mutationFn: (result: ProbeResult) =>
+    mutationFn: ({ url, checked }: { url: string; checked: ProbeResult }) =>
       api.setupLink({
-        plex_url: plexUrl,
-        machine_id: result.machine_id,
-        server_name: result.server_name,
-        version: result.checks.pms_version.value ?? "",
-        owner_account_id: result.owner_account_id,
-        plex_pass: result.checks.plex_pass.ok,
+        plex_url: url,
+        machine_id: checked.machine_id,
+        server_name: checked.server_name,
+        version: checked.checks.pms_version.value ?? "",
+        owner_account_id: checked.owner_account_id,
+        plex_pass: checked.checks.plex_pass.ok,
       }),
-    onSuccess: (_ignored, result) => {
+    onSuccess: (_ignored, { url, checked }) => {
       update({
         linked: true,
-        plex_url: plexUrl,
-        server_name: result.server_name,
+        plex_url: url,
+        server_name: checked.server_name,
       });
     },
   });
@@ -135,15 +148,21 @@ export function StepConnect({ data, update }: StepProps) {
   }
 
   const needsManualAddress =
-    servers.isError ||
-    (servers.data !== undefined &&
-      !servers.data.some((server) => server.connections.some((c) => c.ok)));
+    servers.isError || (owned !== undefined && firstWorking === undefined);
 
   const requiredChecksPass =
-    probe.data !== undefined &&
-    probe.data.checks.pms_version.ok &&
-    probe.data.checks.plex_pass.ok &&
-    probe.data.checks.libraries.ok;
+    result !== undefined &&
+    result.checks.pms_version.ok &&
+    result.checks.plex_pass.ok &&
+    result.checks.libraries.ok;
+  // A 409 means the setup session lapsed; anything else is fixed at the server or in the address.
+  const sessionLapsed =
+    checkError instanceof ApiError && checkError.status === 409;
+  const rerunButton = (
+    <Button variant="outline" onClick={() => runCheck(plexUrl)}>
+      Re-run checks
+    </Button>
+  );
 
   // Nothing here is possible until Shortlist can ask Plex what servers you have — so connecting the
   // account IS the first thing this step does. No password ever reaches Shortlist, and the token it
@@ -303,29 +322,29 @@ export function StepConnect({ data, update }: StepProps) {
               network.
             </p>
           </div>
-          {probe.isPending ? null : (
+          {checking ? null : (
             <Button
               variant="outline"
-              onClick={() => probe.mutate()}
+              onClick={() => runCheck(plexUrl)}
               disabled={!plexUrl}
             >
-              {probe.data || probe.isError ? "Re-run checks" : "Run checks"}
+              Run checks
             </Button>
           )}
         </div>
       </details>
 
-      {probe.isPending ? (
+      {checking ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
           Checking this server…
         </p>
       ) : null}
 
-      {requiredChecksPass && probe.data ? (
+      {requiredChecksPass && result ? (
         <Button
           variant="default"
-          onClick={() => link.mutate(probe.data)}
+          onClick={() => link.mutate({ url: plexUrl, checked: result })}
           disabled={link.isPending}
         >
           {link.isPending ? (
@@ -335,17 +354,15 @@ export function StepConnect({ data, update }: StepProps) {
         </Button>
       ) : null}
 
-      {probe.isError ? (
+      {checkError ? (
         <div className="space-y-3">
           <p className="text-sm text-destructive-text" role="alert">
-            {probe.error instanceof ApiError
-              ? probe.error.message
+            {checkError instanceof ApiError
+              ? checkError.message
               : "That server didn’t answer. Check the address and try again."}
           </p>
-          {/* A 409 here means the setup session lapsed — re-signing in re-mints the token so the
-              check (and Link) can run. Any other error is a server-reachability problem the owner
-              fixes via the URL above. */}
-          {probe.error instanceof ApiError && probe.error.status === 409 ? (
+          {/* Signing in again re-mints the token, so the check (and Link) can run. */}
+          {sessionLapsed ? (
             <PlexPinButton
               onLinked={() => {
                 void queryClient.invalidateQueries({
@@ -354,33 +371,35 @@ export function StepConnect({ data, update }: StepProps) {
                 void queryClient.invalidateQueries({
                   queryKey: ["setup", "servers"],
                 });
-                probe.reset();
+                runCheck(plexUrl);
               }}
             />
-          ) : null}
+          ) : (
+            rerunButton
+          )}
         </div>
       ) : null}
 
-      {probe.data ? (
+      {result ? (
         <Card>
           <CardContent className="space-y-3 pt-6">
             <ul className="space-y-2">
               <CheckLine
                 label="Plex version"
-                check={probe.data.checks.pms_version}
+                check={result.checks.pms_version}
               />
               <CheckLine
                 label="Plex Pass"
-                check={probe.data.checks.plex_pass}
+                check={result.checks.plex_pass}
               />
               <CheckLine
                 label="Libraries"
-                check={probe.data.checks.libraries}
+                check={result.checks.libraries}
               />
             </ul>
             <p className="text-sm text-muted-foreground">
-              {probe.data.libraries.length} libraries:{" "}
-              {probe.data.libraries
+              {result.libraries.length} libraries:{" "}
+              {result.libraries
                 .map(
                   (library) =>
                     `${library.title} (${library.count} ${library.type}s)`,
@@ -388,15 +407,18 @@ export function StepConnect({ data, update }: StepProps) {
                 .join(", ")}
             </p>
             {!requiredChecksPass ? (
-              <p className="text-sm text-destructive-text">
-                Fix the failing check above, then run the checks again.
-              </p>
+              <div className="space-y-3">
+                <p className="text-sm text-destructive-text">
+                  Fix the failing check above, then run the checks again.
+                </p>
+                {rerunButton}
+              </div>
             ) : null}
           </CardContent>
         </Card>
       ) : null}
 
-      {link.isError ? (
+      {link.isError && link.variables.url === plexUrl ? (
         <p className="text-sm text-destructive-text" role="alert">
           {apiErrorMessage(link.error, "Couldn’t link that server. Try again.")}
         </p>
