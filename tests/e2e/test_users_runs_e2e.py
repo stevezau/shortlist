@@ -277,7 +277,7 @@ class TestRuns:
         # since the page's stats bar also shows "OK" as the last-run status. The users cell keeps "3 ok".
         expect(page.get_by_role("table").get_by_role("cell", name=re.compile(r"^OK\b"))).to_be_visible(timeout=LOAD)
         expect(page.get_by_role("cell", name="3 ok")).to_be_visible()
-        # 5 rows for 3 users: sarah and the cold-start jess each get one per library; mike watches only TV.
+        # 5 rows for 3 users: sarah and jess (no history) each get one per library; mike watches only TV.
         assert len(state.collections) == 5
 
         page.get_by_role("link", name="#1").click()

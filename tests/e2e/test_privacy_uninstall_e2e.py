@@ -70,7 +70,7 @@ class TestUninstall:
         """The typed-confirmation path, all the way through: rows deleted, filters restored."""
         state = reset_fake_plex
         build_real_rows(app)
-        # 5 rows for 3 users: sarah and the cold-start jess each get one per library; mike watches only TV.
+        # 5 rows for 3 users: sarah and jess (no history) each get one per library; mike watches only TV.
         assert len(state.collections) == 5
         # People run concurrently, so excludes land in the order their first rows are written; the order
         # within one `label!=` clause means nothing to Plex.

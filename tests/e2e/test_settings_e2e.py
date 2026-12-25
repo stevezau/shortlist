@@ -172,7 +172,7 @@ class TestDangerZone:
         build_real_rows(app)
         before_collections = {c.rating_key: c.title for c in state.collections.values()}
         before_filters = {user.id: dict(user.filters) for user in state.users.values()}
-        # 5 rows for 3 users: sarah and the cold-start jess each get one per library; mike watches only TV.
+        # 5 rows for 3 users: sarah and jess (no history) each get one per library; mike watches only TV.
         assert len(before_collections) == 5
 
         _open_settings(page, "danger")
