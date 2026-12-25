@@ -553,6 +553,22 @@ class TestATrimThatNeverReachedItsCheck:
         engine_run(after, [])
         assert "Shortlist_mike" in world.filter_of(201)
 
+    def test_the_record_is_already_gone_when_the_trim_is_sent(self, world, monkeypatch):
+        ctx = world.ctx(verified=(201,))
+        order: list[str] = []
+        ctx.forget_group_verification = lambda _account_id: order.append("forgotten")
+        send = ctx.plextv.update_user_filters
+
+        def sent(account_id, fields):
+            order.append("sent")
+            send(account_id, fields)
+
+        monkeypatch.setattr(ctx.plextv, "update_user_filters", sent)
+
+        _run_step(world, ctx, [world.profile(201)], _report())
+
+        assert order[:2] == ["forgotten", "sent"]
+
     def test_a_clean_check_records_the_verification_again(self, world):
         ctx, report = world.ctx(verified=(201,)), _report()
         forgotten: list[int] = []

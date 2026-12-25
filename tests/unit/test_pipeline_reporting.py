@@ -45,7 +45,7 @@ class TestTheAuditSurvivesAFailedRun:
     def test_what_the_sweep_deleted_is_on_the_callers_report_when_a_later_read_raises(
         self, ctx: EngineContext, monkeypatch
     ):
-        def sweep(plex, config, *, markers, dry_run, deleted):
+        def sweep(plex, config, *, markers, dry_run, deleted, on_delete):
             deleted["sarah"] = ["Picked for You"]
 
         monkeypatch.setattr(pipeline_mod, "sweep_broken_rows", sweep)

@@ -883,12 +883,13 @@ class TestSseEventPayloadsAreDocumented:
     def test_a_real_uninstall_publishes_the_progress_shape(self, client: TestClient, monkeypatch):
         """Only a REAL uninstall streams — the dry-run preview is instant and emits nothing. The
         per-user restore lines are the ones carrying `done`/`total`, so the run needs a snapshot."""
+        import threading
         from types import SimpleNamespace
         from unittest.mock import MagicMock
 
-        from shortlist.engine import privacy
         from shortlist.server.api.schemas_events import UninstallProgressEvent
         from shortlist.server.db.models import RestrictionSnapshotRow, User
+        from shortlist.server.services import uninstall
 
         with client.app.state.sessions() as session:
             user = session.query(User).first()
@@ -897,7 +898,7 @@ class TestSseEventPayloadsAreDocumented:
             session.commit()
 
         diff = {"filterMovies": ("label!=Shortlist_mike", "")}
-        monkeypatch.setattr(privacy, "restore_user_restrictions", lambda *a, **k: diff)
+        monkeypatch.setattr(uninstall, "restore_user_restrictions", lambda *a, **k: diff)
         plex = MagicMock()
         plex.sections.return_value = []
         plextv = MagicMock()
@@ -912,7 +913,9 @@ class TestSseEventPayloadsAreDocumented:
                 plextv=plextv,
                 config=SimpleNamespace(dry_run=False, filter_flush_gap_s=0.0),
                 clock=lambda: 0.0,
+                on_write=lambda _event: None,
                 sleep=lambda _s: None,
+                write_lock=threading.Lock(),
             ),
         )
         published: list[tuple[str, dict]] = []

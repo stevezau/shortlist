@@ -72,10 +72,10 @@ class TestArrStatusEndpoint:
 
     @staticmethod
     def _patch(monkeypatch, client: TestClient, cfg: RequestConfig, *, radarr=None, sonarr=None):
-        from shortlist.engine.clients import arr as arr_mod
+        from shortlist.server.services import request_send
 
-        monkeypatch.setattr(arr_mod, "RadarrClient", lambda *a, **k: radarr)
-        monkeypatch.setattr(arr_mod, "SonarrClient", lambda *a, **k: sonarr)
+        monkeypatch.setattr(request_send, "RadarrClient", lambda *a, **k: radarr)
+        monkeypatch.setattr(request_send, "SonarrClient", lambda *a, **k: sonarr)
         monkeypatch.setattr(client.app.state.run_service, "build_requests_context", lambda: _fake_requests_ctx(cfg))
 
     @staticmethod
@@ -205,7 +205,7 @@ class TestArrStatusEndpoint:
         — and the AttributeError was swallowed by a bare `except Exception` into a debug line. So on
         every v3 server the fallback silently no-op'd for ever and every show showed a blank status.
         """
-        from shortlist.engine.clients import arr as arr_mod
+        from shortlist.server.services import request_send
 
         asked: list = []
 
@@ -215,7 +215,7 @@ class TestArrStatusEndpoint:
                 return {"tvdb_id": 7777}
 
         cfg = RequestConfig(enabled=True, sonarr=_SONARR)
-        monkeypatch.setattr(arr_mod, "SonarrClient", lambda *a, **k: FakeSonarrStatus({7777: "downloaded"}, {}))
+        monkeypatch.setattr(request_send, "SonarrClient", lambda *a, **k: FakeSonarrStatus({7777: "downloaded"}, {}))
         monkeypatch.setattr(
             client.app.state.run_service, "build_requests_context", lambda: (cfg, TmdbRecordingExternalIds())
         )

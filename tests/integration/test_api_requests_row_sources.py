@@ -196,7 +196,7 @@ class TestRowSourcesSetupCheck:
         def boom(*_a: object, **_k: object) -> None:
             raise RuntimeError("refused http://seerr/api?apikey=SUPERSECRETKEY123")
 
-        monkeypatch.setattr("shortlist.engine.requests_row.collect_requests", boom)
+        monkeypatch.setattr("shortlist.server.services.request_send.collect_requests", boom)
         r = client.get("/api/requests/row-sources")
 
         assert r.status_code == 200, r.text
