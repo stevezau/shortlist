@@ -177,29 +177,34 @@ class TestTheOwnerPrefixIsLoadBearing:
         assert "" not in owned, "an empty slug here becomes `label!=Shortlist` on every share filter"
         assert owned["sarah"].label == "Shortlist_sarah"
 
-    def test_sweep_reads_the_owner_from_the_real_label_not_the_constant_one(self, engine_config, movies):
+    @pytest.mark.parametrize(
+        ("well_typed", "title"),
+        [
+            pytest.param(False, "✨ Movies Picked for You" + row_marker(100), id="wrong-type"),
+            pytest.param(True, "✨ Movies Picked for You", id="shares-a-tag"),
+        ],
+    )
+    def test_sweep_reads_the_owner_from_the_real_label_not_the_constant_one(
+        self, engine_config: EngineConfig, movies, well_typed: bool, title: str
+    ):
         """`sweep_broken_rows` is the OTHER path that turns a label into an owner and then DELETES.
 
         Driven through the real function: a row carrying the constant label FIRST must still be
-        attributed to sarah. An empty slug here belongs to nobody, which is what that path removes.
+        attributed to sarah. An empty slug has no marker, so a shared-tag row would be left in place.
         """
         from shortlist.engine.delivery import sweep_broken_rows
 
         collection = MagicMock()
-        collection.title = "✨ Movies Picked for You" + row_marker(100)
-        collection.ratingKey = 9001
+        collection.title = title
         collection.labels = [SimpleNamespace(tag="Shortlist"), SimpleNamespace(tag="Shortlist_sarah")]
+        movies.collections.return_value = [collection]
         plex = MagicMock(spec=PlexClient)
-        plex.fetch_items.return_value = ([], [])
         plex.sections.return_value = [movies]
-        plex.owned_collections.return_value = {}
-        plex._section_collections = lambda _s: [collection]
-        plex.matches_section.return_value = True
+        plex.matches_section.return_value = well_typed
 
-        swept = sweep_broken_rows(plex, engine_config, dry_run=True)
+        swept = sweep_broken_rows(plex, engine_config, markers={"sarah": row_marker(100)}, dry_run=True)
 
-        assert "" not in swept, "an empty owner slug is a deletion candidate and must never appear"
-        assert set(swept) <= {"sarah"}, "a row is attributed to its OWNER, never to the constant label"
+        assert swept == {"sarah": [title]}, "a row is attributed to its OWNER, never to the constant label"
 
 
 class TestTheConstantLabelCannotSelectEveryRow:
