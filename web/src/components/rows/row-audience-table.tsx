@@ -8,6 +8,7 @@ import { UserAvatar } from "@/components/user-avatar";
 import type { AccountPrivacy, CollectionInput, PlexLibrary, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { personName } from "@/lib/user-names";
+import { USER_TYPE_LABEL } from "@/lib/user-profile";
 
 type HidesAnswer = { text: string; tone: "ok" | "warn" | "muted"; link?: boolean };
 
@@ -27,13 +28,8 @@ function hidesAnswer(account: AccountPrivacy | undefined, privacy: "loading" | "
     case "unreadable_filter":
       return { text: "No: Plex can't read its share filter", tone: "warn", link: true };
     case "refused_by_plex":
-      return {
-        text: account.restriction_profile
-          ? `No: ${account.restriction_profile} restriction profile`
-          : "No: Plex won't accept a share filter",
-        tone: "warn",
-        link: true,
-      };
+      // The server reports this state only for an account with a restriction profile.
+      return { text: `No: ${account.restriction_profile} restriction profile`, tone: "warn", link: true };
     case "left_alone":
       return { text: "No: left alone by choice", tone: "muted" };
     default:
@@ -141,11 +137,11 @@ export function RowAudienceTable({
                   <tr key={user.id} className="grid grid-cols-2 gap-3 p-3 sm:table-row sm:p-0">
                     <td className="col-span-2 min-w-0 align-middle sm:px-3 sm:py-2.5">
                       <div className="flex min-w-0 items-center gap-2">
-                        {choosing && <Switch checked={input.audience_user_ids.includes(user.id)} onCheckedChange={(checked) => onSelect(user.id, checked)} aria-label={user.username} />}
+                        {choosing && <Switch checked={input.audience_user_ids.includes(user.id)} onCheckedChange={(checked) => onSelect(user.id, checked)} aria-label={name} />}
                         <UserAvatar name={user.username} size="sm" />
                         <div className="min-w-0">
                           <p className="break-words font-medium sm:truncate" title={name}>
-                            {name} <span className="text-xs font-normal text-muted-foreground">{user.user_type}</span>
+                            {name} <span className="text-xs font-normal text-muted-foreground">{USER_TYPE_LABEL[user.user_type] ?? user.user_type}</span>
                           </p>
                         </div>
                       </div>

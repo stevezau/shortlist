@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { AudiencePicker } from "@/components/rows/audience-picker";
 import { RowAudienceTable } from "@/components/rows/row-audience-table";
-import type { CollectionInput, User } from "@/lib/types";
+import type { AccountPrivacy, CollectionInput, User } from "@/lib/types";
 
 const users: User[] = Array.from({ length: 35 }, (_, index) => ({
   id: index + 1, username: `person${String(index + 1).padStart(2, "0")}`, display_name: `Viewer ${index + 1}`,
@@ -49,14 +49,51 @@ describe("the actual audience table", () => {
     await userEvent.click(screen.getByRole("button", { name: "Choose people" }));
     expect(screen.getAllByRole("searchbox")).toHaveLength(1);
     expect(screen.getAllByRole("table")).toHaveLength(1);
-    await userEvent.click(screen.getByRole("switch", { name: "person01" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Viewer 1" }));
     await userEvent.click(screen.getByRole("button", { name: "Next page" }));
-    await userEvent.click(screen.getByRole("switch", { name: "person11" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Viewer 11" }));
     await userEvent.type(screen.getByRole("searchbox", { name: "Search people" }), "person34");
     expect(screen.getAllByText("Shortlist disabled").length).toBeGreaterThan(0);
-    await userEvent.click(screen.getByRole("switch", { name: "person34" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Viewer 34" }));
     expect(onChange).toHaveBeenLastCalledWith({ audience: "subset", audience_user_ids: [1, 11, 34] });
     await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
-    expect(screen.getByRole("switch", { name: "person01" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Viewer 1" })).toBeChecked();
+  });
+});
+
+describe("whether a person's account hides other rows", () => {
+  const person = users[0]!;
+  const account = (state: string, patch: Partial<AccountPrivacy> = {}) =>
+    ({ user_id: person.id, state, restriction_profile: "", ...patch }) as AccountPrivacy;
+
+  function renderFor(found: AccountPrivacy) {
+    render(
+      <MemoryRouter>
+        <RowAudienceTable input={{ audience: "everyone", audience_user_ids: [] }} users={[person]} libraries={null} accounts={[found]} privacy="ready" />
+      </MemoryRouter>,
+    );
+    return screen.getByRole("table", { name: "People" });
+  }
+
+  it.each([
+    ["hiding", account("hiding"), "Yes", false],
+    ["a missing share filter", account("missing"), "No: share filter missing", true],
+    ["a filter Plex can't read", account("unreadable_filter"), "No: Plex can't read its share filter", true],
+    ["a restriction profile", account("refused_by_plex", { restriction_profile: "teen" }), "No: teen restriction profile", true],
+    ["an account left alone", account("left_alone"), "No: left alone by choice", false],
+    ["an unknown state", account("unknown"), "Not checked", false],
+  ] as const)("answers for %s", (_name, found, text, links) => {
+    const table = renderFor(found);
+
+    expect(within(table).getByText((_, node) => node?.textContent === (links ? `${text} →` : text))).toBeInTheDocument();
+    expect(within(table).queryByRole("link") !== null).toBe(links);
+    if (links) expect(within(table).getByRole("link")).toHaveAttribute("href", "/privacy");
+  });
+
+  it("names the account type in words", () => {
+    const table = renderFor(account("hiding"));
+
+    expect(within(table).getByText("Shared")).toBeInTheDocument();
+    expect(within(table).queryByText("shared")).not.toBeInTheDocument();
   });
 });
