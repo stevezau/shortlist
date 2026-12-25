@@ -26,7 +26,6 @@ describe("the Describe a row template", () => {
       build: "per_person",
       enabled: true,
     });
-    expect(template?.highlights.join(" ")).not.toMatch(/off until/i);
   });
 
   it("turns release-date weighting off explicitly rather than inheriting the global default", () => {

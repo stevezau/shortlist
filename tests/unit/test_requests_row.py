@@ -24,6 +24,7 @@ from shortlist.engine.models import (
     RequestSources,
     RowSpec,
     SeerrTarget,
+    TitleKey,
     UserProfile,
     UserType,
 )
@@ -375,7 +376,7 @@ class TestCollectFromTags:
     def test_a_tagged_title_whose_request_is_gone_dates_from_seerr_media(self):
         item = dict(RADARR["tagged_items"][0], hasFile=True, movieFile={"dateAdded": "2026-09-16T03:00:00Z"})
         media = {
-            ("movie", item["tmdbId"]): {
+            TitleKey(item["tmdbId"], MediaType.MOVIE): {
                 "mediaAddedAt": "2026-09-15T00:00:00.000Z",
                 "lastSeasonChange": None,
                 "tvdbId": None,
@@ -436,11 +437,14 @@ class TestCollectFromTags:
         )
         assert [(t.tmdb_id, t.pattern) for t in ledger.titles] == [(501, "")]
 
-    def test_a_tag_only_show_reads_seerr_media_dates_under_the_tv_key(self):
+    def test_a_tag_only_show_reads_the_media_dates_of_the_show_not_the_film(self):
         item = SONARR["tagged_items"][0]  # tag 85 -> person14, episodes on disk
         tv = {"mediaAddedAt": "2026-09-10T00:00:00.000Z", "lastSeasonChange": "2026-09-20T00:00:00.000Z"}
         decoy = {"mediaAddedAt": "2000-01-01T00:00:00.000Z", "lastSeasonChange": "2000-01-01T00:00:00.000Z"}
-        media = {("tv", item["tmdbId"]): tv, ("show", item["tmdbId"]): decoy}
+        media = {
+            TitleKey(item["tmdbId"], MediaType.SHOW): tv,
+            TitleKey(item["tmdbId"], MediaType.MOVIE): decoy,
+        }
         ledger = collect_requests(
             RequestSources(overseerr=SEERR, sonarr=ARR),
             _people(),

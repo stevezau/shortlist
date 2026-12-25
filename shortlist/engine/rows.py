@@ -56,7 +56,7 @@ from shortlist.engine.history import (
     group_watches,
     ratings_policy,
 )
-from shortlist.engine.ledger_rows import record_selection
+from shortlist.engine.ledger_rows import SOURCES_UNREADABLE, record_selection
 from shortlist.engine.models import (
     SHARED_SLUG_PREFIX,
     BlockedSeed,
@@ -76,6 +76,7 @@ from shortlist.engine.models import (
     UserType,
     WatchedItem,
     WrittenDetails,
+    everyone_profile,
     is_blocked,
     plex_sort,
 )
@@ -4536,6 +4537,17 @@ def _row_section_picks(
             logger.info(
                 "{}: row '{}' left as it was — not every request source could be read", user.username, spec.slug
             )
+            for section in targets:
+                record_selection(
+                    policy,
+                    spec,
+                    section,
+                    decision=SOURCES_UNREADABLE,
+                    size=k,
+                    delivered=0,
+                    candidates=0,
+                    pick_order="newest",
+                )
             return None
         section_picks = build_requests_picks(policy, spec, targets, k, ledger, now=_run_now(ctx))
         return _picks_or_remove_empty(policy, spec, targets, section_picks, complete=True)
@@ -4840,13 +4852,7 @@ def _shared_row(
     agg_history = [example[key] for key, who in watchers.items() if len(who) >= threshold]
     user_report.counts.history = len(agg_history)
 
-    agg = UserProfile(
-        username="Everyone",
-        plex_account_id=0,
-        user_type=UserType.SHARED,
-        slug=slug,
-        history=agg_history,
-    )
+    agg = everyone_profile(slug=slug, history=agg_history)
     if not agg_history:
         user_report.status = "skipped"
         # The commonest cause by far is a shared row whose audience is smaller than the floor, where

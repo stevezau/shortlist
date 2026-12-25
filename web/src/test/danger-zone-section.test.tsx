@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { DangerZoneSection } from "@/components/settings/danger-zone-section";
 
 describe("DangerZoneSection", () => {
-  it("says what the uninstall removes in one sentence, not a label and a line break", () => {
+  it("says what the uninstall removes in one sentence, and where it happens on the next line", () => {
     render(
       <MemoryRouter>
         <DangerZoneSection />

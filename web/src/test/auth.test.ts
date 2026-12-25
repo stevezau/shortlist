@@ -4,13 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ApiModule from "@/lib/api";
 import { plexAuthUrl, resolveArea, usePlexPin } from "@/lib/auth";
 
-vi.mock("@/lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof ApiModule>();
-  return {
-    ...actual,
-    api: { createPin: vi.fn(), getPin: vi.fn() },
-  };
-});
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
+  api: { createPin: vi.fn(), getPin: vi.fn() },
+}));
 
 const { api, ApiError } = await import("@/lib/api");
 const createPin = vi.mocked(api.createPin);
