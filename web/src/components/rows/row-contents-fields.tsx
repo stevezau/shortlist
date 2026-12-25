@@ -10,10 +10,7 @@ import { InheritableField } from "@/components/rows/inheritable-field";
 import { RowAiInstructionsField } from "@/components/rows/row-ai-instructions-field";
 import { RowLimitsFields } from "@/components/rows/row-limits-fields";
 import { RowMaxSeedsSetting } from "@/components/rows/row-max-seeds-setting";
-import {
-  effectiveSources,
-  RowSourcesField,
-} from "@/components/rows/row-sources-field";
+import { RowSourcesField } from "@/components/rows/row-sources-field";
 import { RecencySlider } from "@/components/settings/recency-slider";
 import { WatchedSlider } from "@/components/settings/watched-slider";
 import { Label } from "@/components/ui/label";
@@ -33,8 +30,7 @@ import type { RowFill, RowSettingKey } from "@/lib/row-kinds";
 import {
   aiInstructionsInert,
   sourceShortLabel,
-  webSearchProvider,
-} from "@/lib/sources";
+  webSearchProvider, effectiveSources } from "@/lib/sources";
 import type { CollectionInput, Settings } from "@/lib/types";
 
 /**
@@ -84,7 +80,7 @@ export function RowContentsFields({
     <InheritableField
       setting="recent_count"
       label={RECENT_COUNT_LABEL}
-      description="How many of their most recent watches AI web search looks up. More means more searches."
+      description="How many of their most recent watches AI web search looks up with Exa, SearXNG or Keenable. More means more searches. No effect with your AI provider's own search."
       inheriting={input.recent_count === null}
       globalValue={recentCountGlobal(settings)}
       onToggle={(on) =>
@@ -138,6 +134,11 @@ export function RowContentsFields({
         backend={settings ? webSearchProvider(settings) : "native"}
         inert={settings === undefined ? null : aiInstructionsInert(settings)}
         recency={input.recency}
+        history={{
+          favourite_count: input.favourite_count,
+          older_count: input.older_count,
+          max_seeds: input.max_seeds,
+        }}
       />
     </div>
   );

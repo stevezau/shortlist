@@ -17,11 +17,11 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 from loguru import logger
 from pydantic import BaseModel
 
+from shortlist.engine.clients import plextv
 from shortlist.server import settings_store, sso_store
 from shortlist.server.rate_limit import SlidingWindow
 from shortlist.server.schema_base import PassthroughModel
 
-PLEXTV = "https://plex.tv"
 PRODUCT = "Shortlist"
 SESSION_COOKIE = "shortlist_session"
 SESSION_MAX_AGE_S = 14 * 24 * 3600
@@ -103,6 +103,41 @@ def _client_headers(client_id: str) -> dict[str, str]:
     }
 
 
+class UnreadableResources(httpx.HTTPError):
+    """plex.tv answered, but not with a list of resources."""
+
+
+async def plex_resources(client_id: str, token: str) -> list[dict]:
+    """What plex.tv lists for this token's account, relay addresses included.
+
+    An empty list is a legitimate answer: this account has no resources. Entries that are not objects are skipped.
+
+    Raises:
+        UnreadableResources: A body that is not a list of resources. A captive portal or proxy can answer
+            ``200 text/html``.
+        httpx.HTTPStatusError: A status that is not a success.
+        httpx.HTTPError: Any other failure to get an answer. Callers that only need to fail closed catch this one.
+    """
+    async with httpx.AsyncClient(timeout=15) as client:
+        response = await client.get(
+            f"{plextv.PLEXTV}/api/v2/resources?includeHttps=1&includeRelay=1",
+            headers={**_client_headers(client_id), "X-Plex-Token": token},
+        )
+    response.raise_for_status()
+    try:
+        resources = response.json()
+    except ValueError as e:  # HTML/XML from a portal or proxy, not JSON
+        raise UnreadableResources(f"plex.tv returned a non-JSON resources body: {type(e).__name__}") from e
+    if not isinstance(resources, list):
+        raise UnreadableResources(f"plex.tv returned {type(resources).__name__}, expected a list of resources")
+    entries = [entry for entry in resources if isinstance(entry, dict)]
+    # A non-empty list with no objects in it is not a resources payload at all, and must not be reported as
+    # "owns nothing": that tells the owner they don't own a Plex server when plex.tv actually returned garbage.
+    if resources and not entries:
+        raise UnreadableResources("plex.tv returned a list with no resource objects")
+    return entries
+
+
 async def owned_machine_ids(client_id: str, token: str) -> set[str]:
     """The machine ids of every Plex server this token's account **owns**.
 
@@ -110,33 +145,11 @@ async def owned_machine_ids(client_id: str, token: str) -> set[str]:
     own from one merely shared with you — both appear in the listing, and Shortlist writes
     collections, labels and share filters, which is owner-level work on someone else's server.
 
-    Raises ``httpx.HTTPError`` on ANY failure to get a usable answer — transport, status, or a body
-    that is not the list of resources we expect. Callers fail closed on that one exception type, so
-    a malformed 200 must not escape as something else: a captive portal or proxy can answer
-    ``200 text/html``.
+    Raises ``httpx.HTTPError`` on ANY failure to get a usable answer (see `plex_resources`), and callers
+    fail closed on that one exception type.
     """
-    async with httpx.AsyncClient(timeout=15) as client:
-        response = await client.get(
-            f"{PLEXTV}/api/v2/resources?includeHttps=1",
-            headers={**_client_headers(client_id), "X-Plex-Token": token},
-        )
-    response.raise_for_status()
-    try:
-        resources = response.json()
-    except ValueError as e:  # HTML/XML from a portal or proxy, not JSON
-        raise httpx.HTTPError(f"plex.tv returned a non-JSON resources body: {type(e).__name__}") from e
-    if not isinstance(resources, list):
-        raise httpx.HTTPError(f"plex.tv returned {type(resources).__name__}, expected a list of resources")
-    # An EMPTY list is a legitimate answer (this account has no resources). A non-empty list with no
-    # objects in it is not a resources payload at all, and must not be reported as "owns nothing" —
-    # that tells the owner they don't own a Plex server when plex.tv actually returned garbage.
-    if resources and not any(isinstance(entry, dict) for entry in resources):
-        raise httpx.HTTPError("plex.tv returned a list with no resource objects")
-
     owned: set[str] = set()
-    for entry in resources:
-        if not isinstance(entry, dict):
-            continue
+    for entry in await plex_resources(client_id, token):
         machine_id = entry.get("clientIdentifier")
         provides = entry.get("provides")
         # `owned` is compared to True, NOT tested for truthiness: the string "0" and the string
@@ -158,7 +171,7 @@ async def owned_machine_ids(client_id: str, token: str) -> set[str]:
 async def _fetch_account(client: httpx.AsyncClient, client_id: str, token: str) -> httpx.Response:
     """Ask plex.tv whose token this is. The raw response: the callers read a refusal differently."""
     return await client.get(
-        f"{PLEXTV}/api/v2/user", headers={**_client_headers(client_id), "X-Plex-Token": token}, timeout=15
+        f"{plextv.PLEXTV}/api/v2/user", headers={**_client_headers(client_id), "X-Plex-Token": token}, timeout=15
     )
 
 
@@ -265,17 +278,23 @@ def _pin_cookie_path(request: Request) -> str:
     return _cookie_path(request).rstrip("/") + "/api/auth/pin"
 
 
-def set_session_cookie(request: Request, response: Response, payload: dict) -> None:
-    """Sign ``payload`` into the session cookie, good for ``SESSION_MAX_AGE_S`` from now."""
+def set_private_cookie(request: Request, response: Response, name: str, value: str, *, max_age: int, path: str) -> None:
+    """A cookie scripts cannot read, not sent by another site's requests, and HTTPS-only when the request was."""
     response.set_cookie(
-        SESSION_COOKIE,
-        session_serializer(request.app.state.session_secret).dumps(payload),
-        max_age=SESSION_MAX_AGE_S,
+        name,
+        value,
+        max_age=max_age,
         httponly=True,
         samesite="lax",
         secure=request.url.scheme == "https",
-        path=_cookie_path(request),
+        path=path,
     )
+
+
+def set_session_cookie(request: Request, response: Response, payload: dict) -> None:
+    """Sign ``payload`` into the session cookie, good for ``SESSION_MAX_AGE_S`` from now."""
+    signed = session_serializer(request.app.state.session_secret).dumps(payload)
+    set_private_cookie(request, response, SESSION_COOKIE, signed, max_age=SESSION_MAX_AGE_S, path=_cookie_path(request))
     # Every route that sets the cookie is a GET, which a shared cache may store, cookie included.
     response.headers["Cache-Control"] = "no-store"
 
@@ -461,7 +480,7 @@ async def create_pin(request: Request, response: Response) -> dict:
     try:
         async with httpx.AsyncClient() as client:
             r = await client.post(
-                f"{PLEXTV}/api/v2/pins",
+                f"{plextv.PLEXTV}/api/v2/pins",
                 params={"strong": "true"},
                 headers=_client_headers(request.app.state.client_id),
                 timeout=15,
@@ -472,15 +491,8 @@ async def create_pin(request: Request, response: Response) -> dict:
     data = _plextv_json(r, "pin")
     if not isinstance(data, dict) or "id" not in data or "code" not in data:
         raise HTTPException(status_code=502, detail="plex.tv returned an incomplete PIN. Try again.")
-    response.set_cookie(
-        PIN_COOKIE,
-        pin_serializer(request.app.state.session_secret).dumps(data["id"]),
-        max_age=PIN_MAX_AGE_S,
-        httponly=True,
-        samesite="lax",
-        secure=request.url.scheme == "https",
-        path=_pin_cookie_path(request),
-    )
+    signed = pin_serializer(request.app.state.session_secret).dumps(data["id"])
+    set_private_cookie(request, response, PIN_COOKIE, signed, max_age=PIN_MAX_AGE_S, path=_pin_cookie_path(request))
     return {"id": data["id"], "code": data["code"], "client_id": request.app.state.client_id}
 
 
@@ -508,7 +520,9 @@ async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
     state = request.app.state
     try:
         async with httpx.AsyncClient() as client:
-            r = await client.get(f"{PLEXTV}/api/v2/pins/{pin_id}", headers=_client_headers(state.client_id), timeout=15)
+            r = await client.get(
+                f"{plextv.PLEXTV}/api/v2/pins/{pin_id}", headers=_client_headers(state.client_id), timeout=15
+            )
             if r.status_code == 404:
                 raise HTTPException(status_code=404, detail="The PIN expired. Start over.")
             r.raise_for_status()

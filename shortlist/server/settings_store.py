@@ -17,6 +17,9 @@ from sqlalchemy.orm import Session
 from shortlist.server.db.models import Setting
 from shortlist.server.schedule_defaults import DEFAULT_CRONS as _DEFAULT_CRONS
 
+#: The one provider account that may sign in (`sso_store`). Private: only connect and disconnect write it.
+SSO_CONNECTION_KEY = "sso.connection"
+
 DEFAULTS: dict[str, Any] = {
     "plex.url": "",
     # Seconds between the two independent "is this row really unlabelled?" reads the sweep takes
@@ -359,7 +362,7 @@ PRIVATE_KEYS = {
     "sso.issuer",
     "sso.client_id",
     "sso.client_secret",
-    "sso.connection",
+    SSO_CONNECTION_KEY,
     # Bookkeeping the sync and the first boot keep for themselves (`services/watch_sync.py`,
     # `services/watch_events.py`, `seed_from_env`).
     "report.watch_synced_at",
@@ -444,6 +447,11 @@ class SettingsStore:
     def __init__(self, session: Session, secret_box=None):
         self._session = session
         self._secrets = secret_box
+
+    @property
+    def secret_box(self):
+        """The box this store reads secrets with, for a helper that needs a store of its own."""
+        return self._secrets
 
     @staticmethod
     def _unwrap(row: Setting, key: str) -> Any:

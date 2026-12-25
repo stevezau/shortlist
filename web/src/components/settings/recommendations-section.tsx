@@ -1,4 +1,4 @@
-import { type UseQueryResult, useQuery } from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
@@ -34,13 +34,12 @@ import {
   COLD_START_LABELS,
   COLD_STARTS,
 } from "@/lib/cold-start";
-import { queryKeys } from "@/lib/queries";
+import { useBuiltinWebPrompt } from "@/lib/queries";
 import {
   asRatingSource,
   RATING_LABELS,
   RATING_SOURCES,
 } from "@/lib/rating-sources";
-import { api } from "@/lib/api";
 import { useSettingsForm } from "@/lib/autosave";
 import { plural } from "@/lib/format";
 import { recencySeed } from "@/lib/row-globals";
@@ -58,19 +57,12 @@ import {
 } from "@/lib/constants";
 import { mixModeLine } from "@/lib/history-mix";
 import { useSettingDefaults } from "@/lib/queries";
-import { hasTrakt, SOURCES } from "@/lib/sources";
+import { globalSources, hasTrakt, SOURCES } from "@/lib/sources";
 import type { Settings, WebPromptPreview } from "@/lib/types";
 
 // Every source except AI web search — that one gets its own card (its toggle plus what it costs;
 // the backend it searches with lives on the Connections card).
 const SIMPLE_SOURCES = SOURCES.filter((s) => s.id !== "llm_web");
-
-function readSources(settings: Settings): string[] {
-  const value = settings["candidates.sources"];
-  return Array.isArray(value)
-    ? value.filter((x): x is string => typeof x === "string")
-    : ["tmdb_similar", "tmdb_discover"];
-}
 
 /** The look-back for "older watches", by the years the server stores (0 = any time). */
 const LOOKBACK_LABELS: Record<number, string> = {
@@ -140,7 +132,7 @@ function readForm(settings: Settings) {
   const minHistory = Number(settings["recommendations.min_history"]);
   const dislikeThreshold = Number(settings["recommendations.dislike_threshold"]);
   return {
-    enabled: readSources(settings),
+    enabled: globalSources(settings),
     watchedPct: readPercent(settings, "recommendations.watched_pct", WATCHED_PCT_DEFAULT),
     refreshDays: readWholeNumber(settings, "recommendations.refresh_days", REFRESH_DAYS_DEFAULT),
     idleHoldDays: readWholeNumber(settings, "recommendations.idle_hold_days", IDLE_HOLD_DAYS_DEFAULT),
@@ -226,14 +218,12 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
   const webSearchOn = enabled.includes("llm_web");
   // Shortlist's built-in guidance: shown until the owner writes their own, and the template (placeholders
   // unfilled) that "Write your own" starts from and that saving compares against.
-  const builtin = useQuery({
-    queryKey: queryKeys.webPromptPreviewBuiltin(
-      String(settings["llm_web.search_provider"] || "native"),
-      recencySeed(settings),
-    ),
-    queryFn: () => api.previewWebPrompt({}),
-    enabled: webSearchOn,
-  });
+  const builtin = useBuiltinWebPrompt(
+    String(settings["llm_web.search_provider"] || "native"),
+    recencySeed(settings),
+    {},
+    webSearchOn,
+  );
   useEffect(() => {
     builtinTemplate.current = builtin.data?.builtin_template ?? "";
   }, [builtin.data]);
@@ -436,8 +426,11 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 {/* No "cached for 7 days" here any more: the AI web search card above owns the
                     cost story and already says it, in more detail. */}
                 <p className="text-sm text-muted-foreground">
-                  How many of those AI web search looks up, newest first. A number
-                  above &ldquo;{MAX_SEEDS_LABEL}&rdquo; changes nothing.
+                  How many of those AI web search looks up with Exa, SearXNG or
+                  Keenable, newest first. A number above &ldquo;
+                  {MAX_SEEDS_LABEL}&rdquo; changes nothing. With your AI provider&rsquo;s own search
+                  this has no effect: choose which rows use AI web search, the
+                  model or the schedule instead.
                 </p>
                 <ModifiedDefault modified={mRecentCount} name={RECENT_COUNT_LABEL} />
                 <div className="flex items-center gap-2">

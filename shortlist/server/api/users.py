@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from loguru import logger
 from sqlalchemy import String, and_, cast, func, or_
-from sqlalchemy.orm import Session, defer
+from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.tmdb import release_year
@@ -604,7 +604,6 @@ def user_runs(user_id: int, request: Request, limit: int = Query(15, ge=1, le=50
             raise HTTPException(status_code=404, detail="user not found")
         run_users = (
             session.query(RunUser)
-            .options(defer(RunUser.trace))  # about 100 KB a run, and not part of this response
             .filter_by(user_id=user_id)
             .join(RunUser.run)
             .order_by(RunUser.run_id.desc())
@@ -821,7 +820,7 @@ class RemovedOut(PassthroughModel):
 
 @router.delete("/{user_id}", response_model=RemovedOut)
 async def remove_departed_user(user_id: int, request: Request) -> dict:
-    """Archive someone Plex no longer has: drop their picks and run history and hide them from the list.
+    """Archive someone Plex no longer has: erase their watching and run history and hide them from the list.
 
     The person's record stays, because it anchors their saved share filter snapshot, which uninstall
     restores from. Refused with 409 for anyone still on the share. Their share-filter excludes are not

@@ -152,6 +152,16 @@ class TestRequestsApi:
         assert rows[10]["wanters"] == ["Sarah", "Mike"]  # the "who" behind the demand count
         assert rows[20]["wanters"] == []  # a pre-wanters row (or none recorded) carries none
 
+    def test_list_says_why_the_request_filter_held_a_title(self, client: TestClient):
+        with client.app.state.sessions() as session:
+            session.get(RequestCandidate, 1).detail = "held by your request filter: genre Music"
+            session.commit()
+
+        rows = {r["id"]: r for r in _inbox(client)}
+
+        assert rows[1]["held_by"] == "genre Music"
+        assert [row["held_by"] for key, row in rows.items() if key != 1] == [""] * (len(rows) - 1)
+
     def test_send_marks_the_title_sent_and_applies_stored_tags(self, client: TestClient, monkeypatch):
         fake = FakeArr()
         monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: fake)

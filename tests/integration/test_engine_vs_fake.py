@@ -50,6 +50,7 @@ from tests.fakes.fake_plex import (
     make_fake_plex,
     make_fake_plextv,
     movie_title,
+    redirect_plextv,
     seed_state,
     show_title,
     tag_name,
@@ -137,7 +138,7 @@ def _fake_servers():
     ]
     pms, plextv, tmdb = servers
     patches = pytest.MonkeyPatch()
-    patches.setattr("shortlist.engine.clients.plextv.PLEXTV", plextv.url)
+    redirect_plextv(patches, plextv.url)
     patches.setattr("shortlist.engine.clients.tmdb.API", tmdb.url)
     yield state, pms.url, tmdb_app
     patches.undo()

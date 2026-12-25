@@ -95,7 +95,7 @@ export function recentCountGlobal(
 ): string | null {
   const count = num(settings, "recommendations.recent_count");
   if (count === null) return null;
-  return `${count} recent ${count === 1 ? "watch" : "watches"}`;
+  return plural(count, "recent watch", "recent watches");
 }
 
 /** The server's history mix as a preset name: "Balanced", or "Custom" when its two counts match none. */
@@ -109,7 +109,7 @@ export function historyMixGlobal(settings: Settings | undefined): string | null 
 export function maxSeedsGlobal(settings: Settings | undefined): string | null {
   const count = num(settings, "recommendations.max_seeds");
   if (count === null) return null;
-  return `${count} ${count === 1 ? "watch" : "watches"}`;
+  return plural(count, "watch", "watches");
 }
 
 /** The global cold-start choice, phrased for the caption under a row's inherit toggle. */

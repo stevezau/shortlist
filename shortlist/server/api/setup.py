@@ -21,8 +21,12 @@ from fastapi import APIRouter, HTTPException, Request
 from loguru import logger
 from pydantic import Field
 
-from shortlist.engine.clients.plextv import PLEXTV
-from shortlist.server.auth import owned_machine_ids, require_setup_access
+from shortlist.server.auth import (
+    UnreadableResources,
+    owned_machine_ids,
+    plex_resources,
+    require_setup_access,
+)
 from shortlist.server.db.models import Server
 from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
@@ -92,29 +96,18 @@ class PlexServerOut(PassthroughModel):
 
 async def _account_resources(client_id: str, token: str) -> list[dict]:
     """What plex.tv lists for this token's account. Every unusable answer is a 502 that says what went wrong."""
-    unreadable = "plex.tv returned an unreadable server list. Try again."
     try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            response = await client.get(
-                f"{PLEXTV}/api/v2/resources?includeHttps=1&includeRelay=1",
-                headers={"X-Plex-Token": token, "Accept": "application/json", "X-Plex-Client-Identifier": client_id},
-            )
-        if response.status_code != 200:
-            raise HTTPException(status_code=502, detail=f"plex.tv returned HTTP {response.status_code}")
-        resources = response.json()
+        return await plex_resources(client_id, token)
     except httpx.HTTPError as e:
         # The type only: an httpx error's text can carry the request URL.
         logger.warning("plex.tv could not list servers ({})", type(e).__name__)
-        raise HTTPException(status_code=502, detail="Couldn't reach plex.tv. Try again in a moment.") from e
-    except ValueError as e:  # a captive portal or proxy answering 200 with HTML
-        logger.warning("plex.tv returned a non-JSON server list ({})", type(e).__name__)
-        raise HTTPException(status_code=502, detail=unreadable) from e
-    entries = [r for r in resources if isinstance(r, dict)] if isinstance(resources, list) else []
-    # An empty list means the account has nothing. Anything else with no objects in it is not a server list.
-    if resources != [] and not entries:
-        logger.warning("plex.tv returned no resource objects in its server list")
-        raise HTTPException(status_code=502, detail=unreadable)
-    return entries
+        if isinstance(e, UnreadableResources):
+            detail = "plex.tv returned an unreadable server list. Try again."
+        elif isinstance(e, httpx.HTTPStatusError):
+            detail = f"plex.tv returned HTTP {e.response.status_code}"
+        else:
+            detail = "Couldn't reach plex.tv. Try again in a moment."
+        raise HTTPException(status_code=502, detail=detail) from e
 
 
 @router.get("/servers", response_model=list[PlexServerOut])

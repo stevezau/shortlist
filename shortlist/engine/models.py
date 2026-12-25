@@ -8,7 +8,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Set
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 from urllib.parse import unquote
 
 from loguru import logger
@@ -17,6 +17,15 @@ from shortlist.engine.web_guidance import AiInstructions
 
 if TYPE_CHECKING:
     from shortlist.engine.themes import ThemeSpec
+
+
+class SkipReason(StrEnum):
+    """Why a shared row was skipped, stored beside the sentence so nothing has to read the sentence back."""
+
+    NO_ENABLED_AUDIENCE = "no_enabled_audience"
+    INSUFFICIENT_ACTIVE_AUDIENCE = "insufficient_active_audience"
+    INSUFFICIENT_COMMON_HISTORY = "insufficient_common_history"
+    INCOMPATIBLE_SHARED_TEMPLATE = "incompatible_shared_template"
 
 
 class MediaType(StrEnum):
@@ -257,7 +266,12 @@ class Attribution:
     detail: str = ""  # the shared genres, the shared actor's name, or the franchise's
 
 
-TitleKey = tuple[MediaType, int]  # (media, tmdb_id)
+class TitleKey(NamedTuple):
+    """What identifies one title. TMDB numbers movies and shows separately, so the id alone does not."""
+
+    tmdb_id: int
+    media_type: MediaType
+
 
 KEEP_FRACTION = 2 / 3  # on a refresh night, keep the strongest ~two-thirds; swap the weakest third
 
@@ -352,7 +366,7 @@ class Candidate:
 
     @property
     def key(self) -> TitleKey:
-        return (self.media_type, self.tmdb_id)
+        return TitleKey(self.tmdb_id, self.media_type)
 
     @property
     def seed_frequency(self) -> int:
@@ -433,6 +447,10 @@ class Pick:
     # that name no seed, on cold starts, and on picks written before it existed ("unknown").
     lead_seed_tmdb_id: int | None = None
     lead_seed_title: str = ""
+
+    @property
+    def key(self) -> TitleKey:
+        return TitleKey(self.tmdb_id, self.media_type)
 
 
 @dataclass
@@ -1381,7 +1399,7 @@ class MissingTitle:
 
     @property
     def key(self) -> TitleKey:
-        return (self.media_type, self.tmdb_id)
+        return TitleKey(self.tmdb_id, self.media_type)
 
 
 #: What a send did with one title. The request claim records anything but the skips it knows as an uncertain
@@ -1418,7 +1436,7 @@ class RequestOutcome:
 
     @property
     def key(self) -> TitleKey:
-        return (self.media_type, self.tmdb_id)
+        return TitleKey(self.tmdb_id, self.media_type)
 
 
 @dataclass
@@ -1874,6 +1892,8 @@ class UserRunReport:
     # row with one enabled user can never reach its 2-watcher floor, and nothing on screen said so.
     # Distinct from `error` because the UI counts every non-null `error` as a failed user.
     reason: str | None = None
+    #: A shared row's skip, as a code (`SkipReason`), where `reason` is one a reader can act on.
+    reason_code: SkipReason | None = None
     duration_s: float = 0.0
     # Total AI tokens this user cost this run — the llm_web source (web-search title discovery) is
     # the only thing that spends them now.

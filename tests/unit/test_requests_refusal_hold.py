@@ -21,7 +21,7 @@ def _eligible(cfg: RequestConfig, sent_as: RequestConfig) -> bool:
     film = MissingTitle(
         tmdb_id=1, title="Film", media_type=MediaType.MOVIE, year=2024, rating=9.0, vote_count=900, demand=5
     )
-    refused = {(MediaType.MOVIE, 1): Refusal("no", SendSetup.from_snapshot(target_snapshot(sent_as, "movie")))}
+    refused = {(1, MediaType.MOVIE): Refusal("no", SendSetup.from_snapshot(target_snapshot(sent_as, "movie")))}
     eligible, _held = _auto_eligible(cfg, [film], Counter(), refused=refused)
     return bool(eligible)
 

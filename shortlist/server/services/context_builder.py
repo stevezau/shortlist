@@ -50,6 +50,7 @@ from shortlist.engine.models import (
     RowOverride,
     RowSpec,
     SeerrTarget,
+    TitleKey,
     UserProfile,
     UserType,
     WrittenDetails,
@@ -665,7 +666,7 @@ class ContextBuilder:
         return MdbListClient(key, cache=DbCache(self._sessions, kind="mdblist"))
 
     @staticmethod
-    def _handled_requests(session: Session) -> set[tuple[str, int]]:
+    def _handled_requests(session: Session) -> set[TitleKey]:
         """Titles the owner already sent or rejected in the inbox — the engine must not re-request them.
 
         Without this, a title still downloading was still "missing", so it out-ranked everything by
@@ -676,7 +677,8 @@ class ContextBuilder:
         rows = session.query(RequestCandidate.tmdb_id, RequestCandidate.media_type).filter(
             RequestCandidate.status.in_(("sent", "rejected"))
         )
-        return {(media_type, tmdb_id) for tmdb_id, media_type in rows} | durable_handled_requests(session)
+        handled = {TitleKey(tmdb_id, MediaType(media_type)) for tmdb_id, media_type in rows}
+        return handled | durable_handled_requests(session)
 
     def build_plex_only(self, *, dry_run: bool) -> EngineContext:
         """A context with the PMS, plex.tv and the watch-history source — and nothing else.
@@ -1021,7 +1023,7 @@ class ContextBuilder:
                     # Carried, or provenance would survive exactly one night: on a non-refresh night
                     # the pick comes back through here, and rebuilding it without these would blank
                     # the UI's "suggested by …" line and re-persist it as "not recorded".
-                    sources=[part for part in (r.sources or "").split(",") if part],
+                    sources=r.source_list,
                     affinity=r.affinity,
                     seed_tmdb_id=r.seed_tmdb_id,
                     seed_title=r.seed_title,

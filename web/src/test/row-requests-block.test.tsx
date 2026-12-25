@@ -21,6 +21,7 @@ import { blankInput } from "@/lib/collections";
 import { visibleSettings } from "@/lib/row-kinds";
 import type { CollectionInput, RowSources } from "@/lib/types";
 import { CTX } from "@/test/row-kind-fixtures";
+import { CONNECTED } from "@/test/row-source-fixtures";
 
 const { getRequestRowSources } = vi.hoisted(() => ({
   getRequestRowSources: vi.fn<(pattern: string, rowId: number | null) => Promise<RowSources>>(),
@@ -35,22 +36,6 @@ vi.mock("@/lib/api", async (importOriginal) => {
     },
   };
 });
-
-const CONNECTED: RowSources = {
-  overseerr: "connected",
-  radarr: "off",
-  sonarr: "off",
-  complete: true,
-  problems: [],
-  seerr_requests: 7,
-  seerr_requesters: 6,
-  seerr_linked: 6,
-  servers: [],
-  tagged_movies: 0,
-  tagged_shows: 0,
-  people: [],
-  tags: [],
-};
 
 const NOTHING: RowSources = {
   ...CONNECTED,

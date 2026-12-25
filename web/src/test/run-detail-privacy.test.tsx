@@ -6,8 +6,7 @@
  * account, "Not measured" when the run never looked (older runs, dry runs), and never "every row is
  * hidden" off a check that did not run.
  */
-import { render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RunPrivacyCallout } from "@/components/runs/run-privacy-callout";
@@ -15,6 +14,7 @@ import type * as ApiModule from "@/lib/api";
 import { RunDetailPage } from "@/pages/run-detail";
 import type { RunDetail, RunUserResult } from "@/lib/types";
 import { renderWithProviders } from "@/test/render-app";
+import { makeRun, makeRunUser } from "@/test/run-fixtures";
 
 const { getRun, getUsers, getRunLog, listCollections } = vi.hoisted(() => ({
   listCollections: vi.fn(),
@@ -37,22 +37,12 @@ vi.mock("@/lib/api", async (importOriginal) => {
 });
 
 function person(username: string, added: number): RunUserResult {
-  return {
+  return makeRunUser({
     username,
     slug: username,
     display_name: username,
-    status: "ok",
     rows_considered: { picked: "due" },
-    error: null,
-    reason: null,
-    exa_searches: 0,
-    has_trace: false,
-    llm_tokens_by_step: {},
     duration_ms: 1000,
-    llm_tokens: 0,
-    diff: {},
-    cost: null,
-    picks: [],
     breakdown: [
       {
         row_slug: "picked",
@@ -67,7 +57,7 @@ function person(username: string, added: number): RunUserResult {
         picks: [],
       },
     ],
-  };
+  });
 }
 
 /** The three "could not vouch for" lists on a run that recorded them and named nobody. */
@@ -81,22 +71,17 @@ function privacyDot(summary: HTMLElement): string {
 }
 
 function run(overrides: Partial<RunDetail> = {}): RunDetail {
-  return {
+  return makeRun({
     id: 7,
-    shared_rows: [],
     trigger: "schedule",
-    status: "ok",
     started_at: "2026-10-03T02:30:00Z",
     began_at: "2026-10-03T02:30:04Z",
     finished_at: "2026-10-03T02:30:07Z",
-    dry_run: false,
     stats: { users_ok: 4, users_error: 0, titles_added: 60, titles_removed: 0 },
-    error: null,
-    promotion_blockers: [],
     privacy: { can_see_others: [], unreadable_filters: [], filters_not_enforced: [], ...VOUCHED },
     users: [person("sarah", 20), person("mike", 10), person("jess", 20), person("kid", 10)],
     ...overrides,
-  };
+  });
 }
 
 function renderDetail() {
@@ -303,13 +288,11 @@ describe("the privacy callout", () => {
 describe("the privacy callout's sentences", () => {
   function callout(privacy: Partial<NonNullable<RunDetail["privacy"]>>) {
     const failed: RunUserResult = { ...person("jess", 0), status: "error", error: "boom" };
-    render(
-      <MemoryRouter>
-        <RunPrivacyCallout
-          run={run({ privacy: { ...MEASURED, ...privacy }, users: [person("kid", 1), failed] })}
-          displayName={(username) => username}
-        />
-      </MemoryRouter>,
+    renderWithProviders(
+      <RunPrivacyCallout
+        run={run({ privacy: { ...MEASURED, ...privacy }, users: [person("kid", 1), failed] })}
+        displayName={(username) => username}
+      />,
     );
     return screen.queryByTestId("run-privacy-callout");
   }

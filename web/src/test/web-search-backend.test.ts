@@ -65,7 +65,6 @@ describe("hasWebSearch across the backend × configuration matrix", () => {
   });
 
   it("is satisfied by the chosen backend alone", () => {
-    // `auto` (which accepted either) was removed in 1.3 — a backend is now always named.
     expect(
       hasWebSearch(
         settings({ ...OLLAMA, ...SEARX, "llm_web.search_provider": "searxng" }),
@@ -175,7 +174,6 @@ describe("aiInstructionsInert: whether anything reads a row's AI instructions", 
     ["native, Gemini", { "curator.provider": "google" }, null],
     ["native, Ollama", OLLAMA, "no_native_search"],
     ["native, OpenAI-compatible", { "curator.provider": "openai_compatible" }, "no_native_search"],
-    ["a stored 'auto' (native), Ollama", { ...OLLAMA, "llm_web.search_provider": "auto" }, "no_native_search"],
     ["Exa, Ollama", { ...OLLAMA, "llm_web.search_provider": "exa" }, null],
     ["SearXNG, Ollama", { ...OLLAMA, "llm_web.search_provider": "searxng" }, null],
   ] as const)("%s → %s", (_label, values, expected) => {

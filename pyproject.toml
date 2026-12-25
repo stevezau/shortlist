@@ -101,10 +101,14 @@ line-length = 120
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "TID252"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["shortlist"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+# The default bans only parent-relative imports; .claude/rules/python.md asks for absolute ones everywhere.
+ban-relative-imports = "all"
 
 # Ratchet: .basedpyright/baseline.json holds the errors that existed when this was added; only a new error
 # fails. Regenerate with `basedpyright --writebaseline` after FIXING errors, never to hide a new one.

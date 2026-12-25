@@ -795,7 +795,7 @@ class TestRunExecution:
             ]
             # ...and the next run's engine context therefore excludes it.
             handled = ContextBuilder._handled_requests(session)
-            assert ("movie", 42) in handled
+            assert (42, "movie") in handled
 
     def test_a_run_fills_in_the_identity_of_a_chosen_overseerr_account_that_has_none(
         self, sessions, tmp_path, monkeypatch

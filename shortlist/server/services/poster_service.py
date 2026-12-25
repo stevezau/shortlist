@@ -90,17 +90,37 @@ def image_provider_status(store: SettingsStore) -> dict:
     return {"capable": True, "provider": provider, "reason": ""}
 
 
+def is_missing_model(error: Exception) -> bool:
+    """Whether a provider refused because it has no such model for this key.
+
+    OpenAI's errors carry ``status_code``, google-genai's carry ``code``.
+    """
+    return 404 in (getattr(error, "status_code", None), getattr(error, "code", None))
+
+
+def missing_model_message(store: SettingsStore) -> str:
+    """What to tell the owner when `is_missing_model`: names the model, never the provider's own error text."""
+    provider = (store.get("curator.provider") or "").strip()
+    model = image_model(store, provider)
+    fix = (
+        "Clear the curator.image_model setting to use the built-in model."
+        if str(store.get("curator.image_model") or "").strip()
+        else "Update Shortlist, or set curator.image_model to a model that exists."
+    )
+    return f"{provider} has no image model '{model}', or your API key can't use it. {fix}"
+
+
 @contextmanager
 def _naming_a_missing_model(provider: str, model: str) -> Iterator[None]:
     """Log which image model was not found, then let the error carry on.
 
     Callers log only the exception's type (its message can quote the key), which does not say that a
-    retired model is what failed. OpenAI's errors carry ``status_code``, google-genai's carry ``code``.
+    retired model is what failed.
     """
     try:
         yield
     except Exception as e:
-        if 404 in (getattr(e, "status_code", None), getattr(e, "code", None)):
+        if is_missing_model(e):
             logger.warning(
                 "{} has no image model '{}', or this API key cannot use it: AI posters cannot be drawn. "
                 "If you set curator.image_model, clear it to use the built-in model.",

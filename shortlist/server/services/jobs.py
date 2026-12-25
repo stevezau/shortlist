@@ -1943,6 +1943,33 @@ def _user_restore(state, payload: dict) -> dict:
 _UNCONDITIONAL_REMOVALS = ("collection.cleanup", "collection.delete")
 
 
+def _removals_left_behind(state, payload: dict) -> list[tuple[set[int] | None, set[str] | None]]:
+    """The removal owed by a narrowing made while Plex could not list its libraries.
+
+    Targeted by the scope the row left minus the one it has now, so a row widened again in the meantime loses
+    nothing. A deleted row owes nothing here: the delete queued its own removal of every copy.
+
+    Raises:
+        RuntimeError: Plex listed no libraries, so what was left behind is still unknown and the job retries.
+    """
+    from shortlist.server.db.models import Collection
+    from shortlist.server.services.library_index import row_sections
+
+    with state.sessions() as session:
+        row = session.query(Collection).filter_by(slug=payload["slug"]).first()
+        if row is None:
+            return []
+        media, library_keys = row.media, list(row.library_keys or [])
+
+    plex = state.run_service.build_context(dry_run=True, plex_only=True).plex
+    if not plex.sections():
+        raise RuntimeError("Plex listed no libraries, so the ones this row left are unknown")
+    left = row_sections(plex, **payload["left_scope"])
+    kept = {str(section.key) for section in row_sections(plex, media=media, library_keys=library_keys)}
+    stranded = {str(section.key) for section in left} - kept
+    return [(None, stranded)] if stranded else []
+
+
 def _removals_still_owed(state, payload: dict) -> list[tuple[set[int] | None, set[str] | None]]:
     """What a queued row removal still asks for, as ``(only_user_ids, in_sections)`` pairs.
 
@@ -1954,6 +1981,8 @@ def _removals_still_owed(state, payload: dict) -> list[tuple[set[int] | None, se
     from shortlist.server.db.models import Collection, CollectionAudience, CollectionUserOverride, User
     from shortlist.server.services.library_index import row_sections
 
+    if payload.get("left_scope") is not None:
+        return _removals_left_behind(state, payload)
     only = set(payload["only_user_ids"]) if payload.get("only_user_ids") is not None else None
     # Carried by a NARROWED row: only the libraries it walked away from. Absent means every library.
     sections = set(payload["in_sections"]) if payload.get("in_sections") is not None else None

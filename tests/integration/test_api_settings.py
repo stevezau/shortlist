@@ -1030,7 +1030,9 @@ class TestSettingsApi:
             session.commit()
 
         def down(service, target):
-            raise ArrError("Radarr unreachable (ConnectError)")
+            error = ArrError("Radarr unreachable (ConnectError)")
+            error.unreachable = True
+            raise error
 
         monkeypatch.setattr("shortlist.engine.clients.arr.make_arr_client", down)
 

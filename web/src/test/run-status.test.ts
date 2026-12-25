@@ -4,7 +4,6 @@ import { historyHint, runHealth } from "@/lib/run-status";
 import type { Run } from "@/lib/types";
 
 type Privacy = NonNullable<Run["privacy"]>;
-type LoadedRun = Pick<Run, "status" | "privacy">;
 
 function privacy(patch: Partial<Privacy> = {}): Privacy {
   return {
@@ -54,15 +53,14 @@ describe("runHealth", () => {
 });
 
 describe("historyHint", () => {
-  const summary = { total: 3, ok: 3, error: 0, last_finished: null, last_status: null };
+  const summary = { total: 3, ok: 3, error: 0, last_finished: null, last_status: null, warned: 0, newest_warned: null };
   it("reports warnings instead of 'all finished cleanly'", () => {
-    const runs: LoadedRun[] = [{ status: "ok", privacy: flagged }, { status: "ok", privacy: clean }];
-    expect(historyHint(summary, runs)).toBe("1 with warnings");
+    expect(historyHint({ ...summary, warned: 1 })).toBe("1 with warnings");
   });
   it("says all clean only when nothing warned", () => {
-    expect(historyHint(summary, [{ status: "ok", privacy: clean }])).toBe("all finished cleanly");
+    expect(historyHint(summary)).toBe("all finished cleanly");
   });
   it("lists failures first", () => {
-    expect(historyHint({ ...summary, error: 1, ok: 2 }, [])).toBe("1 failed");
+    expect(historyHint({ ...summary, error: 1, ok: 2, warned: 1 })).toBe("1 failed");
   });
 });

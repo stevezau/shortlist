@@ -827,6 +827,20 @@ def titles_other_rows_build(
     return claimed
 
 
+def titles_only_others_build(
+    sections: list, profile: UserProfile, config: EngineConfig, rows: list[RowSpec], spec: RowSpec
+) -> set[tuple[str, str]]:
+    """`titles_other_rows_build`, less the names ``spec`` builds under itself.
+
+    A collection wearing one of these is some other row's by name, so a ledger key of ``spec``'s that points at it
+    is not believed: ratingKeys are rowids that Plex reuses.
+    """
+    claimed = titles_other_rows_build(sections, profile, config, rows, spec.slug)
+    if not claimed:
+        return claimed  # nothing to take names from, so ``spec``'s own are not rendered
+    return claimed - titles_other_rows_build(sections, profile, config, [spec], slug="")
+
+
 @dataclass
 class RowDeliveryRetry:
     """Evidence owned by one person's single row-retry chain, never reused by another delivery."""
@@ -875,6 +889,7 @@ def deliver_rows(
     sole_row: bool = True,
     delivered_keys: dict[str, int] | None = None,
     other_rows_keys: dict[str, frozenset[int]] | None = None,
+    other_rows_names: set[tuple[str, str]] | None = None,
     dry_run: bool = False,
     stored_labels: dict[str, str] | None = None,
     diff: CollectionDiff | None = None,
@@ -901,6 +916,10 @@ def deliver_rows(
     `other_rows_keys` is {section key -> ratingKeys} the ledger gives this user's OTHER rows. Duplicate cleanup
     never deletes one, so two rows that render one title cannot delete each other's collection. Empty is safe
     only when the person has no colliding rows; the caller passes what the ledger holds.
+
+    `other_rows_names` is {(section key, display title)} of this user's other rows that the ledger records no
+    collection for in that library (`titles_only_others_build`): only the name says which collection is theirs, so
+    `delivered_keys` never retitles one wearing it.
 
     `on_write` receives each library's pending change (``{"row", "library"}`` plus ``"creating"`` or
     ``"adding"``/``"removing"`` counts) just before its membership writes start, so a run can show what
@@ -988,6 +1007,7 @@ def deliver_rows(
             # DIFFERENT library must never be allowed to match here.
             delivered_key=(delivered_keys or {}).get(str(section.key)),
             claimed_keys=(other_rows_keys or {}).get(str(section.key), frozenset()),
+            claimed_names=frozenset(name for key, name in other_rows_names or () if key == str(section.key)),
             dry_run=dry_run,
             # Filled as each delete lands rather than merged from `one` below: if this library's own write then
             # raises, `one` never comes back and a delete that happened would reach no events row (rule 10).
@@ -1162,6 +1182,9 @@ def remove_row(
     ``wanted_label``, so identity narrows the search and never widens ownership. Without it an
     unrenderable row is left for a later sweep — which has to mean left ALONE.
 
+    A key that points at a collection wearing a name only another row builds under is not believed
+    (`titles_only_others_build`).
+
     It is used ONLY for an unrenderable title, never as a second matcher for a row that titles fine —
     with one narrower exception: a title another of this person's rows builds under in that library
     (``other_rows``) needs the key AS WELL as the title, so there it only ever removes less.
@@ -1189,6 +1212,7 @@ def remove_row(
     # Look in every library, not just the row's current targets: if its library_keys changed, an
     # earlier copy may linger in a library it no longer targets, and a muted row must leave them all.
     claimed = titles_other_rows_build(sections, profile, config, other_rows or [], spec.slug)
+    only_others = titles_only_others_build(sections, profile, config, other_rows or [], spec)
     for section in sections:
         # Render the title with THIS library's name so a {library_name} row matches its own per-library
         # collection (delivery wrote "✨ Movies Picked for You" in Movies, "✨ TV Shows …" in TV).
@@ -1240,6 +1264,8 @@ def remove_row(
             # any key two rows hold, which is exactly the key a same-titled sibling would share.
             if unrenderable:
                 if _rating_key(collection) != ledger_key:
+                    continue
+                if (str(section.key), strip_marker(collection.title)) in only_others:
                     continue
             elif collection.title != title:
                 continue
@@ -1356,9 +1382,13 @@ def _row_collections(
             continue
         for collection in plex.find_owned_collections(section, label):
             display = strip_marker(collection.title)
-            by_key = bool(rating_keys) and _rating_key(collection) in (rating_keys or set())
-            by_title = displays is None or (
-                display in displays and (str(section.key), display) not in (claimed_titles or set())
+            claimed = (str(section.key), display) in (claimed_titles or set())
+            by_title = displays is None or (display in displays and not claimed)
+            # A key pointing at a name that is another row's and not this one's is a reused ratingKey.
+            by_key = (
+                bool(rating_keys)
+                and _rating_key(collection) in (rating_keys or set())
+                and not (claimed and display not in (displays or set()))
             )
             if by_title or by_key:
                 yield section, collection, display
@@ -2007,6 +2037,7 @@ def _deliver_one(
     fallback_name: str = "",
     delivered_key: int | None = None,
     claimed_keys: frozenset[int] = frozenset(),
+    claimed_names: frozenset[str] = frozenset(),
     dry_run: bool,
     duplicates_audit: list[str],
     poster: PosterSpec | None = None,
@@ -2022,7 +2053,8 @@ def _deliver_one(
     kind is rebuilt once, new row first (`_rebuild_under_name`). `claimed_keys` are the ratingKeys this person's
     other rows hold in this library: none of those is ever this row's to write, rebuild or delete. When this row
     has no collection of its own and one of them still wears its name, the library is left for a later run and
-    this returns None: creating a second would share the other's Plex tag.
+    this returns None: creating a second would share the other's Plex tag. `claimed_names` are names other rows
+    build under here with no key to say which collection is theirs: `delivered_key` never retitles one of those.
 
     Finds this row's existing collection via `_find_this_rows_collection` (title match, then the
     ledger's ratingKey, then the sole-row fallback — see its docstring for why, in that order), then
@@ -2081,6 +2113,17 @@ def _deliver_one(
     label = wanted_label
     labelled = plex.find_owned_collections(section, label)
     owned = [c for c in labelled if _rating_key(c) not in claimed_keys]
+    if any(
+        _rating_key(c) == delivered_key and c.title != title and strip_marker(c.title) in claimed_names for c in owned
+    ):
+        logger.warning(
+            "{}: the ledger names ratingKey {} in '{}' for this row, but it wears another of their rows' names — "
+            "leaving it alone",
+            profile.username,
+            delivered_key,
+            section.title,
+        )
+        delivered_key = None
     collection = _find_this_rows_collection(
         plex, section, owned, title, marker, delivered_key, sole_row, profile.username
     )
@@ -2395,7 +2438,7 @@ def sweep_broken_rows(
     user we are not processing (or a run where `paused_all` means we process nobody) must still be
     cleaned up. Scoping this to `users` would make one click of "pause" turn a leak permanent.
 
-    It runs BEFORE anything that can fail. Recommendations depend on TMDB, Tautulli and the PMS,
+    It runs BEFORE anything that can fail. Recommendations depend on TMDB, plex.tv and the PMS,
     any of which can raise — and a leaking row must not survive the night because a rate limit
     stopped us from computing what to put in the row that replaces it.
     """

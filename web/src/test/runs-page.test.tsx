@@ -26,12 +26,16 @@ const { getRuns, clearRuns, startRun, cancelRun, listCollections, getJobs, getRu
       error: number;
       last_finished: string | null;
       last_status: string | null;
+      warned: number;
+      newest_warned: { id: number; privacy: unknown } | null;
     }> => ({
       total: 0,
       ok: 0,
       error: 0,
       last_finished: null,
       last_status: null,
+      warned: 0,
+      newest_warned: null,
     }),
   ),
 }));
@@ -160,7 +164,7 @@ describe("RunsPage", () => {
         stats: { users_ok: 0, users_skipped: 46, users_error: 0 },
       },
     ]);
-    getRunsSummary.mockResolvedValue({ total: 1, ok: 1, error: 0, last_finished: "2026-07-15T04:19:00Z", last_status: "ok" });
+    getRunsSummary.mockResolvedValue({ total: 1, ok: 1, error: 0, last_finished: "2026-07-15T04:19:00Z", last_status: "ok", warned: 0, newest_warned: null });
     getSchedule.mockResolvedValue({
       rows: [{ cron: "30 2 * * *", next_run: new Date(Date.now() + 12.5 * 3600_000).toISOString() }],
       jobs: [],
@@ -221,6 +225,8 @@ describe("RunsPage — the headline above the table", () => {
       error: 0,
       last_finished: "2026-09-04T18:00:00Z",
       last_status: "ok",
+      warned: 0,
+      newest_warned: null,
     });
     renderPage();
 
@@ -240,6 +246,11 @@ describe("RunsPage — the headline above the table", () => {
       error: 0,
       last_finished: "2026-09-04T18:00:00Z",
       last_status: "ok",
+      warned: 1,
+      newest_warned: {
+        id: 7,
+        privacy: { can_see_others: ["kid"], unreadable_filters: [], filters_not_enforced: [] },
+      },
     });
     getRuns.mockResolvedValue([
       {
@@ -260,6 +271,22 @@ describe("RunsPage — the headline above the table", () => {
     expect(screen.getAllByText(/^OK · \d+ warnings?$/).length).toBeGreaterThan(0);
   });
 
+  it("counts warnings from runs older than the page has loaded", async () => {
+    getRunsSummary.mockResolvedValue({
+      total: 60,
+      ok: 60,
+      error: 0,
+      last_finished: null,
+      last_status: "ok",
+      warned: 2,
+      newest_warned: { id: 3, privacy: { can_see_others: ["kid"], unreadable_filters: [], filters_not_enforced: [] } },
+    });
+    renderPage();
+
+    expect(await screen.findByText("2 with warnings")).toBeInTheDocument();
+    expect(screen.getByText(/^Run #3 ·/)).toBeInTheDocument();
+  });
+
   it("keeps the one number that cannot be derived — how many failed", async () => {
     getRunsSummary.mockResolvedValue({
       total: 12,
@@ -267,6 +294,8 @@ describe("RunsPage — the headline above the table", () => {
       error: 3,
       last_finished: "2026-09-04T18:00:00Z",
       last_status: "error",
+      warned: 0,
+      newest_warned: null,
     });
     renderPage();
 
@@ -283,6 +312,8 @@ describe("RunsPage — the headline above the table", () => {
       error: 0,
       last_finished: "2026-09-04T18:00:00Z",
       last_status: "ok",
+      warned: 0,
+      newest_warned: null,
     });
     getRuns.mockResolvedValue([
       {
@@ -315,6 +346,8 @@ describe("RunsPage — the headline above the table", () => {
       error: 0,
       last_finished: "2026-09-04T18:00:00Z",
       last_status: "ok",
+      warned: 0,
+      newest_warned: null,
     });
     getRuns.mockResolvedValue([
       {
@@ -356,7 +389,7 @@ describe("RunsPage — a run's row", () => {
     getRuns.mockResolvedValue([RUNNING]);
     cancelRun.mockReset();
     getRunsSummary.mockReset();
-    getRunsSummary.mockResolvedValue({ total: 1, ok: 0, error: 0, last_finished: null, last_status: null });
+    getRunsSummary.mockResolvedValue({ total: 1, ok: 0, error: 0, last_finished: null, last_status: null, warned: 0, newest_warned: null });
   });
 
   it("navigates once when the run number is clicked", async () => {
@@ -421,7 +454,7 @@ describe("RunsPage — history, paging and the row filter", () => {
     getRuns.mockResolvedValue([finishedRun(60)]);
     clearRuns.mockReset();
     getRunsSummary.mockReset();
-    getRunsSummary.mockResolvedValue({ total: 1, ok: 1, error: 0, last_finished: null, last_status: null });
+    getRunsSummary.mockResolvedValue({ total: 1, ok: 1, error: 0, last_finished: null, last_status: null, warned: 0, newest_warned: null });
     getSchedule.mockReset();
   });
 

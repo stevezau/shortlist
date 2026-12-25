@@ -597,7 +597,7 @@ class TestPostersAreDrawnOutsideTheWriteLock:
             delivered_keys={},
             delivered_details={},
             delivery_sections=[movies],
-            section_index={movies.key: {1: 1001, 2: 1002}},
+            section_index={str(movies.key): {1: 1001, 2: 1002}},
             poster_artist=Artist(),
         )
         policy = SimpleNamespace(
@@ -606,7 +606,7 @@ class TestPostersAreDrawnOutsideTheWriteLock:
         spec = RowSpec(slug="gems", name_template="Gems", size=5, poster=PosterSpec(mode="ai", title="For {user}"))
 
         rows._deliver_row(
-            policy, spec, picks(), {movies.key: picks()}, sole_row=True, stored_labels={}, order_work=None
+            policy, spec, picks(), {str(movies.key): picks()}, sole_row=True, stored_labels={}, order_work=None
         )
 
         assert held_while_drawing == [False]
