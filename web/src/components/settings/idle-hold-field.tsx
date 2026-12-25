@@ -1,7 +1,5 @@
-import { useState } from "react";
-
 import { MAX_REFRESH_DAYS, clampRefreshDays } from "@/lib/constants";
-import { changedWithoutFocus } from "@/lib/unfocused-change";
+import { useNumberBuffer } from "@/lib/use-number-buffer";
 import { cn } from "@/lib/utils";
 import { selectedClass, unselectedClass } from "@/lib/selected";
 
@@ -75,7 +73,7 @@ function inertBecause(
  * Shares `clampRefreshDays` and `MAX_REFRESH_DAYS` with the cadence field beside it — same units,
  * same bounds, same server-side validator — but its own presets and copy, because the question is a
  * different one ("how patient?") and the cadence field's presets ("Nightly", "Never") answer it
- * misleadingly. Same text-buffer trick as `refresh-days-field`, for the same reason.
+ * misleadingly.
  */
 export function IdleHoldField({
   id,
@@ -85,19 +83,10 @@ export function IdleHoldField({
   scope = "row",
   className,
 }: IdleHoldFieldProps) {
-  const [text, setText] = useState(String(value));
-  const [syncedValue, setSyncedValue] = useState(value);
-  if (syncedValue !== value) {
-    setSyncedValue(value);
-    setText(String(value));
-  }
-
-  const commit = (raw: string) => {
-    const parsed = Number(raw);
-    const next = raw.trim() === "" ? value : clampRefreshDays(parsed);
-    setText(String(next));
+  const buffer = useNumberBuffer(value, (typed) => {
+    const next = typed.trim() === "" ? value : clampRefreshDays(Number(typed));
     if (next !== value) onChange(next);
-  };
+  });
 
   return (
     <div className={cn("space-y-2", className)}>
@@ -108,12 +97,7 @@ export function IdleHoldField({
           inputMode="numeric"
           min={0}
           max={MAX_REFRESH_DAYS}
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value);
-            if (changedWithoutFocus(e.currentTarget)) commit(e.target.value);
-          }}
-          onBlur={(e) => commit(e.target.value)}
+          {...buffer}
           aria-label="How long to hold a row for an inactive person, in days"
           className="h-9 w-24 rounded-md border border-input bg-background px-3 text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />

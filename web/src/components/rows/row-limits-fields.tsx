@@ -1,9 +1,9 @@
-import { useId, useState } from "react";
+import { useId } from "react";
 
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { CollectionInput } from "@/lib/types";
-import { changedWithoutFocus } from "@/lib/unfocused-change";
+import { useNumberBuffer } from "@/lib/use-number-buffer";
 import { oneDecimal } from "@/lib/utils";
 
 /** Round (to a whole number, or one decimal) and clamp into the API's range. */
@@ -12,8 +12,7 @@ function clamp(n: number, min: number, max: number, whole: boolean): number {
   return Math.max(min, Math.min(max, rounded));
 }
 
-/** One optional number. Buffers what is typed and commits on blur/Enter (or at once for a change made
- *  without focus), so a save never fires mid-type; blank commits null. */
+/** One optional number, saved once it is finished (`useNumberBuffer`); blank commits null. */
 export function LimitInput({
   id,
   label,
@@ -38,17 +37,12 @@ export function LimitInput({
   placeholder?: string;
   className?: string;
 }) {
-  // Null while nothing is being typed, so the box always shows the value it is given.
-  const [draft, setDraft] = useState<string | null>(null);
-
-  const commit = (raw: string | null) => {
-    if (raw === null) return;
-    const parsed = raw.trim() === "" ? null : Number(raw);
+  const buffer = useNumberBuffer(value, (typed) => {
+    const parsed = typed.trim() === "" ? null : Number(typed);
     const next =
       parsed === null || Number.isNaN(parsed) ? null : clamp(parsed, min, max, whole);
-    setDraft(null);
     if (next !== value) onChange(next);
-  };
+  });
 
   return (
     <Input
@@ -59,19 +53,8 @@ export function LimitInput({
       min={min}
       max={max}
       step={step}
-      value={draft ?? value ?? ""}
+      {...buffer}
       placeholder={placeholder}
-      onChange={(event) => {
-        if (changedWithoutFocus(event.currentTarget)) commit(event.target.value);
-        else setDraft(event.target.value);
-      }}
-      onBlur={() => commit(draft)}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          commit(draft);
-        }
-      }}
       className={className}
     />
   );

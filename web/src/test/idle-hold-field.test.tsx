@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 
 import { IdleHoldField } from "@/components/settings/idle-hold-field";
 
@@ -16,5 +17,18 @@ describe("IdleHoldField no-effect line", () => {
   it("reads correctly for the global default", () => {
     render(<IdleHoldField id="hold" value={7} cadence={7} scope="global" onChange={() => {}} />);
     expect(screen.getByText(/^No effect: rows on this cadence already refresh every 7 days, before a 7-day hold can apply/)).toBeInTheDocument();
+  });
+});
+
+describe("IdleHoldField typed number", () => {
+  it("is committed on Enter, like the other number boxes", async () => {
+    const onChange = vi.fn();
+    render(<IdleHoldField id="hold" value={7} onChange={onChange} />);
+    const box = screen.getByRole("spinbutton", { name: /How long to hold a row/i });
+
+    await userEvent.clear(box);
+    await userEvent.type(box, "21{Enter}");
+
+    expect(onChange).toHaveBeenCalledWith(21);
   });
 });

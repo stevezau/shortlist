@@ -58,6 +58,16 @@ describe("RefreshDaysField", () => {
     expect(onCommit).toHaveBeenCalledWith(21);
   });
 
+  it("commits a typed cadence on Enter, like the other number boxes", async () => {
+    const onCommit = vi.fn();
+    render(<Harness start={8} onCommit={onCommit} />);
+
+    await userEvent.clear(box());
+    await userEvent.type(box(), "21{Enter}");
+
+    expect(onCommit).toHaveBeenCalledWith(21);
+  });
+
   it("clamps out-of-range input instead of sending it to an API that would 422", async () => {
     const onCommit = vi.fn();
     render(<Harness start={8} onCommit={onCommit} />);
