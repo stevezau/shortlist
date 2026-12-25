@@ -61,7 +61,7 @@ function GrantRow({ grant, issuing, onCredential, onEdit, onRevoke, onRemove }: 
   const blocked = grant.requires_access_approval === true;
   const status = revoked ? "Disconnected" : expired ? "Expired" : blocked ? "Approval required" : "Active";
   const access = grant.access_role === "view" ? "View only" : grant.access_role === "manage"
-    ? (grant.full_management ? "Manage Shortlist" : "Manage Shortlist · limited by client permissions") : "Existing access";
+    ? (grant.full_management ? "Manage Shortlist" : "Manage Shortlist, limited to what the app asked for") : "Existing access";
   return <article className="rounded-lg border bg-card px-4 py-4 sm:px-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 space-y-1">
@@ -70,9 +70,9 @@ function GrantRow({ grant, issuing, onCredential, onEdit, onRevoke, onRemove }: 
           <Badge variant={revoked || expired ? "secondary" : blocked ? "warning" : "success"}>{status}</Badge>
         </div>
         <p className="text-sm text-muted-foreground">
-          {access}
-          {grant.last_used_at ? ` · Used ${timeAgo(grant.last_used_at)}` : " · Never used"}
-          {grant.expires_at ? ` · Expires ${formatDate(grant.expires_at)}` : " · No expiry"}
+          {access}.{" "}
+          {grant.last_used_at ? `Used ${timeAgo(grant.last_used_at)}.` : "Never used."}{" "}
+          {grant.expires_at ? `Expires ${formatDate(grant.expires_at)}.` : "Never expires."}
         </p>
         <p className="text-xs text-muted-foreground">{plural(grant.local_credential_count, "local credential")}</p>
       </div>
