@@ -86,8 +86,6 @@ _MEDIA_NAMES = {"movie": MediaType.MOVIE, "show": MediaType.SHOW}
 _MARKUP = re.compile(r"[*_`#\[\]{}<>|~\\]")
 
 
-#: The `curator.provider` values that mean no AI provider is set.
-NO_PROVIDERS = ("", "none", "null")
 NO_AI_PROVIDER = "Writing a theme needs an AI provider. Add one in Settings, then try again."
 
 

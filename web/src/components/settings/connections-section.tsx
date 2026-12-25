@@ -18,7 +18,14 @@ import { plainTestMessage } from "@/lib/plain-test-error";
 import { CURATOR_PROVIDERS, findProvider } from "@/lib/providers";
 import { latestRunChain } from "@/lib/dashboard-status";
 import { useRuns } from "@/lib/queries";
-import { hasExa, hasExternalSearch, hasKeenable, hasNativeWebSearch, hasSearxng } from "@/lib/sources";
+import {
+  hasExa,
+  hasExternalSearch,
+  hasKeenable,
+  hasNativeWebSearch,
+  hasSearxng,
+  NATIVE_WEB_SEARCH_PROVIDERS,
+} from "@/lib/sources";
 import type { Run, Settings, TestableService } from "@/lib/types";
 
 /** What "Where to search" offers. This card is the only place the backend is chosen; the AI web search
@@ -29,11 +36,6 @@ const SEARCH_BACKENDS = [
   { value: "searxng", label: "SearXNG" },
   { value: "keenable", label: "Keenable" },
 ] as const;
-
-/** Providers whose own model can search the web. Mirrors NATIVE_WEB_SEARCH_PROVIDERS in sources.ts
- *  and `supports_native_web_search` on each curator. Local/OpenAI-compatible runtimes are absent
- *  because there is no tool to switch on — they speak `/v1/chat/completions` and nothing else. */
-const CAN_SEARCH_ALONE = ["anthropic", "openai", "google"];
 
 /** The AI providers this backend can actually use, with a reason on any it can't.
  *
@@ -46,7 +48,7 @@ function providerOptionsFor(values: Record<string, string>) {
   const backend = values["llm_web.search_provider"] || "native";
   return CURATOR_PROVIDERS.map((provider) => {
     const isNone = provider.id === "none";
-    if (backend === "native" && !CAN_SEARCH_ALONE.includes(provider.id))
+    if (backend === "native" && !NATIVE_WEB_SEARCH_PROVIDERS.includes(provider.id))
       return {
         value: provider.id,
         label: provider.label,
