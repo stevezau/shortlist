@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
-import { EmptyState } from "@/components/query-boundary";
+import { EmptyState, ErrorState } from "@/components/query-boundary";
 import {
   NoMatches,
   PendingRow,
@@ -77,6 +77,13 @@ function progressLine({ done, total, sent, running, stopped, error }: BatchSendP
 export function AcquisitionClaims() {
   const claimsQuery = useAcquisitionClaims();
   const releaseClaim = useReleaseAcquisitionClaim();
+  // A failed read is shown: this is the only screen for these sends, and they stay blocked until reviewed.
+  if (claimsQuery.isError && !claimsQuery.data)
+    return (
+      <div className="mx-auto mb-5 max-w-6xl">
+        <ErrorState error={claimsQuery.error} onRetry={() => void claimsQuery.refetch()} />
+      </div>
+    );
   if (!claimsQuery.data || claimsQuery.data.items.length === 0) return null;
   return (
     <section className="mx-auto mb-5 max-w-6xl rounded-lg border border-warning/50 bg-warning/5 px-4 py-4 sm:px-5" aria-labelledby="acquisition-recovery-title">
