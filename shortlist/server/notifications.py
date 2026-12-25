@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from shortlist.engine.placeholders import names_a_seed
@@ -394,7 +394,7 @@ def privacy_exposure_alert(accounts: int) -> dict:
         "title": f"{accounts} {'account' if accounts == 1 else 'accounts'} can see rows that aren't theirs",
         "body": "Open Shortlist to see who, and what to do about it.",
         "action_url": "/privacy",
-        "action_label": "See sharing",
+        "action_label": "Open Privacy",
         "dismissable": False,
     }
 
@@ -420,15 +420,70 @@ def requests_waiting_alert(waiting: int, new: int) -> dict:
     }
 
 
-def _last_run_problem(session: Session) -> dict | None:
-    last = session.query(Run).filter(Run.status.in_(("ok", "error"))).order_by(Run.id.desc()).first()
-    if last is None:
+def _covers(later: dict | None, problem: dict | None, people: set[str], rows: set[str]) -> bool:
+    """Whether a run with scope ``later`` rebuilt everything a run with scope ``problem`` set out to build.
+
+    A run recorded before scopes were stored counts as covering everything. People and rows switched off
+    since the problem are not waited for.
+    """
+    if later is None:
+        return True
+    needed_people = people if problem is None else people & set(problem["user_slugs"])
+    needed_rows = rows if problem is None else rows & set(problem["row_slugs"])
+    return needed_people <= set(later["user_slugs"]) and needed_rows <= set(later["row_slugs"])
+
+
+def unresolved_run_problem(session: Session) -> Run | None:
+    """The newest real run that failed, for everyone or for some, and has not been made good since.
+
+    A later real run makes it good when it finished clean and covered the same people and rows. Dry runs
+    count for neither side.
+
+    Args:
+        session: A database session.
+
+    Returns:
+        The run, or None when every failure has been made good.
+    """
+    real = (Run.dry_run.is_(False), Run.status.in_(("ok", "error")))
+    people_failed = func.coalesce(func.json_extract(Run.stats, "$.users_error"), 0)
+    problems = (
+        session.query(Run).filter(*real, or_(Run.status == "error", people_failed > 0)).order_by(Run.id.desc()).all()
+    )
+    if not problems:
         return None
-    if last.status == "error":
-        return run_failed_alert(last)
-    if (last.stats or {}).get("users_error", 0):
-        return run_partial_alert(last)
+    clean = (
+        session.query(Run.id, Run.stats)
+        .filter(*real, Run.status == "ok", people_failed == 0, Run.id > problems[-1].id)
+        .all()
+    )
+    people = {slug for (slug,) in session.query(User.slug).filter(User.enabled.is_(True))}
+    rows = {slug for (slug,) in session.query(Collection.slug).filter(Collection.enabled.is_(True))}
+    for problem in problems:
+        scope = (problem.stats or {}).get("scope")
+        if not any(
+            run_id > problem.id and _covers((stats or {}).get("scope"), scope, people, rows) for run_id, stats in clean
+        ):
+            return problem
     return None
+
+
+def _last_run_problem(session: Session) -> dict | None:
+    problem = unresolved_run_problem(session)
+    if problem is None:
+        return None
+    alert = run_failed_alert(problem) if problem.status == "error" else run_partial_alert(problem)
+    later = session.query(Run.id).filter(Run.id > problem.id, Run.dry_run.is_(False), Run.status == "ok").first()
+    if later is None:
+        return alert
+    # Runs since then did not cover the same people and rows, so this one is no longer "the last run".
+    if problem.status == "error":
+        alert["title"] = "A run failed"
+        alert["body"] = "It ended in an error, and no run since has rebuilt everything it covered."
+    else:
+        alert["title"] = alert["title"].replace("in the last run", "in a run")
+        alert["body"] = "Some people didn't rebuild, and no run since has rebuilt everything that run covered."
+    return alert
 
 
 def _usable_fallback(row) -> bool:
@@ -504,16 +559,25 @@ def _rows_with_no_name_for_newcomers(session: Session, store: SettingsStore) -> 
         shown = f"“{stripped}”" if stripped else "A row"
     else:
         shown = f"{len(names)} rows"
-    return {
-        "id": "rows-unnamed-" + ",".join(sorted({row.slug for row in rows})),
-        "severity": "info",
-        "title": f"{shown} won\u2019t be built for people with nothing watched yet",
-        "body": (
+    if len(names) == 1:
+        body = (
             "This row\u2019s name uses a title the person watched, which people with no watch history "
             "don\u2019t have, so they get no copy of it. Open the row and set "
             "\u201cName for people with nothing watched yet\u201d to give them one. Without it, they get "
             "the row once they\u2019ve watched enough."
-        ),
+        )
+    else:
+        listed = "".join(f"\u2022 {_row_display_name(name) or 'A row'}\n" for name in names)
+        body = (
+            "These rows use a title the person watched in their name. People with no watch history don\u2019t "
+            f"have one, so they get no copy of them:\n\n{listed}\nOpen each row and set \u201cName for new "
+            "people\u201d to give them one. Without it, they get the row once they\u2019ve watched enough."
+        )
+    return {
+        "id": "rows-unnamed-" + ",".join(sorted({row.slug for row in rows})),
+        "severity": "info",
+        "title": f"{shown} won\u2019t be built for people with nothing watched yet",
+        "body": body,
         "action_url": "/rows",
         "action_label": "Open Rows",
         "dismissable": True,
@@ -522,6 +586,29 @@ def _rows_with_no_name_for_newcomers(session: Session, store: SettingsStore) -> 
 
 #: Error events another alert already reports: `_failed_jobs` covers these, and drops a repaired one.
 _SCOPES_WITH_THEIR_OWN_ALERT = ("job.failed",)
+
+
+def _error_in_words(session: Session, event: Event) -> str | None:
+    """One sentence for the kinds of error no other alert describes, or None for any other."""
+    message = event.message if isinstance(event.message, dict) else {}
+    if event.scope == "backup.restore_failed":
+        return "Restoring a backup failed, so the previous database is still in use."
+    if event.scope == "user.departed.refused":
+        declined = "switch anyone off" if message.get("half") == "disable" else "mark anyone as gone"
+        return (
+            f"plex.tv listed far fewer accounts than usual, so Shortlist did not {declined}. "
+            "Remove anyone who has really left on the Users page."
+        )
+    if event.scope not in ("theme.rotate", "theme.topped_up"):
+        return None
+    row = session.get(Collection, message.get("collection_id") or 0)
+    shown = _row_display_name(row.name_template or row.name) if row else ""
+    where = f" for the row \u201c{shown}\u201d" if shown else ""
+    if event.scope == "theme.topped_up":
+        return f"Adding titles to a theme failed{where}."
+    person = session.get(User, message.get("user_id") or 0)
+    who = f" ({person.nickname or person.username})" if person else ""
+    return f"A theme change failed{where}{who}."
 
 
 def _recent_service_errors(session: Session) -> dict | None:
@@ -557,11 +644,12 @@ def _recent_service_errors(session: Session) -> dict | None:
         # dismissable id, the one combination the state-encoded id exists to avoid. Dismissing it once
         # would silence the alert for good.
         return None
+    words = _error_in_words(session, newest)
     return {
         "id": f"recent-errors-{newest.id}",
         "severity": "warning",
         "title": f"{count} error{'s' if count != 1 else ''} in the last day",
-        "body": "Open the log to see them.",
+        "body": f"The newest: {words} Open the log to see them." if words else "Open the log to see them.",
         "action_url": "/activity?tab=log",
         "action_label": "Open the log",
         "dismissable": True,
@@ -1071,7 +1159,7 @@ def _filters_not_enforced(session: Session) -> dict | None:
             "so there is nothing to clear. Plex stores the filter and does not apply it. Those rows "
             "are visible to them now.\n\n"
             "Shortlist checks one account of each kind, so this likely affects every shared and managed "
-            "account on your server. Open an issue with this run's id and what the Sharing page shows "
+            "account on your server. Open an issue with this run's id and what the Privacy page shows "
             "for them, including any restrictions you set on that account."
         ),
         "action_url": f"/runs/{run.id}",
@@ -1105,7 +1193,7 @@ def _filters_plex_cannot_read(session: Session) -> dict | None:
             "titles) and the next run fixes it."
         ),
         "action_url": "/privacy",
-        "action_label": "See sharing",
+        "action_label": "Open Privacy",
         "dismissable": False,
     }
 
@@ -1147,7 +1235,7 @@ def _restrictions_restored(session: Session) -> dict | None:
             "gives a short row."
         ),
         "action_url": "/sharing",
-        "action_label": "See sharing",
+        "action_label": "Open Privacy",
         "dismissable": True,
     }
 

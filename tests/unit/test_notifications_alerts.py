@@ -175,3 +175,148 @@ class TestDefaultRowWithNoNameForNewcomers:
         self._default_row(session, fallback="Popular right now")
 
         assert notif._rows_with_no_name_for_newcomers(session, SettingsStore(session)) is None
+
+
+class TestThePrivacyPageIsCalledByItsName:
+    def test_the_exposure_alert_names_the_privacy_page(self):
+        assert notif.privacy_exposure_alert(1)["action_label"] == "Open Privacy"
+
+    def test_the_ignored_filter_alert_names_the_privacy_page(self, session):
+        session.add(
+            Run(
+                trigger="manual",
+                status="ok",
+                finished_at=datetime.now(UTC),
+                stats={"filters_not_enforced": {"avery": ["r"]}, "unreadable_filters": {"avery": "a label with &"}},
+            )
+        )
+        session.commit()
+
+        assert "the Privacy page" in notif._filters_not_enforced(session)["body"]
+        assert notif._filters_plex_cannot_read(session)["action_label"] == "Open Privacy"
+
+
+class TestSeveralRowsWithNoNameForNewcomers:
+    def test_the_body_names_every_row_to_open(self, session):
+        session.add_all(
+            [
+                Collection(slug="because", name="Because you watched {top_seed}", enabled=True),
+                Collection(slug="more", name="More like {top_seed}", enabled=True),
+                Collection(slug="bare", name="{top_seed}", enabled=True),
+            ]
+        )
+        session.commit()
+
+        body = notif._rows_with_no_name_for_newcomers(session, SettingsStore(session))["body"]
+
+        assert "• Because you watched\n" in body
+        assert "• More like\n" in body
+        assert "• A row\n" in body
+        assert "{" not in body
+        assert "This row" not in body
+        assert "Name for new people" in body
+
+
+class TestAFailedRunStaysUntilItsPeopleAndRowsAreRebuilt:
+    @staticmethod
+    def _run(session, *, status: str = "ok", users=("avery",), rows=("night",), dry_run=False, failed=0) -> Run:
+        run = Run(
+            trigger="schedule",
+            status=status,
+            dry_run=dry_run,
+            stats={"users_error": failed, "scope": {"user_slugs": list(users), "row_slugs": list(rows)}},
+        )
+        session.add(run)
+        session.commit()
+        return run
+
+    @pytest.fixture(autouse=True)
+    def _people_and_rows(self, session):
+        session.add_all(
+            [User(plex_account_id=i, username=s, slug=s, enabled=True) for i, s in enumerate(("avery", "blair"), 1)]
+        )
+        session.add_all([Collection(slug=s, name=s, enabled=True) for s in ("night", "morning")])
+        session.commit()
+
+    @pytest.mark.parametrize(
+        "later", [{"dry_run": True}, {"users": ("blair",)}, {"rows": ("morning",)}], ids=["dry", "person", "row"]
+    )
+    def test_a_later_run_that_did_not_cover_it_leaves_it(self, session, later):
+        failed = self._run(session, status="error")
+        self._run(session, **later)
+
+        alert = notif._last_run_problem(session)
+
+        assert alert["id"] == f"run-failed-{failed.id}"
+
+    def test_it_no_longer_says_last_once_another_run_has_happened(self, session):
+        self._run(session, failed=1)
+        self._run(session, rows=("morning",))
+
+        alert = notif._last_run_problem(session)
+
+        assert "last run" not in alert["title"]
+        assert "most recent" not in alert["body"]
+
+    def test_a_later_clean_run_over_the_same_people_and_rows_clears_it(self, session):
+        self._run(session, status="error")
+        self._run(session, users=("avery", "blair"), rows=("night", "morning"))
+
+        assert notif._last_run_problem(session) is None
+
+    def test_a_person_switched_off_since_is_not_waited_for(self, session):
+        self._run(session, status="error", users=("avery", "gone"))
+        self._run(session)
+
+        assert notif._last_run_problem(session) is None
+
+    def test_an_older_failure_still_shows_once_a_newer_one_is_repaired(self, session):
+        older = self._run(session, status="error")
+        self._run(session, status="error", rows=("morning",))
+        self._run(session, rows=("morning",))
+
+        assert notif._last_run_problem(session)["id"] == f"run-failed-{older.id}"
+
+    def test_a_clean_run_from_before_scopes_were_recorded_covers_everything(self, session):
+        self._run(session, status="error")
+        session.add(Run(trigger="manual", status="ok", stats={}))
+        session.commit()
+
+        assert notif._last_run_problem(session) is None
+
+    def test_a_dry_run_that_fails_raises_nothing(self, session):
+        self._run(session, status="error", dry_run=True)
+
+        assert notif._last_run_problem(session) is None
+
+
+class TestTheErrorCountSaysWhatTheNewestErrorWas:
+    @staticmethod
+    def _body(session, scope: str, message: dict) -> str:
+        session.add(Event(scope=scope, level="error", ts=datetime.now(UTC), message=message))
+        session.commit()
+        return notif._recent_service_errors(session)["body"]
+
+    @pytest.mark.parametrize(
+        ("scope", "message", "expected"),
+        [
+            ("backup.restore_failed", {}, "Restoring a backup failed"),
+            ("user.departed.refused", {"half": "mark"}, "did not mark anyone as gone"),
+            ("user.departed.refused", {"half": "disable"}, "did not switch anyone off"),
+        ],
+    )
+    def test_it_is_said_in_words(self, session, scope, message, expected):
+        assert expected in self._body(session, scope, message)
+
+    def test_a_theme_failure_names_the_row_and_the_person(self, session):
+        row = Collection(slug="explore", name="Explore", enabled=True)
+        person = User(plex_account_id=9, username="robin", slug="robin", enabled=True)
+        session.add_all([row, person])
+        session.commit()
+
+        body = self._body(session, "theme.rotate", {"collection_id": row.id, "user_id": person.id})
+
+        assert "A theme change failed for the row “Explore” (robin)." in body
+
+    def test_an_error_with_no_sentence_still_points_at_the_log(self, session):
+        assert self._body(session, "requests.send", {}) == "Open the log to see them."
