@@ -146,7 +146,7 @@ One page with four tabs: **Jobs**, **Job history**, **Log** and **Changes on Ple
 Every background job, one per line: its name, how the last run went, when the next one fires (or
 **Not scheduled**), and a button.
 
-**Upkeep** holds the eight you start yourself, each with a **Run** button:
+**Upkeep** holds the jobs you start yourself, each with a **Run** button:
 
 | Job                              | What it does                                    |
 | -------------------------------- | ----------------------------------------------- |

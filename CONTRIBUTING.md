@@ -18,7 +18,8 @@ ruff check . --fix && ruff format .
 
 # Frontend
 pnpm -C web install
-pnpm -C web dev                   # Vite on :5173, proxies /api to :5959 (or SHORTLIST_API_PROXY)
+pnpm -C web dev                   # Vite on :5173, proxies /api, /assistant/grants and /assistant/oauth
+                                  # to :5959 (or SHORTLIST_API_PROXY)
 pnpm -C web test && pnpm -C web build
 
 # Run the app against a throwaway config in safe mode, on port 5960

@@ -56,7 +56,8 @@ library such as "4K Movies". See
   what each era is worth before you save.
 
 - **Already-watched titles**: the most of a row that may be titles the person has already finished. At
-  0%, the default, finished titles and shows they have started are both left out.
+  0%, the default, finished titles and shows they have started are both left out. Above 0%, finished titles are
+  listed after the unwatched ones, unless the row has another order.
 - **Recent watches for AI web search**: how many of each person's recent titles the AI web-search
   source looks up, one cached search each, taken off the front of the list above. It is the main cost
   lever on that source.
