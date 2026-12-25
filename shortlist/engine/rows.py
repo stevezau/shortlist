@@ -27,6 +27,7 @@ from shortlist.engine import limits as limits_mod
 from shortlist.engine import picker, placeholders, ranking
 from shortlist.engine import requests as requests_mod
 from shortlist.engine import seasons as seasons_mod
+from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.mdblist import MdbListRateLimitError
 from shortlist.engine.clients.plex_pms import _retry_idempotent
 from shortlist.engine.context import EngineContext, _emit
@@ -913,7 +914,7 @@ def _rated_by_source(picks: list[Pick], ctx: EngineContext) -> dict[tuple[int, M
             )
             return None
         except Exception as e:  # one lookup hiccup makes that title unrated, never breaks the row
-            logger.debug("MDBList lookup failed for {} ({}) — treating as unrated", pick.title, e)
+            logger.debug("MDBList lookup failed for {} ({}) — treating as unrated", pick.title, redact(str(e)))
             found = None
         overrides[(pick.tmdb_id, pick.media_type)] = found[0] if found else 0.0
     return overrides
@@ -2886,8 +2887,9 @@ class RowPolicy:
                         older_count=self.effective_older_count(spec) if taste is not None and taste.wide else 0,
                     )
             except Exception as e:
-                self.pool_failures[gather_key] = f"{type(e).__name__}: {e}"
-                logger.warning("{}: row '{}' has no working candidate source ({})", self.user.username, spec.slug, e)
+                why = redact(str(e))
+                self.pool_failures[gather_key] = f"{type(e).__name__}: {why}"
+                logger.warning("{}: row '{}' has no working candidate source ({})", self.user.username, spec.slug, why)
                 return None
             shared = gathered = self.gathers[gather_key]
             # Taken from the gather itself, not a narrowed copy, so the gather is still billed once.
@@ -2910,9 +2912,10 @@ class RowPolicy:
                 if ranking_stats is shared.stats:
                     # Nothing recorded the gather's cost, so the next row ranking it must.
                     shared.paid = False
-                self.pool_failures[key] = f"{type(e).__name__}: {e}"
+                why = redact(str(e))
+                self.pool_failures[key] = f"{type(e).__name__}: {why}"
                 # The sources answered: this is a fault in ranking, so it keeps its traceback.
-                logger.exception("{}: row '{}' could not be built ({})", self.user.username, spec.slug, e)
+                logger.exception("{}: row '{}' could not be built ({})", self.user.username, spec.slug, why)
                 return None
             # Once per pool computation (this cache miss) — the gather's AI cost belongs to this user.
             # Label the pool by its media + sources, and by its seed count when this person's rows
@@ -4170,11 +4173,12 @@ def _run_user(
         else:
             _warm_start(policy, demand, library_of_watch, library_of_seed)
     except NothingToBuildFrom as e:
-        # Reported exactly as the pipeline reports any failed person, but kept a promotion candidate while
-        # a row of theirs is out of season: raising took them out of promotion and left that row up.
+        # A failed person, but kept a promotion candidate while a row of theirs is out of season: raising
+        # took them out of promotion and left that row up. No type name in front: the message is either a
+        # sentence or already names each source's own error type.
         user_report.status = "error"
-        user_report.error = f"RuntimeError: {e}"
-        logger.error("{}: pipeline failed ({})", user.username, e)
+        user_report.error = redact(str(e))
+        logger.error("{}: pipeline failed ({})", user.username, user_report.error)
         return owes_hiding
 
     # Everything above is shared by every row this person has — the history read and the candidate
@@ -4544,7 +4548,7 @@ def _run_shared(
         )
     except Exception as e:  # one shared row's failure never stops the next (rule 6 resume-safety)
         user_report.status = "error"
-        user_report.error = f"{type(e).__name__}: {e}"
+        user_report.error = f"{type(e).__name__}: {redact(str(e))}"
         logger.exception("shared row '{}': failed", spec.slug)
         agg = None
     finally:
