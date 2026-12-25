@@ -11,8 +11,6 @@ from types import MappingProxyType
 import shortlist
 from shortlist.engine.clients.http_retry import redact
 from shortlist.server.services import plex_reachability
-
-# Under these names because the tools' tests replace them on this module.
 from shortlist.server.services.redaction import describe_failure, redact_all
 
 #: Copy blocks are pasted into Discord, Reddit and GitHub, all of which mangle or truncate wide

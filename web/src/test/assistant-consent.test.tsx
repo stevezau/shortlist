@@ -89,7 +89,7 @@ describe("two-role OAuth owner consent", () => {
     expect(screen.getByRole("radio", { name: /Manage Shortlist/ })).toBeDisabled();
   });
 
-  it("says when a client asked for less than the server's Manage role allows", async () => {
+  it("does not say limited permissions when the client asked for everything Manage allows", async () => {
     beginAssistantConsent.mockResolvedValue({ ...flow(["instance.read", "rows.update"]), manage_scopes: ["rows.update"] });
     renderConsent();
     await allowButton();

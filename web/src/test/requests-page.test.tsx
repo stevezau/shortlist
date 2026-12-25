@@ -1364,6 +1364,17 @@ describe("RequestsPage", () => {
     expect(screen.getByText(/because they watched Futurama/i)).toBeTruthy();
   });
 
+  it("names a templated row without showing its placeholders", async () => {
+    listRequests.mockResolvedValue([
+      candidate({
+        why: [{ user: "Sarah", row: "✨ {library_name} Picked for {user}", seed: "", source: "trakt" }],
+      }),
+    ]);
+    renderPage();
+
+    expect(await screen.findByText("✨ Picked for Sarah")).toBeTruthy();
+  });
+
   it("collapses a long why-list to a few reasons with an expander", async () => {
     const why = Array.from({ length: 6 }, (_, i) => ({
       user: `person${i}`,
@@ -2564,9 +2575,8 @@ describe("RequestsPage — what Sonarr/Radarr has", () => {
   });
 
   it("puts the remedy for a stuck status behind a button, not behind hover", async () => {
-    // 246 characters of "here is what to do about it" lived in a `title` and nowhere else, on one
-    // of the two statuses an owner most needs explained (audit finding, Sep 2026). A hover-only
-    // explanation does not exist on a phone, and this app is read on one.
+    // This is one of the two statuses an owner most needs explained. A hover-only explanation
+    // does not exist on a phone, and this app is read on one.
     listRequests.mockResolvedValue([candidate({ id: 1, title: "Dune" })]);
     getArrStatus.mockResolvedValue({
       statuses: { "1": "awaiting_approval" },

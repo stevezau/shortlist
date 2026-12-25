@@ -31,6 +31,7 @@ All notable changes to this project are documented here. This project follows
 - Run pages, run lists, the Rows page and the dashboard load faster on large histories.
 - Screen reader and keyboard use is better across rows, runs, settings and the people lists.
 - Wording, counts, durations, tabs and copy buttons now read the same on every screen.
+- The Sent tab names the app a title was actually sent to. Titles with no recorded send, such as ones sent by 1.10.0 or earlier, show **Sent** with no **Open in** link.
 
 ### Fixed
 
@@ -42,6 +43,7 @@ All notable changes to this project are documented here. This project follows
 - Uninstall removes only Shortlist's own entries from share filters, so restrictions you added or changed since installing are kept. It also deletes Shortlist rows that have lost their label, and leaves share filters in place while any row is still on Plex.
 - Unpausing someone no longer puts back a row they had muted, or one you had switched off, while its removal is still waiting.
 - After an uninstall, the scheduled privacy sync no longer adds Shortlist's labels back into share filters.
+- When Plex may not have applied the restored share filters, the Uninstall page says so in its heading.
 - A share-filter change that failed or was interrupted is now sent again before any row is shown, and one that plex.tv answered too late is listed in Activity.
 - A shared row limited to some people stays hidden from everyone else when Plex fails to list it. People invited back have other people's rows hidden from them as soon as the people sync sees them.
 - A row Plex creates while reporting an error is deleted straight away, and rows Plex can't hide are removed even when a later library fails to read.
@@ -59,7 +61,8 @@ All notable changes to this project are documented here. This project follows
 - Stopping a run now stops it sending requests. With Overseerr chosen but not connected, wanted titles wait in the Requests inbox.
 - A **Your requests** row is left as it was when Overseerr, Radarr or Sonarr can't be read, and no longer shows titles Shortlist added itself or another person's titles. A newer pending season no longer hides one that has arrived.
 - Radarr, Sonarr and Overseerr addresses with a username and password now work, and a mistyped address or port gives a clear message.
-- When MDBList is down or out of daily lookups, the run says so and uses TMDB ratings where it can.
+- When MDBList is down, rows are ordered by TMDB ratings and only titles it has already rated are requested. When its daily lookups run out, both use TMDB ratings. The run says so.
+- An AI model list that can't be read now shows **Couldn't list models**. Claude no longer offers a built-in list in its place.
 - Blocking a movie no longer blocks the show with the same TMDB number. Rows of people who have blocked a title rebuild once.
 - A film and its remake now count as two titles, a title rotated out of a row no longer comes straight back, and picks for new people respect excluded genres and what they have watched.
 - Excluded genres now apply to titles only Trakt suggested, genre avoidance weighs recent watches more and no longer marks film genres because of TV watching, and a pick's reason names only genres it really shares.
@@ -96,7 +99,7 @@ All notable changes to this project are documented here. This project follows
 
 - A Plex sign-in now signs in only the browser that started it, so nobody else can collect your session when you approve it. Signing in from the login page works as before. A script that starts a Plex sign-in must now send `x-shortlist-csrf: 1` and keep the cookie it gets back.
 - The image ships updated versions of Pillow, pyasn1, joserfc, certifi and opentelemetry-api, which had known vulnerabilities.
-- Changing the AI provider or server address without typing a key now clears the saved key, so it is never sent to the new server.
+- Changing the AI provider or server address without typing a key now clears the saved key, so it is never sent to the new server. The AI card says so before you save.
 - Keys, tokens, passwords and service addresses are now masked in run errors, logs, audit entries, support reports and downloads.
 - A server address with a backslash, space or control character is refused, so it can't pass the address check and then reach a different host.
 - Request bodies over 8 MB are refused, flooding assistant sign-ups no longer blocks new connections, and Shortlist also refuses to fetch IPv6 cloud metadata addresses.

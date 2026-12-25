@@ -45,6 +45,7 @@ import { type TitleLink, titleLinks } from "@/lib/title-links";
 import { languageName } from "@/lib/request-language";
 import type { PersonOption } from "@/lib/request-filters";
 import type { ArrView } from "@/lib/requests";
+import { resolveRowName } from "@/lib/run-rows";
 import { sourceShortLabel } from "@/lib/sources";
 import type { RequestCandidate } from "@/lib/types";
 import type { DisplayNameLookup } from "@/lib/user-names";
@@ -169,7 +170,7 @@ export function WhyBreakdown({
           <span className="font-medium text-foreground/80">
             {nameOf(w.user)}
           </span>{" "}
-          · <span>{w.row}</span>
+          · <span>{resolveRowName(w.row, { user: nameOf(w.user), topSeed: w.seed || undefined })}</span>
           {w.seed ? (
             <span> · because they watched {w.seed}</span>
           ) : w.source ? (

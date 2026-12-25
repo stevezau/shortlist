@@ -114,6 +114,7 @@ class TestUninstall:
             "collections_deleted",
             "collections_detail",  # the same collections by library and person, for the preview
             "rows_disabled",
+            "filters_flushed",  # False when Plex may not have applied the restored filters
             "dry_run",
             "message",
         }

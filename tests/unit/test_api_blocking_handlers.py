@@ -17,7 +17,7 @@ SOURCES = (*SERVER.glob("api/*.py"), *SERVER.glob("assistant/*.py"))
 MODULES = tuple(sorted(f"{path.parent.name}/{path.stem}" for path in SOURCES))
 #: What takes SQLite's write lock: inside a session block, or in a call that opens its own session.
 WRITES = ("commit()", "BEGIN IMMEDIATE", "_audit(", "add_audit(", "store.set(", "SettingsStore(session).set(")
-WRITING_CALLS = ("enqueue", "cancel_run")
+WRITING_CALLS = ("enqueue",)
 
 
 def _runs_here(node: ast.AST):

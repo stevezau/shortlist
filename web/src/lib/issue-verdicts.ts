@@ -107,7 +107,7 @@ function verdictSettingsHistory(data: CheckData): Verdict | null {
   return data.change_after_last_build
     ? {
         bad: true,
-        text: "A setting changed after the last build and has not taken effect yet.",
+        text: "A settings change has not reached every row yet.",
       }
     : {
         bad: false,
@@ -558,6 +558,8 @@ const VERDICTS: Record<string, (data: CheckData) => Verdict | null> = {
   "timeline": verdictTimeline,
   "read-as": verdictReadAs,
 };
+
+export const VERDICT_CHECKS = Object.keys(VERDICTS);
 
 export function verdictFor(id: string, data: CheckData): Verdict | null {
   return VERDICTS[id]?.(data) ?? null;

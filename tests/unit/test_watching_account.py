@@ -32,9 +32,8 @@ from shortlist.server.services.watching_account import (
     take_snapshot,
     target_refusal,
     transfer_watch_history,
-    undo_transfer,
 )
-from tests.unit.watching_account_support import FakePlex, _factory_for, leaf, replicate, session  # noqa: F401
+from tests.unit.watching_account_support import FakePlex, _factory_for, leaf, replicate, session, undo  # noqa: F401
 
 OLD = datetime(2024, 3, 1, tzinfo=UTC)
 NEWER = datetime(2026, 1, 1, tzinfo=UTC)
@@ -258,18 +257,6 @@ class RefusingPlex(FakePlex):
 
     def apply_watch_op(self, op, token, *, dry_run=False):
         return False
-
-
-def undo(session, plex, snapshot_id, **kw):
-    """`undo_transfer` of one snapshot on the target account, with the same real factory as `replicate`."""
-    return undo_transfer(
-        session,
-        sessions=_factory_for(session),
-        snapshot_id=snapshot_id,
-        plex=plex,
-        target_token="TARGET",
-        **kw,
-    )
 
 
 class TestAWriteThatRaisedIsReadBackBeforeItIsSentAgain:

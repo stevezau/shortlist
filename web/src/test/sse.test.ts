@@ -92,6 +92,11 @@ describe("useSSE", () => {
     act(() => vi.advanceTimersByTime(1000));
     act(() => latestSource().emit("hello", {}));
     expect(onReconnect).toHaveBeenCalledOnce();
+
+    act(() => latestSource().onerror?.());
+    act(() => vi.advanceTimersByTime(1000));
+    act(() => latestSource().emit("hello", {}));
+    expect(onReconnect).toHaveBeenCalledTimes(2);
   });
 
   it("dispatches run.progress to its handler", () => {

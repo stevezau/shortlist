@@ -1593,13 +1593,19 @@ def _plan_restore(snapshot: FilterSnapshot, remote: PlexTvUser, label_prefix: st
     changed: dict[str, tuple[str, str]] = {}
     for fieldname in RESTRICTED_FILTER_FIELDS:
         current = remote.filters.get(fieldname, "")
-        # A literal `&` label makes the values around it unreadable, so ours cannot be told apart from the
-        # owner's. Only a filter that may hold something of ours is worth reporting.
-        if label_prefix.casefold() in unquote(current).casefold() and plex_cannot_read(current):
+        # Every value Shortlist writes holds the prefix, so without it there is nothing to take out, and a filter
+        # nobody can read is not worth reporting.
+        if label_prefix.casefold() not in unquote(current).casefold():
+            continue
+        # A literal `&` label makes the values around it unreadable, so ours cannot be told apart from the owner's.
+        if plex_cannot_read(current):
             raise AmbiguousFilterError(
                 f"{fieldname} has a label with an '&' in it, so Shortlist's entries cannot be taken out safely"
             )
-        allowed_before = allowed_shortlist_labels(snapshot.filters.get(fieldname, ""), label_prefix)
+        allowed_before: set[str] = set()
+        # An unreadable field is recorded as read (`_filters_before_shortlist`), so it vouches for no allow value.
+        with contextlib.suppress(AmbiguousFilterError):
+            allowed_before = allowed_shortlist_labels(snapshot.filters.get(fieldname, ""), label_prefix)
         cleaned = without_shortlist_values(current, label_prefix, keep_allowed=allowed_before)
         if cleaned != current:
             changed[fieldname] = (current, cleaned)

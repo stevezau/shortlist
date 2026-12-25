@@ -1200,9 +1200,8 @@ class SharedRowWatch(Base):
     #: Part of the key: TMDB ids are namespaced per type, so movie 1399 is not show 1399.
     media_type: Mapped[str] = mapped_column(String(16), primary_key=True)
     title: Mapped[str] = mapped_column(String(512), default="", server_default=text("''"))
-    # `timezone=True` to match the `picks` columns it is compared with: `_recent_watches` sorts one list whose
-    # keys come from BOTH this column and `picks.watched_at`, and `deleted_rows` takes min/max across this and
-    # `picks.created_at`. Those are correct only because the columns deserialise identically.
+    # Same `UtcDateTime` type as the `picks` columns: `_recent_watches` sorts one list keyed from this column and
+    # `picks.watched_at`, and `deleted_rows` takes min/max across this and `picks.created_at`.
     watched_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     #: Films only, same rule as `picks.max_percent` — an episode's progress is not the series'.

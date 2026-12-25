@@ -157,6 +157,19 @@ def test_enabled_paid_row_input_changes_require_exact_review(recurring_row, valu
     assert not session.dirty
 
 
+@pytest.mark.parametrize("mode", ["ai", "generate"])
+def test_asking_for_an_ai_poster_needs_approval_under_either_name(recurring_row, mode):
+    session, row, adapter, _store = recurring_row
+    row.candidate_sources = ["tmdb_similar"]
+    session.commit()
+
+    plan = adapter.prepare(session, {"action": "update", "row_id": row.id, "values": {"poster": {"mode": mode}}})
+
+    assert plan.requirements.requires_approval
+    assert "ai.generate" in plan.requirements.capabilities
+    assert "https://api.openai.com/v1" in plan.requirements.destination_ids
+
+
 def test_recurring_request_threshold_declares_actual_destination(recurring_row):
     session, row, adapter, store = recurring_row
     row.candidate_sources = ["tmdb_similar"]

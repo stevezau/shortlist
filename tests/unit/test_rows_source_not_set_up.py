@@ -31,7 +31,7 @@ def test_one_working_source_leaves_nothing_to_hold_back(mock_tmdb):
 
 
 @pytest.mark.parametrize("rewatch", [False, True])
-def test_the_row_is_kept_and_the_person_is_not_failed(ctx, mock_plextv, rewatch):
+def test_only_a_row_that_needs_the_source_is_held_and_nobody_is_failed(ctx, mock_plextv, rewatch):
     mock_plextv.users = [plextv_user(100, "sarah")]
     ctx.config = replace(
         ctx.config,
@@ -49,7 +49,9 @@ def test_the_row_is_kept_and_the_person_is_not_failed(ctx, mock_plextv, rewatch)
 
     assert user.status == "ok"
     if rewatch:
-        return  # built from what they finished, so a missing source holds nothing back
+        # Built from what they finished, so the missing source holds nothing back.
+        assert "Trakt is not set up" not in (user.reason or "")
+        return
     ctx.plex.create_collection.assert_not_called()
     assert "Trakt is not set up" in user.reason
     assert [s["status"] for g in user.trace["gathers"] for s in g["sources"]] == ["unavailable"]

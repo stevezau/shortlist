@@ -85,8 +85,6 @@ from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.context_builder import BUILT_FOR, curator_kwargs
 from shortlist.server.services.linked_server import linked_server
 from shortlist.server.services.pick_outcomes import live_pick_ids
-
-# Under these names because the tools' tests replace them on this module.
 from shortlist.server.services.redaction import known_identifiers
 from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
 from shortlist.server.settings_store import DEFAULTS, SettingsStore
@@ -662,7 +660,7 @@ def title_lookup(request: Request, q: str = Query(min_length=1, max_length=MAX_S
                 ]
                 for r in rows
             ],
-            [12, 18, 7, 6, 6, 4, 12],
+            [12, 15, 7, 6, 6, 4, 14],
         )
     else:
         block.line("No watched record and no delivery for this title, for anyone.")
@@ -1081,15 +1079,16 @@ def row_schedule(request: Request) -> dict:
                 # The column exists so "due but nothing happened" is answerable from the pasted
                 # block, not only from that one person's run trace.
                 "-" if not r["idle_hold_days"] else f"{r['idle_hold_days']}d",
-                (r["oldest_built_at"] or "never")[:10],
-                (r["last_built_at"] or "never")[:10],
+                # Month and day only: with the year in all three dates, "next" falls off the block's width.
+                r["oldest_built_at"][5:10] if r["oldest_built_at"] else "never",
+                r["last_built_at"][5:10] if r["last_built_at"] else "never",
                 "-" if r["days_since_built"] is None else f"{r['days_since_built']}d",
                 "YES" if r["due"] else "no",
                 (r["next_refresh_at"] or "none")[:10],
             ]
             for r in out
         ],
-        [14, 14, 4, 10, 10, 4, 3, 10],
+        [14, 14, 4, 6, 6, 4, 3, 10],
     )
     stale = [r["slug"] for r in out if r["rebuild_every_days"] and not r["due"] and r["days_since_built"] is not None]
     if stale:
