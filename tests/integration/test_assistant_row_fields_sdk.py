@@ -6,8 +6,8 @@ from copy import deepcopy
 
 import pytest
 
-from shortlist.server.assistant.operation_models import AssistantChange
 from shortlist.server.catalogs.templates import ROW_FIELD_DEFINITIONS
+from shortlist.server.db.assistant_models import AssistantChange
 from shortlist.server.db.models import Collection, CollectionAudience
 from tests.integration.assistant_wire_support import (
     _apply,

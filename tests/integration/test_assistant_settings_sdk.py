@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import pytest
 
-from shortlist.server.assistant.operation_models import AssistantChange
 from shortlist.server.catalogs.models import ResetBehavior
 from shortlist.server.catalogs.settings import get_settings_catalog
+from shortlist.server.db.assistant_models import AssistantChange
 from shortlist.server.db.models import Setting
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.assistant_wire_support import _apply, _approve_owner_change, _wait_for_operation, _wire_app

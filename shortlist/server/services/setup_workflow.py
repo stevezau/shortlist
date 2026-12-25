@@ -14,13 +14,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.server.assistant.changes import ChangeError
 from shortlist.server.db.models import Setting, User
 from shortlist.server.services.linked_server import linked_server
 from shortlist.server.settings_store import SettingsStore
 
 #: What to say when the libraries could not be read at all, which is not the same as there being none.
 PLEX_READ_FAILED = "Shortlist could not read your Plex libraries. Check that Plex is running, then try again."
+
+
+class SetupNotReady(ValueError):
+    """Setup cannot complete yet; the message says what is missing and is safe to show."""
 
 
 @dataclass(frozen=True)
@@ -130,15 +133,15 @@ def require_completion_ready_in_session(session: Session, secrets, libraries: Li
     """Return readiness or reject completion without exposing a failed remote detail."""
     readiness = setup_readiness_in_session(session, secrets, libraries)
     if not readiness.plex_ownership:
-        raise ChangeError("invalid_selection", "Link an owned Plex server in the setup browser first.")
+        raise SetupNotReady("Link an owned Plex server in the setup browser first.")
     if not readiness.metadata:
-        raise ChangeError("invalid_selection", "Enter and test the TMDB key in the setup browser first.")
+        raise SetupNotReady("Enter and test the TMDB key in the setup browser first.")
     if readiness.plex_read_failed:
-        raise ChangeError("invalid_selection", PLEX_READ_FAILED)
+        raise SetupNotReady(PLEX_READ_FAILED)
     if not readiness.libraries:
-        raise ChangeError("invalid_selection", "Make at least one movie or show library available to Shortlist first.")
+        raise SetupNotReady("Make at least one movie or show library available to Shortlist first.")
     if not readiness.people:
-        raise ChangeError("invalid_selection", "Sync people from Plex before completing setup.")
+        raise SetupNotReady("Sync people from Plex before completing setup.")
     return readiness
 
 

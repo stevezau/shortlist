@@ -6,7 +6,6 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from shortlist.server.assistant.changes import ChangeError
 from shortlist.server.db.models import Server, Setting, User
 from shortlist.server.services import setup_workflow
 
@@ -44,7 +43,7 @@ def test_the_refusal_names_what_actually_went_wrong(linked, monkeypatch, section
     warnings = MagicMock()
     monkeypatch.setattr(setup_workflow, "logger", warnings)
 
-    with linked() as session, pytest.raises(ChangeError) as refused:
+    with linked() as session, pytest.raises(setup_workflow.SetupNotReady) as refused:
         libraries = setup_workflow.read_setup_libraries(session, _secrets())
         setup_workflow.require_completion_ready_in_session(session, _secrets(), libraries)
 

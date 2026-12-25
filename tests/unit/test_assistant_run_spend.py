@@ -227,7 +227,7 @@ def _request(run_env):
 
 def test_acquisition_count_is_atomic_with_global_claim_and_blocks_other_origins(run_env):
     from shortlist.engine.models import RequestOutcome
-    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+    from shortlist.server.db.assistant_models import AssistantRequestDispatch
     from shortlist.server.services.request_actions import AutomaticRequestGuard
 
     _principal, _service, receipt, guard = _paid_run(run_env, dry_run=False, acquisitions=1)
@@ -251,7 +251,7 @@ def test_existing_global_claim_does_not_consume_run_acquisition_allowance(run_en
     from dataclasses import replace
 
     from shortlist.engine.models import RequestOutcome
-    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+    from shortlist.server.db.assistant_models import AssistantRequestDispatch
     from shortlist.server.services.request_actions import AutomaticRequestGuard
 
     _principal, _service, _receipt, guard = _paid_run(run_env, dry_run=False, acquisitions=1)
@@ -303,7 +303,7 @@ def test_google_native_requires_exact_approval_even_for_broad_grant(run_env):
 
 def test_google_native_exact_approval_preserves_uncapped_internal_search_disclosure(run_env):
     _principal, _service, receipt, guard = _paid_run(run_env, provider="google", managed=True, approved=True)
-    from shortlist.server.assistant.operation_models import AssistantChange
+    from shortlist.server.db.assistant_models import AssistantChange
 
     with run_env.sessions() as session:
         change = session.get(AssistantChange, receipt["change_id"])
@@ -389,7 +389,7 @@ def test_frozen_context_receives_live_guards_before_any_network_client_is_used(r
 
 
 def test_apply_replay_never_reserves_again_and_a_new_plan_cannot_bypass_lifetime_quota(run_env):
-    from shortlist.server.assistant.budgets import AssistantBudget
+    from shortlist.server.db.assistant_models import AssistantBudget
 
     principal, service, receipt, _guard = _paid_run(run_env, calls=1)
     assert service.apply(principal, receipt["change_id"], "second-key") == receipt

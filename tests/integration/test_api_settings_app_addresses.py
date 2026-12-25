@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+from shortlist.server.db.assistant_models import AssistantRequestDispatch
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.api_writers_support import _requests_to, _wanted
 

@@ -41,7 +41,7 @@ class SeasonMutation:
 
 def prepare_season_in_session(session: Session, action: str, *, slug: str | None = None, body=None) -> SeasonMutation:
     """Project the calendar before and after without dirtying ORM state or doing I/O."""
-    from shortlist.server.assistant.row_effects import visibility_step
+    from shortlist.server.services.convergence import visibility_step
 
     if action not in {"create", "update", "delete"}:
         raise HTTPException(status_code=422, detail="unknown season action")

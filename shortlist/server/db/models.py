@@ -1244,6 +1244,5 @@ class WatchSession(Base):
 
 
 # Register extension tables on the shared metadata used by migrations and test schemas.
-from shortlist.server.assistant import budgets as _assistant_budget_models  # noqa: E402,F401
-from shortlist.server.assistant import operation_models as _assistant_operation_models  # noqa: E402,F401
 from shortlist.server.assistant_auth import models as _assistant_auth_models  # noqa: E402,F401
+from shortlist.server.db import assistant_models as _assistant_models  # noqa: E402,F401

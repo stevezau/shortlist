@@ -1,18 +1,8 @@
 """Durable, conservative provider-call quotas for named assistant connections."""
 
-from sqlalchemy import Integer, String
-from sqlalchemy.orm import Mapped, Session, mapped_column
+from sqlalchemy.orm import Session
 
-from shortlist.server.db.models import Base
-
-
-class AssistantBudget(Base):
-    """Lifetime reservations; an uncertain external result consumes its reservation."""
-
-    __tablename__ = "assistant_budgets"
-
-    grant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    provider_calls_reserved: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+from shortlist.server.db.assistant_models import AssistantBudget
 
 
 def reserve_provider_calls(session: Session, grant_id: str, *, requested: int, limit: int) -> None:

@@ -149,7 +149,7 @@ async def put_settings(
     # authenticates once and this just receives what it returned.
     auth: Annotated[dict, Depends(require_owner)],
 ) -> dict:
-    from shortlist.server.assistant.row_effects import queue_convergence_in_session
+    from shortlist.server.services.convergence import queue_convergence_in_session
 
     state = request.app.state
     resets = tuple(update.resets)

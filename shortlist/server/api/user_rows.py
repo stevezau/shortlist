@@ -146,8 +146,8 @@ async def user_rows(user_id: int, request: Request) -> list[dict]:
 @router.put("/{user_id}/rows/{collection_id}", response_model=RowOverrideSavedOut)
 async def set_user_row_override(user_id: int, collection_id: int, patch: RowOverridePatch, request: Request) -> dict:
     """Mute or resize one row for one person. Creates or updates their override."""
-    from shortlist.server.assistant.row_effects import queue_convergence_in_session
     from shortlist.server.services import jobs
+    from shortlist.server.services.convergence import queue_convergence_in_session
 
     state = request.app.state
 

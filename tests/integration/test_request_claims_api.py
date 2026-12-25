@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from shortlist.engine.models import MediaType, MissingTitle, RequestConfig
-from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+from shortlist.server.db.assistant_models import AssistantRequestDispatch
 from shortlist.server.db.models import RequestCandidate
 from shortlist.server.services.request_actions import AutomaticRequestGuard, acquisition_review_token
 from tests.integration.requests_support import _RADARR, FakeArr, _fake_requests_ctx

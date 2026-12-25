@@ -319,7 +319,7 @@ class AssistantAuthRepository:
 
     def list_grant_summaries(self, owner_account_id: int) -> list[GrantSummary]:
         """List owner-visible status without returning credential bodies or digests."""
-        from shortlist.server.assistant.budgets import AssistantBudget
+        from shortlist.server.db.assistant_models import AssistantBudget
 
         with self.sessions() as session:
             counts = (
@@ -481,7 +481,7 @@ class AssistantAuthRepository:
         now: datetime | None = None,
     ) -> GrantContext:
         """Explicit owner profile upgrade or paid edit, atomically guarded by revision."""
-        from shortlist.server.assistant.budgets import AssistantBudget
+        from shortlist.server.db.assistant_models import AssistantBudget
 
         timestamp = _now(now)
         if expected_revision <= 0 or (paid_enabled is None and max_provider_calls is not None):

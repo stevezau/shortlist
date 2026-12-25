@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import select
 
-from shortlist.server.assistant.budgets import AssistantBudget
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.destinations import (
     DestinationSelection,
@@ -19,6 +18,7 @@ from shortlist.server.assistant_auth.repository import (
     require_current_grant_in_session,
 )
 from shortlist.server.assistant_auth.types import Capability, GrantConstraints, GrantPreset, ResourceSelection
+from shortlist.server.db.assistant_models import AssistantBudget
 from shortlist.server.db.models import Event, Setting
 
 

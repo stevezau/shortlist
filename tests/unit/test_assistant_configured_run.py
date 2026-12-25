@@ -26,7 +26,7 @@ from tests.conftest import make_profile
 def _configured_run(
     state, *, role="manage", provider="openai", dry_run=True, images=False, acquisitions=False, historical_reserved=0
 ):
-    from shortlist.server.assistant.budgets import AssistantBudget
+    from shortlist.server.db.assistant_models import AssistantBudget
 
     with state.sessions() as session:
         session.add(Server(id=1, machine_id="configured", url="http://fake.invalid", owner_account_id=42))
@@ -93,7 +93,7 @@ def test_configured_intent_rejects_every_paid_or_provider_override():
 
 
 def test_manage_configured_run_uses_saved_effects_without_spending_legacy_quota(run_env):
-    from shortlist.server.assistant.budgets import AssistantBudget
+    from shortlist.server.db.assistant_models import AssistantBudget
 
     receipt, guard = _configured_run(run_env)
     with run_env.sessions() as session:
@@ -116,8 +116,7 @@ def test_manage_configured_run_uses_saved_effects_without_spending_legacy_quota(
 
 def test_configured_context_sends_normal_provider_request_through_durable_guard(run_env, monkeypatch):
     from shortlist.engine.curator.openai import OpenAICurator
-    from shortlist.server.assistant.budgets import AssistantBudget
-    from shortlist.server.assistant.operation_models import AssistantRunCall
+    from shortlist.server.db.assistant_models import AssistantBudget, AssistantRunCall
 
     receipt, _guard = _configured_run(run_env, historical_reserved=1)
     sdk = MagicMock()
@@ -163,7 +162,7 @@ def test_configured_image_and_acquisition_follow_saved_descriptors_and_per_run_c
 
     from shortlist.engine.models import MediaType, MissingTitle, RequestOutcome
     from shortlist.engine.request_config import resolve_request_config
-    from shortlist.server.assistant.operation_models import AssistantRequestDispatch, AssistantRunCall
+    from shortlist.server.db.assistant_models import AssistantRequestDispatch, AssistantRunCall
 
     receipt, guard = _configured_run(run_env, dry_run=False, images=True, acquisitions=True)
     with run_env.sessions() as session:

@@ -9,7 +9,7 @@ import respx
 from sqlalchemy import select, text
 
 from shortlist.engine.models import ArrTarget, MediaType, MissingTitle, RequestConfig, SeerrTarget
-from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+from shortlist.server.db.assistant_models import AssistantRequestDispatch
 from shortlist.server.db.models import Job, RequestCandidate
 from shortlist.server.services.request_actions import (
     AutomaticRequestGuard,

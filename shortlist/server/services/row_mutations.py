@@ -13,7 +13,9 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from shortlist.engine.placeholders import fill_theme, uses_season, uses_theme
-from shortlist.server.assistant.row_effects import (
+from shortlist.server.db.models import DEFAULT_SLUG, Collection, CollectionAudience, Theme, ThemeHistory
+from shortlist.server.services import poster_service
+from shortlist.server.services.convergence import (
     poster_reset_step,
     privacy_sync_step,
     reconcile_step,
@@ -21,8 +23,6 @@ from shortlist.server.assistant.row_effects import (
     schedule_rebuild_step,
     visibility_step,
 )
-from shortlist.server.db.models import DEFAULT_SLUG, Collection, CollectionAudience, Theme, ThemeHistory
-from shortlist.server.services import poster_service
 from shortlist.server.services.row_changes import (
     POSTER_RESET,
     PRIVACY_SYNC,
