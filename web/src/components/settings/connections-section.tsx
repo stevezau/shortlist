@@ -1,3 +1,4 @@
+import { useMutation } from "@tanstack/react-query";
 import { Compass, Film, Globe, Inbox, Server, Tv, Webhook } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -7,13 +8,17 @@ import {
   TmdbGlyph,
 } from "@/components/brand-glyphs";
 import { ConnectionCard } from "@/components/connection-card";
+import { TestResult } from "@/components/test-result";
+import { Button } from "@/components/ui/button";
 import { NotificationsSection, WebhookAlertsSwitch } from "@/components/settings/notifications-section";
 import { useWebhookAlerts } from "@/components/settings/webhook-alerts";
+import { api } from "@/lib/api";
 import { settingBool, settingString } from "@/lib/format";
+import { plainTestMessage } from "@/lib/plain-test-error";
 import { CURATOR_PROVIDERS, findProvider } from "@/lib/providers";
 import { latestRunChain } from "@/lib/dashboard-status";
 import { useRuns } from "@/lib/queries";
-import { hasExa, hasExternalSearch, hasKeenable, hasSearxng } from "@/lib/sources";
+import { hasExa, hasExternalSearch, hasKeenable, hasNativeWebSearch, hasSearxng } from "@/lib/sources";
 import type { Run, Settings, TestableService } from "@/lib/types";
 
 /** What "Where to search" offers. This card is the only place the backend is chosen; the AI web search
@@ -101,11 +106,11 @@ function providerHint(values: Record<string, string>): string | undefined {
  *
  *  The buttons carry the name only; the trade-off goes in `hint`, shown one line at a time for
  *  whichever depth is selected. Price and caveat inline in the labels would make a row of
- *  six buttons unreadable.
+ *  four buttons unreadable.
  *
  *  The cheap modes are called erratic because they measurably are: on the same two searches
- *  "Balanced" found 13 and 8 usable titles where "Thorough" found 47 and 36, and once returned
- *  nothing at all. Values must match EXA_SEARCH_TYPES on the server. */
+ *  "Auto" found 13 and 8 usable titles where "Deep lite" found 47 and 36, and "Instant" once
+ *  returned nothing at all. Values must match EXA_SEARCH_TYPES on the server. */
 const EXA_SEARCH_TYPES = [
   {
     value: "instant",
@@ -160,6 +165,12 @@ function offers(
   return (values["llm_web.search_provider"] || "native") === backend;
 }
 
+/** Whether the AI provider does the searching itself, which only Claude, GPT and Gemini can. */
+function usesNativeSearch(settings: Settings): boolean {
+  const chosen = settingString(settings, "llm_web.search_provider") || "native";
+  return chosen === "native" && hasNativeWebSearch(settings);
+}
+
 /** What the one Test button probes.
  *
  *  The external backend when one is set up — a bad Exa key is the failure people actually hit — and
@@ -167,10 +178,7 @@ function offers(
  *  probe: the card is built-in only (`searchBuiltInOnly`) and runs no test.
  *
  *  Deliberately never `native_search`: that probe fires a REAL billable web search, and this card
- *  auto-tests on every visit to Settings. The old standalone card could afford it by suppressing
- *  autoTest for exactly that case; one merged card cannot without losing the auto-probe for the
- *  external backends, which is the more useful of the two. The cost is that "your plan may not
- *  allow the web-search tool" is no longer caught until a run. */
+ *  auto-tests on every visit to Settings. `NativeSearchTest` runs it, only when the owner presses it. */
 function testableSearchService(settings: Settings): TestableService {
   const chosen = settingString(settings, "llm_web.search_provider") || "native";
   if (chosen === "exa" && hasExa(settings)) return "exa";
@@ -178,6 +186,26 @@ function testableSearchService(settings: Settings): TestableService {
   if (hasKeenable(settings)) return "keenable";
   // No external backend on file: the useful probe is the AI provider itself.
   return "llm";
+}
+
+/** Runs one real search with the AI provider's own web-search tool, which the card's silent test cannot: a plan
+ *  or model without the tool answers a plain prompt and fails every run. A button, never automatic: it is billed. */
+function NativeSearchTest() {
+  const test = useMutation({ mutationFn: () => api.testConnection("native_search") });
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <Button type="button" variant="outline" size="sm" onClick={() => test.mutate()} loading={test.isPending}>
+          Test web search
+        </Button>
+        <span>Runs one real search, which your AI provider bills.</span>
+      </div>
+      {test.data ? (
+        <TestResult result={{ ...test.data, message: plainTestMessage(test.data, "AI web search") }} />
+      ) : null}
+      {test.isError ? <TestResult error={test.error} /> : null}
+    </div>
+  );
 }
 
 /** The collapsed card's one-line state. Covers BOTH halves the merged card owns, because either
@@ -379,10 +407,15 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           summary={summaries.search}
           builtInOnly={searchBuiltInOnly}
           glyph={<Globe aria-hidden className="text-primary" />}
-          footnote={searchFootnote(
-            settings,
-            lastSearches,
-          )}
+          footnote={
+            usesNativeSearch(settings) ? (
+              <NativeSearchTest
+                key={`${settingString(settings, "curator.provider")}/${settingString(settings, "curator.model")}`}
+              />
+            ) : (
+              searchFootnote(settings, lastSearches)
+            )
+          }
           fields={[
             {
               key: "llm_web.search_provider",

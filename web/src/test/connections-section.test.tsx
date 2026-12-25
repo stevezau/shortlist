@@ -289,6 +289,30 @@ describe("ConnectionsSection", () => {
       expect(probed).toContain("llm");
     });
 
+    it("runs the provider's own search when its button is pressed, and shows what came back", async () => {
+      testConnection.mockImplementation((service: string) =>
+        Promise.resolve(
+          service === "native_search"
+            ? { ok: false, message: "The provider answered, but its web search returned no titles." }
+            : { ok: true, message: "ok" },
+        ),
+      );
+      renderSection({ "curator.provider": "anthropic", "llm_web.search_provider": "native" });
+
+      await userEvent.click(await screen.findByRole("button", { name: "Test web search" }));
+
+      expect(testConnection).toHaveBeenCalledWith("native_search");
+      expect(await screen.findByText(/web search returned no titles/)).toBeInTheDocument();
+      testConnection.mockImplementation(() => Promise.resolve({ ok: true, message: "ok" }));
+    });
+
+    it("offers no web search test when an external backend does the searching", async () => {
+      renderSection({ "curator.provider": "anthropic", "llm_web.search_provider": "searxng" });
+      await waitFor(() => expect(getRuns).toHaveBeenCalled());
+
+      expect(screen.queryByRole("button", { name: "Test web search" })).not.toBeInTheDocument();
+    });
+
     it("does auto-probe an external backend, which is cheap", async () => {
       renderSection({
         "llm_web.search_provider": "searxng",
