@@ -56,7 +56,7 @@ from shortlist.engine.history import (
     group_watches,
     ratings_policy,
 )
-from shortlist.engine.ledger_rows import record_selection
+from shortlist.engine.ledger_rows import SOURCES_UNREADABLE, record_selection
 from shortlist.engine.models import (
     SHARED_SLUG_PREFIX,
     BlockedSeed,
@@ -4535,6 +4535,17 @@ def _row_section_picks(
             logger.info(
                 "{}: row '{}' left as it was — not every request source could be read", user.username, spec.slug
             )
+            for section in targets:
+                record_selection(
+                    policy,
+                    spec,
+                    section,
+                    decision=SOURCES_UNREADABLE,
+                    size=k,
+                    delivered=0,
+                    candidates=0,
+                    pick_order="newest",
+                )
             return None
         section_picks = build_requests_picks(policy, spec, targets, k, ledger, now=_run_now(ctx))
         return _picks_or_remove_empty(policy, spec, targets, section_picks, complete=True)
