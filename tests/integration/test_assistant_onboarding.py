@@ -187,7 +187,8 @@ def test_approved_people_sync_imports_actual_roster_then_completes_setup(tmp_pat
             assert change.requirements["dynamic_rows"] is True
             assert change.requirements["dynamic_libraries"] is True
         install.wire.expect_error(
-            "shortlist_apply_change", {"change_id": planned["change_id"], "idempotency_key": "fresh-unapproved-sync"}
+            "shortlist_apply_change", {"change_id": planned["change_id"], "idempotency_key": "fresh-unapproved-sync"},
+            code="missing_permission",
         )
         assert install.owner.get("/api/users").json() == []
         install.approved_apply(planned["change_id"], "fresh-approved-sync")
@@ -251,6 +252,7 @@ def test_setup_completion_revalidates_readiness_after_exact_owner_approval(tmp_p
                 "change_id": completion["change_id"],
                 "idempotency_key": "stale-completion-apply",
             },
+            code="invalid_selection",
         )
         assert install.owner.get("/api/setup/state").json()["completed"] is False
 
