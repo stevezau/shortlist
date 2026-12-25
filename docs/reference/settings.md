@@ -336,13 +336,12 @@ slug is unique and never changes. See [Seasonal rows](../guides/rows/seasonal.md
 
 ## API access
 
-The API requires the owner session, apart from the few routes that
-[answer without a login](../guides/security.md#login-and-api-access). Changes made with the owner
-session also need the `x-shortlist-csrf: 1` header.
+[Who can call what](api.md#who-can-call-what) lists what each route needs. Changes made with the owner
+session need the `x-shortlist-csrf: 1` header.
 
 For scripting, generate an owner token in Settings → System → API access (or
-`POST /api/system/api-token`) and send it as `Authorization: Bearer <token>`. It grants the same
-owner-level access as the browser session and needs no CSRF header. The token is stored encrypted and
+`POST /api/system/api-token`) and send it as `Authorization: Bearer <token>`. It needs no CSRF header,
+and the browser-only routes refuse it. The token is stored encrypted and
 stays revealable to the owner in the Settings card and `GET /api/system/api-token`. It never appears in
 `GET /api/settings`. Regenerating or revoking it (`DELETE /api/system/api-token`) invalidates the old
 token immediately.
