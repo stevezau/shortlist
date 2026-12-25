@@ -195,6 +195,11 @@ def _guard(function):
     return wrapped
 
 
+def _run_kind(who) -> str:
+    """Which run policy a connection's runs follow, so a preview and the real run can never differ."""
+    return "configured_run" if who.constraints.basic_access_v1 == "manage" else "run"
+
+
 def register_tools(server: MCPServer, state) -> None:
     """Register concrete named operations. No tool can dispatch an arbitrary API or job."""
     discovery = DiscoveryService(state)
@@ -556,26 +561,25 @@ def register_tools(server: MCPServer, state) -> None:
         "shortlist_plan_run",
         "Prepare one run using saved Shortlist rows, people and provider settings. Even a dry run can "
         "contact configured services and incur provider charges. Shared rows need the complete eligible "
-        "roster. Nothing runs until the exact plan is applied. Manage Shortlist access is required.",
+        "roster. Nothing runs until the exact plan is applied. Needs Manage Shortlist or a connection granted runs.",
         read_only=False,
     )
     def plan_run(request: ConfiguredRunIntent) -> ToolResult:
         who = principal()
-        kind = "configured_run" if who.constraints.basic_access_v1 == "manage" else "run"
-        return planned(who, kind, request.model_dump(mode="json"))
+        return planned(who, _run_kind(who), request.model_dump(mode="json"))
 
     @tool(
         "shortlist_preview_row",
         "Prepare a dry run for one saved row and explicit people. The plan itself makes no provider "
         "or Plex call; applying it may contact configured services and incur provider charges. "
-        "Manage Shortlist access is required.",
+        "Needs Manage Shortlist or a connection granted runs.",
         read_only=False,
     )
     def preview_row(request: PreviewRowInput) -> ToolResult:
         who = principal()
         return planned(
             who,
-            "configured_run" if who.constraints.basic_access_v1 == "manage" else "run",
+            _run_kind(who),
             {
                 "row_ids": [request.row_id],
                 **request.model_dump(mode="json", exclude={"row_id"}),
