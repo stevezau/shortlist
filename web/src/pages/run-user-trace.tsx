@@ -87,21 +87,11 @@ import type {
   TraceWatch,
   TraceWeb,
   TraceSelection,
+  TraceWatchlistTitle,
 } from "@/lib/types";
 import { coarseHitArea } from "@/lib/hit-area";
 import { cn } from "@/lib/utils";
 import { personName } from "@/lib/user-names";
-
-/** One saved title a watchlist row considered (`engine/watchlist_row.py`). */
-interface TraceWatchlistTitle {
-  tmdb_id: number;
-  media_type: "movie" | "show";
-  title: string;
-  /** A requests row's vocabulary — see {@link requestResultLabel}. */
-  result: string;
-}
-
-type SelectionEntry = TraceSelection & { watchlist?: TraceWatchlistTitle[] };
 
 /** Rows filled from a list Shortlist already holds. Nothing is searched for or ranked for them. */
 const LEDGER_DECISIONS: ReadonlySet<TraceSelection["decision"]> = new Set(["requests", "watchlist"]);
@@ -746,7 +736,7 @@ function LibraryFlow({
   lib: LibraryView;
   userId?: number;
   ratings?: TraceRatings;
-  selection?: SelectionEntry[];
+  selection?: TraceSelection[];
   rowWindows?: Record<string, number>;
   /** Row slug → the row's configured name, so the shortlist and delivery lines can name a row the
    *  way the owner does rather than by its slug. Empty is safe: the slug is the fallback. */
@@ -980,7 +970,8 @@ function LibraryFlow({
   const steps: FlowStepDef[] = defs.map((def, i) => ({ ...def, n: i + 1 }));
 
   const stepPicker = useRef<HTMLLabelElement>(null);
-  const active = useScrollSpy(steps.map((s) => s.id), stepPicker);
+  // A pixel of slack: a jump lands on the line, give or take a fraction.
+  const active = useScrollSpy(steps.map((s) => s.id), () => traceReadingLine(stepPicker.current) + 1);
   const highlight = useRef<{ section: HTMLElement; timer: ReturnType<typeof setTimeout> } | null>(null);
   useEffect(() => () => {
     if (highlight.current) {
