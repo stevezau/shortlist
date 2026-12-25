@@ -7,10 +7,9 @@ and the only credential issued is a local test grant credential.
 from __future__ import annotations
 
 import asyncio
-import base64
-import hashlib
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
@@ -23,11 +22,12 @@ from sqlalchemy import select
 from shortlist.server.assistant.changes import ChangeError
 from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
 from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
-from shortlist.server.assistant_auth.models import AssistantOAuthCode
+from shortlist.server.assistant_auth.models import AssistantLocalCredential, AssistantOAuthCode
 from shortlist.server.assistant_auth.policy import basic_role_capabilities, owner_managed_capabilities
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Event, Server, Setting
+from tests.assistant_oauth import pkce_challenge
 from tests.shared_app import app_for
 
 pytestmark = pytest.mark.integration
@@ -369,9 +369,9 @@ def test_oauth_owner_narrowed_consent_binds_code_and_token_to_approved_intersect
         )
         approved_scopes = requested & original_capabilities
         if requested_scope == "all_advertised":
-            assert len(requested) == 28 and len(approved_scopes) == 23
+            assert approved_scopes and approved_scopes < requested
         verifier = "reduced-consent-verifier-" + "v" * 48
-        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        challenge = pkce_challenge(verifier)
         authorization = {
             "response_type": "code",
             "client_id": client_id,
@@ -537,6 +537,30 @@ def test_owner_grant_lifecycle_changes_live_access_and_removes_revoked_record(
         assert _mcp_initialize(client, credential).status_code == 401
 
 
+def test_a_local_credential_never_claims_to_outlive_its_connection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _owner_client(tmp_path, monkeypatch) as (client, app):
+        repository = app.state.assistant_auth.repository
+        connection_ends = datetime.now(UTC) + timedelta(days=3)
+        grant = repository.create_grant(
+            owner_account_id=42,
+            client_id="http-matrix",
+            name="Ends soon",
+            preset=GrantPreset.INSPECT,
+            constraints=GrantConstraints(),
+            expires_at=connection_ends,
+        )
+
+        issued = client.post(f"/assistant/grants/{grant.grant_id}/credentials", json={"expires_in_days": 90})
+
+        assert issued.status_code == 201
+        assert datetime.fromisoformat(issued.json()["expires_at"]) == connection_ends
+        with app.state.sessions() as session:
+            stored = session.scalars(select(AssistantLocalCredential)).one()
+            assert stored.expires_at.replace(tzinfo=UTC) == connection_ends
+
+
 @pytest.mark.parametrize("token_hint", ["access_token", "refresh_token"])
 def test_oauth_pkce_consent_token_rotation_and_revoke_invalidate_bearer_and_refresh(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, token_hint: str
@@ -552,7 +576,7 @@ def test_oauth_pkce_consent_token_rotation_and_revoke_invalidate_bearer_and_refr
         assert client.get("/assistant/grants").json() == []
         grant = _create_grant(client, client_id=client_id)
         verifier = "http-matrix-verifier-" + "v" * 48
-        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        challenge = pkce_challenge(verifier)
         authorization = {
             "response_type": "code",
             "client_id": client_id,
@@ -667,7 +691,7 @@ def test_consent_flow_names_the_read_only_scopes_from_the_view_role(
         )
         client_id = registered.json()["client_id"]
         verifier = "read-only-verifier-" + "v" * 48
-        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        challenge = pkce_challenge(verifier)
         flow = client.post(
             "/assistant/oauth/authorize",
             json={

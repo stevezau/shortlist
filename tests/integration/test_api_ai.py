@@ -41,14 +41,6 @@ def test_preview_can_try_unsaved_server_text(client: TestClient):
     assert "Any decade. Give up to" in body["system"]
 
 
-def test_exa_without_an_ai_provider_is_inert(client: TestClient):
-    with client.app.state.sessions() as session:
-        store = SettingsStore(session, client.app.state.secrets)
-        store.set("llm_web.search_provider", "exa")
-        store.set("curator.provider", "none")
-    assert client.post(URL, json={}).json()["inert"] is True
-
-
 @pytest.mark.parametrize(
     ("backend", "provider", "inert"),
     [
@@ -60,6 +52,7 @@ def test_exa_without_an_ai_provider_is_inert(client: TestClient):
         # A provider with no search tool of its own: native AI web search never runs (`_web_search_capable`).
         ("native", "openai_compatible", True),
         ("native", "ollama", True),
+        ("exa", "none", True),
         ("exa", "anthropic", False),
         ("exa", "openai_compatible", False),
         ("searxng", "ollama", False),
@@ -87,4 +80,4 @@ def test_preview_writes_nothing(client: TestClient):
 
 def test_preview_needs_the_owner(client: TestClient):
     client.cookies.delete(SESSION_COOKIE)
-    assert client.post(URL, json={}).status_code in (401, 403)
+    assert client.post(URL, json={}).status_code == 401

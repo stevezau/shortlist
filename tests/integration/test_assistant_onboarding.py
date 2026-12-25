@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import socket
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,7 +21,7 @@ from shortlist.server.main import create_app
 from tests.e2e.conftest import _make_fake_tmdb
 from tests.fakes.fake_plex import make_fake_plex, make_fake_plextv, seed_state
 from tests.integration.conftest import _wait_for_idle_jobs
-from tests.integration.test_assistant_mcp_tool_matrix import McpWire, _port, _wait_for_operation
+from tests.integration.test_assistant_mcp_tool_matrix import McpWire, _idle_watch_stream, _wait_for_operation
 from tests.uvicorn_thread import UvicornThread
 
 pytestmark = pytest.mark.integration
@@ -48,6 +49,9 @@ class FreshInstallation:
         applied = self.call("shortlist_apply_change", {"change_id": change_id, "idempotency_key": key})["data"]
         operation = _wait_for_operation(self.wire, applied["operation_id"])
         assert operation["status"] == "completed", operation
+        # The roster sync queues a privacy pass that merges group excludes into every filter. A test that leaves,
+        # or changes the fake servers, while it runs pulls them out from under it.
+        _wait_for_idle_jobs(self.app)
         return operation
 
 
@@ -55,33 +59,39 @@ class FreshInstallation:
 def fresh_installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """The product creates its defaults; even owner identity and grants are established over HTTP."""
     plex = seed_state()
-    pms = UvicornThread(make_fake_plex(plex), _port())
-    tv = UvicornThread(make_fake_plextv(plex), _port())
-    tmdb = UvicornThread(_make_fake_tmdb(plex), _port())
+    pms = UvicornThread(make_fake_plex(plex))
+    tv = UvicornThread(make_fake_plextv(plex))
+    tmdb = UvicornThread(_make_fake_tmdb(plex))
     servers = [pms, tv, tmdb]
-    for server, health in ((pms, "/identity"), (tv, "/api/users"), (tmdb, "/configuration")):
-        server.start()
-        server.wait_until_up(health)
-    plex.pms_url = f"http://127.0.0.1:{pms.port}"
-    tv_url = f"http://127.0.0.1:{tv.port}"
-    for target in (
-        "shortlist.engine.clients.plextv.PLEXTV",
-        "shortlist.server.auth.PLEXTV",
-        "shortlist.server.api.setup.PLEXTV",
-        "shortlist.server.services.setup_probe.PLEXTV",
-    ):
-        monkeypatch.setattr(target, tv_url)
-    monkeypatch.setattr("shortlist.engine.clients.tmdb.API", f"http://127.0.0.1:{tmdb.port}")
-    number = _port()
-    base_url = f"http://127.0.0.1:{number}"
-    monkeypatch.setenv("SHORTLIST_MCP_URL", base_url + "/mcp")
-    monkeypatch.delenv("APP_BASE_PATH", raising=False)
-    app = create_app(config_dir=tmp_path)
-    runtime = UvicornThread(app, number)
-    servers.append(runtime)
-    runtime.start()
-    runtime.wait_until_up("/api/system/health")
+    # Bound now and handed to the app's server: the port is in the app's environment before the app exists, and a
+    # port that was only looked up could be taken by another worker in between.
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    base_url = f"http://127.0.0.1:{sock.getsockname()[1]}"
     try:
+        for server, health in ((pms, "/identity"), (tv, "/api/users"), (tmdb, "/configuration")):
+            server.start()
+            server.wait_until_up(health)
+        plex.pms_url = f"http://127.0.0.1:{pms.port}"
+        tv_url = f"http://127.0.0.1:{tv.port}"
+        for target in (
+            "shortlist.engine.clients.plextv.PLEXTV",
+            "shortlist.server.auth.PLEXTV",
+            "shortlist.server.api.setup.PLEXTV",
+            "shortlist.server.services.setup_probe.PLEXTV",
+        ):
+            monkeypatch.setattr(target, tv_url)
+        monkeypatch.setattr("shortlist.engine.clients.tmdb.API", f"http://127.0.0.1:{tmdb.port}")
+        monkeypatch.setenv("SHORTLIST_MCP_URL", base_url + "/mcp")
+        monkeypatch.delenv("APP_BASE_PATH", raising=False)
+        monkeypatch.setattr("shortlist.server.main._start_watch_stream", _idle_watch_stream)
+        app = create_app(config_dir=tmp_path)
+        runtime = UvicornThread(app, sock=sock)
+        servers.append(runtime)
+        runtime.start()
+        runtime.wait_until_up("/api/system/health")
+        # A scheduled job firing mid-test would change the job counts the tests assert.
+        app.state.scheduler.pause()
         with httpx.Client(base_url=base_url, headers={CSRF_HEADER: "1"}, timeout=60) as owner:
             assert owner.get("/api/setup/state").json() == {"step": 0, "state": {}, "completed": False}
             pin = owner.post("/api/auth/pin")
@@ -124,6 +134,7 @@ def fresh_installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     finally:
         for server in reversed(servers):
             server.stop()
+        sock.close()
 
 
 def test_fresh_status_distinguishes_credentials_roster_and_wizard_completion(tmp_path, monkeypatch):
@@ -202,9 +213,6 @@ def test_approved_people_sync_imports_actual_roster_then_completes_setup(tmp_pat
         assert final["ready"] is True and final["setup_completed"] is True
         with install.app.state.sessions() as session:
             assert len(session.scalars(select(Job).where(Job.kind == "sync.users")).all()) == 1
-        # The roster sync queues a privacy pass that now merges group excludes into every filter. Leaving while it
-        # runs stops the fake servers under it and tears the database down with a session still open.
-        _wait_for_idle_jobs(install.app)
 
 
 def test_setup_completion_cannot_mark_fresh_unready_installation_complete(tmp_path, monkeypatch):

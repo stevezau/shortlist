@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -255,10 +256,27 @@ def test_old_unapplied_changes_are_pruned_but_applied_and_recent_ones_are_kept(t
 def test_unused_clients_expire_but_clients_with_a_grant_code_or_token_stay(tmp_path) -> None:
     with _env(tmp_path) as env:
         old = NOW - UNUSED_CLIENT_TTL - timedelta(hours=1)
-        for client_id in ("spam", "used-client", "has-token"):
+        for client_id in ("spam", "used-client", "has-token", "has-code"):
             _client(env.repository, client_id, created=old)
         _client(env.repository, "fresh", created=NOW - timedelta(hours=1))
         _token(env, suffix="t", client_id="has-token", issued=NOW, refresh_expires=NOW + timedelta(days=30))
+        with env.sessions() as session:
+            session.add(
+                AssistantOAuthCode(
+                    code_digest="c".ljust(64, "0"),
+                    grant_id=env.grant.grant_id,
+                    owner_account_id=42,
+                    client_id="has-code",
+                    redirect_uri=REDIRECT,
+                    resource=RESOURCE,
+                    scope="instance.read",
+                    code_challenge="c" * 43,
+                    code_challenge_method="S256",
+                    created_at=NOW,
+                    expires_at=NOW + timedelta(minutes=4),
+                )
+            )
+            session.commit()
 
         assert env.repository.expire_unused_oauth_clients(now=NOW) == 1
 
@@ -266,6 +284,7 @@ def test_unused_clients_expire_but_clients_with_a_grant_code_or_token_stay(tmp_p
             assert {row.client_id for row in session.query(AssistantOAuthClient)} == {
                 "used-client",
                 "has-token",
+                "has-code",
                 "fresh",
             }
 
@@ -307,7 +326,7 @@ def test_register_reclaims_unused_clients_when_the_cap_is_reached(tmp_path, monk
 
     with _env(tmp_path) as env:
         monkeypatch.setattr(routes, "_MAX_OAUTH_CLIENTS", 3)
-        monkeypatch.setattr(routes, "_REGISTRATION_HITS", routes.deque())
+        monkeypatch.setattr(routes, "_REGISTRATION_HITS", routes.SlidingWindow(30, 60))
         old = NOW - UNUSED_CLIENT_TTL - timedelta(hours=1)
         for index in range(3):
             _client(env.repository, f"spam-{index}", created=old)
@@ -327,12 +346,9 @@ def test_register_reclaims_unused_clients_when_the_cap_is_reached(tmp_path, monk
         # A cap full of RECENT clients still refuses: only genuinely unused, aged ones are reclaimed.
         for index in range(2):
             _client(env.repository, f"recent-{index}", created=NOW)
-        try:
+        with pytest.raises(HTTPException) as refused:
             register(SimpleNamespace(), body)
-        except HTTPException as error:
-            assert error.status_code == 429
-        else:
-            raise AssertionError("registration beyond the cap was accepted")
+        assert refused.value.status_code == 429
 
 
 def test_the_maintenance_prune_job_sweeps_assistant_state(tmp_path) -> None:

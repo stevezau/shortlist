@@ -5,7 +5,7 @@ from __future__ import annotations
 import secrets
 from collections.abc import Iterable
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
@@ -55,6 +55,17 @@ class GrantRemovalConflict(ValueError):
 
 def _now(value: datetime | None) -> datetime:
     return value or datetime.now(UTC)
+
+
+# A minute is enough to show when a connection was last used, and it keeps a busy client's reads from each taking
+# SQLite's write lock.
+_LAST_USED_RESOLUTION = timedelta(minutes=1)
+
+
+def _note_use(now: datetime, *records) -> None:
+    for record in records:
+        if record.last_used_at is None or now - as_utc(record.last_used_at) >= _LAST_USED_RESOLUTION:
+            record.last_used_at = now
 
 
 def _opaque_id(prefix: str) -> str:
@@ -134,16 +145,10 @@ def _effective_grant_context(session: Session, row: AssistantGrant) -> GrantCont
     from shortlist.server.catalogs.settings import get_settings_catalog
 
     constraints = replace(
-        context.constraints,
-        row_ids=frozenset(),
-        library_keys=frozenset(),
+        context.constraints.covering_all_resources(),
         setting_groups=frozenset(setting.group.value for setting in get_settings_catalog()),
         destination_ids=frozenset(choice.destination_id for choice in configured_destinations(session)),
-        include_future_rows=True,
-        include_future_people=True,
-        include_future_libraries=True,
         max_batch_size=None,
-        max_work_per_operation=None,
     )
     return replace(context, constraints=constraints)
 
@@ -209,21 +214,7 @@ def grant_created_rows_in_session(
         return current
     row = session.get(AssistantGrant, principal.grant_id)
     constraints = current.constraints
-    updated_constraints = GrantConstraints(
-        row_ids=constraints.row_ids | created,
-        person_ids=constraints.person_ids,
-        library_keys=constraints.library_keys,
-        setting_groups=constraints.setting_groups,
-        destination_ids=constraints.destination_ids,
-        include_future_rows=constraints.include_future_rows,
-        include_future_people=constraints.include_future_people,
-        include_future_libraries=constraints.include_future_libraries,
-        max_batch_size=constraints.max_batch_size,
-        max_work_per_operation=constraints.max_work_per_operation,
-        max_provider_calls=constraints.max_provider_calls,
-        owner_managed=constraints.owner_managed,
-    )
-    row.constraints = updated_constraints.as_dict()
+    row.constraints = replace(constraints, row_ids=constraints.row_ids | created).as_dict()
     row.revision += 1
     row.updated_at = _now(now)
     session.flush()
@@ -251,7 +242,6 @@ class AssistantAuthRepository:
         selected_destinations: list[DestinationSelection] | None = None,
         expires_at: datetime | None = None,
         now: datetime | None = None,
-        session: Session | None = None,
     ) -> GrantContext:
         """Create a named grant; callers must already have browser owner consent."""
         values = set(capabilities_for_preset(preset) if capabilities is None else capabilities)
@@ -264,17 +254,10 @@ class AssistantAuthRepository:
                 profile = owner_managed_capabilities(paid=constraints.max_provider_calls > 0)
                 values = profile if capabilities is None else profile & values
             constraints = replace(
-                constraints,
-                row_ids=frozenset(),
-                person_ids=frozenset(),
-                library_keys=frozenset(),
+                constraints.covering_all_resources(),
                 setting_groups=frozenset(),
                 destination_ids=frozenset(),
-                include_future_rows=True,
-                include_future_people=True,
-                include_future_libraries=True,
                 max_batch_size=None,
-                max_work_per_operation=None,
             )
         if not ASSISTANT_CAPABILITIES.issuperset(values):
             raise AuthorizationDenied("owner secrets and grant administration cannot be delegated")
@@ -292,65 +275,16 @@ class AssistantAuthRepository:
             updated_at=timestamp,
             expires_at=as_utc(expires_at).astimezone(UTC) if expires_at is not None else None,
         )
-        if session is not None:
+        with self.sessions() as session:
             validate_selected_destinations(session, selected_destinations or [], set(constraints.destination_ids))
             session.add(row)
-            session.flush()
+            session.commit()
             return _effective_grant_context(session, row)
-        with self.sessions() as owned:
-            validate_selected_destinations(owned, selected_destinations or [], set(constraints.destination_ids))
-            owned.add(row)
-            owned.commit()
-            return _effective_grant_context(owned, row)
 
-    def get_grant_context(
-        self,
-        grant_id: str,
-        *,
-        now: datetime | None = None,
-        session: Session | None = None,
-    ) -> GrantContext | None:
+    def get_grant_context(self, grant_id: str, *, now: datetime | None = None) -> GrantContext | None:
         """Load an active grant."""
-        if session is not None:
+        with self.sessions() as session:
             return self._active_context(session, session.get(AssistantGrant, grant_id), _now(now))
-        with self.sessions() as owned:
-            return self._active_context(owned, owned.get(AssistantGrant, grant_id), _now(now))
-
-    def require_current_grant_in_session(
-        self,
-        session: Session,
-        principal: GrantContext | StoredGrantIdentity,
-        *,
-        now: datetime | None = None,
-        check_revision: bool = True,
-        current_owner_account_id: int | None = None,
-    ) -> GrantContext:
-        """Repository-bound form of :func:`require_current_grant_in_session`."""
-        return require_current_grant_in_session(
-            session,
-            principal,
-            now=now,
-            check_revision=check_revision,
-            current_owner_account_id=current_owner_account_id,
-        )
-
-    def grant_created_rows_in_session(
-        self,
-        session: Session,
-        principal: GrantContext,
-        row_ids: Iterable[int],
-        *,
-        now: datetime | None = None,
-        approved_creation: bool = False,
-    ) -> GrantContext:
-        """Repository-bound form of :func:`grant_created_rows_in_session`."""
-        return grant_created_rows_in_session(
-            session,
-            principal,
-            row_ids,
-            now=now,
-            approved_creation=approved_creation,
-        )
 
     def list_grant_summaries(self, owner_account_id: int) -> list[GrantSummary]:
         """List owner-visible status without returning credential bodies or digests."""
@@ -425,11 +359,7 @@ class AssistantAuthRepository:
 
         timestamp = _now(now)
         with self.sessions() as session:
-            row = session.get(AssistantGrant, grant_id)
-            if row is None or row.owner_account_id != owner_account_id:
-                raise GrantUpdateNotFound("assistant grant not found")
-            if self._active_context(session, row, timestamp) is None or row.revision != expected_revision:
-                raise GrantUpdateConflict("assistant grant changed, expired, or was revoked")
+            row = self._owned_active_grant(session, grant_id, owner_account_id, expected_revision, timestamp)
 
             current_constraints = GrantConstraints.from_dict(row.constraints)
             if current_constraints.basic_access_v1 is not None:
@@ -484,26 +414,16 @@ class AssistantAuthRepository:
         """Atomically convert one legacy grant to the all-people access model."""
         timestamp = _now(now)
         with self.sessions() as session:
-            row = session.get(AssistantGrant, grant_id)
-            if row is None or row.owner_account_id != owner_account_id:
-                raise GrantUpdateNotFound("assistant grant not found")
-            if self._active_context(session, row, timestamp) is None or row.revision != expected_revision:
-                raise GrantUpdateConflict("assistant grant changed, expired, or was revoked")
+            row = self._owned_active_grant(session, grant_id, owner_account_id, expected_revision, timestamp)
             current = GrantConstraints.from_dict(row.constraints)
             if not current.requires_access_approval:
                 raise GrantUpdateConflict("assistant grant already has updated access")
             updated = GrantConstraints(
-                row_ids=frozenset(),
-                library_keys=frozenset(),
                 setting_groups=current.setting_groups,
                 destination_ids=current.destination_ids,
-                include_future_rows=True,
-                include_future_libraries=True,
                 max_batch_size=current.max_batch_size,
-                max_work_per_operation=None,
                 max_provider_calls=current.max_provider_calls,
-                include_future_people=True,
-            )
+            ).covering_all_resources()
             _apply_revisioned_update(
                 session,
                 grant_id=grant_id,
@@ -540,11 +460,7 @@ class AssistantAuthRepository:
         if paid_enabled is False and max_provider_calls not in (None, 0):
             raise ValueError("turning paid calls off requires a zero allowance")
         with self.sessions() as session:
-            row = session.get(AssistantGrant, grant_id)
-            if row is None or row.owner_account_id != owner_account_id:
-                raise GrantUpdateNotFound("assistant grant not found")
-            if self._active_context(session, row, timestamp) is None or row.revision != expected_revision:
-                raise GrantUpdateConflict("assistant grant changed, expired, or was revoked")
+            row = self._owned_active_grant(session, grant_id, owner_account_id, expected_revision, timestamp)
             current = GrantConstraints.from_dict(row.constraints)
             if current.basic_access_v1 is not None:
                 raise GrantUpdateConflict("change this connection's access role instead")
@@ -565,18 +481,7 @@ class AssistantAuthRepository:
             if upgrade:
                 paid_before = Capability.AI_GENERATE in values
                 values = owner_managed_capabilities(paid=paid_before)
-                current = replace(
-                    current,
-                    row_ids=frozenset(),
-                    person_ids=frozenset(),
-                    library_keys=frozenset(),
-                    include_future_rows=True,
-                    include_future_people=True,
-                    include_future_libraries=True,
-                    max_batch_size=None,
-                    max_work_per_operation=None,
-                    owner_managed=True,
-                )
+                current = replace(current.covering_all_resources(), max_batch_size=None, owner_managed=True)
             if paid_enabled is not None:
                 if paid_enabled:
                     values.add(Capability.AI_GENERATE)
@@ -617,24 +522,13 @@ class AssistantAuthRepository:
             raise ValueError("expected revision must be positive")
         timestamp = _now(now)
         with self.sessions() as session:
-            row = session.get(AssistantGrant, grant_id)
-            if row is None or row.owner_account_id != owner_account_id:
-                raise GrantUpdateNotFound("assistant grant not found")
-            if self._active_context(session, row, timestamp) is None or row.revision != expected_revision:
-                raise GrantUpdateConflict("assistant grant changed, expired, or was revoked")
+            row = self._owned_active_grant(session, grant_id, owner_account_id, expected_revision, timestamp)
             current = GrantConstraints.from_dict(row.constraints)
             updated = replace(
-                current,
-                row_ids=frozenset(),
-                person_ids=frozenset(),
-                library_keys=frozenset(),
+                current.covering_all_resources(),
                 setting_groups=frozenset(),
                 destination_ids=frozenset(),
-                include_future_rows=True,
-                include_future_people=True,
-                include_future_libraries=True,
                 max_batch_size=None,
-                max_work_per_operation=None,
                 owner_managed=True,
                 basic_access_v1=access_role,
             )
@@ -763,9 +657,7 @@ class AssistantAuthRepository:
             context = self._active_context(session, session.get(AssistantGrant, row.grant_id), timestamp)
             if context is None:
                 return None
-            row.last_used_at = timestamp
-            grant = session.get(AssistantGrant, row.grant_id)
-            grant.last_used_at = timestamp
+            _note_use(timestamp, row, session.get(AssistantGrant, row.grant_id))
             session.commit()
             return context
 
@@ -893,10 +785,10 @@ class AssistantAuthRepository:
             return consumed
 
     def get_oauth_client(self, client_id: str) -> AssistantOAuthClient | None:
-        """Load an enabled OAuth client."""
+        """Load a registered OAuth client."""
         with self.sessions() as session:
             row = session.get(AssistantOAuthClient, client_id)
-            if row is None or row.disabled_at is not None:
+            if row is None:
                 return None
             session.expunge(row)
             return row
@@ -1017,8 +909,7 @@ class AssistantAuthRepository:
             grant = self._active_context(session, session.get(AssistantGrant, token.grant_id), now)
             if grant is None or token.client_id != grant.client_id:
                 return None
-            token.last_used_at = now
-            session.get(AssistantGrant, token.grant_id).last_used_at = now
+            _note_use(now, token, session.get(AssistantGrant, token.grant_id))
             session.commit()
             return VerifiedOAuthToken(
                 grant=grant,
@@ -1042,15 +933,13 @@ class AssistantAuthRepository:
                 session.expunge(row)
             return row
 
-    def find_oauth_token(self, raw_token: str, *, client_id: str | None = None) -> AssistantOAuthToken | None:
+    def find_oauth_token(self, raw_token: str) -> AssistantOAuthToken | None:
         """Load either token kind for Authlib's revocation endpoint."""
         digest = self.hasher.digest(raw_token)
         with self.sessions() as session:
             statement = select(AssistantOAuthToken).where(
                 or_(AssistantOAuthToken.access_digest == digest, AssistantOAuthToken.refresh_digest == digest)
             )
-            if client_id is not None:
-                statement = statement.where(AssistantOAuthToken.client_id == client_id)
             row = session.scalar(statement)
             if row is not None:
                 session.expunge(row)
@@ -1107,6 +996,17 @@ class AssistantAuthRepository:
                 token.access_revoked_at = now
             session.commit()
             return True
+
+    def _owned_active_grant(
+        self, session: Session, grant_id: str, owner_account_id: int, expected_revision: int, now: datetime
+    ) -> AssistantGrant:
+        """The grant an owner is editing: theirs, still active, and unchanged since they read it."""
+        row = session.get(AssistantGrant, grant_id)
+        if row is None or row.owner_account_id != owner_account_id:
+            raise GrantUpdateNotFound("assistant grant not found")
+        if self._active_context(session, row, now) is None or row.revision != expected_revision:
+            raise GrantUpdateConflict("assistant grant changed, expired, or was revoked")
+        return row
 
     @staticmethod
     def _active_context(session: Session, row: AssistantGrant | None, now: datetime) -> GrantContext | None:

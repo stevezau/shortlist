@@ -1,19 +1,23 @@
 """Assistant row intents are strict, catalog-backed and transaction-owned."""
 
+import sqlite3
+from contextlib import closing
 from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import create_engine
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.assistant.changes import ChangeService
-from shortlist.server.assistant.row_adapter import RowAdapter, RowIntent
-from shortlist.server.assistant_auth import GrantConstraints, GrantPreset
+from shortlist.server.assistant.row_adapter import _COSMETIC_FIELDS, RowAdapter, RowIntent, _affects_recurrence
+from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
 from shortlist.server.db.models import Collection, Event, Server
+from shortlist.server.services.row_editing import CollectionIn
 from shortlist.server.services.secrets import SecretBox
+from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import create_schema, disposing_engine
 
 
@@ -24,39 +28,35 @@ def test_row_intent_rejects_ambiguous_or_unknown_shapes():
         RowIntent.model_validate({"action": "create", "template_id": "picked-for-you", "values": {"mystery": 1}})
 
 
-def test_catalog_create_defaults_disabled_and_is_rollback_safe():
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        adapter = RowAdapter(SimpleNamespace(secrets=None))
-        intent = {"action": "create", "template_id": "picked-for-you", "values": {"name": "Quiet picks"}}
-        with Session(engine) as session:
-            plan = adapter.prepare(session, intent)
-            assert plan.normalized_intent["values"]["enabled"] is False
-            assert "rows.create" in plan.requirements.capabilities
-            assert session.query(Collection).count() == 0
-            result = adapter.apply(session, plan.normalized_intent)
-            assert session.get(Collection, result.created_row_ids[0]).enabled is False
-            session.rollback()
-        with Session(engine) as session:
-            assert session.query(Collection).count() == 0
+def test_catalog_create_defaults_disabled_and_is_rollback_safe(app_sessions):
+    adapter = RowAdapter(SimpleNamespace(secrets=None))
+    intent = {"action": "create", "template_id": "picked-for-you", "values": {"name": "Quiet picks"}}
+    with app_sessions() as session:
+        plan = adapter.prepare(session, intent)
+        assert plan.normalized_intent["values"]["enabled"] is False
+        assert "rows.create" in plan.requirements.capabilities
+        assert session.query(Collection).count() == 0
+        result = adapter.apply(session, plan.normalized_intent)
+        assert session.get(Collection, result.created_row_ids[0]).enabled is False
+        session.rollback()
+    with app_sessions() as session:
+        assert session.query(Collection).count() == 0
 
 
-def test_delete_declares_exact_row_and_ordered_cleanup():
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        adapter = RowAdapter(SimpleNamespace(secrets=None))
-        with Session(engine) as session:
-            row = Collection(slug="shared-picks", name="Shared picks", build="shared")
-            session.add(row)
-            session.commit()
-            plan = adapter.prepare(session, {"action": "delete", "row_id": row.id})
-            assert plan.requirements.row_ids == (row.id,)
-            assert {"rows.delete", "runs.execute", "audiences.write"} <= set(plan.requirements.capabilities)
-            assert [step["kind"] for step in plan.effects[0].payload["steps"]] == [
-                "row.reconcile",
-                "privacy.sync",
-                "schedule.rebuild",
-            ]
+def test_delete_declares_exact_row_and_ordered_cleanup(app_sessions):
+    adapter = RowAdapter(SimpleNamespace(secrets=None))
+    with app_sessions() as session:
+        row = Collection(slug="shared-picks", name="Shared picks", build="shared")
+        session.add(row)
+        session.commit()
+        plan = adapter.prepare(session, {"action": "delete", "row_id": row.id})
+        assert plan.requirements.row_ids == (row.id,)
+        assert {"rows.delete", "runs.execute", "audiences.write"} <= set(plan.requirements.capabilities)
+        assert [step["kind"] for step in plan.effects[0].payload["steps"]] == [
+            "row.reconcile",
+            "privacy.sync",
+            "schedule.rebuild",
+        ]
 
 
 @pytest.fixture
@@ -125,18 +125,16 @@ def test_nested_row_updates_are_plannable_and_auditable_json(row_change_service,
 
 
 @pytest.fixture
-def recurring_row():
+def recurring_row(app_sessions):
     from shortlist.server.settings_store import SettingsStore
 
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        with Session(engine) as session:
-            row = Collection(slug="paid-picks", name="Paid picks", enabled=True, candidate_sources=["llm_web"])
-            session.add(row)
-            store = SettingsStore(session)
-            store.set_in_transaction("curator.provider", "openai")
-            session.commit()
-            yield session, row, RowAdapter(SimpleNamespace(secrets=None)), store
+    with app_sessions() as session:
+        row = Collection(slug="paid-picks", name="Paid picks", enabled=True, candidate_sources=["llm_web"])
+        session.add(row)
+        store = SettingsStore(session)
+        store.set_in_transaction("curator.provider", "openai")
+        session.commit()
+        yield session, row, RowAdapter(SimpleNamespace(secrets=None)), store
 
 
 @pytest.mark.parametrize(
@@ -211,3 +209,68 @@ def test_pause_is_strict_and_only_valid_on_themed_rows(recurring_row):
         RowIntent(action="update", row_id=row.id, values={"ai_paused": "false"})
     with pytest.raises(ValueError, match="Only an AI row"):
         adapter.prepare(session, {"action": "update", "row_id": row.id, "values": {"ai_paused": True}})
+
+
+def test_current_libraries_are_read_before_the_write_lock_is_taken(tmp_path, monkeypatch):
+    """Plex can take seconds to answer, and every other writer would wait behind BEGIN IMMEDIATE."""
+    database = tmp_path / "rows-lock.db"
+    with disposing_engine(create_engine(f"sqlite:///{database}")) as engine:
+        create_schema(engine)
+        sessions = sessionmaker(engine, expire_on_commit=False)
+        secrets = SecretBox(tmp_path)
+        with sessions() as session:
+            session.add(Server(machine_id="lock", url="http://unused.invalid", token_enc="x", owner_account_id=42))
+            row = Collection(slug="picks", name="Picks", media="movie", library_keys=["1"])
+            session.add(row)
+            store = SettingsStore(session, secrets)
+            store.set_in_transaction("plex.url", "http://plex.test")
+            store.set_in_transaction("plex.token", "made-up-token")
+            session.commit()
+            row_id = row.id
+        reads = []
+
+        class Plex:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def sections(self):
+                with closing(sqlite3.connect(database, timeout=0)) as other_writer:
+                    other_writer.execute("BEGIN IMMEDIATE")
+                    other_writer.rollback()
+                reads.append(True)
+                return [SimpleNamespace(key="1", type="movie"), SimpleNamespace(key="2", type="movie")]
+
+        monkeypatch.setattr("shortlist.server.assistant.row_adapter.PlexClient", Plex)
+        principal = AssistantAuthRepository(
+            sessions, CredentialHasher(b"rows-lock-key-000000000000000000")
+        ).create_grant(
+            owner_account_id=42,
+            client_id="rows-lock",
+            name="Rows lock",
+            preset=GrantPreset.OWNER_AUTOMATION,
+            capabilities={Capability.CHANGES_PREPARE, Capability.ROWS_UPDATE, Capability.RUNS_EXECUTE},
+            constraints=GrantConstraints(owner_managed=True),
+        )
+        service = ChangeService(sessions, {"row": RowAdapter(SimpleNamespace(secrets=secrets))})
+        intent = {"action": "update", "row_id": row_id, "values": {"library_keys": ["1", "2"]}}
+
+        change = service.prepare(principal, "row", intent)
+        service.approve(change["change_id"], owner_account_id=42)
+        service.apply(principal, change["change_id"], "widen")
+
+        assert len(reads) == 2
+        with sessions() as session:
+            assert session.get(Collection, row_id).library_keys == ["1", "2"]
+
+
+def test_renaming_an_active_paid_row_needs_no_new_approval(recurring_row):
+    session, row, adapter, _store = recurring_row
+    plan = adapter.prepare(session, {"action": "update", "row_id": row.id, "values": {"name": "Evening picks"}})
+    assert not plan.requirements.requires_approval
+    assert "ai.generate" not in plan.requirements.capabilities
+
+
+def test_a_row_field_nobody_has_classified_is_taken_to_change_what_is_built():
+    assert _affects_recurrence({"a_field_added_later"})
+    assert not _affects_recurrence(set(_COSMETIC_FIELDS))
+    assert set(CollectionIn.model_fields) >= _COSMETIC_FIELDS

@@ -78,9 +78,10 @@ def test_sqlite_expiry_keeps_utc_meaning_through_sdk_guard(tmp_path, monkeypatch
                 else:
                     assert token is not None
                     assert authenticated is not None
-                    if credential_kind != "local_credential":
-                        actual_expiry = token.expires_at
-                        assert actual_expiry == int(expires_at.timestamp())
+                    # The verifier reports the grant's expiry, and this grant has none when only the credential
+                    # expires: the repository enforces the credential's own.
+                    expected = None if credential_kind == "local_credential" else int(expires_at.timestamp())
+                    assert token.expires_at == expected
             finally:
                 process_timezone.undo()
                 time.tzset()

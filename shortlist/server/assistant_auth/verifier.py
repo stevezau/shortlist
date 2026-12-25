@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime
 
@@ -23,6 +24,10 @@ class AssistantTokenVerifier(TokenVerifier):
 
     async def verify_token(self, token: str) -> AccessToken | None:
         """Return MCP token facts only after every server-side binding passes."""
+        # Checking a token reads and writes SQLite, which can wait on a lock.
+        return await asyncio.to_thread(self._verify, token)
+
+    def _verify(self, token: str) -> AccessToken | None:
         verified = self.oauth.verify_access_token(token)
         if verified is None:
             local_grant = self.oauth.repository.authenticate_local_credential(token)

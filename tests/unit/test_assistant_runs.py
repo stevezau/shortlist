@@ -2,6 +2,8 @@
 
 # ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 
+from unittest.mock import MagicMock
+
 import pytest
 
 from shortlist.server.assistant.changes import ChangeError
@@ -321,3 +323,91 @@ def test_disabling_assistant_access_stops_queued_runs_before_execution(run_env, 
         assert "assistant_handoff_at" not in run.stats
         if stage == "dispatch":
             assert run.status == "aborted"
+
+
+@pytest.mark.parametrize(("call_status", "expected"), [(None, "completed"), ("external_started", "outcome_unknown")])
+def test_an_operation_whose_run_history_was_removed_is_judged_by_its_ledgers(run_env, call_status, expected):
+    from shortlist.server.assistant.operation_models import AssistantRunCall
+    from shortlist.server.db.models import Run
+
+    principal, service, receipt = _authorized_run(run_env)
+    run_id = receipt["result"]["run_id"]
+    with run_env.sessions() as session:
+        if call_status:
+            session.add(
+                AssistantRunCall(
+                    run_id=run_id,
+                    operation_id=receipt["operation_id"],
+                    kind="completion",
+                    provider="openai",
+                    destination="https://api.openai.com/v1",
+                    model="test-model",
+                    output_tokens=128,
+                    status=call_status,
+                )
+            )
+        session.delete(session.get(Run, run_id))
+        session.commit()
+
+    view = service.get_operation(principal, receipt["operation_id"])
+
+    assert (view["status"], view["run_record"]) == (expected, "removed")
+
+
+@pytest.mark.parametrize(
+    ("run_status", "stats", "expected"),
+    [
+        ("ok", {}, "ok"),
+        ("error", {"assistant_stop_reason": "budget_exceeded"}, "partially_applied"),
+        ("ok", {"assistant_outcome_unknown": True}, "outcome_unknown"),
+    ],
+)
+def test_a_run_outcome_says_when_external_work_was_cut_short(run_status, stats, expected):
+    from shortlist.server.assistant.run_spend import run_outcome_status
+    from shortlist.server.db.models import Run
+
+    usage = {"outcome_unknown": False, "stopped": False}
+
+    assert run_outcome_status(Run(status=run_status, stats=stats), usage) == expected
+
+
+def _cancel_through_the_tool(run_env, monkeypatch, *, lost_capability):
+    """Apply a run, narrow the connection, then call the cancel tool as that connection."""
+    import asyncio
+
+    from mcp.server.mcpserver import MCPServer
+
+    from shortlist.server.assistant import tools
+    from shortlist.server.assistant_auth import StoredGrantIdentity
+    from shortlist.server.assistant_auth.models import AssistantGrant
+
+    _principal, service, receipt = _authorized_run(run_env)
+    with run_env.sessions() as session:
+        grant = session.get(AssistantGrant, "grant-run")
+        grant.capabilities = [name for name in grant.capabilities if name != lost_capability]
+        grant.revision += 1
+        session.commit()
+    narrowed = StoredGrantIdentity(grant_id="grant-run", client_id="test", owner_account_id=42, revision=2)
+    monkeypatch.setattr(tools, "resolve_mcp_principal", lambda _repository: narrowed)
+    run_env.assistant_changes = service
+    run_env.assistant_auth = MagicMock()
+    server = MCPServer("test")
+    tools.register_tools(server, run_env)
+    operation = {"request": {"operation_id": receipt["operation_id"]}}
+    return receipt, asyncio.run(server.call_tool("shortlist_cancel_operation", operation))
+
+
+def test_a_run_is_cancelled_though_its_receipt_details_are_withheld(run_env, monkeypatch):
+    from shortlist.server.db.models import Run
+
+    receipt, _result = _cancel_through_the_tool(run_env, monkeypatch, lost_capability="history.use")
+
+    with run_env.sessions() as session:
+        assert session.get(Run, receipt["result"]["run_id"]).status == "aborted"
+
+
+def test_cancelling_without_the_permission_says_so(run_env, monkeypatch):
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    with pytest.raises(ToolError, match="missing_permission"):
+        _cancel_through_the_tool(run_env, monkeypatch, lost_capability="jobs.cancel")

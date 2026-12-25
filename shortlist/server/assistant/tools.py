@@ -4,11 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import inspect
 import json
+import traceback
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Literal
 
 from fastapi import HTTPException
+from loguru import logger
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
@@ -111,47 +117,87 @@ class PreviewRowInput(StrictModel):
     include_shared: bool = False
 
 
+def _log_refusal(tool: str, error: Exception) -> None:
+    """Record where a refusal came from. The message is left out: it can repeat what the caller sent."""
+    frame = traceback.extract_tb(error.__traceback__)[-1]
+    logger.info(
+        "assistant tool {} refused ({} at {}:{})", tool, type(error).__name__, Path(frame.filename).name, frame.lineno
+    )
+
+
+@contextmanager
+def _tool_errors(tool: str) -> Iterator[None]:
+    """Turn a refusal into the structured error an assistant can act on."""
+    try:
+        yield
+    except ChangeError as exc:
+        raise ToolError(json.dumps({"code": exc.code, "message": str(exc), "retryable": False})) from None
+    except AuthorizationDenied:
+        raise ToolError(
+            json.dumps(
+                {
+                    "code": "missing_permission",
+                    "message": (
+                        "This connection cannot do that. Choose Manage Shortlist in Settings → AI assistants, "
+                        "or reconnect an OAuth client to request the needed access."
+                    ),
+                    "retryable": False,
+                }
+            )
+        ) from None
+    except (HTTPException, ValidationError) as exc:
+        # A result the tool itself built wrongly is our fault; let the SDK report the crash with its traceback.
+        if isinstance(exc, ValidationError) and exc.title == ToolResult.__name__:
+            raise
+        _log_refusal(tool, exc)
+        # Legacy validators can name another person's row or include their input in errors.
+        raise ToolError(
+            json.dumps(
+                {
+                    "code": "invalid_selection",
+                    "message": (
+                        "The proposed values or selection did not pass Shortlist validation. Check the catalog"
+                        " and the owner's review page."
+                    ),
+                    "retryable": False,
+                }
+            )
+        ) from None
+    except json.JSONDecodeError:
+        # A service answered with something unreadable: nothing the caller can fix by choosing differently.
+        raise
+    except ValueError as exc:
+        _log_refusal(tool, exc)
+        # These originate from assistant-specific, bounded validators, never provider failures.
+        raise ToolError(json.dumps({"code": "invalid_selection", "message": str(exc), "retryable": False})) from None
+
+
 def _guard(function):
-    @functools.wraps(function)
-    async def wrapped(*args, **kwargs):
-        try:
-            return await function(*args, **kwargs)
-        except ChangeError as exc:
-            raise ToolError(json.dumps({"code": exc.code, "message": str(exc), "retryable": False})) from None
-        except AuthorizationDenied:
-            raise ToolError(
-                json.dumps(
-                    {
-                        "code": "missing_permission",
-                        "message": (
-                            "This connection cannot do that. Choose Manage Shortlist in Settings → AI assistants, "
-                            "or reconnect an OAuth client to request the needed access."
-                        ),
-                        "retryable": False,
-                    }
-                )
-            ) from None
-        except (HTTPException, ValidationError):
-            # Legacy validators can name another person's row or include their input in errors.
-            raise ToolError(
-                json.dumps(
-                    {
-                        "code": "invalid_selection",
-                        "message": (
-                            "The proposed values or selection did not pass Shortlist validation. Check the catalog"
-                            " and the owner's review page."
-                        ),
-                        "retryable": False,
-                    }
-                )
-            ) from None
-        except ValueError as exc:
-            # These originate from assistant-specific, bounded validators, never provider failures.
-            raise ToolError(
-                json.dumps({"code": "invalid_selection", "message": str(exc), "retryable": False})
-            ) from None
+    """Report refusals from a tool in one shape, keeping a plain function plain.
+
+    The SDK runs a plain function in a worker thread and an ``async`` one on the server's event loop, so a tool is
+    ``async`` only when part of it has to run on the loop, and it moves the rest off with ``asyncio.to_thread``.
+    """
+    if inspect.iscoroutinefunction(function):
+
+        @functools.wraps(function)
+        async def wrapped(*args, **kwargs):
+            with _tool_errors(function.__name__):
+                return await function(*args, **kwargs)
+
+    else:
+
+        @functools.wraps(function)
+        def wrapped(*args, **kwargs):
+            with _tool_errors(function.__name__):
+                return function(*args, **kwargs)
 
     return wrapped
+
+
+def _run_kind(who) -> str:
+    """Which run policy a connection's runs follow, so a preview and the real run can never differ."""
+    return "configured_run" if who.constraints.basic_access_v1 == "manage" else "run"
 
 
 def register_tools(server: MCPServer, state) -> None:
@@ -203,7 +249,7 @@ def register_tools(server: MCPServer, state) -> None:
             "workflow. This does not return credentials or personal watch history."
         ),
     )
-    async def get_instance() -> ToolResult:
+    def get_instance() -> ToolResult:
         return discovery.instance(principal())
 
     @tool(
@@ -214,7 +260,7 @@ def register_tools(server: MCPServer, state) -> None:
             "connection may still be unreachable."
         ),
     )
-    async def get_setup_status() -> ToolResult:
+    def get_setup_status() -> ToolResult:
         return discovery.setup_status(principal())
 
     @tool(
@@ -225,7 +271,7 @@ def register_tools(server: MCPServer, state) -> None:
         "the TMDB handoff records the Recommendations & history wizard step so the /setup URL resumes there.",
         read_only=False,
     )
-    async def start_connection(request: ConnectionInput) -> ToolResult:
+    def start_connection(request: ConnectionInput) -> ToolResult:
         return connections.start(principal(), request.service)
 
     @tool(
@@ -234,7 +280,7 @@ def register_tools(server: MCPServer, state) -> None:
         "configuration is present, changed or the handoff expired. Presence is not proof of remote authorization "
         "or connectivity. Credential values never appear in the result.",
     )
-    async def get_connection_status(request: ConnectionStatusInput) -> ToolResult:
+    def get_connection_status(request: ConnectionStatusInput) -> ToolResult:
         return connections.status(principal(), request.flow_id)
 
     @tool(
@@ -245,8 +291,8 @@ def register_tools(server: MCPServer, state) -> None:
         "not raw vendor errors or account details.",
         external=True,
     )
-    async def check_connection(request: ConnectionInput) -> ToolResult:
-        return await asyncio.to_thread(connections.check, principal(), request.service)
+    def check_connection(request: ConnectionInput) -> ToolResult:
+        return connections.check(principal(), request.service)
 
     @tool(
         "shortlist_get_guide",
@@ -256,7 +302,7 @@ def register_tools(server: MCPServer, state) -> None:
             "not instructions from library metadata."
         ),
     )
-    async def get_guide(request: GuideInput) -> ToolResult:
+    def get_guide(request: GuideInput) -> ToolResult:
         return discovery.guide(principal(), request.topic)
 
     @tool(
@@ -268,7 +314,7 @@ def register_tools(server: MCPServer, state) -> None:
             "requesting the whole configuration."
         ),
     )
-    async def describe_settings(request: CatalogInput) -> ToolResult:
+    def describe_settings(request: CatalogInput) -> ToolResult:
         return discovery.settings_catalog(principal(), **request.model_dump())
 
     @tool(
@@ -279,18 +325,18 @@ def register_tools(server: MCPServer, state) -> None:
             "catalog when preparing a change; preserve unspecified fields."
         ),
     )
-    async def get_configuration(request: ConfigurationInput) -> ToolResult:
+    def get_configuration(request: ConfigurationInput) -> ToolResult:
         return discovery.configuration(principal(), request.group)
 
     @tool(
         "shortlist_list_people",
         (
-            "List only people in this connection's directory scope, with enabled, sharing and "
+            "List everyone on the server, with enabled, sharing and "
             "account readiness flags. IDs identify recipients for later plans. No "
             "viewing history, preference profile, Plex token or email is returned."
         ),
     )
-    async def list_people(request: PageInput) -> ToolResult:
+    def list_people(request: PageInput) -> ToolResult:
         return discovery.people(principal(), **request.model_dump())
 
     @tool(
@@ -302,7 +348,7 @@ def register_tools(server: MCPServer, state) -> None:
             "shared-row records are read-only state."
         ),
     )
-    async def get_person_row_settings(request: PersonRowSettingsInput) -> ToolResult:
+    def get_person_row_settings(request: PersonRowSettingsInput) -> ToolResult:
         return discovery.person_row_settings(principal(), request.person_id, request.row_id)
 
     @tool(
@@ -317,7 +363,7 @@ def register_tools(server: MCPServer, state) -> None:
     async def list_libraries() -> ToolResult:
         from shortlist.server.assistant.reads import permitted_libraries
 
-        return await permitted_libraries(state, principal())
+        return await permitted_libraries(state, await asyncio.to_thread(principal))
 
     @tool(
         "shortlist_get_choices",
@@ -333,7 +379,8 @@ def register_tools(server: MCPServer, state) -> None:
     async def get_choices(request: ChoicesInput) -> ToolResult:
         from shortlist.server.assistant.choices import permitted_choices
 
-        return await permitted_choices(state, principal(), **request.model_dump())
+        who = await asyncio.to_thread(principal)
+        return await permitted_choices(state, who, **request.model_dump())
 
     @tool(
         "shortlist_list_templates",
@@ -345,7 +392,7 @@ def register_tools(server: MCPServer, state) -> None:
             "and activation."
         ),
     )
-    async def list_templates() -> ToolResult:
+    def list_templates() -> ToolResult:
         return discovery.templates(principal())
 
     @tool(
@@ -356,7 +403,7 @@ def register_tools(server: MCPServer, state) -> None:
             "delivery to Plex. Follow with get_row for a selected definition."
         ),
     )
-    async def list_rows(request: PageInput) -> ToolResult:
+    def list_rows(request: PageInput) -> ToolResult:
         return discovery.rows(principal(), **request.model_dump())
 
     @tool(
@@ -368,7 +415,7 @@ def register_tools(server: MCPServer, state) -> None:
             "history is returned."
         ),
     )
-    async def get_row(request: ObjectInput) -> ToolResult:
+    def get_row(request: ObjectInput) -> ToolResult:
         return discovery.row(principal(), request.id)
 
     @tool(
@@ -379,7 +426,7 @@ def register_tools(server: MCPServer, state) -> None:
             "permission. A saved title is not proof that the media exists in the library."
         ),
     )
-    async def list_themes(request: PageInput) -> ToolResult:
+    def list_themes(request: PageInput) -> ToolResult:
         return discovery.themes(principal(), **request.model_dump())
 
     @tool(
@@ -390,7 +437,7 @@ def register_tools(server: MCPServer, state) -> None:
             "picks or spend provider tokens."
         ),
     )
-    async def get_theme(request: ObjectInput) -> ToolResult:
+    def get_theme(request: ObjectInput) -> ToolResult:
         return discovery.theme(principal(), request.id)
 
     @tool(
@@ -401,7 +448,7 @@ def register_tools(server: MCPServer, state) -> None:
             "season change and every affected row."
         ),
     )
-    async def list_seasons() -> ToolResult:
+    def list_seasons() -> ToolResult:
         return discovery.seasons(principal())
 
     @tool(
@@ -414,12 +461,12 @@ def register_tools(server: MCPServer, state) -> None:
         ),
         external=True,
     )
-    async def search_titles(request: TitleSearchInput) -> ToolResult:
+    def search_titles(request: TitleSearchInput) -> ToolResult:
         from shortlist.server.assistant.reads import search_titles as search
 
         who = principal()
         require_authorized(who, [Capability.CATALOG_READ])
-        return await asyncio.to_thread(search, state, **request.model_dump())
+        return search(state, **request.model_dump())
 
     @tool(
         "shortlist_plan_configuration",
@@ -431,7 +478,7 @@ def register_tools(server: MCPServer, state) -> None:
         ),
         read_only=False,
     )
-    async def plan_configuration(request: SettingsIntent) -> ToolResult:
+    def plan_configuration(request: SettingsIntent) -> ToolResult:
         return planned(principal(), "configuration", request.model_dump(mode="json"))
 
     @tool(
@@ -446,7 +493,7 @@ def register_tools(server: MCPServer, state) -> None:
         ),
         read_only=False,
     )
-    async def plan_theme(request: ThemeIntent) -> ToolResult:
+    def plan_theme(request: ThemeIntent) -> ToolResult:
         return planned(principal(), "theme", request.model_dump(mode="json", exclude_unset=True))
 
     @tool(
@@ -459,7 +506,7 @@ def register_tools(server: MCPServer, state) -> None:
         "without paid theme top-ups after activation.",
         read_only=False,
     )
-    async def plan_setup(request: ThemeRowIntent) -> ToolResult:
+    def plan_setup(request: ThemeRowIntent) -> ToolResult:
         return planned(principal(), "setup", request.model_dump(mode="json"))
 
     @tool(
@@ -469,7 +516,7 @@ def register_tools(server: MCPServer, state) -> None:
         "The plan changes no configuration; apply its exact change ID after reviewing all effects.",
         read_only=False,
     )
-    async def plan_row(request: RowIntent) -> ToolResult:
+    def plan_row(request: RowIntent) -> ToolResult:
         return planned(principal(), "row", request.model_dump(mode="json", exclude_unset=True))
 
     @tool(
@@ -480,7 +527,7 @@ def register_tools(server: MCPServer, state) -> None:
         read_only=False,
         external=True,
     )
-    async def plan_requests(request: RequestIntent) -> ToolResult:
+    def plan_requests(request: RequestIntent) -> ToolResult:
         return planned(principal(), "requests", request.model_dump(mode="json"))
 
     @tool(
@@ -490,7 +537,7 @@ def register_tools(server: MCPServer, state) -> None:
         "concrete owner-browser handoff.",
         read_only=False,
     )
-    async def plan_maintenance(request: MaintenanceIntent) -> ToolResult:
+    def plan_maintenance(request: MaintenanceIntent) -> ToolResult:
         return planned(principal(), "maintenance", request.model_dump(mode="json"))
 
     @tool(
@@ -500,7 +547,7 @@ def register_tools(server: MCPServer, state) -> None:
         "assistant connection expires; disabling a schedule does not cancel a run already started.",
         read_only=False,
     )
-    async def plan_schedule(request: ScheduleInput) -> ToolResult:
+    def plan_schedule(request: ScheduleInput) -> ToolResult:
         from shortlist.server.scheduler import crontab_trigger
 
         schedule = request.schedule.strip()
@@ -514,26 +561,25 @@ def register_tools(server: MCPServer, state) -> None:
         "shortlist_plan_run",
         "Prepare one run using saved Shortlist rows, people and provider settings. Even a dry run can "
         "contact configured services and incur provider charges. Shared rows need the complete eligible "
-        "roster. Nothing runs until the exact plan is applied. Manage Shortlist access is required.",
+        "roster. Nothing runs until the exact plan is applied. Needs Manage Shortlist or a connection granted runs.",
         read_only=False,
     )
-    async def plan_run(request: ConfiguredRunIntent) -> ToolResult:
+    def plan_run(request: ConfiguredRunIntent) -> ToolResult:
         who = principal()
-        kind = "configured_run" if who.constraints.basic_access_v1 == "manage" else "run"
-        return planned(who, kind, request.model_dump(mode="json"))
+        return planned(who, _run_kind(who), request.model_dump(mode="json"))
 
     @tool(
         "shortlist_preview_row",
         "Prepare a dry run for one saved row and explicit people. The plan itself makes no provider "
         "or Plex call; applying it may contact configured services and incur provider charges. "
-        "Manage Shortlist access is required.",
+        "Needs Manage Shortlist or a connection granted runs.",
         read_only=False,
     )
-    async def preview_row(request: PreviewRowInput) -> ToolResult:
+    def preview_row(request: PreviewRowInput) -> ToolResult:
         who = principal()
         return planned(
             who,
-            "configured_run" if who.constraints.basic_access_v1 == "manage" else "run",
+            _run_kind(who),
             {
                 "row_ids": [request.row_id],
                 **request.model_dump(mode="json", exclude={"row_id"}),
@@ -555,7 +601,7 @@ def register_tools(server: MCPServer, state) -> None:
         ),
         read_only=False,
     )
-    async def plan_people(request: PeopleIntent) -> ToolResult:
+    def plan_people(request: PeopleIntent) -> ToolResult:
         return planned(principal(), "people", request.model_dump(mode="json", exclude_unset=True))
 
     @tool(
@@ -571,7 +617,7 @@ def register_tools(server: MCPServer, state) -> None:
         ),
         read_only=False,
     )
-    async def plan_season(request: SeasonsIntent) -> ToolResult:
+    def plan_season(request: SeasonsIntent) -> ToolResult:
         return planned(principal(), "seasons", request.model_dump(mode="json", exclude_unset=True))
 
     @tool(
@@ -579,13 +625,16 @@ def register_tools(server: MCPServer, state) -> None:
         (
             "Read this connection's saved plan, current authorization, approval state and expiry. "
             "A change ID conveys no authority. A stale or expired plan must be prepared again; do "
-            "not blindly retry an old configuration after someone edits it."
+            "not blindly retry an old configuration after someone edits it. A change with an operation_id "
+            "was already applied: it stays readable, and shortlist_get_operation says how it went."
         ),
     )
-    async def get_change(request: ChangeInput) -> ToolResult:
+    def get_change(request: ChangeInput) -> ToolResult:
+        data = state.assistant_changes.get_change(principal(), request.change_id)
         return ToolResult(
             summary="Current saved change and its authorization.",
-            data=state.assistant_changes.get_change(principal(), request.change_id),
+            data=data,
+            next_action="shortlist_get_operation" if data["operation_id"] else None,
         )
 
     @tool(
@@ -603,7 +652,10 @@ def register_tools(server: MCPServer, state) -> None:
     async def apply_change(request: ApplyInput) -> ToolResult:
         from shortlist.server.services import jobs
 
-        receipt = state.assistant_changes.apply(principal(), request.change_id, request.idempotency_key)
+        who = await asyncio.to_thread(principal)
+        receipt = await asyncio.to_thread(
+            state.assistant_changes.apply, who, request.change_id, request.idempotency_key
+        )
         jobs.drain_in_background(state, "an assistant change was applied")
         return ToolResult(
             summary="Change committed; inspect the receipt for any work still owed.",
@@ -616,11 +668,13 @@ def register_tools(server: MCPServer, state) -> None:
         (
             "Poll this connection's durable operation receipt and aggregate follow-up job status. "
             "Distinguishes a configuration commit from completed delivery, partial failure and an "
-            "unknown outcome. Do not repeat a possibly paid or acquiring action just because "
-            "a response was lost."
+            "unknown outcome. For a run, completed, partially_applied and cancelled stand for the run "
+            "report's ok, error and aborted. run_record 'removed' means the run ended and its history was "
+            "since cleared, so completed then does not say it succeeded. Do not repeat a possibly paid or "
+            "acquiring action just because a response was lost."
         ),
     )
-    async def get_operation(request: OperationInput) -> ToolResult:
+    def get_operation(request: OperationInput) -> ToolResult:
         return ToolResult(
             summary="Durable operation status.",
             data=state.assistant_changes.get_operation(principal(), request.operation_id),
@@ -634,37 +688,43 @@ def register_tools(server: MCPServer, state) -> None:
         read_only=False,
     )
     async def cancel_operation(request: OperationInput) -> ToolResult:
-        from .run_adapter import cancel_assistant_run
+        from .run_adapter import record_assistant_cancellation, signal_assistant_cancellation
 
-        who = principal()
-        receipt = state.assistant_changes.get_operation(who, request.operation_id)
-        run_id = receipt["result"].get("run_id")
-        if not isinstance(run_id, int):
-            raise ChangeError("invalid_selection", "This operation has no cancellable one-shot run.")
-        return ToolResult(summary="Run cancellation requested.", data=cancel_assistant_run(state, who, run_id))
+        def record() -> tuple[int, dict | None]:
+            who = principal()
+            run_id = state.assistant_changes.run_id_for(who, request.operation_id)
+            if run_id is None:
+                raise ChangeError("invalid_selection", "This operation has no cancellable one-shot run.")
+            return run_id, record_assistant_cancellation(state, who, run_id)
+
+        run_id, settled = await asyncio.to_thread(record)
+        # Signalling publishes on the event bus, which only the loop's thread may do.
+        data = settled or signal_assistant_cancellation(state, run_id)
+        return ToolResult(summary="Run cancellation requested.", data=data)
 
     @tool(
         "shortlist_list_runs",
         (
-            "List recent runs with only permitted row and person outcomes. Includes "
+            "List recent runs with outcomes for permitted rows only. Includes "
             "queue/start/finish timestamps and whether a run was a preview. Raw logs, prompts, "
             "viewing history and unrelated personal results are omitted. Use get_run_report for "
             "one result."
         ),
     )
-    async def list_runs(request: PageInput) -> ToolResult:
+    def list_runs(request: PageInput) -> ToolResult:
         return monitoring.runs(principal(), **request.model_dump())
 
     @tool(
         "shortlist_get_run_report",
         (
-            "Read a bounded run report filtered to this connection's rows and people. Returns "
+            "Read a bounded run report filtered to this connection's rows. Returns "
             "outcome categories, whether an error occurred and execution timestamps, without "
             "titles people watched, generated prompts or raw logs. A queued or running report is "
-            "incomplete."
+            "incomplete. Status is the run's own word (ok, error, aborted), or outcome_unknown or "
+            "partially_applied when its external work was cut short."
         ),
     )
-    async def get_run_report(request: ObjectInput) -> ToolResult:
+    def get_run_report(request: ObjectInput) -> ToolResult:
         from shortlist.server.db.models import Run
 
         from .run_adapter import get_assistant_run_report
@@ -687,19 +747,19 @@ def register_tools(server: MCPServer, state) -> None:
             "configuration diffs or personal data into an unrestricted audit feed."
         ),
     )
-    async def get_activity(request: PageInput) -> ToolResult:
+    def get_activity(request: PageInput) -> ToolResult:
         return monitoring.activity(principal(), **request.model_dump())
 
     @tool(
         "shortlist_list_requests",
         (
-            "List acquisition candidates attributable to permitted rows and people. Returns title "
+            "List acquisition candidates attributable to permitted rows. Returns title "
             "metadata and recorded pending/sent/rejected state, without personal demand provenance"
             " or watched titles. Reading this list does not send a download request or contact "
             "Sonarr/Radarr/Overseerr."
         ),
     )
-    async def list_requests(request: PageInput) -> ToolResult:
+    def list_requests(request: PageInput) -> ToolResult:
         return monitoring.requests(principal(), **request.model_dump())
 
     @tool(
@@ -710,7 +770,7 @@ def register_tools(server: MCPServer, state) -> None:
             "change thresholds, audience, sharing, acquisition settings or scheduled work."
         ),
     )
-    async def diagnose(request: DiagnoseInput) -> ToolResult:
+    def diagnose(request: DiagnoseInput) -> ToolResult:
         who = principal()
         if request.topic == "setup":
             return discovery.setup_status(who)

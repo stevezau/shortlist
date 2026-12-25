@@ -21,8 +21,8 @@ from shortlist.server.settings_store import SettingsStore
 
 from .changes import AccessRequirements, ChangeError, DomainPlan, DomainResult, EffectIntent, fingerprint
 from .contracts import StrictModel
-from .people_seasons import table_dependencies, table_snapshot
-from .policy import AuthGrantPolicy
+from .policy import AuthGrantPolicy, owns
+from .snapshots import configuration_dependencies, snapshot, table_snapshot
 
 
 class RunLimits(StrictModel):
@@ -107,24 +107,16 @@ def _serializable(value):
 
 
 def config_fingerprint(config) -> str:
-    return fingerprint(_serializable(config))
+    return snapshot([_serializable(config)])
 
 
 def _run_dependencies(session) -> dict:
     """Pin owner-controlled person state while allowing the run's own derived progress writes."""
-    dependencies = table_dependencies(session)
-    people = []
-    for person in session.scalars(select(User).order_by(User.id)):
-        record = {
-            column.name: _serializable(getattr(person, column.name))
-            for column in User.__table__.columns
-            if column.name != "cold_start"
-        }
-        record["prefs"] = {key: value for key, value in (person.prefs or {}).items() if key != "history_depth"}
-        people.append(record)
-    dependencies[User.__tablename__] = fingerprint(people)
-    dependencies.update(server=table_snapshot(session, Server), themes=table_snapshot(session, Theme))
-    return dependencies
+    return {
+        **configuration_dependencies(session),
+        "server": table_snapshot(session, Server),
+        "themes": table_snapshot(session, Theme),
+    }
 
 
 class RunAdapter:
@@ -356,17 +348,30 @@ async def dispatch_assistant_run(state, payload: dict) -> dict:
 
 def cancel_assistant_run(state, principal, run_id: int) -> dict:
     """Cancel only this connection's bounded run; committed privacy work still settles."""
+    settled = record_assistant_cancellation(state, principal, run_id)
+    return settled or signal_assistant_cancellation(state, run_id)
+
+
+def signal_assistant_cancellation(state, run_id: int) -> dict:
+    """Stop the run if it is executing here. Publishes on the event bus, so call it on the loop's thread."""
+    # After the commit; the run service checks persisted cancellation again before it starts.
+    signalled = state.run_service.cancel_run(run_id)
+    return {"run_id": run_id, "status": "stopping" if signalled else "cancelled", "cancel_requested": True}
+
+
+def record_assistant_cancellation(state, principal, run_id: int) -> dict | None:
+    """Authorize and save a cancellation.
+
+    Returns:
+        The finished run's state when there is nothing to stop, or None when the run still has to be signalled.
+    """
     policy = AuthGrantPolicy()
     with state.sessions() as session:
         session.connection().exec_driver_sql("BEGIN IMMEDIATE")
         grant = policy.current_grant(session, principal, datetime.now(UTC))
         run = session.get(Run, run_id)
         actor = (run.stats or {}).get("assistant_actor") if run else None
-        if not actor or (actor["grant_id"], actor["client_id"], actor["owner_account_id"]) != (
-            grant.grant_id,
-            grant.client_id,
-            grant.owner_account_id,
-        ):
+        if not actor or not owns(grant, actor):
             raise ChangeError("invalid_selection", "The run is not available to this connection.")
         original = AccessRequirements(**actor["requirements"])
         policy.authorize(grant, dataclasses.replace(original, capabilities=("jobs.cancel",), requires_approval=False))
@@ -380,9 +385,7 @@ def cancel_assistant_run(state, principal, run_id: int) -> dict:
 
         add_audit(session, "assistant.run_cancelled", "info", grant_id=grant.grant_id, run_id=run_id)
         session.commit()
-    # Signal after commit; the run service checks persisted cancellation again before it starts.
-    signalled = state.run_service.cancel_run(run_id)
-    return {"run_id": run_id, "status": "stopping" if signalled else "cancelled", "cancel_requested": True}
+    return None
 
 
 def get_assistant_run_report(state, principal, run_id: int) -> dict:
@@ -398,11 +401,7 @@ def get_assistant_run_report(state, principal, run_id: int) -> dict:
         grant = policy.current_grant(session, principal, datetime.now(UTC))
         run = session.get(Run, run_id)
         actor = (run.stats or {}).get("assistant_actor") if run else None
-        if not actor or (actor["grant_id"], actor["client_id"], actor["owner_account_id"]) != (
-            grant.grant_id,
-            grant.client_id,
-            grant.owner_account_id,
-        ):
+        if not actor or not owns(grant, actor):
             raise ChangeError("invalid_selection", "The run is not available to this connection.")
         requirements = AccessRequirements(**actor["requirements"])
         policy.authorize(
@@ -411,7 +410,7 @@ def get_assistant_run_report(state, principal, run_id: int) -> dict:
         if not set(actor["effective_capabilities"]).issubset(grant.capabilities):
             raise ChangeError("missing_permission", "This token has fewer permissions than the run's original token.")
         results = list(session.scalars(select(RunUser).where(RunUser.run_id == run_id)))
-        from .run_spend import run_usage
+        from .run_spend import run_outcome_status, run_usage
 
         usage = run_usage(session, run_id, actor["operation_id"])
         contract = (run.stats or {}).get("assistant_contract") or {}
@@ -442,11 +441,7 @@ def get_assistant_run_report(state, principal, run_id: int) -> dict:
         )
         return {
             "run_id": run_id,
-            "status": "outcome_unknown"
-            if run.stats.get("assistant_outcome_unknown") or usage["outcome_unknown"]
-            else "partially_applied"
-            if usage["stopped"]
-            else run.status,
+            "status": run_outcome_status(run, usage),
             "dry_run": run.dry_run,
             "started_at": iso_utc(run.began_at),
             "finished_at": iso_utc(run.finished_at),

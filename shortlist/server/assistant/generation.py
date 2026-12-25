@@ -1,45 +1,68 @@
-"""Provider endpoint pinning and safe retirement of standalone assistant generation."""
+"""What recurring paid AI work needs approved, and the cancelling of jobs left from retired assistant generation."""
 
 from __future__ import annotations
 
+from contextlib import suppress
 from datetime import UTC, datetime
-from urllib.parse import urlsplit
 
 from sqlalchemy import text
 
+from shortlist.engine.clients.search import KEENABLE_DESTINATION
+from shortlist.server.assistant_auth import Capability
+from shortlist.server.assistant_auth.destinations import EXA_DESTINATION, provider_destination
 from shortlist.server.db.models import Job
-from shortlist.server.settings_store import SettingsStore
 
 from .operation_models import AssistantChange, AssistantOperation
 
 
-def provider_destination(store: SettingsStore) -> str:
-    """Pin the configured endpoint, including when an SDK supports environment overrides."""
-    provider = str(store.get("curator.provider") or "")
-    destinations = {
-        "anthropic": "https://api.anthropic.com",
-        "openai": "https://api.openai.com/v1",
-        "google": "https://generativelanguage.googleapis.com",
-    }
-    if provider in ("openai_compatible", "ollama"):
-        from shortlist.engine.curator.openai_compatible import normalize_base_url
+def _search_destination(settings) -> str | None:
+    """The host AI web search sends queries to, or None when the AI provider does its own searching."""
+    backend = settings.get("llm_web.search_provider")
+    if backend == "exa":
+        return EXA_DESTINATION
+    if backend == "keenable":
+        return KEENABLE_DESTINATION
+    if backend == "searxng" and settings.get("searxng.url"):
+        return str(settings.get("searxng.url")).rstrip("/")
+    return None
 
-        destination = normalize_base_url(
-            str(store.get("curator.openai_base_url") or store.get("curator.ollama_url") or "")
-        )
-    else:
-        destination = destinations.get(provider, "")
-    parsed = urlsplit(destination)
-    if (
-        parsed.scheme not in {"http", "https"}
-        or not parsed.netloc
-        or parsed.username
-        or parsed.password
-        or parsed.query
-        or parsed.fragment
-    ):
-        raise ValueError("Configure a supported provider with an explicit credential-free endpoint first.")
-    return destination.rstrip("/")
+
+def destinations_in_use(settings) -> set[str]:
+    """The hosts the saved AI choices send prompts and search queries to.
+
+    Args:
+        settings: Anything with ``get(key)``.
+
+    Returns:
+        The AI provider's address, when one is usable, and the chosen search service's.
+    """
+    destinations = {_search_destination(settings)} - {None}
+    if settings.get("curator.provider") not in (None, "", "none"):
+        with suppress(ValueError):  # a provider missing its address sends nothing anywhere yet
+            destinations.add(provider_destination(settings))
+    return destinations
+
+
+def paid_generation_access(settings, *, web_search: bool, reads_history: bool = False) -> tuple[set[str], set[str]]:
+    """What recurring paid AI work needs approved, the same whether one row or every row starts doing it.
+
+    Args:
+        settings: Anything with ``get(key)`` that answers as the settings will once the change is applied.
+        web_search: The work includes AI web search, which sends watch history to a search backend too.
+        reads_history: The work sends watch history to the provider without searching the web.
+
+    Returns:
+        The capabilities and the destinations the change needs.
+    """
+    capabilities = {Capability.AI_GENERATE.value}
+    destinations: set[str] = set()
+    if settings.get("curator.provider") not in (None, "", "none"):
+        destinations.add(provider_destination(settings))
+    if web_search or reads_history:
+        capabilities.update({Capability.HISTORY_USE.value, Capability.HISTORY_PROVIDERS.value})
+    if web_search and (search := _search_destination(settings)):
+        destinations.add(search)
+    return capabilities, destinations
 
 
 def dispatch_generation(state, payload: dict, *, job_id: int) -> dict:

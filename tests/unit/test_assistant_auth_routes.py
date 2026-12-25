@@ -1,36 +1,33 @@
 """Browser-facing assistant auth route behavior."""
 
+import asyncio
 from collections.abc import Iterator
+from types import SimpleNamespace
 from urllib.parse import urljoin
 
 import pytest
+from authlib.oauth2.rfc6749 import InvalidRequestError
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
+from starlette.requests import Request
 
+from shortlist.server.assistant_auth.authlib_adapter import PreparedOAuthRequest
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.models import AssistantGrant, AssistantOAuthToken
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
 from shortlist.server.assistant_auth.routes import ConstraintsIn, ConstraintsPatchIn, create_oauth_router
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES
-from tests.db_helpers import create_schema, disposing_engine
 
 
 @pytest.fixture
-def oauth_registration_client() -> Iterator[tuple[TestClient, AssistantAuthRepository, sessionmaker]]:
+def oauth_registration_client(app_sessions) -> Iterator[tuple[TestClient, AssistantAuthRepository, sessionmaker]]:
     """Build the real registration router against a disposable repository."""
-    with disposing_engine(
-        create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    ) as engine:
-        create_schema(engine)
-        sessions = sessionmaker(bind=engine, expire_on_commit=False)
-        repository = AssistantAuthRepository(sessions, CredentialHasher(b"r" * 32))
-        app = FastAPI()
-        app.include_router(create_oauth_router(repository=repository))
-        with TestClient(app) as client:
-            yield client, repository, sessions
+    repository = AssistantAuthRepository(app_sessions, CredentialHasher(b"r" * 32))
+    app = FastAPI()
+    app.include_router(create_oauth_router(repository=repository))
+    with TestClient(app) as client:
+        yield client, repository, app_sessions
 
 
 def _registration_payload(**metadata: object) -> dict[str, object]:
@@ -97,6 +94,7 @@ def test_registration_ignores_rfc7591_extension_metadata_without_granting_access
         ({"redirect_uris": ["https://user@example.invalid/callback"]}, 400),
         ({"redirect_uris": ["https://example.invalid/callback#fragment"]}, 400),
         ({"redirect_uris": ["com.example:/callback"]}, 400),
+        ({"redirect_uris": ["https://example.invalid/callback"] * 2}, 400),
         ({"token_endpoint_auth_method": "client_secret_post"}, 400),
         ({"grant_types": ["authorization_code"]}, 400),
         ({"response_types": ["token"]}, 400),
@@ -132,3 +130,38 @@ def test_authorize_redirect_resolves_to_spa_consent_under_the_same_base_path(bas
     assert response.status_code == 303
     resolved = urljoin(str(response.request.url), response.headers["location"])
     assert resolved == f"https://media.example{base_path}/assistant/consent?{query}"
+
+
+@pytest.mark.parametrize("path", ["/assistant/oauth/token", "/assistant/oauth/revoke"])
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param(b"grant_type=" + b"a" * 17_000, id="too-large"),
+        pytest.param("grant_type=caf\u00e9".encode(), id="not-ascii"),
+        pytest.param("&".join(f"field{n}=1" for n in range(21)).encode(), id="too-many-fields"),
+    ],
+)
+def test_a_form_that_cannot_be_read_is_an_oauth_error(path: str, body: bytes) -> None:
+    app = FastAPI()
+    app.include_router(create_oauth_router(oauth=SimpleNamespace(issuer="http://testserver/assistant/oauth")))
+    with TestClient(app) as client:
+        response = client.post(path, content=body, headers={"content-type": "application/x-www-form-urlencoded"})
+
+    assert response.status_code == 400
+    assert response.json()["error"] == "invalid_request"
+
+
+def test_an_oversized_form_is_refused_without_reading_the_rest_of_it() -> None:
+    chunks_read = 0
+
+    async def receive() -> dict[str, object]:
+        nonlocal chunks_read
+        chunks_read += 1
+        return {"type": "http.request", "body": b"a" * 8_000, "more_body": chunks_read < 100}
+
+    request = Request({"type": "http", "method": "POST", "headers": [], "query_string": b""}, receive)
+
+    with pytest.raises(InvalidRequestError):
+        asyncio.run(PreparedOAuthRequest.from_starlette(request, canonical_url="http://testserver/token"))
+
+    assert chunks_read == 3  # 24,000 bytes: the first read that passes the 16,384 limit

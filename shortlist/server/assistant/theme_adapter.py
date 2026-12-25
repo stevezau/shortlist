@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Literal
 
 from pydantic import ConfigDict, Field, model_validator
 from sqlalchemy import select
 
 from shortlist.server.assistant_auth import Capability
-from shortlist.server.db.models import CacheRow, Collection, CollectionAudience, Theme, ThemeHistory, User
+from shortlist.server.db.models import CacheRow, Collection, Theme, ThemeHistory
 from shortlist.server.services import theme_store
 from shortlist.server.services.theme_models import (
     CollectionIO,
@@ -21,9 +23,9 @@ from shortlist.server.services.theme_models import (
     refuse_unusable,
 )
 
-from .changes import AccessRequirements, DomainPlan, DomainResult, fingerprint
+from .changes import AccessRequirements, DomainPlan, DomainResult
 from .contracts import StrictModel
-from .discovery import row_snapshot
+from .snapshots import audience_ids, column_values, snapshot, table_snapshot
 
 
 class AssistantRules(RulesIO):
@@ -91,6 +93,18 @@ def resolved_theme_body(session, intent: ThemeIntent) -> ThemeSaveIn:
     return ThemeSaveIn(draft=draft, tokens=0)
 
 
+@contextmanager
+def title_refusals() -> Iterator[None]:
+    """Refuse a theme whose title collides with another row's, without naming that row.
+
+    The owner may see which row it is; a proposing connection must not learn a private row's title.
+    """
+    try:
+        yield
+    except theme_store.TitleClash:
+        raise ValueError("The selected theme conflicts with another row title.") from None
+
+
 class ThemeAdapter:
     kind = "theme"
 
@@ -124,32 +138,22 @@ class ThemeAdapter:
                 known_rows[row.id] = row
         people = {entry.user_id for entry in history if entry.user_id is not None}
         for row in known_rows.values():
-            if row.audience == "everyone":
-                people.update(session.scalars(select(User.id).where(User.removed_at.is_(None))))
-            else:
-                people.update(
-                    session.scalars(
-                        select(CollectionAudience.user_id).where(CollectionAudience.collection_id == row.id)
-                    )
-                )
+            people.update(audience_ids(session, row))
         projection = Theme(id=body.theme_id, slug=existing.slug if existing else "draft")
         theme_store.write_theme(projection, resolved)
         if existing:
-            theme_store.reject_title_clashes(session, self.secrets, projection)
+            with title_refusals():
+                theme_store.reject_title_clashes(session, self.secrets, projection)
         capabilities = {Capability.THEMES_WRITE.value, Capability.CONFIG_READ.value}
         if history:
             capabilities.add(Capability.HISTORY_EXPORT.value)
         # Updating a shared definition affects every current/next consumer, never just the named row.
         dependencies = {
-            "theme": fingerprint(
-                {column.name: str(getattr(existing, column.name)) for column in Theme.__table__.columns}
-            )
-            if existing
-            else fingerprint(None),
-            "rows": fingerprint([row_snapshot(row) for row in known_rows.values()]),
-            "history": fingerprint([[entry.id, entry.collection_id, entry.user_id, entry.state] for entry in history]),
-            "roster": fingerprint(sorted(people)),
-            "resolved_draft": fingerprint(resolved.draft.model_dump(mode="json")),
+            "theme": table_snapshot(session, Theme, where=Theme.id == body.theme_id),
+            "rows": snapshot(column_values(row) for row in known_rows.values()),
+            "history": snapshot([entry.id, entry.collection_id, entry.user_id, entry.state] for entry in history),
+            "roster": snapshot(sorted(people)),
+            "resolved_draft": snapshot([resolved.draft.model_dump(mode="json")]),
         }
         normalized = body.model_dump(mode="json")
         resolved_sources = resolved.draft.model_dump(mode="json", include={"tags", "collections"})
@@ -185,7 +189,8 @@ class ThemeAdapter:
     def apply(self, session, intent: dict) -> DomainResult:
         body = ThemeIntent.model_validate(intent)
         existing = session.get(Theme, body.theme_id) if body.theme_id else None
-        row = theme_store.save_theme(session, self.secrets, resolved_theme_body(session, body), existing=existing)
+        with title_refusals():
+            row = theme_store.save_theme(session, self.secrets, resolved_theme_body(session, body), existing=existing)
         row.origin = "assistant"
         session.flush()
         return DomainResult(

@@ -4,13 +4,14 @@ a per-IP cap for the honest-proxy case, plus a global ceiling that holds even if
 
 from __future__ import annotations
 
-from collections import deque
 from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
 
 from shortlist.server import auth
+from shortlist.server.rate_limit import SlidingWindow
+from tests.unit.test_auth_gate import _request as gate_request
 
 
 def _request(ip: str) -> SimpleNamespace:
@@ -67,7 +68,8 @@ class TestPinRateLimit:
         same_dict = auth._PIN_HITS
         # Seed >4096 stale IPs whose windows have long since expired.
         for i in range(5000):
-            auth._PIN_HITS[f"stale-{i}"] = deque([clock["now"]])
+            auth._PIN_HITS[f"stale-{i}"] = SlidingWindow(1, auth._PIN_WINDOW_S)
+            auth._PIN_HITS[f"stale-{i}"].record()
         clock["now"] += auth._PIN_WINDOW_S + 1
         auth.rate_limit_pin(_request("live"))
         assert auth._PIN_HITS is same_dict  # never reassigned — still the module dict
@@ -105,8 +107,7 @@ class TestPollRateLimit:
 
 
 class TestApiTokenBruteForce:
-    """An unthrottled `Bearer` check is a free oracle: it answers on every request, at network speed,
-    with no lockout and nothing in the log to notice.
+    """Wrong `Bearer` tokens are logged and, past a budget, answered 429. No lockout: see `auth._TOKEN_FAILS`.
 
     Counted globally rather than per-IP on purpose — the shipped `--forwarded-allow-ips=*` (so a
     reverse proxy on any host works out of the box) means `request.client.host` comes from a header
@@ -123,7 +124,7 @@ class TestApiTokenBruteForce:
     def test_repeated_bad_tokens_start_getting_429(self, tmp_path, monkeypatch):
         from shortlist.server import auth
 
-        monkeypatch.setattr(auth, "_TOKEN_FAILS", auth.deque())
+        monkeypatch.setattr(auth, "_TOKEN_FAILS", SlidingWindow(auth._TOKEN_MAX_FAILS, auth._TOKEN_WINDOW_S))
         with self._client(tmp_path) as client:
             codes = [
                 client.get("/api/users", headers={"Authorization": f"Bearer wrong-{i}"}).status_code
@@ -131,16 +132,15 @@ class TestApiTokenBruteForce:
             ]
 
         assert codes[0] in (401, 403), "an early guess should be a plain rejection"
-        assert 429 in codes, "guessing must eventually be throttled"
+        assert 429 in codes, "past the budget a wrong token is answered 429"
 
-    def test_only_failures_are_counted(self, tmp_path, monkeypatch):
+    def test_only_failures_are_counted(self, monkeypatch):
         """A busy legitimate integration must never be throttled — the limit is invisible unless
         something is actually guessing."""
-        from shortlist.server import auth
+        monkeypatch.setattr(auth, "_TOKEN_FAILS", SlidingWindow(auth._TOKEN_MAX_FAILS, auth._TOKEN_WINDOW_S))
+        integration = gate_request(owner=1, bearer="live-token", valid_token="live-token")
 
-        monkeypatch.setattr(auth, "_TOKEN_FAILS", auth.deque())
-        with self._client(tmp_path) as client:
-            for _ in range(auth._TOKEN_MAX_FAILS + 3):
-                client.get("/api/system/health")  # no bearer at all
+        for _ in range(auth._TOKEN_MAX_FAILS + 3):
+            assert auth.require_owner(integration)["via"] == "api_token"
 
         assert len(auth._TOKEN_FAILS) == 0

@@ -9,22 +9,25 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import create_engine
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.assistant.budgets import AssistantBudget, reserve_provider_calls
-from shortlist.server.assistant.generation import dispatch_generation, provider_destination
+from shortlist.server.assistant.generation import dispatch_generation
 from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
 from shortlist.server.assistant.policy import ChangeError
 from shortlist.server.assistant.row_effects import (
     convergence_effect,
+    poster_reset_step,
     privacy_sync_step,
     queue_convergence_in_session,
     validate_convergence_steps,
+    visibility_step,
 )
 from shortlist.server.assistant.run_effects import paid_effect_contract
 from shortlist.server.assistant.runtime import settings_from_environment
-from shortlist.server.db.models import Job
-from shortlist.server.services import jobs
+from shortlist.server.assistant_auth.destinations import provider_destination
+from shortlist.server.db.models import Collection, Job
+from shortlist.server.services import collection_reconcile, jobs
 from tests.db_helpers import create_schema, disposing_engine
 
 
@@ -76,61 +79,52 @@ def test_convergence_steps_are_a_closed_discriminated_union():
         validate_convergence_steps([{"kind": "privacy.sync", "payload": {"reason": "x", "extra": True}}])
 
 
-def test_effect_and_queue_use_one_normalized_convergence_payload():
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        step = privacy_sync_step("the row audience changed")
-        effect = convergence_effect([step], domain="rows", effect_key="row-12")
-        assert effect.kind == "assistant.converge"
-        assert effect.payload == {"domain": "rows", "steps": [step]}
+def test_effect_and_queue_use_one_normalized_convergence_payload(app_sessions):
+    step = privacy_sync_step("the row audience changed")
+    effect = convergence_effect([step], domain="rows", effect_key="row-12")
+    assert effect.kind == "assistant.converge"
+    assert effect.payload == {"domain": "rows", "steps": [step]}
 
-        with Session(engine) as session:
-            job = queue_convergence_in_session(
-                session, [step], domain="rows", operation_id="op_test", effect_key="row-12"
-            )
-            assert job.kind == "assistant.converge"
-            assert job.payload == effect.payload
-            assert session.get(Job, job.id) is job
-            session.rollback()
+    with app_sessions() as session:
+        job = queue_convergence_in_session(session, [step], domain="rows", operation_id="op_test", effect_key="row-12")
+        assert job.kind == "assistant.converge"
+        assert job.payload == effect.payload
+        assert session.get(Job, job.id) is job
+        session.rollback()
 
 
-def test_retry_skips_checkpointed_steps(monkeypatch):
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        sessions = sessionmaker(bind=engine, expire_on_commit=False)
-        state = SimpleNamespace(sessions=sessions)
-        ran: list[str] = []
+def test_retry_skips_checkpointed_steps(monkeypatch, app_sessions):
+    state = SimpleNamespace(sessions=app_sessions)
+    ran: list[str] = []
 
-        monkeypatch.setitem(jobs._HANDLERS, "privacy.sync", lambda state, payload: ran.append("privacy") or {"ok": 1})
+    monkeypatch.setitem(jobs._HANDLERS, "privacy.sync", lambda state, payload: ran.append("privacy") or {"ok": 1})
 
-        def fail_once(state, payload):
-            ran.append("cleanup")
-            raise RuntimeError("Plex is down")
+    def fail_once(state, payload):
+        ran.append("cleanup")
+        raise RuntimeError("Plex is down")
 
-        monkeypatch.setitem(jobs._HANDLERS, "user.cleanup", fail_once)
-        payload = {
-            "domain": "people",
-            "steps": [privacy_sync_step("audience changed"), {"kind": "user.cleanup", "payload": {"slug": "sarah"}}],
-        }
-        with sessions() as session:
-            job = Job(kind="assistant.converge", payload=payload, status="running")
-            session.add(job)
-            session.commit()
-            job_id = job.id
+    monkeypatch.setitem(jobs._HANDLERS, "user.cleanup", fail_once)
+    payload = {
+        "domain": "people",
+        "steps": [privacy_sync_step("audience changed"), {"kind": "user.cleanup", "payload": {"slug": "sarah"}}],
+    }
+    with app_sessions() as session:
+        job = Job(kind="assistant.converge", payload=payload, status="running")
+        session.add(job)
+        session.commit()
+        job_id = job.id
 
-        with pytest.raises(RuntimeError, match="Plex is down"):
-            asyncio.run(jobs._HANDLERS["assistant.converge"](state, payload, job_id=job_id))
-        with sessions() as session:
-            saved = session.get(Job, job_id).payload
-            assert saved["completed_steps"] == [0]
+    with pytest.raises(RuntimeError, match="Plex is down"):
+        asyncio.run(jobs._HANDLERS["assistant.converge"](state, payload, job_id=job_id))
+    with app_sessions() as session:
+        saved = session.get(Job, job_id).payload
+        assert saved["completed_steps"] == [0]
 
-        monkeypatch.setitem(jobs._HANDLERS, "privacy.sync", lambda state, payload: pytest.fail("checkpoint replayed"))
-        monkeypatch.setitem(
-            jobs._HANDLERS, "user.cleanup", lambda state, payload: ran.append("cleanup retry") or {"ok": 2}
-        )
-        result = asyncio.run(jobs._HANDLERS["assistant.converge"](state, saved, job_id=job_id))
-        assert result["completed_steps"] == 2
-        assert ran == ["privacy", "cleanup", "cleanup retry"]
+    monkeypatch.setitem(jobs._HANDLERS, "privacy.sync", lambda state, payload: pytest.fail("checkpoint replayed"))
+    monkeypatch.setitem(jobs._HANDLERS, "user.cleanup", lambda state, payload: ran.append("cleanup retry") or {"ok": 2})
+    result = asyncio.run(jobs._HANDLERS["assistant.converge"](state, saved, job_id=job_id))
+    assert result["completed_steps"] == 2
+    assert ran == ["privacy", "cleanup", "cleanup retry"]
 
 
 def test_local_provider_destination_is_explicit_and_credential_free():
@@ -158,7 +152,6 @@ def test_local_provider_destination_is_explicit_and_credential_free():
 def test_historical_queued_generation_never_replays_or_forgets_dispatch_evidence(
     tmp_path, monkeypatch, prior_stage, expected_status
 ):
-    from shortlist.server.assistant import generation
 
     # A saved operation may have crossed the paid-call checkpoint before an upgrade.
     # The retired worker must preserve that uncertainty and the historical reservation.
@@ -205,8 +198,6 @@ def test_historical_queued_generation_never_replays_or_forgets_dispatch_evidence
             session.commit()
             job_id = job.id
 
-        # These old dispatch dependencies must remain unreachable.
-        monkeypatch.setattr(generation, "provider_destination", lambda _store: pytest.fail("provider called"))
         first = dispatch_generation(state, {}, job_id=job_id)
         second = dispatch_generation(state, {}, job_id=job_id)
         assert first["status"] == second["status"] == expected_status
@@ -235,27 +226,23 @@ def test_retired_dispatch_rejects_an_uncorrelated_job(tmp_path):
             dispatch_generation(SimpleNamespace(sessions=sessions), {}, job_id=job_id)
 
 
-def test_lifetime_quota_is_reserved_and_rollback_is_atomic():
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        with Session(engine) as session:
+def test_lifetime_quota_is_reserved_and_rollback_is_atomic(app_sessions):
+    with app_sessions() as session:
+        reserve_provider_calls(session, "grant", requested=1, limit=2)
+        session.commit()
+        reserve_provider_calls(session, "grant", requested=1, limit=2)
+        session.rollback()
+        assert session.get(AssistantBudget, "grant").provider_calls_reserved == 1
+        reserve_provider_calls(session, "grant", requested=1, limit=2)
+        session.commit()
+        with pytest.raises(ChangeError, match="quota"):
             reserve_provider_calls(session, "grant", requested=1, limit=2)
-            session.commit()
-            reserve_provider_calls(session, "grant", requested=1, limit=2)
-            session.rollback()
-            assert session.get(AssistantBudget, "grant").provider_calls_reserved == 1
-            reserve_provider_calls(session, "grant", requested=1, limit=2)
-            session.commit()
-            with pytest.raises(ChangeError, match="quota"):
-                reserve_provider_calls(session, "grant", requested=1, limit=2)
-            assert session.get(AssistantBudget, "grant").provider_calls_reserved == 2
+        assert session.get(AssistantBudget, "grant").provider_calls_reserved == 2
 
 
-def test_zero_budget_denies_paid_dispatch():
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        with Session(engine) as session, pytest.raises(ChangeError):
-            reserve_provider_calls(session, "grant", requested=1, limit=0)
+def test_zero_budget_denies_paid_dispatch(app_sessions):
+    with app_sessions() as session, pytest.raises(ChangeError):
+        reserve_provider_calls(session, "grant", requested=1, limit=0)
 
 
 def test_disabled_by_default():
@@ -284,3 +271,65 @@ def test_exact_canonical_path(base, url):
 def test_ambiguous_or_insecure_canonical_urls_are_rejected(url):
     with pytest.raises(ValueError):
         settings_from_environment({"SHORTLIST_MCP_URL": url}, base_path="")
+
+
+def _queued_convergence(app_sessions, steps):
+    payload = {"domain": "rows", "steps": steps}
+    with app_sessions() as session:
+        job = Job(kind="assistant.converge", payload=payload, status="running")
+        session.add(job)
+        session.commit()
+        return job.id, payload
+
+
+def test_a_failed_poster_reset_runs_the_later_steps_and_is_the_only_step_retried(monkeypatch, app_sessions):
+    """No later run puts Plex's own artwork back, so a swallowed failure would keep the old poster for good."""
+    state = SimpleNamespace(sessions=app_sessions)
+    with app_sessions() as session:
+        session.add(Collection(slug="quiet", name="Quiet", poster={}))
+        session.commit()
+    ran: list[str] = []
+    errors = ["ConnectionError: Plex is unreachable", None]
+
+    async def reset(state, **payload):
+        ran.append("poster")
+        return [], errors.pop(0)
+
+    monkeypatch.setattr(collection_reconcile, "run_poster_reset", reset)
+    monkeypatch.setitem(jobs._HANDLERS, "rows.visibility", lambda state, payload: ran.append("visibility") or {})
+    job_id, payload = _queued_convergence(
+        app_sessions,
+        [poster_reset_step("quiet", build="shared", scope="collection.poster"), visibility_step("quiet")],
+    )
+
+    with pytest.raises(RuntimeError, match="Plex is unreachable"):
+        asyncio.run(jobs._HANDLERS["assistant.converge"](state, payload, job_id=job_id))
+    with app_sessions() as session:
+        saved = session.get(Job, job_id).payload
+    assert saved["completed_steps"] == [1]
+
+    asyncio.run(jobs._HANDLERS["assistant.converge"](state, saved, job_id=job_id))
+    assert ran == ["poster", "visibility", "poster"]
+
+
+@pytest.mark.parametrize("row", [{"poster": {"mode": "text"}}, None], ids=["new poster", "row deleted"])
+def test_a_poster_reset_that_has_been_overtaken_leaves_plex_alone(monkeypatch, app_sessions, row):
+    """A retry can run after the owner gave the row a new poster."""
+    if row is not None:
+        with app_sessions() as session:
+            session.add(Collection(slug="quiet", name="Quiet", **row))
+            session.commit()
+
+    async def reset(state, **payload):
+        pytest.fail("the artwork was reset")
+
+    monkeypatch.setattr(collection_reconcile, "run_poster_reset", reset)
+    job_id, payload = _queued_convergence(
+        app_sessions, [poster_reset_step("quiet", build="shared", scope="collection.poster")]
+    )
+
+    result = asyncio.run(
+        jobs._HANDLERS["assistant.converge"](SimpleNamespace(sessions=app_sessions), payload, job_id=job_id)
+    )
+
+    assert result["completed_steps"] == 1

@@ -10,7 +10,6 @@ import hashlib
 import json
 import os
 from dataclasses import asdict
-from datetime import datetime
 
 from pydantic import TypeAdapter
 from sqlalchemy import select
@@ -29,7 +28,7 @@ from shortlist.server.catalogs.templates import (
     ROW_FIELD_DEFINITIONS,
     get_template_catalog,
 )
-from shortlist.server.db.models import Collection, CollectionAudience, Setting, Theme, ThemeHistory, User
+from shortlist.server.db.models import Collection, Setting, Theme, ThemeHistory, User
 from shortlist.server.services.person_row_overrides import read_person_row_override_in_session
 from shortlist.server.services.row_views import ai_instructions_view, live_avoid_rows
 from shortlist.server.services.setup_workflow import setup_readiness_in_session
@@ -39,19 +38,12 @@ from .budgets import AssistantBudget
 from .contracts import ToolResult
 from .guides import GUIDES
 from .operation_models import AssistantChange, AssistantOperation
+from .snapshots import audience_ids, column_values
 
 
-def fingerprint(value: object) -> str:
-    """Opaque revision token; never return the privileged source snapshot."""
+def revision_token(value: object) -> str:
+    """Opaque revision token for display; never return the privileged source snapshot."""
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
-
-
-def row_snapshot(row: Collection) -> dict:
-    """All stored row dependencies, for stale-plan detection rather than disclosure."""
-    return {
-        column.name: value.isoformat() if isinstance(value := getattr(row, column.name), datetime) else value
-        for column in Collection.__table__.columns
-    }
 
 
 def paginate(items: list, limit: int, offset: int) -> dict:
@@ -66,6 +58,15 @@ def restrict_to_ids(query, column, allowed: frozenset, future: bool):
 
 
 _REFERENCE_REDACTION = "Referenced row or library is outside this connection's scope."
+
+
+def _row_selection(row: Collection) -> ResourceSelection:
+    """What reading a row needs in scope. A row with no `library_keys` builds in every library."""
+    return ResourceSelection(
+        row_ids=frozenset({row.id}),
+        library_keys=frozenset(row.library_keys or []),
+        dynamic_libraries=not row.library_keys,
+    )
 
 
 def _references_are_permitted(session, principal: GrantContext, slugs: set[str], library_keys: set[str]) -> bool:
@@ -94,11 +95,7 @@ def _references_are_permitted(session, principal: GrantContext, slugs: set[str],
             require_authorized(
                 principal,
                 [],
-                ResourceSelection(
-                    row_ids=frozenset({row.id}),
-                    library_keys=frozenset(row.library_keys or []),
-                    dynamic_libraries=not bool(row.library_keys),
-                ),
+                _row_selection(row),
             )
         except AuthorizationDenied:
             return False
@@ -337,7 +334,7 @@ class DiscoveryService:
                     }
         return ToolResult(
             summary=f"Effective {group} settings, with provenance and secret presence only.",
-            data={"group": group, "values": values, "revision": fingerprint(values)},
+            data={"group": group, "values": values, "revision": revision_token(values)},
         )
 
     def people(self, principal: GrantContext, *, limit: int = 25, offset: int = 0) -> ToolResult:
@@ -357,7 +354,8 @@ class DiscoveryService:
                 for person in session.scalars(query)
             ]
         return ToolResult(
-            summary="Permitted people and operational readiness; no watch history.", data=paginate(items, limit, offset)
+            summary="Everyone on the server and their operational readiness; no watch history.",
+            data=paginate(items, limit, offset),
         )
 
     def person_row_settings(self, principal: GrantContext, person_id: int, row_id: int) -> ToolResult:
@@ -367,15 +365,7 @@ class DiscoveryService:
             row = session.get(Collection, row_id)
             if row is None:
                 raise ValueError("row not found")
-            require_authorized(
-                principal,
-                [Capability.PEOPLE_READ],
-                ResourceSelection(
-                    row_ids=frozenset({row_id}),
-                    library_keys=frozenset(row.library_keys or []),
-                    dynamic_libraries=not bool(row.library_keys),
-                ),
-            )
+            require_authorized(principal, [Capability.PEOPLE_READ], _row_selection(row))
             view = read_person_row_override_in_session(session, person_id, row_id, secrets=self.state.secrets)
             if row.theme_id is not None and row.theme_mode == "explore":
                 try:
@@ -443,7 +433,7 @@ class DiscoveryService:
             "enabled": row.enabled,
             "media": row.media,
             "schedule": row.schedule,
-            "revision": fingerprint(row_snapshot(row)),
+            "revision": revision_token(column_values(row)),
         }
 
     def row(self, principal: GrantContext, row_id: int) -> ToolResult:
@@ -456,20 +446,8 @@ class DiscoveryService:
             # expose it, and browser-only transient controls have no round-trippable assistant representation.
             editable = {name for template in get_template_catalog() for name in template.editable_fields}
             fields = {name: getattr(row, name) for name in editable if hasattr(row, name)}
-            audience_ids = (
-                list(session.scalars(select(User.id).where(User.removed_at.is_(None))))
-                if row.audience == "everyone"
-                else list(
-                    session.scalars(
-                        select(CollectionAudience.user_id).where(CollectionAudience.collection_id == row_id)
-                    )
-                )
-            )
-            require_authorized(
-                principal,
-                [],
-                ResourceSelection(person_ids=frozenset(audience_ids), library_keys=frozenset(row.library_keys or [])),
-            )
+            audience = list(audience_ids(session, row))
+            require_authorized(principal, [], _row_selection(row))
             fields["ai_paused"] = bool(row.ai_paused)
             fields["ai_instructions"] = ai_instructions_view(row.prompt)
             redacted_fields: dict[str, str] = {}
@@ -502,7 +480,7 @@ class DiscoveryService:
                     **self._row_summary(row),
                     "fields": fields,
                     "redacted_fields": redacted_fields,
-                    "audience_user_ids": audience_ids,
+                    "audience_user_ids": audience,
                     "future_people_included": row.audience == "everyone",
                     "future_libraries_included": not row.library_keys,
                 },
@@ -515,16 +493,24 @@ class DiscoveryService:
         )
         rows = list(session.scalars(query))
         ids = {row.theme_id for row in rows if row.theme_id is not None}
-        histories = list(session.scalars(select(ThemeHistory)))
-        personal_ids = {entry.theme_id for entry in histories if entry.user_id is not None}
-        # Broad row access is not permission to export a person's generated history.
-        ids.difference_update(personal_ids)
-        row_ids = {row.id for row in rows}
-        for entry in histories if Capability.HISTORY_EXPORT in principal.capabilities else ():
-            if entry.collection_id in row_ids and entry.state in {"current", "next"} and entry.theme_id is not None:
-                ids.add(entry.theme_id)
+        # History is never pruned, so read the distinct themes it names and not its rows. Every entry belongs
+        # to a person, and broad row access is not permission to export a person's generated history.
+        in_history = set(
+            session.scalars(select(ThemeHistory.theme_id).where(ThemeHistory.theme_id.is_not(None)).distinct())
+        )
+        ids.difference_update(in_history)
+        if Capability.HISTORY_EXPORT in principal.capabilities:
+            ids.update(
+                session.scalars(
+                    select(ThemeHistory.theme_id).where(
+                        ThemeHistory.theme_id.is_not(None),
+                        ThemeHistory.collection_id.in_([row.id for row in rows]),
+                        ThemeHistory.state.in_(("current", "next")),
+                    )
+                )
+            )
         referenced = set(session.scalars(select(Collection.theme_id).where(Collection.theme_id.is_not(None))))
-        referenced.update(entry.theme_id for entry in histories)
+        referenced.update(in_history)
         if principal.constraints.include_future_rows:
             ids.update(theme_id for theme_id in session.scalars(select(Theme.id)) if theme_id not in referenced)
         else:
@@ -555,7 +541,7 @@ class DiscoveryService:
                 }
                 for row in session.scalars(query)
             ]
-        return ToolResult(summary="Themes used by permitted rows and people.", data=paginate(items, limit, offset))
+        return ToolResult(summary="Themes used by permitted rows.", data=paginate(items, limit, offset))
 
     def theme(self, principal: GrantContext, theme_id: int) -> ToolResult:
         require_authorized(principal, [Capability.CONFIG_READ])

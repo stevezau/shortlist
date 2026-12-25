@@ -3,12 +3,22 @@
 from __future__ import annotations
 
 from contextlib import suppress
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.engine.clients.mdblist import API as MDBLIST_API
+from shortlist.engine.clients.search import EXA_SEARCH_URL, KEENABLE_DESTINATION
+from shortlist.engine.clients.tmdb import API as TMDB_API
+from shortlist.engine.clients.trakt import TRAKT_API
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
+
+if TYPE_CHECKING:
+    from shortlist.server.settings_store import SettingsStore
+
+# The engine names only Exa's search URL; approval compares hosts' base addresses.
+EXA_DESTINATION = EXA_SEARCH_URL.removesuffix("/search")
 
 
 class ConfiguredDestination(PassthroughModel):
@@ -21,10 +31,8 @@ class ConfiguredDestination(PassthroughModel):
     host: str
 
 
-class DestinationSelection(BaseModel):
+class DestinationSelection(StrictRequestModel):
     """The exact catalog choice the owner saw before saving."""
-
-    model_config = ConfigDict(extra="forbid")
 
     service_id: str
     destination_id: str
@@ -32,6 +40,35 @@ class DestinationSelection(BaseModel):
 
 class DestinationSelectionConflict(ValueError):
     """A selected service changed since the owner reviewed its endpoint."""
+
+
+def provider_destination(store: SettingsStore) -> str:
+    """Pin the configured endpoint, including when an SDK supports environment overrides."""
+    provider = str(store.get("curator.provider") or "")
+    destinations = {
+        "anthropic": "https://api.anthropic.com",
+        "openai": "https://api.openai.com/v1",
+        "google": "https://generativelanguage.googleapis.com",
+    }
+    if provider in ("openai_compatible", "ollama"):
+        from shortlist.engine.curator.openai_compatible import normalize_base_url
+
+        destination = normalize_base_url(
+            str(store.get("curator.openai_base_url") or store.get("curator.ollama_url") or "")
+        )
+    else:
+        destination = destinations.get(provider, "")
+    parsed = urlsplit(destination)
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.netloc
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError("Configure a supported provider with an explicit credential-free endpoint first.")
+    return destination.rstrip("/")
 
 
 def _has_secret(session: Session, key: str) -> bool:
@@ -44,7 +81,6 @@ def _has_secret(session: Session, key: str) -> bool:
 
 def configured_destinations(session: Session) -> list[ConfiguredDestination]:
     """List only supported services with exact current authorization destinations."""
-    from shortlist.server.assistant.generation import provider_destination
     from shortlist.server.services.request_actions import service_destination
     from shortlist.server.settings_store import SettingsStore
 
@@ -76,13 +112,13 @@ def configured_destinations(session: Session) -> list[ConfiguredDestination]:
         with suppress(ValueError):
             add("curator", "AI provider", ["ai", "image", "search"], provider_destination(store))
     if _has_secret(session, "exa.apikey"):
-        add("exa", "Exa search", ["search"], "https://api.exa.ai")
+        add("exa", "Exa search", ["search"], EXA_DESTINATION)
     if _has_secret(session, "tmdb.apikey"):
-        add("tmdb", "TMDB", ["connection check"], "https://api.themoviedb.org/3")
+        add("tmdb", "TMDB", ["connection check"], TMDB_API)
     if _has_secret(session, "trakt.client_id"):
-        add("trakt", "Trakt", ["connection check"], "https://api.trakt.tv")
+        add("trakt", "Trakt", ["connection check"], TRAKT_API)
     if _has_secret(session, "requests.mdblist.apikey"):
-        add("mdblist", "MDBList", ["connection check"], "https://api.mdblist.com")
+        add("mdblist", "MDBList", ["connection check"], MDBLIST_API)
     for service_id, label in (("plex", "Plex"), ("tautulli", "Tautulli")):
         url = str(store.get(f"{service_id}.url") or "")
         credential = "plex.token" if service_id == "plex" else "tautulli.apikey"
@@ -90,7 +126,7 @@ def configured_destinations(session: Session) -> list[ConfiguredDestination]:
             with suppress(ValueError):
                 add(service_id, label, ["connection check"], service_destination(url))
     if store.get("llm_web.search_provider") == "keenable":
-        add("keenable", "Keenable search", ["search"], "https://api.keenable.ai")
+        add("keenable", "Keenable search", ["search"], KEENABLE_DESTINATION)
     if store.get("searxng.url"):
         with suppress(ValueError):
             add("searxng", "SearXNG search", ["search"], service_destination(str(store.get("searxng.url"))))

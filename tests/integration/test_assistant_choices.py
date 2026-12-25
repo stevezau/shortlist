@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from shortlist.engine.delivery import row_marker
 from shortlist.server.assistant.choices import permitted_choices
+from shortlist.server.assistant.reads import permitted_libraries, search_titles
 from shortlist.server.assistant.tools import ChoicesInput
 from shortlist.server.assistant_auth import (
     AuthorizationDenied,
@@ -19,6 +22,7 @@ from shortlist.server.assistant_auth import (
     GrantContext,
     GrantPreset,
 )
+from shortlist.server.services.connection_choices import read_curator_models
 from shortlist.server.settings_store import SettingsStore
 
 pytestmark = pytest.mark.integration
@@ -328,15 +332,20 @@ def test_curator_model_choices_authorize_before_constructing_provider(client, mo
         )
 
 
+def _lister(result):
+    def list_models():
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    return SimpleNamespace(list_models=list_models, complete=lambda *a, **k: pytest.fail("a model list generated"))
+
+
 def test_curator_model_choices_hide_vendor_failure_and_never_generate(client, monkeypatch):
     _saved_curator(client)
 
-    def broken():
-        raise RuntimeError("synthetic-model-key PRIVATE_REMOTE_BODY")
-
-    monkeypatch.setattr(
-        "shortlist.engine.curator.make_curator", lambda *args, **kwargs: SimpleNamespace(list_models=broken)
-    )
+    curator = _lister(RuntimeError("synthetic-model-key PRIVATE_REMOTE_BODY"))
+    monkeypatch.setattr("shortlist.engine.curator.make_curator", lambda *args, **kwargs: curator)
     result = asyncio.run(
         permitted_choices(
             client.app.state,
@@ -352,6 +361,27 @@ def test_curator_model_choices_hide_vendor_failure_and_never_generate(client, mo
     assert "PRIVATE_REMOTE_BODY" not in str(result) and "synthetic-model-key" not in str(result)
 
 
+@pytest.mark.parametrize(
+    ("provider", "curator", "availability", "models"),
+    [
+        ("none", _lister(["unused"]), "disabled", []),
+        ("openai", SimpleNamespace(), "unsupported", []),
+        ("openai", _lister(RuntimeError("PRIVATE_REMOTE_BODY")), "unavailable", []),
+        ("openai", _lister([""]), "unavailable", []),
+        ("openai", _lister(["m" * 201]), "unavailable", []),
+        ("openai", _lister([]), "available", []),
+        ("openai", _lister(["small", "large"]), "available", ["small", "large"]),
+    ],
+    ids=["no-provider", "cannot-list", "listing-raises", "empty-id", "over-long-id", "no-models", "models"],
+)
+def test_a_model_list_says_why_it_is_empty(monkeypatch, provider, curator, availability, models):
+    monkeypatch.setattr("shortlist.engine.curator.make_curator", lambda *args, **kwargs: curator)
+
+    result = read_curator_models(provider, {})
+
+    assert (result.availability, result.models) == (availability, models)
+
+
 def test_curator_model_choices_schema_accepts_only_saved_provider_selection():
     assert ChoicesInput.model_validate({"kind": "curator_models"}).kind == "curator_models"
     for extra in (
@@ -363,3 +393,82 @@ def test_curator_model_choices_schema_accepts_only_saved_provider_selection():
     ):
         with pytest.raises(ValidationError):
             ChoicesInput.model_validate({"kind": "curator_models", **extra})
+
+
+def test_curator_models_are_listed_with_no_database_session_open(client, monkeypatch):
+    _saved_curator(client)
+    state = client.app.state
+    real_sessions = state.sessions
+    open_sessions = []
+
+    @contextmanager
+    def counted_sessions():
+        with real_sessions() as session:
+            open_sessions.append(session)
+            try:
+                yield session
+            finally:
+                open_sessions.remove(session)
+
+    held_during_call = []
+
+    def factory(*args, **kwargs):
+        held_during_call.append(len(open_sessions))
+        return SimpleNamespace(list_models=lambda: ["small"])
+
+    monkeypatch.setattr(state, "sessions", counted_sessions)
+    monkeypatch.setattr("shortlist.engine.curator.make_curator", factory)
+
+    asyncio.run(
+        permitted_choices(
+            state,
+            _principal(destinations=frozenset({"https://models.example.test/v1"})),
+            kind="curator_models",
+            library_key=None,
+            limit=25,
+            offset=0,
+        )
+    )
+
+    assert held_during_call == [0]
+
+
+@pytest.mark.parametrize(
+    ("target", "call", "message"),
+    [
+        (
+            "shortlist.server.services.connection_choices.read_libraries",
+            lambda state: asyncio.run(permitted_libraries(state, _principal())),
+            "The configured Plex service could not be read",
+        ),
+        (
+            "shortlist.server.services.run_service.RunService.build_tmdb_only",
+            lambda state: search_titles(state, query="Film", media="movie", year=None, limit=5),
+            "The configured TMDB service could not be read",
+        ),
+    ],
+    ids=["plex", "tmdb"],
+)
+def test_a_library_or_title_lookup_names_the_service_that_failed(client, monkeypatch, target, call, message):
+    def broken(*args, **kwargs):
+        raise RuntimeError("PRIVATE_REMOTE_BODY")
+
+    if target.endswith("build_tmdb_only"):
+        monkeypatch.setattr(target, lambda self: SimpleNamespace(search_all=broken))
+    else:
+        monkeypatch.setattr(target, broken)
+
+    with pytest.raises(ValueError, match=message) as error:
+        call(client.app.state)
+
+    assert "PRIVATE_REMOTE_BODY" not in str(error.value)
+
+
+def test_libraries_without_a_connected_plex_say_so(client, monkeypatch):
+    def not_connected(state):
+        raise HTTPException(status_code=409, detail="Plex isn't connected yet")
+
+    monkeypatch.setattr("shortlist.server.services.connection_choices.read_libraries", not_connected)
+
+    with pytest.raises(ValueError, match="Connect Plex in the owner browser first"):
+        asyncio.run(permitted_libraries(client.app.state, _principal()))

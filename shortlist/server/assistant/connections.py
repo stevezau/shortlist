@@ -6,9 +6,13 @@ import secrets
 import time
 from typing import Literal
 
+from loguru import logger
 from pydantic import Field
 from sqlalchemy import select, text
 
+from shortlist.engine.clients.mdblist import API as MDBLIST_API
+from shortlist.engine.clients.tmdb import API as TMDB_API
+from shortlist.engine.clients.trakt import TRAKT_API
 from shortlist.server.assistant_auth import AuthorizationDenied, Capability, ResourceSelection, require_authorized
 from shortlist.server.assistant_auth.repository import require_current_grant_in_session
 from shortlist.server.db.models import CacheRow, Server, Setting
@@ -16,7 +20,7 @@ from shortlist.server.services.connection_checks import READ_ONLY_PROBES, probe_
 from shortlist.server.settings_store import SettingsStore
 
 from .contracts import StrictModel, ToolResult
-from .discovery import fingerprint
+from .discovery import revision_token
 
 ConnectionKind = Literal[
     "plex",
@@ -95,7 +99,7 @@ class ConnectionService:
             # Keenable searches with no key, so choosing it is what makes it configured; the key only lifts limits.
             chosen = values.get("llm_web.search_provider")
             configured = configured or bool(chosen and chosen.get("v") == "keenable")
-        return fingerprint(values), configured
+        return revision_token(values), configured
 
     @staticmethod
     def _identity(principal) -> dict:
@@ -227,9 +231,9 @@ class ConnectionService:
                 )
             store = SettingsStore(session, self.state.secrets)
             fixed = {
-                "tmdb": "https://api.themoviedb.org/3",
-                "trakt": "https://api.trakt.tv",
-                "mdblist": "https://api.mdblist.com",
+                "tmdb": TMDB_API,
+                "trakt": TRAKT_API,
+                "mdblist": MDBLIST_API,
             }
             url_key = next((key for key in _CONNECTIONS[service][1] if key.endswith(".url")), None)
             destination = str(store.get(url_key) or "").rstrip("/") if url_key else fixed[service]
@@ -239,8 +243,9 @@ class ConnectionService:
         try:
             probe_read_only_connection(service, values.get)
             ok = True
-        except Exception:
+        except Exception as error:
             # Remote errors can contain request URLs, API keys or other private response data.
+            logger.warning("assistant {} connection check failed ({})", service, type(error).__name__)
             ok = False
         return ToolResult(
             summary="The saved service responded successfully."

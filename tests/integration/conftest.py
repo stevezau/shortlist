@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from shortlist.server import auth
+from shortlist.server.api import sso
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Job, Server, User
 from tests.shared_app import app_for
@@ -16,7 +19,7 @@ OWNER_ID = 555000001
 
 
 def _wait_for_idle_jobs(app, timeout_s: float = 60) -> None:
-    """Let jobs queued after a run (watch sync, prune) finish: they write settings the plan fingerprint covers."""
+    """Let jobs queued after a run (watch sync, prune) finish: they write state a plan fingerprint covers."""
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         with app.state.sessions() as session:
@@ -47,6 +50,21 @@ def sync_users(client: TestClient, timeout_s: float = 30):
 @pytest.fixture(autouse=True)
 def _no_share_filter_waits(no_share_filter_waits) -> None:
     """Every run an integration test starts skips the share-filter waits (see tests/conftest.py)."""
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limits() -> Iterator[None]:
+    """The sign-in limiters are process-wide and every TestClient is one address, so without this a test's
+    sign-ins count against the next one's and it gets a 429."""
+
+    def clear() -> None:
+        # In place: test_auth_rate_limit.py asserts `_PIN_HITS` stays the same object.
+        for hits in (auth._PIN_HITS, auth._PIN_ALL, auth._POLL_ALL, auth._TOKEN_FAILS, sso._REDEEMED):
+            hits.clear()
+
+    clear()
+    yield
+    clear()
 
 
 # plex.tv `GET /api/v2/user` — the same payload the PIN login (auth.py) and the wizard's capability

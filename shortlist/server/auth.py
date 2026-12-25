@@ -9,14 +9,17 @@ stored encrypted; it is never logged.
 from __future__ import annotations
 
 import time
-from collections import deque
 from typing import Annotated
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from loguru import logger
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel
+
+from shortlist.server import settings_store, sso_store
+from shortlist.server.rate_limit import SlidingWindow
+from shortlist.server.schema_base import PassthroughModel
 
 PLEXTV = "https://plex.tv"
 PRODUCT = "Shortlist"
@@ -47,40 +50,34 @@ def _bearer_token(request: Request) -> str | None:
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-# Sliding-window limiter for the unauthenticated PIN endpoint, so it can't be spammed to hammer
-# plex.tv. In-memory is fine: a single self-hosted process, and a restart resetting the window is
-# harmless. Two ceilings, because behind `--proxy-headers` with FORWARDED_ALLOW_IPS=* the per-IP key
+# Limiter for the unauthenticated PIN endpoint, so it can't be spammed to hammer
+# plex.tv. Two ceilings, because behind `--proxy-headers` with FORWARDED_ALLOW_IPS=* the per-IP key
 # (`request.client.host`, from X-Forwarded-For) is client-spoofable — so a GLOBAL cap across all IPs
 # is the real backstop that bounds total plex.tv load even if an attacker rotates the header; the
 # per-IP cap is the finer-grained control for the honest-proxy case.
-_PIN_HITS: dict[str, deque[float]] = {}
-_PIN_ALL: deque[float] = deque()
 _PIN_MAX_PER_WINDOW = 10
 _PIN_MAX_GLOBAL = 60
 _PIN_WINDOW_S = 60.0
+_PIN_HITS: dict[str, SlidingWindow] = {}
+_PIN_ALL = SlidingWindow(_PIN_MAX_GLOBAL, _PIN_WINDOW_S)
 _PIN_BUSY = "Too many sign-in attempts. Wait a minute and try again."
 
 
 def rate_limit_pin(request: Request) -> None:
-    now = time.monotonic()
-    while _PIN_ALL and now - _PIN_ALL[0] > _PIN_WINDOW_S:
-        _PIN_ALL.popleft()
-    if len(_PIN_ALL) >= _PIN_MAX_GLOBAL:  # global ceiling: unspoofable, bounds total plex.tv load
+    if _PIN_ALL.full():  # global ceiling: unspoofable, bounds total plex.tv load
         raise HTTPException(status_code=429, detail=_PIN_BUSY)
 
     ip = (request.client.host if request.client else None) or "unknown"
-    hits = _PIN_HITS.setdefault(ip, deque())
-    while hits and now - hits[0] > _PIN_WINDOW_S:
-        hits.popleft()
-    if len(hits) >= _PIN_MAX_PER_WINDOW:
+    hits = _PIN_HITS.setdefault(ip, SlidingWindow(_PIN_MAX_PER_WINDOW, _PIN_WINDOW_S))
+    if hits.full():
         raise HTTPException(status_code=429, detail=_PIN_BUSY)
 
-    hits.append(now)
-    _PIN_ALL.append(now)
+    hits.record()
+    _PIN_ALL.record()
     # Bound memory: when the table grows large, drop other IPs whose window has fully expired.
     # Mutated in place (no reassignment), so it stays the module-level dict; only runs when big.
     if len(_PIN_HITS) > 4096:
-        for stale in [k for k, v in _PIN_HITS.items() if k != ip and (not v or now - v[-1] > _PIN_WINDOW_S)]:
+        for stale in [k for k, v in _PIN_HITS.items() if k != ip and not len(v)]:
             del _PIN_HITS[stale]
 
 
@@ -89,17 +86,13 @@ def rate_limit_pin(request: Request) -> None:
 # Deliberately NOT per-IP and set generously: the legit client polls the PIN every ~1.5s while the
 # owner authorizes in Plex, and a tight per-IP cap would break a normal login. A single owner (even a
 # few concurrent devices) never comes near this; it only ever trips under abuse.
-_POLL_ALL: deque[float] = deque()
 _POLL_MAX_GLOBAL = 600
+_POLL_ALL = SlidingWindow(_POLL_MAX_GLOBAL, _PIN_WINDOW_S)
 
 
 def _rate_limit_poll() -> None:
-    now = time.monotonic()
-    while _POLL_ALL and now - _POLL_ALL[0] > _PIN_WINDOW_S:
-        _POLL_ALL.popleft()
-    if len(_POLL_ALL) >= _POLL_MAX_GLOBAL:
+    if not _POLL_ALL.try_record():
         raise HTTPException(status_code=429, detail=_PIN_BUSY)
-    _POLL_ALL.append(now)
 
 
 def _client_headers(client_id: str) -> dict[str, str]:
@@ -119,8 +112,8 @@ async def owned_machine_ids(client_id: str, token: str) -> set[str]:
 
     Raises ``httpx.HTTPError`` on ANY failure to get a usable answer — transport, status, or a body
     that is not the list of resources we expect. Callers fail closed on that one exception type, so
-    a malformed 200 must not escape as something else: a captive portal or proxy answering
-    ``200 text/html`` used to surface as an unhandled 500 with nothing in the log.
+    a malformed 200 must not escape as something else: a captive portal or proxy can answer
+    ``200 text/html``.
     """
     async with httpx.AsyncClient(timeout=15) as client:
         response = await client.get(
@@ -162,6 +155,13 @@ async def owned_machine_ids(client_id: str, token: str) -> set[str]:
     return owned
 
 
+async def _fetch_account(client: httpx.AsyncClient, client_id: str, token: str) -> httpx.Response:
+    """Ask plex.tv whose token this is. The raw response: the callers read a refusal differently."""
+    return await client.get(
+        f"{PLEXTV}/api/v2/user", headers={**_client_headers(client_id), "X-Plex-Token": token}, timeout=15
+    )
+
+
 async def _seeded_token_account_id(state) -> int | None:
     """The Plex account id that this instance's env-seeded ``PLEX_TOKEN`` belongs to, or None.
 
@@ -180,19 +180,14 @@ async def _seeded_token_account_id(state) -> int | None:
     Raises ``HTTPException(503)`` if plex.tv cannot be reached at all: "couldn't ask" is not "no
     owner", and treating it as one would reopen the very hole this closes.
     """
-    from shortlist.server.settings_store import SettingsStore
-
     with state.sessions() as session:
-        seeded = SettingsStore(session, state.secrets).get("plex.token")
+        seeded = settings_store.SettingsStore(session, state.secrets).get("plex.token")
     if not seeded:
         return None
 
     try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            response = await client.get(
-                f"{PLEXTV}/api/v2/user",
-                headers={**_client_headers(state.client_id), "X-Plex-Token": seeded},
-            )
+        async with httpx.AsyncClient() as client:
+            response = await _fetch_account(client, state.client_id, seeded)
     except httpx.HTTPError as e:
         logger.warning("login deferred: could not identify the seeded Plex token ({})", type(e).__name__)
         raise HTTPException(
@@ -254,7 +249,7 @@ def _cookie_path(request: Request) -> str:
     same hostname — and sharing a hostname with another app is the only reason to set
     `APP_BASE_PATH` at all. Matched by the browser against the URL IT holds (`/shortlist/...`),
     which is the same whether the proxy forwards the prefix or strips it, so this is correct in
-    both modes. Unset means `"/"`, i.e. exactly what every install does today.
+    both modes. Unset means `"/"`.
 
     This stops the neighbour's SERVER being sent the cookie. It cannot stop a script already
     running on the same origin from using it — same-origin is one trust boundary and no cookie
@@ -309,10 +304,8 @@ def _plextv_unreachable(what: str, error: httpx.HTTPError) -> HTTPException:
 def _plextv_json(response: httpx.Response, what: str):
     """Parse a plex.tv body, turning "2xx but not JSON" into a clean 502 instead of a 500.
 
-    `owned_machine_ids` already documents this failure — a captive portal or proxy answering
-    `200 text/html` — and guards against it. The PIN and account endpoints call the same host and did
-    not, so the same outage surfaced there as an unhandled ValueError with nothing in the log to act
-    on. Kept as one helper so a third caller cannot quietly reintroduce it.
+    A captive portal or proxy can answer `200 text/html`, so a success status promises nothing about
+    the body.
     """
     try:
         return response.json()
@@ -328,33 +321,25 @@ def check_csrf(request: Request) -> None:
         raise HTTPException(status_code=403, detail=f"missing {CSRF_HEADER} header")
 
 
-# Failed API-token attempts, globally. The token is a 32-char urlsafe secret so brute force is not a
-# realistic threat, but an unthrottled `Bearer` check is a free oracle: it answers on every request,
-# at network speed, with no lockout and nothing in the log to notice. A global cap is the right shape
-# here rather than per-IP — behind `--forwarded-allow-ips=*` (the shipped default, so a reverse proxy
-# on any host works out of the box) `request.client.host` comes from a header the caller controls, so
-# a per-IP bucket is trivially evaded by rotating it.
-_TOKEN_FAILS: deque[float] = deque()
+# Failed API-token attempts, globally. Past the budget a wrong token gets 429 instead of 401. It is not a
+# lockout: every token is checked first, so a correct one always gets in and guessing is not slowed. Refusing
+# before the check would let anyone shut out real integrations by sending bad tokens; what stops guessing is
+# the token's 32 random characters. Global rather than per-IP: behind `--forwarded-allow-ips=*` (the shipped
+# default, so a reverse proxy on any host works out of the box) `request.client.host` comes from a header the
+# caller controls, so a per-IP bucket is evaded by rotating it.
 _TOKEN_MAX_FAILS = 20
 _TOKEN_WINDOW_S = 60.0
+_TOKEN_FAILS = SlidingWindow(_TOKEN_MAX_FAILS, _TOKEN_WINDOW_S)
 
 
-def _rate_limit_token_failures() -> None:
-    """Raise 429 once failed token attempts exceed the window's budget.
+def _count_token_failure() -> None:
+    """Record a failed API token, and raise 429 once the window's budget is spent.
 
-    Only FAILURES are counted, so a busy legitimate integration is never throttled — the limit is
-    invisible unless something is guessing.
-
-    Called AFTER the current failure has been recorded, so the Nth failure in a window is the one
-    that gets the 429 and `_TOKEN_MAX_FAILS` is the count at which throttling starts, not the number
-    of 401s allowed before it. That is one stricter than the constant's name suggests; it is stated
-    here rather than "corrected", because the correction would loosen a security control to fix a
-    naming inaccuracy.
+    Only failures are counted, so a busy legitimate integration is never affected. The failure is recorded
+    first, so the `_TOKEN_MAX_FAILS`th in a window is the first to get the 429.
     """
-    now = time.monotonic()
-    while _TOKEN_FAILS and now - _TOKEN_FAILS[0] > _TOKEN_WINDOW_S:
-        _TOKEN_FAILS.popleft()
-    if len(_TOKEN_FAILS) >= _TOKEN_MAX_FAILS:
+    _TOKEN_FAILS.record()
+    if _TOKEN_FAILS.full():
         raise HTTPException(status_code=429, detail="Too many failed API-token attempts. Wait a minute.")
 
 
@@ -377,9 +362,8 @@ def require_owner(request: Request) -> dict:
     if bearer is not None:
         if owner_id is not None and request.app.state.verify_api_token(bearer):
             return {"account_id": owner_id, "via": "api_token"}
-        _TOKEN_FAILS.append(time.monotonic())
         logger.warning("rejected an invalid or revoked API token")
-        _rate_limit_token_failures()
+        _count_token_failure()
         raise HTTPException(status_code=401, detail="invalid or revoked API token")
     check_csrf(request)
     session = read_session(request)
@@ -427,8 +411,8 @@ def require_plex_sign_in(request: Request) -> BrowserOwner:
 
 
 def require_setup_access(request: Request) -> dict:
-    """Who may drive the setup wizard. Three states, and conflating the first two is how an earlier
-    version of this became a way to steal the owner's Plex token:
+    """Who may drive the setup wizard. Three states. Treating "holds secrets but unclaimed" like "empty"
+    would let an anonymous caller steal the seeded Plex token:
 
     * **Empty** — no server linked AND no secret stored. Nothing to protect and nobody to protect
       it for, so it is open: a fresh install lands in the wizard instead of a login screen.
@@ -457,15 +441,10 @@ def require_setup_access(request: Request) -> dict:
     return session or {"unclaimed": True}
 
 
-class PinOut(BaseModel):
+class PinOut(PassthroughModel):
     """A newly created plex.tv PIN. `code` is what the owner types at plex.tv/link. It is short-lived, useless
     without the same `client_id`, and is not a Shortlist credential.
     """
-
-    # extra="allow" is on every response model in this file: a strict Pydantic response model drops any key it
-    # does not declare.
-
-    model_config = ConfigDict(extra="allow")
 
     id: int
     code: str
@@ -487,9 +466,6 @@ async def create_pin(request: Request, response: Response) -> dict:
         r.raise_for_status()
     except httpx.HTTPError as e:
         raise _plextv_unreachable("create a sign-in PIN", e) from e
-    # Same failure `owned_machine_ids` documents: a captive portal or proxy answering `200 text/html`
-    # made `.json()`/`data["id"]` raise, which surfaced as a 500 with nothing actionable in it. A 2xx
-    # from plex.tv is not a promise about the body.
     data = _plextv_json(r, "pin")
     if not isinstance(data, dict) or "id" not in data or "code" not in data:
         raise HTTPException(status_code=502, detail="plex.tv returned an incomplete PIN. Try again.")
@@ -505,14 +481,12 @@ async def create_pin(request: Request, response: Response) -> dict:
     return {"id": data["id"], "code": data["code"], "client_id": request.app.state.client_id}
 
 
-class PinStatusOut(BaseModel):
+class PinStatusOut(PassthroughModel):
     """The poll result. Until the owner approves in Plex it is `linked: false` and the identity fields are
     null. The Plex auth token is never part of this payload.
     """
 
     # The token is held server-side, keyed to the session, so an XSS in the SPA cannot steal it.
-
-    model_config = ConfigDict(extra="allow")
 
     linked: bool
     account_id: int | None = None
@@ -539,11 +513,7 @@ async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
             token = pin.get("authToken") if isinstance(pin, dict) else None
             if not token:
                 return {"linked": False}
-            account = await client.get(
-                f"{PLEXTV}/api/v2/user",
-                headers={**_client_headers(state.client_id), "X-Plex-Token": token},
-                timeout=15,
-            )
+            account = await _fetch_account(client, state.client_id, token)
         account.raise_for_status()
     except httpx.HTTPError as e:
         raise _plextv_unreachable("check the sign-in PIN", e) from e
@@ -557,11 +527,12 @@ async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
             status_code=502, detail="plex.tv returned an account without a usable id. Try signing in again."
         ) from e
 
+    username = info.get("username") or info.get("title") or ""
     owner_id = state.owner_account_id()
     if owner_id is not None:
         if account_id != owner_id:
             logger.warning("login rejected: Plex account {} is not the owner of the linked server", account_id)
-            name = info.get("username") or "another account"
+            name = username or "another account"
             raise HTTPException(
                 status_code=403,
                 detail=f"You're signed in to Plex as {name}, which doesn't own this server. "
@@ -609,7 +580,7 @@ async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
                     ),
                 )
 
-    payload = {"account_id": account_id, "username": info.get("username") or info.get("title") or ""}
+    payload = {"account_id": account_id, "username": username}
     set_session_cookie(request, response, payload)
     response.delete_cookie(PIN_COOKIE, path=_pin_cookie_path(request))
     # The Plex token NEVER goes to the browser. During first-time setup we hold it server-side,
@@ -620,14 +591,12 @@ async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
     return {"linked": True, "account_id": account_id, "username": payload["username"]}
 
 
-class SessionOut(BaseModel):
+class SessionOut(PassthroughModel):
     """Who the caller is, and whether this instance requires a sign-in.
 
     `account_id` and `username` are set only once signed in, and `via` only for a single sign-on session.
     `sso_name` is the single sign-on button's name, or null when no account is connected.
     """
-
-    model_config = ConfigDict(extra="allow")
 
     authenticated: bool
     # Not "has someone claimed it": an instance holding a Plex token seeded from the environment has
@@ -642,11 +611,8 @@ class SessionOut(BaseModel):
 def _sso_button_name(request: Request) -> str | None:
     if request.app.state.sso_connection() is None:
         return None
-    from shortlist.server.settings_store import SettingsStore
-    from shortlist.server.sso_store import button_name
-
     with request.app.state.sessions() as session:
-        return button_name(SettingsStore(session, request.app.state.secrets))
+        return sso_store.button_name(settings_store.SettingsStore(session, request.app.state.secrets))
 
 
 @router.get("/session", response_model=SessionOut)
@@ -664,18 +630,14 @@ async def get_session(request: Request, response: Response) -> dict:
     return body | {key: session.get(key) for key in ("account_id", "username", "via")}
 
 
-class LogoutOut(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
+class LogoutOut(PassthroughModel):
     ok: bool
 
 
 @router.post("/logout", response_model=LogoutOut)
 async def logout(request: Request, response: Response) -> dict:
-    # Logout changes state from a cookie, so it needs the same guard every other mutation here has:
-    # without it any other site could sign the owner out with a cross-origin form post. It is only a
-    # nuisance rather than data loss, which is presumably why it was missed — but this was the one
-    # state-changing auth route not going through `check_csrf`.
+    # Logout changes state from a cookie: without this check another site could sign the owner out with a
+    # cross-origin form post.
     check_csrf(request)
     # Same path as the one it was set with, or the browser keeps the cookie and logout does nothing.
     response.delete_cookie(SESSION_COOKIE, path=_cookie_path(request))

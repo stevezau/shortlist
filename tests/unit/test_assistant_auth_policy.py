@@ -88,23 +88,43 @@ class TestGrantConstraints:
         with pytest.raises(ValueError, match="basic access role"):
             GrantConstraints.from_dict({"basic_access_v1": "admin"})
 
-    def test_selected_row_grant_cannot_use_an_unlisted_row_or_library(self) -> None:
-        grant = _grant(
-            GrantPreset.MANAGE_SELECTED_ROWS,
-            constraints=GrantConstraints(row_ids=frozenset({10}), library_keys=frozenset({"1"})),
+    #: A grant limited to row 10, library "1", one setting group and one destination.
+    LIMITED = GrantConstraints(
+        row_ids=frozenset({10}),
+        library_keys=frozenset({"1"}),
+        setting_groups=frozenset({"row_defaults"}),
+        destination_ids=frozenset({"http://localhost:8080"}),
+    )
+
+    def test_a_limited_grant_covers_exactly_what_it_lists(self) -> None:
+        require_authorized(
+            _grant(GrantPreset.MANAGE_SELECTED_ROWS, constraints=self.LIMITED),
+            {Capability.ROWS_UPDATE},
+            ResourceSelection(
+                row_ids=frozenset({10}),
+                library_keys=frozenset({"1"}),
+                setting_groups=frozenset({"row_defaults"}),
+                destination_ids=frozenset({"http://localhost:8080"}),
+            ),
         )
 
-        require_authorized(
-            grant,
-            {Capability.ROWS_UPDATE},
-            ResourceSelection(row_ids=frozenset({10}), library_keys=frozenset({"1"})),
-        )
-        with pytest.raises(AuthorizationDenied, match="row"):
-            require_authorized(
-                grant,
-                {Capability.ROWS_UPDATE},
-                ResourceSelection(row_ids=frozenset({11}), library_keys=frozenset({"1"})),
-            )
+    @pytest.mark.parametrize(
+        ("resources", "refusal"),
+        [
+            (ResourceSelection(row_ids=frozenset({11})), "row is outside this grant"),
+            (ResourceSelection(library_keys=frozenset({"2"})), "library is outside this grant"),
+            (ResourceSelection(setting_groups=frozenset({"requests"})), "setting group is outside this grant"),
+            (ResourceSelection(destination_ids=frozenset({"https://elsewhere.invalid"})), "destination is outside"),
+            (ResourceSelection(dynamic_rows=True), "future rows are outside this grant"),
+            (ResourceSelection(dynamic_libraries=True), "future libraries are outside this grant"),
+        ],
+        ids=["row", "library", "setting-group", "destination", "dynamic-rows", "dynamic-libraries"],
+    )
+    def test_a_limited_grant_refuses_anything_outside_it(self, resources: ResourceSelection, refusal: str) -> None:
+        grant = _grant(GrantPreset.MANAGE_SELECTED_ROWS, constraints=self.LIMITED)
+
+        with pytest.raises(AuthorizationDenied, match=refusal):
+            require_authorized(grant, {Capability.ROWS_UPDATE}, resources)
 
     def test_legacy_people_constraint_requires_owner_approval(self) -> None:
         grant = _grant(
@@ -116,7 +136,7 @@ class TestGrantConstraints:
             require_authorized(
                 grant,
                 {Capability.AUDIENCES_WRITE},
-                ResourceSelection(person_ids=frozenset({1, 2}), dynamic_audience=False),
+                ResourceSelection(),
             )
 
     def test_legacy_connection_allows_only_explicit_metadata(self) -> None:
@@ -138,21 +158,8 @@ class TestGrantConstraints:
         require_authorized(
             grant,
             {Capability.AUDIENCES_WRITE},
-            ResourceSelection(person_ids=frozenset({2}), dynamic_audience=True),
+            ResourceSelection(),
         )
-
-    def test_without_the_all_people_marker_the_same_target_is_denied(self) -> None:
-        grant = _grant(
-            GrantPreset.MANAGE_SELECTED_ROWS,
-            constraints=GrantConstraints(person_ids=frozenset({1}), include_future_people=False),
-        )
-
-        with pytest.raises(AuthorizationDenied):
-            require_authorized(
-                grant,
-                {Capability.AUDIENCES_WRITE},
-                ResourceSelection(person_ids=frozenset({2}), dynamic_audience=True),
-            )
 
     def test_batch_and_work_limits_can_only_narrow_instance_limits(self) -> None:
         grant = _grant(

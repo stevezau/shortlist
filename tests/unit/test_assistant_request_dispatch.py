@@ -8,12 +8,14 @@ from sqlalchemy import select
 from shortlist.server.assistant.changes import ChangeError
 from shortlist.server.assistant.operation_models import AssistantOperation, AssistantRequestDispatch
 from shortlist.server.assistant.request_adapter import dispatch_assistant_requests
-from shortlist.server.db.models import Job, RequestCandidate, Server
+from shortlist.server.db.models import Collection, Event, Job, RequestCandidate, Server
+from shortlist.server.services.request_actions import recently_refused_requests
 from shortlist.server.settings_store import SettingsStore
 from tests.unit.assistant_fixtures import (
     candidate,
     request_env,  # noqa: F401
 )
+from tests.unit.test_requests import FakeArr, FakeTmdb
 
 
 def prepare_send(env):
@@ -100,7 +102,9 @@ def test_claim_and_configuration_roll_back_if_enqueue_fails(request_env, monkeyp
         assert session.get(RequestCandidate, 1).status == "pending"
 
 
-@pytest.mark.parametrize("change", ["revoked", "owner", "token_scope", "target_url", "target_key"])
+@pytest.mark.parametrize(
+    "change", ["revoked", "owner", "token_scope", "target_url", "target_key", "safe_mode", "candidate", "row_target"]
+)
 def test_dispatch_rechecks_identity_scope_and_frozen_credentials_before_io(request_env, monkeypatch, change):
     from datetime import UTC, datetime
 
@@ -116,6 +120,12 @@ def test_dispatch_rechecks_identity_scope_and_frozen_credentials_before_io(reque
         elif change == "token_scope":
             operation = session.get(AssistantOperation, receipt["operation_id"])
             operation.result = {**operation.result, "_effective_capabilities": ["changes.prepare", "requests.read"]}
+        elif change == "safe_mode":
+            monkeypatch.setenv("SHORTLIST_DRY_RUN", "1")
+        elif change == "candidate":
+            session.get(RequestCandidate, 1).rating = 2.0
+        elif change == "row_target":
+            session.get(Collection, 1).req_radarr_root_folder = "/elsewhere"
         else:
             key = "requests.radarr.url" if change == "target_url" else "requests.radarr.apikey"
             SettingsStore(session, env.state.secrets).set_in_transaction(
@@ -128,7 +138,7 @@ def test_dispatch_rechecks_identity_scope_and_frozen_credentials_before_io(reque
     assert calls == []
     with env.state.sessions() as session:
         claim = session.scalars(select(AssistantRequestDispatch)).one()
-        assert claim.status not in {"external_started", "succeeded"}
+        assert claim.status == "refused"
 
 
 def test_unknown_external_outcome_is_not_replayed_or_replanned(request_env, monkeypatch):
@@ -187,3 +197,71 @@ def test_disabling_assistant_stops_reserved_outbound_work(request_env, monkeypat
     dispatch(env, job_id, payload)
     with env.state.sessions() as session:
         assert session.scalars(select(AssistantRequestDispatch)).one().status == "refused"
+
+
+def _send_to_fake_radarr(env, monkeypatch, candidate_ids, **radarr):
+    """Apply and dispatch a send with the engine's real send path, stubbing only Radarr and TMDB."""
+    fake = FakeArr(**radarr)
+    monkeypatch.setattr("shortlist.engine.requests.RadarrClient", lambda *args, **kwargs: fake)
+    monkeypatch.setattr("shortlist.engine.clients.tmdb.TmdbClient", lambda *args, **kwargs: FakeTmdb())
+    with env.state.sessions() as session:
+        for candidate_id in candidate_ids[1:]:
+            extra = candidate(candidate_id)
+            extra.row_slug = "movies"
+            session.add(extra)
+        session.commit()
+    plan = env.service.prepare(env.principal, "requests", {"action": "send", "candidate_ids": candidate_ids})
+    receipt = env.service.apply(env.principal, plan["change_id"], "send")
+    with env.state.sessions() as session:
+        job = session.scalars(select(Job).where(Job.operation_id == receipt["operation_id"])).one()
+        job_id, payload = job.id, job.payload
+    dispatch(env, job_id, payload)
+    return fake, receipt["operation_id"]
+
+
+@pytest.mark.parametrize(
+    ("candidate_ids", "present", "claims", "candidates", "operation_status"),
+    [
+        ([1], set(), ["succeeded"], ["sent"], "completed"),
+        ([1], {101}, ["refused"], ["pending"], "failed"),
+        ([1, 2], {102}, ["succeeded", "refused"], ["sent", "pending"], "failed"),
+    ],
+    ids=["accepted", "skipped", "mixed"],
+)
+def test_a_send_records_each_titles_outcome(
+    request_env, monkeypatch, candidate_ids, present, claims, candidates, operation_status
+):
+    env = request_env
+
+    fake, operation_id = _send_to_fake_radarr(env, monkeypatch, candidate_ids, skip_present=present)
+
+    assert [call[0] for call in fake.movie_calls] == [100 + n for n in candidate_ids]
+    with env.state.sessions() as session:
+        stored = list(session.scalars(select(AssistantRequestDispatch).order_by(AssistantRequestDispatch.candidate_id)))
+        assert [claim.status for claim in stored] == claims
+        assert [session.get(RequestCandidate, n).status for n in candidate_ids] == candidates
+        operation = session.get(AssistantOperation, operation_id)
+        assert operation.status == operation_status
+        assert operation.result["request_outcomes"] == [
+            {"candidate_id": n, "status": status} for n, status in zip(candidate_ids, claims, strict=True)
+        ]
+        events = session.scalars(select(Event).where(Event.scope == "assistant.requests.send").order_by(Event.id))
+        assert [event.message["status"] for event in events] == claims
+
+
+def test_a_sent_title_keeps_its_arr_link(request_env, monkeypatch):
+    _send_to_fake_radarr(request_env, monkeypatch, [1])
+
+    with request_env.state.sessions() as session:
+        assert session.get(RequestCandidate, 1).arr_slug == "movie-101"
+
+
+def test_a_lasting_refusal_is_held_for_the_week_with_its_real_reason(request_env, monkeypatch):
+    reason = "Radarr could not find this title"
+    monkeypatch.setattr(FakeArr, "add_movie", lambda self, tmdb_id, **kwargs: ("skipped_not_found", reason, None))
+
+    _send_to_fake_radarr(request_env, monkeypatch, [1])
+
+    with request_env.state.sessions() as session:
+        assert session.get(RequestCandidate, 1).detail == reason
+        assert recently_refused_requests(session)[(101, "movie")].detail == reason

@@ -5,17 +5,20 @@ from __future__ import annotations
 import json
 import secrets
 import time
-from collections import deque
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from authlib.oauth2.rfc6749 import OAuth2Error
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from shortlist.server.auth import BrowserOwnerDep
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.rate_limit import SlidingWindow
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 
 from .authlib_adapter import ASGIAuthorizationServer, PreparedOAuthRequest
 from .destinations import (
@@ -57,10 +60,8 @@ def _safe_oauth_error(response: JSONResponse) -> JSONResponse:
     return JSONResponse({"error": error}, status_code=status_code)
 
 
-class ConstraintsIn(BaseModel):
+class ConstraintsIn(StrictRequestModel):
     """Strict owner-selected resource bounds for a grant."""
-
-    model_config = ConfigDict(extra="forbid")
 
     row_ids: set[int] = Field(default_factory=set)
     library_keys: set[str] = Field(default_factory=set)
@@ -93,10 +94,8 @@ class ConstraintsIn(BaseModel):
         )
 
 
-class GrantCreateIn(BaseModel):
+class GrantCreateIn(StrictRequestModel):
     """Owner-approved named assistant grant."""
-
-    model_config = ConfigDict(extra="forbid")
 
     client_id: str = Field(min_length=1, max_length=255)
     name: str = Field(min_length=1, max_length=255)
@@ -125,10 +124,8 @@ class GrantCreateIn(BaseModel):
         return self
 
 
-class ConstraintsPatchIn(BaseModel):
+class ConstraintsPatchIn(StrictRequestModel):
     """Sparse owner-selected changes to a grant's resource bounds."""
-
-    model_config = ConfigDict(extra="forbid")
 
     row_ids: set[int] = Field(default_factory=set)
     library_keys: set[str] = Field(default_factory=set)
@@ -145,10 +142,8 @@ class ConstraintsPatchIn(BaseModel):
         return {field: getattr(self, field) for field in self.model_fields_set}
 
 
-class GrantConstraintsPatchIn(BaseModel):
+class GrantConstraintsPatchIn(StrictRequestModel):
     """Revision-guarded owner change to one grant's authority."""
-
-    model_config = ConfigDict(extra="forbid")
 
     expected_revision: int = Field(gt=0)
     constraints: ConstraintsPatchIn | None = None
@@ -252,10 +247,8 @@ class GrantSummaryOut(GrantOut):
     provider_call_quota: ProviderCallQuotaOut
 
 
-class ConsentDecisionIn(BaseModel):
+class ConsentDecisionIn(StrictRequestModel):
     """One exact browser consent decision protected by an independent CSRF token."""
-
-    model_config = ConfigDict(extra="forbid")
 
     flow_id: str
     csrf_token: str
@@ -263,10 +256,8 @@ class ConsentDecisionIn(BaseModel):
     grant_id: str | None = None
 
 
-class OAuthAuthorizeIn(BaseModel):
+class OAuthAuthorizeIn(StrictRequestModel):
     """Bounded authorization request copied from the browser URL by the SPA."""
-
-    model_config = ConfigDict(extra="forbid")
 
     response_type: str = "code"
     client_id: str = Field(min_length=1, max_length=255)
@@ -278,10 +269,8 @@ class OAuthAuthorizeIn(BaseModel):
     code_challenge_method: str = "S256"
 
 
-class LocalCredentialIn(BaseModel):
+class LocalCredentialIn(StrictRequestModel):
     """Lifetime for a one-time local credential handoff."""
-
-    model_config = ConfigDict(extra="forbid")
 
     expires_in_days: int = Field(default=90, ge=1, le=365)
 
@@ -323,22 +312,11 @@ def create_owner_grant_router(repository: AssistantAuthRepository | None = None)
         )
         try:
             constraints = body.constraints.to_domain()
+            # create_grant opens an owner-managed grant to every resource itself.
             if body.access_role is not None:
-                constraints = GrantConstraints(
-                    owner_managed=True,
-                    basic_access_v1=body.access_role,
-                    include_future_rows=True,
-                    include_future_people=True,
-                    include_future_libraries=True,
-                )
+                constraints = GrantConstraints(owner_managed=True, basic_access_v1=body.access_role)
             elif body.owner_managed:
-                constraints = GrantConstraints(
-                    owner_managed=True,
-                    include_future_rows=True,
-                    include_future_people=True,
-                    include_future_libraries=True,
-                    max_provider_calls=constraints.max_provider_calls,
-                )
+                constraints = GrantConstraints(owner_managed=True, max_provider_calls=constraints.max_provider_calls)
             grant = current_repository.create_grant(
                 owner_account_id=owner.account_id,
                 client_id=body.client_id,
@@ -418,6 +396,8 @@ def create_owner_grant_router(repository: AssistantAuthRepository | None = None)
         if grant is None or grant.owner_account_id != owner.account_id:
             raise HTTPException(status_code=404, detail="assistant grant not found")
         expires_at = datetime.now(UTC) + timedelta(days=body.expires_in_days)
+        if grant.expires_at is not None:  # the credential stops working when its connection does
+            expires_at = min(expires_at, grant.expires_at)
         credential = current_repository.issue_local_credential(grant_id, expires_at=expires_at).take()
         return {"credential": credential, "expires_at": expires_at.isoformat()}
 
@@ -581,19 +561,31 @@ def create_oauth_router(
             location = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(query), parsed.fragment))
         return {"redirect_to": location}
 
-    @router.post("/token")
-    async def token(request: Request) -> JSONResponse:
+    async def answer_form(
+        request: Request,
+        endpoint: str,
+        respond: Callable[[ASGIAuthorizationServer, PreparedOAuthRequest], Response],
+    ) -> Response:
         current_oauth = oauth or _runtime(request).oauth
         authorization_server = ASGIAuthorizationServer(current_oauth)
-        prepared = await PreparedOAuthRequest.from_starlette(request, canonical_url=f"{current_oauth.issuer}/token")
-        return authorization_server.create_token_response(prepared)
+        try:
+            prepared = await PreparedOAuthRequest.from_starlette(
+                request, canonical_url=f"{current_oauth.issuer}/{endpoint}"
+            )
+        except OAuth2Error as error:
+            # Raised before Authlib's own error handling starts, which would otherwise make this a 500.
+            return authorization_server.handle_response(*error())
+        return await run_in_threadpool(respond, authorization_server, prepared)
+
+    @router.post("/token")
+    async def token(request: Request) -> JSONResponse:
+        return await answer_form(request, "token", lambda server, form: server.create_token_response(form))
 
     @router.post("/revoke")
     async def revoke(request: Request) -> JSONResponse:
-        current_oauth = oauth or _runtime(request).oauth
-        authorization_server = ASGIAuthorizationServer(current_oauth)
-        prepared = await PreparedOAuthRequest.from_starlette(request, canonical_url=f"{current_oauth.issuer}/revoke")
-        return authorization_server.create_endpoint_response("revocation", prepared)
+        return await answer_form(
+            request, "revoke", lambda server, form: server.create_endpoint_response("revocation", form)
+        )
 
     @router.post("/register", status_code=201)
     def register(request: Request, body: DynamicClientRegistrationIn) -> dict[str, Any]:
@@ -605,6 +597,8 @@ def create_oauth_router(
             raise HTTPException(status_code=400, detail="unsupported OAuth client metadata")
         if any(not _safe_redirect_uri(uri) for uri in body.redirect_uris):
             raise HTTPException(status_code=400, detail="redirect URIs must be exact HTTPS or loopback HTTP URLs")
+        if len(set(body.redirect_uris)) != len(body.redirect_uris):
+            raise HTTPException(status_code=400, detail="redirect URIs must be unique")
         current_repository = repository or _runtime(request).repository
         if current_repository.oauth_client_count() >= _MAX_OAUTH_CLIENTS:
             # Free the slots held by clients that never authorized before refusing a new one.
@@ -730,16 +724,13 @@ def _serialize_grant_summary(summary: GrantSummary) -> dict[str, Any]:
 
 
 _MAX_OAUTH_CLIENTS = 1_000
-_REGISTRATION_HITS: deque[float] = deque()
+# Registration is open to anyone, so it is bounded per minute across all callers.
+_REGISTRATION_HITS = SlidingWindow(limit=30, seconds=60)
 
 
 def _rate_limit_registration() -> None:
-    now = time.monotonic()
-    while _REGISTRATION_HITS and now - _REGISTRATION_HITS[0] > 60:
-        _REGISTRATION_HITS.popleft()
-    if len(_REGISTRATION_HITS) >= 30:
+    if not _REGISTRATION_HITS.try_record():
         raise HTTPException(status_code=429, detail="too many OAuth client registrations")
-    _REGISTRATION_HITS.append(now)
 
 
 def _safe_redirect_uri(value: str) -> bool:

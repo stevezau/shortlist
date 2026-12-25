@@ -28,12 +28,22 @@ class Principal(Protocol):
     revision: int
 
 
+def owns(principal: Principal, record: object) -> bool:
+    """Whether a stored change, operation or run actor belongs to this connection."""
+    keys = ("grant_id", "client_id", "owner_account_id")
+    if isinstance(record, dict):
+        return all(record[key] == getattr(principal, key) for key in keys)
+    return all(getattr(record, key) == getattr(principal, key) for key in keys)
+
+
 @dataclass(frozen=True)
 class AccessRequirements:
     """The union of capabilities and resolved resources a domain operation needs."""
 
     capabilities: tuple[str, ...] = ()
     row_ids: tuple[int, ...] = ()
+    # ``person_ids`` and ``dynamic_audience`` record who a change affects, for the owner's review. Connections
+    # are not restricted per person, so neither is checked.
     person_ids: tuple[int, ...] = ()
     library_keys: tuple[str, ...] = ()
     setting_groups: tuple[str, ...] = ()
@@ -50,12 +60,10 @@ class AccessRequirements:
         """Translate the exact domain targets into the shared auth policy's selection."""
         return ResourceSelection(
             row_ids=frozenset(self.row_ids),
-            person_ids=frozenset(self.person_ids),
             library_keys=frozenset(self.library_keys),
             setting_groups=frozenset(self.setting_groups),
             destination_ids=frozenset(self.destination_ids),
             dynamic_rows=self.dynamic_rows,
-            dynamic_audience=self.dynamic_audience,
             dynamic_libraries=self.dynamic_libraries,
             batch_size=self.batch_size,
             work_units=self.work_units,

@@ -21,6 +21,7 @@ from shortlist.server.assistant.policy import (
     AuthorizationPolicy,
     ChangeError,
     Principal,
+    owns,
 )
 from shortlist.server.assistant_auth import Capability, StoredGrantIdentity
 from shortlist.server.db.models import Collection, Job, Run, iso_utc
@@ -50,7 +51,7 @@ PLAN_TTL = timedelta(minutes=15)
 # ungranted names, values, targets or destinations in doing so.
 _REVIEW_CATEGORIES = {
     "configuration": ("configuration",),
-    "generation": ("theme_generation",),
+    "configured_run": ("run",),
     "maintenance": ("maintenance",),
     "people": ("people",),
     "requests": ("requests",),
@@ -62,13 +63,13 @@ _REVIEW_CATEGORIES = {
 }
 _REVIEW_EFFECT_CATEGORIES = {
     "assistant.converge": "configuration_convergence",
-    "assistant.generate_theme": "provider_generation",
     "assistant.request_send": "acquisition_dispatch",
     "assistant.run": "bounded_run",
+    "sync.users": "people_sync",
 }
 _REVIEW_ACTIONS = {
     "configuration": frozenset(),
-    "generation": frozenset(),
+    "configured_run": frozenset(),
     "maintenance": frozenset(),
     "people": frozenset(),
     "requests": frozenset({"archive", "reject", "restore", "send"}),
@@ -136,6 +137,16 @@ class TransactionLocker(Protocol):
     """Optional domain lock, acquired before SQLite and held through commit or rollback."""
 
     def transaction_lock(self, normalized_intent: dict) -> AbstractContextManager[None]: ...
+
+
+@runtime_checkable
+class RemoteFactGatherer(Protocol):
+    """Optional network reads a plan depends on, made before SQLite's write lock is taken.
+
+    What it returns is put in the locked session's ``info``, where ``prepare`` and ``apply`` find it.
+    """
+
+    def gather(self, session: Session, intent: dict) -> dict: ...
 
 
 @runtime_checkable
@@ -313,21 +324,31 @@ class ChangeService:
             raise ChangeError(
                 "missing_permission", "Manage Shortlist runs use saved Shortlist settings. Plan a new run."
             )
-        if kind in {"generation", "assistant.generate_theme"}:
-            raise ChangeError(
-                "missing_permission", "Direct theme generation through assistants is no longer available."
-            )
         if kind == "configured_run" and role != "manage":
             raise ChangeError("missing_permission", "Choose Manage Shortlist before starting a configured run.")
+
+    def _preparing_grant(self, session: Session, principal: Principal, kind: str, now: datetime):
+        grant = self.policy.current_grant(session, principal, now)
+        self._require_role_for_change(grant, kind)
+        self.policy.authorize(grant, AccessRequirements(capabilities=("changes.prepare",)))
+        return grant
+
+    def _gather(self, session: Session, kind: str, intent: dict) -> dict:
+        adapter = self._adapter(kind)
+        if not isinstance(adapter, RemoteFactGatherer):
+            return {}
+        return adapter.gather(session, json.loads(_canonical(intent)))
 
     def prepare(self, principal: Principal, kind: str, intent: dict) -> dict:
         """Persist a bounded proposal without changing product configuration or issuing jobs."""
         now = _utc(self.clock())
+        with self.sessions() as lookup:
+            self._preparing_grant(lookup, principal, kind, now)
+            facts = self._gather(lookup, kind, intent)
         with self.sessions() as session:
+            session.info.update(facts)
             session.execute(text("BEGIN IMMEDIATE"))
-            grant = self.policy.current_grant(session, principal, now)
-            self._require_role_for_change(grant, kind)
-            self.policy.authorize(grant, AccessRequirements(capabilities=("changes.prepare",)))
+            grant = self._preparing_grant(session, principal, kind, now)
             plan = self._project(session, kind, intent)
             data = json.loads(_canonical(_plan_data(plan)))
             change = AssistantChange(
@@ -349,17 +370,17 @@ class ChangeService:
 
     def _owned(self, session: Session, principal: Principal, change_id: str) -> AssistantChange:
         change = session.get(AssistantChange, change_id)
-        if change is None or (change.grant_id, change.client_id, change.owner_account_id) != (
-            principal.grant_id,
-            principal.client_id,
-            principal.owner_account_id,
-        ):
+        if change is None or not owns(principal, change):
             raise ChangeError("invalid_selection", "The change is not available to this connection.")
         return change
 
     def _valid(self, change: AssistantChange, grant, now: datetime) -> None:
         if _utc(change.expires_at) <= now or grant.revision != change.grant_revision:
             raise ChangeError("stale_plan", "The plan expired or the connection's permissions changed.")
+        self._unaltered(change)
+
+    @staticmethod
+    def _unaltered(change: AssistantChange) -> None:
         if change.schema_version != 1 or _hash(change.kind, _stored_data(change)) != change.content_hash:
             raise ChangeError("stale_plan", "The stored plan changed; prepare a new plan.")
 
@@ -396,8 +417,10 @@ class ChangeService:
             needs_lock = change.operation_id is None and isinstance(adapter, TransactionLocker)
             intent = json.loads(_canonical(change.intent))
             content_hash = change.content_hash
+            facts = self._gather(lookup, change.kind, intent) if change.operation_id is None else {}
         lock = adapter.transaction_lock(intent) if needs_lock else nullcontext()
         with lock, self.sessions() as session:
+            session.info.update(facts)
             session.execute(text("BEGIN IMMEDIATE"))
             change = self._owned(session, principal, change_id)
             if change.content_hash != content_hash:
@@ -573,7 +596,12 @@ class ChangeService:
         with self.sessions() as session:
             grant = self.policy.current_grant(session, principal, _utc(self.clock()))
             change = self._owned(session, principal, change_id)
-            self._valid(change, grant, _utc(self.clock()))
+            applied = change.operation_id is not None
+            # The expiry and grant revision bound what may still be applied. An applied plan is a record.
+            if applied:
+                self._unaltered(change)
+            else:
+                self._valid(change, grant, _utc(self.clock()))
             try:
                 self._require_role_for_change(grant, change.kind)
             except ChangeError:
@@ -582,25 +610,35 @@ class ChangeService:
             return self._change_view(
                 change,
                 disclose=self._can_apply(grant, requirements),
-                can_apply=self._can_apply(grant, requirements)
-                or (
-                    change.approved_by == grant.owner_account_id
-                    and change.approved_hash == change.content_hash
-                    and change.approval_consumed_at is None
+                can_apply=not applied
+                and (
+                    self._can_apply(grant, requirements)
+                    or (
+                        change.approved_by == grant.owner_account_id
+                        and change.approved_hash == change.content_hash
+                        and change.approval_consumed_at is None
+                    )
                 ),
             )
+
+    def _owned_operation(self, session: Session, principal: Principal, operation_id: str) -> AssistantOperation:
+        operation = session.get(AssistantOperation, operation_id)
+        if operation is None or not owns(principal, operation):
+            raise ChangeError("invalid_selection", "The operation is not available to this connection.")
+        return operation
+
+    def run_id_for(self, principal: Principal, operation_id: str) -> int | None:
+        """The run this connection's operation queued, even when the receipt's details are withheld from it."""
+        with self.sessions() as session:
+            self.policy.current_grant(session, principal, _utc(self.clock()))
+            run_id = self._owned_operation(session, principal, operation_id).result.get("run_id")
+        return run_id if isinstance(run_id, int) else None
 
     def get_operation(self, principal: Principal, operation_id: str) -> dict:
         """Return a durable receipt with conservative aggregate job completion status."""
         with self.sessions() as session:
             grant = self.policy.current_grant(session, principal, _utc(self.clock()))
-            operation = session.get(AssistantOperation, operation_id)
-            if operation is None or (operation.grant_id, operation.client_id, operation.owner_account_id) != (
-                principal.grant_id,
-                principal.client_id,
-                principal.owner_account_id,
-            ):
-                raise ChangeError("invalid_selection", "The operation is not available to this connection.")
+            operation = self._owned_operation(session, principal, operation_id)
             disclose = self._can_disclose_receipt(session, operation, grant)
             receipt = self._receipt(operation, disclose=disclose)
             if operation.job_ids and operation.status not in {"outcome_unknown", "failed", "cancelled"}:
@@ -613,29 +651,34 @@ class ChangeService:
                     receipt["status"] = "partially_applied"
             run_id = operation.result.get("run_id")
             if isinstance(run_id, int):
-                from .run_spend import run_usage
+                from .run_spend import run_outcome_status, run_usage
 
                 run = session.get(Run, run_id)
                 usage = run_usage(session, run_id, operation.id)
                 if disclose:
                     receipt["run_usage"] = usage
-                if (
-                    run is None
-                    or (run.stats or {}).get("assistant_actor", {}).get("operation_id") != operation.id
-                    or run.stats.get("assistant_outcome_unknown")
-                    or usage["outcome_unknown"]
-                ):
+                if run is None:
+                    # History is cleared or pruned only after a run ends, and the ledgers outlive it.
+                    receipt["run_record"] = "removed"
+                    receipt["status"] = (
+                        "outcome_unknown"
+                        if usage["outcome_unknown"]
+                        else "partially_applied"
+                        if usage["stopped"]
+                        else "completed"
+                    )
+                elif (run.stats or {}).get("assistant_actor", {}).get("operation_id") != operation.id:
                     receipt["status"] = "outcome_unknown"
-                elif run.stats.get("assistant_stop_reason") or usage["stopped"]:
-                    receipt["status"] = "partially_applied"
                 else:
+                    status = run_outcome_status(run, usage)
                     receipt["status"] = {
                         "queued": "queued",
                         "running": "running",
                         "ok": "completed",
                         "error": "partially_applied",
                         "aborted": "cancelled",
-                    }.get(run.status, "outcome_unknown")
+                        "partially_applied": "partially_applied",
+                    }.get(status, "outcome_unknown")
             return receipt
 
     def _can_disclose_receipt(self, session: Session, operation: AssistantOperation, grant) -> bool:
@@ -714,21 +757,18 @@ class ChangeService:
 
     @staticmethod
     def _receipt(operation: AssistantOperation, *, disclose: bool = True) -> dict:
-        if not disclose:
-            return {
-                "operation_id": operation.id,
-                "change_id": operation.change_id,
-                "status": operation.status,
-                "committed_at": iso_utc(operation.committed_at),
-                "finished_at": iso_utc(operation.finished_at),
-                "details_available": False,
-            }
-        return {
+        receipt = {
             "operation_id": operation.id,
             "change_id": operation.change_id,
             "status": operation.status,
+            "committed_at": iso_utc(operation.committed_at),
+            "finished_at": iso_utc(operation.finished_at),
+        }
+        if not disclose:
+            return {**receipt, "details_available": False}
+        return {
+            **receipt,
             "authorization_basis": operation.authorization_basis,
             "result": {key: value for key, value in operation.result.items() if not key.startswith("_")},
             "job_ids": operation.job_ids,
-            "committed_at": iso_utc(operation.committed_at),
         }

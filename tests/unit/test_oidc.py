@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import socket
 
 import pytest
 
@@ -164,9 +165,19 @@ class TestDiscover:
         with pytest.raises(OidcError, match="Couldn't reach"):
             _discover("http://127.0.0.1:1")
 
-    @pytest.mark.parametrize(
-        "issuer", ["https://auth..example.com", "https://auth.example.com:99999", "https://auth\x00.example.com"]
-    )
+    @pytest.mark.parametrize("issuer", ["https://auth.example.com:99999", "https://auth\x00.example.com"])
     def test_a_malformed_address_is_refused_rather_than_crashing(self, issuer: str):
         with pytest.raises(OidcError):
             _discover(issuer)
+
+    def test_a_host_name_the_resolver_cannot_encode_is_refused_as_invalid(self, monkeypatch: pytest.MonkeyPatch):
+        blocked_lookup = socket.getaddrinfo  # tests/conftest.py fails every lookup off this machine
+
+        def lookup(host, *args, **kwargs):
+            host.encode("idna")  # the real resolver does this first, and raises UnicodeError on an empty label
+            return blocked_lookup(host, *args, **kwargs)
+
+        monkeypatch.setattr(socket, "getaddrinfo", lookup)
+
+        with pytest.raises(OidcError, match="not a valid address"):
+            _discover("https://auth..example.com")

@@ -36,13 +36,10 @@ GUIDES = {
                 "maintenance task setup.complete. It validates those prerequisites before completing the wizard."
             ),
             (
-                "Then read permitted people, libraries and row templates. Resolve selections to returned IDs. "
+                "Then read people, permitted libraries and row templates. Resolve selections to returned IDs. "
                 "The installation timezone is deployment-managed; do not try to set it through MCP."
             ),
-            (
-                "Choose per-person or shared rows, explicit recipients, libraries, timezone, refresh "
-                "schedule and request limits."
-            ),
+            ("Choose per-person or shared rows, explicit recipients, libraries, refresh schedule and request limits."),
             (
                 "Prepare changes. Read their effects and required permissions. A saved plan has not "
                 "changed configuration or Plex."
@@ -89,7 +86,7 @@ GUIDES = {
                 "View only cannot change rows or start runs."
             ),
             (
-                "For a per-person Explore row, plan_person can set up_next_theme_id inside row_overrides to "
+                "For a per-person Explore row, plan_people can set up_next_theme_id inside row_overrides to "
                 "select an existing saved theme. This queues a future choice without generation or immediate "
                 "Plex delivery. Inspect person-row settings when personal theme disclosure is permitted; "
                 "a redacted up_next field does not mean an applied selection failed."
@@ -100,9 +97,8 @@ GUIDES = {
                 "and incur provider charges. Assistants cannot override the provider, model or spending controls."
             ),
             (
-                "Google native search needs allow_provider_managed_search and exact owner review because "
-                "the provider may run multiple billable internal searches inside one request. Prefer an "
-                "external search backend when an internal native-search count must be bounded."
+                "Google native search may run several billable searches inside one request. If that number "
+                "must be limited, ask the owner to choose a separate search backend."
             ),
             (
                 "Recurring provider generation and automatic acquisition continue as saved row automation "
@@ -186,7 +182,7 @@ GUIDES = {
                 "filtering and available titles."
             ),
             "Distinguish a saved configuration, queued work, successful delivery, and a partial or failed delivery.",
-            "Use reports only for permitted people; do not expose watch history to explain an aggregate count.",
+            "Reports cover only permitted rows; do not expose watch history to explain an aggregate count.",
             (
                 "Own run reports distinguish selected_row_ids (requested builds) from affected_row_ids "
                 "(the wider privacy, retirement and shelf footprint; legacy row_ids). Shared reason_code "
