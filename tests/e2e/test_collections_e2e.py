@@ -195,7 +195,8 @@ def test_a_large_audience_keeps_selections_across_pages_search_and_save(page: Pa
             session.commit()
     finally:
         engine.dispose()
-    users = {user["username"]: user["id"] for user in app.api("GET", "/api/users").json()}
+    # Keyed by the name the screen shows, which is also what each audience switch is named by.
+    users = {user["display_name"] or user["username"]: user["id"] for user in app.api("GET", "/api/users").json()}
     assert len(users) == 100
     page.set_viewport_size({"width": width, "height": 900})
     _open_rows(page)

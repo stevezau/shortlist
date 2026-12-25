@@ -55,6 +55,7 @@ const REMOVAL_CAUSES: Record<string, string> = {
   "collection.libraries": "Left some libraries",
   "collection.delete": "Row deleted",
   "collection.cleanup": "Removed from Plex now",
+  "user.row_override.mute": "Muted for one person",
 };
 
 const RENAME_CAUSES: Record<string, string> = {
@@ -325,6 +326,36 @@ function removalSentence(message: Message, dry: boolean): string {
   return `${dry ? "Would remove from Plex" : "Removed from Plex"}: ${nameList(removed)}`;
 }
 
+/** `rows.visibility` (jobs.py `_rows_visibility`): `scheduled` are the row slugs, `collections` what was re-promoted. */
+function scheduleSentence(message: Message, dry: boolean): string {
+  const error = str(message.error);
+  const collections = num(message.collections);
+  if (error) return `Couldn't finish: ${error}. Collections updated first: ${collections}`;
+  if (dry) return `Would apply today's schedule to ${plural(strings(message.scheduled).length, "row")}`;
+  return `Today's schedule applied to ${plural(collections, "collection")}`;
+}
+
+/** `TransferReport.as_dict()` (services/watching_account.py), with `error` added when the writes were interrupted. */
+function watchHistorySentence(message: Message, dry: boolean): string {
+  const planned = num(message.planned);
+  if (dry) return `Would make ${plural(planned, "change")}`;
+  const made = `${num(message.applied)} of ${plural(planned, "change")} made`;
+  const error = str(message.error);
+  if (error) return `Stopped partway (${error}): ${made}`;
+  const shortfalls = [
+    num(message.failed) ? `${num(message.failed)} failed` : "",
+    num(message.unreachable) ? `${num(message.unreachable)} in libraries that account can't see` : "",
+    num(message.verify_mismatched) ? `${num(message.verify_mismatched)} still different after checking` : "",
+    strings(message.errors)[0] ?? "",
+  ];
+  return [made, ...shortfalls].filter(Boolean).join("; ");
+}
+
+/** A copy or undo that did not fully land logs no `error`, only these counts. */
+function watchHistoryShort(message: Message): boolean {
+  return num(message.failed) > 0 || num(message.verify_mismatched) > 0 || strings(message.errors).length > 0;
+}
+
 function renameSentence(message: Message): string {
   const renames = records(message.renames);
   const done = renames.filter((r) => r.next_run !== true);
@@ -501,6 +532,7 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
     case "collection.libraries":
     case "collection.delete":
     case "collection.cleanup":
+    case "user.row_override.mute":
       // collection_reconcile.py `run_reconcile`, jobs.py `_row_reconcile` — the scope is the cause the caller passed in.
       return { who: rowName(str(m.slug)), what: REMOVAL_CAUSES[event.scope] ?? "", change: removalSentence(m, dry) };
     case "collection.rename":
@@ -514,6 +546,16 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
           : rowName(str(m.slug));
       return { who, what: RENAME_CAUSES[event.scope] ?? "", change: renameSentence(m) };
     }
+    case "rows.visibility":
+      return {
+        who: nameList(strings(m.scheduled).map(rowName)),
+        what: "Day and season schedule",
+        change: scheduleSentence(m, dry),
+      };
+    case "watching_account.transfer":
+      return { who: "Watching account", what: "Watch history copied", change: watchHistorySentence(m, dry) };
+    case "watching_account.undo":
+      return { who: "Watching account", what: "Copy undone", change: watchHistorySentence(m, dry) };
     case "user.disable.cleanup": {
       // jobs.py `_user_cleanup` — a person switched off: their rows come down.
       const removed = strings(m.removed);
@@ -582,7 +624,8 @@ export function changeFailed(event: AuditEvent): boolean {
     event.level === "error" ||
     str(m.error) !== "" ||
     (m.verified === false && m.dry_run !== true) ||
-    records(m.filters_failed).length > 0
+    records(m.filters_failed).length > 0 ||
+    (event.scope.startsWith("watching_account.") && m.dry_run !== true && watchHistoryShort(m))
   );
 }
 
