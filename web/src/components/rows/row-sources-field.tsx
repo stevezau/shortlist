@@ -90,6 +90,7 @@ export function RowSourcesField({
         Sources for this row.
       </p>
       <Segmented
+        ariaLabel="Recommendation sources"
         value={custom ? "custom" : "global"}
         onChange={chooseMode}
         options={[

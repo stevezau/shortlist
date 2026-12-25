@@ -116,6 +116,7 @@ export function BackupPanel() {
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted-foreground">Keep:</span>
           <Segmented
+            ariaLabel="Backups to keep"
             value={String(backupMaxKeep)}
             onChange={(v) => saveSettings.mutate({ "backup.max_keep": Number(v) })}
             options={RETENTION_OPTIONS.map((v) => ({ value: v, label: v }))}
