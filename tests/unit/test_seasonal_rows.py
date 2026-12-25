@@ -704,7 +704,7 @@ class TestRequestsFromASeasonalRow:
         pipeline_mod.run(ctx, _people())
 
         (row,) = captured["demand"]
-        assert [why.row for why in row.demand[(MediaType.MOVIE, 77)].why][:1] == ["🎄 Christmas picks"]
+        assert [why.row for why in row.demand[(77, MediaType.MOVIE)].why][:1] == ["🎄 Christmas picks"]
 
 
 class TestCarryingASeasonalRowForward:
@@ -828,6 +828,23 @@ class TestColdStartOnASeasonalRow:
         sources = [g["sources"][0] for g in sarah.trace["gathers"]]
         assert [s["drawn_from"] for s in sources] == [["popular", "season"]]
         assert {tuple(e["drawn_from"]) for e in sarah.trace["selection"]} == {("popular",)}
+
+
+class TestAColdSeasonalRowKeepsThePersonsRules:
+    def test_a_watched_title_and_an_excluded_genre_stay_out(self, ctx):
+        listed = ctx.tmdb.discover_all.side_effect
+        genres = {20: [27], 30: [28], 31: [28]}
+        ctx.tmdb.discover_all.side_effect = lambda media_type, params: [
+            {**item, "genre_ids": genres.get(item["id"], [])} for item in listed(media_type, params)
+        ]
+        ctx.tmdb.genre_names.return_value = {27: "Horror", 28: "Action"}
+        ctx.history_source.fetch.return_value = [make_watched("Elf", days_ago=1, tmdb_id=30, rating_key=1030)]
+        ctx.config.rows = [seasonal_spec()]
+        profile = make_profile("sarah", account_id=100, excluded_genres={"horror"})
+
+        report = pipeline_mod.run(ctx, [profile])
+
+        assert _picks(report, "sarah", "seasonal") == [31]
 
 
 class TestARewatchSeasonalRow:

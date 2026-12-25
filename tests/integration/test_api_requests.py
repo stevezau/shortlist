@@ -100,6 +100,25 @@ class TestEveryTabIsReachable:
         assert client.get("/api/requests", params={"offset": -1}).status_code == 422
 
 
+class TestTheInboxNamesTheRow:
+    """The name a row has now, so the inbox never shows a title no row has."""
+
+    def _row_names(self, client: TestClient, row_slug: str) -> list[str]:
+        why = {"user": "sarah", "row": "Because you watched Heat", "seed": "Heat", "source": "", "row_slug": row_slug}
+        _seed(client, [{"why": [why]}])
+        return [entry["row"] for entry in _get(client)["items"][0]["why"]]
+
+    def test_a_row_is_called_by_its_configured_name(self, client: TestClient):
+        with client.app.state.sessions() as session:
+            session.add(Collection(slug="crime", name="Crime night", enabled=True))
+            session.commit()
+
+        assert self._row_names(client, "crime") == ["Crime night"]
+
+    def test_a_deleted_row_keeps_the_name_it_was_recorded_under(self, client: TestClient):
+        assert self._row_names(client, "gone") == ["Because you watched Heat"]
+
+
 class TestPagingNeverRepeatsOrSkips:
     @pytest.mark.parametrize("sort", ["recent", "rating", "demand"])
     def test_a_walk_returns_every_id_exactly_once(self, client: TestClient, sort: str):

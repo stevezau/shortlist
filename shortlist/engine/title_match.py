@@ -15,13 +15,9 @@ _YEAR_SLACK = 1
 _QUOTES = str.maketrans({"\u2019": "'", "\u2018": "'", "\u201c": '"', "\u201d": '"'})
 
 
-def normalise_title(title: object) -> str:
-    """The name titles are matched on: curly quotes straightened, spacing and case folded, a trailing year dropped."""
-    return split_title(title)[0]
-
-
 def split_title(title: object) -> tuple[str, int | None]:
-    """A title as its ``normalise_title`` name and the year it ends in, if any."""
+    """The name titles are matched on (curly quotes straightened, spacing and case folded, a trailing year
+    dropped), and that year, if any."""
     text = _WHITESPACE.sub(" ", str(title or "").translate(_QUOTES)).strip().lower()
     found = _TRAILING_YEAR.search(text)
     if not found:

@@ -9,9 +9,10 @@ from fastapi import HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from shortlist.engine.models import MediaType, RowLimits, dedupe_slug, slugify
+from shortlist.engine.models import MediaType, RowLimits, TitleKey, dedupe_slug, slugify
 from shortlist.engine.placeholders import uses_theme
-from shortlist.engine.themes import ThemeCollection, ThemePick, ThemeSpec, theme_content_hash
+from shortlist.engine.seasons import CollectionRef
+from shortlist.engine.themes import ThemePick, ThemeSpec, theme_content_hash
 from shortlist.server.db.models import Collection, Theme, ThemeHistory, User
 from shortlist.server.services.audit import add_audit
 
@@ -72,7 +73,7 @@ def spec_from_row(row: Theme) -> ThemeSpec:
         genres=tuple(row.genres or []),
         excluded_genres=tuple(row.excluded_genres or []),
         collections=tuple(
-            ThemeCollection(section_key=str(c["section_key"]), title=str(c["title"])) for c in row.collections or []
+            CollectionRef(section_key=str(c["section_key"]), title=str(c["title"])) for c in row.collections or []
         ),
         picks=tuple(
             ThemePick(
@@ -94,9 +95,9 @@ def spec_from_row(row: Theme) -> ThemeSpec:
     )
 
 
-def pick_titles(row: Theme) -> dict[tuple[MediaType, int], str]:
-    """The titles a theme stored beside its picks, by (media, id). A pick saved without one is left out."""
-    return {(MediaType(p["media"]), int(p["tmdb_id"])): p["title"] for p in row.picks or [] if p.get("title")}
+def pick_titles(row: Theme) -> dict[TitleKey, str]:
+    """The titles a theme stored beside its picks, by title. A pick saved without one is left out."""
+    return {TitleKey(int(p["tmdb_id"]), MediaType(p["media"])): p["title"] for p in row.picks or [] if p.get("title")}
 
 
 def unique_slug(session: Session, name: str) -> str:

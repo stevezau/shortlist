@@ -19,7 +19,7 @@ import anyio
 from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 from mcp.server.stdio import stdio_server
 
-from shortlist.server.net_guard import is_loopback
+from shortlist.server.net_guard import is_loopback, is_plain_http_url
 
 URL_ENV = "SHORTLIST_MCP_URL"
 CREDENTIAL_ENV = "SHORTLIST_MCP_CREDENTIAL"
@@ -39,13 +39,9 @@ class BridgeSettings:
         credential = source.get(CREDENTIAL_ENV, "").strip()
         if not url:
             raise ValueError(f"{URL_ENV} is required and must be the canonical Shortlist MCP URL")
+        if not is_plain_http_url(url):
+            raise ValueError(f"{URL_ENV} must be an absolute HTTP URL without credentials, query or fragment")
         parsed = urlsplit(url)
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            raise ValueError(f"{URL_ENV} must be an absolute HTTP URL")
-        if parsed.username or parsed.password:
-            raise ValueError(f"{URL_ENV} must not contain credentials")
-        if parsed.query or parsed.fragment:
-            raise ValueError(f"{URL_ENV} must not contain a query or fragment")
         if not parsed.path.endswith("/mcp"):
             raise ValueError(f"{URL_ENV} must end in /mcp")
         if parsed.scheme == "http" and not is_loopback(parsed.hostname):

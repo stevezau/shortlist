@@ -201,7 +201,17 @@ def _saved_backup_limit(db_path: Path) -> int | None:
     except (sqlite3.Error, ValueError, TypeError) as e:
         logger.warning("could not read how many backups to keep ({}); keeping them all", type(e).__name__)
         return None
-    return keep if isinstance(keep, int) and 1 <= keep <= MAX_BACKUPS_CEILING else DEFAULT_MAX_BACKUPS
+    if keep is None:
+        return DEFAULT_MAX_BACKUPS
+    if type(keep) is int and 1 <= keep <= MAX_BACKUPS_CEILING:  # `type`: a stored true must not mean "keep 1"
+        return keep
+    logger.warning(
+        "backup.max_keep is {!r}, not a whole number from 1 to {}; keeping {} backups",
+        keep,
+        MAX_BACKUPS_CEILING,
+        DEFAULT_MAX_BACKUPS,
+    )
+    return DEFAULT_MAX_BACKUPS
 
 
 def _stat(path: Path) -> os.stat_result | None:
