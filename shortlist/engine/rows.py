@@ -4794,6 +4794,7 @@ def _shared_row(
         )
     user_report.diff = CollectionDiff()
     _emit(ctx, slug, "delivering", {"picks": len(picks)})
+
     def deliver(retry_state: RowDeliveryRetry) -> None:
         deliver_rows(
             ctx.plex,
