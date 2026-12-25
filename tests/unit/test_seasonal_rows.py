@@ -1340,6 +1340,7 @@ class TestWhyASeasonalRowBuiltNothing:
         report = pipeline_mod.run(ctx, people)
 
         shared = next(u for u in report.users if u.slug == "shared_together")
+        assert shared.status == "skipped", "an ok shared row is counted as delivered"
         assert shared.picks == [] and shared.counts.picks == 0
         assert "its name needs a watched title, and a shared row has none" in shared.reason
 
