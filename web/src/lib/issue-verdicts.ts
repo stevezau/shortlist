@@ -136,7 +136,7 @@ function verdictDatabase(data: CheckData): Verdict | null {
 }
 
 function verdictMissing(data: CheckData): Verdict | null {
-  return data.verdict ? { bad: true, text: String(data.verdict) } : null;
+  return data.verdict ? { bad: !data.in_row, text: String(data.verdict) } : null;
 }
 
 function verdictSharing(data: CheckData): Verdict | null {
