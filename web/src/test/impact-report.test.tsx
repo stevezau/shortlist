@@ -94,7 +94,7 @@ const EMPTY = {
   // Every one of these DISTINCT. They were `sent: 2, pending: 1, watched_after_sent: 1`, and with two
   // of the three equal the requests line could put any figure in any slot with nothing to notice
   // (mutation audit 2026-08-25). Distinct values are what make a swap show up as different text.
-  requests: { sent: 21, pending: 22, watched_after_sent: 23 },
+  requests: { sent: 21, pending: 22, watched_after_sent: 23, old_unwatched: 0 },
   top_titles: [] as EffectivenessReport["top_titles"],
 };
 
@@ -695,7 +695,7 @@ describe("ImpactReport", () => {
   const QUIET: EffectivenessReport = {
     ...REPORT,
     overall: { ...REPORT.overall, watched: 0, finished: 0, dropped: 0, bounced: 0, avg_days_to_watch: null },
-    requests: { sent: 0, pending: 0, watched_after_sent: 0 },
+    requests: { sent: 0, pending: 0, watched_after_sent: 0, old_unwatched: 0 },
     trend: [],
     recent: [],
   };
@@ -850,7 +850,7 @@ describe("ImpactReport", () => {
         },
       },
       runs: { ...EMPTY.runs, total: 0, in_window: 0 },
-      requests: { sent: 0, pending: 0, watched_after_sent: 0 },
+      requests: { sent: 0, pending: 0, watched_after_sent: 0, old_unwatched: 0 },
       trend: [],
       per_user: [],
       per_row: [],
@@ -864,7 +864,7 @@ describe("ImpactReport", () => {
   });
 
   it("leaves zero counts out of the requests strip", async () => {
-    getReport.mockResolvedValue({ ...REPORT, requests: { sent: 0, pending: 4, watched_after_sent: 0 } });
+    getReport.mockResolvedValue({ ...REPORT, requests: { sent: 0, pending: 4, watched_after_sent: 0, old_unwatched: 0 } });
     renderReport();
 
     const requests = await screen.findByRole("region", { name: "Requests" });
