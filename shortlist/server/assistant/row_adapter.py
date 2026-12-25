@@ -34,6 +34,8 @@ from .row_effects import (
 from .snapshots import audience_ids as saved_audience_ids
 from .snapshots import settings_revision, snapshot, table_snapshot
 
+_SECTIONS = "assistant_library_sections"
+
 
 class RowIntent(StrictModel):
     """One explicit row creation, patch, or deletion."""
@@ -96,28 +98,15 @@ class RowAdapter:
     def secrets(self):
         return getattr(self.state, "secrets", None)
 
-    def _library_sections(self, session, row_id: int, values: dict, *, reuse: bool = False) -> list | None:
-        row = session.get(Collection, row_id)
-        if row is None:
-            return None
-        try:
-            requested_keys = tuple(str(key) for key in values.get("library_keys", row.library_keys or []))
-        except TypeError:
-            # The shared mutation service supplies the normal field validation error.
-            return None
-        current_scope = (row.media, tuple(str(key) for key in (row.library_keys or [])))
-        if current_scope == (values.get("media", row.media), requested_keys):
-            return None
-
-        snapshot_key = fingerprint({"row_id": row_id, "values": values, "before_scope": current_scope})
-        if reuse:
-            cached = session.info.pop("assistant_row_library_sections", None)
-            if cached is not None and cached[0] == snapshot_key:
-                return cached[1]
-        snapshot = getattr(self.state, "assistant_library_snapshot", None)
-        if snapshot is None:
-            snapshot = getattr(self.state, "assistant_library_sections", None)
-        if snapshot is None:
+    def gather(self, session, intent: dict) -> dict:
+        """Read the server's current libraries for an update that may move a row between them."""
+        body = RowIntent.model_validate(intent)
+        if body.action != "update" or not {"media", "library_keys"} & set(body.values):
+            return {}
+        current = getattr(self.state, "assistant_library_snapshot", None)
+        if current is None:
+            current = getattr(self.state, "assistant_library_sections", None)
+        if current is None:
             store = SettingsStore(session, self.secrets)
             url, token = store.get("plex.url"), store.get("plex.token")
             if not url or not token:
@@ -125,7 +114,7 @@ class RowAdapter:
             try:
                 client = PlexClient(url, token, timeout=8, follow_redirects=False)
                 try:
-                    snapshot = [
+                    current = [
                         SimpleNamespace(key=str(section.key), type=str(section.type)) for section in client.sections()
                     ]
                 finally:
@@ -138,12 +127,23 @@ class RowAdapter:
                     "Could not verify current Plex libraries. "
                     "Check the owner's Plex connection and prepare a new change."
                 ) from None
-        sections = [SimpleNamespace(**item) if isinstance(item, dict) else item for item in snapshot]
-        if not reuse:
-            # Apply reprojects in the same transaction. Its mutation must use exactly
-            # that snapshot, not another network read with a different cleanup scope.
-            session.info["assistant_row_library_sections"] = (snapshot_key, sections)
-        return sections
+        return {_SECTIONS: [SimpleNamespace(**item) if isinstance(item, dict) else item for item in current]}
+
+    @staticmethod
+    def _library_sections(session, row_id: int, values: dict) -> list | None:
+        """The gathered libraries when this update changes the row's scope, so apply uses the planned ones."""
+        row = session.get(Collection, row_id)
+        if row is None:
+            return None
+        try:
+            requested_keys = tuple(str(key) for key in values.get("library_keys", row.library_keys or []))
+        except TypeError:
+            # The shared mutation service supplies the normal field validation error.
+            return None
+        current_scope = (row.media, tuple(str(key) for key in (row.library_keys or [])))
+        if current_scope == (values.get("media", row.media), requested_keys):
+            return None
+        return session.info[_SECTIONS]
 
     @staticmethod
     def _capabilities(action: str, values: dict, *, build: str, steps: list[dict]) -> set[str]:
@@ -483,7 +483,7 @@ class RowAdapter:
                     self.secrets,
                     body.row_id or 0,
                     mutation_values,
-                    library_sections=self._library_sections(session, body.row_id or 0, mutation_values, reuse=True),
+                    library_sections=self._library_sections(session, body.row_id or 0, mutation_values),
                 )
             else:
                 row = session.get(Collection, body.row_id)

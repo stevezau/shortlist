@@ -140,6 +140,16 @@ class TransactionLocker(Protocol):
 
 
 @runtime_checkable
+class RemoteFactGatherer(Protocol):
+    """Optional network reads a plan depends on, made before SQLite's write lock is taken.
+
+    What it returns is put in the locked session's ``info``, where ``prepare`` and ``apply`` find it.
+    """
+
+    def gather(self, session: Session, intent: dict) -> dict: ...
+
+
+@runtime_checkable
 class OperationStager(Protocol):
     """Optional typed reservation hook, inside the same operation transaction."""
 
@@ -321,14 +331,28 @@ class ChangeService:
         if kind == "configured_run" and role != "manage":
             raise ChangeError("missing_permission", "Choose Manage Shortlist before starting a configured run.")
 
+    def _preparing_grant(self, session: Session, principal: Principal, kind: str, now: datetime):
+        grant = self.policy.current_grant(session, principal, now)
+        self._require_role_for_change(grant, kind)
+        self.policy.authorize(grant, AccessRequirements(capabilities=("changes.prepare",)))
+        return grant
+
+    def _gather(self, session: Session, kind: str, intent: dict) -> dict:
+        adapter = self._adapter(kind)
+        if not isinstance(adapter, RemoteFactGatherer):
+            return {}
+        return adapter.gather(session, json.loads(_canonical(intent)))
+
     def prepare(self, principal: Principal, kind: str, intent: dict) -> dict:
         """Persist a bounded proposal without changing product configuration or issuing jobs."""
         now = _utc(self.clock())
+        with self.sessions() as lookup:
+            self._preparing_grant(lookup, principal, kind, now)
+            facts = self._gather(lookup, kind, intent)
         with self.sessions() as session:
+            session.info.update(facts)
             session.execute(text("BEGIN IMMEDIATE"))
-            grant = self.policy.current_grant(session, principal, now)
-            self._require_role_for_change(grant, kind)
-            self.policy.authorize(grant, AccessRequirements(capabilities=("changes.prepare",)))
+            grant = self._preparing_grant(session, principal, kind, now)
             plan = self._project(session, kind, intent)
             data = json.loads(_canonical(_plan_data(plan)))
             change = AssistantChange(
@@ -397,8 +421,10 @@ class ChangeService:
             needs_lock = change.operation_id is None and isinstance(adapter, TransactionLocker)
             intent = json.loads(_canonical(change.intent))
             content_hash = change.content_hash
+            facts = self._gather(lookup, change.kind, intent) if change.operation_id is None else {}
         lock = adapter.transaction_lock(intent) if needs_lock else nullcontext()
         with lock, self.sessions() as session:
+            session.info.update(facts)
             session.execute(text("BEGIN IMMEDIATE"))
             change = self._owned(session, principal, change_id)
             if change.content_hash != content_hash:

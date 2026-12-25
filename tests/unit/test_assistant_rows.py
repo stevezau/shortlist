@@ -1,5 +1,7 @@
 """Assistant row intents are strict, catalog-backed and transaction-owned."""
 
+import sqlite3
+from contextlib import closing
 from types import SimpleNamespace
 
 import pytest
@@ -9,11 +11,12 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.server.assistant.changes import ChangeService
 from shortlist.server.assistant.row_adapter import RowAdapter, RowIntent
-from shortlist.server.assistant_auth import GrantConstraints, GrantPreset
+from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
 from shortlist.server.db.models import Collection, Event, Server
 from shortlist.server.services.secrets import SecretBox
+from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import create_schema, disposing_engine
 
 
@@ -211,3 +214,55 @@ def test_pause_is_strict_and_only_valid_on_themed_rows(recurring_row):
         RowIntent(action="update", row_id=row.id, values={"ai_paused": "false"})
     with pytest.raises(ValueError, match="Only an AI row"):
         adapter.prepare(session, {"action": "update", "row_id": row.id, "values": {"ai_paused": True}})
+
+
+def test_current_libraries_are_read_before_the_write_lock_is_taken(tmp_path, monkeypatch):
+    """Plex can take seconds to answer, and every other writer would wait behind BEGIN IMMEDIATE."""
+    database = tmp_path / "rows-lock.db"
+    with disposing_engine(create_engine(f"sqlite:///{database}")) as engine:
+        create_schema(engine)
+        sessions = sessionmaker(engine, expire_on_commit=False)
+        secrets = SecretBox(tmp_path)
+        with sessions() as session:
+            session.add(Server(machine_id="lock", url="http://unused.invalid", token_enc="x", owner_account_id=42))
+            row = Collection(slug="picks", name="Picks", media="movie", library_keys=["1"])
+            session.add(row)
+            store = SettingsStore(session, secrets)
+            store.set_in_transaction("plex.url", "http://plex.test")
+            store.set_in_transaction("plex.token", "made-up-token")
+            session.commit()
+            row_id = row.id
+        reads = []
+
+        class Plex:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def sections(self):
+                with closing(sqlite3.connect(database, timeout=0)) as other_writer:
+                    other_writer.execute("BEGIN IMMEDIATE")
+                    other_writer.rollback()
+                reads.append(True)
+                return [SimpleNamespace(key="1", type="movie"), SimpleNamespace(key="2", type="movie")]
+
+        monkeypatch.setattr("shortlist.server.assistant.row_adapter.PlexClient", Plex)
+        principal = AssistantAuthRepository(
+            sessions, CredentialHasher(b"rows-lock-key-000000000000000000")
+        ).create_grant(
+            owner_account_id=42,
+            client_id="rows-lock",
+            name="Rows lock",
+            preset=GrantPreset.OWNER_AUTOMATION,
+            capabilities={Capability.CHANGES_PREPARE, Capability.ROWS_UPDATE, Capability.RUNS_EXECUTE},
+            constraints=GrantConstraints(owner_managed=True),
+        )
+        service = ChangeService(sessions, {"row": RowAdapter(SimpleNamespace(secrets=secrets))})
+        intent = {"action": "update", "row_id": row_id, "values": {"library_keys": ["1", "2"]}}
+
+        change = service.prepare(principal, "row", intent)
+        service.approve(change["change_id"], owner_account_id=42)
+        service.apply(principal, change["change_id"], "widen")
+
+        assert len(reads) == 2
+        with sessions() as session:
+            assert session.get(Collection, row_id).library_keys == ["1", "2"]
