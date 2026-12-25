@@ -107,8 +107,8 @@ class TransferReport:
 def candidate_home_users(plextv, session: Session) -> list[dict]:
     """Home users on the owner's account that could become their watching account.
 
-    Excludes the owner themselves and anyone already registered in Shortlist with a row — moving to
-    an account that already has its own Picked-for-You would merge two people's taste into one.
+    Excludes the owner themselves. Lists and flags anyone already registered in Shortlist with a row,
+    since moving to an account that has its own Picked-for-You would merge two people's taste into one.
     PIN-protected accounts are listed but flagged: `home_user_server_token` cannot switch to them, so a
     transfer to one cannot mint the token it needs.
     """
@@ -538,8 +538,6 @@ def stamp_true_dates(session: Session, user_id: int) -> int:
     wanted = {row.rating_key for row in rows_to_stamp}
 
     newest: dict[int, datetime] = {}
-    # Only the keys that can actually be stamped — a show is matched through `show_rating_key`, a
-    # movie through its own, so both columns are asked for the same set.
     events = (
         session.query(WatchEvent.rating_key, WatchEvent.show_rating_key, WatchEvent.viewed_at)
         .filter(
@@ -602,9 +600,6 @@ def undo_transfer(
     if snapshot.restored_at is not None:
         report.errors.append("that transfer has already been undone")
         return report
-    # A snapshot taken from a partial read describes less than the account actually held, and this
-    # restore is a MIRROR of it — so it would un-mark every watch the snapshot never recorded. The
-    # transfer flags that at the time rather than discovering it here.
     # The SAME identity rule the transfer enforces, at the layer that actually writes. `_check_pair`
     # refuses a non-MANAGED target because mirroring onto a shared user deletes that person's real
     # watch history — and the undo is a mirror too, but it trusted `snapshot.user_id` unconditionally.
@@ -618,6 +613,8 @@ def undo_transfer(
             "that account is no longer one of your own Plex Home users, so its watch history will not be overwritten"
         )
         return report
+    # A snapshot taken from a partial read describes less than the account held, and this restore is a
+    # MIRROR of it, so it would un-mark every watch the snapshot never recorded.
     if not snapshot.complete:
         report.errors.append(
             "that snapshot is incomplete. A library was not readable when it was taken, so restoring "
