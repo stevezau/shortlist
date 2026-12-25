@@ -6,22 +6,24 @@ backwards for the one piece of roster logic that runs UNATTENDED on the nightly 
 in any of it — it takes ``app.state``, reads plex.tv and Tautulli, and writes users.
 
 The follow-up Plex work lives here too, because it is decided by what the sync found: rows come down
-for anyone who left the share, share filters are written for accounts we have never seen before, and
+for anyone who left the share, share filters are written for accounts that are new or back on it, and
 titles are re-rendered for anyone whose display name drifted.
 """
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
 from loguru import logger
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine import placeholders
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.clients.plextv import PlexTvClient
+from shortlist.engine.clients.plextv import PlexTvClient, PlexTvUser
 from shortlist.engine.clients.tautulli import TautulliClient
 from shortlist.engine.models import UserType
 from shortlist.server.db.adapters import unique_slug
@@ -48,39 +50,23 @@ def _refusal_event(session: Session, half: str, slugs: list[str], population: in
 
 
 async def remove_users_rows(state: Any, user_slugs: list[str]) -> None:
-    """Remove ALL of every just-disabled user's Shortlist collections (their whole label).
+    """Queue the removal of ALL of every just-disabled user's Shortlist collections (their whole label).
 
-    Queued as a durable job rather than done inline. This path used to be fire-and-forget: if Plex
-    was down at the moment of disabling, the removal was lost and NOTHING ever retried it, because
-    no run revisits a disabled user — so their rows stayed on Plex indefinitely. As a job it is
-    retried with backoff, survives a container restart, and raises a notification if it finally
-    gives up. Removal only, so still gate-exempt (it can only make the server more private).
+    A durable job rather than inline work: if Plex is down at the moment of disabling, nothing else retries it,
+    because no run revisits a disabled user, and their rows would stay on Plex indefinitely. Removal only, so it
+    is gate-exempt (it can only make the server more private).
 
-    Deleting their collections is only half of "disabled". The other half is their OWN share filter:
-    with `privacy.hide_shared_from_disabled`, an opted-out account must stop seeing even the PUBLIC
-    shared rows, and only a filter write does that. Without the second job, disabling someone removed
-    their row from everyone else's Home and left every shared row on theirs.
-
-    Everything is queued before anything drains, so it runs in that order out of one FIFO queue:
-    every cleanup deletes its collections, then ONE privacy pass computes excludes from what is
-    actually left. Taking the whole list at once is what keeps "disable all" to a single pass rather
-    than one full share-filter sweep per user.
+    Deleting their collections is only half of "disabled". The other half is their OWN share filter: with
+    `privacy.hide_shared_from_disabled`, an opted-out account must stop seeing even the PUBLIC shared rows, and
+    only a filter write does that. The caller queues that pass AFTER this, so one FIFO queue runs every cleanup
+    first and the excludes are computed once, from what is actually left.
 
     Args:
-        state: The app state (sessions, bus, run service).
+        state: The app state (sessions).
         user_slugs: The slugs whose collections must come down. Empty is a no-op.
     """
-    if not user_slugs:
-        return
     for slug in user_slugs:
         jobs.enqueue(state.sessions, "user.cleanup", {"slug": slug})
-    # Drains straight away so the operator sees it happen now — the queue is the SAFETY NET, not a
-    # delay. If this attempt fails (Plex down, container killed mid-write) the jobs are still there
-    # and the worker retries them; before, that work was simply lost.
-    reason = (
-        f"'{user_slugs[0]}' was turned off" if len(user_slugs) == 1 else f"{len(user_slugs)} people were turned off"
-    )
-    await jobs.queue_privacy_sync(state, reason)
 
 
 async def rename_after_nickname(state: Any, was_called: dict[str, str], *, holds_writer_lock: bool = False) -> None:
@@ -145,14 +131,8 @@ def _sync_owner(
     account: dict | None,
     owner_account_id: int | None,
     friendly_names: dict[int, str] | None = None,
-    demoted: list[str] | None = None,
 ) -> str | None:
     """Add (or refresh) the server owner as a user. Returns "added", "updated", or None if skipped.
-
-    ``demoted`` collects the usernames of accounts that LOST the owner badge. That is a privacy event,
-    not a cosmetic one: an owner is never restricted (rule 5), so while typed owner an account has no
-    `label!=` excludes at all. The moment it becomes a shared user it needs the full set, and nothing
-    else would notice — the caller queues a share-filter pass when this list is non-empty.
 
     plex.tv's `/api/users` lists everyone the server is shared WITH and never the account that owns
     it, so without this the person running Shortlist can never get a row of their own — the whole app
@@ -184,15 +164,14 @@ def _sync_owner(
     # Re-linking Plex under a different admin leaves the PREVIOUS owner marked `owner` forever, and
     # that type is the one `sync_user_restrictions` skips — so an account that is no longer the owner
     # must lose the badge, or it keeps its "never restricted" exemption on a server it merely shares.
-    # SHARED is the safe landing type (it is simply "restrictable"); anyone still on the share was
-    # already re-typed correctly by the roster loop, which commits before this runs.
+    # SHARED is the safe landing type (it is simply "restrictable"). Anyone still on the share was
+    # already re-typed by the roster loop, which commits before this runs and queues their filter pass, so
+    # what is left here is an account that can no longer see this server.
     for stale in session.query(User).filter(
         User.user_type == UserType.OWNER.value, User.plex_account_id != owner_account_id
     ):
         logger.warning("{} is no longer this server's owner — demoting to a shared user", stale.username)
         stale.user_type = UserType.SHARED.value
-        if demoted is not None:
-            demoted.append(stale.username)
     user = session.query(User).filter_by(plex_account_id=owner_account_id).one_or_none()
     if user is None:
         session.add(
@@ -218,6 +197,225 @@ def _sync_owner(
     return "updated"
 
 
+@dataclass
+class _RosterChanges:
+    """What the people sync saved, and what that leaves owed to Plex."""
+
+    added: int = 0
+    updated: int = 0
+    total: int = 0
+    #: Usernames whose share filter nobody has been writing: new, back after leaving, or the server's previous
+    #: owner. Until a pass writes it they can see every private row made in the meantime.
+    refilter: list[str] = field(default_factory=list)
+    #: Slugs of the enabled users who left the share, now switched off and owed a cleanup.
+    departed: list[str] = field(default_factory=list)
+    #: {slug -> previous display name} for everyone whose `{user}` name moved.
+    renamed: dict[str, str] = field(default_factory=dict)
+
+
+def _save_roster(
+    session: Session,
+    roster: list[PlexTvUser],
+    friendly_names: dict[int, str],
+    profiles_known: set[int],
+    progress: Callable[[int], None],
+    changes: _RosterChanges,
+) -> None:
+    """Add or refresh every account plex.tv lists, recording who needs their share filter written."""
+    for i, r in enumerate(roster, start=1):
+        user = session.query(User).filter_by(plex_account_id=r.id).one_or_none()
+        if user is None:
+            session.add(
+                User(
+                    plex_account_id=r.id,
+                    username=r.username,
+                    slug=unique_slug(session, r.username),
+                    avatar_url=r.avatar_url,
+                    user_type=r.user_type.value,
+                    restricted=r.restricted,
+                    restriction_profile=r.restriction_profile,
+                    friendly_name=friendly_names.get(r.id, ""),
+                )
+            )
+            changes.added += 1
+            changes.refilter.append(r.username)
+        else:
+            # Read before the fields below overwrite what says so. While off the roster nothing wrote their
+            # filter, and while typed `owner` nothing was allowed to (rule 5).
+            if user.departed_at or user.removed_at or user.user_type == UserType.OWNER.value:
+                changes.refilter.append(r.username)
+            user.username = r.username
+            user.avatar_url = r.avatar_url
+            user.user_type = r.user_type.value
+            user.restricted = r.restricted
+            # Only when we actually found out — an account outside `profiles_known` keeps what it had.
+            if r.id in profiles_known:
+                user.restriction_profile = r.restriction_profile
+            # Refreshed every sync so a rename in Tautulli follows through — but `nickname`
+            # (the owner's own choice) is never touched, so an override always survives.
+            user.friendly_name = friendly_names.get(r.id, user.friendly_name)
+            # Re-DERIVED every sync, never latched: plex.tv lists them, so they have not left.
+            # A re-invite (or a roster blip that slipped past the guards below) therefore heals
+            # itself here instead of leaving a permanent "gone" badge on a present account.
+            user.departed_at = None
+            # `removed_at` too. It is the owner's INTENT, so it is not re-derived lightly — but the
+            # intent was "file away someone who is gone", and they are not gone. Left latched, a
+            # re-invited person is absent from `/api/users` for ever with no field able to restore
+            # them: the list filters on it, and DELETE now 409s because they are no longer departed.
+            user.removed_at = None
+            changes.updated += 1
+        progress(i)
+
+
+def _sweep_departed(session: Session, roster: list[PlexTvUser], owner_account_id: int | None) -> list[str]:
+    """Mark and switch off whoever is no longer on the share. Returns the slugs whose rows must come down."""
+    # Anyone Shortlist knows who is NO LONGER on the share has lost access to the server, so their
+    # rows must come down. Left enabled, every run would try their
+    # dead share token and fail, and their collection would sit promoted to Shared Home indefinitely
+    # with no user left to see it. Turning them OFF (rather than deleting the row) reuses the whole
+    # tested disable path — remove their collections, then write the filters — and keeps their
+    # history, so if they come back the owner switches them on again.
+    #
+    # Bounded twice over, because this runs UNATTENDED on the daily user sync and its follow-up
+    # DELETES collections. "plex.tv returned nothing" is indistinguishable from "nobody shares this
+    # server any more", and a truncated read is indistinguishable from a mass departure — so an
+    # incomplete picture must do nothing rather than guess, the same way `converge_phase` gates
+    # orphan deletion on a non-empty user list.
+    on_roster = {r.id for r in roster} | ({owner_account_id} if owner_account_id else set())
+    # Everyone the Users list can still show. Being switched off does not make somebody present,
+    # so comparing only ENABLED accounts against the roster would leave a user who was
+    # already off when they left Plex stuck twice over: nothing would explain why their row is
+    # blank, and Remove refuses anyone not marked departed (409), so they could not be filed away
+    # either.
+    #
+    # Marking creates and promotes nothing. It does make their stale `label!=shortlist_<slug>`
+    # exclude eligible for pruning from other accounts' filters on the next privacy pass
+    # (`context_builder` reads `departed_at` into `ctx.departed_slugs`, which `privacy`'s
+    # `dead_private` gates on), under that prune's own two independent server reads. That is the
+    # POINT of the flag rather than a side effect: it is what stops a filter string growing for ever.
+    #
+    # `owner` is excluded BY TYPE, not left to `on_roster`. plex.tv's `/api/users` never returns
+    # the account that owns the server, so an owner row is off-roster by construction and would
+    # read as a departure any sync where `owner_account_id` came back empty.
+    known = session.query(User).filter(User.removed_at.is_(None), User.user_type != UserType.OWNER.value).all()
+    gone = [u for u in known if u.plex_account_id not in on_roster] if roster else []
+    enabled = session.query(User).filter(User.enabled).all()
+    # The two halves, decided SEPARATELY. Folded into one `or`-ed guard, the marking ratio could
+    # veto the destructive half — the one that actually matters, because a genuinely departed
+    # account left enabled keeps every run trying their dead share token while their collection
+    # sits promoted to Shared Home. That is the exact condition this sweep exists to end.
+    to_mark = [u for u in gone if u.departed_at is None]
+    to_disable = [u for u in gone if u.enabled]
+    # Marking measures a RATE, against what we currently believe is present. `gone` is a STOCK: an
+    # account marked on an earlier sync stays in `known` until the owner removes it, so it never
+    # leaves `gone` — measuring that against `known` climbs for ever and would eventually refuse
+    # every sweep on a server that merely has old departures nobody filed away.
+    believed_present = [u for u in known if u.departed_at is None]
+    if not roster:
+        logger.info("plex.tv listed no shared users — skipping the departure sweep rather than disabling everyone")
+    else:
+        # One person leaving the share is routine and acts immediately. HALF of them leaving at once
+        # is not a thing that happens — it is a partial read — and acting on it would switch off a
+        # whole server's worth of people, each needing a manual re-enable and a full LLM rebuild.
+        # Reported as a notification rather than silently dropped, so a genuine mass removal is
+        # still visible and the owner can do it by hand.
+        if len(to_mark) > 1 and len(to_mark) * 2 >= len(believed_present):
+            logger.error(
+                "plex.tv stopped listing {} of the {} accounts we believed were on this server — not "
+                "marking them gone, because that looks like a partial read. If it is real, press "
+                "Remove on each of them.",
+                len(to_mark),
+                len(believed_present),
+            )
+            _refusal_event(session, "mark", [u.slug for u in to_mark], len(believed_present))
+            to_mark = []
+        # Unchanged by the split, and still measured against the ENABLED population: widening its
+        # denominator to everyone would let a partial read through on a server whose accounts are
+        # mostly switched off.
+        if len(to_disable) > 1 and len(to_disable) * 2 >= len(enabled):
+            logger.error(
+                "plex.tv says {} of {} enabled users left the share — refusing to take their rows "
+                "down on what looks like a partial read. Disable them by hand if it is real.",
+                len(to_disable),
+                len(enabled),
+            )
+            _refusal_event(session, "disable", [u.slug for u in to_disable], len(enabled))
+            to_disable = []
+    departed = [u.slug for u in to_disable]
+    for user in to_disable:
+        logger.warning("{} no longer shares this server — turning them off and removing their rows", user.username)
+        user.enabled = False
+    for user in to_mark:
+        logger.info("{} is no longer on this Plex server — marking them gone", user.username)
+        # Recorded as a DEPARTURE, not just an off switch. `enabled=0` is also what the owner sets
+        # by hand, and the Users list cannot explain a row it cannot tell apart — nor prompt for
+        # the clean-up that a departure, unlike a manual toggle, leaves behind. Stamped at the
+        # FIRST sync that missed them; `to_mark` excludes anyone already stamped, so "gone since"
+        # keeps the date it happened instead of re-reading as today every night.
+        user.departed_at = datetime.now(UTC)
+    # Either half earns an audit row on its own. Gated on the mark alone, a sync that deleted the
+    # collections of an already-marked account the owner had re-enabled by hand wrote nothing at
+    # all, leaving "what changed on whose share" answerable only from the jobs ledger (rule 10).
+    if to_mark or departed:
+        add_audit(session, "user.departed", "warning", users=[u.slug for u in to_mark], rows_removed=departed)
+    return departed
+
+
+def _save_users(
+    sessions: sessionmaker[Session],
+    roster: list[PlexTvUser],
+    owner_account: dict | None,
+    owner_account_id: int | None,
+    friendly_names: dict[int, str],
+    profiles_known: set[int],
+    emit: Callable[[str, dict], None],
+) -> _RosterChanges:
+    """The database half of the sync: the roster and departures in one transaction, then the owner in another.
+
+    Blocking, so the caller runs it in an executor: it can wait on the SQLite write lock, and progress published
+    from the event loop's own thread would all arrive after the save.
+    """
+    changes = _RosterChanges()
+    total = len(roster) + 1  # + the owner's own transaction below
+
+    def progress(done: int) -> None:
+        emit("sync.progress", {"phase": "save", "done": done, "total": total})
+
+    progress(0)
+    with sessions() as session:
+        before = {u.id: u.display_name for u in session.query(User)}
+        _save_roster(session, roster, friendly_names, profiles_known, progress, changes)
+        # A Tautulli rename changes what `{user}` renders to, exactly like a nickname edit — and the
+        # rows already on Plex still carry the old title. Without the same reconcile `patch_user`
+        # does, a multi-row user keeps the stale copy alongside the new one forever: `remove_row`
+        # matches by rendered title, so no sweep ever collects it.
+        changes.renamed = _display_names_drifted(session, before)
+        changes.departed = _sweep_departed(session, roster, owner_account_id)
+        session.commit()
+
+    # The owner gets their OWN transaction, deliberately. The roster above is the point of this
+    # endpoint and is now safely committed; anything the owner upsert hits — a plex.tv payload that
+    # isn't shaped how we expect, a slug collision — must not roll back everybody else's update.
+    with sessions() as session:
+        try:
+            owner = _sync_owner(session, owner_account, owner_account_id, friendly_names)
+            session.commit()
+        except Exception as e:
+            # redact: a plex.tv/DB error can carry a tokened URL (rule 9), like every other handler here.
+            logger.warning("could not sync the server owner ({}: {})", type(e).__name__, redact(str(e)))
+            owner = None
+    if owner == "added":
+        changes.added += 1
+        changes.refilter.append("the server owner")
+    elif owner == "updated":
+        changes.updated += 1
+    changes.total = len(roster) + (1 if owner else 0)
+    progress(total)
+    with sessions() as session:  # the owner's own name can drift on the same sync
+        changes.renamed.update(_display_names_drifted(session, before))
+    return changes
+
+
 async def sync_users_from_state(state: Any) -> dict:
     """The roster sync itself, taking `app.state` rather than a Request.
 
@@ -239,10 +437,11 @@ async def sync_users_from_state(state: Any) -> dict:
         PlexNotConnected: there is no Plex token or server yet.
     """
     bus = state.bus
+    loop = asyncio.get_running_loop()
 
     def emit(event: str, data: dict) -> None:
-        # This handler runs on the event loop, so publish directly — no thread hop needed.
-        bus.publish(event, {"kind": "users", **data})
+        # Also called from the executor thread, so hop back to the loop rather than publishing directly.
+        loop.call_soon_threadsafe(bus.publish, event, {"kind": "users", **data})
 
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
@@ -283,212 +482,53 @@ async def sync_users_from_state(state: Any) -> dict:
         return users, account, friendly, profiled_known
 
     emit("sync.progress", {"phase": "fetch"})  # indeterminate: one opaque plex.tv + Tautulli round-trip
-    remote, owner_account, friendly_names, profiles_known = await asyncio.get_running_loop().run_in_executor(
-        None, fetch
-    )
-    added = updated = 0
+    remote, owner_account, friendly_names, profiles_known = await loop.run_in_executor(None, fetch)
     # if plex.tv ever does list the owner, `_sync_owner` is the one that writes them — not both
     roster = [r for r in remote if r.id != owner_account_id]
-    total = len(roster) + 1  # + the owner's own transaction below
-    emit("sync.progress", {"phase": "save", "done": 0, "total": total})
-    with state.sessions() as session:
-        before = {u.id: u.display_name for u in session.query(User)}
-        for i, r in enumerate(roster, start=1):
-            user = session.query(User).filter_by(plex_account_id=r.id).one_or_none()
-            if user is None:
-                session.add(
-                    User(
-                        plex_account_id=r.id,
-                        username=r.username,
-                        slug=unique_slug(session, r.username),
-                        avatar_url=r.avatar_url,
-                        user_type=r.user_type.value,
-                        restricted=r.restricted,
-                        restriction_profile=r.restriction_profile,
-                        friendly_name=friendly_names.get(r.id, ""),
-                    )
-                )
-                added += 1
-            else:
-                user.username = r.username
-                user.avatar_url = r.avatar_url
-                user.user_type = r.user_type.value
-                user.restricted = r.restricted
-                # Only when we actually found out — see `profiled_known` above.
-                if r.id in profiles_known:
-                    user.restriction_profile = r.restriction_profile
-                # Refreshed every sync so a rename in Tautulli follows through — but `nickname`
-                # (the owner's own choice) is never touched, so an override always survives.
-                user.friendly_name = friendly_names.get(r.id, user.friendly_name)
-                # Re-DERIVED every sync, never latched: plex.tv lists them, so they have not left.
-                # A re-invite (or a roster blip that slipped past the guards below) therefore heals
-                # itself here instead of leaving a permanent "gone" badge on a present account.
-                user.departed_at = None
-                # `removed_at` too. It is the owner's INTENT, so it is not re-derived lightly — but the
-                # intent was "file away someone who is gone", and they are not gone. Left latched, a
-                # re-invited person is absent from `/api/users` for ever with no field able to restore
-                # them: the list filters on it, and DELETE now 409s because they are no longer departed.
-                user.removed_at = None
-                updated += 1
-            emit("sync.progress", {"phase": "save", "done": i, "total": total})
-        # A Tautulli rename changes what `{user}` renders to, exactly like a nickname edit — and the
-        # rows already on Plex still carry the old title. Without the same reconcile `patch_user`
-        # does, a multi-row user keeps the stale copy alongside the new one forever: `remove_row`
-        # matches by rendered title, so no sweep ever collects it.
-        display_changed = _display_names_drifted(session, before)
-        # Anyone Shortlist knows who is NO LONGER on the share has lost access to the server, so their
-        # rows must come down. Left enabled, every run would try their
-        # dead share token and fail, and their collection would sit promoted to Shared Home indefinitely
-        # with no user left to see it. Turning them OFF (rather than deleting the row) reuses the whole
-        # tested disable path — remove their collections, then write the filters — and keeps their
-        # history, so if they come back the owner switches them on again.
-        #
-        # Bounded twice over, because this runs UNATTENDED on the daily user sync and its follow-up
-        # DELETES collections. "plex.tv returned nothing" is indistinguishable from "nobody shares this
-        # server any more", and a truncated read is indistinguishable from a mass departure — so an
-        # incomplete picture must do nothing rather than guess, the same way `converge_phase` gates
-        # orphan deletion on a non-empty user list.
-        on_roster = {r.id for r in roster} | ({owner_account_id} if owner_account_id else set())
-        # Everyone the Users list can still show. Being switched off does not make somebody present,
-        # so comparing only ENABLED accounts against the roster would leave a user who was
-        # already off when they left Plex stuck twice over: nothing would explain why their row is
-        # blank, and Remove refuses anyone not marked departed (409), so they could not be filed away
-        # either.
-        #
-        # Marking creates and promotes nothing. It does make their stale `label!=shortlist_<slug>`
-        # exclude eligible for pruning from other accounts' filters on the next privacy pass
-        # (`context_builder` reads `departed_at` into `ctx.departed_slugs`, which `privacy`'s
-        # `dead_private` gates on), under that prune's own two independent server reads. That is the
-        # POINT of the flag rather than a side effect: it is what stops a filter string growing for ever.
-        #
-        # `owner` is excluded BY TYPE, not left to `on_roster`. plex.tv's `/api/users` never returns
-        # the account that owns the server, so an owner row is off-roster by construction and would
-        # read as a departure any sync where `owner_account_id` came back empty.
-        known = session.query(User).filter(User.removed_at.is_(None), User.user_type != UserType.OWNER.value).all()
-        gone = [u for u in known if u.plex_account_id not in on_roster] if roster else []
-        enabled = session.query(User).filter(User.enabled).all()
-        # The two halves, decided SEPARATELY. Folded into one `or`-ed guard, the marking ratio could
-        # veto the destructive half — the one that actually matters, because a genuinely departed
-        # account left enabled keeps every run trying their dead share token while their collection
-        # sits promoted to Shared Home. That is the exact condition this sweep exists to end.
-        to_mark = [u for u in gone if u.departed_at is None]
-        to_disable = [u for u in gone if u.enabled]
-        # Marking measures a RATE, against what we currently believe is present. `gone` is a STOCK: an
-        # account marked on an earlier sync stays in `known` until the owner removes it, so it never
-        # leaves `gone` — measuring that against `known` climbs for ever and would eventually refuse
-        # every sweep on a server that merely has old departures nobody filed away.
-        believed_present = [u for u in known if u.departed_at is None]
-        if not roster:
-            logger.info("plex.tv listed no shared users — skipping the departure sweep rather than disabling everyone")
-        else:
-            # One person leaving the share is routine and acts immediately. HALF of them leaving at once
-            # is not a thing that happens — it is a partial read — and acting on it would switch off a
-            # whole server's worth of people, each needing a manual re-enable and a full LLM rebuild.
-            # Reported as a notification rather than silently dropped, so a genuine mass removal is
-            # still visible and the owner can do it by hand.
-            if len(to_mark) > 1 and len(to_mark) * 2 >= len(believed_present):
-                logger.error(
-                    "plex.tv stopped listing {} of the {} accounts we believed were on this server — not "
-                    "marking them gone, because that looks like a partial read. If it is real, press "
-                    "Remove on each of them.",
-                    len(to_mark),
-                    len(believed_present),
-                )
-                _refusal_event(session, "mark", [u.slug for u in to_mark], len(believed_present))
-                to_mark = []
-            # Unchanged by the split, and still measured against the ENABLED population: widening its
-            # denominator to everyone would let a partial read through on a server whose accounts are
-            # mostly switched off.
-            if len(to_disable) > 1 and len(to_disable) * 2 >= len(enabled):
-                logger.error(
-                    "plex.tv says {} of {} enabled users left the share — refusing to take their rows "
-                    "down on what looks like a partial read. Disable them by hand if it is real.",
-                    len(to_disable),
-                    len(enabled),
-                )
-                _refusal_event(session, "disable", [u.slug for u in to_disable], len(enabled))
-                to_disable = []
-        departed = [u.slug for u in to_disable]
-        for user in to_disable:
-            logger.warning("{} no longer shares this server — turning them off and removing their rows", user.username)
-            user.enabled = False
-        for user in to_mark:
-            logger.info("{} is no longer on this Plex server — marking them gone", user.username)
-            # Recorded as a DEPARTURE, not just an off switch. `enabled=0` is also what the owner sets
-            # by hand, and the Users list cannot explain a row it cannot tell apart — nor prompt for
-            # the clean-up that a departure, unlike a manual toggle, leaves behind. Stamped at the
-            # FIRST sync that missed them; `to_mark` excludes anyone already stamped, so "gone since"
-            # keeps the date it happened instead of re-reading as today every night.
-            user.departed_at = datetime.now(UTC)
-        # Either half earns an audit row on its own. Gated on the mark alone, a sync that deleted the
-        # collections of an already-marked account the owner had re-enabled by hand wrote nothing at
-        # all, leaving "what changed on whose share" answerable only from the jobs ledger (rule 10).
-        if to_mark or departed:
-            add_audit(session, "user.departed", "warning", users=[u.slug for u in to_mark], rows_removed=departed)
-        session.commit()
-
-    # The owner gets their OWN transaction, deliberately. The roster above is the point of this
-    # endpoint and is now safely committed; anything the owner upsert hits — a plex.tv payload that
-    # isn't shaped how we expect, a slug collision — must not roll back everybody else's update.
-    ex_owners: list[str] = []
-    with state.sessions() as session:
-        try:
-            owner = _sync_owner(session, owner_account, owner_account_id, friendly_names, demoted=ex_owners)
-            session.commit()
-        except Exception as e:
-            # redact: a plex.tv/DB error can carry a tokened URL (rule 9), like every other handler here.
-            logger.warning("could not sync the server owner ({}: {})", type(e).__name__, redact(str(e)))
-            owner = None
-    if owner == "added":
-        added += 1
-    elif owner == "updated":
-        updated += 1
-    emit("sync.progress", {"phase": "save", "done": total, "total": total})
-    with state.sessions() as session:  # the owner's own name can drift on the same sync
-        display_changed = {**display_changed, **_display_names_drifted(session, before)}
+    changes = await loop.run_in_executor(
+        None,
+        _save_users,
+        state.sessions,
+        roster,
+        owner_account,
+        owner_account_id,
+        friendly_names,
+        profiles_known,
+        emit,
+    )
     # Inside the `sync.users` job, which holds the Plex writer lock for the whole pass.
-    await rename_after_nickname(state, display_changed, holds_writer_lock=True)
-    # Everyone who lost access: rows off Plex, then filters. Queued before the new-account pass so one
-    # drain covers both — and so the filters are computed once, after every collection change.
-    await remove_users_rows(state, departed)
-    if added:
-        await _hide_existing_rows_from_new_accounts(state, added)
-    elif ex_owners:
-        # An account demoted out of `owner` had NO excludes while it held the badge, because the owner
-        # is the one account Plex will not restrict. It needs the full set now. Skipped when `added`
-        # already queued a pass — it is the same work.
-        await jobs.queue_privacy_sync(state, f"{', '.join(ex_owners)} is no longer the server owner")
-    result = {"added": added, "updated": updated, "total": len(roster) + (1 if owner else 0)}
+    await rename_after_nickname(state, changes.renamed, holds_writer_lock=True)
+    # Everyone who lost access: rows off Plex, then filters. The cleanups are queued first so the one pass
+    # below computes the filters after every collection change.
+    await remove_users_rows(state, changes.departed)
+    reasons = []
+    if len(changes.departed) == 1:
+        reasons.append(f"'{changes.departed[0]}' was turned off")
+    elif changes.departed:
+        reasons.append(f"{len(changes.departed)} people were turned off")
+    if changes.refilter:
+        await _hide_existing_rows_from_new_accounts(state, len(changes.refilter), reasons)
+    elif reasons:
+        await jobs.queue_privacy_sync(state, reasons[0])
+    result = {"added": changes.added, "updated": changes.updated, "total": changes.total}
     emit("sync.finished", {"ok": True, **result})
     return result
 
 
-async def _hide_existing_rows_from_new_accounts(state, added: int) -> None:
-    """Write share filters immediately when accounts we have never seen appear on the roster.
+async def _hide_existing_rows_from_new_accounts(state: Any, accounts: int, also: list[str]) -> None:
+    """Write share filters at once for accounts whose filter nobody has been writing.
 
-    A brand-new account has NO ``label!=`` excludes, and every existing row is already promoted to
-    Shared Home — so until something writes their filter they can see EVERY user's private row on
-    their own Home screen. Waiting for the nightly run leaves that open for up to a day, which is
-    precisely the leak the label system exists to prevent.
+    A new account, one that came back and a previous owner lack the `label!=` excludes for rows made in the
+    meantime, and those rows are already on shared Home, so until a pass writes their filter they can see other
+    people's private rows. The scheduled privacy sync would close that too, but only at its next run.
 
-    Queued as a ``privacy.sync`` JOB rather than run inline. The work is a full engine pass (sweep +
-    merge every share filter), and ``RunService`` holds a lock precisely so a nightly and a manual
-    run can never overlap — firing it straight from this handler would bypass that lock and let two
-    passes merge the same accounts' filters from independent roster snapshots, where a lost update
-    silently drops an exclude. Going through the queue picks up the run-in-progress check, retries
-    and durability across a restart, and keeps a multi-minute pass off the request path.
+    Queued as a `privacy.sync` job rather than run inline: the queue holds the Plex writer lock, defers to a run
+    in progress and retries, so two passes never merge the same accounts' filters from separate roster reads.
+
+    Args:
+        state: The app state.
+        accounts: How many accounts need their filter written.
+        also: Anything else this one pass covers, for its reason on the Jobs page.
     """
-    jobs.enqueue(state.sessions, "privacy.sync", {})
-    try:
-        # Drain now when nothing else is writing to Plex; if something is, the worker picks it up.
-        await jobs.run_pending(state)
-        logger.info("{} new account(s) synced — share-filter pass queued so they cannot see other rows", added)
-    except Exception as e:
-        # Named loudly: until this succeeds the new accounts CAN see everyone's rows. The job stays
-        # queued regardless, so the worker retries it with backoff.
-        logger.warning(
-            "{} new account(s) synced but the share-filter pass could not run now ({}: {}) — queued for retry",
-            added,
-            type(e).__name__,
-            redact(str(e)),
-        )
+    what = "1 account" if accounts == 1 else f"{accounts} accounts"
+    await jobs.queue_privacy_sync(state, " and ".join([*also, f"{what} joined or came back"]))
