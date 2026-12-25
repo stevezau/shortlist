@@ -68,9 +68,7 @@ def test_automatic_checkpoint_blocks_manual_and_releases_sqlite_before_vendor(re
             session.execute(text("BEGIN IMMEDIATE"))
             row = session.get(RequestCandidate, 1)
             with pytest.raises(ValueError, match="acquisition"):
-                reserve_request_dispatches(
-                    session, [row], [request_send_entry(row, config())], origin="manual"
-                )
+                reserve_request_dispatches(session, [row], [request_send_entry(row, config())], origin="manual")
             session.rollback()
         record(SimpleNamespace(status="requested", detail="accepted", arr_slug=None))
     with env.state.sessions() as session:
