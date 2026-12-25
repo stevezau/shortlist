@@ -413,9 +413,6 @@ def _centered_line(draw, text: str, font, y: int, width: int, fill: tuple) -> No
     draw.text((x, y), text, font=font, fill=fill)
 
 
-# ---- storage + cache -------------------------------------------------------------------------------
-
-
 def poster_seed(engine: str, title: str, subtitle: str, style: str) -> str:
     """The cache seed for a rendered poster — same inputs, same image, across users and runs.
 
@@ -555,8 +552,6 @@ def normalize_upload(raw: bytes) -> tuple[bytes, str]:
     logger.debug("normalized uploaded poster to {} bytes JPEG", out.tell())
     return out.getvalue(), "image/jpeg"
 
-
-# ---- preview (editor) ------------------------------------------------------------------------------
 
 # Sample values the editor preview substitutes for {user}/{library_name} so the owner sees a real poster.
 _SAMPLE_USER = "Alex"

@@ -11,6 +11,7 @@ from shortlist.engine.models import (
     RequestOutcome,
     RequestReport,
     RunReport,
+    ShelfRecord,
     SlowSmartCollection,
     UserRunReport,
 )
@@ -137,7 +138,7 @@ class TestTheShelfEventsANightlyRunEmits:
         """`verified` answers "we asked Plex and it stuck". Nothing was asked here, so answering it
         would be a fabrication — and the separate scope is what keeps `_shelf_contention`'s bounded
         window holding only the repeated moves it counts."""
-        seen = self._emit([{"library": "Movies", "placed": False, "moved": [], "reason": "anchor not found"}])
+        seen = self._emit([ShelfRecord("Movies", 0, placed=False, reason="anchor not found")])
 
         assert [(a[0], a[1]) for a in seen] == [("run.hub_unplaced", "warning")]
         fields = seen[0][2]
@@ -145,13 +146,13 @@ class TestTheShelfEventsANightlyRunEmits:
         assert fields["library"] == "Movies" and fields["run_id"] == 7
 
     def test_a_move_still_uses_the_ordinary_scope(self):
-        seen = self._emit([{"library": "Movies", "moved": ["Picked for You"], "verified": True}])
+        seen = self._emit([ShelfRecord("Movies", 1, moved=["Picked for You"], verified=True)])
 
         assert [(a[0], a[1]) for a in seen] == [("run.hub_order", "info")]
 
     def test_an_unverified_move_is_a_warning(self):
         """A shelf we asked for and did not get — the large-server case the whole audit was rebuilt around."""
-        seen = self._emit([{"library": "Movies", "moved": ["Picked for You"], "verified": False}])
+        seen = self._emit([ShelfRecord("Movies", 1, moved=["Picked for You"], verified=False)])
 
         assert [(a[0], a[1]) for a in seen] == [("run.hub_order", "warning")]
 
@@ -159,8 +160,8 @@ class TestTheShelfEventsANightlyRunEmits:
         """A preview asked Plex for nothing, so neither kind is an alarm."""
         seen = self._emit(
             [
-                {"library": "Movies", "placed": False, "moved": [], "reason": "anchor not found"},
-                {"library": "TV", "moved": ["row"], "verified": False},
+                ShelfRecord("Movies", 0, placed=False, reason="anchor not found"),
+                ShelfRecord("TV", 1, moved=["row"], verified=False),
             ],
             dry_run=True,
         )

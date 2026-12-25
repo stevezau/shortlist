@@ -20,7 +20,7 @@ from shortlist.engine import requests as requests_mod
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients import seerr as seerr_mod
 from shortlist.engine.clients.seerr import PartialRead, SeerrClient, SeerrError
-from shortlist.engine.models import MediaType, MissingTitle, RequestConfig, SeerrTarget
+from shortlist.engine.models import MediaType, MissingTitle, RequestConfig, SeerrTarget, TitleKey
 
 pytestmark = pytest.mark.integration
 
@@ -127,7 +127,7 @@ class TestMediaState:
 
         def status_of(code: int) -> str | None:
             kind, tmdb_id = ids[code]
-            return state[("movie" if kind == "movie" else "show", tmdb_id)]
+            return state[TitleKey(tmdb_id, MediaType.MOVIE if kind == "movie" else MediaType.SHOW)]
 
         assert status_of(5) == "downloaded"  # AVAILABLE
         # PENDING gets its OWN word: the inbox renders "queued" as "Searching", which would dress up
@@ -152,8 +152,8 @@ class TestMediaState:
         with respx.mock:
             respx.get(f"{BASE}/media").mock(return_value=httpx.Response(200, json=rows))
             state = _client().media_state()
-        assert state[("movie", 1)] == "queued"
-        assert state[("movie", 2)] == "downloading"
+        assert state[TitleKey(1, MediaType.MOVIE)] == "queued"
+        assert state[TitleKey(2, MediaType.MOVIE)] == "downloading"
 
     def test_a_deleted_or_unknown_row_is_not_known_so_the_title_stays_requestable(self):
         """DELETED and UNKNOWN say nothing is on its way.
@@ -173,7 +173,7 @@ class TestMediaState:
             state = _client().media_state()
         for code in (1, 7):
             kind, tmdb_id = ids[code]
-            assert ("movie" if kind == "movie" else "show", tmdb_id) not in state
+            assert TitleKey(tmdb_id, MediaType.MOVIE if kind == "movie" else MediaType.SHOW) not in state
 
     def test_show_ids_are_keyed_by_tmdb_not_tvdb(self):
         """The reason this target needs no TVDB crossing at all.
@@ -185,8 +185,8 @@ class TestMediaState:
             respx.get(f"{BASE}/media").mock(return_value=httpx.Response(200, json=_media_page()))
             state = _client().media_state()
         row = next(r for r in _media_page()["results"] if r["mediaType"] == "tv" and r.get("tvdbId"))
-        assert ("show", row["tmdbId"]) in state
-        assert ("show", row["tvdbId"]) not in state
+        assert TitleKey(row["tmdbId"], MediaType.SHOW) in state
+        assert TitleKey(row["tvdbId"], MediaType.SHOW) not in state
 
     def test_pages_until_a_short_page(self):
         size = SeerrClient._PAGE_SIZE
@@ -201,7 +201,7 @@ class TestMediaState:
             )
             state = _client().media_state()
         assert len(state) == size + 1
-        assert ("movie", 999_999) in state
+        assert TitleKey(999_999, MediaType.MOVIE) in state
         # Derived from the constant, not hard-coded: the page size is a measured value that has
         # already changed once (100 -> 1000 after walking a real 26,941-row library).
         assert route.calls[1].request.url.params["skip"] == str(size)
@@ -664,14 +664,14 @@ class TestTheBlocklist:
         }
         with respx.mock:
             respx.get(f"{BASE}/blocklist").mock(return_value=httpx.Response(200, json=rows))
-            assert _client().blocklisted() == {("movie", 603), ("show", 1399)}
+            assert _client().blocklisted() == {TitleKey(603, MediaType.MOVIE), TitleKey(1399, MediaType.SHOW)}
 
     def test_a_row_with_no_media_object_blocks_both_types(self):
         """Half-knowing that the owner said never is not a reason to ask."""
         rows = {"pageInfo": {"pages": 1}, "results": [{"tmdbId": 603, "title": "x"}]}
         with respx.mock:
             respx.get(f"{BASE}/blocklist").mock(return_value=httpx.Response(200, json=rows))
-            assert _client().blocklisted() == {("movie", 603), ("show", 603)}
+            assert _client().blocklisted() == {TitleKey(603, MediaType.MOVIE), TitleKey(603, MediaType.SHOW)}
 
     def test_it_falls_back_to_the_deprecated_alias(self):
         with respx.mock:
@@ -682,7 +682,7 @@ class TestTheBlocklist:
                     json={"pageInfo": {"pages": 1}, "results": [{"tmdbId": 7, "media": {"mediaType": "movie"}}]},
                 )
             )
-            assert _client().blocklisted() == {("movie", 7)}
+            assert _client().blocklisted() == {TitleKey(7, MediaType.MOVIE)}
 
     def test_an_instance_serving_neither_simply_has_no_blocklist(self):
         """Classic Overseerr. Fails OPEN — a redundant request, never a suppressed title."""
@@ -804,7 +804,7 @@ class TestWhatTheReviewCaught:
         }
         with respx.mock:
             respx.get(f"{BASE}/blocklist").mock(return_value=httpx.Response(200, json=rows))
-            assert _client().blocklisted() == {("movie", 438631)}
+            assert _client().blocklisted() == {TitleKey(438631, MediaType.MOVIE)}
 
     def test_a_server_that_caps_take_is_reported_rather_than_believed(self):
         """A capped page looks exactly like the end of the list — every row usable, nothing missing
@@ -844,7 +844,7 @@ class TestWhatTheReviewCaught:
                 side_effect=[httpx.Response(200, json=first), httpx.Response(200, json=second)]
             )
             state = _client().media_state()
-        assert state == {("movie", 1): "downloaded", ("movie", 2): "downloaded"}
+        assert state == {TitleKey(1, MediaType.MOVIE): "downloaded", TitleKey(2, MediaType.MOVIE): "downloaded"}
 
 
 def _fixture(name: str) -> dict:
@@ -887,19 +887,17 @@ class TestRequestReads:
             respx.get(f"{BASE}/media").mock(return_value=httpx.Response(200, json=page))
             got = _client().media_dates()
         row = page["results"][0]
-        assert got[(row["mediaType"], row["tmdbId"])]["mediaAddedAt"] == row.get("mediaAddedAt")
-        assert set(got[(row["mediaType"], row["tmdbId"])]) == {
+        assert got[TitleKey(row["tmdbId"], MediaType.MOVIE)]["mediaAddedAt"] == row.get("mediaAddedAt")
+        assert set(got[TitleKey(row["tmdbId"], MediaType.MOVIE)]) == {
             "mediaAddedAt",
             "lastSeasonChange",
             "tvdbId",
             "status",
             "status4k",
         }
-        # Keyed on Seerr's OWN word for a show ("tv"), never Shortlist's ("show"): the key has to
-        # equal a request row's literal `type` for the two to join.
+        # Seerr's own word for a show is "tv"; the key is the same TitleKey a requested title has.
         show = next(r for r in page["results"] if r["mediaType"] == "tv")
-        assert got[("tv", show["tmdbId"])]["mediaAddedAt"] == show.get("mediaAddedAt")
-        assert ("show", show["tmdbId"]) not in got
+        assert got[TitleKey(show["tmdbId"], MediaType.SHOW)]["mediaAddedAt"] == show.get("mediaAddedAt")
 
     def test_a_request_read_failure_raises_seerr_error(self):
         with respx.mock:
@@ -967,7 +965,7 @@ class TestPartialReads:
                     httpx.Response(200, json={"pageInfo": {"pages": 1, "results": 3}, "results": []}),
                 ]
             )
-            assert list(_client().media_dates()) == [("movie", 1)]
+            assert list(_client().media_dates()) == [TitleKey(1, MediaType.MOVIE)]
 
 
 class TestMalformedPages:

@@ -3087,7 +3087,7 @@ def test_the_default_placement_puts_our_rows_above_plex_own_hubs(fakes, tmp_path
     report = engine_run(ctx, users)
 
     assert not report.error, report.error
-    failures = [e for e in report.hub_orderings if e.get("placed") is False]
+    failures = [e for e in report.hub_orderings if not e.placed]
     assert not failures, f"the default placement must not fail against a built-in: {failures}"
     for section in plex.sections():
         titles = [getattr(h, "title", "") for h in section.managedHubs()]
@@ -3134,7 +3134,7 @@ def test_a_row_renamed_in_place_does_not_make_the_next_pass_rebuild_the_shelf(fa
     plex, ctx, users = _placement_ctx(state, pms_url, tmp_path, rows("Hidden Gems {library_name}"))
     first = engine_run(ctx, users)
     assert not first.error, first.error
-    assert any(e.get("repositioned") for e in first.hub_orderings), "precondition: the first pass placed the rows"
+    assert any(e.repositioned for e in first.hub_orderings), "precondition: the first pass placed the rows"
 
     ledger = {}
     prefixes = (("Hidden Gems", "gems"), ("Classics", "classics"))
@@ -3183,9 +3183,9 @@ def test_an_anchor_the_owner_switched_off_in_plex_is_reported_not_silently_skipp
     report = engine_run(ctx, users)
 
     assert not report.error, report.error
-    refused = [e for e in report.hub_orderings if e.get("placed") is False]
+    refused = [e for e in report.hub_orderings if not e.placed]
     assert refused, f"anchoring to a switched-off built-in must be reported: {report.hub_orderings}"
-    assert all(e["reason"] == "anchor not found" for e in refused), refused
+    assert all(e.reason == "anchor not found" for e in refused), refused
     # And the shelf really carries Plex's own hubs, so this was not asserted against a shelf of ours.
     titles = [getattr(h, "title", "") for h in plex.sections()[0].managedHubs()]
     assert "Recently Added" in titles and "By Genre" in titles, titles

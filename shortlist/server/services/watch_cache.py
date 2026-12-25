@@ -622,4 +622,5 @@ def _to_item(row: WatchedTitle) -> WatchedItem:
         viewed_leaf_count=row.viewed_leaf_count,
         leaf_count=row.leaf_count,
         user_rating=row.user_rating,
+        section_key=row.section_key,
     )

@@ -180,6 +180,7 @@ class MonitoringService:
                 RunSharedRow.status,
                 RunSharedRow.error,
                 RunSharedRow.reason,
+                RunSharedRow.reason_code,
                 func.json_array_length(RunSharedRow.picks).label("pick_count"),
             )
             .where(RunSharedRow.run_id.in_(ids), RunSharedRow.collection_slug.in_(rows))

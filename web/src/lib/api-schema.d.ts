@@ -338,8 +338,9 @@ export interface paths {
          * @description Remove this row's collections from Plex for everyone who has it, without waiting for a run.
          *
          *     Removal only: it never creates or promotes, so it cannot expose a row. A per-person row's collection for
-         *     each person is found by the exact title the last run delivered. A shared row is found by its own label.
-         *     `dry_run` previews the plan.
+         *     each person is found by the ratingKey Shortlist recorded when it delivered it, by the title the row renders
+         *     for them, and by the title the last run used. A shared row is found by its own label. `dry_run` previews
+         *     the plan.
          */
         post: operations["cleanup_collection_api_collections__collection_id__cleanup_post"];
         delete?: never;
@@ -1253,8 +1254,9 @@ export interface paths {
          * Get Run Shared Row Trace
          * @description The full pipeline trace for one shared row in one run.
          *
-         *     Same response model as the person trace. A shared row is built from pooled watching, so it has `gathers`
-         *     and no `history`. The row's title is returned as `username` and `display_name`. The body is `{}` for a
+         *     Same response model as the person trace. A shared row is a tally of pooled watching: it has `history`
+         *     (the most watched titles, each with an empty `library`) and a filled `breakdown`, and no `gathers`, since
+         *     nothing is searched. The row's title is returned as `username` and `display_name`. The body is `{}` for a
          *     run recorded before shared rows were traced.
          */
         get: operations["get_run_shared_row_trace_api_runs__run_id__rows__collection_slug__trace_get"];
@@ -1634,7 +1636,7 @@ export interface paths {
         put?: never;
         /**
          * Link Server
-         * @description Persist the chosen server; the authenticated account must be its owner.
+         * @description Persist the chosen server; the authenticated account must be its owner, and the address must answer as it.
          */
         post: operations["link_server_api_setup_link_post"];
         delete?: never;
@@ -2478,6 +2480,8 @@ export interface paths {
          * Run Job
          * @description Queue a maintenance job and run it immediately. If the attempt fails, the job stays queued and the
          *     worker retries it with backoff.
+         *
+         *     A `payload.dry_run` sent for a kind that cannot preview is refused with 422: it would do the real work.
          */
         post: operations["run_job_api_system_jobs_post"];
         delete?: never;
@@ -3398,8 +3402,11 @@ export interface components {
             should_hide: string[];
             /** Slug */
             slug: string;
-            /** State */
-            state: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "hiding" | "missing" | "unreadable_filter" | "left_alone" | "refused_by_plex" | "owner" | "unknown";
             /** User */
             user: string;
             /** User Id */
@@ -4238,6 +4245,8 @@ export interface components {
             id: number;
             /** Idle Hold Days */
             idle_hold_days: number | null;
+            /** Last Delivered At */
+            last_delivered_at: string | null;
             /** Last Run Id */
             last_run_id: number | null;
             /** Library Keys */
@@ -4319,7 +4328,7 @@ export interface components {
              * Req Auto User Tag
              * @description Tag this row's Sonarr/Radarr requests with the wanting person's slug; null inherits the global requests.auto_user_tag.
              */
-            req_auto_user_tag?: boolean | null;
+            req_auto_user_tag: boolean | null;
             /**
              * Req Language Mode
              * @description How this row treats a title's original language when requesting: 'any' (one bar for everything), 'prefer' (other languages need a higher rating to auto-send), or 'only' (never request another language); null inherits the global requests.language_mode.
@@ -5333,6 +5342,11 @@ export interface components {
              * @default false
              */
             before: boolean;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
             /**
              * Row
              * @default
@@ -6486,6 +6500,11 @@ export interface components {
              * @default false
              */
             excluded: boolean;
+            /**
+             * Held By
+             * @default
+             */
+            held_by: string;
             /** Id */
             id: number;
             /**
@@ -7192,8 +7211,8 @@ export interface components {
          * RunUserTraceOut
          * @description The full pipeline trace for one person in one run.
          *
-         *     It also serves a shared row's trace, which has the same stages without `history`. `username` and
-         *     `display_name` carry the row's title there.
+         *     It also serves a shared row's trace, which has `history` and no `gathers`, because a shared row is not
+         *     searched for. `username` and `display_name` carry the row's title there.
          */
         RunUserTraceOut: {
             /** Breakdown */
@@ -7239,10 +7258,13 @@ export interface components {
             last_finished: string | null;
             /** Last Status */
             last_status: string | null;
+            newest_warned: components["schemas"]["WarnedRunOut"] | null;
             /** Ok */
             ok: number;
             /** Total */
             total: number;
+            /** Warned */
+            warned: number;
         } & {
             [key: string]: unknown;
         };
@@ -8268,11 +8290,9 @@ export interface components {
         };
         /**
          * ThemeRefOut
-         * @description A theme as one person's rotation holds it: which one, when it started, and when it hands over.
+         * @description A theme as one person's rotation holds it: which one, and when it was started or queued.
          */
         ThemeRefOut: {
-            /** Due At */
-            due_at: string | null;
             /** Emoji */
             emoji: string | null;
             /** Name */
@@ -8963,6 +8983,17 @@ export interface components {
             [key: string]: unknown;
         };
         /**
+         * WarnedRunOut
+         * @description A run that finished ok with a privacy warning.
+         */
+        WarnedRunOut: {
+            /** Id */
+            id: number;
+            privacy: components["schemas"]["RunPrivacyOut"];
+        } & {
+            [key: string]: unknown;
+        };
+        /**
          * WatchItemOut
          * @description One recent watch, from the same source recommendations are built from.
          */
@@ -9077,11 +9108,17 @@ export interface components {
         };
         /**
          * WebPromptPreviewIn
-         * @description What to preview: a row's instructions and Recent releases, and/or unsaved server-wide text; any may be
-         *     omitted.
+         * @description What to preview: a row's instructions, Recent releases, history counts and watch budget, and/or unsaved
+         *     server-wide text; any may be omitted.
          */
         WebPromptPreviewIn: {
             ai_instructions?: components["schemas"]["AiInstructionsIn"] | null;
+            /** Favourite Count */
+            favourite_count?: number | null;
+            /** Max Seeds */
+            max_seeds?: number | null;
+            /** Older Count */
+            older_count?: number | null;
             /** Recency */
             recency?: number | null;
             /** Server Text */
@@ -9102,6 +9139,8 @@ export interface components {
             inert: boolean;
             /** System */
             system: string;
+            /** Wide */
+            wide: boolean;
         } & {
             [key: string]: unknown;
         };
