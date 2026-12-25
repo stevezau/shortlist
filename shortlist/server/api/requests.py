@@ -22,7 +22,7 @@ from sqlalchemy import ColumnElement, and_, func, or_, select, text, true
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.models import HoldFilter, MediaType
+from shortlist.engine.models import HoldFilter, MediaType, TitleKey
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.request_holds import held_by, is_story_film, match_exception, match_hold
 from shortlist.engine.requests import RequestBatch, request_titles_by_row
@@ -505,7 +505,7 @@ async def get_arr_status(request: Request) -> dict:
                 state_by_key, reach = {}, "unreachable"
                 logger.warning("request status: Overseerr lookup failed ({})", e)
             return {
-                "statuses": {r.id: state_by_key.get((r.media_type, r.tmdb_id)) for r in rows},
+                "statuses": {r.id: state_by_key.get(TitleKey(r.tmdb_id, MediaType(r.media_type))) for r in rows},
                 "radarr": "off",
                 "sonarr": "off",
                 "overseerr": reach,
