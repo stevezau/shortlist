@@ -203,7 +203,7 @@ class WatchedItem:
         "watched"). Of the thresholds available this is the strictest and the least arguable, and it
         is already the wording the user page shows per title ("3 of 12 episodes" / "finished").
 
-        Deliberately NOT the engine's already-seen bar (`rows.watched_titles`, effectively 3
+        Deliberately NOT the engine's already-seen bar (`row_watched.watched_titles`, effectively 3
         episodes or 15%): that one answers "engaged enough not to recommend this again?", which is a
         different question with a legitimately looser answer.
 
@@ -707,7 +707,7 @@ class RowSpec:
     # unwatched candidates even 1.0 yields a mostly-unwatched row. A row named "Happy to see again"
     # needs the opposite preference, which is this flag.
     #
-    # Its finished titles come from the person's own HISTORY (`rows._rewatch_candidates`), never from
+    # Its finished titles come from the person's own HISTORY (`row_picking._rewatch_candidates`), never from
     # the similar-titles pool: that pool only holds a finished title when a different watch's search
     # happens to name it, so a person with hundreds of finished films got a row of two (issue #114).
     rewatch: bool = False
@@ -715,7 +715,7 @@ class RowSpec:
     # old favourites rather than last night's film. 0 = no cooldown.
     rewatch_cooldown_days: int = 30
     # Shows only: drop any series this person has STARTED, however little of it. Stricter than the
-    # normal watched filter, which only drops shows they have FINISHED (`rows.watched_titles`) — one they
+    # normal watched filter, which only drops shows they have FINISHED (`row_watched.watched_titles`) — one they
     # are three episodes into is otherwise still eligible. This is what makes "a series to start" true.
     # Meaningless for movies (a movie with any view is already finished), so it applies to shows only.
     unstarted_only: bool = False
@@ -862,7 +862,7 @@ class RowSpec:
     muted_accounts: set[int] = field(default_factory=set)
 
     def is_for(self, plex_account_id: int) -> bool:
-        """Whether this row's audience includes the account. Says nothing about muting (`rows.wants_row`)."""
+        """Whether this row's audience includes the account. Says nothing about muting (`row_settings.wants_row`)."""
         return in_audience(self.audience, plex_account_id)
 
     def for_person(self, user_slug: str) -> RowSpec:
@@ -1327,7 +1327,7 @@ class RequestOverrides:
     season_count: int | None = None
     # Keys of the row's libraries whose titles this row must NOT request (#169). An exclusion list so a
     # library added to Plex later is on by default. It has no global and `resolve_request_config` does not
-    # read it: `rows._record_demand` applies it, where demand is produced.
+    # read it: `row_demand.record_demand` applies it, where demand is produced.
     skip_library_keys: tuple[str, ...] = ()
 
 
@@ -1612,7 +1612,7 @@ class EngineConfig:
     # Twice the ceiling because that is what a refresh actually needs: it keeps ~2/3 of the row and
     # must find the rest among candidates NOT already in it, with slack left for watched-filtering.
     # Only a sort and a slice over a list already in memory — the gather happened before this, and
-    # MDBList ratings are fetched per PICK (rows.py), so a larger pool costs no extra API calls.
+    # MDBList ratings are fetched per PICK (row_picking.py), so a larger pool costs no extra API calls.
     candidates_pre_rank: int = MAX_ROW_SIZE * 2
     # How many of a person's most recent watched titles the web-search source searches per row (one
     # cached Exa search each). Row-overridable via RowSpec.recent_count.
@@ -1658,7 +1658,7 @@ class EngineConfig:
     # applied at the per-person seed derivation only.
     dislike_threshold: float | None = 2.0
     # Cap on already-watched titles in a row, as a fraction of the row. 0.0 (default): all fresh —
-    # drop every finished title (a movie you watched, or a show `rows.watched_titles` counts as finished;
+    # drop every finished title (a movie you watched, or a show `row_watched.watched_titles` counts as finished;
     # one only just started stays eligible). 1.0: no filtering. Between:
     # at most that fraction of the row may be things already finished. Overridable per row.
     watched_pct: float = 0.0
@@ -1677,7 +1677,7 @@ class EngineConfig:
     #
     # The pair is deliberately two numbers, not one: `refresh_days` is "is it this row's night?",
     # this is "is there anything new to say?". Only when BOTH allow it does a row re-pick. See
-    # `rows._held_for_idle` for why the ceiling is a ceiling and not a freeze.
+    # `row_cadence.held_for_idle` for why the ceiling is a ceiling and not a freeze.
     idle_hold_days: int = 0
     # How much a title's release date counts when ranking it: 0.0 (default) = ignore age entirely,
     # which is how this ranked before the setting existed; 1.0 = every ~8 years of age halves a

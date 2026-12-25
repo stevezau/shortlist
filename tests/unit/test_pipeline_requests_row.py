@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine import rows as rows_mod
+from shortlist.engine import row_delivery
 from shortlist.engine.context import EngineContext
 from shortlist.engine.delivery import (
     row_marker,
@@ -269,7 +269,7 @@ class TestRequestsRow:
 
     def test_no_sources_means_no_ledger_and_no_row(self, ctx: EngineContext, mock_plextv, monkeypatch):
         monkeypatch.setattr(pipeline_mod, "collect_requests", lambda *a, **kw: pytest.fail("read with no source"))
-        monkeypatch.setattr(rows_mod, "remove_row", lambda *a, **kw: pytest.fail("removed with no source"))
+        monkeypatch.setattr(row_delivery, "remove_row", lambda *a, **kw: pytest.fail("removed with no source"))
         ctx.config = replace(ctx.config, rows=[_requests_spec()], rows_defined=True, request_sources=None)
         mock_plextv.users = [plextv_user(100, "sarah")]
 

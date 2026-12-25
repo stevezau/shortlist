@@ -591,7 +591,7 @@ describe("the confirm dialog on a saved row", () => {
 
   it("won't take a new name that still follows a watch", async () => {
     // Popular, not Watch it again: the engine names a Watch it again row after a watch too, but a
-    // shared row has none to fill {top_seed} with (`rows._shared_row`).
+    // shared row has none to fill {top_seed} with (`shared_rows._shared_row`).
     renderEditor(row({ ...named(BYW_NAME), max_seeds: 2 }));
     await userEvent.click(buildRadio("Shared"));
     const dialog = await screen.findByRole("dialog");

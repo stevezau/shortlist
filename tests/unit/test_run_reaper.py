@@ -171,7 +171,9 @@ class TestAScheduledRunCutShortIsFinishedOnce:
         return calls
 
     @staticmethod
-    def _seed(client: TestClient, *, trigger="schedule", dry_run=False, hours_ago=1.0, reached=("amy",)) -> dict:
+    def _seed(
+        client: TestClient, *, trigger="schedule", dry_run=False, hours_ago=1.0, reached=("amy",), promoted=False
+    ) -> dict:
         from datetime import timedelta
 
         from shortlist.server.db.models import Collection, RunUser, User
@@ -202,6 +204,7 @@ class TestAScheduledRunCutShortIsFinishedOnce:
                         {"slug": "night_a", "title": "Night A", "build": "picked"},
                         {"slug": "night_b", "title": "Night B", "build": "picked"},
                     ],
+                    **({"promotion_finished": True} if promoted else {}),
                 },
             )
             session.add(run)
@@ -234,7 +237,30 @@ class TestAScheduledRunCutShortIsFinishedOnce:
         second = boot(tmp_path)
 
         with second.app.state.sessions() as session:
-            assert [j.kind for j in session.query(Job).all()] == ["privacy.sync"]
+            assert [j.kind for j in session.query(Job).order_by(Job.id)] == ["privacy.sync", "run.promote"]
+
+    @pytest.mark.parametrize(
+        ("seed", "promoted_for"),
+        [
+            ({}, ["amy"]),
+            ({"trigger": "manual", "reached": ("amy", "bob")}, ["amy", "bob"]),
+            ({"promoted": True}, None),
+            ({"dry_run": True}, None),
+            ({"reached": ()}, None),
+        ],
+        ids=["scheduled", "by-hand", "already-promoted", "dry-run", "nobody-delivered"],
+    )
+    def test_the_rows_it_delivered_and_never_promoted_are_queued_to_be_shown(
+        self, tmp_path: Path, started, seed, promoted_for, boot: Callable[[Path], TestClient]
+    ):
+        from shortlist.server.db.models import Job
+
+        self._seed(boot(tmp_path), **seed)
+        second = boot(tmp_path)
+
+        with second.app.state.sessions() as session:
+            queued = [j.payload for j in session.query(Job).filter_by(kind="run.promote")]
+        assert queued == ([] if promoted_for is None else [{"slugs": promoted_for}])
 
     @pytest.mark.parametrize(
         "seed",

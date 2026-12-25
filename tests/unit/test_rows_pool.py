@@ -1,17 +1,13 @@
-"""The candidate pool a row draws on: its sharing key, ordering against it and its logging (``engine/rows.py``)."""
+"""The candidate pool a row draws on: its sharing key, ordering against it and its logging (``engine/row_pools.py``)."""
 
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from shortlist.engine.models import Candidate, EngineConfig, MediaType, Pick, RowSpec, Seed, UserProfile, UserType
-from shortlist.engine.rows import (
-    RowPolicy,
-    _log_row_provenance,
-    _rank_against_pool,
-    _rating_key_resolver,
-    started_shows,
-    watched_titles,
-)
+from shortlist.engine.row_picking import _rank_against_pool
+from shortlist.engine.row_pools import RowPolicy, rating_key_resolver
+from shortlist.engine.row_trace import log_row_provenance
+from shortlist.engine.row_watched import started_shows, watched_titles
 from tests.conftest import make_candidate
 from tests.log_support import captured_messages
 from tests.unit.rows_support import make_pick
@@ -44,7 +40,7 @@ class TestPoolKeyMatchesPoolExclusions:
             specs=[],
             library_index={},
             report=MagicMock(),
-            resolve=_rating_key_resolver({}),
+            resolve=rating_key_resolver({}),
         )
         policy.watched_titles = watched_titles({949}, watched_shows)
         policy.watched_shows = watched_shows
@@ -165,7 +161,7 @@ class TestRowProvenanceLogging:
 
     def test_it_records_the_seed_source_and_strength_of_every_pick(self):
         logged = self._captured(
-            lambda: _log_row_provenance(
+            lambda: log_row_provenance(
                 UserProfile(username="sarah", plex_account_id=1, user_type=UserType.SHARED),
                 RowSpec(slug="picked", name_template="", size=1),
                 SimpleNamespace(title="TV Shows"),
@@ -189,7 +185,7 @@ class TestRowProvenanceLogging:
         ]
 
         logged = self._captured(
-            lambda: _log_row_provenance(
+            lambda: log_row_provenance(
                 UserProfile(username="sarah", plex_account_id=1, user_type=UserType.SHARED),
                 RowSpec(slug="picked", name_template="", size=5),
                 SimpleNamespace(title="TV Shows"),

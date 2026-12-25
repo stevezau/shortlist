@@ -1051,7 +1051,7 @@ def enrich_cast_affinity(ranked: list[Candidate], tmdb: TmdbClient) -> None:
                 best, best_seed = score, seed
                 best_actor = max(shared, key=lambda a: idf.get(a, 0.0))
         candidate.cast_overlap = best
-        # Candidates are SHARED objects and every row's ranking of a gather enriches them (`rows._rank_pool`), so
+        # Candidates are SHARED objects and every row's ranking of a gather enriches them (`row_pools._rank_pool`), so
         # the cast reason is REPLACED, never appended to. Replaced only once the overlap has been worked out:
         # clearing it first left the boost applied and the reason gone when a TMDB failure stopped the rebuild.
         candidate.attributions = [a for a in candidate.attributions if a.signal != "cast"]
@@ -1330,7 +1330,7 @@ class _QueryLog:
     """What each source asked and what came back, for the run trace.
 
     Lets the operator follow a TMDB/Trakt query the same way they can an AI web search. Each returned title carries
-    its tmdb_id so the disposition pass (in rows._rank_pool) can mark it kept/dropped precisely, not by fuzzy
+    its tmdb_id so the disposition pass (in row_pools._rank_pool) can mark it kept/dropped precisely, not by fuzzy
     title match.
     """
 

@@ -24,7 +24,7 @@ from shortlist.engine.models import (
     UserType,
 )
 from shortlist.engine.requests_row import RequestedTitle, RequestLedger
-from shortlist.engine.rows import RowPolicy, _rating_key_resolver
+from shortlist.engine.row_pools import RowPolicy, rating_key_resolver
 
 
 def _ranked(items: list[dict], affinity: float = 1.0) -> list[tuple[dict, float]]:
@@ -59,7 +59,7 @@ def _policy(ctx: EngineContext, user: UserProfile, *, specs: list[RowSpec] | Non
         specs=specs or [],
         library_index={},
         report=MagicMock(),
-        resolve=_rating_key_resolver({}),
+        resolve=rating_key_resolver({}),
     )
 
 

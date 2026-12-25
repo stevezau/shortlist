@@ -11,7 +11,7 @@ from shortlist.engine.candidates import EXTERNAL_SEARCH_MODES, LLM_WEB_K
 from shortlist.engine.curator import provider_configured, supports_native_web_search
 from shortlist.engine.curator.base import builtin_guidance, builtin_template, web_system_prompt
 from shortlist.engine.models import RowSpec
-from shortlist.engine.rows import wide_taste_applies
+from shortlist.engine.row_settings import wide_taste_applies
 from shortlist.engine.web_guidance import MAX_INSTRUCTIONS_CHARS, AiInstructions, resolve_guidance
 from shortlist.server.auth import require_owner
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel

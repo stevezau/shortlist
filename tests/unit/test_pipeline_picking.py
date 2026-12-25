@@ -11,6 +11,7 @@ from unittest.mock import MagicMock
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
+from shortlist.engine import row_delivery, row_pools
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
     Candidate,
@@ -18,7 +19,8 @@ from shortlist.engine.models import (
     Pick,
     RowSpec,
 )
-from shortlist.engine.rows import _too_loose, row_recipe
+from shortlist.engine.row_cadence import row_recipe
+from shortlist.engine.row_picking import _too_loose
 from tests.conftest import fake_media_item, make_profile, make_watched, plextv_user
 from tests.log_support import captured_messages
 from tests.unit.candidates_support import FakeSnippetSearch, make_result
@@ -128,7 +130,7 @@ class TestRatingSource(RowCtxHelpers):
         same field nothing can tell them apart — so a quota-spent night sorted one row on two
         services' scales, which is worse than sorting it on either.
         """
-        from shortlist.engine.rows import _apply_order, _rated_by_source
+        from shortlist.engine.row_order import apply_order, rated_by_source
 
         picks = [
             Pick(tmdb_id=1, rating_key=1, title="A", rank=1, reason="", media_type=MediaType.MOVIE, rating=9.0),
@@ -139,13 +141,13 @@ class TestRatingSource(RowCtxHelpers):
         ctx.mdblist_off_for_run = False
         ctx.mdblist = FakeMdbList({1: (2.0, 500), 2: (8.0, 500)})  # IMDb reverses TMDB's order
 
-        overrides = _rated_by_source(picks, ctx)
-        ordered = _apply_order(picks, "rating", row_slug="r", user_slug="u", run_day=5, ratings=overrides)
+        overrides = rated_by_source(picks, ctx)
+        ordered = apply_order(picks, "rating", row_slug="r", user_slug="u", run_day=5, ratings=overrides)
 
         assert [p.rating for p in picks] == [9.0, 1.0], "the picks themselves still carry TMDB's score"
         assert [p.tmdb_id for p in ordered] == [2, 1], "but the row is ordered on the IMDb score"
         # And with no map (the quota-spent / no-key fallback) the SAME picks order on TMDB alone.
-        fallback = _apply_order(picks, "rating", row_slug="r", user_slug="u", run_day=5, ratings=None)
+        fallback = apply_order(picks, "rating", row_slug="r", user_slug="u", run_day=5, ratings=None)
         assert [p.tmdb_id for p in fallback] == [1, 2], "the fallback is one consistent TMDB scale"
 
     def _picks(self, report):
@@ -565,7 +567,7 @@ class TestSeedCycling:
         and rebuild on every run — the same reason `is_refresh_night` uses crc32."""
         import zlib
 
-        from shortlist.engine.rows import seed_cycle_offset
+        from shortlist.engine.row_settings import seed_cycle_offset
 
         assert seed_cycle_offset("picked", "sarah", 5) == 5 + zlib.crc32(b"picked|sarah")
         # And two people's rows sit at different points in the cycle, so a server does not re-derive
@@ -683,7 +685,7 @@ class TestRefreshNightVariety:
 
 
 class TestSharedRowHonoursPickOrder:
-    """A shared row's display order must work. `_apply_order` lived only in the per-person path, so
+    """A shared row's display order must work. `apply_order` lived only in the per-person path, so
     a shared row set to "Shuffled" or "Highest rated" delivered ranking order regardless — while the
     editor went on offering the control."""
 
@@ -725,7 +727,7 @@ class TestSharedRowHonoursPickOrder:
             profile.history = history
         report = pipeline_mod.run(ctx, profiles)
         # DELIVERED order, i.e. list order — never sorted by rank. Rank is the selection order and
-        # `_apply_order` deliberately leaves it alone, so re-sorting on it would undo the very thing
+        # `apply_order` deliberately leaves it alone, so re-sorting on it would undo the very thing
         # under test.
         entries = [e for u in report.users for e in u.breakdown if e["row_slug"] == "popular"]
         assert entries, "the shared row delivered nothing — fixture problem, not the feature"
@@ -1139,7 +1141,7 @@ class TestRowLimitsRecipe:
     @staticmethod
     def _recipe(**spec_kw) -> str:
         from shortlist.engine.models import EngineConfig
-        from shortlist.engine.rows import row_recipe
+        from shortlist.engine.row_cadence import row_recipe
 
         cfg = EngineConfig()
         spec = RowSpec(slug="picked", name_template="", size=4, media="movie", **spec_kw)
@@ -1715,12 +1717,10 @@ class TestARankingFault:
 
     def test_it_is_logged_as_the_row_failing_with_a_traceback(self, ctx: EngineContext, mock_plextv, monkeypatch):
 
-        import shortlist.engine.rows as rows_mod
-
         def broken(*_args, **_kwargs):
             raise KeyError("boom")
 
-        monkeypatch.setattr(rows_mod, "_rank_pool", broken)
+        monkeypatch.setattr(row_pools, "_rank_pool", broken)
         ctx.config.rows = [RowSpec(slug="picked", name_template="Picked", size=3)]
         mock_plextv.users = [plextv_user(100, "sarah")]
         with captured_messages(format="{level} {message}") as lines:
@@ -1733,7 +1733,7 @@ class TestARankingFault:
 
 class TestTheTraceNamesASeedsLibrary:
     def test_a_film_and_a_show_with_one_tmdb_id_are_filed_under_their_own_libraries(self):
-        from shortlist.engine.rows import _library_resolvers
+        from shortlist.engine.row_watched import library_resolvers
 
         ctx = MagicMock()
         ctx.delivery_sections = [
@@ -1743,7 +1743,7 @@ class TestTheTraceNamesASeedsLibrary:
         ]
         ctx.section_index = {"1": {7: 100}, "2": {7: 200}, "3": {7: 300}}
 
-        _, library_of_seed = _library_resolvers(ctx)
+        _, library_of_seed = library_resolvers(ctx)
 
         assert library_of_seed(MagicMock(tmdb_id=7, media_type=MediaType.MOVIE)) == "Movies"
         assert library_of_seed(MagicMock(tmdb_id=7, media_type=MediaType.SHOW)) == "TV Shows"
@@ -1766,11 +1766,11 @@ class TestRemovalsWaitingOnTheWriteLock:
             def __exit__(self, *_exc):
                 return False
 
-        monkeypatch.setattr(rows_mod.time, "monotonic", lambda: clock[0])
-        monkeypatch.setattr(rows_mod, "remove_row", lambda *a, **k: [])
-        monkeypatch.setattr(rows_mod, "_ledger_keys", lambda *a, **k: {"1": 5})
-        monkeypatch.setattr(rows_mod, "_rows_as_seen_by", lambda *a, **k: [])
-        monkeypatch.setattr(rows_mod, "_own_titles_tonight", lambda *a, **k: set())
+        monkeypatch.setattr(row_delivery.time, "monotonic", lambda: clock[0])
+        monkeypatch.setattr(row_delivery, "remove_row", lambda *a, **k: [])
+        monkeypatch.setattr(row_delivery, "_ledger_keys", lambda *a, **k: {"1": 5})
+        monkeypatch.setattr(row_delivery, "rows_as_seen_by", lambda *a, **k: [])
+        monkeypatch.setattr(row_delivery, "_own_titles_tonight", lambda *a, **k: set())
         ctx = MagicMock(write_lock=BusyLock())
         user = make_profile("sarah", account_id=100)
         report = UserRunReport(username="sarah", slug="sarah", diff=CollectionDiff())
@@ -1778,9 +1778,9 @@ class TestRemovalsWaitingOnTheWriteLock:
         spec.theme.media = [MediaType.SHOW]  # covers no film library
         films = MagicMock(type="movie", key="1", title="Movies")
 
-        with rows_mod._row_timer(report, "r"):
+        with row_delivery.row_timer(report, "r"):
             if removal == "uncovered_library":
-                rows_mod._leave_uncovered_libraries(ctx, user, MagicMock(), spec, [films], report)
+                row_delivery.leave_uncovered_libraries(ctx, user, MagicMock(), spec, [films], report)
             else:
                 policy = MagicMock(ctx=ctx, user=user, report=report)
                 rows_mod._picks_or_remove_empty(policy, spec, [films], {}, complete=True)

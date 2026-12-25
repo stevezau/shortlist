@@ -15,7 +15,7 @@ import respx
 from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.discover_watched import DiscoverWatched, read_discover_watched
 from shortlist.engine.models import MediaType, RowSpec, UserType
-from shortlist.engine.rows import RowPolicy
+from shortlist.engine.row_pools import RowPolicy
 
 FILM = (10, MediaType.MOVIE)
 FINISHED_SHOW = (20, MediaType.SHOW)

@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import EngineConfig, MediaType, RowSpec, UserProfile, UserType, WatchedItem
-from shortlist.engine.rows import RowPolicy
+from shortlist.engine.row_pools import RowPolicy
 from shortlist.server.db.models import Collection, User
 from shortlist.server.services.history_mix import row_history_mix
 

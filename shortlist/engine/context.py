@@ -1,6 +1,6 @@
 """The run context, and the one progress emitter every phase narrates through.
 
-Both halves of a run need these two — ``pipeline.py`` for the ordering, ``rows.py`` for row
+Both halves of a run need these two — ``pipeline.py`` for the ordering, the ``row*.py`` modules for row
 construction — which is why they live in neither. Importing them from here is what stops those two
 modules from importing each other.
 """
@@ -205,6 +205,9 @@ class EngineContext:
     # from whichever thread made it (`models.WriteEvent`). The server saves each at once, so a pass that raises or
     # a process that dies keeps the record of what it had done. Must not raise: the write has already been made.
     on_write: Callable[[WriteEvent], None] = lambda event: None
+    #: Called when a run has finished putting rows on Home, every share filter already merged. A run that dies
+    #: before this may leave delivered rows hidden.
+    on_promoted: Callable[[], None] = lambda: None
     # Set just before every share-filter write and cleared by a flush that succeeded (`filter_flush`).
     flush_debt: FlushDebt = field(default_factory=MemoryFlushDebt)
     # Slugs of PAUSED users. Pause means "stop showing their row", not "delete it": their collection
@@ -258,7 +261,7 @@ class EngineContext:
     # Day number of this run (date.toordinal()), the phase for refresh rotation so a row shifts
     # day to day but is reproducible within a day. Set at the start of run(); 0 disables rotation.
     run_day: int = 0
-    # When this run started, the clock the idle hold measures against (`rows._held_for_idle`): is
+    # When this run started, the clock the idle hold measures against (`row_cadence.held_for_idle`): is
     # this row older than its ceiling, and has its owner watched anything since it was built. Set at
     # the start of run() beside `run_day`; None on direct engine calls, which — exactly like
     # `run_day = 0` — means "never hold", so a library caller keeps the plain cadence.

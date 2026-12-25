@@ -51,7 +51,13 @@ Engine, `shortlist/engine/`:
 - `history.py`, `watch_replica.py`: the watched set per person; moving one account's watch state to another.
 - `candidates.py`: pools TMDB, Trakt and AI web-search titles and tags each with its seed.
 - `ranking.py`, `picker.py`: scoring, and the pick plus its plain-English reason.
-- `rows.py`, `seasons.py`, `themes.py`, `over_time.py`: row kinds, seasonal rows, AI themes, refresh and cooldown.
+- `rows.py`: one person's rows, warm or cold, start to finish. `shared_rows.py`: the rows built for everyone.
+- `row_settings.py`, `row_watched.py`: what a row's settings and a person's watches resolve to.
+- `row_pools.py`, `row_picking.py`, `row_order.py`: the candidate pool, the picks from it and their order.
+- `row_cadence.py`: when a row rebuilds and when it reuses what it holds.
+- `row_delivery.py`: writing and removing a row under the Plex write lock. `row_trace.py`, `row_demand.py`: what a
+  run records about a row, and what it wants that no library holds.
+- `seasons.py`, `themes.py`, `over_time.py`: seasonal rows, AI themes, refresh and cooldown.
 - `requests.py`, `requests_row.py`, `request_*.py`: Radarr, Sonarr and Seerr requests and the "Your requests" row.
 - `watchlist_row.py`: the "From your watchlist" row, read from each person's Seerr watchlist.
 - `ledger_rows.py`: what those two rows share, turning a person's eligible titles into one library's picks.

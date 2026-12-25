@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from shortlist.engine.clients.plex_pms import SectionNotShared
 from shortlist.engine.delivery import section_kind
 from shortlist.engine.models import MediaType, UserProfile, UserType
-from shortlist.engine.rows import builds_anything_for
+from shortlist.engine.row_settings import builds_anything_for
 from shortlist.engine.threads import map_in_context
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import Setting, User

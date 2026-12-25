@@ -16,7 +16,7 @@ import pytest
 from shortlist.engine import seasons
 from shortlist.engine.clients.plex_pms import LibraryTitle
 from shortlist.engine.models import MediaType
-from shortlist.engine.rows import row_shown_today
+from shortlist.engine.row_settings import row_shown_today
 from tests.log_support import captured_messages
 
 ALL = ["halloween", "christmas", "valentines"]

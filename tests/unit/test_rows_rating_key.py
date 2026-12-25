@@ -5,7 +5,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 from shortlist.engine.models import MediaType, Pick
-from shortlist.engine.rows import _with_resolved_rating_key
+from shortlist.engine.row_pools import with_resolved_rating_key
 
 
 class TestACarriedForwardPickKeepsItsRatingKey:
@@ -35,21 +35,21 @@ class TestACarriedForwardPickKeepsItsRatingKey:
         return ctx
 
     def test_a_zero_key_is_resolved_from_that_sections_index(self):
-        resolved = _with_resolved_rating_key(self._ctx(), self._pick(rating_key=0))
+        resolved = with_resolved_rating_key(self._ctx(), self._pick(rating_key=0))
 
         assert resolved.rating_key == 998877, "a carried-forward pick was recorded without its key"
 
     def test_a_real_key_is_never_overwritten(self):
         """The pick may be offered to several sections; only a MISSING key may be filled, or a row
         could be recorded against the wrong library's object."""
-        resolved = _with_resolved_rating_key(self._ctx(), self._pick(rating_key=123456))
+        resolved = with_resolved_rating_key(self._ctx(), self._pick(rating_key=123456))
 
         assert resolved.rating_key == 123456
 
     def test_a_title_absent_from_that_library_is_left_alone(self):
         pick = self._pick(rating_key=0, section_key="9")  # a section with no index entry
 
-        assert _with_resolved_rating_key(self._ctx(), pick).rating_key == 0
+        assert with_resolved_rating_key(self._ctx(), pick).rating_key == 0
 
     def test_a_pick_with_no_section_is_left_alone(self):
-        assert _with_resolved_rating_key(self._ctx(), self._pick(rating_key=0, section_key="")).rating_key == 0
+        assert with_resolved_rating_key(self._ctx(), self._pick(rating_key=0, section_key="")).rating_key == 0

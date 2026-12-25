@@ -24,7 +24,9 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.picker import sanitise_ai_reason, theme_reason
 from shortlist.engine.placeholders import needs_a_run, uses_theme
-from shortlist.engine.rows import RowPolicy, _rating_key_resolver, _rows_as_seen_by, effective_row_sources, row_recipe
+from shortlist.engine.row_cadence import row_recipe
+from shortlist.engine.row_pools import RowPolicy, rating_key_resolver
+from shortlist.engine.row_settings import effective_row_sources, rows_as_seen_by
 from shortlist.engine.seasons import CollectionRef
 from shortlist.engine.themes import ThemePick, ThemeSpec, load_theme, theme_content_hash
 from tests.conftest import (
@@ -114,7 +116,7 @@ def _policy(ctx, spec: RowSpec) -> RowPolicy:
         specs=[spec],
         library_index={},
         report=MagicMock(),
-        resolve=_rating_key_resolver({}),
+        resolve=rating_key_resolver({}),
     )
 
 
@@ -129,7 +131,7 @@ class TestTheRecipe:
             specs=[plain],
             library_index={},
             report=MagicMock(),
-            resolve=_rating_key_resolver({}),
+            resolve=rating_key_resolver({}),
         )
         assert row_recipe(policy, plain) == "both||tmdb_similar|0.0|0.0|False|False|30|1|popular"
         assert policy.pool_key(plain) == (("tmdb_similar",), "both", (), True, False, 0, (), "", "")
@@ -1114,7 +1116,7 @@ def _run_recording_removals(
             kwargs["removed_in"].append(section_key)
         return kwargs["removed_in"]  # `remove_row` hands back the list it was given
 
-    with patch("shortlist.engine.rows.remove_row", side_effect=removes_that_copy) as removal:
+    with patch("shortlist.engine.row_delivery.remove_row", side_effect=removes_that_copy) as removal:
         report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
     return report, removal
 
@@ -1158,7 +1160,7 @@ class TestAnAiRowLeavesLibrariesItsThemeDropped:
         call = sarah_calls[0]
         assert [s.key for s in call.kwargs["sections"]] == ["2"]
         assert call.kwargs["delivered_keys"] == {"2": 555}
-        assert call.kwargs["other_rows"] == _rows_as_seen_by(both.config, make_profile("sarah", account_id=100))
+        assert call.kwargs["other_rows"] == rows_as_seen_by(both.config, make_profile("sarah", account_id=100))
         person = next(u for u in report.users if u.username == "sarah")
         assert {"row_slug": "ai-twists", "library_key": "2"} in person.removed_deliveries
         assert {p.section_key for p in _picks(report, "sarah", "ai-twists")} == {"1"}
@@ -1197,12 +1199,12 @@ class TestAnAiRowLeavesLibrariesItsThemeDropped:
         for slug in ("sarah", "mike"):
             both.delivered_keys[(slug, spec.slug, "2")] = 555
 
-        with patch("shortlist.engine.rows.remove_row", return_value=["2"]) as removal:
+        with patch("shortlist.engine.row_delivery.remove_row", return_value=["2"]) as removal:
             pipeline_mod.run(both, _people())
 
         tv_removals = [c for c in removal.call_args_list if c.kwargs["sections"][0].key == "2"]
         assert [c.args[1].slug for c in tv_removals] == ["sarah"]
-        assert tv_removals[0].kwargs["other_rows"] == _rows_as_seen_by(both.config, tv_removals[0].args[1])
+        assert tv_removals[0].kwargs["other_rows"] == rows_as_seen_by(both.config, tv_removals[0].args[1])
 
     def test_a_theme_covering_both_kinds_removes_nothing(self, both):
         spec = theme_row(theme_spec(media=(MediaType.MOVIE, MediaType.SHOW)), media="both")
@@ -1231,7 +1233,7 @@ class TestAnAiRowLeavesLibrariesHoldingNoneOfItsTitles:
         assert [s.key for s in call.kwargs["sections"]] == ["3"]
         assert call.kwargs["delivered_keys"] == {"3": 777}
         assert call.kwargs["dry_run"] is False
-        assert call.kwargs["other_rows"] == _rows_as_seen_by(with_sports.config, make_profile("sarah", account_id=100))
+        assert call.kwargs["other_rows"] == rows_as_seen_by(with_sports.config, make_profile("sarah", account_id=100))
         assert {p.section_key for p in _picks(report, "sarah", "ai-twists")} == {"1"}
 
     def test_no_ledger_entry_means_nothing_is_removed(self, with_sports):

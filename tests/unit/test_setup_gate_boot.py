@@ -251,7 +251,7 @@ class TestTheConsistencyPassAfterACrash:
         with _booted(tmp_path) as client:
             monkeypatch.setattr(jobs, "enqueue", refuse)
             with captured_messages("DEBUG", format="{level} {message}") as lines:
-                _recover_from_previous_process(client.app.state.sessions, [SimpleNamespace(id=1)], restored=True)
+                _recover_from_previous_process(client.app.state.sessions, [SimpleNamespace(id=1)], [], restored=True)
 
             assert any(line.startswith("ERROR") and "was not queued" in line for line in lines), lines
             assert not any("queued a privacy sync" in line for line in lines), lines

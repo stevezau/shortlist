@@ -168,7 +168,7 @@ export function kindDisabledReason(
   // The default row's name lives in Settings, so a switch made here can't take a {top_seed} out of
   // it: only the kinds that can carry one are left (`renameFor`). Picked for You would read straight
   // back as Because you watched, and a shared row or a requests row has no watch to fill it with;
-  // Watch it again is named after a watch by the engine too (`rows._names_a_seed`).
+  // Watch it again is named after a watch by the engine too (`row_cadence.title_names_a_watch`).
   if (ctx.isDefault && REFUSES_SEED.has(kind) && namesASeed(input, ctx)) {
     return SEED_NAME_IN_SETTINGS;
   }
@@ -680,7 +680,7 @@ export function aiRowSettings(): ReadonlySet<RowSettingKey> {
   ]);
 }
 
-/** The sources the engine gathers from for this row (`rows.effective_row_sources`). */
+/** The sources the engine gathers from for this row (`row_settings.effective_row_sources`). */
 function rowSources(input: CollectionInput, ctx: Pick<RowKindContext, "globalSources">): readonly string[] {
   const sources = input.candidate_sources.length > 0 ? input.candidate_sources : ctx.globalSources;
   return withoutWebSearchWhenSeasonal(sources, input.seasons);
@@ -1018,9 +1018,9 @@ function renameFor(
 ): KindChangeRename | null {
   const seedName = namesASeed(before, ctx);
   // A {top_seed} name reads a Picked for You row straight back as Because you watched, and a shared
-  // row has no watch to fill it with: its picks carry no seed (`rows._shared_row`), so
+  // row has no watch to fill it with: its picks carry no seed (`shared_rows._shared_row`), so
   // `delivery.render_row_name` renders no name and the row isn't built. The API accepts it all the
-  // same. Watch it again keeps it: the engine names that row after a watch too (`rows._names_a_seed`
+  // same. Watch it again keeps it: the engine names that row after a watch too (`row_cadence.title_names_a_watch`
   // ignores rewatch), and rebuilds it nightly.
   const refusesSeed = REFUSES_SEED.has(fill);
   const dropSeed = fill !== currentFill && seedName && refusesSeed;

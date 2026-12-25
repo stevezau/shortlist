@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from shortlist.engine.models import RowSpec, UserProfile, UserRunReport, UserType
-from shortlist.engine.rows import _shared_row
+from shortlist.engine.shared_rows import _shared_row
 from shortlist.server.assistant.monitoring import shared_outcome_view
 from shortlist.server.db.models import RunSharedRow
 

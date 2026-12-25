@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from shortlist.engine import rows
+from shortlist.engine import row_delivery, row_picking, rows, shared_rows
 from shortlist.engine.models import (
     EngineConfig,
     MediaType,
@@ -47,26 +47,28 @@ class TestTheLedgerReaders:
     def test_other_rows_keys_are_this_persons_other_rows_only(self):
         ctx = SimpleNamespace(delivered_keys=_ledger(gems=1, other=2, third=3))
 
-        found = rows._other_rows_keys(ctx, make_profile(slug="sarah"), _spec())
+        found = row_delivery._other_rows_keys(ctx, make_profile(slug="sarah"), _spec())
 
         assert found == {"1": frozenset({2, 3})}
 
     def test_other_rows_keys_include_what_this_run_has_already_written(self):
         ctx = SimpleNamespace(delivered_keys=_ledger(gems=1, other=2))
 
-        found = rows._other_rows_keys(ctx, make_profile(slug="sarah"), _spec(), claimed_this_run={("1", 8), ("2", 9)})
+        found = row_delivery._other_rows_keys(
+            ctx, make_profile(slug="sarah"), _spec(), claimed_this_run={("1", 8), ("2", 9)}
+        )
 
         assert found == {"1": frozenset({2, 8}), "2": frozenset({9})}
 
     def test_ledger_keys_are_this_row_for_this_person(self):
         ctx = SimpleNamespace(delivered_keys=_ledger(gems=1, other=2))
 
-        assert rows._ledger_keys(ctx, make_profile(slug="sarah"), _spec()) == {"1": 1}
+        assert row_delivery._ledger_keys(ctx, make_profile(slug="sarah"), _spec()) == {"1": 1}
 
     def test_ledger_keys_drop_what_this_run_already_delivered(self):
         ctx = SimpleNamespace(delivered_keys=_ledger(gems=1))
 
-        found = rows._ledger_keys(ctx, make_profile(slug="sarah"), _spec(), claimed_this_run={("1", 1)})
+        found = row_delivery._ledger_keys(ctx, make_profile(slug="sarah"), _spec(), claimed_this_run={("1", 1)})
 
         assert found == {}
 
@@ -80,7 +82,7 @@ class TestDeliveringAPersonalRow:
         )  # fmt: skip
         policy = SimpleNamespace(ctx=ctx, user=user, cfg=EngineConfig(), report=report)
         pick = _pick()
-        assert rows._deliver_row(
+        assert row_delivery.deliver_row(
             policy, spec, [pick], {"1": [pick]}, sole_row=True, stored_labels={}, order_work=None
         )  # fmt: skip
 
@@ -121,7 +123,7 @@ class TestDeliveringASharedRow:
         )  # fmt: skip
         spec = _spec(sorted_by="plex", pick_order="newest", min_watchers=2)
 
-        rows._shared_row(
+        shared_rows._shared_row(
             ctx,
             spec,
             [watcher_a, watcher_b],
@@ -143,17 +145,17 @@ class TestRatingLookups:
         return calls
 
     def test_a_row_shortlist_sorts_by_rating_looks_ratings_up(self, looked_up):
-        found = rows._ratings_for_row([_pick()], _spec(pick_order="rating"), SimpleNamespace())
+        found = row_picking._ratings_for_row([_pick()], _spec(pick_order="rating"), SimpleNamespace())
 
         assert found == {}
         assert looked_up == [1]
 
     def test_a_row_plex_sorts_by_rating_looks_nothing_up(self, looked_up):
-        found = rows._ratings_for_row([_pick()], _spec(pick_order="rating", sorted_by="plex"), SimpleNamespace())
+        found = row_picking._ratings_for_row([_pick()], _spec(pick_order="rating", sorted_by="plex"), SimpleNamespace())
 
         assert found is None
         assert looked_up == []
 
     def test_another_order_looks_nothing_up(self, looked_up):
-        assert rows._ratings_for_row([_pick()], _spec(pick_order="best"), SimpleNamespace()) is None
+        assert row_picking._ratings_for_row([_pick()], _spec(pick_order="best"), SimpleNamespace()) is None
         assert looked_up == []

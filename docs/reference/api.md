@@ -478,14 +478,14 @@ The audit feed records each skip as `schedule.missed` (warning) with `job` (the 
 
 A scheduled run or job that could not be started at all, for example because the database stayed locked, is recorded as `schedule.failed` (warning) with `job`, `name` and `scheduled_for`. The bell shows "A scheduled job didn't start", and the webhook sends it as `job.skipped`.
 
-These scopes describe what a pass did to Plex. Each can come from a run (carrying its `run_id`) or from a background job, which carries `job` (`privacy.sync`, `user.restore`, `rows.visibility` or `sync.check`) and a null `run_id`.
+These scopes describe what a pass did to Plex. Each can come from a run (carrying its `run_id`) or from a background job, which carries `job` (`privacy.sync`, `user.restore`, `rows.visibility`, `run.promote` or `sync.check`) and a null `run_id`.
 
-The first four are added as each change is made, one event per change, so a run that fails or is killed part way still shows what it had done.
+The first four are added as each change is made and updated in place as the pass goes on, so a run that fails or is killed part way still shows what it had done.
 
-- `run.privacy_sync` (info): one per share filter write, with the account and each field's before and after.
-- `run.sweep` (warning): one per row deleted because no share filter could hide it.
-- `run.demote` (info): one per row taken off Home, with the reason.
-- `run.orphan_delete` (warning): one per orphaned row deleted because its label names no one Shortlist knows.
+- `run.privacy_sync` (info): one per account written, with the account and each field's before and after.
+- `run.sweep` (warning): one per pass, listing the rows deleted because no share filter could hide them.
+- `run.demote` (info): one per pass, listing the rows taken off Home, with the reason.
+- `run.orphan_delete` (warning): one per pass, listing the orphaned rows deleted because their label names no one Shortlist knows.
 
 ## Outgoing notifications
 

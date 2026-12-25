@@ -71,7 +71,7 @@ _FREED_NAME = re.compile(rf"^{re.escape(FREED_NAME_PREFIX)}[0-9a-f]{{12}}$")
 
 
 #: A row's membership, sort and smart-rule writes are tried once: the row's own retry
-#: (`rows._deliver_with_retry`) repeats them, and backs off with the write lock released.
+#: (`row_delivery.deliver_with_retry`) repeats them, and backs off with the write lock released.
 _ROW_WRITE_ATTEMPTS = 1
 
 
@@ -343,7 +343,7 @@ def named_seed_pick(picks: list[Pick]) -> Pick | None:
     """The pick a `{top_seed}` title names: the best-matching (lowest `rank`) pick that HAS a seed.
 
     One definition, because two questions must get the same answer: what the title says
-    (`top_seed_of`), and whether the watch it names has since moved (`rows._seed_moved`). The move
+    (`top_seed_of`), and whether the watch it names has since moved (`row_cadence.has_seed_moved`). The move
     check once read pick #1 as it stood while the title skipped unseeded picks, so a row led by an
     unseeded pick never saw its seed move and kept naming the old watch every night (issue #133).
     """
@@ -774,7 +774,7 @@ def sections_for_keys(sections: list, library_keys: Iterable[str | int]) -> list
     """The sections a row's ``library_keys`` name, in ``sections`` order.
 
     str() on BOTH sides is load-bearing: the pool-narrowing half of the decision
-    (rows.row_library_index) coerces too, so if either side ever compared an int the two would
+    (row_pools.row_library_index) coerces too, so if either side ever compared an int the two would
     silently disagree — the row would curate fine and land in no library at all.
     """
     wanted = {str(key) for key in library_keys}
@@ -1703,7 +1703,7 @@ def _remove_row_duplicates(
     back to it rather than judged twice.
 
     **Never another row's collection.** ``owned`` holds none the delivery ledger gives this person's OTHER rows
-    (`_deliver_one`). Two of their rows can render one title in a library (rows.py warns about it), and the other
+    (`_deliver_one`). Two of their rows can render one title in a library (`row_pools` warns about it), and the other
     row's collection looks exactly like a stray of this one. Deleting it would make the two rows rebuild each
     other every night.
 

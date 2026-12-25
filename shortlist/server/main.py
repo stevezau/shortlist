@@ -55,7 +55,7 @@ from shortlist.server.scheduler import build_scheduler
 from shortlist.server.services import backup as backups
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.linked_server import linked_server
-from shortlist.server.services.run_service import RunService, missed_by_restart
+from shortlist.server.services.run_service import RunService, missed_by_restart, unpromoted_by_restart
 from shortlist.server.services.secrets import SecretBox, write_secret_file
 from shortlist.server.services.sse import EventBus, close_on_stop_signals
 from shortlist.server.services.watch_stream import WatchStream
@@ -338,6 +338,7 @@ def _abort_orphaned_runs(session: Session, restore: dict | None) -> tuple[list[R
     # Not after a restore: a run the BACKUP caught mid-flight is history, not a run this restart cut short.
     restored = restore is not None and restore["status"] == "restored"
     unfinished = [] if restored else [plan for run in stale if (plan := missed_by_restart(session, run, booted_at))]
+    unpromoted = [] if restored else sorted({slug for run in stale for slug in unpromoted_by_restart(session, run)})
     for run in stale:
         if run.trigger == "assistant" and (run.stats or {}).get("assistant_handoff_at"):
             run.stats = {**run.stats, "assistant_outcome_unknown": True}
@@ -346,10 +347,12 @@ def _abort_orphaned_runs(session: Session, restore: dict | None) -> tuple[list[R
     if stale:
         logger.warning("aborted {} orphaned run(s) from a previous process", len(stale))
     session.commit()
-    return stale, unfinished, restored
+    return stale, unfinished, unpromoted, restored
 
 
-def _recover_from_previous_process(sessions: sessionmaker[Session], stale: list[Run], restored: bool) -> int | None:
+def _recover_from_previous_process(
+    sessions: sessionmaker[Session], stale: list[Run], unpromoted: list[str], restored: bool
+) -> int | None:
     """Notify about cut-short runs and requeue the jobs a previous process died inside.
 
     Returns the id of the privacy pass queued for the cut-short runs, or None when there was nothing to
@@ -380,9 +383,10 @@ def _recover_from_previous_process(sessions: sessionmaker[Session], stale: list[
     # covers runs started by hand, which are not restarted.
     # An interrupted scheduled run also gets one resume run (`_resume_interrupted_runs`). A full rebuild waits for
     # the schedule, so a crash loop cannot re-curate the whole server over and over.
-    if crashed_runs:
-        from shortlist.server.services.jobs import enqueue
+    from shortlist.server.services.jobs import enqueue
 
+    job_id = None
+    if crashed_runs:
         try:
             job_id = enqueue(sessions, "privacy.sync", {})
         except Exception:
@@ -396,8 +400,13 @@ def _recover_from_previous_process(sessions: sessionmaker[Session], stale: list[
                 "{} run(s) were interrupted by a restart — queued a privacy sync to make the server consistent",
                 crashed_runs,
             )
-            return job_id
-    return None
+    if unpromoted:
+        # After the privacy pass in the queue. The job merges every filter itself, so it is safe in any order.
+        try:
+            enqueue(sessions, "run.promote", {"slugs": unpromoted})
+        except Exception:
+            logger.exception("the rows a restart left hidden were not queued to be shown. The next run shows them")
+    return job_id
 
 
 async def _settle_filters_then_resume(app: FastAPI, privacy_job_id: int, unfinished: list[tuple]) -> None:
@@ -573,8 +582,8 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
         with sessions() as session:
             store = SettingsStore(session, app.state.secrets)
             _seed_settings_and_configure_logging(session, store, config_dir, restore, closed_notes)
-            stale, unfinished, restored = _abort_orphaned_runs(session, restore)
-        privacy_job_id = _recover_from_previous_process(sessions, stale, restored)
+            stale, unfinished, unpromoted, restored = _abort_orphaned_runs(session, restore)
+        privacy_job_id = _recover_from_previous_process(sessions, stale, unpromoted, restored)
 
         scheduler = None
         if app.state.background:

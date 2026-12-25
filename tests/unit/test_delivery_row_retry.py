@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 from plexapi.exceptions import BadRequest, NotFound
 
-from shortlist.engine import rows
+from shortlist.engine import row_delivery
 from shortlist.engine.clients import plex_pms
 from shortlist.engine.marker import row_marker
 from shortlist.engine.models import MediaType, UserRunReport
@@ -41,7 +41,7 @@ def row(mock_plex, monkeypatch):
 
     def deliver(config):
         report.breakdown.clear()
-        return rows._deliver_with_retry(
+        return row_delivery.deliver_with_retry(
             ctx,
             report,
             who=profile.username,
