@@ -6,7 +6,7 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
-**Upgrade notes.** An older version of Shortlist can't read the database after this upgrade, so to go back, restore the backup made before upgrading. A run where only some people failed now sends the webhook alert **A run finished with failures** instead of **A run failed**. If you had **A run failed** ticked, the new alert is ticked for you. If you choose Trakt as the rating source for requests, check your minimum rating, because it now applies. Scripts that call the API: an unknown field, an out-of-range value or a value of the wrong type is now refused with 422; `GET /api/system/debug` is gone; `preview_titles` (from `GET /api/users`), `last_run_id` (from rows), `due_at` (use `next_due_at`) and the `season`, `episode` and `episode_title` watch history fields are no longer returned. An AI assistant plan or queued assistant run made before the upgrade must be prepared again.
+**Upgrade notes.** An older version of Shortlist can't read the database after this upgrade. To go back, do this in order: copy the `pre-migration` file from `/config/backups` somewhere safe, stop the container, copy it over `shortlist.db`, delete `shortlist.db-wal` and `shortlist.db-shm`, and only then start the old version. An old version started on the upgraded database crashes at every restart and soon deletes that file. A run where only some people failed now sends the webhook alert **A run finished with failures** instead of **A run failed**. If you had **A run failed** ticked, the new alert is ticked for you. If you choose Trakt as the rating source for requests, check your minimum rating, because it now applies. Scripts that call the API: an unknown field, an out-of-range value or a value of the wrong type is now refused with 422; `GET /api/system/debug` is gone; `preview_titles` (from `GET /api/users`), `last_run_id` (from rows), `due_at` (use `next_due_at`) and the `season`, `episode` and `episode_title` watch history fields are no longer returned. An AI assistant plan or queued assistant run made before the upgrade must be prepared again.
 
 ### Added
 
@@ -46,8 +46,8 @@ All notable changes to this project are documented here. This project follows
 - Copying watch history from an account with nothing watched no longer un-marks everything on your watching account. Undo now covers TV shows and checks that it worked.
 - Watch history copies now keep the true date of each play, report and retry failed writes, and are refused onto an account that already has its own row.
 - Stopping the container during a database upgrade no longer leaves it half done, and a container that keeps failing to start no longer replaces your backups with copies of the current database.
-- Backups now keep the number you chose instead of cutting back to 10, and restoring a backup from a newer version is refused with your database kept.
-- If `secret.key` is lost, you can sign in and enter your keys and tokens again.
+- Backups now keep the number you chose instead of cutting back to 10 (the copy made before an upgrade is also kept for 7 days), restoring a backup from a newer version is refused with your database kept.
+- If `secret.key` is lost, you can sign in and enter your keys and tokens again, and screens that need one name it.
 - Safe mode and dry runs now stop **Send** on the Requests page, API job previews, row renames and request actions from changing anything.
 - A request that never reached Radarr, Sonarr or Overseerr is tried again on the next run. A refused one shows the reason and waits a week, or retries when you change the quality profile, folder or request-as account.
 - One failed or unreadable reply from Radarr, Sonarr, Overseerr or MDBList no longer stops the rest of a run or its requests, and a sign-in or proxy page is no longer recorded as a sent request.

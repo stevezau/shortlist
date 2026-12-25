@@ -32,7 +32,8 @@ The commands below install the current release (the `:latest` image tag).
 
 The `:dev` tag follows the development branch and can include changes that are not released yet. To
 choose it, replace `:latest` with `:dev` in your image configuration and recreate the
-container. Back up `/config` before changing channels; do not downgrade a migrated database in place.
+container. Back up `/config` before changing channels. To return to an older version, follow
+[Go back to an older version](guides/troubleshooting.md#go-back-to-an-older-version).
 
 ## Install (Docker)
 
