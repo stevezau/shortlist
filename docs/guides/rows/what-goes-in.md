@@ -106,10 +106,11 @@ titles by default), and the setting beneath it decides what those people get:
 
 The row appears (or returns) on the night they reach the threshold.
 
-A row can override this in the row editor. Skipping suits a `{top_seed}` row: it has no
-favourite to name itself after, so for a new person it falls back to the default title. A general
-"Picked for You" row can hold popular titles in the meantime. A row left on **Use the global setting**
-follows Settings.
+A `{top_seed}` row has no watch to name itself after for someone new. It is not built for them unless
+you fill in **Name for new people**, and they get it once they have watched enough.
+
+A row can override this in the row editor. A setting marked **server default** follows Settings. Press
+**Override** to set the row's own, and **Reset** to follow Settings again.
 
 The person still appears on the Users page, flagged as needing more watch history. The run's entry
 for them says how many titles they have watched so far and what was skipped. Shared rows are

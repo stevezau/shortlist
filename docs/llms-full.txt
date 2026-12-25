@@ -728,7 +728,7 @@ The twelve templates:
 - _Popular on this server_: what many people here watch.
 - _Movie night_: ten films per person, refreshed weekly.
 - _More TV to watch_: series they have never opened.
-- _Describe a row_: an [AI row](https://shortlistapp.dev/guides/ai#an-ai-row), which needs an AI provider. Its button says **Continue** and takes you to the editor to write the list first.
+- _Describe a row_: an [AI row](https://shortlistapp.dev/guides/ai/#an-ai-row), which needs an AI provider. Its button says **Continue** and takes you to the editor to write the list first.
 
 <figure class="shot">
   <img src="https://shortlistapp.dev/images/templates.webp" width="1440" height="1400" loading="lazy"
@@ -844,6 +844,8 @@ the row is built:
 - `{season}` and `{season_emoji}`: on a [seasonal row](https://shortlistapp.dev/guides/rows/seasonal/) only, the season it's in and
   its emoji. `{season_emoji} {season} picks` becomes "🎃 Halloween picks" in October and "🎄 Christmas
   picks" in December. Shortlist refuses the save if a row that follows no season uses them.
+- `{theme}` and `{theme_emoji}`: on an [AI row](https://shortlistapp.dev/guides/ai/#an-ai-row) only, the current theme's name and
+  emoji. Shortlist refuses the save if any other row uses them.
 
 Two rows can share a name only if they never build in the same library. A movies-only row and a TV-only
 row can both be called "Picked for You". Plex would hold two rows with one name in one library as a
@@ -860,8 +862,7 @@ film, the TV row after a show. A library borrows the other's name only when the 
 its type. With two libraries of one type, such as TV Shows and Anime, each is named after a watch it
 holds. See [A row in more than one library](https://shortlistapp.dev/guides/rows/what-goes-in/#a-row-in-more-than-one-library).
 
-If a `{top_seed}` row is built for someone with too little history to have a favourite, it falls back
-to a default ("✨ Picked for You"). You can also have the row not appear for them; see
+For what a `{top_seed}` row does for someone with too little watch history, see
 [People without enough watch history](https://shortlistapp.dev/guides/rows/what-goes-in/#people-without-enough-watch-history). You
 can rename any row at any time in the row editor. The collection on Plex is renamed in place, so it keeps its shelf position and privacy.
 
@@ -989,10 +990,11 @@ titles by default), and the setting beneath it decides what those people get:
 
 The row appears (or returns) on the night they reach the threshold.
 
-A row can override this in the row editor. Skipping suits a `{top_seed}` row: it has no
-favourite to name itself after, so for a new person it falls back to the default title. A general
-"Picked for You" row can hold popular titles in the meantime. A row left on **Use the global setting**
-follows Settings.
+A `{top_seed}` row has no watch to name itself after for someone new. It is not built for them unless
+you fill in **Name for new people**, and they get it once they have watched enough.
+
+A row can override this in the row editor. A setting marked **server default** follows Settings. Press
+**Override** to set the row's own, and **Reset** to follow Settings again.
 
 The person still appears on the Users page, flagged as needing more watch history. The run's entry
 for them says how many titles they have watched so far and what was skipped. Shared rows are
@@ -1582,9 +1584,8 @@ Some changes clean up Plex right away, without waiting for a run:
   immediately.
 - **Remove from Plex** (under **Remove or delete** on a row): clears a row's collections without
   deleting the row's settings.
-- **Disable a row** (its on/off switch): its collection comes off the Home screen on the next run. A row
-  whose title is built from a top pick is left for that rebuild. Use **Remove or delete → Remove from
-  Plex** to clear it now.
+- **Disable a row** (its on/off switch): its collections are removed from Plex right away. The row's
+  settings are kept.
 
 ## Blocking a watch
 
@@ -2120,10 +2121,8 @@ don't raise the **Nothing is being requested** notification. Judge the settings 
 everyone.
 
 If full runs keep finishing with **0 requested** and the inbox stays empty, open the run and read the
-**Requested** tile. Its second line says which of four things happened:
+**Requested** tile. A note in brackets after the number says which of three things happened:
 
-- "nothing new was missing": your library already has everything anyone was matched with, or every
-  missing title has been sent or rejected. Nothing to fix.
 - "nothing cleared the demand or year limits": no title got as far as being rated. Loosen **Wanted by
   at least** and **Released on or after** in Guardrails.
 - "rated 80 of 400" followed by "none good enough": the run ran out of rating lookups before it reached anything
@@ -2131,6 +2130,9 @@ If full runs keep finishing with **0 requested** and the inbox stays empty, open
 - "rated all 400" followed by "none cleared the rating limit": it rated everything and nothing was good enough.
   Lower the minimum-rating guardrail, named after whichever source you chose (**Minimum IMDb
   rating**, say).
+
+No note means nothing was missing, or every missing title was already sent or rejected, so there is
+nothing to fix. Titles waiting in your inbox show as "awaiting approval".
 
 A run rates the most-wanted titles first but judges them on score. On a large library the most-wanted
 missing titles are often the worst rated, and the ones that would pass sit further down, so a bigger

@@ -38,7 +38,7 @@ The twelve templates:
 - _Popular on this server_: what many people here watch.
 - _Movie night_: ten films per person, refreshed weekly.
 - _More TV to watch_: series they have never opened.
-- _Describe a row_: an [AI row]({{ '/guides/ai' | relative_url }}#an-ai-row), which needs an AI provider. Its button says **Continue** and takes you to the editor to write the list first.
+- _Describe a row_: an [AI row](ai.md#an-ai-row), which needs an AI provider. Its button says **Continue** and takes you to the editor to write the list first.
 
 <figure class="shot">
   <img src="{{ '/images/templates.webp' | relative_url }}" width="1440" height="1400" loading="lazy"
@@ -154,6 +154,8 @@ the row is built:
 - `{season}` and `{season_emoji}`: on a [seasonal row](rows/seasonal.md) only, the season it's in and
   its emoji. `{season_emoji} {season} picks` becomes "🎃 Halloween picks" in October and "🎄 Christmas
   picks" in December. Shortlist refuses the save if a row that follows no season uses them.
+- `{theme}` and `{theme_emoji}`: on an [AI row](ai.md#an-ai-row) only, the current theme's name and
+  emoji. Shortlist refuses the save if any other row uses them.
 
 Two rows can share a name only if they never build in the same library. A movies-only row and a TV-only
 row can both be called "Picked for You". Plex would hold two rows with one name in one library as a
@@ -170,8 +172,7 @@ film, the TV row after a show. A library borrows the other's name only when the 
 its type. With two libraries of one type, such as TV Shows and Anime, each is named after a watch it
 holds. See [A row in more than one library](rows/what-goes-in.md#a-row-in-more-than-one-library).
 
-If a `{top_seed}` row is built for someone with too little history to have a favourite, it falls back
-to a default ("✨ Picked for You"). You can also have the row not appear for them; see
+For what a `{top_seed}` row does for someone with too little watch history, see
 [People without enough watch history](rows/what-goes-in.md#people-without-enough-watch-history). You
 can rename any row at any time in the row editor. The collection on Plex is renamed in place, so it keeps its shelf position and privacy.
 

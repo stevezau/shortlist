@@ -111,9 +111,8 @@ Some changes clean up Plex right away, without waiting for a run:
   immediately.
 - **Remove from Plex** (under **Remove or delete** on a row): clears a row's collections without
   deleting the row's settings.
-- **Disable a row** (its on/off switch): its collection comes off the Home screen on the next run. A row
-  whose title is built from a top pick is left for that rebuild. Use **Remove or delete → Remove from
-  Plex** to clear it now.
+- **Disable a row** (its on/off switch): its collections are removed from Plex right away. The row's
+  settings are kept.
 
 ## Blocking a watch
 

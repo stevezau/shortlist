@@ -202,10 +202,8 @@ don't raise the **Nothing is being requested** notification. Judge the settings 
 everyone.
 
 If full runs keep finishing with **0 requested** and the inbox stays empty, open the run and read the
-**Requested** tile. Its second line says which of four things happened:
+**Requested** tile. A note in brackets after the number says which of three things happened:
 
-- "nothing new was missing": your library already has everything anyone was matched with, or every
-  missing title has been sent or rejected. Nothing to fix.
 - "nothing cleared the demand or year limits": no title got as far as being rated. Loosen **Wanted by
   at least** and **Released on or after** in Guardrails.
 - "rated 80 of 400" followed by "none good enough": the run ran out of rating lookups before it reached anything
@@ -213,6 +211,9 @@ If full runs keep finishing with **0 requested** and the inbox stays empty, open
 - "rated all 400" followed by "none cleared the rating limit": it rated everything and nothing was good enough.
   Lower the minimum-rating guardrail, named after whichever source you chose (**Minimum IMDb
   rating**, say).
+
+No note means nothing was missing, or every missing title was already sent or rejected, so there is
+nothing to fix. Titles waiting in your inbox show as "awaiting approval".
 
 A run rates the most-wanted titles first but judges them on score. On a large library the most-wanted
 missing titles are often the worst rated, and the ones that would pass sit further down, so a bigger
