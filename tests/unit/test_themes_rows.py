@@ -450,7 +450,7 @@ class TestAnAiRowNeverRequests:
 
         pipeline_mod.run(ctx, _people())
 
-        wanted = {row.slug: {tmdb_id for tmdb_id, _media in row.demand} for row in captured["demand"]}
+        wanted = {row.slug: {tmdb_id for _media, tmdb_id in row.demand} for row in captured["demand"]}
         assert wanted == {"plain": {77}}
 
 
