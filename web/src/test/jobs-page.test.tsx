@@ -19,6 +19,7 @@ const {
   getRuns,
   getSettings,
   putSettings,
+  listCollections,
 } = vi.hoisted(() => ({
   syncWatched: vi.fn(),
   syncUsers: vi.fn(),
@@ -26,6 +27,7 @@ const {
   getJobCatalog: vi.fn(),
   runJob: vi.fn(),
   getSchedule: vi.fn((): Promise<unknown> => Promise.resolve({ rows: [], jobs: [] })),
+  listCollections: vi.fn((): Promise<unknown> => Promise.resolve([])),
   getUsers: vi.fn(() => Promise.resolve([])),
   getRuns: vi.fn(),
   getSettings: vi.fn(() => Promise.resolve({})),
@@ -43,6 +45,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getJobCatalog,
       runJob,
       getSchedule,
+      listCollections,
       getUsers,
       getRuns,
       getSettings,
@@ -1107,7 +1110,7 @@ describe("JobsPage — one place for everything on a timer", () => {
     const link = await screen.findByRole("link", { name: /Picked for You/ });
     expect(link.textContent).toBe("✨ Picked for You");
     expect(link.textContent).not.toContain("{");
-    expect(link).toHaveAttribute("title", "Edit ✨ {library_name} Picked for You");
+    expect(link).toHaveAttribute("title", "Edit ✨ Picked for You");
   });
 });
 
@@ -1161,6 +1164,27 @@ describe("JobsPage — the schedule panel for a job you can switch off", () => {
     );
     return row;
   }
+
+  it("names an AI row's chip by the theme it follows", async () => {
+    getSchedule.mockResolvedValue({
+      jobs: [],
+      rows: [
+        {
+          type: "rows",
+          cron: "30 3 * * *",
+          next_run: "2026-08-01T03:30:00Z",
+          rows: [{ id: 7, slug: "theme_emoji_theme", name: "{theme_emoji} {theme}" }],
+        },
+      ],
+    });
+    listCollections.mockResolvedValue([
+      { id: 7, slug: "theme_emoji_theme", name: "{theme_emoji} {theme}", theme_name: "Heist films", theme_emoji: "💎" },
+    ]);
+    renderPage();
+
+    const link = await screen.findByRole("link", { name: "💎 Heist films" });
+    expect(link).toHaveAttribute("title", "Edit 💎 Heist films");
+  });
 
   it("offers Off on a default install, where nothing is stored yet", async () => {
     renderPage();

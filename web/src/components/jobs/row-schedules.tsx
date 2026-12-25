@@ -2,9 +2,10 @@ import { CalendarClock, Clock } from "lucide-react";
 import { Link } from "react-router";
 
 import { Skeleton } from "@/components/ui/skeleton";
+import { themedName } from "@/lib/collections";
 import { describeCron } from "@/lib/cron";
 import { timeUntil } from "@/lib/format";
-import { useSchedule } from "@/lib/queries";
+import { useCollections, useSchedule } from "@/lib/queries";
 import { resolveRowName } from "@/lib/run-rows";
 
 /**
@@ -25,6 +26,8 @@ import { resolveRowName } from "@/lib/run-rows";
  */
 export function RowSchedules() {
   const query = useSchedule();
+  // The schedule sends a row's template only, so an AI row's theme comes from the row itself.
+  const collections = useCollections();
   const groups = (query.data?.rows ?? []).filter((entry) => entry.cron);
   const heading = (
     <div className="flex flex-wrap items-baseline gap-x-2 px-1">
@@ -106,15 +109,20 @@ export function RowSchedules() {
                     could mean. It read as "edit this schedule" and could not be. */}
                 <div className="flex flex-wrap gap-1.5">
                   {rows.map((row) => {
-                    const label = row.name || row.slug;
+                    const template = row.name || row.slug;
+                    const collection = collections.data?.find((c) => c.id === row.id);
+                    const name =
+                      resolveRowName(collection ? themedName(collection, template) : template, {
+                        user: "each person",
+                      }) || row.slug;
                     return (
                       <Link
                         key={row.id}
                         to={`/rows/${row.id}`}
-                        title={`Edit ${label}`}
+                        title={`Edit ${name}`}
                         className="inline-flex max-w-full items-center rounded-full border bg-muted/40 px-2.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        <span className="min-w-0 break-words">{resolveRowName(label, { user: "each person" }) || row.slug}</span>
+                        <span className="min-w-0 break-words">{name}</span>
                       </Link>
                     );
                   })}

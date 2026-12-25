@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Select } from "@/components/ui/select";
+import { themedName } from "@/lib/collections";
 import { usesTheme } from "@/lib/placeholders";
 import { useCollections } from "@/lib/queries";
 import type { Collection, CollectionInput } from "@/lib/types";
@@ -154,9 +155,11 @@ export function DaysInput({
   );
 }
 
-/** An AI row is named from its theme (`{theme_emoji} {theme}`), which means nothing until a person has one. */
+/** An AI row is named from its theme (`{theme_emoji} {theme}`). Where each person has their own, the slug tells
+ *  the rows apart. */
 function friendlyName(row: Collection): ReactNode {
-  return usesTheme(row.name) ? `AI row (${row.slug})` : <RowName name={row.name} className="font-normal" />;
+  if (usesTheme(row.name) && !row.theme_name) return `AI row (${row.slug})`;
+  return <RowName name={themedName(row, row.name)} className="font-normal" />;
 }
 
 function AvoidRows({

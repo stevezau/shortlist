@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { PLACEHOLDER_SPLIT, THEME, THEME_EMOJI } from "@/lib/placeholders";
+import { PLACEHOLDER_SPLIT } from "@/lib/placeholders";
 import {
   Image as ImageIcon,
   ListChecks,
@@ -20,7 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { TitlePoster } from "@/components/title-poster";
 import { api } from "@/lib/api";
-import { audienceSummary, rowOverrides } from "@/lib/collections";
+import { audienceSummary, rowOverrides, themedName } from "@/lib/collections";
 import { DEFAULT_ROW_SLUG } from "@/lib/constants";
 import { describeCron } from "@/lib/cron";
 import { renderRowName, sampleLibraryName, settingNumber } from "@/lib/format";
@@ -34,16 +34,6 @@ import { cn } from "@/lib/utils";
  *  since hiding a typo like "{Library_Name}" as a chip would dress up braces Plex will print. */
 export function hasRowNameToken(name: string): boolean {
   return PLACEHOLDER_SPLIT.test(name);
-}
-
-/** An AI row's name with its fixed theme filled in; any other row's name as it is. */
-function cardName(collection: Collection): string {
-  if (!collection.theme_name) return collection.name;
-  return collection.name
-    .replaceAll(THEME_EMOJI, collection.theme_emoji ?? "")
-    .replaceAll(THEME, collection.theme_name)
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 /**
@@ -199,7 +189,7 @@ export function RowCard({
                 to={`/rows/${collection.id}`}
                 className="rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <RowName name={cardName(collection)} className="" />
+                <RowName name={themedName(collection, collection.name)} className="" />
               </Link>
             </h2>
             {collection.theme_id !== null && collection.theme_id !== undefined && (
@@ -225,7 +215,7 @@ export function RowCard({
           </div>
           <p className="text-sm text-muted-foreground">
             {[
-              kindTitle && !cardName(collection).toLowerCase().includes(kindTitle.toLowerCase()) ? kindTitle : null,
+              kindTitle && !themedName(collection, collection.name).toLowerCase().includes(kindTitle.toLowerCase()) ? kindTitle : null,
               audienceSummary(collection, users),
               `${effectiveSize} titles`,
               mediaLabel(collection.media),
