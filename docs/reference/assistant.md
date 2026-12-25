@@ -304,6 +304,8 @@ The legacy owner API bearer and an assistant bearer cannot substitute for that s
   destination and fails if the configured endpoint changes before dispatch.
 - `POST /assistant/grants/{grant_id}/credentials` creates a one-time local credential;
   `POST /assistant/grants/{grant_id}/revoke` revokes the grant.
+  `DELETE /assistant/grants/{grant_id}` removes a revoked grant from the list and keeps its audit
+  history. It returns 409 until the grant is revoked.
 - `GET /api/assistant/changes/{change_id}` returns an owner's concrete review;
   `POST /api/assistant/changes/{change_id}/approve` records its exact approval.
 - `POST /assistant/oauth/register` registers a public PKCE client with validated redirect URIs.
