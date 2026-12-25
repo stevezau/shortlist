@@ -665,10 +665,10 @@ def admit_own_rows(raw: str, own_label: str, *, show: bool, label_prefix: str = 
     as `|label=<own>` after the group. A label added to only one of two ANDed allow groups leaves the row
     hidden (`tests/fixtures/pms_share_filter_allow_lists.json`). This admits the collection, not its titles:
     a row's members carry no `shortlist_*` label, so what fills it is picking only titles the account can see.
+    Under a `label=` list, a row holding titles the list does not admit therefore shows none of them.
 
-    Touches `own_label` and nothing else. Every other allow value is the owner's (rule 3) — Shortlist never
-    wrote one before #115, so a shared row or a sibling's row in an allow list is a choice they made — and
-    stays byte-identical; the excludes still decide which rows show. Of `own_label`, it converges: added
+    Touches `own_label` and nothing else. Every other allow value is the owner's (rule 3), a shared row's or a
+    sibling's row's label included, and stays byte-identical; the excludes still decide which rows show. Of `own_label`, it converges: added
     where a group needs it, taken out of a clause where no allow condition of the owner's is left beside
     it (Plex Web re-saves what its form shows, so an owner who removes "Kids" but not our label would
     otherwise leave "allow only this person's rows" — the whole library hidden), and taken out entirely
@@ -699,8 +699,8 @@ def admit_own_rows(raw: str, own_label: str, *, show: bool, label_prefix: str = 
 
     def repair_pending(index: int) -> bool:
         """Whether this condition's group still holds one of OUR excludes behind a `|`. Dropping a whole
-        clause there regroups what `merge_label_excludes` has yet to lift out — review 2026-09-13 found
-        that switching an owner's own exclude off — so the drop waits for `plan_share_filter`'s next pass."""
+        clause there regroups what `merge_label_excludes` has yet to lift out, which can switch an owner's own
+        exclude off, so the drop waits for `plan_share_filter`'s next pass."""
         group = next(g for g in _allow_groups(conditions) if index in g)
         return len(group) > 1 and any(
             _is_exclude(conditions[j]) and any(is_ours(v, label_prefix) for v in conditions[j].values) for j in group
@@ -1026,9 +1026,8 @@ def _plan_restrictions(
         # 2026-07-29: the write comes back 422. Skipping is therefore NECESSARY — and it is what keeps
         # one such account from blocking promotion for the whole server (#14).
         #
-        # It is not, however, HARMLESS, which this comment claimed for a year: "the account sees ZERO
-        # collections of any kind anyway". True of `little_kid`, FALSE of `older_kid` — one listed
-        # three collections on a real server (2026-08-11, #76). Since Plex refuses the filter, nothing
+        # The skip is not HARMLESS. A `little_kid` account sees no collections at all, but an `older_kid`
+        # one listed three on a real server (#76). Since Plex refuses the filter, nothing
         # here can hide them; what the run does instead is MEASURE it (`unhidden_rows_visible_to`, and
         # `pipeline._record_unhideable`) and tell the owner, who has two fixes we do not.
         #
@@ -1074,20 +1073,14 @@ def _plan_restrictions(
     # 1 and 2 are two DIFFERENT reads of the same server, and that is the point. Rule 4: a label
     # re-read that succeeds carrying no `<Label>` is indistinguishable from a genuinely unlabelled row,
     # so guard 1 alone can be satisfied by a read that simply failed to see anything. The marker rides
-    # in the title, which the collections listing returns inline, so the two fail independently. Guard
-    # 2 was added 2026-08-12 after a review demonstrated the single-source version removing a live
-    # person's exclude from another account's filter on one label-less read.
+    # in the title, which the collections listing returns inline, so the two fail independently: one
+    # label-less read must not remove a live person's exclude from another account's filter.
     #
-    # (In the assembled pipeline a single bad read was already survivable — `stored_labels` is a union
-    # of two enumerations and `sweep_broken_rows` deletes marker-carrying label-less rows first — but
-    # that was accidental, undocumented and one refactor away from being lost. This makes it explicit.)
-    #
-    # Guard 2 is deliberately an ASSERTION that someone left, not the ABSENCE of them from tonight's
-    # user list. The first version of this was the latter, and it was unsound: `engine_run(ctx, [])`
+    # Guard 3 is deliberately an ASSERTION that someone left, not the ABSENCE of them from tonight's
+    # user list: `engine_run(ctx, [])`
     # is a real and frequent call — every `privacy.sync` job and `user.restore` — and a scoped or
     # paused run is narrower still, so "not in tonight's users" is true of almost everybody almost all
-    # the time. That reduced the pair back to guard 1 alone, which is the one the code already says can
-    # lie. Absence of scope proves nothing; departure is a fact we recorded. `departed_slugs=None`
+    # the time. Absence of scope proves nothing; departure is a fact we recorded. `departed_slugs=None`
     # means the caller could not say — and not knowing never licenses a removal.
     #
     # Foreign filters are untouched (both primitives byte-preserve them).
@@ -1156,7 +1149,7 @@ def _plan_restrictions(
             # A PRIVATE row's exclude whose collection is gone AND whose owner is nobody we still
             # build for. This is the ONE prune that removes another account's private-row exclude, so
             # it is the one pointed at the leak direction: get it wrong and a live row becomes visible
-            # to everyone, with no Privacy Check left to notice (removed 2026-07-16).
+            # to everyone, and nothing checks this removal afterwards.
             #
             # It needs TWO INDEPENDENT sources agreeing the collection is gone, because rule 4 says one
             # is not enough. `existing_lower` comes from `collection.labels`, i.e. plexapi's silent
@@ -1394,8 +1387,8 @@ def clear_our_excludes(
 ) -> dict[str, tuple[str, str]] | None:
     """Take every Shortlist exclude back out of one account's share filters, and add none.
 
-    The "leave this account's Plex sharing alone" path. It is the only write in this module that makes
-    the server LESS private, and it does so because the owner asked: an account whose own Plex
+    The "leave this account's Plex sharing alone" path. It makes the server LESS private (the only other writes
+    that do are the group-label trim and uninstall), and it does so because the owner asked: an account whose own Plex
     restrictions conflict with our excludes (an "allow only" label list, discussion #92) needs its
     filters left as its owner wrote them, and the price is that the account can see other people's
     rows. Every OTHER account still excludes this one's label, so nothing here exposes a row to anyone
