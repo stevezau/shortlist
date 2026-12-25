@@ -8,7 +8,8 @@ import { SettingsTabs } from "@/components/settings/section-layout";
 import { RequestsSettings } from "@/components/requests-settings";
 import type { Settings } from "@/lib/types";
 
-const { putSettings, getSeerrOptions } = vi.hoisted(() => ({
+const { putSettings, getSeerrOptions, getArrOptions } = vi.hoisted(() => ({
+  getArrOptions: vi.fn(),
   putSettings: vi.fn((values: Settings) => Promise.resolve(values)),
   getSeerrOptions: vi.fn(() =>
     Promise.resolve({
@@ -57,8 +58,7 @@ vi.mock("@/lib/api", () => {
     api: {
       putSettings: (values: Settings) => putSettings(values),
       testConnection: () => Promise.resolve({ ok: true, message: "Connected" }),
-      getArrOptions: () =>
-        Promise.resolve({ quality_profiles: [], root_folders: [] }),
+      getArrOptions: () => getArrOptions(),
       getSeerrOptions: () => getSeerrOptions(),
       previewHolds: () => Promise.resolve({ checked: 0, waiting: 0, held: [], unread: 0 }),
       getTmdbTags: () => Promise.resolve([]),
@@ -90,6 +90,8 @@ describe("RequestsSettings", () => {
     putSettings.mockClear();
     // Reset per test: one describe below points this at a rejection, and a leaked failure would
     // make every later account-list assertion pass for the wrong reason.
+    getArrOptions.mockReset();
+    getArrOptions.mockResolvedValue({ quality_profiles: [], root_folders: [] });
     getSeerrOptions.mockReset();
     getSeerrOptions.mockResolvedValue({
       users: [
@@ -304,6 +306,43 @@ describe("RequestsSettings", () => {
     ).toBeNull();
     expect(await screen.findByText("Quality")).toBeTruthy();
     expect(screen.getByText("Save to")).toBeTruthy();
+  });
+
+  describe("a saved quality profile or folder that Radarr does not list", () => {
+    const RADARR: Settings = {
+      "requests.enabled": true,
+      "requests.radarr.url": "http://radarr",
+      "requests.radarr.apikey": "•••••",
+      "requests.radarr.quality_profile_id": 9,
+      "requests.radarr.root_folder": "/data/Gone",
+    };
+
+    it("shows the saved choice as gone, not the first one in the list", async () => {
+      getArrOptions.mockResolvedValue({
+        quality_profiles: [{ id: 1, name: "HD-1080p" }],
+        root_folders: [{ id: 1, path: "/data/Movies" }],
+      });
+      renderPanel(RADARR);
+
+      await screen.findByRole("option", { name: "HD-1080p" });
+      expect(screen.getByLabelText("Quality")).toHaveDisplayValue("Profile #9 (no longer available)");
+      expect(screen.getByLabelText("Save to")).toHaveDisplayValue("/data/Gone (no longer available)");
+
+      // Picking the first real profile is a change now, so it saves.
+      await userEvent.selectOptions(screen.getByLabelText("Quality"), "1");
+      await waitFor(() =>
+        expect(putSettings).toHaveBeenLastCalledWith({ "requests.radarr.quality_profile_id": 1 }),
+      );
+    });
+
+    it("keeps the saved choice on screen when Radarr cannot be reached", async () => {
+      getArrOptions.mockRejectedValue(new Error("down"));
+      renderPanel(RADARR);
+
+      expect(await screen.findByText(/Couldn.t reach Radarr/)).toBeInTheDocument();
+      expect(screen.getByLabelText("Quality")).toHaveDisplayValue("Profile #9");
+      expect(screen.getByLabelText("Save to")).toHaveDisplayValue("/data/Gone");
+    });
   });
 
   it("offers the amount-of-a-show choice for Sonarr and saves it", async () => {

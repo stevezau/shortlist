@@ -25,6 +25,7 @@ import {
   otherLanguageBar,
   type LanguageMode,
 } from "@/lib/request-language";
+import { requestReadiness } from "@/lib/requests";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import { useAutosavedSettings } from "@/lib/autosave";
 import { settingBool, settingNumber, settingString } from "@/lib/format";
@@ -42,8 +43,6 @@ import type { Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const MAX_PER_RUN = [3, 5, 10];
-
-// Which score gates a title. TMDB needs no setup; the rest come from MDBList (one call, cached).
 
 type ArrForm = {
   qualityProfileId: number;
@@ -197,6 +196,9 @@ function ArrCard({
   const options = useArrOptions(service, connected);
   const profileId = useId();
   const folderId = useId();
+  // A saved choice the list lacks still needs its own option: with none, the select shows the first
+  // real one while requests go on being sent with the saved value. "Gone" only once the list is in.
+  const unlisted = (saved: string) => (options.data ? `${saved} (no longer available)` : saved);
   return (
     <div className="space-y-4">
       <div className="space-y-1">
@@ -229,72 +231,76 @@ function ArrCard({
         </div>
       ) : (
         <>
-          {options.isError ? (
+          {options.isError && (
             <p className="text-sm text-destructive-text">
               Couldn&rsquo;t reach {title} to load its quality profiles and
               folders. Check its address and API key on the {title} card in
               Connections, and press Test there.
             </p>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor={profileId}>Quality</Label>
-                <select
-                  id={profileId}
-                  className={selectClass}
-                  disabled={options.isPending}
-                  value={form.qualityProfileId}
-                  onChange={(e) =>
-                    onChange({
-                      ...form,
-                      qualityProfileId: Number(e.target.value),
-                    })
-                  }
-                >
-                  <option value={0} disabled>
-                    {options.isPending
-                      ? "Loading…"
-                      : "Choose a quality profile"}
-                  </option>
-                  {options.data?.quality_profiles.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor={folderId}>Save to</Label>
-                <select
-                  id={folderId}
-                  className={selectClass}
-                  disabled={options.isPending}
-                  value={form.rootFolder}
-                  onChange={(e) =>
-                    onChange({ ...form, rootFolder: e.target.value })
-                  }
-                >
-                  <option value="" disabled>
-                    {options.isPending ? "Loading…" : "Choose a folder"}
-                  </option>
-                  {options.data?.root_folders.map((f) => (
-                    <option key={f.id} value={f.path}>
-                      {f.path}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
           )}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label htmlFor={profileId}>Quality</Label>
+              <select
+                id={profileId}
+                className={selectClass}
+                disabled={options.isPending}
+                value={form.qualityProfileId}
+                onChange={(e) =>
+                  onChange({
+                    ...form,
+                    qualityProfileId: Number(e.target.value),
+                  })
+                }
+              >
+                <option value={0} disabled>
+                  {options.isPending ? "Loading…" : "Choose a quality profile"}
+                </option>
+                {options.data?.quality_profiles.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+                {!options.isPending &&
+                  form.qualityProfileId !== 0 &&
+                  !options.data?.quality_profiles.some((p) => p.id === form.qualityProfileId) && (
+                    <option value={form.qualityProfileId}>
+                      {unlisted(`Profile #${form.qualityProfileId}`)}
+                    </option>
+                  )}
+              </select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor={folderId}>Save to</Label>
+              <select
+                id={folderId}
+                className={selectClass}
+                disabled={options.isPending}
+                value={form.rootFolder}
+                onChange={(e) => onChange({ ...form, rootFolder: e.target.value })}
+              >
+                <option value="" disabled>
+                  {options.isPending ? "Loading…" : "Choose a folder"}
+                </option>
+                {options.data?.root_folders.map((f) => (
+                  <option key={f.id} value={f.path}>
+                    {f.path}
+                  </option>
+                ))}
+                {!options.isPending &&
+                  form.rootFolder !== "" &&
+                  !options.data?.root_folders.some((f) => f.path === form.rootFolder) && (
+                    <option value={form.rootFolder}>{unlisted(form.rootFolder)}</option>
+                  )}
+              </select>
+            </div>
+          </div>
         </>
       )}
     </div>
   );
 }
 
-/** Where requests go when Overseerr/Jellyseerr is the target. Deliberately much smaller than
- *  `ArrCard`: quality profile, root folder and 4K routing are the *seerr's own rules, which is the
- *  whole reason to route through it. The only choice left is whose name the request goes out under. */
 /** What picking this account will DO, in the dropdown itself.
  *
  *  The difference between "filed for you to look at" and "already downloading" is the single most
@@ -314,6 +320,9 @@ function accountEffect(u: {
     : "shows approve automatically, films wait";
 }
 
+/** Where requests go when Overseerr/Jellyseerr is the target. Deliberately much smaller than
+ *  `ArrCard`: quality profile, root folder and 4K routing are the *seerr's own rules, which is the
+ *  whole reason to route through it. The only choice left is whose name the request goes out under. */
 function OverseerrCard({
   userId,
   onUserChange,
@@ -388,7 +397,7 @@ function OverseerrCard({
             {/* The error is shown ABOVE the control, never instead of it. An unreachable Overseerr
               cannot name its accounts, but the choice already saved is still the owner's to see
               and to undo — hiding the select left someone whose instance was briefly down unable
-              to put it back to Server default. Same reasoning as the Sonarr monitor select. */}
+              to put it back to Server default. */}
             {options.isError && (
               <p className="text-sm text-destructive-text">
                 Couldn&rsquo;t reach Overseerr to load its accounts. Check its
@@ -415,8 +424,6 @@ function OverseerrCard({
                     ? `Server default (${defaultAccount.name}): ${accountEffect(defaultAccount)}`
                     : "Server default (whoever owns the API key)"}
               </option>
-              {/* Only accounts made FOR this. The default is already the option above, and real
-                people are deliberately absent — see `peopleHidden` below. */}
               {/* Accounts made for this first, then real people. People ARE offered: on most
                   instances every account that does not auto-approve belongs to one, so hiding
                   them left owners with nothing to pick and every title downloading immediately.
@@ -527,12 +534,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
   // "Connected" for the dropdown fetch means the SAVED settings already have a URL and key on file
   // (the key comes back redacted). A just-typed-but-unsaved value doesn't count — the server reads
   // the saved config to reach the app, so profiles/folders reflect what's saved.
-  const radarrConnected =
-    Boolean(settingString(settings, "requests.radarr.url")) &&
-    settingString(settings, "requests.radarr.apikey") === REDACTED;
-  const sonarrConnected =
-    Boolean(settingString(settings, "requests.sonarr.url")) &&
-    settingString(settings, "requests.sonarr.apikey") === REDACTED;
+  const { radarrReady: radarrConnected, sonarrReady: sonarrConnected } = requestReadiness(settings);
   const overseerrConnected =
     Boolean(settingString(settings, "requests.overseerr.url")) &&
     settingString(settings, "requests.overseerr.apikey") === REDACTED;
