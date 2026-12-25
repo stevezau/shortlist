@@ -20,7 +20,7 @@ import json
 import math
 import threading
 from collections import Counter, defaultdict
-from collections.abc import Callable, Hashable
+from collections.abc import Callable, Hashable, Iterable, Mapping
 from concurrent.futures import Future
 from dataclasses import dataclass, field
 from functools import partial
@@ -43,11 +43,13 @@ from shortlist.engine.clients.tmdb import Cache, NullCache, TmdbClient, release_
 from shortlist.engine.clients.trakt import TraktClient
 from shortlist.engine.curator.base import (
     Curator,
+    CuratorError,
     build_web_pick_prompt,
     build_web_query_for_title,
     build_web_rag_prompt,
     try_parse_web_titles,
 )
+from shortlist.engine.curator.openai_compatible import OLLAMA_CONTEXT_FIX
 from shortlist.engine.limits import LookupGuard
 from shortlist.engine.models import MAX_ROW_SIZE, Attribution, Candidate, MediaType, Seed, UserProfile
 from shortlist.engine.ranking import discount_web_only
@@ -64,7 +66,6 @@ from shortlist.engine.web_guidance import Guidance
 # 2026-09-05), so re-buying sooner mostly re-rolls Exa's variance. Not higher: a title nobody was shown is never
 # reported, so staleness is invisible while the bill is not.
 WEB_SEARCH_CACHE_TTL_S = 7 * 24 * 3600
-_WEB_SEARCH_PER_TITLE = 5  # results per per-title search (many titles → keep each lean for the RAG)
 _WEB_SEARCH_MAX_TITLES = 10  # default number of recent titles to search; overridden by recent_count
 _WEB_SEARCH_RAG_CAP = 40  # cap the unioned results handed to the web-search LLM so the RAG prompt stays bounded
 # The same cap for the STRUCTURED path, and far higher on purpose. `_WEB_SEARCH_RAG_CAP` is small
@@ -109,6 +110,17 @@ LLM_WEB_K = MAX_ROW_SIZE  # public: the server's prompt preview shows the same c
 _TRACE_SEEDS_SAMPLE = 12  # per source, how many seeds' queries to record in the trace (display only)
 _TRACE_RETURNS_SAMPLE = 25  # per seed, how many returned titles to record in the trace (display only —
 # the UI shows the first few and lets you expand the rest, so this is the ceiling on what "expand" reveals)
+
+
+class NoWorkingSource(RuntimeError):
+    """A pool has nothing to gather from tonight: every source it asked failed.
+
+    ``sources`` names the ones that did, for the run's count of failed sources.
+    """
+
+    def __init__(self, message: str, sources: Iterable[str] = ()) -> None:
+        super().__init__(message)
+        self.sources = frozenset(sources)
 
 
 class _SingleFlight:
@@ -184,19 +196,6 @@ class GatherStats:
             self.output_tokens += output
 
 
-def _clear_last_tokens(curator) -> None:
-    """Zero this thread's token count before an LLM call, so a call that FAILS reads back 0.
-
-    Every provider's error path returns without writing ``last_tokens`` — and the per-thread value is
-    whatever this worker thread's previous call left there, usually another person's. Read after a
-    failed call, it billed that earlier call a second time.
-    """
-    if hasattr(curator, "last_tokens"):
-        curator.last_tokens = 0
-    if hasattr(curator, "last_output_tokens"):
-        curator.last_output_tokens = 0
-
-
 def _web_search_capable(curator, search, mode: str) -> bool:
     """Whether the ``llm_web`` source can actually run for this curator + search backend under ``mode``.
 
@@ -211,8 +210,8 @@ def _web_search_capable(curator, search, mode: str) -> bool:
         # itself (`outputSchema`), so it runs with no AI at all; SearXNG returns raw snippets that
         # only a model can read. Without this split, SearXNG with no AI provider registered as
         # ATTEMPTED and returned nothing, which is exactly what this function exists to prevent.
-        return extracts_titles(search) or getattr(curator, "can_complete", True)
-    return getattr(curator, "supports_native_web_search", False)
+        return extracts_titles(search) or curator.can_complete
+    return curator.supports_native_web_search
 
 
 def web_recommendations(
@@ -284,14 +283,11 @@ def web_recommendations(
             older_count=older_count,
             credit=credit,
         )
-    elif not getattr(curator, "supports_native_web_search", False):
+    elif not curator.supports_native_web_search:
         return []
     else:
-        _clear_last_tokens(curator)
-        # Only passed when there is one: `recommend_web`'s `taste` is optional.
-        native_extras = {"taste": taste} if taste is not None and taste.wide else {}
-        recs = curator.recommend_web(profile, seeds, k, guidance=guidance, **native_extras)
-        stats.add_tokens("llm_web", getattr(curator, "last_tokens", 0), getattr(curator, "last_output_tokens", 0))
+        recs = curator.recommend_web(profile, seeds, k, guidance=guidance, taste=taste)
+        stats.add_tokens("llm_web", curator.last_tokens, curator.last_output_tokens)
     recs = _drop_watched_proposals(recs, watched, web_trace)
     # Cap here, not before the filter: the keyless path hands back every extracted title so that
     # dropping watched ones eats into the surplus rather than into the row. A no-op for the model
@@ -361,7 +357,7 @@ def _local_model_prose_hint(system: str, user: str) -> str:
     tokens = (len(system) + len(user)) // 4
     return (
         "the local model answered in prose. If it is Ollama, its context window is probably too small "
-        f"for this prompt (~{tokens:,} tokens); set OLLAMA_CONTEXT_LENGTH=16384 on the Ollama server"
+        f"for this prompt (~{tokens:,} tokens); {OLLAMA_CONTEXT_FIX}"
     )
 
 
@@ -405,11 +401,8 @@ def _web_via_search(
     per_seed_titles: list[list[TitleCandidate]] = []
     failed_seeds: list[str] = []
     seen_urls: set[str] = set()
-    # The key holds the provider's `cache_identity`: Exa returns page text and SearXNG engine snippets, and
-    # Exa's depths find very different titles, so serving one's entry for another would make a switch in
-    # Settings invisible until the entry expired. (Pre-1.1 `exasearch:` keys simply age out.)
     provider = search.name
-    per_query = getattr(search, "results_per_query", _WEB_SEARCH_PER_TITLE)
+    per_query = search.results_per_query
     # Exa extracts the recommended titles server-side inside the price of the search; SearXNG has no
     # synthesis of its own, so its snippets still go to the curator as prose. One code path, two
     # shapes, decided per provider rather than per setting.
@@ -419,6 +412,8 @@ def _web_via_search(
     web_trace["structured"] = structured
     searched = _seeds_to_search(seeds, recent_count, favourite_seeds, favourite_count, older_seeds, older_count)
     for seed, kind in searched:
+        # `cache_identity`, not the name: it also tells apart settings that change the results (Exa's depth), so
+        # neither a backend switch nor a depth change stays invisible for the whole TTL.
         key = f"{_WEB_SEARCH_CACHE_PREFIX}:{search.cache_identity}:{seed.media_type.value}:{seed.tmdb_id}"
         query = build_web_query_for_title(seed.title)
         stored = cache.get(key)
@@ -513,26 +508,33 @@ def _web_via_search(
     # No model to ask: Exa's `outputSchema` already returned clean titles, so they go straight to the pipeline, which
     # ranks and explains every candidate in code. Only Exa reaches here with candidates; SearXNG returns snippets
     # something must still read, and native search IS the model.
-    if not getattr(curator, "can_complete", True):
+    if not curator.can_complete:
         return credited(_titles_as_proposals(candidates, web_trace, reason="no AI provider configured"))
     # Recorded before the call, so a reply that was unusable still has the prompt that produced it beside it.
     web_trace["rag_system"] = system
     web_trace["rag_user"] = user
-    _clear_last_tokens(curator)
-    reply = curator.complete(system, user)
+    try:
+        reply = curator.complete(system, user)
+    except CuratorError as e:
+        web_trace["ai_error"] = str(e)
+        # The searches are paid for, so Exa's own extracted titles still go out. With none there is nothing to
+        # fall back to, and the source has failed.
+        if not candidates:
+            raise
+        return credited(_titles_as_proposals(candidates, web_trace, reason="the AI did not answer"))
     parsed = try_parse_web_titles(reply, k)
     titles = parsed or []
     if parsed is None:
         # The parse warning logs only a preview; the full reply is what shows where it went wrong.
         web_trace["unparsed_reply"] = _capped_reply(reply)
     # A blank reply is a provider that never answered, not a model that answered in prose.
-    if parsed is None and reply.strip() and getattr(curator, "name", "") == "openai_compatible":
+    if parsed is None and reply.strip() and curator.name == "openai_compatible":
         hint = _local_model_prose_hint(system, user)
         logger.warning("llm_web: {}", hint)
         web_trace["hint"] = hint
-    stats.add_tokens("llm_web", getattr(curator, "last_tokens", 0), getattr(curator, "last_output_tokens", 0))
-    # Same fallback for a model that answered with nothing usable — rate-limited, timed out, or
-    # replying in prose. Degrading to Exa's own extraction beats losing the searches we just paid for.
+    stats.add_tokens("llm_web", curator.last_tokens, curator.last_output_tokens)
+    # Same fallback for a model that answered with nothing usable: blank, or replying in prose. Degrading to
+    # Exa's own extraction beats losing the searches we just paid for.
     if not titles and candidates:
         return credited(_titles_as_proposals(candidates, web_trace, reason="the model returned no usable titles"))
     # `proposed` is recorded by the caller, once, AFTER already-watched titles are dropped — so the
@@ -1021,7 +1023,7 @@ def cast_overlap_score(seed_cast: set[str], candidate_cast: set[str], idf: dict[
     return min(1.0, sum(idf.get(actor, 0.0) for actor in shared) / CAST_NORMALIZER)
 
 
-def enrich_cast_affinity(ranked: list[Candidate], tmdb: TmdbClient, seeds: list[Seed]) -> None:
+def enrich_cast_affinity(ranked: list[Candidate], tmdb: TmdbClient) -> None:
     """Stamp `cast_overlap` on an ALREADY-BOUNDED list of candidates, in place.
 
     Cast overlap needs BOTH sides' cast lists, unlike the franchise signal which only needs the
@@ -1034,7 +1036,8 @@ def enrich_cast_affinity(ranked: list[Candidate], tmdb: TmdbClient, seeds: list[
     discipline `TestRankAgainstPoolOrdersOnly` enforces elsewhere, and for the same reason — a
     re-ranking step that quietly changes membership is invisible in a diff and catastrophic in a row.
     """
-    if not ranked or not seeds:
+    # A pool nothing seeded has no cast to compare against, so it must not pay a cast lookup per candidate.
+    if not any(candidate.seeds for candidate in ranked):
         return
     casts: dict[tuple[int, MediaType], set[str]] = {}
 
@@ -1065,10 +1068,9 @@ def enrich_cast_affinity(ranked: list[Candidate], tmdb: TmdbClient, seeds: list[
                 best, best_seed = score, seed
                 best_actor = max(shared, key=lambda a: idf.get(a, 0.0))
         candidate.cast_overlap = best
-        # Candidates are SHARED objects and both cut sites enrich (`rows._rank_pool` on the pool's cut,
-        # `RowPolicy.cut_at_recency` for a row that overrides recency), so the cast reason is REPLACED, never appended
-        # to. Replaced only once the overlap has been worked out: clearing it first left the boost applied and the
-        # reason gone when a TMDB failure stopped the rebuild.
+        # Candidates are SHARED objects and every row's ranking of a gather enriches them (`rows._rank_pool`), so
+        # the cast reason is REPLACED, never appended to. Replaced only once the overlap has been worked out:
+        # clearing it first left the boost applied and the reason gone when a TMDB failure stopped the rebuild.
         candidate.attributions = [a for a in candidate.attributions if a.signal != "cast"]
         if best_seed is not None and best > 0:
             # The single highest-IDF shared name, because "shares Timothée Chalamet with Dune" is an
@@ -1080,9 +1082,12 @@ def stamp_genre_penalties(
     tmdb: TmdbClient,
     candidates: list[Candidate],
     seeds: list[Seed],
-    library_genre_counts: dict[str, int],
+    library_genre_counts: Mapping[MediaType, Mapping[str, int]],
 ) -> None:
     """Measure this person's genre avoidance and stamp it on every candidate, in place.
+
+    Films and shows are measured apart, each candidate against its own type's profile: TMDB names their genres
+    differently (a show has no "Thriller"), so one shared tally reads a mostly-TV history as avoiding film genres.
 
     The person's own mix comes from their SEEDS, not their raw history: `WatchedItem` carries no
     genres, and seeds are already this codebase's operational stand-in for "what this person likes"
@@ -1095,15 +1100,28 @@ def stamp_genre_penalties(
     NOT, the mismatch degrades to silence rather than error: a genre missing from the profile scores
     0.0, so an unfamiliar vocabulary costs the signal, never the ranking.
     """
-    if not library_genre_counts or not seeds or not candidates:
+    if not seeds or not candidates:
         return
-    genre_maps: dict[MediaType, dict[int, str]] = {}
+    for media_type, counts in library_genre_counts.items():
+        of_type = [candidate for candidate in candidates if candidate.media_type is media_type]
+        if not counts or not of_type:
+            continue
+        user_counts = _watched_genre_counts(tmdb, [s for s in seeds if s.media_type is media_type], media_type)
+        profile = genre_avoidance_profile(user_counts, dict(counts))
+        if not profile:
+            continue
+        for candidate in of_type:
+            candidate.genre_penalty = candidate_genre_penalty(candidate.genres, profile)
+
+
+def _watched_genre_counts(tmdb: TmdbClient, seeds: list[Seed], media_type: MediaType) -> dict[str, float]:
+    """The genre mix of one media type's seeds, weighted by recency and summing to the number of watches."""
+    if not seeds:
+        return {}
+    names = tmdb.genre_names(media_type)
     weighted: dict[str, float] = defaultdict(float)
     watches = 0
     for seed in seeds:
-        if seed.media_type not in genre_maps:
-            genre_maps[seed.media_type] = tmdb.genre_names(seed.media_type)
-        names = genre_maps[seed.media_type]
         genres = [names[gid] for gid in _seed_genre_ids(tmdb, seed) if gid in names]
         if not genres:
             continue
@@ -1113,15 +1131,10 @@ def stamp_genre_penalties(
             weighted[genre] += seed.weight
     total = sum(weighted.values())
     if not total:
-        return
+        return {}
     # The shrinkage reads the sum of the counts as its evidence: scaled to the number of watches, so neither how
     # old they are nor how many genres each carries changes how far the shares are trusted.
-    user_counts = {genre: weight * watches / total for genre, weight in weighted.items()}
-    profile = genre_avoidance_profile(user_counts, dict(library_genre_counts))
-    if not profile:
-        return
-    for candidate in candidates:
-        candidate.genre_penalty = candidate_genre_penalty(candidate.genres, profile)
+    return {genre: weight * watches / total for genre, weight in weighted.items()}
 
 
 def genre_coherence(seed_genre_ids: set[int], candidate_genre_ids: list[int]) -> float:
@@ -1188,10 +1201,10 @@ class _SourceGuard(LookupGuard):
 
 
 def _describe(candidate: Candidate, item: dict, genre_names: dict[int, str]) -> None:
-    """Fill in a candidate from TMDB's own item for it. TMDB's genre names replace any another source gave: they
-    are what exclusions, genre avoidance and a pick's reason compare against."""
+    """Fill in a candidate from TMDB's own item for it. TMDB's genre names, year, rating and votes replace any
+    another source gave: they are what exclusions, genre avoidance, a pick's reason and the request gate read."""
     candidate.genres = [genre_names[g] for g in item.get("genre_ids", []) if g in genre_names]
-    candidate.year = candidate.year or release_year(item)
+    candidate.year = release_year(item) or candidate.year
     candidate.rating = float(item.get("vote_average") or 0.0)
     candidate.vote_count = int(item.get("vote_count") or 0)
     candidate.poster_path = candidate.poster_path or (item.get("poster_path") or "")
@@ -1349,13 +1362,9 @@ def gather_candidates(
             pool[key] = Candidate(tmdb_id=item["id"], title=title, media_type=media_type, described=False)
         if not pool[key].described:
             _describe(pool[key], item, genres_for(media_type))
-        # Artwork folds like the rest: Trakt (`merge()`) has no poster to give, so a title it found before AI web search
-        # or the season titles did would otherwise keep "" and cost a detail call in `request_missing` while a
-        # response carrying the poster was in hand. Same rule `accumulate` uses.
+        # A list item can lack artwork, a synopsis or a language that another source's item for the title has.
         pool[key].poster_path = pool[key].poster_path or (item.get("poster_path") or "")
         pool[key].overview = pool[key].overview or (item.get("overview") or "")
-        # Language folds the same way: Trakt has none to give, and the unknown "" is judged as preferred when TMDB
-        # knew perfectly well it was not. The TMDB sources other than these two run before Trakt.
         pool[key].language = pool[key].language or str(item.get("original_language") or "").lower()
         # A title two sources both found belongs to both — it competes in each one's share, and
         # keeps the STRONGEST claim any of them made for it. A source with nothing to claim
@@ -1499,8 +1508,6 @@ def gather_candidates(
     # Whether this source can run is `_web_search_capable`'s question ALONE — also requiring
     # a real (non-Null) curator would quietly outrank it and make that function's Exa branch dead
     # code. Exa returns extracted titles, so Exa with no AI provider is a complete setup.
-    # `curator is not None` stays: `_web_search_capable` reads capabilities off the curator with
-    # getattr defaults, and None would read as capable.
     if (
         "llm_web" in enabled
         and curator is not None
@@ -1580,6 +1587,9 @@ def gather_candidates(
             web["unresolved"] = unresolved
             web["proposals"] = proposals
             settle("llm_web", guard)
+            if "ai_error" in web:
+                unanswered = f"the AI did not answer ({web['ai_error']}), so the search's own titles were used"
+                notes["llm_web"] = "; ".join(filter(None, [unanswered, notes.get("llm_web")]))
         except Exception as e:
             failures["llm_web"] = describe_error(e)
             logger.warning("llm_web source failed ({}); continuing with the other sources", type(e).__name__)
@@ -1643,7 +1653,7 @@ def gather_candidates(
     # to this one user, and the run report names them.
     if attempted and set(failures) == attempted and not pool:
         detail = "; ".join(f"{source}: {why}" for source, why in sorted(failures.items()))
-        raise RuntimeError(f"every candidate source failed, so no candidates were gathered ({detail})")
+        raise NoWorkingSource(f"every candidate source failed, so no candidates were gathered ({detail})", failures)
 
     # Per-source contribution, so a run's log shows WHERE candidates came from — e.g.
     # "candidates · tmdb_similar 142, trakt 63, tmdb_discover 40 → 187 unique". A title found by two

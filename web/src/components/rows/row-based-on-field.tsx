@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useId, useState } from "react";
 
-import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/components/number-input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { TOP_SEED } from "@/lib/placeholders";
@@ -12,7 +12,6 @@ import {
   type RowKindContext,
 } from "@/lib/row-kinds";
 import type { CollectionInput, Settings } from "@/lib/types";
-import { useNumberBuffer } from "@/lib/use-number-buffer";
 import { cn } from "@/lib/utils";
 import { selectedVerticalClass } from "@/lib/selected";
 
@@ -110,20 +109,12 @@ export function BasedOnField({
     if (effective >= blendMin) setBlend(effective);
   }
 
-  const chooseBlend = (raw: string) => {
-    const typed = Math.round(Number(raw));
-    const count =
-      raw.trim() !== "" && Number.isFinite(typed)
-        ? Math.min(blendMax, Math.max(blendMin, typed))
-        : Math.max(blendMin, effective);
+  const chooseBlend = (count: number) => {
     setBlend(count);
     if (!blendSelected || count !== effective) {
       set({ max_seeds: count, ...(count > 2 ? { seed_window: 1 } : {}) });
     }
   };
-  // The buffer commits only what someone typed, so tabbing through the box on the way past does not
-  // change what the row is based on.
-  const buffer = useNumberBuffer(blend, chooseBlend);
 
   const inherit = (on: boolean) =>
     set(
@@ -168,7 +159,7 @@ export function BasedOnField({
           id={`${group}-blend`}
           name={group}
           checked={blendSelected}
-          onSelect={() => chooseBlend(String(blend))}
+          onSelect={() => chooseBlend(Math.min(blendMax, Math.max(blendMin, blend)))}
           labelledBy={`${group}-blend-before ${group}-blend-after`}
           describedBy={blendAvailable ? undefined : `${group}-blend-reason`}
           disabled={!blendAvailable}
@@ -180,14 +171,13 @@ export function BasedOnField({
           >
             A blend of their last
           </label>
-          <Input
+          <NumberInput
             aria-label={`How many ${both ? "watches" : `${noun}s`} to blend`}
-            type="number"
-            inputMode="numeric"
             min={blendMin}
             max={blendMax}
             disabled={!blendAvailable || (canInherit && inheriting)}
-            {...buffer}
+            value={blend}
+            onCommit={chooseBlend}
             className="w-20"
           />
           <span id={`${group}-blend-after`}>{both ? "watches" : `${noun}s`}</span>

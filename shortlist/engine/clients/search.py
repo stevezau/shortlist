@@ -129,12 +129,14 @@ class WebSearchProvider(Protocol):
     """A web search backend for the ``llm_web`` source. ``name`` labels it in logs/settings."""
 
     name: str
-    #: What a cached answer is filed under: ``name``, plus any setting that changes what the backend finds.
-    #: No colons, which separate the parts of a cache key.
-    cache_identity: str
     # How many results to pull per per-title search. A per-provider number rather than one constant
     # because the right depth follows the provider's economics AND its result quality: see each class.
     results_per_query: int
+
+    #: What its results are cached under: the name, plus any setting that changes what a search returns.
+    #: No colons, which separate the parts of a cache key.
+    @property
+    def cache_identity(self) -> str: ...
 
     def search(self, query: str, *, num_results: int = _DEFAULT_RESULTS) -> list[SearchResult]: ...
 
@@ -232,11 +234,9 @@ class ExaClient:
         self._search_type = search_type if search_type in EXA_SEARCH_TYPES else DEFAULT_EXA_SEARCH_TYPE
         if self._search_type != search_type:
             logger.warning("exa: unknown search type {!r}; using {!r}", search_type, self._search_type)
-        # The depths find very different title counts (see `EXA_SEARCH_TYPES`), so each caches apart. The
-        # default keeps the bare name, so answers already cached at it are not bought again.
-        self.cache_identity = self.name
-        if self._search_type != DEFAULT_EXA_SEARCH_TYPE:
-            self.cache_identity = f"{self.name}-{self._search_type}"
+        # The default depth keeps the plain name, so the entries already cached under it are not bought again.
+        deep = self._search_type != DEFAULT_EXA_SEARCH_TYPE
+        self.cache_identity = f"{self.name}-{self._search_type}" if deep else self.name
         # Per mode, not one number: a `deep-lite` search legitimately runs far longer than an `instant`
         # one, so a single timeout either cuts the slow mode off or leaves the fast mode
         # waiting half a minute on a search that has already hung. See `_EXA_TIMEOUTS`.

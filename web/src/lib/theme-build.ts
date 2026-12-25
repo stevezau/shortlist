@@ -5,8 +5,9 @@ import type { CollectionInput, ThemeSaveInput } from "@/lib/types";
 /** The API's limit on a brief or a change to a list (`PreviewIn`). */
 export const MAX_BRIEF = 1000;
 
-export const themeBuildError = (error: unknown) =>
-  apiErrorMessage(error, "Couldn’t reach the AI provider. Check it in Settings, then try again.");
+export const THEME_BUILD_FAILED = "Couldn’t reach the AI provider. Check it in Settings, then try again.";
+
+export const themeBuildError = (error: unknown) => apiErrorMessage(error, THEME_BUILD_FAILED);
 
 /**
  * One AI call that writes or adjusts a row's list, with the row's media and instructions. `onSpent`

@@ -1359,6 +1359,7 @@ def _audit_runless_pass(state, report, dry_run: bool, kind: str) -> None:
     nothing left to do.
     """
     from shortlist.server.services.run_persistence import (
+        audit_converge_failures,
         audit_demotions,
         audit_filter_writes,
         audit_group_labels,
@@ -1374,6 +1375,7 @@ def _audit_runless_pass(state, report, dry_run: bool, kind: str) -> None:
         persist_group_verifications(session, report, dry_run=dry_run)
         audit_demotions(session, report, dry_run=dry_run, job=kind)
         audit_orphan_deletes(session, report, dry_run=dry_run, job=kind)
+        audit_converge_failures(session, report, dry_run=dry_run, job=kind)
         session.commit()
 
 

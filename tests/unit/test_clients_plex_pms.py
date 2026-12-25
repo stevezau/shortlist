@@ -214,7 +214,7 @@ class TestPlexClient:
         foreign.title = "Kometa Collection"
         foreign.labels = [SimpleNamespace(tag="Overlay")]
         with pytest.raises(PermissionError, match="not ours"):
-            mock_plex.delete_owned_collection(foreign, "shortlist")
+            mock_plex.delete_owned_collection(foreign)
         foreign.delete.assert_not_called()
 
     def test_delete_accepts_an_unlabelled_orphan_that_carries_our_marker(self, mock_plex: PlexClient):
@@ -225,14 +225,14 @@ class TestPlexClient:
         orphan = MagicMock()
         orphan.title = "✨ Movies Picked for You" + row_marker(202)
         orphan.labels = []
-        mock_plex.delete_owned_collection(orphan, "shortlist")
+        mock_plex.delete_owned_collection(orphan)
         # Demote off every shelf BEFORE deleting, exactly as the labelled path does.
         assert orphan.mock_calls == _DEMOTE_THEN_DELETE
 
     def test_delete_demotes_then_deletes_owned(self, mock_plex: PlexClient):
         owned = MagicMock(title="Picked for You")
         owned.labels = [SimpleNamespace(tag="Shortlist_sarah")]
-        mock_plex.delete_owned_collection(owned, "shortlist")
+        mock_plex.delete_owned_collection(owned)
         assert owned.mock_calls == _DEMOTE_THEN_DELETE
 
     def test_promote_hides_from_library_and_never_defaults_onto_the_owners_home(self, mock_plex: PlexClient):
@@ -277,7 +277,7 @@ class TestPlexClient:
         section.type = "movie"
         section.collections.return_value = [ours, kometa]
         mock_plex._server.library.sections.return_value = [section]
-        assert mock_plex.owned_collections("shortlist") == {"sarah": OwnedRow("Shortlist_sarah", [571285], {"movie"})}
+        assert mock_plex.owned_collections() == {"sarah": OwnedRow("Shortlist_sarah", [571285], {"movie"})}
 
     def test_owned_collections_collects_a_users_row_from_every_library(self, mock_plex: PlexClient):
         """One user, one collection per library. Collapsing them to a single id once hid a real
@@ -292,7 +292,7 @@ class TestPlexClient:
         shows.collections.return_value = [show_row]
         mock_plex._server.library.sections.return_value = [movies, shows]
 
-        assert mock_plex.owned_collections("shortlist") == {
+        assert mock_plex.owned_collections() == {
             "sarah": OwnedRow("Shortlist_sarah", [571285, 571290], {"movie", "show"})
         }
 
@@ -314,7 +314,7 @@ class TestPlexClient:
         section = MagicMock(type="movie")
         section.collections.return_value = []
         mock_plex._server.library.sections.return_value = [section]
-        mock_plex.owned_collections("shortlist")
+        mock_plex.owned_collections()
         mock_plex.find_owned_collections(section, "Shortlist_sarah")
         assert section.collections.call_count == 1
 
@@ -348,7 +348,7 @@ class TestPlexClient:
         mock_plex._server.library.sections.return_value = [section]
         mock_plex.find_owned_collections(section, "x")  # populates the cache
         doomed = MagicMock(labels=[SimpleNamespace(tag="shortlist_sarah")])
-        mock_plex.delete_owned_collection(doomed, "shortlist")
+        mock_plex.delete_owned_collection(doomed)
         mock_plex.find_owned_collections(section, "x")  # must re-fetch
         assert section.collections.call_count == 2
 
@@ -1091,7 +1091,7 @@ class TestGroupLabels:
         section.collections.return_value = [row, shared]
         mock_plex._server.library.sections.return_value = [section]
 
-        owned = mock_plex.owned_collections("shortlist")["sarah"]
+        owned = mock_plex.owned_collections()["sarah"]
 
         assert owned.rating_keys == [7, 8]
         assert owned.group_labels == [frozenset({"shortlistgroup_3_1", "shortlistgroup_0_0"}), frozenset()]
@@ -1296,7 +1296,7 @@ class TestRemovalWritesAreRetried:
         doomed = _doomed()
         doomed.delete.side_effect = [_overloaded(), NotFound("gone")]
 
-        mock_plex.delete_owned_collection(doomed, "shortlist")
+        mock_plex.delete_owned_collection(doomed)
 
         assert doomed.delete.call_count == 2
         # Demoted once: after a delete lands there is no visibility left to read.
@@ -1309,7 +1309,7 @@ class TestRemovalWritesAreRetried:
         write = doomed.visibility.return_value.updateVisibility
         write.side_effect = [_overloaded(), None]
 
-        mock_plex.delete_owned_collection(doomed, "shortlist")
+        mock_plex.delete_owned_collection(doomed)
 
         assert write.call_count == 2
         doomed.delete.assert_called_once_with()
@@ -1339,7 +1339,7 @@ class TestADeleteRefreshesItsOwnLibrary:
     def test_only_the_deleted_collections_library_is_read_again(self, mock_plex: PlexClient, libraries):
         movies, shows = libraries
 
-        mock_plex.delete_owned_collection(_doomed(section_id=1), "shortlist")
+        mock_plex.delete_owned_collection(_doomed(section_id=1))
         mock_plex.owned_collections()
 
         assert (movies.collections.call_count, shows.collections.call_count) == (2, 1)
@@ -1350,7 +1350,7 @@ class TestADeleteRefreshesItsOwnLibrary:
         doomed.delete.side_effect = BadRequest("(400) bad_request")
 
         with pytest.raises(BadRequest):
-            mock_plex.delete_owned_collection(doomed, "shortlist")
+            mock_plex.delete_owned_collection(doomed)
         mock_plex.owned_collections()
 
         assert movies.collections.call_count == 2

@@ -18,6 +18,7 @@ import {
   DepartedBadge,
   SharingUntouchedBadge,
 } from "@/components/user-badges";
+import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -47,7 +48,7 @@ import { accountHasProblem, accountSummary } from "@/lib/privacy-grid";
 import { profileName, restrictedTitle, USER_TYPE_LABEL } from "@/lib/user-profile";
 import { profileBlocksRows, userState, type UserState } from "@/lib/user-state";
 import type { AccountPrivacy, Collection, PrivacyStatus, RowSources, User } from "@/lib/types";
-import { capitalise, formatDate, plural, timeAgo } from "@/lib/format";
+import { capitalise, formatDate, plural, timeAgo, people } from "@/lib/format";
 import { dayTime } from "@/lib/when";
 import { coarseHitArea } from "@/lib/hit-area";
 import {
@@ -989,16 +990,16 @@ export function UsersPage() {
             />
               <label className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">
                 Sort by
-                <select
+                <Select
                   aria-label="Sort users"
                   value={sort}
                   onChange={(event) => setSort(event.target.value)}
-                  className="h-9 rounded-md border bg-background px-2 text-sm text-foreground"
+                  className="w-auto px-2 text-foreground"
                 >
                   <option value="name">Name A-Z</option>
                   <option value="history">Most watch history</option>
                   <option value="last-run">Last run</option>
-                </select>
+                </Select>
               </label>
             </div>
             <div role="group" aria-label="User list controls" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 text-xs text-muted-foreground">
@@ -1027,7 +1028,7 @@ export function UsersPage() {
                 ) : (
                   <Button size="sm" variant="outline" onClick={() => setSelecting(true)} title="Pick people to pause or resume together">Select people</Button>
                 )}
-                <p role="status">Showing {visibleUsers.length} of {plural(list.length, "person", "people")}</p>
+                <p role="status">Showing {visibleUsers.length} of {people(list.length)}</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {/* Beside the people it is about, not in a Settings section: "is everyone's row actually

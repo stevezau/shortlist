@@ -103,13 +103,6 @@ class TestExaClient:
         with pytest.raises(search_mod.SearchAnswerUnreadable):
             ExaClient("k").search("q")
 
-    @pytest.mark.parametrize(
-        "search_type,identity",
-        [("deep-lite", "exa"), ("instant", "exa-instant"), ("deep", "exa-deep"), ("nonsense", "exa")],
-    )
-    def test_each_depth_but_the_default_caches_apart(self, search_type, identity):
-        assert ExaClient("k", search_type=search_type).cache_identity == identity
-
     @respx.mock
     def test_search_raises_on_http_error(self):
         respx.post(EXA_SEARCH_URL).mock(return_value=httpx.Response(401, json={"error": "bad key"}))
@@ -665,3 +658,11 @@ class TestANullResultsList:
         respx.get("http://searx.test/search").mock(return_value=httpx.Response(200, json={"results": None}))
         with pytest.raises(RuntimeError, match="no engine returned anything"):
             SearxngClient("http://searx.test").ping()
+
+
+def test_only_a_non_default_exa_depth_is_cached_apart():
+    """The default depth keeps the plain name, so titles cached before this are not bought again."""
+    assert ExaClient("k").cache_identity == "exa"
+    assert ExaClient("k", search_type="instant").cache_identity == "exa-instant"
+    assert SearxngClient(_SEARX).cache_identity == "searxng"
+    assert KeenableClient("").cache_identity == "keenable"

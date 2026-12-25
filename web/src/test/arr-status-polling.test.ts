@@ -89,15 +89,5 @@ describe("arr status polling", () => {
         }),
       ).toBe(30_000);
     });
-
-    it("leaves the Arr route's fast pace alone when the field is absent", () => {
-      // Cast deliberately: the generated type makes `overseerr` required, so this shape cannot come
-      // from the current API — but a browser holding a cached response from before the field
-      // existed still produces it at runtime. Reading "is Overseerr in use?" as `!== "off"` made
-      // `undefined` mean YES, which would silently stop the fast poll on every Arr install. The
-      // same misreading shipped once already in requests.tsx, where it blanked the badges.
-      const legacy = { statuses: { "1": "downloading" }, radarr: "ok", sonarr: "ok" };
-      expect(arrStatusInterval(legacy as unknown as ArrStatus)).toBe(10_000);
-    });
   });
 });

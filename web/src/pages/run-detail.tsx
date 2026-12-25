@@ -21,6 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, apiUrl } from "@/lib/api";
+import { themedName } from "@/lib/collections";
 import {
   formatDate,
   runStatusLabel,
@@ -219,7 +220,7 @@ function RunDetailView({ runId }: { runId: number }) {
   // skipped has no `row_title` anywhere in its results, so without this the tree would show slugs.
   const collectionsQuery = useCollections();
   const rowTitles = Object.fromEntries(
-    (collectionsQuery.data ?? []).map((row) => [row.slug, row.name]),
+    (collectionsQuery.data ?? []).map((row) => [row.slug, themedName(row, row.name)]),
   );
 
   // The activity log: seed from the server's in-memory buffer, then top it up live from the SSE
@@ -409,7 +410,7 @@ function RunDetailView({ runId }: { runId: number }) {
                 stays on both: the rows and the log are two views of the detail, not of the result.
                 Stats are only final once a run ends; while it is live the progress above says why
                 it is taking the time it is. */}
-            {run.finished_at && <RunStatTiles run={run} />}
+            {run.finished_at && <RunStatTiles run={run} displayName={displayName} />}
             {run.finished_at && <RunPrivacyCallout run={run} displayName={displayName} />}
             {run.finished_at && (
               <RunSlowPlexCallout found={run.stats.slow_smart_collections} />

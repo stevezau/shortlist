@@ -113,6 +113,16 @@ describe("the desktop rail toggle", () => {
     expect(screen.getByRole("link", { name: "Rows" })).toHaveTextContent("Rows");
   });
 
+  it("tells fixed elements how wide the sidebar is, so they centre on the page beside it", async () => {
+    const { container } = renderShell();
+    const width = () =>
+      (container.querySelector('[style*="--sidebar-width"]') as HTMLElement).style.getPropertyValue("--sidebar-width");
+
+    expect(width()).toBe("15rem");
+    await userEvent.click(await screen.findByRole("button", { name: "Collapse sidebar" }));
+    expect(width()).toBe("4rem");
+  });
+
   it("renders folded on the first paint when the choice was stored", () => {
     localStorage.setItem(KEY, "1");
     renderShell();

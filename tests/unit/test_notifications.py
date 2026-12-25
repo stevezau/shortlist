@@ -628,6 +628,38 @@ class TestBuildNotifications:
         assert any(n["id"] == "runs-paused" for n in notif.build_notifications(session, store, "1.0.0"))
 
 
+class TestSourcesFailed:
+    @staticmethod
+    def _run(session, run_id: int, stats: dict, *, minutes_ago: int) -> None:
+        finished = datetime.now(UTC) - timedelta(minutes=minutes_ago)
+        session.add(
+            Run(id=run_id, status="ok", trigger="manual", started_at=finished, finished_at=finished, stats=stats)
+        )
+        session.commit()
+
+    def test_names_each_failed_source_and_how_many_people_it_failed_for(self, session):
+        self._run(session, 1, {"failed_sources": {"trakt": 1, "llm_web": 12}}, minutes_ago=5)
+
+        alert = notif._sources_failed(session)
+
+        assert alert["id"] == "sources-failed-1"
+        assert alert["severity"] == "warning"
+        assert "• AI web search: 12 people\n• Trakt: 1 person" in alert["body"]
+        assert alert["action_url"] == "/runs/1"
+
+    def test_a_later_run_that_searched_with_no_failure_clears_it(self, session):
+        self._run(session, 1, {"failed_sources": {"llm_web": 3}}, minutes_ago=60)
+        self._run(session, 2, {"failed_sources": {}}, minutes_ago=5)
+
+        assert notif._sources_failed(session) is None
+
+    def test_a_run_that_searched_for_nobody_leaves_it_standing(self, session):
+        self._run(session, 1, {"failed_sources": {"llm_web": 3}}, minutes_ago=60)
+        self._run(session, 2, {"users_ok": 0}, minutes_ago=5)
+
+        assert notif._sources_failed(session)["id"] == "sources-failed-1"
+
+
 class TestRowsWeCannotHide:
     """Plex refuses a hide-list for a managed account with a parental profile. Shortlist skipped those
     accounts assuming they see nothing — true of `little_kid`, false of `older_kid` (measured on a real

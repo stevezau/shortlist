@@ -821,6 +821,7 @@ class TestConverge:
 
         report = self._run(ctx, [exploding], promoted=set())  # must not raise
         assert report.converged == []
+        assert report.converge_failures == 1, "the run has to say the row was not checked"
 
 
 class TestOrphanDeletion:
@@ -1089,7 +1090,7 @@ class TestConvergeRecordsEachRowItTouched:
 
         report = self._run(ctx, row, known={100: "steve"}, may_delete=True, dry_run=dry_run)
 
-        deletes = [] if dry_run else [plex_call.delete_owned_collection(row, "shortlist")]
+        deletes = [] if dry_run else [plex_call.delete_owned_collection(row)]
         assert ctx.plex.method_calls == [plex_call.sections(), *deletes]
         row.visibility.assert_not_called()
         assert report.orphans_removed == ["Shortlist_ghost"]

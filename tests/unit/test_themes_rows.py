@@ -13,12 +13,29 @@ from loguru import logger
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine.context import EngineContext
 from shortlist.engine.delivery import row_marker
-from shortlist.engine.models import EngineConfig, MediaType, OverTime, Pick, RowLimits, RowOverride, RowSpec, TitleKey
-from shortlist.engine.picker import sanitise_ai_reason
+from shortlist.engine.models import (
+    EngineConfig,
+    MediaType,
+    OverTime,
+    Pick,
+    RowLimits,
+    RowOverride,
+    RowSpec,
+    Seed,
+    TitleKey,
+)
+from shortlist.engine.picker import sanitise_ai_reason, theme_reason
 from shortlist.engine.placeholders import needs_a_run, uses_theme
 from shortlist.engine.rows import RowPolicy, _rating_key_resolver, _rows_as_seen_by, effective_row_sources, row_recipe
 from shortlist.engine.themes import ThemeCollection, ThemePick, ThemeSpec, load_theme, theme_content_hash
-from tests.conftest import MemorySnapshotStore, fake_media_item, make_profile, make_watched, plextv_user
+from tests.conftest import (
+    MemorySnapshotStore,
+    fake_media_item,
+    make_candidate,
+    make_profile,
+    make_watched,
+    plextv_user,
+)
 from tests.db_helpers import create_schema, disposing_engine
 
 TAG = 555
@@ -294,7 +311,8 @@ class TestTheRow:
         report = pipeline_mod.run(ctx, _people())
 
         elf = next(p for p in _picks(report, "sarah", "ai-twists") if p.tmdb_id == 30)
-        assert len(elf.reason) == 160 and elf.reason.endswith("…")
+        assert len(elf.reason) <= 160
+        assert elf.reason.endswith("… · Fits Twist endings")
 
 
 class TestTheRunLogNamesTheRow:
@@ -355,9 +373,37 @@ class TestASharedRowWithATheme:
         assert shared.picks == []
 
 
+class TestThemeReasonLength:
+    def test_a_seeded_pick_keeps_the_whole_hook_when_the_ai_line_is_long(self):
+        seed = Seed(1, "Arrival", MediaType.MOVIE)
+        candidate = make_candidate(30, "Elf", seeds=[seed])
+
+        reason = theme_reason(candidate, "Twist endings", "word " * 100)
+
+        assert len(reason) <= 160
+        assert reason.endswith("… · Fits Twist endings, like Arrival, which you watched")
+
+    def test_a_hook_with_no_room_left_for_the_ai_line_stands_alone(self):
+        seed = Seed(1, "A" * 110, MediaType.MOVIE)
+        candidate = make_candidate(30, "Elf", seeds=[seed])
+
+        reason = theme_reason(candidate, "Twist endings", "word " * 100)
+
+        assert reason == f"Fits Twist endings, like {'A' * 110}, which you watched"
+
+    def test_a_hook_longer_than_the_limit_is_itself_cut(self):
+        candidate = make_candidate(30, "Elf", seeds=[Seed(1, "A" * 200, MediaType.MOVIE)])
+
+        reason = theme_reason(candidate, "Twist endings", None)
+
+        assert len(reason) == 160 and reason.endswith("…")
+
+
 class TestAiReasonText:
     def test_markdown_braces_and_newlines_are_stripped(self):
-        assert sanitise_ai_reason("**Bold** `code` # head\n\n[link](x) {top_seed}") == "Bold code head link(x) top_seed"
+        assert (
+            sanitise_ai_reason("**Bold** `code` # head\n\n[link](x) {top_seed}") == "Bold code head link (x) top seed"
+        )
 
 
 class TestTheName:
@@ -404,7 +450,7 @@ class TestAnAiRowNeverRequests:
 
         pipeline_mod.run(ctx, _people())
 
-        wanted = {row.slug: {tmdb_id for tmdb_id, _media in row.demand} for row in captured["demand"]}
+        wanted = {row.slug: {tmdb_id for _media, tmdb_id in row.demand} for row in captured["demand"]}
         assert wanted == {"plain": {77}}
 
 
@@ -419,7 +465,7 @@ class TestOtherRowsClaimAThemedTitle:
             def find_owned_collections(self, section, label):
                 return [ai_collection] if section.key == tv.key else []
 
-            def delete_owned_collection(self, collection, prefix):
+            def delete_owned_collection(self, collection):
                 deleted.append(collection.title)
 
             def sections(self):
@@ -1081,6 +1127,7 @@ class TestAnAiRowLeavesLibrariesItsThemeDropped:
         def removes_the_tv_copy(*_args, **kwargs):
             if any(section.key == "2" for section in kwargs["sections"]):
                 kwargs["removed_in"].append("2")
+            return kwargs["removed_in"]
 
         with patch("shortlist.engine.rows.remove_row", side_effect=removes_the_tv_copy) as removal:
             report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])

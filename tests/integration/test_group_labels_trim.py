@@ -149,7 +149,7 @@ def _run_step(
     """Verify and trim as a run does. `after_read` changes the server once the engine has read its rows."""
     roster = {u.id: u for u in ctx.plextv.list_users()}
     ctx.plex.invalidate_collections_cache()
-    owned = ctx.plex.owned_collections("shortlist")
+    owned = ctx.plex.owned_collections()
     if after_read is not None:
         after_read()
     return group_labels.verify_and_trim(ctx, profiles, roster, owned, row_groups_of(owned.values()), report)
@@ -1121,7 +1121,7 @@ class TestAMarkedRowThatReadsUnlabelledGivesNoCredit:
         _add_unlabelled_row_of(world, 202)
         ctx = world.ctx()
         ctx.plex.invalidate_collections_cache()
-        owned = ctx.plex.owned_collections("shortlist")
+        owned = ctx.plex.owned_collections()
 
         assert group_labels._exposed(ctx, world.profile(201), owned) == [9102]
         assert group_labels._exposed(ctx, world.profile(202), owned) == []
@@ -1177,7 +1177,7 @@ class TestAFirstRowCreatedMidRunIsCreditedEarly:
             world.state.users[account_id].filters.update({"filterMovies": enforced, "filterTelevision": enforced})
         world.state.collections.pop(ROW_KEYS[202])
         ctx.plex.invalidate_collections_cache()
-        start_rows = ctx.plex.owned_collections("shortlist")
+        start_rows = ctx.plex.owned_collections()
         start_marked = pipeline._marked_or_none(ctx)
         section = ctx.plex.sections()[0]
         collection = ctx.plex.create_collection(section, "Row of mike" + row_marker(202), section.all(maxresults=1))
@@ -1251,9 +1251,9 @@ class TestARowThatAppearsDuringDeliveryIsSweptBeforeTheMerge:
         real_delete = PlexClient.delete_owned_collection
         real_put = PlexTvClient.update_user_filters
 
-        def delete(self, collection, label_prefix):
+        def delete(self, collection):
             events.append("delete")
-            return real_delete(self, collection, label_prefix)
+            return real_delete(self, collection)
 
         def put(self, plex_account_id, fields):
             events.append("filter write")

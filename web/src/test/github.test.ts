@@ -54,6 +54,13 @@ describe("githubIssueSnippet", () => {
     expect(snippet).toContain("TMDB 401 Unauthorized");
   });
 
+  it("names a shared row as a row, not a user", () => {
+    const snippet = githubIssueSnippet(makeRun(), makeResult({ slug: "popular" }), "shared");
+
+    expect(snippet).toContain("- Row: popular");
+    expect(snippet).not.toContain("- User:");
+  });
+
   it("marks a dry-run in the run line", () => {
     const snippet = githubIssueSnippet(
       makeRun({ dry_run: true }),

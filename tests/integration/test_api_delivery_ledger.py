@@ -37,7 +37,7 @@ class TestDeliveryLedger:
             for title, lbl, key, *library in collections
             if lbl == label and (library or [MOVIES.key]) == [s.key]
         ]
-        plex.delete_owned_collection.side_effect = lambda c, prefix: deleted.append((c.title, c.ratingKey))
+        plex.delete_owned_collection.side_effect = lambda c: deleted.append((c.title, c.ratingKey))
         ctx = SimpleNamespace(plex=plex, config=EngineConfig())
         monkeypatch.setattr(client.app.state.run_service, "build_context", lambda **kw: ctx)
         return deleted

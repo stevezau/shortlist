@@ -51,6 +51,7 @@ from shortlist.engine.models import (
     SlowSmartCollection,
     WatchedItem,
     is_group_label,
+    owner_labels,
 )
 from shortlist.engine.threads import map_in_context
 from shortlist.engine.watch_replica import ItemState, OpKind, WatchState, WriteOp
@@ -187,16 +188,6 @@ def _is_ours_by_title(title: str) -> bool:
 
 def _label_names(collection: Collection) -> list[str]:
     return [tag.tag for tag in collection.labels if tag is not None]
-
-
-def owner_labels(names: Iterable[str], prefix: str = LABEL_PREFIX) -> list[str]:
-    """Every label among ``names`` that makes a collection one person's (or one shared) row of ours.
-
-    ``{prefix}_`` with the underscore (rule 4): the constant ``shortlist`` label and the ``shortlistgroup_``
-    labels name no owner. All of them, because a collection can carry more than one.
-    """
-    wanted = f"{prefix}_".lower()
-    return [name for name in names if name.lower().startswith(wanted)]
 
 
 def _rating_key(collection: Collection) -> int:
@@ -1441,7 +1432,7 @@ class PlexClient:
 
         return sorted(found.values(), key=closeness)[:limit]
 
-    def owned_collections(self, label_prefix: str = "shortlist") -> dict[str, OwnedRow]:
+    def owned_collections(self) -> dict[str, OwnedRow]:
         """Map slug -> OwnedRow for every shortlist-owned collection, across every library.
 
         The PMS is the source of truth for label casing (Plex title-cases new labels) and for
@@ -1454,8 +1445,8 @@ class PlexClient:
         for section in self.sections():
             for collection in self._section_collections(section):
                 names = _label_names(collection)
-                for label in owner_labels(names, label_prefix):
-                    slug = label[len(label_prefix) + 1 :].lower()
+                for label in owner_labels(names):
+                    slug = label[len(LABEL_PREFIX) + 1 :].lower()
                     row = owned.setdefault(slug, OwnedRow(label=label))
                     row.rating_keys.append(_rating_key(collection))
                     row.section_types.add(section.type)
@@ -1506,7 +1497,7 @@ class PlexClient:
                 if account is not None:
                     yield collection, account
 
-    def list_owned_collections(self, label_prefix: str = "shortlist") -> list[dict]:
+    def list_owned_collections(self) -> list[dict]:
         """Every shortlist-owned collection currently on the server — one entry each (NOT collapsed by
         slug), for a cleanup audit. Read-only, and read from Plex, so it lists rows even for users or rows
         no longer in the database (exactly the drift a cleanup needs to catch). Returns one
@@ -1515,7 +1506,7 @@ class PlexClient:
         out: list[dict] = []
         for section in self.sections():
             for collection in self._section_collections(section):
-                label = next(iter(owner_labels(_label_names(collection), label_prefix)), "")
+                label = next(iter(owner_labels(_label_names(collection))), "")
                 if not label and not has_marker(collection.title):
                     continue
                 out.append(
@@ -1528,7 +1519,7 @@ class PlexClient:
                 )
         return out
 
-    def confirm_unlabelled(self, collection: Collection, label_prefix: str = "shortlist") -> bool:
+    def confirm_unlabelled(self, collection: Collection) -> bool:
         """Re-read ONE collection straight from the PMS and report whether it really has no label.
 
         The guard on the only destructive decision Shortlist makes from a label read. A real PMS does
@@ -1544,7 +1535,7 @@ class PlexClient:
         sweep would delete all of them and the run would report success.
 
         So before deleting, ask the server again, explicitly. Returns True only when a fresh read
-        still shows no ``{label_prefix}_*`` label. A failed re-read returns False — refusing to
+        still shows no ``{LABEL_PREFIX}_*`` label. A failed re-read returns False — refusing to
         delete on an unreadable answer is the whole point.
         """
         try:
@@ -1556,9 +1547,9 @@ class PlexClient:
                 type(e).__name__,
             )
             return False
-        return not owner_labels(_label_names(collection), label_prefix)
+        return not owner_labels(_label_names(collection))
 
-    def owned_row_surfaces(self, label_prefix: str = "shortlist", *, flags: bool = True) -> list[dict]:
+    def owned_row_surfaces(self, *, flags: bool = True) -> list[dict]:
         """Every Shortlist collection with the surfaces it is CURRENTLY claiming. Read-only.
 
         The answer to a question nothing in the app could previously ask. ``promotedToOwnHome`` is the
@@ -1579,7 +1570,7 @@ class PlexClient:
         out: list[dict] = []
         for section in self.sections():
             for collection in self._section_collections(section):
-                label = next(iter(owner_labels(_label_names(collection), label_prefix)), None)
+                label = next(iter(owner_labels(_label_names(collection))), None)
                 marked = has_marker(collection.title)
                 if label is None and not marked:
                     continue
@@ -1841,7 +1832,7 @@ class PlexClient:
             return True
         if not labels <= {LABEL_PREFIX} or not is_sentinel_title(collection.title):
             return False
-        if not self.confirm_unlabelled(collection, LABEL_PREFIX):
+        if not self.confirm_unlabelled(collection):
             return False
         reread = {name.lower() for name in _label_names(collection)}
         return reread <= {LABEL_PREFIX} or group_zero <= reread
@@ -1978,7 +1969,6 @@ class PlexClient:
         self,
         section: LibrarySection,
         *,
-        label_prefix: str,
         sequence: list[tuple[str, object]],
         dry_run: bool = False,
         attempts: int = _HUB_ORDER_ATTEMPTS,
@@ -2017,11 +2007,7 @@ class PlexClient:
         Writes NOTHING when the shelf already matches: the comparison happens before any move, so a
         settled shelf costs one read.
         """
-        owned = [
-            c
-            for c in self._section_collections(section)
-            if has_marker(c.title) or owner_labels(_label_names(c), label_prefix)
-        ]
+        owned = [c for c in self._section_collections(section) if has_marker(c.title) or owner_labels(_label_names(c))]
         key_by_title = {c.title: c.ratingKey for c in owned}
         owned_keys = {c.ratingKey for c in owned}
         title_by_key = {c.ratingKey: c.title for c in owned}
@@ -2350,18 +2336,18 @@ class PlexClient:
         """
         return self._server.fetchItem(collection.key)  # a GET: the session's own Retry covers it
 
-    def delete_owned_collection(self, collection: Collection, label_prefix: str) -> None:
+    def delete_owned_collection(self, collection: Collection) -> None:
         """Delete a collection only if it is provably ours (Kometa coexistence, plex-safety rule 4).
 
-        Ownership is proven by EITHER a ``{label_prefix}_*`` label OR Shortlist's invisible 64-char
+        Ownership is proven by EITHER a ``{LABEL_PREFIX}_*`` label OR Shortlist's invisible 64-char
         title marker. The marker case matters for an ORPHAN — a per-user row whose label write never
         landed after an interrupted run: with no label, no ``label!=`` share filter can hide it, so it
         leaks to every user, and a label-only check would refuse to clean it up. The marker (a
         64-char zero-width suffix no other tool produces) still identifies it as ours."""
-        labelled = bool(owner_labels(_label_names(collection), label_prefix))
+        labelled = bool(owner_labels(_label_names(collection)))
         if not labelled and not has_marker(collection.title):
             raise PermissionError(
-                f"refusing to delete {collection.title!r}: no {label_prefix}_* label, so it is not ours"
+                f"refusing to delete {collection.title!r}: no {LABEL_PREFIX}_* label, so it is not ours"
             )
         self._delete(collection)
 
@@ -3375,8 +3361,8 @@ class PlexClient:
             tmdb_id=tmdb_id,
             year=int(year) if year else None,
             rating_key=int(el.get("ratingKey")) if el.get("ratingKey") else None,
-            # Episodes watched is the frequency signal for a show — a 50-episode binge weighs like 50
-            # movie plays (see WatchedItem.watch_count). Floor at 1: a show whose watched episodes were
+            # Episodes watched is how much of a show they watched, as play count is for a film: the taste
+            # profile reads it, a seed's weight (recency alone) does not. Floor at 1: a show whose watched episodes were
             # deleted reads 0 here, and is still one show they watched (issue #173). Its own `viewCount`
             # counts plays, not episodes, so it must not stand in for the episode count.
             watch_count=max(1, viewed_leaf_count),
@@ -3434,7 +3420,7 @@ def _delete_stray_create(
         for collection in section.collections():
             if _rating_key(collection) in before or collection.title != title:
                 continue
-            if not plex.confirm_unlabelled(collection, LABEL_PREFIX):
+            if not plex.confirm_unlabelled(collection):
                 continue
             delete(collection)
             logger.warning(

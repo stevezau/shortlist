@@ -1,7 +1,9 @@
 import json
 from dataclasses import replace
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
+import anthropic
 import httpx
 import pytest
 
@@ -13,6 +15,7 @@ from shortlist.engine.candidates import (
     LLM_WEB_K,
     WEB_SEARCH_CACHE_TTL_S,
     GatherStats,
+    NoWorkingSource,
     _web_search_capable,
     filter_candidates,
     gather_candidates,
@@ -21,12 +24,14 @@ from shortlist.engine.candidates import (
 )
 from shortlist.engine.clients.search import SearchAnswerUnreadable, SearchResult, TitleCandidate
 from shortlist.engine.curator import NullCurator
+from shortlist.engine.curator.anthropic import AnthropicCurator
 from shortlist.engine.curator.base import parse_web_titles, try_parse_web_titles
 from shortlist.engine.models import MAX_ROW_SIZE, MediaType, Seed
 from shortlist.engine.web_guidance import Guidance
 from tests.conftest import make_candidate
 from tests.unit.candidates_support import (
     DictCache,
+    FakeCurator,
     FakeExtractingSearch,
     FakeSnippetSearch,
     NativeCurator,
@@ -52,6 +57,10 @@ class _FakeTrakt:
     def related(self, tmdb_id, media_type):
         self.calls.append((tmdb_id, media_type))
         return self._items
+
+
+def _anthropic_down() -> anthropic.APIConnectionError:
+    return anthropic.APIConnectionError(request=httpx.Request("POST", "https://api.anthropic.test"))
 
 
 def _ranked(items: list[dict], affinity: float = 1.0) -> list[tuple[dict, float]]:
@@ -116,10 +125,10 @@ class TestGatherCandidates:
         }
         trakt = _FakeTrakt([{"tmdb_id": 42, "title": "Both", "year": 2020, "genres": []}])
 
-        class _WebCurator:
+        class _WebCurator(FakeCurator):
             supports_native_web_search = True
 
-            def recommend_web(self, profile, seeds, k, *, guidance=None):
+            def recommend_web(self, profile, seeds, k, *, guidance=None, taste=None):
                 return [{"title": "Both", "year": 2020, "media": "movie"}]
 
         pool = gather_candidates(
@@ -136,6 +145,27 @@ class TestGatherCandidates:
         assert both.overview == "A synopsis."  # the synopsis folds on the same rule, for the same reason
         assert both.language == "ja"  # an unknown "" would be judged preferred by the request gate
         assert both.sources == {"trakt", "llm_web"}  # one candidate, owned by both
+
+    def test_a_title_trakt_found_first_takes_tmdbs_rating_votes_year_and_genres(self, mock_tmdb):
+        """`merge()` has no rating to give, so the request gate would refuse the title on 0.0 from 0 votes."""
+        mock_tmdb.suggestions.side_effect = lambda tid, mt: _ranked([])
+        mock_tmdb.genre_names.return_value = {18: "Drama"}
+        mock_tmdb.search.side_effect = lambda title, mt, year=None: {
+            "id": 42,
+            "title": "Both",
+            "genre_ids": [18],
+            "release_date": "2021-03-01",
+            "vote_average": 8.0,
+            "vote_count": 500,
+        }
+        trakt = _FakeTrakt([{"tmdb_id": 42, "title": "Both", "year": 2020, "genres": ["drama"]}])
+        curator = NativeCurator([{"title": "Both", "year": 2020, "media": "movie"}])
+
+        (both,) = gather_candidates(
+            mock_tmdb, [seed(1)], sources=["trakt", "llm_web"], trakt=trakt, curator=curator, profile=web_profile()
+        )
+
+        assert (both.rating, both.vote_count, both.year, both.genres) == (8.0, 500, 2021, ["Drama"])
 
     def test_genre_map_fetched_once_per_media_type(self, mock_tmdb):
         mock_tmdb.suggestions.side_effect = lambda tid, mt: _ranked(
@@ -223,10 +253,10 @@ class TestGatherCandidates:
         }
         mock_tmdb.search.side_effect = lambda title, mt, year=None: resolved.get(title)
 
-        class _WebCurator:
+        class _WebCurator(FakeCurator):
             supports_native_web_search = True
 
-            def recommend_web(self, profile, seeds, k, *, guidance=None):
+            def recommend_web(self, profile, seeds, k, *, guidance=None, taste=None):
                 return [
                     {"title": "Real Film", "year": 2022, "media": "movie"},
                     {"title": "Real Show", "year": 2019, "media": "show"},
@@ -881,26 +911,6 @@ class TestPerTitleWebSearchCache:
         # Cached by (provider, media, tmdb_id) — see test_switching_backends_does_not_reuse... below.
         assert set(cache.store) == {"websearch2:exa:movie:1", "websearch2:exa:movie:2"}
 
-    def test_changing_the_search_depth_does_not_reuse_the_other_depths_results(self, mock_tmdb):
-        self._tmdb(mock_tmdb)
-        cache = DictCache()
-        for identity in ("exa", "exa-instant"):
-            search = FakeExtractingSearch([make_result("Result", "text")], extracted("Silo"))
-            search.cache_identity = identity
-            gather_candidates(
-                mock_tmdb,
-                [seed(1, "Dune")],
-                sources=["llm_web"],
-                curator=TextCurator("[]"),
-                profile=web_profile(),
-                search=search,
-                web_search_mode="exa",
-                web_search_cache=cache,
-            )
-            assert len(search.queries) == 1, f"{identity} was served another depth's entry"
-
-        assert len(cache.store) == 2
-
     def test_switching_backends_does_not_reuse_the_other_backends_cached_results(self, mock_tmdb):
         """The cache key must carry the PROVIDER, or a switch is invisible until the entries expire.
 
@@ -925,6 +935,27 @@ class TestPerTitleWebSearchCache:
         )
         assert searxng.queries, "SearXNG must run its own search, not inherit Exa's cached page"
         assert "websearch2:searxng:movie:1" in exa_cached.store
+
+    def test_a_changed_search_depth_does_not_reuse_what_the_old_depth_found(self, mock_tmdb):
+        mock_tmdb.genre_names.return_value = {}
+        cache = _DictCache()
+        instant = FakeExtractingSearch(titles=extracted("Old"), name="exa")
+        instant.cache_identity = "exa-instant"
+        deep = FakeExtractingSearch(titles=extracted("New"), name="exa")
+
+        for search in (instant, deep):
+            gather_candidates(
+                mock_tmdb,
+                [seed(1)],
+                sources=["llm_web"],
+                curator=NullCurator(),
+                profile=web_profile(),
+                search=search,
+                web_search_mode="exa",
+                web_search_cache=cache,
+            )
+
+        assert len(instant.queries) == len(deep.queries) == 1
 
     def test_each_backend_is_asked_for_its_own_result_depth(self, mock_tmdb):
         """SearXNG is free and returns thin snippets, so it pulls a wider page than Exa — the engine
@@ -1276,6 +1307,54 @@ class TestFilterCandidates:
         }
 
 
+class TestAnAiThatDoesNotAnswer:
+    """A dead provider must not read as a source that found nothing."""
+
+    def _curator(self):
+        curator = AnthropicCurator("key")
+        curator._client = MagicMock()
+        curator._client.messages.create.side_effect = _anthropic_down()
+        return curator
+
+    def test_the_searchs_own_titles_go_out_and_the_trace_says_the_ai_did_not_answer(self, mock_tmdb):
+        mock_tmdb.genre_names.return_value = {}
+        mock_tmdb.search.return_value = {"id": 5, "title": "Exa Pick", "genre_ids": [], "vote_average": 7.0}
+        stats = GatherStats()
+
+        pool = gather_candidates(
+            mock_tmdb,
+            [seed(1)],
+            sources=["llm_web"],
+            curator=self._curator(),
+            profile=web_profile(),
+            search=FakeExtractingSearch(titles=extracted("Exa Pick")),
+            web_search_mode="exa",
+            stats=stats,
+        )
+
+        assert [c.title for c in pool] == ["Exa Pick"]
+        assert stats.trace["web"]["ai_error"] == "APIConnectionError"
+        (source,) = stats.trace["sources"]
+        assert source["status"] == "ok" and "APIConnectionError" in source["detail"]
+
+    @pytest.mark.parametrize("mode", ["native", "searxng"])
+    def test_with_no_titles_to_fall_back_on_the_source_has_failed(self, mock_tmdb, mode):
+        mock_tmdb.genre_names.return_value = {}
+
+        with pytest.raises(NoWorkingSource) as failed:
+            gather_candidates(
+                mock_tmdb,
+                [seed(1)],
+                sources=["llm_web"],
+                curator=self._curator(),
+                profile=web_profile(),
+                search=FakeSnippetSearch([make_result("Best of 2021", "text")]),
+                web_search_mode=mode,
+            )
+
+        assert failed.value.sources == {"llm_web"}
+
+
 class TestGatherStats:
     """gather_candidates folds the AI candidate sources' token/Exa spend into a passed-in GatherStats.
 
@@ -1293,11 +1372,11 @@ class TestGatherStats:
             "vote_average": 8.0,
         }
 
-        class _C:
+        class _C(FakeCurator):
             supports_native_web_search = True
             last_tokens = 0
 
-            def recommend_web(self, profile, seeds, k, *, guidance=None):
+            def recommend_web(self, profile, seeds, k, *, guidance=None, taste=None):
                 self.last_tokens = 321
                 self.last_output_tokens = 21
                 return [{"title": "Native Pick", "year": 2020, "media": "movie"}]
@@ -1320,7 +1399,7 @@ class TestGatherStats:
         }
         search = FakeExtractingSearch([make_result("Best of 2021", "Exa Pick")], extracted("Exa Pick"))
 
-        class _C:
+        class _C(FakeCurator):
             supports_native_web_search = False
             last_tokens = 0
 
@@ -1346,40 +1425,35 @@ class TestGatherStats:
 
     def test_native_web_records_no_tokens_when_the_call_fails_after_an_earlier_one(self, mock_tmdb):
         mock_tmdb.genre_names.return_value = {}
-
-        class _C:
-            supports_native_web_search = True
-            # Left over from this thread's PREVIOUS person. Every provider's error path returns without
-            # touching `last_tokens` (pinned in test_curator.py), so reading it after a failed call used
-            # to bill that earlier call a second time.
-            last_tokens = 7800
-            last_output_tokens = 600
-
-            def recommend_web(self, profile, seeds, k, *, guidance=None):
-                return []  # the provider's own degrade-on-error shape
+        curator = AnthropicCurator("key")
+        # This thread's previous call, another person's: the counts are one value per thread, not per curator.
+        curator.last_tokens = 7800
+        curator.last_output_tokens = 600
+        curator._client = MagicMock()
+        curator._client.messages.create.side_effect = _anthropic_down()
 
         stats = GatherStats()
-        gather_candidates(mock_tmdb, [seed(1)], sources=["llm_web"], curator=_C(), profile=web_profile(), stats=stats)
+        with pytest.raises(NoWorkingSource):
+            gather_candidates(
+                mock_tmdb, [seed(1)], sources=["llm_web"], curator=curator, profile=web_profile(), stats=stats
+            )
         assert stats.tokens_by_source == {}
         assert stats.output_tokens == 0
 
     def test_exa_path_records_no_tokens_when_the_completion_fails_after_an_earlier_one(self, mock_tmdb):
         mock_tmdb.genre_names.return_value = {}
         search = FakeExtractingSearch([make_result("Best of 2021", "Exa Pick")], extracted("Exa Pick"))
-
-        class _C:
-            supports_native_web_search = False
-            last_tokens = 7800  # stale, as above
-
-            def complete(self, system, user):
-                return ""  # degrade-on-error
+        curator = AnthropicCurator("key")
+        curator.last_tokens = 7800  # stale, as above
+        curator._client = MagicMock()
+        curator._client.messages.create.side_effect = _anthropic_down()
 
         stats = GatherStats()
         gather_candidates(
             mock_tmdb,
             [seed(1)],
             sources=["llm_web"],
-            curator=_C(),
+            curator=curator,
             profile=web_profile(),
             search=search,
             web_search_mode="exa",
@@ -1568,11 +1642,11 @@ class TestTheWebSourceCanFillTheLargestRow:
         quiet_tmdb(mock_tmdb)
         seen: dict[str, int] = {}
 
-        class Curator:
+        class Curator(FakeCurator):
             supports_native_web_search = True
             last_tokens = 0
 
-            def recommend_web(self, profile, seeds, k, *, guidance=None):
+            def recommend_web(self, profile, seeds, k, *, guidance=None, taste=None):
                 seen["k"] = k
                 return []
 
@@ -1826,11 +1900,11 @@ class TestStructuredExtractionPath:
         """Native providers never see a candidate list at all, so this is their only guard."""
         self._tmdb(mock_tmdb)
 
-        class _Native:
+        class _Native(FakeCurator):
             supports_native_web_search = True
             last_tokens = 0
 
-            def recommend_web(self, profile, seeds, k, *, guidance=None):
+            def recommend_web(self, profile, seeds, k, *, guidance=None, taste=None):
                 return [
                     {"title": "Dune", "year": 2021, "media": "movie"},
                     {"title": "Mr. Robot", "year": 2015, "media": "show"},

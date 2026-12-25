@@ -351,7 +351,7 @@ class TestWatchedWindowCoverage:
                 session.commit()
                 user_id = user.id
 
-            cache = WatchCache(sessions)
+            cache = WatchCache()
             person = SimpleNamespace(username="sarah", slug="sarah")
             everything = [(1, "Newest", self._NOW), (2, "Older", self._NOW - 100)]
             self._mock_url(mock_plex)
@@ -1044,7 +1044,7 @@ class TestTheRecordedShowLibraryResponse:
 
         items = mock_plex.watched_titles("2", MediaType.SHOW, "TOK").items
         shows = {i.tmdb_id: (i.viewed_leaf_count, i.leaf_count) for i in items}
-        finished = watched_titles(set(), shows, 0.8)
+        finished = watched_titles(set(), shows)
 
         assert len(items) == 10
         assert len(finished) == 5, "five of ten started shows did not count as watched"

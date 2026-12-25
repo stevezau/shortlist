@@ -10,6 +10,7 @@ from shortlist.engine.candidates import GatherStats, gather_candidates
 from shortlist.engine.clients.search import SearchResult
 from shortlist.engine.history import ratings_policy
 from shortlist.engine.models import Candidate, MediaType, RowSpec, Seed, UserRunReport, WatchedItem
+from tests.unit.candidates_support import FakeCurator
 
 
 def make_result(title: str, text: str = "") -> SearchResult:
@@ -34,7 +35,8 @@ def _ranked(items: list[dict]) -> list[tuple[dict, float]]:
 
 class _FakeSearch:
     name = "exa"
-    cache_identity = name
+    cache_identity = "exa"
+    results_per_query = 10
 
     def __init__(self, results):
         self._results = results
@@ -45,7 +47,7 @@ class _FakeSearch:
         return self._results
 
 
-class _NonNativeCurator:
+class _NonNativeCurator(FakeCurator):
     """Ollama-shaped: no native web search, `complete` proposes from the Exa results."""
 
     supports_native_web_search = False

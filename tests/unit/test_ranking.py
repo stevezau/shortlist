@@ -363,15 +363,15 @@ class TestDiversifyBySeed:
 
 
 class TestWatchedTitles:
-    """The finished-title set: a movie you watched, or a show seen >= show_pct — but not a partway
+    """The finished-title set: a movie you watched, or a show past the engaged floor — but not a partway
     show or one with a new season."""
 
-    def _finished(self, movies, plays, episodes, pct=0.9):
+    def _finished(self, movies, plays, episodes):
         from shortlist.engine.rows import watched_titles
 
         # Plex gives per-show (viewed, total) counts; the old split plays/episodes dicts merge into that.
         watched_shows = {tid: (viewed, episodes.get(tid)) for tid, viewed in plays.items()}
-        return watched_titles(set(movies), watched_shows, pct)
+        return watched_titles(set(movies), watched_shows)
 
     def test_counts_finished_movies_and_shows_but_not_partial(self):
         # movie 1 watched; show 10 finished (9 of 10 eps); show 20 partway (2 of 10); show 30 well
@@ -392,24 +392,21 @@ class TestWatchedTitles:
         finished = self._finished(movies=set(), plays={10: 3}, episodes={})
         assert (10, MediaType.SHOW) in finished  # can't tell -> count as finished, don't re-recommend
 
-    def test_a_returning_show_watched_a_lot_but_under_the_fraction_still_counts(self):
-        # a large production server Gold Rush: 160 of 226 episodes = 71%, under show_pct — but 160 plays clearly
+    def test_a_returning_show_watched_a_lot_but_far_from_the_end_still_counts(self):
+        # a large production server Gold Rush: 160 of 226 episodes = far short of the end — but 160 plays clearly
         # means they're watching it, so the season-worth floor counts it as watched (was recommended).
         finished = self._finished(movies=set(), plays={40: 160}, episodes={40: 226})
         assert (40, MediaType.SHOW) in finished
 
     def test_a_lightly_sampled_show_is_still_a_fresh_pick(self):
-        # A handful of episodes of a big show: below both the fraction AND the floor -> recommendable.
-        # With _ENGAGED_EPISODES=3, need <3 plays to stay fresh: 2 of 226 is well below both bars.
+        # A handful of episodes of a big show: below the floor, so recommendable.
+        # With _ENGAGED_EPISODES=3, need <3 plays to stay fresh: 2 of 226 is well below it.
         finished = self._finished(movies=set(), plays={40: 2}, episodes={40: 226})
         assert (40, MediaType.SHOW) not in finished
 
-    def test_a_near_complete_short_show_is_finished_whatever_the_percentage(self):
-        # 8 of 9 episodes = 89%: caught up on a returning show (the newest ep just aired). At the 0.8
-        # default it counts as watched. With _ENGAGED_EPISODES lowered from 10 to 3 (issue #12), the
-        # floor (3) catches short shows early — 8 >= min(9*0.9, 3) = 3, so even at pct=0.9 it's finished.
-        assert (10, MediaType.SHOW) in self._finished(movies=set(), plays={10: 8}, episodes={10: 9}, pct=0.8)
-        assert (10, MediaType.SHOW) in self._finished(movies=set(), plays={10: 8}, episodes={10: 9}, pct=0.9)
+    def test_a_near_complete_short_show_is_finished(self):
+        # 8 of 9 episodes: caught up on a returning show whose newest episode just aired (issue #12).
+        assert (10, MediaType.SHOW) in self._finished(movies=set(), plays={10: 8}, episodes={10: 9})
 
 
 class TestWatchedCap:
@@ -513,7 +510,7 @@ class TestStartedShows:
         assert (11, MediaType.SHOW) not in started, "never opened — the only kind this row wants"
         assert (12, MediaType.SHOW) in started
         # The point of the flag: the normal filter lets the barely-started show straight through.
-        assert (10, MediaType.SHOW) not in watched_titles(set(), watched_shows, 0.8)
+        assert (10, MediaType.SHOW) not in watched_titles(set(), watched_shows)
 
     def test_a_show_with_an_unknown_episode_count_still_counts_as_started(self):
         from shortlist.engine.rows import started_shows
@@ -867,7 +864,7 @@ class TestPoolKeyMatchesPoolExclusions:
             report=MagicMock(),
             resolve=_rating_key_resolver({}),
         )
-        policy.watched_titles = watched_titles({949}, watched_shows, cfg.watched_show_pct)
+        policy.watched_titles = watched_titles({949}, watched_shows)
         policy.watched_shows = watched_shows
         policy.played_earlier = {50}  # a show whose watched episodes were deleted (#173)
 
@@ -908,10 +905,10 @@ class TestPoolKeyMatchesPoolExclusions:
 
         watched_shows = {10: (8, 8), 20: (1, 40), 30: (0, None)}
         stub = object.__new__(RowPolicy)
-        stub.watched_titles = watched_titles({949}, watched_shows, 0.8)
+        stub.watched_titles = watched_titles({949}, watched_shows)
         stub.watched_shows = watched_shows
         stub.played_earlier = {50}  # a show whose watched episodes were deleted (#173)
-        stub.cfg = SimpleNamespace(watched_pct=0.0, watched_show_pct=0.8)
+        stub.cfg = SimpleNamespace(watched_pct=0.0)
 
         zero_pct = stub.zero_pct_exclusions()
 

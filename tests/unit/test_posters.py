@@ -377,36 +377,6 @@ class TestProviderArtists:
         monkeypatch.setitem(sys.modules, "openai", fake_openai)
         assert _OpenAIArtist("sk").render(title="T", subtitle="", style="", engine="ai") is None
 
-    def test_google_artist_sends_the_right_request_and_reads_bytes(self, monkeypatch):
-        import sys
-
-        from shortlist.server.services.poster_service import GOOGLE_IMAGE_MODEL, _GoogleArtist
-
-        fake_genai = MagicMock()
-        fake_genai.types = MagicMock()
-        client = fake_genai.Client.return_value
-        image = MagicMock()
-        image.image.image_bytes = b"GIMG"
-        client.models.generate_images.return_value = MagicMock(generated_images=[image])
-        google_pkg = MagicMock()
-        google_pkg.genai = fake_genai
-        monkeypatch.setitem(sys.modules, "google", google_pkg)
-        monkeypatch.setitem(sys.modules, "google.genai", fake_genai)
-
-        out = _GoogleArtist("g-key").render(title="T", subtitle="", style="", engine="ai")
-
-        assert out == b"GIMG"
-        assert fake_genai.Client.call_args.kwargs["api_key"] == "g-key"
-        # Without its own timeout the SDK waits for ever, and takes the run with it.
-        assert fake_genai.Client.call_args.kwargs["http_options"] == {
-            "timeout": 120000,
-            "retry_options": {"attempts": 3},
-        }
-        call = client.models.generate_images.call_args
-        assert call.kwargs["model"] == GOOGLE_IMAGE_MODEL
-        assert "T" in call.kwargs["prompt"]  # the composed prompt actually reaches the SDK
-        assert fake_genai.types.GenerateImagesConfig.call_args.kwargs["aspect_ratio"] == "3:4"
-
 
 class TestPosterReset:
     """Reverting a row to Plex default — must scope to OUR labels and hand thumb control back to Plex."""

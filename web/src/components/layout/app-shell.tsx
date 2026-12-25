@@ -20,7 +20,7 @@ import {
   Users as UsersIcon,
   type LucideIcon,
 } from "lucide-react";
-import { Suspense } from "react";
+import { Suspense, type CSSProperties } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router";
 
 import { HomeWordmark } from "@/components/brand";
@@ -31,15 +31,16 @@ import { NotificationBell } from "@/components/layout/notification-bell";
 import { WhatsNewDialog } from "@/components/layout/whats-new-dialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api } from "@/lib/api";
+import { api, apiErrorMessage } from "@/lib/api";
 import { buildLabel, settingBool } from "@/lib/format";
 import { privacyNeedsAttention, usePrivacyGlance } from "@/lib/privacy-attention";
 import { useCollections, useSession, useSettings, useUsers, useVersion } from "@/lib/queries";
 import { clearCachedReports } from "@/lib/report-cache";
+import { useJobToasts } from "@/lib/use-job-toasts";
 import { useRailCollapsed } from "@/lib/use-rail-collapsed";
 import { selectedVerticalClass } from "@/lib/selected";
 import { COFFEE_URL, DOCS_URL, STAR_URL } from "@/lib/support";
-import { Toaster } from "sonner";
+import { toast, Toaster } from "sonner";
 
 import { cn } from "@/lib/utils";
 
@@ -133,6 +134,7 @@ function SessionFooter({ collapsed }: { collapsed: boolean }) {
       queryClient.clear(); // drop every cached query so no stale owner data lingers
       navigate("/login");
     },
+    onError: (error) => toast.error(apiErrorMessage(error, "Couldn’t sign out. Try again.")),
   });
 
   if (collapsed) {
@@ -292,13 +294,17 @@ export function NavBody({ collapsed = false }: { collapsed?: boolean }) {
 }
 
 export function AppShell() {
+  useJobToasts();
   const [collapsed, setCollapsed] = useRailCollapsed();
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
   return (
-    <div className="flex min-h-screen flex-col md:flex-row">
-      {/* One Toaster for the whole app — background work announces itself from the header's
-          ActivityIndicator, which is the single observer of the job queue.
+    // The sidebar's width, for fixed elements that must centre on the page beside it.
+    <div
+      className="flex min-h-screen flex-col md:flex-row"
+      style={{ "--sidebar-width": collapsed ? "4rem" : "15rem" } as CSSProperties}
+    >
+      {/* One Toaster for the whole app. `useJobToasts` announces background work through it.
 
           Themed to the app's own tokens rather than left on sonner's defaults, which render a WHITE
           card on a dark-only app. `richColors` is deliberately off: it paints success/error in

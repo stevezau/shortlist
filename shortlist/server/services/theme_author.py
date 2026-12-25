@@ -19,6 +19,7 @@ from loguru import logger
 from shortlist.engine.clients.tmdb import TmdbClient, release_year
 from shortlist.engine.curator.base import Curator, taste_summary
 from shortlist.engine.models import MediaType, RowLimits, UserProfile, slugify
+from shortlist.engine.picker import sanitise_ai_reason
 from shortlist.engine.seasons import CollectionReader
 from shortlist.engine.taste import RECENT_TITLES_MAX
 from shortlist.engine.themes import GENRE_IDS_BY_NAME, ThemePick, ThemeSpec, load_theme
@@ -83,7 +84,6 @@ _MAX_TAGS = 10
 _MAX_PHRASE = 120
 _MAX_RUNTIME = 600
 _MEDIA_NAMES = {"movie": MediaType.MOVIE, "show": MediaType.SHOW}
-_MARKUP = re.compile(r"[*_`#\[\]{}<>|~\\]")
 
 
 #: The `curator.provider` values that mean no AI provider is set.
@@ -178,7 +178,7 @@ def author_theme(
         ThemeAuthorError: no AI provider, or the model's answer was empty or unusable.
     """
     medias = (media,) if isinstance(media, MediaType) else tuple(media)
-    if getattr(curator, "name", "") == "none" or getattr(curator, "can_complete", True) is False:
+    if not curator.can_complete:
         raise ThemeAuthorError(NO_AI_PROVIDER)
     system = (guidance.strip() or BUILD_SYSTEM_GUIDANCE.strip()) + " " + BUILD_SYSTEM_MECHANICS
     brief = brief.strip()[:BRIEF_MAX]
@@ -193,7 +193,7 @@ def author_theme(
         raise ThemeAuthorError(
             "The AI provider didn't respond. Check the provider in Settings and try again."
         ) from None
-    tokens = int(getattr(curator, "last_tokens", 0) or 0)
+    tokens = curator.last_tokens
     if not (raw or "").strip():
         raise ThemeAuthorError("The AI did not answer. Try again in a moment.", tokens=tokens, answered=tokens > 0)
     # The call is spent from here on, so every failure carries its cost back to the caller.
@@ -243,7 +243,11 @@ def _draft_from_reply(
         logger.info("theme author: dropped genre(s) that are not TMDB film genres: {}", ", ".join(unknown))
     if current is not None:
         tags, genres = _carry_over(proposal, current, tags, genres, tag_names)
-    name = _clean(str(proposal.get("name") or ""))[:NAME_MAX].strip() or _clean(brief)[:40] or "Themed row"
+    name = (
+        sanitise_ai_reason(str(proposal.get("name") or ""))[:NAME_MAX].strip()
+        or sanitise_ai_reason(brief)[:40]
+        or "Themed row"
+    )
     # The owner's picks stay theirs even when the AI names one again, and only the AI's additions give way to
     # the size cap.
     kept = [p for p in current.picks if p.origin != "ai"] if current else []
@@ -513,10 +517,6 @@ def _strings(value: object) -> list[str]:
     return [v.strip()[:_MAX_PHRASE] for v in value if isinstance(v, str) and v.strip()]
 
 
-def _clean(text: str) -> str:
-    return " ".join(_MARKUP.sub(" ", text).split())
-
-
 def _emoji(value: object) -> str | None:
     return value.strip()[:EMOJI_MAX] if isinstance(value, str) and value.strip() else None
 
@@ -589,7 +589,7 @@ def _resolve_titles(
         if key is None or key in seen:
             continue
         seen.add(key)
-        reason = _clean(str(entry.get("reason") or ""))[:REASON_MAX].strip()
+        reason = sanitise_ai_reason(str(entry.get("reason") or ""))[:REASON_MAX].strip()
         picks.append(ThemePick(tmdb_id=key[1], media=media, origin="ai", reason=reason or None))
         titles[key] = str(hit.get("title") or hit.get("name") or title)
     return picks, titles, len(entries), asked_kinds
