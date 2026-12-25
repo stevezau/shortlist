@@ -104,23 +104,23 @@ export function RowPlexCard({
         // No box to leave empty: Plex draws this artwork itself once the row exists.
         <p className="text-sm text-muted-foreground">Plex draws the artwork from the row’s titles.</p>
       ) : (
-      <div className={compact ? "float-left mr-3 aspect-[2/3] w-28 max-w-full overflow-hidden rounded-md border bg-muted" : "aspect-[2/3] w-full max-w-44 overflow-hidden rounded-md border bg-muted"}>
-        {mode === "upload" && collectionId !== null && hasImage ? (
-          <img
-            src={api.posterImageUrl(collectionId)}
-            alt="This row's poster"
-            className="size-full object-cover"
-          />
-        ) : mode === "" || mode === "upload" ? (
-          <div className="flex size-full items-center justify-center p-3 text-center text-xs text-muted-foreground">
-            {mode === "upload"
-              ? "No image uploaded yet"
-              : "Plex’s own artwork"}
-          </div>
-        ) : (
-          <PosterWords title={posterTitle || shown} subtitle={posterSubtitle} posterStyle={input.poster.style} />
-        )}
-      </div>
+        <div className={compact ? "float-left mr-3 aspect-[2/3] w-28 max-w-full overflow-hidden rounded-md border bg-muted" : "aspect-[2/3] w-full max-w-44 overflow-hidden rounded-md border bg-muted"}>
+          {mode === "upload" && collectionId !== null && hasImage ? (
+            <img
+              src={api.posterImageUrl(collectionId)}
+              alt="This row's poster"
+              className="size-full object-cover"
+            />
+          ) : mode === "" || mode === "upload" ? (
+            <div className="flex size-full items-center justify-center p-3 text-center text-xs text-muted-foreground">
+              {mode === "upload"
+                ? "No image uploaded yet"
+                : "Plex’s own artwork"}
+            </div>
+          ) : (
+            <PosterWords title={posterTitle || shown} subtitle={posterSubtitle} posterStyle={input.poster.style} />
+          )}
+        </div>
       )}
       <p className="break-words text-sm font-medium">“{shown}”</p>
       {description && (
