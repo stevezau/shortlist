@@ -21,7 +21,8 @@ import uuid
 import xml.etree.ElementTree as ET
 from bisect import bisect_left
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Set as AbstractSet
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -188,6 +189,24 @@ def _label_names(collection: Collection) -> list[str]:
     return [tag.tag for tag in collection.labels if tag is not None]
 
 
+def owner_labels(names: Iterable[str], prefix: str = LABEL_PREFIX) -> list[str]:
+    """Every label among ``names`` that makes a collection one person's (or one shared) row of ours.
+
+    ``{prefix}_`` with the underscore (rule 4): the constant ``shortlist`` label and the ``shortlistgroup_``
+    labels name no owner. All of them, because a collection can carry more than one.
+    """
+    wanted = f"{prefix}_".lower()
+    return [name for name in names if name.lower().startswith(wanted)]
+
+
+def _rating_key(collection: Collection) -> int:
+    """The ratingKey of a collection Plex listed. plexapi types it as optional; a listed one always has it."""
+    key = collection.ratingKey
+    if key is None:
+        raise ValueError("Plex listed a collection with no ratingKey")
+    return int(key)
+
+
 def _tag_name(title: str) -> str:
     """A collection title as Plex's `tags.tag` column compares it: `COLLATE NOCASE` folds ASCII only."""
     return "".join(ch.lower() if "A" <= ch <= "Z" else ch for ch in title)
@@ -318,7 +337,7 @@ def hub_rating_key(hub) -> int | None:
     return int(last) if last.isdigit() else None
 
 
-def displaced_rows(current: list[str], wanted: list[str], ours: set[str]) -> list[str]:
+def displaced_rows(current: list[str], wanted: list[str], ours: AbstractSet[str]) -> list[str]:
     """The hubs of ours that were out of place before a pass, in wanted order.
 
     ``current`` and ``wanted`` hold the same hubs. A bottom-build re-sends every one of them, so what it
@@ -371,7 +390,7 @@ def displaced_rows(current: list[str], wanted: list[str], ours: set[str]) -> lis
     return [ident for ident in wanted if ident in ours and out_of_place(ident)]
 
 
-def _nearest_foreign_above(order: list[str], ours: set[str]) -> dict[str, str | None]:
+def _nearest_foreign_above(order: list[str], ours: AbstractSet[str]) -> dict[str, str | None]:
     """For each hub of ours, the closest hub above it that is not ours (None at the top)."""
     nearest: dict[str, str | None] = {}
     last: str | None = None
@@ -465,6 +484,20 @@ class ShelfPlan:
     refused: list[str]
 
 
+def _row_keys(value: object) -> frozenset[object]:
+    """The ratingKeys of a ``("rows", …)`` entry of a shelf sequence."""
+    if not isinstance(value, Iterable):
+        raise TypeError(f"a shelf row block holds ratingKeys, not {type(value).__name__}")
+    return frozenset(value)
+
+
+def _anchor_title(value: object) -> str:
+    """The hub title an anchor entry of a shelf sequence names."""
+    if not isinstance(value, str):
+        raise TypeError(f"a shelf anchor is named by its title, not {type(value).__name__}")
+    return value
+
+
 def plan_shelf(shelf: list[ShelfHub], sequence: list[tuple[str, object]]) -> ShelfPlan:
     """Where every hub should sit for ``sequence`` to hold. Pure: reads nothing, moves nothing.
 
@@ -472,16 +505,16 @@ def plan_shelf(shelf: list[ShelfHub], sequence: list[tuple[str, object]]) -> She
         shelf: The hubs in their current order.
         sequence: As `PlexClient.place_rows` takes it.
     """
-    ours_keys = {k for kind, v in sequence if kind == "rows" for k in v}
+    rows = {n: _row_keys(value) for n, (kind, value) in enumerate(sequence) if kind == "rows"}
+    anchor_names = {n: _anchor_title(value) for n, (kind, value) in enumerate(sequence) if kind in ANCHOR_KINDS}
+    ours_keys = {key for keys in rows.values() for key in keys}
     ours_here = {h.identifier for h in shelf if h.row_key in ours_keys and h.promoted}
 
     #: Our rows, grouped as the sequence asks and each group in its CURRENT shelf order — the
     #: order inside a row is one collection per person and nobody sees anyone else's, so
     #: re-sorting it would be writes nobody asked for.
     blocks: dict[int, list[str]] = {
-        n: [h.identifier for h in shelf if h.row_key in value and h.promoted]
-        for n, (kind, value) in enumerate(sequence)
-        if kind == "rows"
+        n: [h.identifier for h in shelf if h.row_key in keys and h.promoted] for n, keys in rows.items()
     }
 
     # Every named anchor has to actually be on the shelf. A collection promoted nowhere names
@@ -493,8 +526,8 @@ def plan_shelf(shelf: list[ShelfHub], sequence: list[tuple[str, object]]) -> She
     # every other row here from being placed. So an unusable anchor costs that row its placement
     # and nothing else, and each name is audited on its own.
     refused: list[str] = []
-    for kind, value in sequence:
-        if kind not in ANCHOR_KINDS or value in anchor_ident or value in refused:
+    for value in anchor_names.values():
+        if value in anchor_ident or value in refused:
             continue
         hit = next((h for h in shelf if h.title == value and h.identifier not in ours_here and h.anchorable), None)
         if hit is None:
@@ -514,14 +547,14 @@ def plan_shelf(shelf: list[ShelfHub], sequence: list[tuple[str, object]]) -> She
     seen_before = False
     leading: list[str] = []
     unusable = False
-    for n, (kind, value) in enumerate(sequence):
+    for n, (kind, _) in enumerate(sequence):
         if kind == TOP:
             seen_anchor, seen_before, unusable = "", False, False
         elif kind in ANCHOR_KINDS:
-            unusable = value in refused
+            unusable = anchor_names[n] in refused
             if unusable:
                 continue
-            seen_anchor = anchor_ident[value]
+            seen_anchor = anchor_ident[anchor_names[n]]
             seen_before = kind == "anchor_before"
             (before_anchor if seen_before else after_anchor).setdefault(seen_anchor, [])
         elif unusable:
@@ -1355,20 +1388,17 @@ class PlexClient:
         hid a real leak: only the last collection was seen while two other
         rows were visible to everyone.
         """
-        prefix = f"{label_prefix}_".lower()
         owned: dict[str, OwnedRow] = {}
         for section in self.sections():
             for collection in self._section_collections(section):
-                for label in collection.labels:
-                    if label.tag.lower().startswith(prefix):
-                        slug = label.tag[len(prefix) :].lower()
-                        row = owned.setdefault(slug, OwnedRow(label=label.tag))
-                        row.rating_keys.append(collection.ratingKey)
-                        row.section_types.add(section.type)
-                        row.group_labels.append(
-                            frozenset(name.lower() for name in _label_names(collection) if is_group_label(name))
-                        )
-                        row.section_keys.append(str(getattr(section, "key", "")))
+                names = _label_names(collection)
+                for label in owner_labels(names, label_prefix):
+                    slug = label[len(label_prefix) + 1 :].lower()
+                    row = owned.setdefault(slug, OwnedRow(label=label))
+                    row.rating_keys.append(_rating_key(collection))
+                    row.section_types.add(section.type)
+                    row.group_labels.append(frozenset(name.lower() for name in names if is_group_label(name)))
+                    row.section_keys.append(str(getattr(section, "key", "")))
         return owned
 
     def marked_account_ids(self) -> set[int]:
@@ -1419,11 +1449,10 @@ class PlexClient:
         slug), for a cleanup audit. Read-only and label-based, so it lists rows even for users or rows
         no longer in the database (exactly the drift a cleanup needs to catch). Returns one
         ``{library, title, label, rating_key}`` per collection."""
-        prefix = f"{label_prefix}_".lower()
         out: list[dict] = []
         for section in self.sections():
             for collection in self._section_collections(section):
-                label = next((lbl.tag for lbl in collection.labels if lbl.tag.lower().startswith(prefix)), None)
+                label = next(iter(owner_labels(_label_names(collection), label_prefix)), None)
                 if label is None:
                     continue
                 out.append(
@@ -1464,8 +1493,7 @@ class PlexClient:
                 type(e).__name__,
             )
             return False
-        prefix = f"{label_prefix}_".lower()
-        return not any(label.tag.lower().startswith(prefix) for label in collection.labels)
+        return not owner_labels(_label_names(collection), label_prefix)
 
     def owned_row_surfaces(self, label_prefix: str = "shortlist", *, flags: bool = True) -> list[dict]:
         """Every Shortlist collection with the surfaces it is CURRENTLY claiming. Read-only.
@@ -1485,11 +1513,10 @@ class PlexClient:
         real 46-user server), which is worth paying to answer "where is this row showing" and not
         worth paying to count rows.
         """
-        prefix = f"{label_prefix}_".lower()
         out: list[dict] = []
         for section in self.sections():
             for collection in self._section_collections(section):
-                label = next((lbl.tag for lbl in collection.labels if lbl.tag.lower().startswith(prefix)), None)
+                label = next(iter(owner_labels(_label_names(collection), label_prefix)), None)
                 marked = has_shortlist_marker(collection.title)
                 if label is None and not marked:
                     continue
@@ -1741,7 +1768,7 @@ class PlexClient:
         if not collection.title.startswith(SENTINEL_TITLE_PREFIX):
             return False
         labels = {name.lower() for name in _label_names(collection)}
-        if any(label.startswith(f"{LABEL_PREFIX}_") for label in labels):
+        if owner_labels(labels):
             return False
         group_zero = {f"{GROUP_LABEL_PREFIX}_0_0", f"{GROUP_LABEL_PREFIX}_0_1"}
         if group_zero <= labels:
@@ -1924,11 +1951,10 @@ class PlexClient:
         Writes NOTHING when the shelf already matches: the comparison happens before any move, so a
         settled shelf costs one read.
         """
-        prefix = f"{label_prefix}_".lower()
         owned = [
             c
             for c in self._section_collections(section)
-            if has_shortlist_marker(c.title) or any(label.tag.lower().startswith(prefix) for label in c.labels)
+            if has_shortlist_marker(c.title) or owner_labels(_label_names(c), label_prefix)
         ]
         key_by_title = {c.title: c.ratingKey for c in owned}
         owned_keys = {c.ratingKey for c in owned}
@@ -1960,7 +1986,7 @@ class PlexClient:
         writes = 0
 
         for attempt in range(1, attempts + 2):
-            order = list(section.managedHubs())
+            order = [hub for hub in section.managedHubs() if hub is not None]
             idents = [h.identifier for h in order]
             by_ident = {h.identifier: h for h in order}
             title_of = {h.identifier: (getattr(h, "title", "") or "") for h in order}
@@ -2260,7 +2286,7 @@ class PlexClient:
         landed after an interrupted run: with no label, no ``label!=`` share filter can hide it, so it
         leaks to every user, and a label-only check would refuse to clean it up. The marker (a
         64-char zero-width suffix no other tool produces) still identifies it as ours."""
-        labelled = any(label.tag.lower().startswith(f"{label_prefix}_") for label in collection.labels)
+        labelled = bool(owner_labels(_label_names(collection), label_prefix))
         if not labelled and not has_shortlist_marker(collection.title):
             raise PermissionError(
                 f"refusing to delete {collection.title!r}: no {label_prefix}_* label, so it is not ours"

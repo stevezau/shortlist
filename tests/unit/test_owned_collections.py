@@ -4,7 +4,7 @@ Pins the ownership filter directly (the endpoint test fakes the whole client): o
 labelled collections are returned, foreign (Kometa) and unlabelled ones are skipped, one entry each.
 """
 
-from shortlist.engine.clients.plex_pms import PlexClient
+from shortlist.engine.clients.plex_pms import PlexClient, owner_labels
 from tests.unit.plex_fakes import FakeColl
 
 
@@ -47,3 +47,10 @@ def test_lists_only_shortlist_labelled_collections_one_entry_each():
     }
     # Shared collections are returned too (their label starts with the same prefix).
     assert next(r for r in out if r["title"] == "Everyone")["label"] == "Shortlist__shared_all"
+
+
+def test_an_owner_label_is_the_prefix_and_its_underscore_and_every_one_is_returned():
+    names = ["shortlist", "Shortlist_sarah", "Shortlistgroup_0_1", "kometa", "shortlist__shared_all"]
+
+    assert owner_labels(names) == ["Shortlist_sarah", "shortlist__shared_all"]
+    assert owner_labels(["Shortlist", "shortlistgroup_0_1"]) == []
