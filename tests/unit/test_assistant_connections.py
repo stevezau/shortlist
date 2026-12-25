@@ -27,11 +27,7 @@ def connections(principal):
         with state.sessions() as session:
             # These cases exercise connection cards after setup; fresh-wizard routing is covered separately.
             session.add(Setting(key="setup.completed", value={"v": True}))
-            session.add(
-                Server(
-                    machine_id="connection-test", url="http://unused.invalid", token_enc="unused", owner_account_id=1
-                )
-            )
+            session.add(Server(machine_id="connection-test", url="http://unused.invalid", owner_account_id=1))
             session.add(
                 AssistantGrant(
                     id=principal.grant_id,

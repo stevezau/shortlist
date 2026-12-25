@@ -45,9 +45,7 @@ def request_env(tmp_path):
             build_requests_context=lambda: pytest.fail("separate context during planning")
         )
         with sessions() as session:
-            session.add(
-                Server(machine_id="requests", url="http://unused.invalid", token_enc="unused", owner_account_id=42)
-            )
+            session.add(Server(machine_id="requests", url="http://unused.invalid", owner_account_id=42))
             session.add(User(id=1, slug="sarah", username="sarah", plex_account_id=10))
             session.add(Collection(id=1, slug="movies", name="Movies", library_keys=["1"]))
             item = candidate()
@@ -116,9 +114,7 @@ def setup_env(tmp_path):
         create_schema(engine)
         sessions = sessionmaker(engine, expire_on_commit=False)
         with sessions() as session:
-            session.add(
-                Server(machine_id="setup", url="http://unused.invalid", token_enc="unused", owner_account_id=42)
-            )
+            session.add(Server(machine_id="setup", url="http://unused.invalid", owner_account_id=42))
             session.add(User(id=1, username="recipient", slug="recipient", plex_account_id=1))
             session.commit()
         repository = AssistantAuthRepository(sessions, CredentialHasher(b"setup-transaction-key-00000000000"))

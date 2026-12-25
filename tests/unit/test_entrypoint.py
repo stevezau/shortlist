@@ -66,9 +66,7 @@ def _seed_owner_and_token(config_dir: Path, token: str) -> None:
     with disposing_engine(make_engine(config_dir)) as engine:
         box = SecretBox(config_dir)
         with make_session_factory(engine)() as session:
-            session.add(
-                Server(machine_id="scratch", url="http://127.0.0.1:9", token_enc=box.encrypt("x"), owner_account_id=1)
-            )
+            session.add(Server(machine_id="scratch", url="http://127.0.0.1:9", owner_account_id=1))
             session.commit()
             SettingsStore(session, box).set(API_TOKEN_KEY, token)
 

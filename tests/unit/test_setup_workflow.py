@@ -23,7 +23,7 @@ from tests.db_helpers import create_schema, disposing_engine
 
 def _linked(sessions, secrets) -> None:
     with sessions() as session:
-        session.add(Server(machine_id="lock", url="http://unused.invalid", token_enc="x", owner_account_id=42))
+        session.add(Server(machine_id="lock", url="http://unused.invalid", owner_account_id=42))
         session.add(User(slug="one", username="one", plex_account_id=10))
         store = SettingsStore(session, secrets)
         store.set_in_transaction("plex.url", "http://plex.test")

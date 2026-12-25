@@ -157,9 +157,7 @@ describe("StepConnect", () => {
       plex_url: UNREACHABLE,
       machine_id: "m1",
       server_name: "Home Server",
-      version: "1.43.3",
       owner_account_id: 42,
-      plex_pass: true,
     });
   });
 

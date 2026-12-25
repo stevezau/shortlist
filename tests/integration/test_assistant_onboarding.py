@@ -106,7 +106,6 @@ def fresh_installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
                     "machine_id": probe.json()["machine_id"],
                     "server_name": probe.json()["server_name"],
                     "owner_account_id": login.json()["account_id"],
-                    "plex_pass": probe.json()["checks"]["plex_pass"]["ok"],
                 },
             )
             assert linked.status_code == 200
