@@ -6,7 +6,7 @@
  * `pnpm -C web gen:api` from `openapi.snapshot.json`, itself guarded against drift by
  * `tests/unit/test_openapi_snapshot.py`). That includes the SSE event payloads (`RunFinishedEvent`,
  * `UninstallProgressEvent`, `SyncProgressEvent`, `SyncFinishedEvent`) and the
- * `/api/setup` shapes (`ProbeResult`, `LibrarySection`, `ProbeCheck`, `PlexServer`), even though
+ * `/api/setup` shapes (`ProbeResult`, `ProbeCheck`, `PlexServer`), even though
  * `text/event-stream` itself has no OpenAPI content type.
  *
  * What is left hand-written is under "Hand-written", or beside its page's other types, and is of two kinds:
@@ -444,11 +444,6 @@ export type ProbeRequest = Schemas["ProbeRequest"];
 /** One line of the wizard's step-1 checklist (`ProbeResult.checks`): did it pass, and what to say
  *  about it. */
 export type ProbeCheck = Schemas["ProbeCheckOut"];
-
-/** One movie/show library the probe found (`ProbeResult.libraries`). `key` is a genuine number —
- *  plexapi casts a Plex section's key to an int, and the probe passes it through unstringified,
- *  unlike {@link PlexLibrary} (`/api/system/libraries`), which calls `str()` on its own. */
-export type LibrarySection = Schemas["LibrarySectionOut"];
 
 /** POST /api/setup/probe response. */
 export type ProbeResult = Schemas["ProbeResultOut"];

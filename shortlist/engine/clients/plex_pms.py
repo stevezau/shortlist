@@ -97,11 +97,9 @@ class WatchedRead:
 
     items: list[WatchedItem]
     covers_window: bool
-    #: Rows the server returned that carry no `tmdb://` guid, so nothing here could ever match them.
-    #: Zero on a healthy library; a whole library's worth when it is matched with a legacy agent.
-    dropped_no_guid: int = 0
-    #: The ratingKeys of those rows, so a run's summary can count one title once across the people it was
-    #: dropped for.
+    #: The ratingKeys of rows the server returned that carry no `tmdb://` guid, so nothing here could ever
+    #: match them. Empty on a healthy library; a whole library's worth when it is matched with a legacy agent.
+    #: Keys, so a run's summary can count one title once across the people it was dropped for.
     dropped_keys: frozenset[str] = frozenset()
 
 
@@ -3027,7 +3025,7 @@ class PlexClient:
         # per library every night. The count and newest are those of the read that logged it.
         rejected.warn(self._warned_future_stamps, str(section_key), f"section {section_key}")
         return WatchedRead(
-            items=items, covers_window=read_whole_library, dropped_no_guid=dropped, dropped_keys=frozenset(dropped_keys)
+            items=items, covers_window=read_whole_library, dropped_keys=frozenset(dropped_keys)
         )
 
     def _dates_from_episodes(

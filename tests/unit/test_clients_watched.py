@@ -444,11 +444,11 @@ class TestWatchedWindowCoverage:
         read = mock_plex.watched_titles("2", MediaType.SHOW, "TOK")
 
         assert [i.tmdb_id for i in read.items] == [111]
-        assert read.dropped_no_guid == 1, "the unmatched title was dropped without being counted"
+        assert read.dropped_keys == {"2"}, "the unmatched title was dropped without being named"
 
     @respx.mock
     def test_a_dropped_title_is_named_by_its_ratingKey(self, mock_plex):
-        """The count says how many; a run's summary has to know WHICH, to count one title once across
+        """A run's summary has to know WHICH titles, to count one title once across
         everyone it was dropped for.
         """
         legacy = (
@@ -480,7 +480,7 @@ class TestWatchedWindowCoverage:
             return_value=httpx.Response(200, text=f'<MediaContainer size="1" totalSize="1">{row}</MediaContainer>')
         )
 
-        assert mock_plex.watched_titles("2", MediaType.SHOW, "TOK").dropped_no_guid == 0
+        assert mock_plex.watched_titles("2", MediaType.SHOW, "TOK").dropped_keys == frozenset()
 
     @respx.mock
     def test_the_show_read_asks_for_watched_episodes_OR_a_played_show(self, mock_plex):
