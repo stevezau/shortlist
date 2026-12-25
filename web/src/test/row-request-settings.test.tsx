@@ -172,6 +172,27 @@ describe("RowRequestSettings", () => {
     [/how many this row may ask for/, { "requests.max_per_run": 12 }, { req_max_per_row: 12 }],
     [/approval/, { "requests.auto_send": true }, { req_auto_send: true }],
     [/approval/, { "requests.auto_send": false }, { req_auto_send: false }],
+    [/tag requests with who/, { "requests.auto_user_tag": true }, { req_auto_user_tag: true }],
+    [
+      /how much of a show/,
+      { "requests.sonarr.monitor": "all", "requests.season_count": 1 },
+      { req_sonarr_monitor: "all", req_season_count: 1 },
+    ],
+    [
+      /how much of a show/,
+      { "requests.sonarr.monitor": "lastSeason", "requests.season_count": 3 },
+      { req_sonarr_monitor: "lastSeason", req_season_count: 3 },
+    ],
+    [
+      /language/,
+      { "requests.language_mode": "only", "requests.preferred_languages": ["ko", "ja"] },
+      { req_language_mode: "only", req_preferred_languages: ["ko", "ja"] },
+    ],
+    [
+      /language/,
+      { "requests.language_mode": "any", "requests.preferred_languages": ["en"] },
+      { req_language_mode: "any", req_preferred_languages: ["en"] },
+    ],
   ])("overriding %s starts on the server's value, so nothing changes yet", async (field, settings, expected) => {
     // A concrete value, not null: null would render "inheriting" again on the next paint.
     const set = renderSection({}, { settings: { ...SETTINGS, ...settings } });
@@ -289,10 +310,8 @@ describe("RowRequestSettings", () => {
 
   it("a row opting out of tag-by-person sends false, not null", async () => {
     // null would read as "inherit" on the next paint and the global would switch it straight back on.
-    const set = renderSection();
-    await userEvent.click(
-      screen.getByLabelText(overrideName(/tag requests with who/)),
-    );
+    const set = renderSection({ req_auto_user_tag: true });
+    await userEvent.click(screen.getByLabelText("Tag this row's requests by person"));
     expect(set).toHaveBeenCalledWith({ req_auto_user_tag: false });
   });
 
@@ -313,17 +332,6 @@ describe("RowRequestSettings", () => {
     renderSection();
     expect(screen.getByText(/Every season/)).toBeInTheDocument();
     expect(screen.queryByRole("combobox")).toBeNull();
-  });
-
-  it("overriding seeds a real mode, since inheriting 'all' would look like nothing happened", async () => {
-    const set = renderSection();
-    await userEvent.click(
-      screen.getByLabelText(overrideName(/how much of a show/)),
-    );
-    expect(set).toHaveBeenCalledWith({
-      req_sonarr_monitor: "firstSeason",
-      req_season_count: 1,
-    });
   });
 
   it("says what the chosen mode actually downloads", async () => {
