@@ -49,8 +49,8 @@ function Prompt({
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        This is what the AI is told when you press Write the list or Adjust the list. Changing it only affects lists
-        written after you save.
+        This is what the AI is told when you press Write the list or Adjust the list. Both use your changes straight
+        away. Lists Shortlist writes on its own use them once you save the row.
       </p>
       <AiModePicker value={value} onChange={onChange} ariaLabel="AI guidance" />
 
