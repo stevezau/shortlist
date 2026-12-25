@@ -37,10 +37,8 @@ class TestAppLoads:
 
 
 class TestMutationContract:
-    """A mutation issued BY THE SPA must reach the backend and actually take effect.
+    """Every mutation the SPA sends from this page carries the CSRF header (without it each one 403s).
 
-    Regression cover for the two HIGH review findings: the missing `x-shortlist-csrf` header
-    (every UI mutation 403'd) and the uninstall body that never carried its confirmation.
     The browser context deliberately does not inject the header — the app must send it.
     """
 

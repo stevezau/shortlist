@@ -15,10 +15,9 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 import pytest
-from playwright.sync_api import Browser
+from playwright.sync_api import Browser, expect
 
 from shortlist.server.main import create_app
-from tests.e2e.conftest import _free_port
 from tests.uvicorn_thread import UvicornThread
 
 pytestmark = pytest.mark.e2e
@@ -30,10 +29,10 @@ BASE = "/shortlist"
 def prefixed_url(tmp_path, monkeypatch) -> Iterator[str]:
     """A real server that believes it lives at `/shortlist`, as a forwarding proxy would present it."""
     monkeypatch.setenv("APP_BASE_PATH", BASE)
-    server = UvicornThread(create_app(config_dir=tmp_path), _free_port())
+    server = UvicornThread(create_app(config_dir=tmp_path))
     server.start()
     server.wait_until_up(f"{BASE}/api/system/health")
-    yield f"http://127.0.0.1:{server.port}"
+    yield server.url
     server.stop()
 
 
@@ -75,18 +74,18 @@ def test_the_app_boots_and_talks_to_itself_under_the_prefix(browser: Browser, pr
     page.context.close()
 
 
-def test_a_deep_link_survives_a_reload(browser: Browser, prefixed_url: str) -> None:
+def test_a_deep_link_is_routed_inside_the_prefix(browser: Browser, prefixed_url: str) -> None:
     """`basename` has to strip the prefix before matching, and put it back when navigating.
 
     Loading a nested route directly is the case a wrong `basename` breaks: the router sees a path
     it cannot match and renders nothing, so the page is blank with a 200 and no console error.
+    An app that is not set up sends every route to the wizard, which must stay inside the prefix.
     """
     page, console_errors, failed, _ = _watched_page(browser, prefixed_url)
     page.goto(f"{prefixed_url}{BASE}/settings", wait_until="networkidle")
 
-    assert page.locator("#root > *").count() > 0, "the router matched nothing under the prefix"
-    # Wherever the app decided to send an unconfigured visitor, it must stay inside the prefix.
-    assert page.url.startswith(f"{prefixed_url}{BASE}/"), f"navigated out of the base path: {page.url}"
+    expect(page).to_have_url(f"{prefixed_url}{BASE}/setup")
+    expect(page.get_by_role("heading", name="Welcome")).to_be_visible()
     assert failed == []
     assert console_errors == []
 

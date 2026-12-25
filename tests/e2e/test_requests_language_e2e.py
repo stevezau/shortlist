@@ -18,6 +18,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from tests.e2e.conftest import ShortlistApp
+from tests.e2e.e2e_support import open_row_requests
 
 pytestmark = pytest.mark.e2e
 
@@ -25,18 +26,8 @@ LOAD = 15_000
 OTHER_BAR = re.compile("Minimum .* rating, other languages", re.I)
 
 
-def _open_row_requests(page: Page) -> None:
-    """The default per-person row's editor, at its Requests section (every section is always rendered)."""
-    page.goto("/rows")
-    expect(page.get_by_role("heading", name="Rows", exact=True)).to_be_visible(timeout=LOAD)
-    page.get_by_role("button", name=re.compile(r"^More actions for ")).first.click()
-    page.get_by_role("menuitem", name="Edit", exact=True).click()
-    expect(page.get_by_role("heading", name="✨ library name Picked for You", exact=True)).to_be_visible(timeout=LOAD)
-    expect(page.locator("section#requests")).to_be_visible()
-
-
 def _enable_requests(app: ShortlistApp, **extra) -> None:
-    app.api("PUT", "/api/settings", json={"values": {"requests.enabled": True, **extra}})
+    app.put_settings({"requests.enabled": True, **extra})
 
 
 def test_it_ships_on_any_language_so_an_upgrade_changes_nothing(page: Page, app: ShortlistApp):
@@ -124,7 +115,7 @@ def test_adding_a_language_saves_it(page: Page, app: ShortlistApp):
 
 def test_a_row_can_be_stricter_than_the_server(page: Page, app: ShortlistApp):
     _enable_requests(app, **{"requests.min_rating": 7.3, "requests.language_mode": "prefer"})
-    _open_row_requests(page)
+    open_row_requests(page)
 
     override = page.get_by_role("button", name="Override Language for this row", exact=True)
     expect(override).to_be_visible(timeout=LOAD)
@@ -143,7 +134,7 @@ def test_a_row_can_be_stricter_than_the_server(page: Page, app: ShortlistApp):
     row = app.wait_for_row_field("picked", "req_language_mode", "only")
     assert row["req_preferred_languages"] == ["en"]
 
-    _open_row_requests(page)
+    open_row_requests(page)
     expect(page.locator("#row-req-language-mode")).to_have_value("only", timeout=LOAD)
 
 
@@ -152,8 +143,8 @@ def test_clearing_the_row_override_puts_it_back_on_the_global(page: Page, app: S
     not just the mode. A stale language list left behind is a row that reads as inheriting on screen
     while the run still resolves its own values."""
     _enable_requests(app, **{"requests.language_mode": "prefer"})
-    picked = next(c for c in app.api("GET", "/api/collections").json() if c["slug"] == "picked")
-    resp = app.api(
+    picked = app.row("picked")
+    app.api_ok(
         "PATCH",
         f"/api/collections/{picked['id']}",
         json={
@@ -163,9 +154,8 @@ def test_clearing_the_row_override_puts_it_back_on_the_global(page: Page, app: S
             "req_min_rating_other": 9.0,
         },
     )
-    assert resp.status_code == 200, resp.text
 
-    _open_row_requests(page)
+    open_row_requests(page)
     expect(page.get_by_role("button", name="Override Language for this row", exact=True)).to_have_count(0)
     page.get_by_role("button", name="Reset Language for this row", exact=True).click(timeout=LOAD)
 

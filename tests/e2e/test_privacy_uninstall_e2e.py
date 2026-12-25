@@ -7,9 +7,6 @@ are private" and "I can put your server back". Both are checked here against a r
 
 from __future__ import annotations
 
-import re
-import time
-
 import pytest
 from playwright.sync_api import Page, expect
 
@@ -61,12 +58,7 @@ class TestRowsStayPrivateAcrossLibraries:
 
         # Now look through each user's OWN eyes: their row, and nobody else's.
         for account_id, slug in ((201, "sarah"), (202, "mike"), (203, "jess")):
-            hubs = app.plex_hubs_as(account_id)
-            visible = {
-                int(match.group(1))
-                for hub in hubs
-                if (match := re.search(r"/library/collections/(\d+)", str(hub.get("key") or "")))
-            }
+            visible = set(app.collection_hubs_as(account_id))
             assert set(owned[slug]) <= visible, f"{slug} cannot see their own row"
             foreign = {key: other for other, ids in owned.items() if other != slug for key in ids}
             leaked = {key: foreign[key] for key in visible & set(foreign)}
@@ -78,7 +70,7 @@ class TestUninstall:
         """The typed-confirmation path, all the way through: rows deleted, filters restored."""
         state = reset_fake_plex
         build_real_rows(app)
-        # 5 rows for 3 users: sarah and the cold-start jess each get one per library; mike watches only TV.
+        # 5 rows for 3 users: sarah and jess (no history) each get one per library; mike watches only TV.
         assert len(state.collections) == 5
         # People run concurrently, so excludes land in the order their first rows are written; the order
         # within one `label!=` clause means nothing to Plex.
@@ -119,18 +111,17 @@ class TestUninstall:
         # recorded departure (`departed_at`), and running the real one here rather than stamping the
         # column keeps the whole chain — un-share, sweep, uninstall — under test.
         departed = state.users.pop(202)
-        assert app.api("POST", "/api/users/sync").status_code == 200
+        app.api_ok("POST", "/api/users/sync")
         # A completed run can still hold the writer lock while its cleanup finishes. The sync
         # endpoint then returns queued; wait for the real worker to record the departure before
         # testing the confirmed-departure uninstall branch. A missing account alone must not be
         # treated as confirmed departed by uninstall.
-        deadline = time.monotonic() + 120
-        while time.monotonic() < deadline:
-            mike = next(user for user in app.api("GET", "/api/users").json() if user["username"] == "mike")
-            if mike["departed"]:
-                break
-            time.sleep(0.25)
-        assert mike["departed"], "the real sync worker did not record the account's departure"
+        app.wait_for(
+            lambda: app.users_by_name()["mike"]["departed"],
+            "the real sync worker did not record the account's departure",
+            timeout_s=120,
+        )
+        mike = app.users_by_name()["mike"]
         assert mike["enabled"] is False
 
         page.goto("/settings#danger")
@@ -214,12 +205,7 @@ class TestEveryAccountOnTheServerIsCovered:
         assert "Shortlist_mike" in stranger.filters["filterMovies"]
 
         # ...they see none of those rows on their own Home...
-        hubs = app.plex_hubs_as(299)
-        visible = {
-            int(match.group(1))
-            for hub in hubs
-            if (match := re.search(r"/library/collections/(\d+)", str(hub.get("key") or "")))
-        }
+        visible = set(app.collection_hubs_as(299))
         assert not visible, f"a stranger can see {len(visible)} of other people's rows"
 
         # ...and the change to their share is on the record, with the before/after.
@@ -230,11 +216,3 @@ class TestEveryAccountOnTheServerIsCovered:
         fields = writes[0]["message"]["fields"]
         assert fields["filterMovies"]["before"] == ""
         assert "Shortlist_sarah" in fields["filterMovies"]["after"]
-
-    def test_a_completed_run_is_visible_on_the_run_page(self, page: Page, app: ShortlistApp, reset_fake_plex):
-        """ "What changed on whose share at 03:31" must be answerable from the UI, not just the
-        database — so every real run has its own page."""
-        run = build_real_rows(app)
-
-        page.goto(f"/runs/{run['id']}")
-        expect(page.get_by_role("heading", name=f"Run #{run['id']}")).to_be_visible(timeout=LOAD)

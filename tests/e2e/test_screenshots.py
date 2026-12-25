@@ -14,36 +14,31 @@ from __future__ import annotations
 
 import contextlib
 import io
-import os
 import re
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 from playwright.sync_api import Browser, Page, Route, expect
 
-from shortlist.server.auth import SESSION_COOKIE, session_serializer
-from tests.e2e.conftest import OWNER_ACCOUNT_ID, ShortlistApp, build_real_rows, stub_plex_pin
+from tests.e2e.capture import shot_path, skip_unless_capturing
+from tests.e2e.conftest import ShortlistApp, block_plex_popup, build_real_rows
 from tests.fakes.fake_plex import FakePlexState
 
 pytestmark = pytest.mark.e2e
 
-SHOTS_DIR = os.environ.get("SHOTS_DIR")
 LOAD = 20_000
 #: The server picker probes every address Plex advertises, including one that is deliberately
 #: unreachable — proving that means waiting out a connection timeout, not a page load.
 PROBE = 90_000
 VIEWPORT = {"width": 1440, "height": 950}
-skip_unless_capturing = pytest.mark.skipif(not SHOTS_DIR, reason="set SHOTS_DIR to capture screenshots")
 
 
 def _retina_page(browser: Browser, app: ShortlistApp, *, authenticated: bool = True) -> Iterator[Page]:
     context = browser.new_context(base_url=app.url, viewport=VIEWPORT, device_scale_factor=2)
     if authenticated:
-        cookie = session_serializer(app.session_secret).dumps({"account_id": OWNER_ACCOUNT_ID, "username": "owner"})
-        context.add_cookies([{"name": SESSION_COOKIE, "value": cookie, "url": app.url}])
+        context.add_cookies([app.session_cookie()])
     page = context.new_page()
     page.set_default_timeout(60_000)
     yield page
@@ -79,8 +74,7 @@ def _shot(page: Page, name: str) -> None:
 
     Playwright only writes PNG or JPEG, so the encode goes through Pillow.
     """
-    out = Path(SHOTS_DIR) / name
-    out.parent.mkdir(parents=True, exist_ok=True)
+    out = shot_path(name)
     target = page.locator("main") if _is_main_only(name) else page
     image = Image.open(io.BytesIO(target.screenshot())).convert("RGB")
     if _is_main_only(name) and image.height > MAIN_ONLY_MAX_HEIGHT:
@@ -97,25 +91,22 @@ def _crop(page: Page, path: str, name: str, size: tuple[int, int], *, width: int
     """
     page.set_viewport_size({"width": width, "height": 950})
     page.goto(path)
-    with contextlib.suppress(Exception):
-        expect(page.locator("main").get_by_text(re.compile(wait, re.I)).first).to_be_visible(timeout=LOAD)
+    expect(page.locator("main").get_by_text(re.compile(wait, re.I)).locator("visible=true").first).to_be_visible(
+        timeout=LOAD
+    )
     page.wait_for_timeout(1200)
     png = page.screenshot() if width < 640 else page.locator("main").screenshot()
     image = Image.open(io.BytesIO(png)).convert("RGB")
     target_w, target_h = size
     keep_h = min(image.height, round(image.width * target_h / target_w))
     image = image.crop((0, 0, image.width, keep_h)).resize(size, Image.LANCZOS)
-    out = Path(SHOTS_DIR) / name
-    out.parent.mkdir(parents=True, exist_ok=True)
-    image.save(out, "WEBP", quality=88, method=6)
+    image.save(shot_path(name), "WEBP", quality=88, method=6)
 
 
 README_SIZE = (1920, 1200)  # 16:10, so every README image has the same shape
 README_PAD = 72
 README_RADIUS = 24  # 12px at 1x
 README_FADE = 120  # px at 2x: the bottom of a cut-off crop fades into the page colour
-#: Text the crop starts at, per image, so it shows the page's most telling part. None starts at the top.
-README_TOPS: dict[str, str | None] = {"picks": None, "dashboard": "Impact", "add-row": None, "rows": None}
 
 
 def _framed(content: Image.Image) -> Image.Image:
@@ -171,8 +162,9 @@ def _readme_shot(page: Page, path: str, name: str, *, wait: str, start_at: str |
     """
     page.set_viewport_size({"width": 1280, "height": 1700})
     page.goto(path)
-    with contextlib.suppress(Exception):
-        expect(page.locator("main").get_by_text(re.compile(wait, re.I)).first).to_be_visible(timeout=LOAD)
+    expect(page.locator("main").get_by_text(re.compile(wait, re.I)).locator("visible=true").first).to_be_visible(
+        timeout=LOAD
+    )
     with contextlib.suppress(Exception):  # a dismissible tip would push the content down
         page.locator("main").get_by_role("button", name="Dismiss this note").click(timeout=1000)
     page.wait_for_timeout(1500)
@@ -187,19 +179,13 @@ def _readme_shot(page: Page, path: str, name: str, *, wait: str, start_at: str |
     cut = image.crop((0, start, image.width, min(image.height, start + window)))
     if start + window < image.height:
         cut = _fade_bottom(cut)
-    out = Path(SHOTS_DIR) / name
-    out.parent.mkdir(parents=True, exist_ok=True)
-    _framed(cut).save(out, "WEBP", quality=86, method=6)
-
-
-def _users_by_name(app: ShortlistApp) -> dict:
-    return {u["username"].lower(): u for u in app.api("GET", "/api/users").json()}
+    _framed(cut).save(shot_path(name), "WEBP", quality=86, method=6)
 
 
 def _fit_viewport(page: Page, *, tight: bool = False) -> None:
     """Shrink the viewport to the height of the page's own content.
 
-    The fake harness has three users and one row, so most screens fill well under the 950px design
+    The fake harness has four people and one row, so most screens fill well under the 950px design
     height. Captured at a fixed height they come out 40% empty, which reads as an empty *product*
     rather than a small test fixture. Measuring `<main>` and cropping to it fixes that for every
     page at once, instead of hand-tuning a height per shot.
@@ -238,13 +224,14 @@ def _capture(page: Page, path: str, *names: str, wait: str | None = None) -> Non
     preview" gallery — and the two must be the same picture, so they come from one capture.
     """
     page.set_viewport_size(VIEWPORT)  # reset: the previous shot may have resized to fit its content
-    page.goto(path)  # no networkidle: the app holds an SSE stream open, so it never goes idle
+    page.goto(path)
     if wait is not None:
-        # Best-effort: capture whatever rendered; this is a screenshot tool, not a correctness test.
-        # Scoped to <main>: the nav rail's own links ("Runs", "Requests") would otherwise satisfy a
-        # wait meant for the page's content.
-        with contextlib.suppress(Exception):
-            expect(page.locator("main").get_by_text(re.compile(wait, re.I)).first).to_be_visible(timeout=LOAD)
+        # A wait that never matches stops the capture: the alternative is saving whatever is on screen
+        # over a committed docs image. Scoped to <main>: the nav rail's own links ("Runs", "Requests")
+        # would otherwise satisfy a wait meant for the page's content.
+        expect(page.locator("main").get_by_text(re.compile(wait, re.I)).locator("visible=true").first).to_be_visible(
+            timeout=LOAD
+        )
     page.wait_for_timeout(1200)
     main_only = [name for name in names if _is_main_only(name)]
     if main_only:
@@ -277,7 +264,7 @@ def _seed_history(app: ShortlistApp) -> None:
     from shortlist.server.settings_store import SettingsStore
 
     now = utcnow()
-    users = _users_by_name(app)
+    users = app.users_by_name()
     engine = create_engine(f"sqlite:///{app.config_dir / 'shortlist.db'}")
     try:
         with Session(engine) as session:
@@ -303,9 +290,8 @@ def _seed_history(app: ShortlistApp) -> None:
             session.commit()
     finally:
         engine.dispose()
-    row = next(c for c in app.api("GET", "/api/collections").json() if c["slug"] == "picked")
-    patched = app.api("PATCH", f"/api/collections/{row['id']}", json={"name": row["name"], "schedule": "30 2 * * *"})
-    assert patched.status_code == 200, patched.text
+    row = app.row("picked")
+    app.api_ok("PATCH", f"/api/collections/{row['id']}", json={"name": row["name"], "schedule": "30 2 * * *"})
 
 
 #: Titles for the Requests inbox. Real films and a real show, none of them in the fake library — the
@@ -338,7 +324,7 @@ def _seed_requests(app: ShortlistApp) -> None:
         "requests.sonarr.url": "http://sonarr.invalid",
         "requests.sonarr.apikey": "demo-key",
     }
-    assert app.api("PUT", "/api/settings", json={"values": settings}).status_code == 200
+    app.put_settings(settings)
     engine = create_engine(f"sqlite:///{app.config_dir / 'shortlist.db'}")
     try:
         with Session(engine) as session:
@@ -422,9 +408,9 @@ def _healthy_watch_sync(route: Route) -> None:
 def test_capture_app_screenshots(shot_page: Page, app: ShortlistApp) -> None:
     build_real_rows(app)  # a real run against the fake server, so the pages have rows/picks/history
 
-    sarah = _users_by_name(app)["sarah"]["id"]
+    sarah = app.users_by_name()["sarah"]["id"]
     run_id = app.api("GET", "/api/runs").json()[0]["id"]
-    default_row = next(c for c in app.api("GET", "/api/collections").json() if c["slug"] == "picked")
+    default_row = app.row("picked")
     _seed_history(app)
     shot_page.route(re.compile(r"/api/report(\?|$)"), _healthy_watch_sync)
 
@@ -435,9 +421,9 @@ def test_capture_app_screenshots(shot_page: Page, app: ShortlistApp) -> None:
     _capture(shot_page, f"/users/{sarah}", "user-detail.webp", wait="Because you watched")
     _capture(shot_page, "/users", "users.webp", "preview-users.webp", wait="sarah")
     _capture(shot_page, "/runs", "runs.webp", wait="succeeded|ok")
-    _capture(shot_page, f"/runs/{run_id}", "run-detail.webp", "preview-run-live.webp", wait="with warnings")
+    _capture(shot_page, f"/runs/{run_id}", "run-detail.webp", "preview-run-live.webp", wait="can see everyone else")
     _capture(shot_page, f"/rows/{default_row['id']}", "preview-row-editor.webp", wait="Live on Plex")
-    _capture(shot_page, "/privacy", "preview-privacy.webp", wait="Read from plex.tv at")
+    _capture(shot_page, "/privacy", "preview-privacy.webp", wait="Read from plex.tv")
     _capture(shot_page, "/activity?tab=changes", "preview-activity.webp", wait="share|filter")
     _capture(shot_page, "/settings/connections", "settings.webp", "preview-settings.webp", wait="Plex")
     _seed_requests(app)
@@ -450,8 +436,7 @@ def test_capture_app_screenshots(shot_page: Page, app: ShortlistApp) -> None:
     # single-row state it did before, and no committed image moves for a reason unrelated to it.
     # No second run needed: the Rows list renders `collections` rows, not delivered picks.
     for payload in EXTRA_ROWS:
-        created = app.api("POST", "/api/collections", json=payload)
-        assert created.status_code == 201, created.text
+        app.api_ok("POST", "/api/collections", json=payload)
     _capture(shot_page, "/rows", "preview-rows.webp", wait="Picked for You")
     _crop(shot_page, "/rows", "rows-crop.webp", (1560, 918), width=1280, wait="Picked for You")
     _crop(shot_page, "/rows", "rows-crop-sm.webp", (792, 836), width=396, wait="Picked for You")
@@ -460,7 +445,7 @@ def test_capture_app_screenshots(shot_page: Page, app: ShortlistApp) -> None:
     _capture(shot_page, "/rows/new", "templates.webp", wait="What this row will look like")
 
     _readme_shot(shot_page, f"/users/{sarah}", "readme-picks.webp", wait="Because you watched")
-    _readme_shot(shot_page, "/", "readme-dashboard.webp", wait="Impact", start_at=README_TOPS["dashboard"])
+    _readme_shot(shot_page, "/", "readme-dashboard.webp", wait="Impact", start_at="Impact")
     _readme_shot(shot_page, "/rows/new", "readme-add-row.webp", wait="What this row will look like")
     _readme_shot(shot_page, "/rows", "readme-rows.webp", wait="Picked for You")
 
@@ -476,7 +461,7 @@ def test_capture_wizard_screenshot(fresh_shot_page: Page, fresh_app: ShortlistAp
     """
     pms_url, _, _ = fake_plex
     page = fresh_shot_page
-    stub_plex_pin(page, fresh_app)
+    block_plex_popup(page)
 
     page.goto("/setup")
     expect(page.get_by_role("heading", name="Welcome")).to_be_visible(timeout=LOAD)

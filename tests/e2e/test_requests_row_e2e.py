@@ -15,7 +15,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from shortlist.engine.delivery import strip_marker
-from tests.e2e.conftest import ShortlistApp, _free_port
+from tests.e2e.conftest import ShortlistApp
 from tests.fakes.fake_arr import (
     ARR_API_KEY,
     REQUESTED_MOVIE_KEY,
@@ -47,16 +47,16 @@ def fake_request_sources(fake_plex) -> Iterator[RequestSourceUrls]:
     """Fake Overseerr, Radarr and Sonarr, booted once for the module beside the fake Plex."""
     _, _, state = fake_plex
     servers = {
-        "overseerr": UvicornThread(make_fake_seerr(state), _free_port()),
-        "radarr": UvicornThread(make_fake_arr("radarr", state), _free_port()),
-        "sonarr": UvicornThread(make_fake_arr("sonarr", state), _free_port()),
+        "overseerr": UvicornThread(make_fake_seerr(state)),
+        "radarr": UvicornThread(make_fake_arr("radarr", state)),
+        "sonarr": UvicornThread(make_fake_arr("sonarr", state)),
     }
     for server in servers.values():
         server.start()
     servers["overseerr"].wait_until_up("/api/v1/status")
     servers["radarr"].wait_until_up("/api/v3/system/status")
     servers["sonarr"].wait_until_up("/api/v3/system/status")
-    yield RequestSourceUrls(**{name: f"http://127.0.0.1:{server.port}" for name, server in servers.items()})
+    yield RequestSourceUrls(**{name: server.url for name, server in servers.items()})
     for server in servers.values():
         server.stop()
 
@@ -64,21 +64,16 @@ def fake_request_sources(fake_plex) -> Iterator[RequestSourceUrls]:
 @pytest.fixture
 def sourced_app(app: ShortlistApp, fake_request_sources: RequestSourceUrls) -> ShortlistApp:
     """The app with every request source's URL and key saved — what makes the row buildable."""
-    response = app.api(
-        "PUT",
-        "/api/settings",
-        json={
-            "values": {
-                "requests.overseerr.url": fake_request_sources.overseerr,
-                "requests.overseerr.apikey": SEERR_API_KEY,
-                "requests.radarr.url": fake_request_sources.radarr,
-                "requests.radarr.apikey": ARR_API_KEY,
-                "requests.sonarr.url": fake_request_sources.sonarr,
-                "requests.sonarr.apikey": ARR_API_KEY,
-            }
-        },
+    app.put_settings(
+        {
+            "requests.overseerr.url": fake_request_sources.overseerr,
+            "requests.overseerr.apikey": SEERR_API_KEY,
+            "requests.radarr.url": fake_request_sources.radarr,
+            "requests.radarr.apikey": ARR_API_KEY,
+            "requests.sonarr.url": fake_request_sources.sonarr,
+            "requests.sonarr.apikey": ARR_API_KEY,
+        }
     )
-    assert response.status_code == 200, response.text
     return app
 
 
@@ -87,10 +82,6 @@ def _open_add_a_row(page: Page) -> None:
     expect(page.get_by_role("heading", name="Rows", exact=True)).to_be_visible(timeout=LOAD)
     page.get_by_role("button", name="Add a row").click()
     expect(page.get_by_role("heading", name="Add a row")).to_be_visible()
-
-
-def _users_by_name(app: ShortlistApp) -> dict[str, dict]:
-    return {user["username"]: user for user in app.api("GET", "/api/users").json()}
 
 
 def _rows_labelled(state: FakePlexState, label: str) -> list:
@@ -124,15 +115,15 @@ def test_a_requests_row_reaches_only_the_person_who_asked_when_built_from_the_te
     expect(sources_panel).to_contain_text("1 person with something ready on Plex")
     page.get_by_role("button", name="Add row").click()
     expect(page).to_have_url(re.compile(r"/rows$"), timeout=LOAD)
-    row = next(c for c in app.api("GET", "/api/collections").json() if c["requests_row"])
+    row = next(c for c in app.api_ok("GET", "/api/collections").json() if c["requests_row"])
     assert row["name"] == "📬 {library_name} you asked for"
     assert row["build"] == "per_person"
 
     # (b) A run for the requester and a bystander, scoped to this row.
-    users = _users_by_name(app)
+    users = app.users_by_name()
     sarah, mike = users["sarah"], users["mike"]
     assert sarah["plex_account_id"] == REQUESTER_PLEX_ID
-    created = app.api(
+    created = app.api_ok(
         "POST",
         "/api/runs",
         json={"dry_run": False, "user_ids": [sarah["id"], mike["id"]], "collection_ids": [row["id"]]},

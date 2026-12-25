@@ -16,6 +16,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from tests.e2e.conftest import ShortlistApp
+from tests.e2e.e2e_support import pick_row_kind
 from tests.fakes.fake_plex import FakePlexState
 
 pytestmark = pytest.mark.e2e
@@ -64,7 +65,7 @@ def curator(app: ShortlistApp, monkeypatch) -> _FakeCurator:
     monkeypatch.setattr("shortlist.server.api.themes.make_curator", lambda provider, **kwargs: fake)
     monkeypatch.setattr("shortlist.server.services.context_builder.make_curator", lambda provider, **kwargs: fake)
     # The settings the API reads to know an AI provider is set; the key is never used (the curator is faked).
-    app.api("PUT", "/api/settings", json={"values": {"curator.provider": "anthropic", "curator.api_key": "sk-fake"}})
+    app.put_settings({"curator.provider": "anthropic", "curator.api_key": "sk-fake"})
     return fake
 
 
@@ -82,10 +83,7 @@ def test_an_ai_row_is_added_from_the_gallery_and_tried_for_one_person_with_nothi
     # 1. The AI kind tile, on the add-a-row screen, opens an editor that wants a list before it can be added.
     page.goto("/rows")
     expect(page.get_by_role("heading", name="Rows", exact=True)).to_be_visible(timeout=LOAD)
-    page.get_by_role("button", name="Add a row").click()
-    page.get_by_role("group", name="Kinds of row", exact=True).get_by_role(
-        "button", name=re.compile(r"^AI row")
-    ).click()
+    pick_row_kind(page, "AI row")
     page.get_by_role("button", name="Continue").click()
     expect(page.get_by_role("heading", name="Add a row")).to_be_visible(timeout=LOAD)
     expect(page.get_by_role("button", name="Add row")).to_be_disabled()
@@ -128,8 +126,7 @@ def test_an_ai_row_is_added_from_the_gallery_and_tried_for_one_person_with_nothi
     expect(result).to_contain_text("Fits Tense Thrillers")
 
     # 5. It was a dry run: recorded as one, the picks live on the run, and neither Plex nor the AI was touched.
-    runs = app.api("GET", "/api/runs").json()
-    latest = runs[0] if isinstance(runs, list) else runs["runs"][0]
+    latest = app.api("GET", "/api/runs").json()[0]
     assert latest["dry_run"] is True
     with_picks = app.api("GET", f"/api/runs/{latest['id']}").json()
     sarah = next(u for u in with_picks["users"] if u["slug"] == "sarah")

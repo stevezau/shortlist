@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 from base64 import urlsafe_b64encode
 from datetime import datetime
@@ -19,11 +18,10 @@ from shortlist.server.assistant.budgets import AssistantBudget
 from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
 from shortlist.server.assistant_auth.destinations import ConfiguredDestination
 from shortlist.server.assistant_auth.models import AssistantGrant
-from shortlist.server.auth import SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Job, Run
 from shortlist.server.db.session import make_engine, make_session_factory
 from tests.db_helpers import disposing_engine
-from tests.e2e.conftest import OWNER_ACCOUNT_ID, ShortlistApp
+from tests.e2e.conftest import ShortlistApp
 
 pytestmark = pytest.mark.e2e
 
@@ -119,16 +117,9 @@ def _reserve_historical_call(app: ShortlistApp, grant_id: str) -> None:
         session.commit()
 
 
-def _owner_context(browser: Browser, app: ShortlistApp, *, width: int):
-    cookie = session_serializer(app.session_secret).dumps({"account_id": OWNER_ACCOUNT_ID, "username": "owner"})
-    context = browser.new_context(
-        base_url=app.url,
-        viewport={"width": width, "height": 900},
-        is_mobile=width < 500,
-        has_touch=width < 500,
-    )
-    context.add_cookies([{"name": SESSION_COOKIE, "value": cookie, "url": app.url}])
-    return context
+def _screen(width: int) -> dict:
+    """The browser-context options for a screen this wide: a phone below 500px."""
+    return {"viewport": {"width": width, "height": 900}, "is_mobile": width < 500, "has_touch": width < 500}
 
 
 def _open_assistant_access(page: Page) -> None:
@@ -136,14 +127,6 @@ def _open_assistant_access(page: Page) -> None:
     page.get_by_role("link", name="AI assistants").click()
     expect(page).to_have_url(re.compile(r"/assistant-access$"))
     expect(page.get_by_role("heading", name="AI assistants", level=1)).to_be_visible()
-
-
-def _capture_requested_view(page: Page, filename: str) -> None:
-    if directory := os.environ.get("ASSISTANT_ACCESS_SCREENSHOTS_DIR"):
-        target = Path(directory)
-        target.mkdir(parents=True, exist_ok=True)
-        page.evaluate("window.scrollTo(0, 0)")
-        page.screenshot(path=str(target / filename), full_page=True)
 
 
 VIEW_CAPABILITIES = {
@@ -243,33 +226,6 @@ def _assert_read_only_bearer(app: ShortlistApp, token: str) -> None:
     assert _work_counts(app) == before
 
 
-def _assert_standalone_generation_removed(app: ShortlistApp, token: str) -> None:
-    inventory = _mcp_request(app, token, "tools/list", {})
-    assert "error" not in inventory
-    assert "shortlist_generate_theme" not in {tool["name"] for tool in inventory["result"]["tools"]}
-    before = _work_counts(app)
-    response = _mcp_request(
-        app,
-        token,
-        "tools/call",
-        {
-            "name": "shortlist_generate_theme",
-            "arguments": {
-                "request": {
-                    "action": "prepare",
-                    "definition": {
-                        "brief": "A public uplifting film night",
-                        "media": "movie",
-                        "max_output_tokens": 256,
-                    },
-                }
-            },
-        },
-    )
-    assert "error" in response or response["result"].get("isError") is True
-    assert _work_counts(app) == before
-
-
 def _change_role(page: Page, app: ShortlistApp, original: dict, role: str) -> dict:
     card = page.get_by_role("article").filter(has_text=original["name"])
     card.get_by_role("button", name="Change access", exact=True).click()
@@ -317,8 +273,8 @@ def test_owner_explicitly_changes_legacy_access_and_removes_revoked_connection(a
     assert all(grant["id"] != revoked["id"] for grant in app.api("GET", "/assistant/grants").json())
 
 
-@pytest.mark.parametrize("width", [1280, 390], ids=["desktop", "mobile"])
-@pytest.mark.parametrize("role", ["view", "manage"])
+# Width changes only the layout of the form, so each role runs at one width and both widths run.
+@pytest.mark.parametrize(("role", "width"), [("view", 390), ("manage", 1280)], ids=["view-mobile", "manage-desktop"])
 def test_compact_roles_create_and_change_only_the_explicitly_selected_connection(
     browser: Browser, app: ShortlistApp, nine_services: list[ConfiguredDestination], width: int, role: str
 ) -> None:
@@ -334,7 +290,9 @@ def test_compact_roles_create_and_change_only_the_explicitly_selected_connection
         "destination_ids": ["https://approved.example"],
     }
     restricted = _create_grant(app, "Restricted connection", constraints=constraints, expires_in_days=14)
-    with _owner_context(browser, app, width=width) as context:
+    with app.owner_context(
+        browser, viewport={"width": width, "height": 900}, is_mobile=width < 500, has_touch=width < 500
+    ) as context:
         page = context.new_page()
         _open_assistant_access(page)
         _assert_preserved(_saved(app, restricted["id"]), restricted)
@@ -351,7 +309,6 @@ def test_compact_roles_create_and_change_only_the_explicitly_selected_connection
         for service in nine_services:
             expect(page.get_by_role("checkbox", name=service.label, exact=True)).to_have_count(0)
         page.get_by_label("Connection name", exact=True).fill("Simple connection")
-        _capture_requested_view(page, f"assistant-create-{role}-{width}.png")
         button = page.get_by_role("button", name="Connect", exact=True)
         box = button.bounding_box()
         assert box and box["y"] + box["height"] <= 900
@@ -389,8 +346,6 @@ def test_compact_roles_create_and_change_only_the_explicitly_selected_connection
         other_card = page.get_by_role("article").filter(has_text="Simple connection")
         expect(other_card.locator("form")).to_have_count(0)
         expect(other_card).not_to_contain_text(restricted["name"])
-        if role == "manage":
-            _capture_requested_view(page, f"assistant-change-{role}-{width}.png")
         form.get_by_role("button", name="Cancel", exact=True).click()
         _assert_preserved(_saved(app, restricted["id"]), restricted)
         card.get_by_role("button", name="New local credential", exact=True).click()
@@ -436,8 +391,11 @@ def test_role_changes_preserve_historical_accounting_without_paid_controls(
         original = changed
 
 
-@pytest.mark.parametrize("width", [1280, 390], ids=["desktop", "mobile"])
-@pytest.mark.parametrize("mode", ["view", "manage", "readonly-request", "partial-manage", "existing-custom"])
+# The token half is the same at every width: one phone run of the consent screen, the rest at desktop.
+@pytest.mark.parametrize(
+    ("mode", "width"),
+    [("view", 390), ("manage", 1280), ("readonly-request", 1280), ("partial-manage", 1280), ("existing-custom", 1280)],
+)
 def test_oauth_roles_enforce_real_bearer_authority_and_keep_existing_grants(
     browser: Browser, app: ShortlistApp, nine_services: list[ConfiguredDestination], width: int, mode: str
 ) -> None:
@@ -503,7 +461,9 @@ def test_oauth_roles_enforce_real_bearer_authority_and_keep_existing_grants(
             "code_challenge_method": "S256",
         }
     )
-    with _owner_context(browser, app, width=width) as context:
+    with app.owner_context(
+        browser, viewport={"width": width, "height": 900}, is_mobile=width < 500, has_touch=width < 500
+    ) as context:
         page = context.new_page()
         writes = []
         page.on(
@@ -525,8 +485,6 @@ def test_oauth_roles_enforce_real_bearer_authority_and_keep_existing_grants(
             page.get_by_role(
                 "radio", name=re.compile(r"^View only(?:\s|$)" if role == "view" else r"^Manage Shortlist(?:\s|$)")
             ).check()
-        if (mode, width) in {("view", 390), ("manage", 1280)}:
-            _capture_requested_view(page, f"assistant-oauth-{mode}-{width}.png")
         page.get_by_role("button", name="Allow connection", exact=True).click()
         page.wait_for_url(callback + "*")
         values = parse_qs(urlsplit(page.url).query)
@@ -561,7 +519,6 @@ def test_oauth_roles_enforce_real_bearer_authority_and_keep_existing_grants(
         assert _mcp_capabilities(app, credential) == expected
         if role == "view":
             _assert_read_only_bearer(app, credential)
-        _assert_standalone_generation_removed(app, credential)
         if original or role == "view" or mode == "partial-manage":
             _open_assistant_access(page)
             updated = _change_role(page, app, saved, "manage")

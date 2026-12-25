@@ -1,0 +1,125 @@
+"""Page helpers more than one e2e module uses. The app-side ones (API calls, waits) are on `ShortlistApp`."""
+
+from __future__ import annotations
+
+import re
+
+from playwright.sync_api import Page, expect
+
+from tests.e2e.conftest import ShortlistApp
+
+LOAD = 20_000
+
+#: How far past the viewport edge counts as overflow. Sub-pixel layout rounding routinely produces
+#: fractions of a pixel; 2px keeps those out of the report without hiding anything a user would see.
+SLOP = 2
+
+#: Transitions and animations off, so a panel is never measured mid-slide.
+NO_MOTION_CSS = "*, *::before, *::after { animation: none !important; transition: none !important; }"
+
+# The QUESTION is "does this page scroll sideways" — the thing a user actually feels. The element
+# list is diagnostics for when the answer is yes, not the verdict itself.
+#
+# Two ways an element can be wider than the screen without being a bug, and both must be excluded or
+# the report is noise: a wide table inside an `overflow-x: auto` wrapper is a design decision, and
+# anything under `overflow: hidden` (which is what Tailwind's `truncate` sets) is visually clipped —
+# its bounding box is still full width, but nothing scrolls. Only unclipped overflow reaches the user.
+_PAGE_WIDTHS = """
+() => {
+  const doc = document.documentElement;
+  return {
+    scrollWidth: doc.scrollWidth,
+    clientWidth: doc.clientWidth,
+    overflowBy: doc.scrollWidth - doc.clientWidth,
+  };
+}
+"""
+
+_WIDE_ELEMENTS = """
+() => {
+  const docWidth = document.documentElement.clientWidth;
+  const scrollable = (el) => {
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      const o = getComputedStyle(p).overflowX;
+      if (o === 'auto' || o === 'scroll' || o === 'hidden' || o === 'clip') return true;
+    }
+    return false;
+  };
+  const out = [];
+  for (const el of document.querySelectorAll('body *')) {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) continue;
+    const style = getComputedStyle(el);
+    if (style.visibility === 'hidden' || style.display === 'none') continue;
+    // Fixed/absolute off-screen panels (a closed drawer) are parked deliberately.
+    if (style.position === 'fixed' && r.right <= 0) continue;
+    if (r.right <= docWidth + SLOP && r.left >= -SLOP) continue;
+    if (scrollable(el)) continue;
+    out.push({
+      tag: el.tagName.toLowerCase(),
+      cls: (el.getAttribute('class') || '').slice(0, 120),
+      left: Math.round(r.left),
+      right: Math.round(r.right),
+      width: Math.round(r.width),
+      text: (el.textContent || '').trim().slice(0, 60),
+    });
+  }
+  // Innermost first: the deepest element is the actual culprit, its ancestors just inherit the width.
+  return out.slice(-8);
+}
+""".replace("SLOP", str(SLOP))
+
+
+def sideways_overflow(page: Page) -> list:
+    """Empty when the page does not scroll sideways; otherwise by how much, then the elements doing it."""
+    widths = page.evaluate(_PAGE_WIDTHS)
+    if widths["overflowBy"] <= SLOP:
+        return []
+    return [
+        f"page scrolls {widths['overflowBy']}px past {widths['clientWidth']}px",
+        *page.evaluate(_WIDE_ELEMENTS),
+    ]
+
+
+def hold_still(page: Page) -> None:
+    """Switch off transitions on the page that is open, so it is measured at its final size."""
+    page.add_style_tag(content=NO_MOTION_CSS)
+
+
+def open_row_requests(page: Page) -> None:
+    """The default per-person row's editor, at its Requests section (every section is always rendered)."""
+    page.goto("/rows")
+    expect(page.get_by_role("heading", name="Rows", exact=True)).to_be_visible(timeout=LOAD)
+    page.get_by_role("button", name=re.compile(r"^More actions for ")).first.click()
+    page.get_by_role("menuitem", name="Edit", exact=True).click()
+    expect(page.get_by_role("heading", name="✨ library name Picked for You", exact=True)).to_be_visible(timeout=LOAD)
+    expect(page.locator("section#requests")).to_be_visible()
+
+
+def pick_row_kind(page: Page, kind: str) -> None:
+    """From the Rows page: "Add a row", then the kind tile whose name starts with `kind`."""
+    page.get_by_role("button", name="Add a row").click()
+    page.get_by_role("group", name="Kinds of row", exact=True).get_by_role(
+        "button", name=re.compile(rf"^{re.escape(kind)}")
+    ).click()
+
+
+def sync_and_open_history(page: Page, app: ShortlistApp, user_slug: str = "sarah") -> None:
+    """Pull the watched set (which is what carries the ratings), then open that person's history.
+
+    The sync is the `sync.watched` job the nightly schedule runs, not a hand-built call.
+    """
+    page.goto("/")
+    # The same endpoint the Jobs page's "Sync watch history" button calls, issued from the browser
+    # context so it carries the real session cookie and CSRF header. Driving the button itself would
+    # make every assertion after it hostage to the Jobs page's layout, which is not what is under test.
+    response = page.request.post(f"{app.url}/api/report/sync", headers={"x-shortlist-csrf": "1"})
+    assert response.ok, f"the watch sync did not start: {response.status} {response.text()}"
+    job = app.wait_for_job(response.json()["job_id"])
+    assert job["status"] == "done", f"the watch sync failed: {job['error']}"
+
+    page.goto("/users")
+    page.get_by_role("link", name=re.compile(user_slug, re.IGNORECASE)).first.click()
+    # "Watched", not "Watch History": the tab holds what they did with Shortlist's picks as well as
+    # their whole Plex history.
+    page.get_by_role("tab", name="Watched", exact=True).click(timeout=LOAD)
