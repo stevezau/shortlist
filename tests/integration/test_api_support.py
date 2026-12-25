@@ -25,7 +25,7 @@ from shortlist.engine.candidates import GatherStats, gather_candidates
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.models import Candidate, MediaType, Seed, UserRunReport
-from shortlist.engine.rows import _record_gather, _stamp_disposition
+from shortlist.engine.rows import _record_gather, _stamp_disposition, is_refresh_night
 from shortlist.server.api import support as support_api
 from shortlist.server.api.support import ENABLED_UNTIL_KEY, require_support_mode
 from shortlist.server.auth import require_owner
@@ -3319,6 +3319,37 @@ class TestRowScheduleAcrossPeople:
         _enable(client)
 
         assert self._picked(client)["days_since_built"] == 0
+
+    def test_the_next_refresh_is_the_first_run_date_that_is_someones_night(self, client):
+        schedule = "0 4 * * 1"  # Mondays only, so a night falling on another day does not count
+        with client.app.state.sessions() as session:
+            row = session.query(Collection).filter(Collection.slug == "picked").one()
+            row.refresh_days, row.schedule, row.enabled = 8, schedule, True
+            session.query(User).filter(User.slug == "mike").one().enabled = True
+            session.commit()
+        self._copy(client, "sarah", 0)
+        self._copy(client, "mike", 3)
+        _enable(client)
+
+        fire = datetime.fromisoformat(self._picked(client)["next_refresh_at"]).astimezone()
+
+        def is_someones_night(at: datetime) -> bool:
+            day = at.astimezone(UTC).date().toordinal()  # a run counts its UTC date
+            return any(is_refresh_night("picked", who, day, 8) for who in ("sarah", "mike"))
+
+        now = datetime.now().astimezone()
+        earlier = [fire - timedelta(weeks=n) for n in range(1, 60) if fire - timedelta(weeks=n) > now]
+        assert fire > now and fire.weekday() == 0
+        assert is_someones_night(fire)
+        assert not any(is_someones_night(run) for run in earlier)
+
+    def test_a_row_with_no_schedule_has_no_next_refresh(self, client):
+        with client.app.state.sessions() as session:
+            session.query(Collection).filter(Collection.slug == "picked").one().schedule = ""
+            session.commit()
+        _enable(client)
+
+        assert self._picked(client)["next_refresh_at"] is None
 
 
 class TestConnectionReportsEachCauseSeparately:

@@ -10,8 +10,8 @@ from hypothesis import strategies as st
 
 from shortlist.engine.clients.plex_pms import LibraryTitle
 from shortlist.engine.models import MediaType, RowLimits
+from shortlist.engine.seasons import CollectionRef
 from shortlist.engine.themes import (
-    ThemeCollection,
     ThemePick,
     ThemeSpec,
     load_theme,
@@ -199,7 +199,7 @@ def _members() -> list[LibraryTitle]:
 
 def test_load_theme_reads_collection_members_under_their_section_key():
     tmdb = _Tmdb([], items={7: _item(7)})
-    spec = _spec(tags=(), collections=(ThemeCollection("3", "Mind benders"),))
+    spec = _spec(tags=(), collections=(CollectionRef("3", "Mind benders"),))
 
     titles = load_theme(tmdb, _StrictPlex("3", _members()), spec, {MediaType.MOVIE: {7: 70}})
 
@@ -209,7 +209,7 @@ def test_load_theme_reads_collection_members_under_their_section_key():
 
 def test_load_theme_reports_a_collection_under_the_wrong_section_key_as_missing():
     tmdb = _Tmdb([], items={7: _item(7)})
-    spec = _spec(tags=(), collections=(ThemeCollection("9", "Mind benders"),))
+    spec = _spec(tags=(), collections=(CollectionRef("9", "Mind benders"),))
 
     titles = load_theme(tmdb, _StrictPlex("3", _members()), spec, {MediaType.MOVIE: {7: 70}})
 
@@ -218,10 +218,10 @@ def test_load_theme_reports_a_collection_under_the_wrong_section_key_as_missing(
 
 
 def test_theme_content_hash_covers_collection_section_key_and_title():
-    one = _spec(collections=(ThemeCollection("3", "A"),))
+    one = _spec(collections=(CollectionRef("3", "A"),))
 
-    assert theme_content_hash(one) != theme_content_hash(_spec(collections=(ThemeCollection("4", "A"),)))
-    assert theme_content_hash(one) != theme_content_hash(_spec(collections=(ThemeCollection("3", "B"),)))
+    assert theme_content_hash(one) != theme_content_hash(_spec(collections=(CollectionRef("4", "A"),)))
+    assert theme_content_hash(one) != theme_content_hash(_spec(collections=(CollectionRef("3", "B"),)))
 
 
 def test_load_theme_exempts_picks_from_min_votes_but_not_from_other_rules():

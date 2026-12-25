@@ -25,17 +25,9 @@ import {
   hasNativeWebSearch,
   hasSearxng,
   NATIVE_WEB_SEARCH_PROVIDERS,
+  SEARCH_BACKENDS,
 } from "@/lib/sources";
 import type { Run, Settings, TestableService } from "@/lib/types";
-
-/** What "Where to search" offers. This card is the only place the backend is chosen; the AI web search
- *  card on Defaults names it and links here. */
-const SEARCH_BACKENDS = [
-  { value: "exa", label: "Exa" },
-  { value: "native", label: "AI Search" },
-  { value: "searxng", label: "SearXNG" },
-  { value: "keenable", label: "Keenable" },
-] as const;
 
 /** The AI providers this backend can actually use, with a reason on any it can't.
  *

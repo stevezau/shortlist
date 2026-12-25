@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 
 import pytest
 
@@ -115,9 +116,7 @@ def _profile() -> UserProfile:
         plex_account_id=7,
         user_type=UserType.SHARED,
         nickname="Sarah Smith",
-        history=[
-            WatchedItem(title="Heat", media_type=MediaType.MOVIE, watched_at=__import__("datetime").datetime.now())
-        ],
+        history=[WatchedItem(title="Heat", media_type=MediaType.MOVIE, watched_at=datetime(2026, 7, 1, tzinfo=UTC))],
     )
 
 
@@ -349,6 +348,21 @@ class TestCaps:
 
         assert tmdb.searches == 60
 
+    def test_search_cap_holds_across_both_media(self):
+        tmdb = _CountingTmdb()
+        titles = [{"media": "movie", "title": f"Film {n}", "year": 2000} for n in range(5000)]
+
+        author_theme(
+            brief=BRIEF,
+            media=(MediaType.MOVIE, MediaType.SHOW),
+            curator=_Curator(_answer(titles=titles, tags=["twist ending"])),
+            tmdb=tmdb,
+            plex=_Plex(),
+            library_index={MediaType.MOVIE: {}, MediaType.SHOW: {}},
+        )
+
+        assert tmdb.searches == 60
+
     def test_tags_are_capped_at_ten_searches(self):
         tmdb = _CountingTmdb()
 
@@ -514,9 +528,9 @@ class TestFailures:
 
 class TestRefineKeeps:
     def test_refine_keeps_owner_picks_and_collections(self):
-        from shortlist.engine.themes import ThemeCollection
+        from shortlist.engine.seasons import CollectionRef
 
-        collection = ThemeCollection("1", "My Favourites")
+        collection = CollectionRef("1", "My Favourites")
         current = ThemeSpec(
             slug="t",
             name="T",
@@ -540,27 +554,28 @@ class TestRefineKeeps:
         assert "4" not in diff.added and "4" not in diff.removed
 
 
-class TestRound2:
-    @staticmethod
-    def _current(**overrides) -> ThemeSpec:
-        fields = {
-            "slug": "t",
-            "name": "T",
-            "emoji": None,
-            "media": (MediaType.MOVIE,),
-            "tags": (777,),
-            "genres": (),
-            "excluded_genres": (),
-            "collections": (),
-            "picks": (ThemePick(4, MediaType.MOVIE, "owner", None), ThemePick(2, MediaType.MOVIE, "ai", None)),
-            "rules": RowLimits(),
-            "min_votes": None,
-        }
-        return ThemeSpec(**{**fields, **overrides})
+def _current_theme(**overrides) -> ThemeSpec:
+    """A theme already saved, as a refinement is handed it."""
+    fields = {
+        "slug": "t",
+        "name": "T",
+        "emoji": None,
+        "media": (MediaType.MOVIE,),
+        "tags": (777,),
+        "genres": (),
+        "excluded_genres": (),
+        "collections": (),
+        "picks": (ThemePick(4, MediaType.MOVIE, "owner", None), ThemePick(2, MediaType.MOVIE, "ai", None)),
+        "rules": RowLimits(),
+        "min_votes": None,
+    }
+    return ThemeSpec(**{**fields, **overrides})
 
+
+class TestRefiningAnExistingTheme:
     def test_current_tag_names_are_shown_and_ids_never(self):
         _, curator = _run(
-            _answer(tags=[]), current=self._current(tags=(777, 778)), current_tag_names={777: "horror", 778: "slasher"}
+            _answer(tags=[]), current=_current_theme(tags=(777, 778)), current_tag_names={777: "horror", 778: "slasher"}
         )
 
         user = curator.calls[0][1]
@@ -568,48 +583,33 @@ class TestRound2:
         assert "777" not in user
 
     def test_refine_without_tag_names_omits_the_tags_line(self):
-        _, curator = _run(_answer(), current=self._current())
+        _, curator = _run(_answer(), current=_current_theme())
 
         assert '"tags"' not in curator.calls[0][1]
 
     def test_refine_keeps_a_tag_the_ai_omits(self):
-        draft, _ = _run(_answer(tags=["twist ending"]), current=self._current(), current_tag_names={777: "horror"})
+        draft, _ = _run(_answer(tags=["twist ending"]), current=_current_theme(), current_tag_names={777: "horror"})
 
         assert draft.spec.tags == (777, 901)
 
-    def test_search_cap_holds_across_both_media(self):
-        tmdb = _CountingTmdb()
-        titles = [{"media": "movie", "title": f"Film {n}", "year": 2000} for n in range(5000)]
-
-        author_theme(
-            brief=BRIEF,
-            media=(MediaType.MOVIE, MediaType.SHOW),
-            curator=_Curator(_answer(titles=titles, tags=["twist ending"])),
-            tmdb=tmdb,
-            plex=_Plex(),
-            library_index={MediaType.MOVIE: {}, MediaType.SHOW: {}},
-        )
-
-        assert tmdb.searches == 60
-
     def test_refine_resolving_nothing_new_keeps_owner_picks_without_raising(self):
         draft, _ = _run(
-            _answer(titles=[{"media": "movie", "title": "Invented"}], tags=[], genres=[]), current=self._current()
+            _answer(titles=[{"media": "movie", "title": "Invented"}], tags=[], genres=[]), current=_current_theme()
         )
 
         assert [(p.tmdb_id, p.origin) for p in draft.spec.picks] == [(4, "owner")]
 
     def test_refine_resolving_nothing_new_keeps_a_collection_without_raising(self):
-        from shortlist.engine.themes import ThemeCollection
+        from shortlist.engine.seasons import CollectionRef
 
-        current = self._current(picks=(), collections=(ThemeCollection("1", "Mine"),))
+        current = _current_theme(picks=(), collections=(CollectionRef("1", "Mine"),))
 
         draft, _ = _run(_answer(titles=[], tags=[], genres=[]), current=current)
 
         assert draft.spec.collections == current.collections
 
     def test_diff_lists_owner_pick_title_as_unchanged(self):
-        current = self._current()
+        current = _current_theme()
         titles = {(MediaType.MOVIE, 4): "Short Cut", (MediaType.MOVIE, 2): "Se7en"}
 
         draft, _ = _run(_answer(titles=[{"media": "movie", "title": "Memento"}]), current=current)
@@ -686,7 +686,7 @@ class TestEachTitleSaysWhatKindItIs:
 
 class TestAChangeKeepsTheDescription:
     def test_the_brief_is_context_and_the_change_is_the_instruction(self):
-        current = TestRound2._current()
+        current = _current_theme()
 
         draft, curator = _run(_answer(), current=current, brief="films with a twist", change="less gore")
 
@@ -703,7 +703,7 @@ class TestAChangeKeepsTheDescription:
 class TestARefinementKeepsWhatItHas:
     @staticmethod
     def _current(**overrides) -> ThemeSpec:
-        return TestRound2._current(tags=(777, 778), genres=("Horror", "Comedy"), **overrides)
+        return _current_theme(tags=(777, 778), genres=("Horror", "Comedy"), **overrides)
 
     def test_tags_and_genres_the_ai_does_not_repeat_carry_over_including_hand_added_ones(self):
         draft, _ = _run(
@@ -798,7 +798,7 @@ class TestNonFiniteNumbersFromTheAi:
 
 class TestCarryOverTrimsCarriedItemsFirst:
     def test_ai_additions_survive_when_the_union_exceeds_the_cap(self):
-        current = TestRound2._current(tags=tuple(range(1000, 1020)), genres=("Comedy",))
+        current = _current_theme(tags=tuple(range(1000, 1020)), genres=("Comedy",))
         draft, _ = _run(_answer(tags=["twist ending"], genres=["Thriller"]), current=current)
 
         assert len(draft.spec.tags) == 20
@@ -807,7 +807,7 @@ class TestCarryOverTrimsCarriedItemsFirst:
 
     def test_genre_additions_survive_the_genre_cap(self):
         carried = ("Horror", "Comedy", "Drama", "Western", "Romance", "Mystery", "Family", "Music", "War", "Crime")
-        current = TestRound2._current(genres=carried)
+        current = _current_theme(genres=carried)
         draft, _ = _run(_answer(tags=[], genres=["Thriller"]), current=current)
 
         assert len(draft.spec.genres) == 10

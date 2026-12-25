@@ -2378,7 +2378,7 @@ def sweep_broken_rows(
     user we are not processing (or a run where `paused_all` means we process nobody) must still be
     cleaned up. Scoping this to `users` would make one click of "pause" turn a leak permanent.
 
-    It runs BEFORE anything that can fail. Recommendations depend on TMDB, Tautulli and the PMS,
+    It runs BEFORE anything that can fail. Recommendations depend on TMDB, plex.tv and the PMS,
     any of which can raise — and a leaking row must not survive the night because a rate limit
     stopped us from computing what to put in the row that replaces it.
     """

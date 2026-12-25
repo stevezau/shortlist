@@ -1247,6 +1247,7 @@ def _persist_shared_row_report(session: Session, run_id: int, user_report, dry_r
     row.status = user_report.status
     row.error = _masked(user_report.error)
     row.reason = user_report.reason
+    row.reason_code = user_report.reason_code
     row.duration_ms = int(user_report.duration_s * 1000)
     row.llm_tokens = user_report.llm_tokens
     row.llm_tokens_by_step = dict(user_report.llm_tokens_by_step)

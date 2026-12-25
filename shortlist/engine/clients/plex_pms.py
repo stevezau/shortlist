@@ -1053,7 +1053,7 @@ class PlexClient:
         self._sections_cache: list[LibrarySection] | None = None
         self._collections_cache: dict[str, list[Collection]] = {}
         # Per-run memo for cold-start top-rated: the highest-rated titles of a section are identical for
-        # every cold user, so a cold-heavy night (a Tautulli outage pushes many users below min_history)
+        # every cold user, so a cold-heavy night (failed plex.tv reads push many users below min_history)
         # otherwise repeats the same search O(cold_users x sections). Keyed (section.key, limit).
         self._top_rated_cache: dict[tuple[str, int], list[tuple[int, object]]] = {}
         # Each library's Agregarr trailers, and the lock that makes one thread read them.

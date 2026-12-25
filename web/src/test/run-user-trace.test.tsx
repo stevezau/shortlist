@@ -517,6 +517,64 @@ describe("TraceView", () => {
     expect(hallucinated.className).toContain("line-through");
   });
 
+  /** Two rows of one person that do not share a candidate pool: the engine records one gather each. */
+  function twoPoolTrace(second: { status: "ok" | "failed"; detail: string }) {
+    const data = okTrace();
+    const first = data.trace.gathers?.[0];
+    if (!first) throw new Error("fixture must have a gather");
+    first.sources = [
+      { source: "tmdb_similar", status: "ok", contributed: 2, detail: "" },
+      { source: "llm_web", status: "ok", contributed: 3, detail: "" },
+    ];
+    first.web = { mode: "exa", proposed: ["Kept Film"], rag_user: "first prompt" };
+    data.trace.gathers?.push({
+      pool: "movie · tmdb_similar + llm_web",
+      sources: [
+        { source: "tmdb_similar", ...second, contributed: 0 },
+        { source: "llm_web", status: "failed", contributed: 0, detail: "Exa refused" },
+      ],
+      web: { mode: "exa", proposed: ["Other Film"], rag_user: "second prompt" },
+    });
+    return data;
+  }
+
+  const searchedStep = () =>
+    screen.getByText(/Where Shortlist searched/).closest("section") as HTMLElement;
+
+  it("says a source failed for part of the library when only one of the rows' searches lost it", () => {
+    render(<TraceView data={twoPoolTrace({ status: "failed", detail: "TMDB timed out" })} />);
+    expect(within(searchedStep()).getByText("Part of this search failed: TMDB timed out")).toBeInTheDocument();
+    expect(within(searchedStep()).queryByText(/Couldn’t reach it: TMDB timed out/)).toBeNull();
+  });
+
+  it("says what a source that still worked lost on the way", () => {
+    render(<TraceView data={twoPoolTrace({ status: "ok", detail: "2 lookups failed: Cars" })} />);
+    expect(within(searchedStep()).getByText("Part of this search failed: 2 lookups failed: Cars")).toBeInTheDocument();
+  });
+
+  it("shows each row's AI web search with its own prompt, proposals and verdict", () => {
+    render(<TraceView data={twoPoolTrace({ status: "ok", detail: "" })} />);
+    const step = within(searchedStep());
+    expect(step.getByText("Search 1 of 2. Some of their rows here search separately.")).toBeInTheDocument();
+    expect(step.getByText("first prompt")).toBeInTheDocument();
+    expect(step.getByText("second prompt")).toBeInTheDocument();
+    expect(step.getByText("Kept Film")).toBeInTheDocument();
+    expect(step.getByText("Other Film")).toBeInTheDocument();
+    expect(step.getByText("Couldn’t reach it: Exa refused")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["no AI provider configured", "Titles straight from the web search"],
+    [undefined, "Titles the AI then suggested"],
+  ])("heads the proposals by who named them (unpicked: %s)", (unpicked, heading) => {
+    const data = okTrace();
+    const gather = data.trace.gathers?.[0];
+    if (!gather) throw new Error("fixture must have a gather");
+    gather.web = { mode: "exa", proposed: ["Kept Film"], unpicked };
+    render(<TraceView data={data} />);
+    expect(within(searchedStep()).getByText(heading)).toBeInTheDocument();
+  });
+
   it("words a seasonal cold start from its season, not the server's highest-rated titles", () => {
     const data = okTrace({
       status: "cold_start",
@@ -1305,6 +1363,12 @@ describe("TraceView — a Your requests row", () => {
     expect(row(3).getByText("Not on Plex yet")).toBeInTheDocument();
     // A request with no dates shows a dash, not "Invalid Date".
     expect(row(3).getAllByText("—")).toHaveLength(2);
+  });
+
+  it("shows the TMDB id for a request nothing could name", () => {
+    const overseerrOnly = requestsTrace().trace!.selection![0]!.requests![0]!;
+    render(<TraceView data={requestsTrace({ candidates: 1, requests: [{ ...overseerrOnly, title: "" }] })} />);
+    expect(screen.getByRole("cell", { name: "TMDB id 863" })).toBeInTheDocument();
   });
 
   it("names the row's window in days when the row's settings are known", () => {

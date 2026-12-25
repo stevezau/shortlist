@@ -312,7 +312,7 @@ function verdictRowSchedule(data: CheckData): Verdict | null {
   return waiting.length
     ? {
         bad: false,
-        text: `${waiting.length} ${waiting.length === 1 ? "row is" : "rows are"} not due to refresh yet, and a changed setting does not reach a row until it is. The table below says when.${held}`,
+        text: `${waiting.length} ${waiting.length === 1 ? "row is" : "rows are"} not due to refresh yet. A change to which titles a row holds still rebuilds it on its next run; anything else waits. The table below gives each row’s next refresh.${held}`,
       }
     : {
         bad: false,

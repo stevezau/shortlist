@@ -21,6 +21,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError, model_validator
 from sqlalchemy import text
 
+from shortlist.engine.models import MAX_TITLE_YEAR, MIN_TITLE_YEAR
 from shortlist.server.assistant_auth import AuthorizationDenied, Capability, require_authorized
 from shortlist.server.assistant_auth.verifier import resolve_mcp_principal
 
@@ -65,7 +66,7 @@ class TitleSearchInput(StrictModel):
     query: str = Field(min_length=2, max_length=150, description="The title to resolve, without commands or a URL.")
     media: Literal["movie", "show"]
     year: int | None = Field(
-        default=None, ge=1850, le=2200, description="Optional release year to distinguish remakes."
+        default=None, ge=MIN_TITLE_YEAR, le=MAX_TITLE_YEAR, description="Optional release year to distinguish remakes."
     )
     limit: int = Field(default=5, ge=1, le=10)
 

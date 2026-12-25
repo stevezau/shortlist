@@ -704,7 +704,7 @@ def _sweep_phase(ctx: EngineContext, report: RunReport) -> bool:
     sweep to `users` would let one click of "pause" — or `paused_all`, which makes `users` empty
     — turn a live leak into a permanent one, silently, with every run reporting green.
 
-    It also runs before anything that can fail. TMDB rate-limits, Tautulli disappears, the PMS
+    It also runs before anything that can fail. TMDB rate-limits, plex.tv stops answering, the PMS
     times out; none of that may leave a row visible to everyone for another night. So it runs ahead of the
     library indexes and the Discover read.
     """

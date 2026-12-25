@@ -34,6 +34,7 @@ from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.context_builder import row_request_overrides
+from shortlist.server.services.row_views import row_display_name
 
 router = APIRouter(prefix="/requests", tags=["requests"], dependencies=[Depends(require_owner)])
 
@@ -257,7 +258,9 @@ def _facet_counts(session: Session, conditions: dict[str, ColumnElement], column
     return session.execute(query).all()
 
 
-def _candidate_out(r: RequestCandidate) -> RequestCandidateOut:
+def _candidate_out(r: RequestCandidate, row_names: dict[str, str]) -> RequestCandidateOut:
+    """``row_names`` is what each row is called now, by slug. The stored name is the fallback for a row that has
+    since been deleted, or a title queued before its row's slug was stored."""
     return RequestCandidateOut(
         id=r.id,
         tmdb_id=r.tmdb_id,
@@ -273,7 +276,7 @@ def _candidate_out(r: RequestCandidate) -> RequestCandidateOut:
         demand=r.demand,
         tags=list(r.tags or []),
         wanters=list(r.wanters or []),
-        why=[RequestWhyOut(**w) for w in (r.why or [])],
+        why=[RequestWhyOut(**{**w, "row": row_names.get(w.get("row_slug", ""), w["row"])}) for w in (r.why or [])],
         status=r.status,
         detail=r.detail,
         excluded=bool(r.excluded),
@@ -318,8 +321,9 @@ def list_requests(
             .where(_matching(conditions, "wanted_by"))
             .group_by(entries.c.value)
         ).all()
+        row_names = {row.slug: row_display_name(session, row) for row in session.scalars(select(Collection))}
     return RequestPageOut(
-        items=[_candidate_out(r) for r in page],
+        items=[_candidate_out(r, row_names) for r in page],
         total=total or 0,
         counts=StatusCounts(
             pending=by_status.get("pending", 0), sent=by_status.get("sent", 0), rejected=by_status.get("rejected", 0)
