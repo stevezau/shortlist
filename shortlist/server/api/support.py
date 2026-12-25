@@ -2426,7 +2426,7 @@ def surfaces(request: Request) -> dict:
         """A per-person row belonging to anyone but the owner. A SHARED row is public and may sit on
         the owner's Home legitimately, so it is not a violation."""
         label = (row.get("label") or "").lower()
-        if not label or label.startswith(shared_prefix):
+        if owner_label is None or not label or label.startswith(shared_prefix):
             return False
         return label != owner_label
 
@@ -2490,6 +2490,13 @@ def surfaces(request: Request) -> dict:
         block.line("No share filter can hide an unlabelled row, so everyone can see it.")
         for r in unlabelled[:8]:
             block.line(f"  {r.get('title', '?')} ({r.get('library', '?')})")
+    if not error and owner_label is None and rows and not unlabelled:
+        # Empty lists alone read as "every row is where it should be". Not set earlier: the block above
+        # did read Plex, and an unlabelled collection is a finding whoever the owner is.
+        error = (
+            "No owner is recorded yet, so this cannot say whose row is on your Home screen. "
+            "Sync users on the Users page, then check again."
+        )
     return {
         "rows": rows,
         "owner_label": owner_label,

@@ -13,6 +13,7 @@ import shutil
 import time
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from typing import ClassVar
 
 import httpx
 import pytest
@@ -3415,3 +3416,38 @@ class TestConnectionReportsEachCauseSeparately:
         }
 
         assert support_api._people_worth_including(findings)[0] == "leaked"
+
+
+class TestSurfacesWithNoOwnerOnRecord:
+    """Without an owner row nobody's row can be told apart from the owner's own."""
+
+    ROW: ClassVar[dict] = {
+        "title": "Picked for You",
+        "library": "Movies",
+        "label": "shortlist_sarah",
+        "recommended": True,
+        "own_home": True,
+        "shared_home": False,
+    }
+
+    def _surfaces(self, client, monkeypatch, rows: list[dict]) -> dict:
+        monkeypatch.setattr(
+            support_api, "_plex_client", lambda _store: _fake(PlexClient, owned_row_surfaces=lambda: rows)
+        )
+        _enable(client)
+        return client.get("/api/support/surfaces").json()
+
+    def test_no_row_is_accused_and_the_answer_says_it_cannot_judge(self, client, monkeypatch):
+        body = self._surfaces(client, monkeypatch, [self.ROW])
+
+        assert (body["on_owner_home"], body["on_owner_shelf"]) == ([], [])
+        assert "No owner is recorded yet" in body["error"]
+        assert "BUG" not in body["text"]
+        assert "cannot be judged" in body["text"]
+
+    def test_an_unlabelled_collection_is_still_reported(self, client, monkeypatch):
+        body = self._surfaces(client, monkeypatch, [self.ROW | {"label": "", "marked": True}])
+
+        assert len(body["unlabelled"]) == 1
+        assert body["error"] is None
+        assert "carry NO label" in body["text"]
