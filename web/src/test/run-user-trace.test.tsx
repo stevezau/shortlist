@@ -139,8 +139,8 @@ describe("TraceView", () => {
   it("reconciles the two counts on a source card, which count different things", () => {
     // "It added 2 titles to the pool" and "1 made the shortlist · 1 dropped" have DIFFERENT
     // denominators: `contributed` is net-new after dedup, kept/dropped covers everything the source
-    // returned including titles another source had already added. Both right; nothing said so, and
-    // the comment in the code recorded a real person being confused by it (audit, Sep 2026).
+    // returned including titles another source had already added. Both are right, and without a
+    // word saying so they read as a contradiction.
     render(<TraceView data={okTrace()} />);
 
     expect(screen.getByText(/added 2 new titles to the pool/i)).toBeTruthy();
@@ -1035,8 +1035,8 @@ describe("TraceView — the flow explains freshness, the cut and release date", 
 
   it("names a row the way the owner does, not by its slug", () => {
     // `TraceSelection.row` is the SLUG the engine writes, and both these lines lead with it in
-    // bold — so a row configured as "✨ {library_name} Picked for You" introduced itself as
-    // **picked** mid-sentence (audit finding, Sep 2026).
+    // bold, so a row configured as "✨ {library_name} Picked for You" must not appear as
+    // **picked** mid-sentence.
     render(
       <TraceView
         data={withSelection()}

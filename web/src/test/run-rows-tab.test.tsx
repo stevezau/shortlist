@@ -662,9 +662,9 @@ describe("RunRowsTab — per-row cost", () => {
     await userEvent.click(
       screen.getByRole("button", { name: /Picked for You/ }),
     );
-    // "shared setup" moved into the line's `title` with the rest of the breakdown (audit finding,
-    // Sep 2026: it and "waiting" are engineer concepts). The TOKENS stay on screen — those are
-    // money, not internals — which is what this test is actually about.
+    // "shared setup" sits in the line's `title` with the rest of the breakdown, because it and
+    // "waiting" are engineer concepts. The TOKENS stay on screen (those are money, not internals),
+    // which is what this test is about.
     expect(screen.getByText(/15,917/)).toBeInTheDocument();
     expect(
       screen.getByTitle(/setup was shared across everyone in this run/i),
@@ -773,9 +773,8 @@ describe("RunRowsTab — per-row cost", () => {
     await userEvent.click(
       screen.getByRole("button", { name: /Picked for You/ }),
     );
-    // The TOTAL is what shows now, with the split behind it: "25ms · 8ms waiting · shared setup
-    // 159ms" put two engineer concepts on screen, neither of them something the owner acts on
-    // (audit finding, Sep 2026). 30ms total = 18ms working + 12ms waiting.
+    // The TOTAL shows, with the split behind it: waiting and shared setup are engineer concepts
+    // the owner does not act on. 30ms total = 18ms working + 12ms waiting.
     expect(screen.getAllByText(/30ms/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/12ms waiting/)).not.toBeInTheDocument();
     expect(screen.queryByText(/shared setup 283ms/)).not.toBeInTheDocument();
