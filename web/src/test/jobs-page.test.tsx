@@ -1037,7 +1037,7 @@ describe("JobsPage — one place for everything on a timer", () => {
 
     await screen.findByRole("tab", { name: "Jobs" });
     const views = within(screen.getByRole("tablist", { name: "Activity" })).getAllByRole("tab");
-    expect(views.map((tab) => tab.textContent)).toEqual(["Jobs", "Job history", "Log", "Changes on Plex"]);
+    expect(views.map((tab) => tab.textContent)).toEqual(["Jobs", "Job history", "Log", "Changes on Plex", "Errors"]);
   });
 
   it("lists row schedules in the Jobs list itself", async () => {

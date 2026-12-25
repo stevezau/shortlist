@@ -37,7 +37,7 @@ def test_moving_the_destination_without_a_key_clears_it(session, values: dict, r
     mutation = prepare_settings_in_session(db, box, values, resets=resets)
 
     assert mutation.values["curator.api_key"] == ""
-    assert mutation.changed["curator.api_key"] == {"from": "<redacted>", "to": "<redacted>"}
+    assert mutation.changed["curator.api_key"] == {"from": "<redacted>", "to": "cleared"}
 
 
 def test_resetting_the_address_of_a_local_provider_is_refused_rather_than_moving_the_key(session) -> None:
