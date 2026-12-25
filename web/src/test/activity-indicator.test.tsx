@@ -398,6 +398,27 @@ describe("ActivityIndicator — queued vs running", () => {
     );
   });
 
+  it("stays closed for the next job when the last one finished with the panel open", async () => {
+    const { poll } = await renderIndicator([job({ id: 1, status: "running" })]);
+    await open();
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+
+    await poll([job({ id: 1, status: "done" })]);
+    await poll([job({ id: 2, status: "running" })]);
+
+    expect(await screen.findByRole("button", { name: /Background work/ })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("does not paint the in-progress count red for a job that failed earlier", async () => {
+    await renderIndicator([
+      job({ id: 1, status: "running" }),
+      job({ id: 2, status: "failed", error: "Plex is down" }),
+    ]);
+
+    expect(await screen.findByText("1")).not.toHaveClass("bg-destructive");
+  });
+
   it("closes on Escape", async () => {
     await renderIndicator([job({ id: 1, status: "running" })]);
 

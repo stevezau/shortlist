@@ -18,7 +18,6 @@ import {
   useWritesPlex,
 } from "@/lib/job-activity";
 import type { Job } from "@/lib/types";
-import { cn } from "@/lib/utils";
 
 /** Job kinds whose SUCCESS is already announced by the page that triggers them, naming the person
  *  and the decision rather than the machinery. Failures are never suppressed. */
@@ -165,12 +164,15 @@ export function ActivityIndicator({
   const running = jobs.filter((job) => job.status === "running");
   const queued = jobs.filter((job) => job.status === "queued");
   const recent = jobs.filter((job) => !isInFlight(job)).slice(0, 5);
-  const failing = jobs.filter((job) => job.status === "failed").length;
   const runActive = useRunActive(queued.length > 0);
 
   // Idle: no button, because the Activity nav item already goes to the same place. Returning here,
   // after every hook, keeps this component mounted as the job queue's single observer (the toasts).
-  if (inFlight.length === 0) return null;
+  if (inFlight.length === 0) {
+    // Unmounting the popover never calls onOpenChange, so it would reopen with the next job.
+    if (open) setOpen(false);
+    return null;
+  }
 
   return (
     <HeaderPopover open={open} onOpenChange={setOpen} align={align} label="Background work" className="p-3" trigger={
@@ -183,17 +185,8 @@ export function ActivityIndicator({
       >
         <span className="relative inline-flex">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-          <span
-            className={cn(
-              "absolute -right-2 -top-2 rounded-full px-1 text-[10px] font-semibold leading-4",
-              // The paired foreground token, not `text-white`. White on `--primary` measures
-              // 1.76:1 — the worst contrast in the app, on a 10px digit — where
-              // `--primary-foreground` measures 10.06:1 and exists for exactly this pairing.
-              failing
-                ? "bg-destructive text-destructive-foreground"
-                : "bg-foreground text-background",
-            )}
-          >
+          {/* The paired foreground token, not `text-white`: white on `--primary` measures 1.76:1. */}
+          <span className="absolute -right-2 -top-2 rounded-full bg-foreground px-1 text-[10px] font-semibold leading-4 text-background">
             {inFlight.length}
           </span>
         </span>
