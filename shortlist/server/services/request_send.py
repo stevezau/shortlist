@@ -8,7 +8,6 @@ a worker thread.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from types import SimpleNamespace
 from typing import Literal
 
 import httpx
@@ -19,7 +18,8 @@ from starlette.datastructures import State
 from shortlist.engine.clients.arr import RadarrClient, SonarrClient
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.seerr import SeerrClient
-from shortlist.engine.models import MediaType, TitleKey
+from shortlist.engine.clients.tmdb import TmdbClient
+from shortlist.engine.models import MediaType, RequestConfig, RequestOutcome, RequestStatus, TitleKey
 from shortlist.engine.requests import RequestBatch, request_titles_by_row
 from shortlist.engine.requests_row import RequestLedger, collect_requests
 from shortlist.server.db.assistant_models import AssistantRequestDispatch
@@ -231,6 +231,48 @@ def check_request_sources(state: State, pattern: str, row_id: int | None) -> dic
     }
 
 
+def send_entry(
+    configs: dict[str, RequestConfig],
+    tmdb: TmdbClient | None,
+    entry: dict,
+    *,
+    dry_run: bool,
+    batch: RequestBatch | None,
+) -> RequestOutcome:
+    """Ask the app for one claimed title and answer with what it said. The inbox and the assistant both send here.
+
+    A real send is refused while safe mode is on. An unexpected failure is logged and answered as an `error`
+    carrying none of the app's own text, which `finish_request_dispatch` records as an outcome to check.
+    """
+    title = missing_title(entry["title"])
+
+    def answer(status: RequestStatus, detail: str) -> RequestOutcome:
+        return RequestOutcome(title.tmdb_id, title.title, title.media_type, status, detail)
+
+    if not dry_run and force_dry_run():
+        return answer("skipped_not_sent", "Safe mode is on, so nothing was sent.")
+    slug = entry["row_slug"] if entry["row_slug"] in configs else ""
+    try:
+        report = request_titles_by_row(configs, tmdb, [(slug, title)], dry_run=dry_run, batch=batch)
+        if not report.outcomes:
+            raise RuntimeError("The acquisition service returned no outcome")
+        return report.outcomes[0]
+    except Exception as e:
+        logger.warning(
+            "request send: title {} (TMDB {}) failed ({}: {})",
+            entry["candidate_id"],
+            title.tmdb_id,
+            type(e).__name__,
+            redact(str(e)),
+        )
+        detail = (
+            "The preview failed; nothing was sent."
+            if dry_run
+            else "The acquisition outcome is uncertain; check the destination before retrying."
+        )
+        return answer("error", detail)
+
+
 def send_inbox_requests(state: State, ids: list[int], *, dry_run: bool, actor: str) -> dict:
     """Send the chosen pending titles, claiming each one first, and audit what every app answered.
 
@@ -297,33 +339,7 @@ def send_inbox_requests(state: State, ids: list[int], *, dry_run: bool, actor: s
                     detail = "The selected candidate is no longer pending."
                     outcomes.append({**title, "status": "skipped_changed", "detail": detail})
                     continue
-            slug = entry["row_slug"] if entry["row_slug"] in cfg_by_row else ""
-            try:
-                report = request_titles_by_row(
-                    cfg_by_row,
-                    tmdb,
-                    [(slug, missing_title(entry["title"]))],
-                    dry_run=dry_run,
-                    batch=batch,
-                )
-                outcome = report.outcomes[0] if report.outcomes else None
-                if outcome is None:
-                    raise RuntimeError("The acquisition service returned no outcome")
-            except Exception as e:
-                logger.warning(
-                    "request send: title {} (TMDB {}) failed ({}: {})",
-                    entry["candidate_id"],
-                    entry["title"]["tmdb_id"],
-                    type(e).__name__,
-                    redact(str(e)),
-                )
-                outcome = SimpleNamespace(
-                    status="error",
-                    detail="The preview failed; nothing was sent."
-                    if dry_run
-                    else "The acquisition outcome is uncertain; check the destination before retrying.",
-                    arr_slug=None,
-                )
+            outcome = send_entry(cfg_by_row, tmdb, entry, dry_run=dry_run, batch=batch)
             # Listed before the claim is settled, so the audit keeps what the app answered even if that fails.
             outcomes.append({**title, "status": outcome.status, "detail": outcome.detail})
             # A dry run has no claim, and writes nothing to the inbox row.
