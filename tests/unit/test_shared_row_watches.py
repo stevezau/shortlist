@@ -251,7 +251,7 @@ class TestASharedRowIsStillBounded:
         what decides — not `collection_audience`, which is current state and would retroactively
         credit watches from before someone was added."""
         with world() as s:
-            s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one().audience = [99]
+            s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared_staff:staff:1").one().audience = [99]
             s.add(CollectionAudience(collection_id=1, user_id=2))
             s.commit()
         a_pick_so_the_rating_key_resolves(world, rating_key=9001)
@@ -309,7 +309,7 @@ class TestSeriesProgressIsNotWritten:
         series is not 100% of the series, and recording it as such told the dashboard people abandon
         shows just before the end."""
         with world() as s:
-            s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one().picks = [
+            s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared_staff:staff:1").one().picks = [
                 {"tmdb_id": 1399, "media_type": "show", "title": "Game of Thrones"}
             ]
             s.add(
@@ -423,7 +423,7 @@ class TestPicksWrittenBeforeMediaTypeWasCarried:
 
     def a_row_with_no_media_type(self, sessions, *, rating_key):
         with sessions() as s:
-            s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one().picks = [
+            s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared_staff:staff:1").one().picks = [
                 {"tmdb_id": 550, "rating_key": rating_key, "rank": 1, "title": "Fight Club"}
             ]
             s.commit()
@@ -445,7 +445,7 @@ class TestPicksWrittenBeforeMediaTypeWasCarried:
     def test_a_movie_and_a_show_sharing_a_tmdb_id_do_not_collide(self, world):
         """TMDB ids are namespaced per type. If the type were dropped, one watch would credit both."""
         with world() as s:
-            s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one().picks = [
+            s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared_staff:staff:1").one().picks = [
                 {"tmdb_id": 1399, "media_type": "movie", "rating_key": 8001, "title": "A Film"},
                 {"tmdb_id": 1399, "media_type": "show", "rating_key": 8002, "title": "A Series"},
             ]
@@ -576,7 +576,7 @@ class TestTheExpensiveMapsAreBuiltOnce:
         monkeypatch.setattr(run_persistence, "session_progress", counted)
 
         with world() as s:
-            row = s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one()
+            row = s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared_staff:staff:1").one()
             row.picks = [{"tmdb_id": 550, "media_type": "movie", "title": "Fight Club", "rating_key": 9001}]
             s.commit()
         a_pick_so_the_rating_key_resolves(world)
@@ -675,7 +675,7 @@ class TestTheAudienceGateBothWays:
 
     def a_subset_row_containing(self, world, *account_ids):
         with world() as s:
-            row = s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one()
+            row = s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared_staff:staff:1").one()
             row.audience = list(account_ids)
             s.query(Collection).filter_by(slug="staff").one().audience = "subset"
             s.commit()
@@ -825,7 +825,7 @@ class TestASlugCarryingBothKindsOfHistory:
                         created_at=NOW - timedelta(days=2),
                     )
                 )
-                personal_delivery(s, 1, user_id=1, slug="switched", library="1")
+            personal_delivery(s, 1, user_id=1, slug="switched", library="1")
             for tmdb in (700, 701):
                 s.add(
                     SharedRowWatch(
@@ -1040,7 +1040,7 @@ class TestAServerWithNoSharedRowsIsUnaffected:
                         finished_at=NOW - timedelta(hours=2) if tmdb == 11 else None,
                     )
                 )
-                personal_delivery(s, 1, user_id=1, slug="mine", library="1")
+            personal_delivery(s, 1, user_id=1, slug="mine", library="1")
             s.commit()
 
         with world() as s:
@@ -1091,7 +1091,7 @@ class TestTheWriterAndTheReaderAgree:
             )
         )
         with world() as s:
-            s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one().picks = written
+            s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared_staff:staff:1").one().picks = written
             s.commit()
 
         with world() as s:
@@ -1425,7 +1425,7 @@ class TestOneSharedRowsAudienceNeverAnswersForAnother:
             )
             shared_delivery(s, 2, slug="insiders")
             # The public row in the `world` fixture, re-stamped as the MOST RECENT delivery.
-            row = s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one()
+            row = s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared_staff:staff:1").one()
             row.audience = None
             row.delivered_at = NOW - timedelta(hours=1)
             s.commit()

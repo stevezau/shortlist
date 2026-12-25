@@ -94,12 +94,16 @@ def add_pick(
     finished=None,
     live: bool = True,
     slug: str = "picked",
+    deliver: bool = True,
 ) -> int:
     """One pick in one of alex's rows, with the delivery-ledger entry a real delivery leaves behind.
 
     The ledger entry is not decoration: liveness requires the collection to still be ON PLEX, and the
     ledger is the only record of that (`live_pick_ids`). A pick with no ledger row is a row Plex no
     longer has.
+
+    `deliver=False` holds the delivery back for a later pick of the same run to declare, since a run delivers a
+    row once with all of its picks.
 
     `live=False` follows it a day later with a delivery of the same row holding a different title: the
     row rebuilt and dropped this one, which is the case the membership rule exists to reject.
@@ -123,7 +127,8 @@ def add_pick(
             finished_at=finished,
         )
         session.add(pick)
-        personal_delivery(session, run_id, slug=slug)
+        if deliver:
+            personal_delivery(session, run_id, slug=slug)
         if not live:
             replaced_by = _run_id(created + timedelta(days=1))
             session.add(
@@ -251,7 +256,7 @@ class TestReconcileStampsFinished:
     def test_a_movie_and_a_series_sharing_a_tmdb_id_are_kept_apart(self, sessions, user):
         """A TMDB id is unique only within its namespace. If the key dropped media_type, finishing the
         film would mark the series finished too."""
-        movie = add_pick(sessions, tmdb_id=42, media_type="movie", created=NOW - timedelta(days=3))
+        movie = add_pick(sessions, tmdb_id=42, media_type="movie", created=NOW - timedelta(days=3), deliver=False)
         show = add_pick(sessions, tmdb_id=42, media_type="show", created=NOW - timedelta(days=3))
 
         reconcile_watched(

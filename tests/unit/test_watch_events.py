@@ -442,7 +442,6 @@ class TestEngagementReport:
                     max_percent=percent,
                 )
             )
-            personal_delivery(s, 1, user_id=1, slug="picked", library="1")
             s.commit()
 
     def test_the_four_outcomes_are_told_apart(self, world):
@@ -452,6 +451,9 @@ class TestEngagementReport:
         self._pick(world, 2, watched=NOW - timedelta(hours=2), percent=40, title="Gave up")
         self._pick(world, 3, watched=NOW - timedelta(hours=3), percent=2, title="Bounced off")
         self._pick(world, 4, watched=NOW - timedelta(hours=4), percent=None, title="Unknown")
+        with world() as s:
+            personal_delivery(s, 1)
+            s.commit()
 
         with world() as s:
             data = engagement(s, "30")
