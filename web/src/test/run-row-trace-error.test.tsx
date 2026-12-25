@@ -7,18 +7,21 @@ import { api, ApiError } from "@/lib/api";
 import type { RunDetail } from "@/lib/types";
 import { RunUserTracePage } from "@/pages/run-user-trace";
 
-function renderRowTrace() {
+function renderTrace(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/runs/12/trace/row/popular"]}>
+      <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/runs/:id/trace/row/:rowSlug" element={<RunUserTracePage />} />
+          <Route path="/runs/:id/trace/:userId" element={<RunUserTracePage />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
+
+const renderRowTrace = () => renderTrace("/runs/12/trace/row/popular");
 
 function run(sharedRows: RunDetail["shared_rows"]): RunDetail {
   return { id: 12, status: "ok", shared_rows: sharedRows, users: [] } as unknown as RunDetail;
@@ -59,5 +62,39 @@ describe("Row trace — a row the run never built", () => {
     renderRowTrace();
 
     expect(await screen.findByRole("button", { name: /try again/i })).toBeInTheDocument();
+  });
+});
+
+describe("Trace page — skipped, with nothing gathered", () => {
+  const skipped = {
+    username: "sarah",
+    display_name: "Sarah",
+    status: "skipped",
+    error: null,
+    reason: "Not enough watch history yet.",
+    requests: {},
+    trace: {},
+    breakdown: [],
+  } as unknown as Awaited<ReturnType<typeof api.getRunUserTrace>>;
+
+  beforeEach(() => {
+    vi.spyOn(api, "listCollections").mockResolvedValue([]);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("shows a skipped person the server's reason", async () => {
+    vi.spyOn(api, "getRunUserTrace").mockResolvedValue(skipped);
+    renderTrace("/runs/12/trace/7");
+
+    expect(await screen.findByText("Not enough watch history yet.")).toBeInTheDocument();
+    expect(screen.getByText(/Skipped this person/)).toBeInTheDocument();
+  });
+
+  it("shows a skipped shared row the server's reason", async () => {
+    vi.spyOn(api, "getRunSharedRowTrace").mockResolvedValue(skipped);
+    renderTrace("/runs/12/trace/row/popular");
+
+    expect(await screen.findByText("Not enough watch history yet.")).toBeInTheDocument();
+    expect(screen.getByText(/Skipped this row/)).toBeInTheDocument();
   });
 });

@@ -99,6 +99,14 @@ function useRequestOutcome(
   return useContext(RequestsContext)[`${tmdbId}:${media}`];
 }
 
+/** Media types as they read mid-sentence. Written out: lowercasing the tab labels gives "tv shows" and
+ *  cannot pluralise "Movies & shows". */
+const MEDIA_IN_PROSE: Record<string, { titles: string; libraries: string }> = {
+  movie: { titles: "movies", libraries: "movie libraries" },
+  show: { titles: "TV shows", libraries: "TV libraries" },
+  both: { titles: "movies and TV shows", libraries: "movie and TV libraries" },
+};
+
 export function RunUserTracePage() {
   // Serves BOTH traces. A shared row runs the same pipeline minus the per-person history stage and
   // returns the same shape, with the row's title standing in for the person — so forking this view
@@ -195,13 +203,13 @@ export function RunUserTracePage() {
   );
 }
 
-/** A trace is worth showing if it has ANY stage, an error to explain, or a delivered ending. */
+/** A trace is worth showing if it has ANY stage, an error or a skip reason to explain, or a delivered ending. */
 function isEmptyTrace(d: RunUserTraceResponse): boolean {
   const t = d.trace ?? {};
   const hasStages = Boolean(
     t.history || (t.seeds ?? []).length || (t.gathers ?? []).length,
   );
-  return !hasStages && !d.error && (d.breakdown ?? []).length === 0;
+  return !hasStages && !d.error && !d.reason && (d.breakdown ?? []).length === 0;
 }
 
 function TraceSkeleton() {
@@ -268,13 +276,13 @@ export function TraceView({
           </p>
         </header>
 
-        {data.error && <ErrorBanner error={data.error} />}
+        {data.error && <ErrorBanner error={data.error} sharedRow={sharedRow} />}
         {/* Gated on the STATUS, not on `reason` alone: the engine also sets `reason` on an `ok`
             person to say why their rows hold what they held last night, and a full, correct
             delivery trace must not be called a skip. `cold_start` keeps the banner: that person
             really did get no row. */}
         {data.status !== "ok" && data.reason && !data.error && (
-          <SkipBanner reason={data.reason} />
+          <SkipBanner reason={data.reason} sharedRow={sharedRow} />
         )}
         {data.status === "ok" && data.reason && !data.error && (
           <p className="text-sm text-muted-foreground">{data.reason}</p>
@@ -527,9 +535,9 @@ function decisionLine(entry: TraceSelection): string {
 function rewatchLine(entry: TraceSelection): string {
   const n = entry.rewatches ?? 0;
   const held = entry.cooling
-    ? ` (${entry.cooling} finished in the last ${entry.rewatch_cooldown_days} days were left out)`
+    ? ` (${entry.cooling} finished in the last ${plural(entry.rewatch_cooldown_days ?? 0, "day")} were left out)`
     : "";
-  return `It had ${n} title${n === 1 ? "" : "s"} they've finished to choose from${held}; new suggestions fill any room left.`;
+  return `It had ${plural(n, "title")} they've finished to choose from${held}; new suggestions fill any room left.`;
 }
 
 function cadenceLine(entry: TraceSelection): string {
@@ -537,12 +545,12 @@ function cadenceLine(entry: TraceSelection): string {
   switch (entry.decision) {
     case "carried_forward":
       return `Not re-picked tonight: last run's titles were redelivered unchanged${
-        every ? `. This row's titles refresh every ${every} days` : ""
+        every ? `. This row's titles refresh every ${plural(every, "day")}` : ""
       }. Lower “Titles refresh every”, or change a setting that decides its titles, to refresh it sooner.`;
     case "held_idle":
       return `It was this row's night to refresh, but they haven't watched anything since it was built, so it was left alone${
         entry.idle_hold_days
-          ? `. It refreshes anyway once it is ${entry.idle_hold_days} days old`
+          ? `. It refreshes anyway once it is ${plural(entry.idle_hold_days, "day")} old`
           : ""
       }. Turn down “Hold for inactive people” to refresh it regardless.`;
     case "settings_changed":
@@ -564,7 +572,7 @@ function cadenceLine(entry: TraceSelection): string {
   }
 }
 
-function ErrorBanner({ error }: { error: string }) {
+function ErrorBanner({ error, sharedRow }: { error: string; sharedRow: boolean }) {
   return (
     <div className="flex items-start gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-4">
       <AlertTriangle
@@ -573,7 +581,7 @@ function ErrorBanner({ error }: { error: string }) {
       />
       <div className="space-y-1">
         <p className="text-sm font-medium text-destructive-text">
-          This run failed for this person
+          This run failed for this {sharedRow ? "row" : "person"}
         </p>
         <p className="text-sm text-muted-foreground">
           The stages below show how far the run got before it stopped.
@@ -586,10 +594,10 @@ function ErrorBanner({ error }: { error: string }) {
   );
 }
 
-function SkipBanner({ reason }: { reason: string }) {
+function SkipBanner({ reason, sharedRow }: { reason: string; sharedRow: boolean }) {
   return (
     <div className="rounded-lg border bg-muted/40 p-4 text-sm">
-      <span className="font-medium">Skipped this person: </span>
+      <span className="font-medium">Skipped this {sharedRow ? "row" : "person"}: </span>
       <span className="text-muted-foreground">{reason}</span>
     </div>
   );
@@ -687,7 +695,7 @@ type StepCount = { count?: number; unit?: readonly [string, string] };
 function countLabel(step: StepCount): string {
   const n = step.count ?? 0;
   if (!step.unit) return String(n);
-  return `${n} ${n === 1 ? step.unit[0] : step.unit[1]}`;
+  return plural(n, step.unit[0], step.unit[1]);
 }
 
 function LibraryFlow({
@@ -711,7 +719,7 @@ function LibraryFlow({
    *  records no per-person history stage at all, by design. */
   sharedRow?: boolean;
 }) {
-  const searchNoun = mediaLabel(lib.media).toLowerCase();
+  const prose = MEDIA_IN_PROSE[lib.media] ?? MEDIA_IN_PROSE.both;
   const hasWeb = Boolean(lib.web || lib.webSource);
   const placesSearched = lib.sources.length + (hasWeb ? 1 : 0);
   const totalWatched = lib.watchedMovies + lib.watchedShows;
@@ -837,7 +845,7 @@ function LibraryFlow({
       subtitle: isCold
         ? "Too little history to search from, so Shortlist pulled the highest-rated titles on this server."
         : lib.sharedSearch
-          ? `Searched in every source for ${searchNoun}s, and shared across your ${searchNoun} libraries.`
+          ? `Searched in every source for ${prose?.titles}, and shared across your ${prose?.libraries}.`
           : `Each title is searched in every source.${
               searchesSampled(lib)
                 ? " The per-search detail below is a sample. The count above is every search that ran."
@@ -889,7 +897,7 @@ function LibraryFlow({
             title: "How the shortlist was ordered",
             subtitle:
               "Scored and ordered by code.",
-            body: <RankingExplainer lib={lib} />,
+            body: <RankingExplainer lib={lib} sharedRow={sharedRow} />,
           },
         ]),
   ];
@@ -1115,10 +1123,6 @@ function RequestsTable({
 
 // ── Stage 1: recent watches, newest first (the seeds we search from) ───────────
 
-/** The recent watches we search from — newest first, each tagged with how long ago. Seed weight is
- *  pure recency (frequency does not score), so there's no "influence" to rank: this is just the
- *  list, in recency order. A play-count bar or "watched N×" here would imply a weighting we don't
- *  apply. Seeds arrive already sorted newest-first, so their order IS the recency order. */
 /** The per-seed block action.
  *
  *  Its own component so the mutation hook only mounts when a user id is actually available — the
@@ -1168,6 +1172,10 @@ function seedGroups(seeds: TraceSeed[]): { label: string; seeds: TraceSeed[] }[]
   return groups;
 }
 
+/** The recent watches we search from — newest first, each tagged with how long ago. Seed weight is
+ *  pure recency (frequency does not score), so there's no "influence" to rank: this is just the
+ *  list, in recency order. A play-count bar or "watched N×" here would imply a weighting we don't
+ *  apply. Seeds arrive already sorted newest-first, so their order IS the recency order. */
 function SeedList({ seeds, userId }: { seeds: TraceSeed[]; userId?: number }) {
   // One toggle reveals the per-seed block buttons: eight identical "Block title" buttons made the
   // list read as a wall of actions when most visits only read it.
@@ -1251,8 +1259,7 @@ function ratingsSummary(ratings: TraceRatings): string {
   // "can't be used as seeds", not "stopped being seeds": most of these were never in the running.
   // Seeds come from the most recent watches, so a title rated low years ago is excluded from a set it
   // would never have reached — claiming it was removed would overstate what the run did.
-  const titles = ratings.blocked === 1 ? "title" : "titles";
-  return `Plex ratings are on. Across everything they’ve watched, ${ratings.blocked} ${titles} they rated ${line} or lower aren’t used to find picks.${skipped}`;
+  return `Plex ratings are on. Across everything they’ve watched, ${plural(ratings.blocked, "title")} they rated ${line} or lower aren’t used to find picks.${skipped}`;
 }
 
 /** The rating policy this run used, plus the watches it actually kept out of the seed list.
@@ -1336,7 +1343,7 @@ function seedWhy(s: TraceSeed): string {
   if (s.recency_days === undefined) return "";
   return s.recency_days <= 0
     ? "watched most recently"
-    : `${s.recency_days} day${s.recency_days === 1 ? "" : "s"} ago`;
+    : `${plural(s.recency_days, "day")} ago`;
 }
 
 // ── Stage 3: sources, each title in and out ───────────────────────────────────
@@ -1365,7 +1372,7 @@ function SourcesFlow({
         </span>
         <span aria-hidden="true">fanned out to</span>
         <span className="tabular-nums">
-          {branchCount} {branchCount === 1 ? "place" : "places"}
+          {plural(branchCount, "place")}
         </span>
       </div>
       {/* The branch: a vertical spine down the left with each place tee'd off it. */}
@@ -1410,12 +1417,9 @@ function discoverGenreSentence(genres: Record<string, string[]>): string {
   if (listed.length === 0) {
     return "No genre stands out in what they have watched here yet, so this source had nothing to narrow on.";
   }
-  // Written out rather than `mediaGroupLabel(media).toLowerCase()`, which turns "TV Shows" into
-  // "tv shows" — an initialism lowercased mid-sentence reads as a typo.
-  const inProse: Record<string, string> = { movie: "movies", show: "TV shows" };
   const parts = listed.map(
     ([media, gs]) =>
-      `${inProse[media] ?? mediaGroupLabel(media)}: ${gs.join(", ")}`,
+      `${MEDIA_IN_PROSE[media]?.titles ?? mediaGroupLabel(media)}: ${gs.join(", ")}`,
   );
   return `The genres they watch most: ${parts.join("; ")}.`;
 }
@@ -1522,7 +1526,7 @@ function SeedQueryRow({
   query: TraceSeedQuery;
   source?: string;
 }) {
-  // tmdb_discover queries by GENRE, not by a watched title — so it reads "In your genres · Crime,
+  // tmdb_discover queries by GENRE, not by a watched title — so it reads "In their genres · Crime,
   // Comedy" rather than "Searched from <a title>". The season source searches nothing at all: it is the
   // season's own list, and an AI row's theme source reads the same way. Every other source is seeded
   // from a watch.
@@ -1536,7 +1540,7 @@ function SeedQueryRow({
           aria-hidden="true"
         />
         <span className="text-muted-foreground">
-          {isGenre ? "In your genres" : isSeason ? "From" : "Searched from"}
+          {isGenre ? "In their genres" : isSeason ? "From" : "Searched from"}
         </span>
         <span className="font-medium">{query.seed}</span>
         <Badge variant="outline" className="shrink-0 font-normal">
@@ -1796,10 +1800,10 @@ function WebSourceCard({
             </p>
             <p className="text-xs text-muted-foreground">
               {freshCount > 0 && cachedCount > 0
-                ? `${searches.length} searches: ${freshCount} new, ${cachedCount} reused from an earlier run’s cache.`
+                ? `${plural(searches.length, "search", "searches")}: ${freshCount} new, ${cachedCount} reused from an earlier run’s cache.`
                 : cachedCount > 0
-                  ? `${searches.length} searches, all reused from an earlier run’s cache.`
-                  : `${searches.length} searches, all new this run.`}
+                  ? `${plural(searches.length, "search", "searches")}, all reused from an earlier run’s cache.`
+                  : `${plural(searches.length, "search", "searches")}, all new this run.`}
             </p>
             {web?.shares && (
               <p className="text-xs text-muted-foreground">
@@ -1946,16 +1950,16 @@ function WebSourceCard({
  *  ordering (the model is used only to FIND titles); it's `ranking.score` + two fair-share passes, so
  *  this says exactly that and grounds it in THIS library's picks: how many sources and how many
  *  different watched titles fed the row, which is what the fair-share passes actually produce. */
-function RankingExplainer({ lib }: { lib: LibraryView }) {
+function RankingExplainer({ lib, sharedRow }: { lib: LibraryView; sharedRow: boolean }) {
   return (
     <div className="space-y-4 text-sm">
       <p className="text-muted-foreground">
-        Each title is scored on how recently you watched what suggested it, how closely it matches, and its rating.
-        The best-scoring title leads. After that each source and each title you watched takes a fair turn, so one
-        heavily-watched favourite can&rsquo;t take over the row.
+        {sharedRow
+          ? "Titles are ordered by how many people watched them. Titles level on that are ordered by name."
+          : "Each title is scored on how recently they watched what suggested it, how closely it matches, and its rating. The best-scoring title leads. After that each source and each title they watched takes a fair turn, so one heavily-watched favourite can’t take over the row."}
       </p>
       {lib.delivered.map((b) => (
-        <OrderingEvidence key={`${b.row_slug}:${b.library_key}`} entry={b} />
+        <OrderingEvidence key={`${b.row_slug}:${b.library_key}`} entry={b} sharedRow={sharedRow} />
       ))}
       <p className="text-xs text-muted-foreground/80">
         Code decides this order. AI plays no part.
@@ -1967,7 +1971,7 @@ function RankingExplainer({ lib }: { lib: LibraryView }) {
 /** The rank list with both rotations marked — the paragraph above claims each source and each
  *  watched title gets a turn, and this is where you can watch it happen. Without it the claim an
  *  owner most wants checked ("one favourite can't swallow the row") had to be taken on trust. */
-function OrderingEvidence({ entry }: { entry: RunLibraryBreakdown }) {
+function OrderingEvidence({ entry, sharedRow }: { entry: RunLibraryBreakdown; sharedRow: boolean }) {
   // ONE row's ranking. Every row ranks from 1 independently, so flattening a library's breakdown
   // entries together produced 1,1,2,2 — duplicate React keys, and an "order" that never existed
   // presented as the evidence for the fairness paragraph above it.
@@ -1992,20 +1996,16 @@ function OrderingEvidence({ entry }: { entry: RunLibraryBreakdown }) {
           aria-hidden="true"
           className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"
         />
-        The order it produced for {entry.row_title} ({rows.length} picks)
+        The order it produced for {entry.row_title} ({plural(rows.length, "pick")})
       </summary>
-      <p className="mt-2 pl-5 text-xs text-muted-foreground">
-        These {rows.length} picks came from{" "}
-        <span className="font-medium text-foreground">
-          {sources.size} source{sources.size === 1 ? "" : "s"}
-        </span>{" "}
-        and{" "}
-        <span className="font-medium text-foreground">
-          {seedTitles.size} different title{seedTitles.size === 1 ? "" : "s"}{" "}
-          you watched
-        </span>
-        .
-      </p>
+      {/* A shared row's picks record no source and no watched title, so there is nothing to count. */}
+      {!sharedRow && (
+        <p className="mt-2 pl-5 text-xs text-muted-foreground">
+          {rows.length === 1 ? "This pick" : `These ${rows.length} picks`} came from{" "}
+          <span className="font-medium text-foreground">{plural(sources.size, "source")}</span> and{" "}
+          <span className="font-medium text-foreground">{plural(seedTitles.size, "different title")} they watched</span>.
+        </p>
+      )}
       <ol className="mt-2 space-y-0.5 pl-5">
         {rows.map(({ pick, newSource, newSeed }) => (
           <li

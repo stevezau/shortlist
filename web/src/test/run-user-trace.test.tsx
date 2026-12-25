@@ -410,7 +410,7 @@ describe("TraceView", () => {
     // Grounded: 1 pick from 1 source and 1 watched title.
     expect(within(ordered).getByText(/1 source/)).toBeTruthy();
     expect(
-      within(ordered).getByText(/1 different title you watched/),
+      within(ordered).getByText(/1 different title they watched/),
     ).toBeTruthy();
   });
 
@@ -1512,5 +1512,59 @@ describe("TraceView — the stage counts", () => {
     expect(screen.getByText("today")).toBeInTheDocument();
     expect(screen.getByText("yesterday")).toBeInTheDocument();
     expect(screen.queryByText("5000 days ago")).not.toBeInTheDocument();
+  });
+});
+
+describe("Trace wording", () => {
+  const orderedStep = () =>
+    screen.getByText(/How the shortlist was ordered/).closest("section") as HTMLElement;
+
+  it("talks about the person in the third person, and counts one of each in the singular", () => {
+    const data = okTrace();
+    const pick = data.breakdown?.[0]?.picks?.[0];
+    const source = data.trace.gathers?.[0]?.sources?.[0];
+    if (!pick || !source) throw new Error("fixture must have a delivered pick and a source");
+    pick.sources = ["tmdb_similar"];
+    pick.seed_title = "Toy Story";
+    source.source = "tmdb_discover";
+    render(<TraceView data={data} />);
+
+    expect(within(orderedStep()).getByText(/how recently they watched/)).toBeTruthy();
+    expect(within(orderedStep()).getByText(/The order it produced for Picked for Sarah \(1 pick\)/)).toBeTruthy();
+    expect(within(orderedStep()).getByText(/This pick came from/)).toBeTruthy();
+    expect(screen.getByText("In their genres")).toBeTruthy();
+  });
+
+  it("says a shared row is ordered by how many people watched, and counts no sources", () => {
+    render(<TraceView data={okTrace()} sharedRow />);
+
+    expect(within(orderedStep()).getByText(/ordered by how many people watched them/)).toBeTruthy();
+    expect(within(orderedStep()).queryByText(/how recently/)).toBeNull();
+    expect(within(orderedStep()).queryByText(/came from/)).toBeNull();
+  });
+
+  it("says a failed shared row failed for this row", () => {
+    render(<TraceView data={okTrace({ status: "error", error: "boom" })} sharedRow />);
+
+    expect(screen.getByText("This run failed for this row")).toBeTruthy();
+  });
+
+  it("names both types in words when one library name holds movies and TV", () => {
+    const data = okTrace();
+    const seed = data.trace.seeds?.[0];
+    if (!seed) throw new Error("fixture must have a seed");
+    data.breakdown = [];
+    data.trace.seeds = [
+      { ...seed, library: "Kids" },
+      { ...seed, library: "Kids", media: "show", tmdb_id: 1 },
+      { ...seed, library: "Movies", tmdb_id: 2 },
+    ];
+    render(<TraceView data={data} />);
+
+    expect(
+      screen.getByText(
+        "Searched in every source for movies and TV shows, and shared across your movie and TV libraries.",
+      ),
+    ).toBeTruthy();
   });
 });
