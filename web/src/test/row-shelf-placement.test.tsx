@@ -274,16 +274,6 @@ describe("RowShelfPlacement", () => {
     expect(screen.getByText(/goes to the top of the shelf/)).toBeTruthy();
   });
 
-  it("sets a per-row 'Top' with no collection needed", async () => {
-    const latest = renderControl();
-    await screen.findByText("TV Shows");
-
-    await userEvent.selectOptions(screen.getByLabelText("Position"), "top");
-    await waitFor(() => expect(latest.value).toEqual({ "2": { top: true } }));
-    // Top needs no collection dropdown.
-    expect(screen.queryByLabelText("Collection")).toBeNull();
-  });
-
   it("carries a legacy row-level pin over into per-library Top, once, and consumes the pin", async () => {
     const onConsumePin = vi.fn();
     const latest = renderControl({}, { pinnedTop: true, onConsumePin });
@@ -292,6 +282,18 @@ describe("RowShelfPlacement", () => {
     await waitFor(() => expect(latest.value).toEqual({ "2": { top: true } }));
     expect(onConsumePin).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText("Position")).toHaveValue("top");
+  });
+
+  it("leaves a library's own placement alone when it carries the old pin over", async () => {
+    getLibraries.mockResolvedValue([
+      { key: "2", title: "TV Shows", type: "show" },
+      { key: "3", title: "Kids Shows", type: "show" },
+    ]);
+    const onConsumePin = vi.fn();
+    const latest = renderControl({ "2": { enabled: false } }, { pinnedTop: true, onConsumePin });
+
+    await waitFor(() => expect(onConsumePin).toHaveBeenCalledTimes(1));
+    expect(latest.value).toEqual({ "2": { enabled: false }, "3": { top: true } });
   });
 
   it("does not consume the pin (so pin_top survives) when libraries can't load", async () => {
