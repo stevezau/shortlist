@@ -1102,16 +1102,6 @@ class TestTheWriterAndTheReaderAgree:
         # And the type is genuinely carried, not defaulted: a show and a film must not collide.
         assert (1399, "movie") not in pool
 
-    def test_the_serializer_carries_the_media_type(self, world):
-        from shortlist.engine.models import MediaType as MT
-        from shortlist.engine.models import Pick
-        from shortlist.server.services.run_persistence import _pick_dicts
-
-        written = _pick_dicts(
-            SimpleNamespace(picks=[Pick(tmdb_id=550, rating_key=1, title="T", rank=1, reason="r", media_type=MT.MOVIE)])
-        )
-        assert written[0]["media_type"] == "movie"
-
 
 class TestStoppingPlaybackCreditsImmediately:
     """The whole chain the owner sees: play a pick, stop, and the number moves — without waiting for

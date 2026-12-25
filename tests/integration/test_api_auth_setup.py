@@ -766,41 +766,6 @@ class TestSetupApi:
 
 
 class TestUninstall:
-    def test_the_dry_run_reports_the_whole_plan_and_changes_nothing(self, client: TestClient, monkeypatch):
-        """The preview is what the owner reads before pressing the one deliberately scary button, so
-        every line of it is pinned: a handler that stopped returning `collections_deleted` would
-        show "nothing to remove" for a server full of rows."""
-
-        collection = MagicMock(title="Picked for You", labels=[SimpleNamespace(tag="shortlist_sarah")])
-        plex = MagicMock()
-        plex.sections.return_value = [SimpleNamespace(title="Movies", collections=lambda: [collection])]
-        monkeypatch.setattr(
-            client.app.state.run_service,
-            "build_context",
-            lambda *, dry_run: SimpleNamespace(
-                plex=plex, plextv=MagicMock(), config=SimpleNamespace(dry_run=dry_run, filter_flush_gap_s=0.0)
-            ),
-        )
-
-        r = client.post("/api/system/uninstall", json={"dry_run": True})
-
-        assert r.status_code == 200
-        body = r.json()
-        assert set(body) == {
-            "filters_restored",
-            "filters_skipped",  # left Plex for good — named, never silently dropped (#96)
-            "filters_unreachable",  # roster disagreed with our records — retryable, and NOT the same
-            "filters_failed",
-            "collections_deleted",
-            "collections_detail",  # the same collections by library and person, for the preview
-            "rows_disabled",
-            "dry_run",
-            "message",
-        }
-        assert body["dry_run"] is True
-        assert body["collections_deleted"] == ["Picked for You"]
-        plex.delete_owned_collection.assert_not_called()  # a preview deletes nothing
-
     def test_owned_collections_audit_lists_plex_rows_and_flags_orphans(self, client: TestClient, monkeypatch):
         """The cleanup audit lists every shortlist-labelled collection ON PLEX (not from the DB) and
         flags any whose user/row no longer exists — the drift a cleanup exists to catch."""

@@ -108,7 +108,8 @@ class TestEventBus:
         asyncio.run(scenario())
 
     def test_close_ends_a_stream_publish_already_dropped_when_its_queue_overflowed(self):
-        """`publish` stops feeding a subscriber whose queue is full, but its stream stays open — close must reach it."""
+        """`publish` stops feeding a subscriber whose queue is full, so `close` no longer sees it: the stream
+        must still end, once it has sent what was queued."""
 
         async def scenario():
             bus = EventBus(max_queue=1)

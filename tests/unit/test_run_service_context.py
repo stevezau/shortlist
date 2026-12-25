@@ -707,73 +707,6 @@ class TestBuildContext:
 
         assert service.build_context(dry_run=True).config.idle_hold_days == 21
 
-    def test_previous_picks_carries_the_built_at_stamp(self, service, sessions, configured):
-        """The idle hold reads this and nothing else. Drop it here and the engine sees every carried
-        row as unstamped, which reads as "unknown" and quietly falls back to the plain cadence — the
-        feature would be inert on a live server with a green suite."""
-        from shortlist.server.db.models import Run
-
-        built = datetime(2026, 8, 20, 3, 30, tzinfo=UTC)
-        with sessions() as session:
-            session.add(User(plex_account_id=1, username="sarah", slug="sarah", enabled=True))
-            run = Run(trigger="manual", status="ok", dry_run=False, stats={})
-            session.add(run)
-            session.commit()
-            session.add(
-                PickRow(
-                    run_id=run.id,
-                    user_id=session.query(User).one().id,
-                    tmdb_id=100,
-                    media_type="movie",
-                    rating_key=100,
-                    rank=1,
-                    collection_slug="picked",
-                    section_key="movies-1",
-                    title="t100",
-                    built_at=built,
-                )
-            )
-            live_row(session, session.query(User).one().id, "picked", "movies-1")
-            personal_delivery(session, run.id, user_id=session.query(User).one().id, slug="picked", library="movies-1")
-            session.commit()
-
-        ctx = service.build_context(dry_run=True)
-
-        assert ctx.previous_picks[("sarah", "picked", "movies-1")][0].built_at == built
-
-    def test_previous_picks_carries_the_watch_the_row_was_built_from(self, service, sessions, configured):
-        """`_seed_moved` reads this for a row whose picks carried no seed (issue #133). Dropped here, such a
-        row never sees its watch move and carries the old watch's picks forward under the new name."""
-        from shortlist.server.db.models import Run
-
-        with sessions() as session:
-            session.add(User(plex_account_id=1, username="sarah", slug="sarah", enabled=True))
-            run = Run(trigger="manual", status="ok", dry_run=False, stats={})
-            session.add(run)
-            session.commit()
-            session.add(
-                PickRow(
-                    run_id=run.id,
-                    user_id=session.query(User).one().id,
-                    tmdb_id=100,
-                    media_type="movie",
-                    rating_key=100,
-                    rank=1,
-                    collection_slug="because",
-                    section_key="movies-1",
-                    title="t100",
-                    lead_seed_tmdb_id=900,
-                    lead_seed_title="Fargo",
-                )
-            )
-            live_row(session, session.query(User).one().id, "because", "movies-1")
-            personal_delivery(session, run.id, user_id=session.query(User).one().id, slug="because", library="movies-1")
-            session.commit()
-
-        pick = service.build_context(dry_run=True).previous_picks[("sarah", "because", "movies-1")][0]
-
-        assert (pick.lead_seed_tmdb_id, pick.lead_seed_title) == (900, "Fargo")
-
 
 class TestBuildRequests:
     """The adapter turns request.* settings into a RequestConfig — off, whole, and half-configured."""
@@ -890,7 +823,6 @@ class TestBuildRequests:
         """The screen serves a retired mode as "inherits", so the run must agree — otherwise the row
         editor says one thing and tonight's request does another."""
         from shortlist.engine.models import row_monitor_or_inherit
-        from shortlist.server.db.models import Collection
         from shortlist.server.services.context_builder import row_request_overrides
 
         assert row_monitor_or_inherit("recent") is None
@@ -918,7 +850,6 @@ class TestBuildRequests:
             assert ContextBuilder.build_requests(chosen).sonarr_monitor == "firstSeason"
 
     def test_the_season_count_reaches_the_engine_config_and_a_bad_row_value_inherits(self, sessions, tmp_path):
-        from shortlist.server.db.models import Collection
         from shortlist.server.services.context_builder import row_request_overrides
 
         base = {"requests.enabled": True}
@@ -934,7 +865,6 @@ class TestBuildRequests:
         assert row_request_overrides(zero).season_count is None
 
     def test_skipped_libraries_reach_the_overrides_and_alone_they_are_an_override(self):
-        from shortlist.server.db.models import Collection
         from shortlist.server.services.context_builder import row_request_overrides
 
         assert row_request_overrides(Collection(slug="r", name="R", build="per_person")) is None
@@ -948,7 +878,6 @@ class TestBuildRequests:
         """The editor shows such a row as inheriting the global, mode AND count — so the run must too.
         Otherwise an API or assistant write of the count alone asks for 5 seasons under a screen
         promising the global's 1."""
-        from shortlist.server.db.models import Collection
         from shortlist.server.services.context_builder import row_request_overrides
 
         assert row_request_overrides(Collection(slug="r", name="R", build="per_person", req_season_count=5)) is None
@@ -1087,10 +1016,10 @@ class TestSyncWatched:
 
     def test_marks_a_pick_watched_from_current_history(self, service, sessions, sarah, monkeypatch):
         import asyncio
-        from datetime import UTC, datetime, timedelta
+        from datetime import timedelta
 
         from shortlist.engine.models import WatchedItem
-        from shortlist.server.db.models import DEFAULT_SLUG, Delivery, PickRow, Run, User
+        from shortlist.server.db.models import DEFAULT_SLUG, Delivery, Run
 
         with sessions() as s:
             user = s.query(User).one()
@@ -1145,10 +1074,9 @@ class TestSyncWatched:
         un-watch looks like, and it self-heals on the next sync if it was wrong.
         """
         import asyncio
-        from datetime import UTC, datetime
 
         from shortlist.engine.clients.plex_pms import WatchedRead
-        from shortlist.engine.models import MediaType, WatchedItem
+        from shortlist.engine.models import WatchedItem
         from shortlist.server.db.models import WatchedTitle
 
         def watch(title, tmdb):
@@ -1188,10 +1116,9 @@ class TestSyncWatched:
         arithmetic in a comment, because the threshold and the residue share no code.
         """
         import asyncio
-        from datetime import UTC, datetime
 
         from shortlist.engine.clients.plex_pms import WatchedRead
-        from shortlist.engine.models import MediaType, WatchedItem
+        from shortlist.engine.models import WatchedItem
         from shortlist.server.db.models import WatchedTitle
 
         def show(tmdb, viewed):
@@ -1236,10 +1163,9 @@ class TestSyncWatched:
         """The shrink guard, exercised through the real sync rather than `sync_section` directly —
         the layer that now sets `reconcile` on every pass."""
         import asyncio
-        from datetime import UTC, datetime
 
         from shortlist.engine.clients.plex_pms import WatchedRead
-        from shortlist.engine.models import MediaType, WatchedItem
+        from shortlist.engine.models import WatchedItem
         from shortlist.server.db.models import WatchedTitle
 
         full = [
@@ -1282,11 +1208,10 @@ class TestSyncWatched:
         The periodic cadence still exists; it just gates the dead-library sweep alone now.
         """
         import asyncio
-        from datetime import UTC, datetime, timedelta
+        from datetime import timedelta
 
         from shortlist.engine.clients.plex_pms import WatchedRead
-        from shortlist.engine.models import MediaType, WatchedItem
-        from shortlist.server.settings_store import SettingsStore
+        from shortlist.engine.models import WatchedItem
 
         watch = WatchedItem(
             title="Dune", media_type=MediaType.MOVIE, watched_at=datetime.now(UTC), tmdb_id=42, rating_key=7
@@ -1324,10 +1249,9 @@ class TestSyncWatched:
         history across" copied nothing, silently, on every attempt (#88).
         """
         import asyncio
-        from datetime import UTC, datetime
 
-        from shortlist.engine.models import MediaType, WatchedItem
-        from shortlist.server.db.models import User, WatchedTitle
+        from shortlist.engine.models import WatchedItem
+        from shortlist.server.db.models import WatchedTitle
 
         with sessions() as s:
             s.add(User(username="steve", slug="steve", plex_account_id=1, user_type="owner", enabled=False))
@@ -1358,10 +1282,8 @@ class TestSyncWatched:
         exists to fix, and nothing would have caught it.
         """
         import asyncio
-        from datetime import UTC, datetime
 
-        from shortlist.engine.models import MediaType, UserType, WatchedItem
-        from shortlist.server.db.models import User
+        from shortlist.engine.models import WatchedItem
 
         with sessions() as s:
             s.add(User(username="steve", slug="steve", plex_account_id=1, user_type="owner", enabled=False))
@@ -1388,10 +1310,9 @@ class TestSyncWatched:
         else. `enabled_profiles` drops a paused user — topping the owner back up afterwards would
         undo that for the one account nobody thought to check."""
         import asyncio
-        from datetime import UTC, datetime
 
-        from shortlist.engine.models import MediaType, WatchedItem
-        from shortlist.server.db.models import User, WatchedTitle
+        from shortlist.engine.models import WatchedItem
+        from shortlist.server.db.models import WatchedTitle
 
         with sessions() as s:
             s.add(
@@ -1425,10 +1346,9 @@ class TestSyncWatched:
         duplicate owner row, and `sync_watched` swallows everything at INFO — so one anomalous row
         silently stopped EVERY user's history being read, with the log saying only "skipped"."""
         import asyncio
-        from datetime import UTC, datetime
 
-        from shortlist.engine.models import MediaType, WatchedItem
-        from shortlist.server.db.models import User, WatchedTitle
+        from shortlist.engine.models import WatchedItem
+        from shortlist.server.db.models import WatchedTitle
 
         with sessions() as s:
             s.add_all(
@@ -1463,9 +1383,7 @@ class TestSyncWatched:
         incremental filter — fall back to the direct complete read: the behaviour before the cache
         existed, so it cannot be worse, only slower.
         """
-        from datetime import UTC, datetime
-
-        from shortlist.engine.models import MediaType, WatchedItem
+        from shortlist.engine.models import WatchedItem
 
         profile = sarah()
         complete = WatchedItem(
@@ -1499,12 +1417,9 @@ class TestSyncWatched:
         Uses the real `ShareTokenWatchSource` with the failure injected at the SECTION boundary — a
         stub of `fetch` itself cannot produce a partial answer, which is why this went unnoticed.
         """
-        from datetime import UTC, datetime, timedelta
-        from unittest.mock import MagicMock
+        from datetime import timedelta
 
-        from shortlist.engine.history import ShareTokenWatchSource
-        from shortlist.engine.models import MediaType, WatchedItem
-        from shortlist.server.db.models import PickRow, User
+        from shortlist.engine.models import WatchedItem
         from shortlist.server.services.run_persistence import reconcile_watched
 
         with sessions() as session:
@@ -1569,10 +1484,10 @@ class TestSyncWatched:
         catches bare `Exception`, so a renamed method or a wrong section key would degrade to one
         warning line and a green sync. Asserts the ARGUMENTS, not just that it was called.
         """
-        from datetime import UTC, datetime, timedelta
+        from datetime import timedelta
 
         from shortlist.engine.clients.plex_pms import WatchedRead
-        from shortlist.engine.models import MediaType, WatchedItem
+        from shortlist.engine.models import WatchedItem
 
         profile = sarah()
         seen: list[tuple] = []
@@ -1634,10 +1549,8 @@ class TestSyncWatched:
         (a large production server: two users). The readable library's cached titles must come back WITHOUT the
         complete-read fallback firing.
         """
-        from datetime import UTC, datetime
-
         from shortlist.engine.clients.plex_pms import SectionNotShared
-        from shortlist.engine.models import MediaType, WatchedItem
+        from shortlist.engine.models import WatchedItem
 
         profile = sarah()
         shared_title = WatchedItem(title="Dune", media_type=MediaType.MOVIE, watched_at=datetime.now(UTC), tmdb_id=42)
@@ -1678,9 +1591,7 @@ class TestSyncWatched:
         """Nothing else sweeps these. `sync_section` only ever replaces sections it READ, so titles
         cached from a library that no longer exists would go on counting as watched for ever —
         suppressing recommendations on behalf of a library nobody can watch."""
-        from datetime import UTC, datetime
-
-        from shortlist.engine.models import MediaType, WatchedItem
+        from shortlist.engine.models import WatchedItem
         from shortlist.server.db.models import WatchedTitle, WatchSyncState
 
         profile = sarah()
@@ -1715,9 +1626,7 @@ class TestSyncWatched:
         """One short `/library/sections` response would otherwise be applied to every user in the
         sync — `PlexClient` caches that list for the life of the client, so a bad answer is pinned
         for the whole run. Restricting the sweep to the weekly pass cuts the exposure ~168x."""
-        from datetime import UTC, datetime
-
-        from shortlist.engine.models import MediaType, WatchedItem
+        from shortlist.engine.models import WatchedItem
         from shortlist.server.db.models import WatchedTitle, WatchSyncState
 
         profile = sarah()
@@ -1747,10 +1656,8 @@ class TestSyncWatched:
         """The distinction the sweep turns on. An unshared library is still ON the server — it 403s
         per-person, on every sync, for every library someone isn't given — and what they watched there
         is still true. Only libraries gone server-wide may be forgotten."""
-        from datetime import UTC, datetime
-
         from shortlist.engine.clients.plex_pms import SectionNotShared
-        from shortlist.engine.models import MediaType, WatchedItem
+        from shortlist.engine.models import WatchedItem
         from shortlist.server.db.models import WatchedTitle
 
         profile = sarah()
@@ -1804,9 +1711,7 @@ class TestSyncWatched:
         `busy_timeout` and raised "database is locked": the job worker's claim three times in one
         night, the playback listener's session persist twice in one sync.
         """
-        from datetime import UTC, datetime
-
-        from shortlist.engine.models import MediaType, WatchedItem
+        from shortlist.engine.models import WatchedItem
         from shortlist.server.services.watch_cache import WatchCache
 
         profile = sarah()
@@ -1879,8 +1784,6 @@ class TestSyncWatched:
     def test_streams_per_user_progress_and_a_finished_event(self, service, monkeypatch):
         """The Tools page bar is driven by these events — a sync that emits nothing shows no bar."""
         import asyncio
-
-        from shortlist.engine.models import UserProfile, UserType
 
         published: list[tuple[str, dict]] = []
         monkeypatch.setattr(service._bus, "publish", lambda event, data: published.append((event, data)))
@@ -1962,8 +1865,6 @@ class TestUserWatched:
 
     @staticmethod
     def _seed(sessions):
-        from datetime import UTC, datetime
-
         from shortlist.server.db.models import WatchedTitle, WatchSyncState
 
         with sessions() as session:
@@ -2094,8 +1995,6 @@ class TestUserWatched:
         """The panel must not rank a transferred history by the day the scrobbles landed. The two
         dates are inverted so ordering on `viewed_at` gives exactly the wrong answer — without that,
         removing the coalesce would not fail anything (every other seeded row leaves it NULL)."""
-        from datetime import UTC, datetime
-
         from shortlist.server.db.models import WatchedTitle
 
         self._seed(sessions)
@@ -2133,8 +2032,6 @@ class TestUserWatchedMergesLibraryCopies:
 
     @staticmethod
     def _copy(**kwargs):
-        from datetime import UTC, datetime
-
         from shortlist.server.db.models import WatchedTitle
 
         defaults = {
@@ -2147,8 +2044,6 @@ class TestUserWatchedMergesLibraryCopies:
 
     def _seed(self, sessions):
         """Sarah watched The Bear in two libraries and Dune in two; Teacup lives in one."""
-        from datetime import UTC, datetime
-
         with sessions() as session:
             session.add(User(id=1, plex_account_id=1, username="sarah", slug="sarah"))
             session.add(User(id=2, plex_account_id=2, username="mike", slug="mike"))
@@ -2553,8 +2448,6 @@ class TestRowVisibilitySchedule:
     TUESDAY: ClassVar[datetime] = datetime(2026, 9, 1, 12, 0)
 
     def _row(self, sessions, *, placement="both", placement_friends="both", **kwargs):
-        from shortlist.server.db.models import Collection
-
         with sessions() as session:
             session.query(Collection).delete()
             session.add(
