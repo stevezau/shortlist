@@ -33,6 +33,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
+- Deleting, muting, renaming or resetting the poster of a row no longer touches another row's collection that still has the same name, for example after a rename that failed on Plex.
 - AI posters work again. OpenAI and Google shut down the image models Shortlist used.
 - Choosing Trakt as the rating source for requests now works. Trakt scores were read as out of 10 instead of 100, so every title passed your minimum rating.
 - When Plex or plex.tv doesn't answer, a person's existing rows are left alone instead of being replaced with popular titles or removed.

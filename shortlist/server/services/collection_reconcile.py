@@ -58,6 +58,7 @@ from shortlist.engine.placeholders import (
     uses_season,
     uses_theme,
 )
+from shortlist.engine.row_delivery import other_rows_keys
 from shortlist.engine.seasons import Catalogue, Season
 from shortlist.engine.themes import ThemeSpec
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Delivery, Theme, ThemeHistory, User
@@ -115,6 +116,13 @@ class _OtherRows:
     delivered: dict[tuple[str, str], set[tuple[str, str]]]
     #: Every season, so a seasonal row claims the title of each one it may be wearing (#124, #137).
     catalogue: Catalogue
+    #: The row being reconciled, and the delivery ledger as a run reads it.
+    slug: str
+    delivered_keys: dict[tuple[str, str, str], int]
+
+    def keys_for(self, user_slug: str) -> dict[str, frozenset[int]]:
+        """{section key -> ratingKeys} the ledger gives this person's other rows, enabled or not."""
+        return other_rows_keys(self.delivered_keys, user_slug, self.slug)
 
 
 def _other_rows(session, secrets, slug: str) -> _OtherRows:
@@ -153,7 +161,12 @@ def _other_rows(session, secrets, slug: str) -> _OtherRows:
         if row.collection_slug in slugs:
             delivered.setdefault((row.user_slug, row.collection_slug), set()).add((row.library_key, row.title))
     return _OtherRows(
-        specs, SettingsStore(session, secrets).get("row.name_template") or "", delivered, load_catalogue(session)
+        specs,
+        SettingsStore(session, secrets).get("row.name_template") or "",
+        delivered,
+        load_catalogue(session),
+        slug,
+        ContextBuilder.delivered_keys(session),
     )
 
 
@@ -466,7 +479,7 @@ def rows_titled_from(
     The clash test for every path that sets a row title. Two rows resolving to one template render to
     one title, and `delivery._find_this_rows_collection` matches a per-person row by title alone (they
     all share the `shortlist_<userslug>` label) — so the second row to deliver finds the first's
-    collection and overwrites its picks, `context_builder._delivered_keys` drops the ratingKey both now
+    collection and overwrites its picks, `context_builder.delivered_keys` drops the ratingKey both now
     claim, and removing either row deletes the collection the other is still using.
 
     Compares the EFFECTIVE template via `row_template`, never the `name` column, because for the
@@ -828,6 +841,7 @@ def reconcile_row_removal(
             displays=displays,
             rating_keys=rating_keys,
             claimed_titles=_claimed_titles(ctx, user, other_rows),
+            other_rows_keys=other_rows.keys_for(user["slug"]),
         )
 
     _walk_row_collections(
@@ -885,6 +899,7 @@ def _reconcile_poster_reset(state, *, slug: str, build: str, reset: list[str], f
                 dry_run=dry_run,
                 failed=failed,
                 claimed_titles=_claimed_titles(ctx, user, other_rows),
+                other_rows_keys=other_rows.keys_for(user["slug"]),
                 rating_keys=rating_keys,
             )
         )
@@ -1230,6 +1245,7 @@ def _rename_per_person_rows(
         label = f"{LABEL_PREFIX}_{udata['slug']}"
         marker = row_marker(udata["plex_account_id"])
         claimed = _claimed_titles(ctx, udata, other_rows)
+        theirs = other_rows.keys_for(udata["slug"])
         for section in ctx.plex.sections():
             lib_name = getattr(section, "title", "") or ""
             # MANDATORY scoping. Every one of a person's rows shares the single label
@@ -1266,7 +1282,7 @@ def _rename_per_person_rows(
                 # Scope to THIS row: only rename collections whose stripped title matches what this
                 # row USED to render as.
                 old_display = strip_marker(current_title)
-                if old_display not in renamed:
+                if old_display not in renamed or collection.ratingKey in theirs.get(str(section.key), ()):
                     continue
                 if names_a_seed(effective_old) and int(collection.ratingKey) not in ledger_keys.get(
                     udata["slug"], set()

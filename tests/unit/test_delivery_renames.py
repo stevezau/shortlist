@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from types import SimpleNamespace
 from typing import ClassVar
 from unittest.mock import MagicMock, call
@@ -515,6 +516,47 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
         )
 
         assert removed_in == ["2"]
+
+
+class TestARunNeverRemovesACollectionAnotherRowRecords:
+    """A mute, a switch-off and a cold-start skip all go through `remove_row_and_forget`. Row B's rename
+    to "Saturday" failed, so its collection still wears "Friday", the name row A was then given."""
+
+    MARK = row_marker(100)
+
+    def _remove_a(self, ledger: dict[tuple[str, str, str], int], worn: list[int], written: list[dict] | None = None):
+        from shortlist.engine.models import RowSpec, UserRunReport
+        from shortlist.engine.row_delivery import remove_row_and_forget
+
+        movies = _section("Movies", "movie", "1")
+        plex = plex_mock(movies)
+        plex.find_owned_collections.return_value = [
+            SimpleNamespace(title="Friday" + self.MARK, ratingKey=key) for key in worn
+        ]
+        a = RowSpec(slug="a", size=5, name_template="Friday", media="movie")
+        b = RowSpec(slug="b", size=5, name_template="Saturday", media="movie")
+        sarah = make_profile("sarah", account_id=100)
+        report = UserRunReport(username=sarah.username, slug=sarah.slug)
+        report.breakdown = written or []
+        ctx = SimpleNamespace(plex=plex, delivered_keys=ledger, write_lock=threading.Lock())
+
+        remove_row_and_forget(ctx, sarah, EngineConfig(rows=[a, b]), a, report, [movies])
+
+        return [c.args[0].ratingKey for c in plex.delete_owned_collection.call_args_list]
+
+    def test_the_other_rows_collection_stays(self):
+        assert self._remove_a({("sarah", "b", "1"): 22}, [22]) == []
+
+    def test_this_rows_recorded_collection_still_goes(self):
+        assert self._remove_a({("sarah", "b", "1"): 22, ("sarah", "a", "1"): 11}, [22, 11]) == [11]
+
+    def test_a_row_with_no_record_still_goes_by_a_title_nobody_else_records(self):
+        assert self._remove_a({("mike", "b", "1"): 11}, [11]) == [11]
+
+    def test_a_collection_this_run_already_wrote_for_another_row_stays(self):
+        written = [{"row_slug": "b", "library_key": "1", "rating_key": 22}]
+
+        assert self._remove_a({("sarah", "a", "1"): 22}, [22], written) == []
 
 
 class TestRowsCanShareALibrary:
