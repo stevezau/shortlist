@@ -8,6 +8,29 @@ These are editable starter selections, not complete or automatically refreshed l
 
 from __future__ import annotations
 
+# The US and UK Black History Month presets differ in their month, not their films.
+_BLACK_HISTORY_DESCRIPTION = "Films by Black directors across history, everyday life, romance, horror and adventure."
+# https://www.bfi.org.uk/black-history-month
+# https://www.blackhistorymonth.gov/About.html
+_BLACK_HISTORY_FILMS: tuple[tuple[int, str, int], ...] = (
+    (925, "Do the Right Thing", 1989),
+    (1883, "Malcolm X", 1992),
+    (376867, "Moonlight", 2016),
+    (419430, "Get Out", 2017),
+    (284054, "Black Panther", 2018),
+    (157354, "Fruitvale Station", 2013),
+    (650, "Boyz n the Hood", 1991),
+    (14736, "Love & Basketball", 2000),
+    (465914, "If Beale Street Could Talk", 2018),
+    (583406, "Judas and the Black Messiah", 2021),
+    (424781, "Sorry to Bother You", 2018),
+    (68427, "Daughters of the Dust", 1991),
+    (661914, "One Night in Miami...", 2020),
+    (407806, "13th", 2016),
+    (76203, "12 Years a Slave", 2013),
+    (95597, "Black Girl", 1966),
+)
+
 CURATED_DESCRIPTIONS: dict[str, str] = {
     "star_wars_day": "Selected Star Wars films, from the Skywalker saga to standalone adventures.",
     "star_trek_day": "Star Trek films with the original crew, the next generation and the Kelvin timeline.",
@@ -15,8 +38,8 @@ CURATED_DESCRIPTIONS: dict[str, str] = {
     "earth_day": "Nature, wildlife and conservation films about our planet and the lives that share it.",
     "pride_month": "Queer stories across romance, comedy, drama and documentary.",
     "women_filmmakers": "Selected films directed or co-directed by women, across genres and generations.",
-    "black_history_us": "Films by Black directors across history, everyday life, romance, horror and adventure.",
-    "black_history_uk": "Films by Black directors across history, everyday life, romance, horror and adventure.",
+    "black_history_us": _BLACK_HISTORY_DESCRIPTION,
+    "black_history_uk": _BLACK_HISTORY_DESCRIPTION,
     "anzac_day": "Australian and New Zealand stories of service, sacrifice and the aftermath of war.",
     "remembrance_day": "Films reflecting on war, loss, survival and the lives changed by conflict.",
 }
@@ -136,45 +159,8 @@ CURATED_FILMS: dict[str, tuple[tuple[int, str, int], ...]] = {
         (565310, "The Farewell", 2019),
         (531428, "Portrait of a Lady on Fire", 2019),
     ),
-    # https://www.bfi.org.uk/black-history-month
-    # https://www.blackhistorymonth.gov/About.html
-    "black_history_us": (
-        (925, "Do the Right Thing", 1989),
-        (1883, "Malcolm X", 1992),
-        (376867, "Moonlight", 2016),
-        (419430, "Get Out", 2017),
-        (284054, "Black Panther", 2018),
-        (157354, "Fruitvale Station", 2013),
-        (650, "Boyz n the Hood", 1991),
-        (14736, "Love & Basketball", 2000),
-        (465914, "If Beale Street Could Talk", 2018),
-        (583406, "Judas and the Black Messiah", 2021),
-        (424781, "Sorry to Bother You", 2018),
-        (68427, "Daughters of the Dust", 1991),
-        (661914, "One Night in Miami...", 2020),
-        (407806, "13th", 2016),
-        (76203, "12 Years a Slave", 2013),
-        (95597, "Black Girl", 1966),
-    ),
-    # https://www.bfi.org.uk/black-history-month
-    "black_history_uk": (
-        (925, "Do the Right Thing", 1989),
-        (1883, "Malcolm X", 1992),
-        (376867, "Moonlight", 2016),
-        (419430, "Get Out", 2017),
-        (284054, "Black Panther", 2018),
-        (157354, "Fruitvale Station", 2013),
-        (650, "Boyz n the Hood", 1991),
-        (14736, "Love & Basketball", 2000),
-        (465914, "If Beale Street Could Talk", 2018),
-        (583406, "Judas and the Black Messiah", 2021),
-        (424781, "Sorry to Bother You", 2018),
-        (68427, "Daughters of the Dust", 1991),
-        (661914, "One Night in Miami...", 2020),
-        (407806, "13th", 2016),
-        (76203, "12 Years a Slave", 2013),
-        (95597, "Black Girl", 1966),
-    ),
+    "black_history_us": _BLACK_HISTORY_FILMS,
+    "black_history_uk": _BLACK_HISTORY_FILMS,
     # https://www.awm.gov.au/commemoration/anzac-day/traditions
     # https://www.nzfilm.co.nz/films/chunuk-bair
     # https://www.acmi.net.au/works/83991--the-odd-angry-shot/
