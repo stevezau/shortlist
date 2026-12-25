@@ -644,7 +644,8 @@ def _retry_idempotent(
     The requests-level ``Retry`` only covers GETs, so every caller here has to carry its own reason
     to be safe to repeat, and they are not all the same reason:
 
-    * promotion — hide + hub visibility is the same state re-applied, so a repeat is a no-op;
+    * promotion and demotion — hide + hub visibility is the same state re-applied, so a repeat is a no-op;
+    * a collection delete — the retry of one that had landed answers NotFound, covered by ``already_done``;
     * ``addItems`` — one PUT with SET semantics, so re-adding a member changes nothing;
     * a per-item removal — see ``_remove_items``; the repeat is bounded to the one item that failed,
       and ``already_done`` covers the item the failed attempt had in fact removed;
@@ -882,18 +883,18 @@ class PlexClient:
             self._collections_cache[section.key] = section.collections()
         return self._collections_cache[section.key]
 
-    def _invalidate_collections(self) -> None:
-        """Drop the collection-list cache so the next read re-fetches from the PMS. Delete uses this
-        (a removed collection must vanish from the list); create instead APPENDS to keep the cache warm
-        (see ``create_collection``) — so the cache is a complete mirror of the server's shortlist rows
-        WITHIN a single (single-flight) run, but the privacy sync still forces a fresh read of its own
-        (``invalidate_collections_cache`` before its enumeration) rather than trusting that."""
-        self._collections_cache.clear()
+    def invalidate_collections_cache(self, section_key: int | None = None) -> None:
+        """Make the next collection read hit the PMS: for one library, or for every library with no key.
 
-    def invalidate_collections_cache(self) -> None:
-        """Public: force the next collection read to hit the PMS. The privacy sync calls this so its
-        row enumeration is a genuine fresh server read, never the in-process (warm) cache."""
-        self._invalidate_collections()
+        A delete passes its library (a removed collection must vanish from that list); create instead APPENDS
+        to keep the cache warm (see ``create_collection``). The privacy sync passes nothing, so its row
+        enumeration is a genuine fresh server read, never the in-process cache.
+        """
+        if section_key is None:
+            self._collections_cache.clear()
+            return
+        for key in [k for k in self._collections_cache if str(k) == str(section_key)]:
+            del self._collections_cache[key]
 
     def sections_by_type(self) -> dict[MediaType, LibrarySection]:
         """One representative library per media type — used for cold-start discovery, NOT for
@@ -1607,7 +1608,7 @@ class PlexClient:
         or (a run died between creating it and labelling it) nothing but the constant `shortlist` label, or no label.
 
         An empty label read is not proof (rule 4): a collection that reads as holding no real label must also end
-        in the random suffix we add and still read as unlabelled on a fresh re-read.
+        in the random suffix we add, and a fresh re-read must still show one of those label sets.
         """
         # The title first: reading `collection.labels` is a PMS round trip per collection, and a foreign one never
         # has this title.
@@ -1616,11 +1617,15 @@ class PlexClient:
         labels = {name.lower() for name in _label_names(collection)}
         if any(label.startswith(f"{LABEL_PREFIX}_") for label in labels):
             return False
-        if {f"{GROUP_LABEL_PREFIX}_0_0", f"{GROUP_LABEL_PREFIX}_0_1"} <= labels:
+        group_zero = {f"{GROUP_LABEL_PREFIX}_0_0", f"{GROUP_LABEL_PREFIX}_0_1"}
+        if group_zero <= labels:
             return True
-        if not labels <= {LABEL_PREFIX}:
+        if not labels <= {LABEL_PREFIX} or not is_sentinel_title(collection.title):
             return False
-        return is_sentinel_title(collection.title) and self.confirm_unlabelled(collection, LABEL_PREFIX)
+        if not self.confirm_unlabelled(collection, LABEL_PREFIX):
+            return False
+        reread = {name.lower() for name in _label_names(collection)}
+        return reread <= {LABEL_PREFIX} or group_zero <= reread
 
     def privacy_sentinels(self) -> list[Collection]:
         """Every leftover privacy-check collection (see `_is_sentinel`)."""
@@ -1635,9 +1640,7 @@ class PlexClient:
         """
         if not self._is_sentinel(collection):
             raise PermissionError(f"refusing to delete {collection.title!r}: not a privacy-check collection")
-        collection.visibility().updateVisibility(recommended=False, home=False, shared=False)
-        collection.delete()
-        self._invalidate_collections()
+        self._delete(collection)
 
     def promote(
         self,
@@ -1722,7 +1725,10 @@ class PlexClient:
         claims = _surface_flags(hub)
         if not any(claims):
             return False
-        hub.updateVisibility(recommended=False, home=False, shared=False)
+        _retry_idempotent(
+            lambda: hub.updateVisibility(recommended=False, home=False, shared=False),
+            label=log_title(collection.title),
+        )
         logger.info("{}: taken off every surface{}", log_title(collection.title), f" ({reason})" if reason else "")
         return True
 
@@ -1742,7 +1748,10 @@ class PlexClient:
         recommended, own_home, shared_home = _surface_flags(hub)
         if not own_home:
             return False
-        hub.updateVisibility(recommended=recommended, home=False, shared=shared_home)
+        _retry_idempotent(
+            lambda: hub.updateVisibility(recommended=recommended, home=False, shared=shared_home),
+            label=log_title(collection.title),
+        )
         logger.info("{}: demoted off the owner's Home (converge)", log_title(collection.title))
         return True
 
@@ -2134,24 +2143,33 @@ class PlexClient:
     def reset_poster(self, collection: Collection) -> None:
         """Revert a collection to Plex's own artwork after we set a custom poster (cosmetic, best-effort).
 
-        Selects a Plex-provided poster from the collection's options (falling back to the first that
-        isn't our upload) and unlocks the field so Plex manages it again. Wrapped best-effort: a revert
-        that can't find a default still unlocks, and any failure is swallowed by the caller.
+        Selects a Plex-provided poster from the collection's options (the first that isn't our upload) and
+        unlocks the field so Plex manages it again. A collection with no such poster is only unlocked. A
+        selection that still fails after the retries is logged and the field is unlocked anyway.
+
+        Raises:
+            Exception: The unlock failed after the retries.
         """
 
-        def _op() -> None:
-            with contextlib.suppress(Exception):
-                options = collection.posters()
-                # Our uploads carry provider "upload"/"local"; prefer anything else (a Plex/agent poster).
-                default = next(
-                    (p for p in options if (getattr(p, "provider", None) or "") not in ("upload", "local", "")),
-                    None,
-                )
-                if default is not None:
-                    collection.setPoster(default)
-            collection.unlockPoster()  # hand thumb management back to Plex
+        def _select_default() -> None:
+            options = collection.posters()
+            # Our uploads carry provider "upload"/"local"; prefer anything else (a Plex/agent poster).
+            default = next(
+                (p for p in options if (getattr(p, "provider", None) or "") not in ("upload", "local", "")),
+                None,
+            )
+            if default is not None:
+                collection.setPoster(default)
 
-        _retry_idempotent(_op, label=f"resetPoster {log_title(collection.title)!r}")
+        name = log_title(collection.title)
+        label = f"resetPoster {name!r}"
+        try:
+            _retry_idempotent(_select_default, label=label)
+        except Exception as e:
+            logger.warning(
+                "{}: could not put Plex's own artwork back, so the custom poster may stay ({})", name, type(e).__name__
+            )
+        _retry_idempotent(collection.unlockPoster, label=label)  # hand thumb management back to Plex
 
     def edit_collection_fields(self, collection: Collection, fields: dict[str, str | None]) -> None:
         """Set or hand back text fields on one of our collections, all in ONE PUT (issue #120).
@@ -2194,9 +2212,27 @@ class PlexClient:
             raise PermissionError(
                 f"refusing to delete {collection.title!r}: no {label_prefix}_* label, so it is not ours"
             )
-        collection.visibility().updateVisibility(recommended=False, home=False, shared=False)
-        collection.delete()
-        self._invalidate_collections()  # a removed collection changes the section's list
+        self._delete(collection)
+
+    def _delete(self, collection: Collection) -> None:
+        """Take a collection off every surface, then delete it. The caller has proven it is ours.
+
+        The two writes are retried separately: after a delete lands there is no visibility left to read, and
+        a delete that timed out after applying answers NotFound on the retry.
+        """
+        label = log_title(collection.title)
+        # Read before the delete: plexapi reloads an object to fill a missing attribute, which a deleted one 404s.
+        section_key = getattr(collection, "librarySectionID", None)
+
+        def hide() -> None:
+            collection.visibility().updateVisibility(recommended=False, home=False, shared=False)
+
+        try:
+            _retry_idempotent(hide, label=label)
+            _retry_idempotent(collection.delete, label=label, already_done=NotFound)
+        finally:
+            # An int, or the whole cache goes: not knowing the library must not leave the dead collection listed.
+            self.invalidate_collections_cache(section_key if isinstance(section_key, int) else None)
 
     def fetch_items(self, rating_keys: list[int]) -> tuple[list, list[int]]:
         """``(items, missing)`` for these ratingKeys — what Plex still has, and what has gone.

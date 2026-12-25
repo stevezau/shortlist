@@ -226,7 +226,7 @@ class TestPlexClient:
             assert has_shortlist_marker(title) == has_marker(title), title
 
     def test_delete_demotes_then_deletes_owned(self, mock_plex: PlexClient):
-        owned = MagicMock()
+        owned = MagicMock(title="Picked for You")
         owned.labels = [SimpleNamespace(tag="Shortlist_sarah")]
         mock_plex.delete_owned_collection(owned, "shortlist")
         assert owned.mock_calls == _DEMOTE_THEN_DELETE
@@ -1269,3 +1269,128 @@ def test_a_shelf_that_cannot_be_read_is_reported_without_a_token_in_the_text(moc
 
     assert "abcdefgh12345678" not in rows[0]["error"]
     assert "BadRequest" in rows[0]["error"]
+
+
+def _overloaded() -> BadRequest:
+    return BadRequest("(500) internal_server_error; http://pms:32400/library/collections/1500")
+
+
+def _doomed(*, section_id: int = 1) -> MagicMock:
+    return MagicMock(
+        title="Picked for You", labels=[SimpleNamespace(tag="shortlist_sarah")], librarySectionID=section_id
+    )
+
+
+class TestRemovalWritesAreRetried:
+    """Deletes and demotes only take visibility away, so a busy server's 500 is worth another try."""
+
+    @pytest.fixture(autouse=True)
+    def _no_backoff(self, monkeypatch):
+        monkeypatch.setattr("shortlist.engine.clients.plex_pms.time.sleep", lambda _s: None)
+
+    def test_a_delete_that_landed_and_then_failed_counts_as_done(self, mock_plex: PlexClient):
+        doomed = _doomed()
+        doomed.delete.side_effect = [_overloaded(), NotFound("gone")]
+
+        mock_plex.delete_owned_collection(doomed, "shortlist")
+
+        assert doomed.delete.call_count == 2
+        # Demoted once: after a delete lands there is no visibility left to read.
+        doomed.visibility.return_value.updateVisibility.assert_called_once_with(
+            recommended=False, home=False, shared=False
+        )
+
+    def test_the_demote_before_a_delete_is_retried_before_anything_is_deleted(self, mock_plex: PlexClient):
+        doomed = _doomed()
+        write = doomed.visibility.return_value.updateVisibility
+        write.side_effect = [_overloaded(), None]
+
+        mock_plex.delete_owned_collection(doomed, "shortlist")
+
+        assert write.call_count == 2
+        doomed.delete.assert_called_once_with()
+
+    @pytest.mark.parametrize("demote", ["demote_all", "demote_own_home"])
+    def test_a_demote_is_retried(self, mock_plex: PlexClient, demote):
+        collection = _doomed()
+        hub = collection.visibility.return_value
+        hub.promotedToRecommended, hub.promotedToOwnHome, hub.promotedToSharedHome = True, True, True
+        hub.updateVisibility.side_effect = [_overloaded(), None]
+
+        assert getattr(mock_plex, demote)(collection) is True
+
+        assert hub.updateVisibility.call_count == 2
+        assert hub.updateVisibility.call_args_list[0] == hub.updateVisibility.call_args_list[1]
+
+
+class TestADeleteRefreshesItsOwnLibrary:
+    @pytest.fixture
+    def libraries(self, mock_plex: PlexClient):
+        movies, shows = MagicMock(type="movie", key=1), MagicMock(type="show", key=2)
+        movies.collections.return_value, shows.collections.return_value = [], []
+        mock_plex._server.library.sections.return_value = [movies, shows]
+        mock_plex.owned_collections()
+        return movies, shows
+
+    def test_only_the_deleted_collections_library_is_read_again(self, mock_plex: PlexClient, libraries):
+        movies, shows = libraries
+
+        mock_plex.delete_owned_collection(_doomed(section_id=1), "shortlist")
+        mock_plex.owned_collections()
+
+        assert (movies.collections.call_count, shows.collections.call_count) == (2, 1)
+
+    def test_a_delete_that_fails_still_reads_that_library_again(self, mock_plex: PlexClient, libraries):
+        movies, _shows = libraries
+        doomed = _doomed(section_id=1)
+        doomed.delete.side_effect = BadRequest("(400) bad_request")
+
+        with pytest.raises(BadRequest):
+            mock_plex.delete_owned_collection(doomed, "shortlist")
+        mock_plex.owned_collections()
+
+        assert movies.collections.call_count == 2
+
+    def test_the_public_clear_with_no_key_reads_every_library_again(self, mock_plex: PlexClient, libraries):
+        movies, shows = libraries
+
+        mock_plex.invalidate_collections_cache()
+        mock_plex.owned_collections()
+
+        assert (movies.collections.call_count, shows.collections.call_count) == (2, 2)
+
+
+class TestResetPosterFailures:
+    """A failed artwork change is retried and said out loud; the unlock still happens."""
+
+    @pytest.fixture(autouse=True)
+    def _no_backoff(self, monkeypatch):
+        monkeypatch.setattr("shortlist.engine.clients.plex_pms.time.sleep", lambda _s: None)
+
+    def test_a_timed_out_selection_is_retried(self, mock_plex: PlexClient):
+        collection = _doomed()
+        default = MagicMock(provider="gracenote")
+        collection.posters.return_value = [default]
+        collection.setPoster.side_effect = [_overloaded(), None]
+
+        mock_plex.reset_poster(collection)
+
+        assert collection.setPoster.call_args_list == [call(default), call(default)]
+        collection.unlockPoster.assert_called_once_with()
+
+    def test_a_selection_that_keeps_failing_is_warned_about(self, mock_plex: PlexClient):
+        collection = _doomed()
+        collection.posters.side_effect = _overloaded()
+        lines: list[str] = []
+        sink = logger.add(lambda m: lines.append(m.record["message"]), level="WARNING")
+        try:
+            mock_plex.reset_poster(collection)
+        finally:
+            logger.remove(sink)
+
+        assert collection.posters.call_count == 4
+        assert (
+            lines[-1]
+            == "Picked for You: could not put Plex's own artwork back, so the custom poster may stay (BadRequest)"
+        )
+        collection.unlockPoster.assert_called_once_with()

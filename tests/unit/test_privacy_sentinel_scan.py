@@ -99,7 +99,7 @@ def test_an_unlabelled_collection_without_the_sentinel_title_is_not_ours():
 
 
 def test_a_check_carrying_a_foreign_label_is_not_ours():
-    other = _marked("abc", ["Kometa"])
+    other = _marked("1a2b3c4d", ["Kometa"])
 
     assert _client_with(other).privacy_sentinels() == []
 
@@ -111,16 +111,32 @@ def test_the_sentinel_title_carries_no_person_row_marker():
 
 
 def test_a_marked_collection_carrying_a_person_label_is_not_a_sentinel():
-    row = _marked("abc", ["Shortlist_sarah"])
+    row = _marked("1a2b3c4d", ["Shortlist_sarah", "Shortlistgroup_0_0", "Shortlistgroup_0_1"])
 
     assert _client_with(row).privacy_sentinels() == []
 
 
+@pytest.mark.parametrize("rereads", [["Kometa"], ["Shortlistgroup_0_0"], ["Shortlist", "Kometa"]])
+def test_a_check_whose_fresh_read_shows_another_label_is_not_ours(rereads):
+    other = _marked("1a2b3c4d", [], rereads=rereads)
+
+    assert _client_with(other).privacy_sentinels() == []
+
+
+def test_a_check_whose_fresh_read_shows_the_group_labels_is_a_leftover():
+    labelled = _marked("1a2b3c4d", [], rereads=["Shortlistgroup_0_0", "Shortlistgroup_0_1"])
+
+    assert _client_with(labelled).privacy_sentinels() == [labelled]
+
+
 def test_a_marked_unlabelled_sentinel_can_be_deleted():
     unlabelled = _marked("1a2b3c4d", [])
-    unlabelled.visibility = lambda: SimpleNamespace(updateVisibility=lambda **_: None)
-    unlabelled.delete = lambda: None
+    calls: list[str] = []
+    unlabelled.visibility = lambda: SimpleNamespace(updateVisibility=lambda **flags: calls.append(f"hide {flags}"))
+    unlabelled.delete = lambda: calls.append("delete")
     client = _client_with(unlabelled)
-    client._invalidate_collections = lambda: None
+    client._collections_cache = {}
 
     client.delete_privacy_sentinel(unlabelled)
+
+    assert calls == ["hide {'recommended': False, 'home': False, 'shared': False}", "delete"]
