@@ -41,8 +41,8 @@ Plex has no per-user collections. It does have label restrictions: a collection 
 every other account's share filter gets `label!=<that label>` merged into it, leaving one account able
 to see it. Rows are delivered unpromoted, the exclusions are merged into every account's share filter,
 and only then are rows promoted onto Home, so a row is never visible before the rule hiding it exists.
-Share filters are snapshotted before the first change and restored on uninstall, except for an account
-that has left the server, which uninstall lists.
+Share filters are snapshotted before the first change. Uninstall removes Shortlist's own entries from each
+current filter and keeps everything else, except on an account that has left the server, which uninstall lists.
 
 ## Key facts
 
@@ -200,7 +200,7 @@ The first real run is the slowest: it builds every enabled user's rows and merge
 filter. Later runs skip rows that haven't changed.
 
 Share filters are saved before the first change, so **Uninstall** (Settings → System → Danger zone)
-restores that copy and reports any accounts it cannot restore.
+removes Shortlist's entries from each filter, keeps everything else, and reports any accounts it cannot change.
 
 ## What the server owner sees
 
@@ -3849,7 +3849,7 @@ POST   /api/users/set-enabled {enabled}
 - `seerr_user_id` (integer 0 or more, default 0 = automatic, by the Overseerr account's Plex sign-in) is the Overseerr user a "Your requests" row reads this person's requests from. An account can belong to one person (409 naming the holder, unless that person has left the server or been removed). `GET /api/settings/overseerr/options` lists each account with its `plex_id`. Choosing an account (any nonzero value, including the one already chosen) reads Overseerr first and returns 409 when Overseerr is not connected, 502 when it cannot be reached (nothing is saved), and 400 when it has no such account.
 - `requested_by_tag` (string, max 64, default "") is a Radarr/Sonarr tag a "Your requests" row credits to this person when it fits no row's tag pattern. "" clears it. A tag two people both claim credits neither, and so does one whose leading number is the Overseerr user ID of an account chosen for someone else.
 - A `prefs` key sent as `null` clears that preference. Omitted keys keep their stored value.
-- `DELETE` only works for someone plex.tv no longer lists (409 for anyone still on the share). It drops their picks and run history and hides them from the list. The users row and their saved share-filter snapshot stay, because uninstall restores from the snapshot.
+- `DELETE` only works for someone plex.tv no longer lists (409 for anyone still on the share). It drops their picks and run history and hides them from the list. The users row and their saved share-filter snapshot stay, because uninstall reads the snapshot to tell which allow labels were yours.
 - `PATCH` with `enabled: true` returns 409 for someone who has left the server or been removed. Switching them off still works.
 - `sync` pulls shared and Home users from plex.tv, plus the server owner, whom that list never returns. It answers `{added, updated, total, queued}`, 502 with the reason when the read fails, and 409 when Plex is not connected.
 - `set-enabled` enables or disables every user at once. It answers `{updated, cleaned, enabled, queued}`.
