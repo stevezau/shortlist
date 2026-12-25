@@ -737,7 +737,7 @@ class TestTheDatabaseBranchesForSharedRows:
         self.a_credit_on(world, "gone")
         self.a_credit_on(world, "staff")
 
-        result = asyncio.run(clear_deleted_rows(_request(world)))
+        result = clear_deleted_rows(_request(world))
 
         assert result["picks"] == 1, "the reported number must be what actually went"
         with world() as s:
@@ -753,7 +753,7 @@ class TestTheDatabaseBranchesForSharedRows:
             s.query(User).filter_by(id=1).one().departed_at = NOW
             s.commit()
 
-        asyncio.run(remove_departed_user(1, _request(world)))
+        remove_departed_user(1, _request(world))
 
         with world() as s:
             assert s.query(SharedRowWatch).count() == 0
@@ -841,7 +841,7 @@ class TestASlugCarryingBothKindsOfHistory:
 
         listed = asyncio.run(deleted_rows(_request(world)))
         offered = next(r for r in listed if r["slug"] == "switched")["picks"]
-        removed = asyncio.run(clear_deleted_rows(_request(world), slug="switched"))["picks"]
+        removed = clear_deleted_rows(_request(world), slug="switched")["picks"]
 
         assert offered == 5, "3 picks + 2 shared credits"
         assert removed == offered, "the dialog must not under-warn"

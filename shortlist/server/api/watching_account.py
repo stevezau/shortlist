@@ -274,7 +274,7 @@ async def _via_job(state, kind: str, payload: dict, label: str) -> dict | JSONRe
     from shortlist.server.db.models import Job
     from shortlist.server.services.jobs import enqueue, run_pending
 
-    job_id = enqueue(state.sessions, kind, payload)
+    job_id = await asyncio.to_thread(enqueue, state.sessions, kind, payload)
     try:
         await run_pending(state)
     except Exception as e:  # a drain failure is still a job row; report it, do not 500 blindly

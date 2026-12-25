@@ -270,14 +270,21 @@ async def _finish_connect(request: Request, flow: dict) -> RedirectResponse:
         logger.warning("single sign-on connect failed: {}", _reason(e))
         return failed
     claims = token["userinfo"]
-    with request.app.state.sessions() as session:
-        store = SettingsStore(session, request.app.state.secrets)
-        if sso_store.read_config(store) != config:
-            logger.warning("single sign-on connect failed: the provider's details changed while signing in")
-            return failed
-        sso_store.connect(store, owner=owner.account_id, issuer=claims["iss"], subject=claims["sub"], name=name)
-        add_audit(session, "sso.connect", "info", actor=actor_of({"account_id": owner.account_id}, request))
-        session.commit()
+
+    def save() -> bool:
+        with request.app.state.sessions() as session:
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # checked against the saved provider, then written
+            store = SettingsStore(session, request.app.state.secrets)
+            if sso_store.read_config(store) != config:
+                return False
+            sso_store.connect(store, owner=owner.account_id, issuer=claims["iss"], subject=claims["sub"], name=name)
+            add_audit(session, "sso.connect", "info", actor=actor_of({"account_id": owner.account_id}, request))
+            session.commit()
+            return True
+
+    if not await asyncio.to_thread(save):
+        logger.warning("single sign-on connect failed: the provider's details changed while signing in")
+        return failed
     return _redirect(request, "/settings/system?sso=connected#single-sign-on")
 
 
