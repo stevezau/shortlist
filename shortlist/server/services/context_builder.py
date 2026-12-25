@@ -76,7 +76,6 @@ from shortlist.server.db.models import (
     Delivery,
     PickRow,
     RequestCandidate,
-    Server,
     Theme,
     ThemeHistory,
     User,
@@ -85,9 +84,12 @@ from shortlist.server.db.models import (
     iso_utc,
     utcnow,
 )
-from shortlist.server.prefs import blocked_keys
+from shortlist.server.db.session import title_contains
+from shortlist.server.prefs import blocked_keys, blocked_list_keys
+from shortlist.server.services.connection_checks import app_address
 from shortlist.server.services.delivery_snapshots import current_pick_ids
 from shortlist.server.services.group_codes import claim_group_code
+from shortlist.server.services.linked_server import SWITCH_SERVERS_HELP, linked_server
 from shortlist.server.services.pick_history import DbPickHistory
 from shortlist.server.services.plex_reachability import explained
 from shortlist.server.services.poster_service import load_upload, make_studio
@@ -100,6 +102,7 @@ from shortlist.server.services.request_actions import (
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.theme_store import spec_from_row
+from shortlist.server.services.user_profiles import user_profile
 from shortlist.server.settings_store import DEFAULTS, UNINSTALLED_AT_KEY, SettingsStore
 
 #: The season editor's PMS reads (#137). A page waits on them, so a stalled server fails in seconds rather
@@ -229,12 +232,12 @@ def _refuse_a_different_server(session, machine_id: str) -> None:
     when the new server ANSWERS at save time; a box that is down then, and up later, slips past. This
     is the check at the point of use, where it cannot be skipped.
     """
-    server = session.query(Server).first()
+    server = linked_server(session)
     if server is None or not server.machine_id or server.machine_id == machine_id:
         return
     raise RuntimeError(
         f"Plex at this URL reports machine {machine_id}, but Shortlist is linked to {server.machine_id}. "
-        "Refusing to run against a different server. Re-link from setup if the move is intentional."
+        f"Refusing to run against a different server. {SWITCH_SERVERS_HELP}"
     )
 
 
@@ -423,11 +426,6 @@ def _merge_watched_copies(rows: list[WatchedTitle]) -> dict:
         # dropped: a row from before 0087 knows no name, and "" would render as a stray separator.
         "libraries": sorted({row.library for row in rows if row.library}),
     }
-
-
-def _app_address(store: SettingsStore, prefix: str) -> tuple[str, str]:
-    """The ``(url, api key)`` stored under a ``requests.*`` app prefix; empty strings when unset."""
-    return (store.get(f"{prefix}.url") or "").strip(), store.get(f"{prefix}.apikey") or ""
 
 
 def _require_complete_read(profile: UserProfile) -> None:
@@ -787,12 +785,7 @@ class ContextBuilder:
             user = session.get(User, user_id)
             if user is None:
                 return None
-            profile = UserProfile(
-                username=user.username,
-                plex_account_id=user.plex_account_id,
-                user_type=UserType(user.user_type),
-                slug=user.slug,
-            )
+            profile = user_profile(user)
             connection = self._connect(session, store)
             history = ShareTokenWatchSource(connection.plex, connection.plextv, owner_token=connection.token)
         # Distinct titles, newest first: a show's episodes collapse to the one show (keeping its most
@@ -858,11 +851,9 @@ class ContextBuilder:
                 return None
             query = session.query(WatchedTitle).filter(WatchedTitle.user_id == user_id)
             if q.strip():
-                # `ilike` over one person's rows only — the (user_id, viewed_at) index keeps the scan
-                # inside their few thousand, so no separate title index is needed. `%`/`_` are escaped
-                # so a title containing them searches literally rather than as a wildcard.
-                pattern = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-                query = query.filter(WatchedTitle.title.ilike(f"%{pattern}%", escape="\\"))
+                # A scan of one person's rows only: the (user_id, viewed_at) index keeps it inside their few
+                # thousand, so no separate title index is needed.
+                query = query.filter(title_contains(WatchedTitle.title, q.strip()))
             if media_type in ("movie", "show"):
                 query = query.filter(WatchedTitle.media_type == media_type)
             if library:
@@ -1023,7 +1014,7 @@ class ContextBuilder:
                     # Carried, or provenance would survive exactly one night: on a non-refresh night
                     # the pick comes back through here, and rebuilding it without these would blank
                     # the UI's "suggested by …" line and re-persist it as "not recorded".
-                    sources=[part for part in (r.sources or "").split(",") if part],
+                    sources=r.source_list,
                     affinity=r.affinity,
                     seed_tmdb_id=r.seed_tmdb_id,
                     seed_title=r.seed_title,
@@ -1064,12 +1055,12 @@ class ContextBuilder:
     def enabled_profiles(self, session: Session, user_ids: list[int] | None = None) -> list[UserProfile]:
         """The people a run builds for (`BUILT_FOR`), optionally narrowed to user_ids — never widened past it.
 
-        The Danger Zone's "pause all" switch stops every run without disabling anyone, so the
+        The pause-all switch stops every run without disabling anyone, so the
         user list survives a pause/unpause round trip.
         """
         store = SettingsStore(session, self._secrets)
         if store.get("paused_all"):
-            logger.info("all runs are paused (Settings → Danger Zone) — no users will be processed")
+            logger.info("all runs are paused (Settings → System → Run speed) — no users will be processed")
             return []
         query = session.query(User).filter(*BUILT_FOR)
         if user_ids is not None:
@@ -1121,11 +1112,8 @@ class ContextBuilder:
         # under `requests.auto_user_tag` — is applied in the engine, not here: it is overridable
         # per row, so it cannot be baked into one value that every row then shares.
         request_tag = (user.request_tag or "").strip()
-        return UserProfile(
-            username=user.username,
-            plex_account_id=user.plex_account_id,
-            user_type=UserType(user.user_type),
-            slug=user.slug,
+        return user_profile(
+            user,
             nickname=user.nickname or user.friendly_name,
             excluded_genres=set(prefs.get("excluded_genres") or []),
             # Through the reader, not straight off prefs: the list holds bare ints on an
@@ -1219,9 +1207,7 @@ class ContextBuilder:
             # An empty list is saveable and the settings page says it means the default sources, so it takes
             # them too (the engine alone would search TMDB similar only).
             candidate_sources=list(store.get("candidates.sources") or DEFAULTS["candidates.sources"]),
-            blocked_shared_seeds={
-                tid for tid in (store.get("recommendations.blocked_shared_seeds") or []) if isinstance(tid, int)
-            },
+            blocked_shared_seeds=blocked_list_keys(store.get("recommendations.blocked_shared_seeds")),
             web_search_provider=store.get("llm_web.search_provider") or DEFAULTS["llm_web.search_provider"],
             web_instructions=str(store.get("llm_web.instructions") or ""),
             manage_shelf_order=bool(store.get("rows.manage_shelf_order")),
@@ -1481,10 +1467,9 @@ class ContextBuilder:
 
         A library with no entry here means "top of the shelf", which is the shipped default — not
         "leave it alone", and no longer a global default read from Settings (`rows.hub_anchor` is
-        not a setting). The editor migrates the legacy `pin_top` column into a per-library "Top" when
-        the row is saved; the engine never reads it.
+        not a setting). The legacy `pin_top` column places nothing: the API still accepts and returns it.
         """
-        return cls._parse_hub_anchors(collection.hub_anchor or {})
+        return cls.parse_hub_anchors(collection.hub_anchor or {})
 
     def _retired_rows(
         self, session: Session, store: SettingsStore, *, keep_ids: frozenset[int] = frozenset()
@@ -1537,7 +1522,7 @@ class ContextBuilder:
         return retired
 
     @staticmethod
-    def _parse_hub_anchors(raw: object) -> dict[str, HubAnchor]:
+    def parse_hub_anchors(raw: object) -> dict[str, HubAnchor]:
         """`{sectionKey: {"top": true} | {"row": slug, "before": bool} | {"anchor": title, "before": bool}}`
         -> section key -> HubAnchor.
 
@@ -1580,14 +1565,14 @@ class ContextBuilder:
         """
 
         def seerr() -> SeerrTarget | None:
-            url, key = _app_address(store, "requests.overseerr")
+            url, key = app_address(store.get, "requests.overseerr")
             if not (url and key):
                 return None
             request_as = int(store.get("requests.overseerr.request_as_user_id") or 0)
             return SeerrTarget(url=url, api_key=key, request_as_user_id=request_as)
 
         def arr(prefix: str) -> ArrTarget | None:
-            url, key = _app_address(store, prefix)
+            url, key = app_address(store.get, prefix)
             if not (url and key):
                 return None
             # Reading needs no profile, folder or tag — those say where a NEW request is filed.
@@ -1635,7 +1620,7 @@ class ContextBuilder:
             Simpler than an Arr target because there is less to get right: a *seerr needs only a URL
             and a key, since the quality profile and root folder are its own business.
             """
-            url, api_key = _app_address(store, "requests.overseerr")
+            url, api_key = app_address(store.get, "requests.overseerr")
             if not url or not api_key:
                 msg = "Overseerr is the chosen request target but has no address or API key"
                 logger.warning("{} — nothing will be requested", msg)
@@ -1650,7 +1635,7 @@ class ContextBuilder:
             )
 
         def target(prefix: str) -> ArrTarget | None:
-            url, api_key = _app_address(store, prefix)
+            url, api_key = app_address(store.get, prefix)
             if not url or not api_key or unusable(prefix.split(".")[-1].title(), url):
                 return None
             quality_profile_id = int(store.get(f"{prefix}.quality_profile_id") or 0)
@@ -1691,7 +1676,6 @@ class ContextBuilder:
             sonarr=None if via_seerr else target("requests.sonarr"),
             incomplete_targets=incomplete,
             rating_source=store.get("requests.rating_source") or DEFAULTS["requests.rating_source"],
-            mdblist_api_key=store.get("requests.mdblist.apikey") or "",
             min_rating=float(store.get("requests.min_rating")),
             min_votes=int(store.get("requests.min_votes")),
             min_demand=int(store.get("requests.min_demand")),

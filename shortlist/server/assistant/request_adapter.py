@@ -10,7 +10,6 @@ from loguru import logger
 from pydantic import Field, model_validator
 from sqlalchemy import select, text
 
-from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.requests import request_titles_by_row
 from shortlist.server.assistant.changes import AccessRequirements, DomainPlan, DomainResult, EffectIntent, fingerprint
 from shortlist.server.assistant.contracts import StrictModel
@@ -19,29 +18,39 @@ from shortlist.server.assistant.policy import AuthGrantPolicy, ChangeError
 from shortlist.server.assistant.snapshots import settings_revision, table_snapshot
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.repository import StoredGrantIdentity, require_current_grant_in_session
-from shortlist.server.db.models import Collection, Job, RequestCandidate, Server
+from shortlist.server.db.models import Job, RequestCandidate, Server
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.context_builder import ContextBuilder, row_request_overrides
+from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.services.request_actions import (
     MAX_ASSISTANT_REQUESTS,
     apply_request_action_in_session,
     build_request_send_payload,
     candidate_resources,
-    changed_by_action,
+    config_for_row,
     ensure_request_claims_available,
     finish_request_dispatch,
+    inbox_outcome,
     missing_title,
     normalize_candidate_ids,
     request_candidates_in_session,
+    request_configs_by_row,
     reserve_request_dispatches,
     settle_unfinished_claims,
 )
 from shortlist.server.settings_store import SettingsStore
 
+#: What the plan shows as a title's "after" for each inbox outcome.
+_OUTCOME_TEXT = {
+    "pending": "pending",
+    "rejected": "rejected",
+    "hidden": "hidden from the send log (still recorded as sent)",
+    "deleted": "deleted (can be suggested again)",
+}
+
 
 class RequestIntent(StrictModel):
-    action: Literal["reject", "restore", "archive", "send"]
+    action: Literal["reject", "restore", "archive", "delete", "send"]
     candidate_ids: list[int] = Field(min_length=1, max_length=MAX_ASSISTANT_REQUESTS)
 
     @model_validator(mode="after")
@@ -101,17 +110,18 @@ class RequestAdapter:
             resources = candidate_resources(session, rows)
             effects = ()
             capabilities = (Capability.REQUESTS_MANAGE.value,)
-            changing = changed_by_action(body.action, rows)
-            description = f"{body.action.title()} {len(changing)} of the {len(rows)} request candidate(s) named."
-            if body.action == "archive":
-                description += (
-                    " Archiving hides a sent title and deletes a waiting or rejected one. A deleted title can be "
-                    "suggested again."
-                )
+            outcomes = {row.id: outcome for row in rows if (outcome := inbox_outcome(body.action, row)) is not None}
             summary = {
-                "description": description,
-                "configuration_diff": {str(row.id): {"before": row.status, "after": body.action} for row in changing},
+                "description": (
+                    f"{body.action.title()} {len(outcomes)} of the {len(rows)} request candidate(s) named."
+                ),
+                "configuration_diff": {
+                    str(row.id): {"before": row.status, "after": _OUTCOME_TEXT[outcomes[row.id]]}
+                    for row in rows
+                    if row.id in outcomes
+                },
                 "candidate_ids": list(body.candidate_ids),
+                "unchanged_candidate_ids": [value for value in body.candidate_ids if value not in outcomes],
             }
         return DomainPlan(
             normalized_intent=body.model_dump(mode="json"),
@@ -219,8 +229,7 @@ def _begin_dispatch(state, job_id: int, entry: dict, planned_settings: str):
             frozen = {key: value for key, value in entry.items() if key != "candidate_revision"}
             if current["entries"][0] != frozen:
                 raise ValueError("The approved request target or title changed.")
-            row = session.scalar(select(Collection).where(Collection.slug == entry.get("row_slug")))
-            effective = resolve_request_config(cfg, row_request_overrides(row)) if row is not None else cfg
+            effective = config_for_row(request_configs_by_row(session, cfg), entry.get("row_slug"))
             metadata_key = str(SettingsStore(session, state.secrets).get("tmdb.apikey") or "")
         except (PermissionError, ChangeError, ValueError):
             dispatch.status = "refused"

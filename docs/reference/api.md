@@ -68,7 +68,7 @@ POST   /api/users/set-enabled {enabled}
 - `requested_by_tag` (string, max 64, default "") is a Radarr/Sonarr tag a "Your requests" row credits to this person when it fits no row's tag pattern. "" clears it. A tag two people both claim credits neither, and so does one whose leading number is the Overseerr user ID of an account chosen for someone else.
 - A `prefs` key sent as `null` clears that preference. Omitted keys keep their stored value.
 - `DELETE` only works for someone plex.tv no longer lists (409 for anyone still on the share). It drops their picks and run history and hides them from the list. The users row and their saved share-filter snapshot stay, because uninstall restores from the snapshot.
-- `sync` pulls shared and Home users from plex.tv, plus the server owner, whom that list never returns. It answers `{added, updated, total, queued}`, and 502 with the reason when the read fails.
+- `sync` pulls shared and Home users from plex.tv, plus the server owner, whom that list never returns. It answers `{added, updated, total, queued}`, 502 with the reason when the read fails, and 409 when Plex is not connected.
 - `set-enabled` enables or disables every user at once. It answers `{updated, cleaned, enabled, queued}`.
 - `queued` is true while the change is still waiting, because a run holds Plex or Plex could not be reached. For `sync` the counts are then zero. `PATCH` answers with the person plus `queued`.
 
@@ -325,7 +325,7 @@ POST /api/collections/{id}/up-next/regenerate {user_id}
 
 - `GET /api/system/version` -> `{current_version, latest_version, update_available, install_type, git_sha, git_branch}`. Owner only. `git_sha` and `git_branch` identify which build a `:dev` image is, and are empty on a source checkout.
 - `GET /api/system/image-provider` -> `{capable, provider, reason}`. Whether the AI provider can generate poster images. The row editor uses it for the Generate option.
-- `GET /api/system/logs?level=&q=&limit=` returns parsed, redacted log lines. `GET /api/system/logs/download` returns all log files as a zip with credentials, addresses and this server's machine id removed. The live view strips credentials only.
+- `GET /api/system/logs?level=&q=&limit=&context=` returns parsed, redacted log lines. `level` means that level or louder, and `q` is matched against the message and its source. `context` (0 to 20, default 0) also returns that many lines either side of each match, taken from INFO and louder. `GET /api/system/logs/download` returns all log files as a zip with credentials, addresses and this server's machine id removed. The live view strips credentials only.
 - `GET /api/system/libraries` -> `[{key, title, type}]`. The server's Plex libraries, for the row editor.
 - `GET /api/system/libraries/{key}/collections` -> `[{title, on_shelf}]`. A library's foreign managed collections: the title-anchor choices for row placement. Shortlist's own are excluded, since a row is anchored to another row by slug via `hub_anchor[library].row`. `on_shelf` is false only for a collection Plex reports as promoted nowhere. It has no position to sit next to, so it can't anchor anything and the editor greys it out. Plex's own built-in hubs are always true.
 - `GET /api/system/owned-collections` -> `{collections: [{library, title, label, rating_key, kind, slug, orphan}], total, orphans}`. Cleanup audit: every Shortlist collection on Plex, found by its label or its title marker. The list is read from Plex; `orphan` means Shortlist's records no longer have that person or shared row. A collection with no label has `label: ""`; its title marker names the person, but not which shared row, so `slug` is `""` for a shared one.
@@ -342,6 +342,7 @@ POST /api/collections/{id}/up-next/regenerate {user_id}
 
 - Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme when one is due; changes nothing on Plex).
 - Every other kind is queued by Shortlist itself and is refused here with 422. `GET /api/system/jobs/catalog` lists the kinds and says which are `manual`.
+- `payload: {"dry_run": true}` previews without changing anything on `sync.check`, `privacy.sync`, `rows.visibility` and `themes.rotate`. The other kinds have no preview, and a dry run of one is refused with 422.
 - Queued work waits for any run in progress, is retried with backoff, survives a restart, and raises a notification if it gives up.
 
 ## Runs
@@ -388,6 +389,7 @@ Every run carries a `stats` object, written when it finishes. The keys most wort
 - `rows_swept`, `shares_updated`: rows removed because Plex could not hide them, and share filters written.
 - `titles_requested`: titles sent to Radarr, Sonarr or Overseerr. `requests_queued` is how many a run chose to hold for approval, and `requests_waiting` is the part of that which really sits in the Requests inbox now (the rest was already requested or already in the library). `requests_wanted`, `requests_pool`, `requests_examined` and `requests_lookups` say how many candidates were wanted, pooled, looked at and looked up. `requests_by_row` splits that per row, and `requests_warnings` lists anything a source reported.
 - `llm_tokens`, `llm_output_tokens`, `llm_tokens_by_step`, `exa_searches`, `exa_cache_hits`: AI and web-search spend.
+- `ai_posters_made`, `ai_posters_failed`: AI poster images drawn, and asked for and not got. A cached poster counts as neither.
 - `promotion_blockers`, `error`, `dry_run`: why nothing was promoted, the run-level error, and whether it was a dry run.
 - `unhideable_rows`, `unreadable_filters`, `filters_not_enforced`, `privacy_unchecked`, `privacy_write_failed`, `privacy_left_alone`: the privacy findings behind a run's `privacy` field. A key is absent when the run did not measure it, and `{}` or `[]` when it measured and found nothing.
 
@@ -467,6 +469,8 @@ Two notifications:
 - "A scheduled job didn't run" (several at once read "N scheduled jobs didn't run") is raised when a scheduled job was skipped for starting too late, typically because Shortlist was busy. It can be dismissed, covers the last day, and a later miss shows it again. The job runs again at its next scheduled time. Row runs are never skipped for starting late.
 
 The audit feed records each skip as `schedule.missed` (warning) with `job` (the job id), `name` (its label on the Activity → Jobs tab, when it has one), `scheduled_for` (when it was due, UTC) and `late_by_s`.
+
+A scheduled run or job that could not be started at all, for example because the database stayed locked, is recorded as `schedule.failed` (warning) with `job`, `name` and `scheduled_for`. The bell shows "A scheduled job didn't start", and the webhook sends it as `job.skipped`.
 
 These scopes describe what a pass did to Plex. Each can come from a run (carrying its `run_id`) or from a background job, which carries `job` (`privacy.sync`, `user.restore`, `rows.visibility` or `sync.check`) and a null `run_id`.
 

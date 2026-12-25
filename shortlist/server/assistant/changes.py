@@ -74,7 +74,7 @@ _REVIEW_ACTIONS = {
     "configured_run": frozenset(),
     "maintenance": frozenset(),
     "people": frozenset(),
-    "requests": frozenset({"archive", "reject", "restore", "send"}),
+    "requests": frozenset({"archive", "delete", "reject", "restore", "send"}),
     "row": frozenset({"create", "delete", "update"}),
     "run": frozenset(),
     "seasons": frozenset({"create", "delete", "update"}),

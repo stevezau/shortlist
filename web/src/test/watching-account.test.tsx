@@ -10,6 +10,7 @@ import {
   WatchingAccountPage,
   rowsOnTheSharedShelf,
 } from "@/pages/watching-account";
+import { fullCollection } from "@/test/collection-builders";
 import { makeUser } from "@/test/user-fixtures";
 
 const { getUsers, listCollections, updateCollection, dismissNotification } =
@@ -41,15 +42,7 @@ function user(over: Partial<User> = {}): User {
 }
 
 function row(over: Partial<Collection>): Collection {
-  return {
-    id: 1,
-    name: "Picked for You",
-    build: "per_person",
-    enabled: true,
-    placement: "both",
-    placement_friends: "both",
-    ...over,
-  } as Collection;
+  return fullCollection({ name: "Picked for You", ...over });
 }
 
 function renderPage() {

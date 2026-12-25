@@ -11,7 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import type {
@@ -412,6 +412,8 @@ describe("IssuePage — health", () => {
 });
 
 describe("IssuePage — sending a long report", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it("offers the full file as a download, and says it is working while it builds", async () => {
     // It was a plain `<a download>`, so the browser fetched in silence while the server gathered
     // and zipped the logs — the button looked dead for the several seconds that takes.
@@ -438,7 +440,6 @@ describe("IssuePage — sending a long report", () => {
     release(
       new Response("zip", { headers: { "content-type": "application/zip" } }),
     );
-    vi.unstubAllGlobals();
   });
 });
 
@@ -514,6 +515,13 @@ describe("IssuePage — filing the report", () => {
         name: /download everything \(with logs\)/i,
       }),
     ).toBeTruthy();
+  });
+
+  it("sends a privacy problem to the private route, not the public bug form", async () => {
+    renderPage();
+
+    const link = await screen.findByRole("link", { name: /report it privately/i });
+    expect(link).toHaveAttribute("href", "https://github.com/stevezau/shortlist/security/policy");
   });
 
   it("offers a place to ask, so a question is not filed as a bug", async () => {
@@ -597,6 +605,20 @@ describe("IssuePage — the report copy can fail two ways", () => {
       ),
     );
     expect(await screen.findByText(/paste it into the issue/i)).toBeTruthy();
+  });
+
+  it("holds the button while the report is being built, so a second press starts no second report", async () => {
+    let finish: (text: string) => void = () => {};
+    getSupportBundle.mockReturnValue(new Promise<string>((resolve) => (finish = resolve)));
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: /copy the summary/i }));
+
+    const pending = screen.getByRole("button", { name: /building the report/i });
+    expect(pending).toBeDisabled();
+    finish("report");
+    expect(await screen.findByRole("button", { name: /paste it into the issue/i })).toBeEnabled();
+    expect(getSupportBundle).toHaveBeenCalledOnce();
   });
 
   it("says so when the report itself could not be built", async () => {
@@ -1018,6 +1040,26 @@ describe("IssuePage — the owner's own Home screen", () => {
     );
 
     expect(await screen.findByText(/that is a Plex limitation/i)).toBeTruthy();
+  });
+
+  it("says it cannot judge, rather than all clear, when no owner is recorded", async () => {
+    const reason = "No owner is recorded yet, so this cannot say whose row is on your Home screen.";
+    supportSurfaces.mockResolvedValue({
+      rows: [{ title: "✨ Picked for Sarah", label: "shortlist_sarah" }],
+      on_owner_home: [],
+      on_owner_shelf: [],
+      unlabelled: [],
+      owner_label: null,
+      error: reason,
+      text: "surfaces",
+    });
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /someone can see another person's row/i }),
+    );
+
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+    expect(screen.queryByText(/Every row shows where it should/)).not.toBeInTheDocument();
   });
 });
 

@@ -12,7 +12,7 @@ class AssistantBudget(Base):
     __tablename__ = "assistant_budgets"
 
     grant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    provider_calls_reserved: Mapped[int] = mapped_column(Integer, default=0)
+    provider_calls_reserved: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 def reserve_provider_calls(session: Session, grant_id: str, *, requested: int, limit: int) -> None:

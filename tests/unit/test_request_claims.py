@@ -38,7 +38,7 @@ def test_manual_reservation_blocks_automatic_without_network(request_env):
     with env.state.sessions() as session:
         session.execute(text("BEGIN IMMEDIATE"))
         row = session.get(RequestCandidate, 1)
-        reserve_request_dispatches(session, [row], [request_send_entry(session, row, config())], origin="manual")
+        reserve_request_dispatches(session, [row], [request_send_entry(row, config())], origin="manual")
         session.commit()
     with AutomaticRequestGuard(env.state.sessions)("movies", automatic_title(), config()) as record:
         assert record is None
@@ -68,9 +68,7 @@ def test_automatic_checkpoint_blocks_manual_and_releases_sqlite_before_vendor(re
             session.execute(text("BEGIN IMMEDIATE"))
             row = session.get(RequestCandidate, 1)
             with pytest.raises(ValueError, match="acquisition"):
-                reserve_request_dispatches(
-                    session, [row], [request_send_entry(session, row, config())], origin="manual"
-                )
+                reserve_request_dispatches(session, [row], [request_send_entry(row, config())], origin="manual")
             session.rollback()
         record(SimpleNamespace(status="requested", detail="accepted", arr_slug=None))
     with env.state.sessions() as session:
@@ -113,7 +111,7 @@ def test_startup_settles_only_orphaned_synchronous_work_and_is_idempotent(reques
     env = request_env
     with env.state.sessions() as session:
         row = session.get(RequestCandidate, 1)
-        entry = request_send_entry(session, row, config())
+        entry = request_send_entry(row, config())
         session.add_all(
             [
                 AssistantRequestDispatch(
@@ -169,7 +167,7 @@ def test_startup_settles_an_assistant_claim_only_when_no_job_will_come_back_for_
 
     env = request_env
     with env.state.sessions() as session:
-        entry = request_send_entry(session, session.get(RequestCandidate, 1), config())
+        entry = request_send_entry(session.get(RequestCandidate, 1), config())
         session.add(
             AssistantRequestDispatch(
                 operation_id="send",
@@ -309,6 +307,28 @@ class TestARefusalThatWillRepeatSitsOutAWhile:
         with AutomaticRequestGuard(request_env.state.sessions)("movies", automatic_title(), config()) as record:
             record(SimpleNamespace(status="requested", detail="accepted", arr_slug=None))
         assert self._refused(request_env) == {}
+
+    def test_a_claim_that_never_reached_the_app_does_not_lift_it(self, request_env):
+        """A claim closed before sending (authority changed, server restarted) records no outcome."""
+        from datetime import UTC, datetime
+
+        self._refuse(request_env, "skipped_not_found", "Radarr could not find this title", days_ago=1)
+        with request_env.state.sessions() as session:
+            session.add(
+                AssistantRequestDispatch(
+                    origin="manual",
+                    destination="http://radarr",
+                    status="refused",
+                    request_body={"title": {"tmdb_id": 101, "media_type": "movie"}},
+                    result={"detail": "The send stopped before a final outcome was recorded."},
+                    finished_at=datetime.now(UTC),
+                )
+            )
+            session.commit()
+
+        assert [refusal.detail for refusal in self._refused(request_env).values()] == [
+            "Radarr could not find this title"
+        ]
 
 
 def test_a_claim_without_a_candidate_flags_only_its_own_title(request_env):

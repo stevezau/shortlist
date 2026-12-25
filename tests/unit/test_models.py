@@ -40,8 +40,8 @@ class TestDisplayName:
     """`{user}` renders the nickname, but the SLUG — and so the privacy label — never moves."""
 
     def test_nickname_wins_over_the_plex_username(self):
-        profile = UserProfile(username="jsmith1984", plex_account_id=1, user_type=UserType.SHARED, nickname="John")
-        assert profile.display_name == "John"
+        profile = UserProfile(username="jsmith1984", plex_account_id=1, user_type=UserType.SHARED, nickname="Sam")
+        assert profile.display_name == "Sam"
 
     def test_falls_back_to_the_plex_username(self):
         assert UserProfile(username="jsmith1984", plex_account_id=1, user_type=UserType.SHARED).display_name == (
@@ -56,7 +56,7 @@ class TestDisplayName:
         """The label is what every other account's share filter excludes. If a rename moved it, the
         old exclusions would point at nothing and the row would be visible to everyone."""
         plain = UserProfile(username="jsmith1984", plex_account_id=1, user_type=UserType.SHARED)
-        renamed = UserProfile(username="jsmith1984", plex_account_id=1, user_type=UserType.SHARED, nickname="John")
+        renamed = UserProfile(username="jsmith1984", plex_account_id=1, user_type=UserType.SHARED, nickname="Sam")
         assert renamed.label == plain.label == "shortlist_jsmith1984"
         assert renamed.slug == plain.slug
 

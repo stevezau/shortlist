@@ -585,6 +585,8 @@ function cadenceLine(entry: TraceSelection): string {
         ? `Too little watch history to search from, so ${pool} stand in for new suggestions.`
         : `Too little watch history, so it was filled from ${pool}.`;
     }
+    case "sources_unreadable":
+      return "Left as it was: not every request source could be read on this run.";
     case "requests":
       return "Their own requests that have landed, newest first. Nothing is searched for or ranked. “What they asked for” above lists every one.";
     case "watchlist":
@@ -728,8 +730,11 @@ function LibraryFlow({
   // steps are dropped — they would narrate a search that never ran. A library holding both kinds
   // keeps the full flow and adds these steps before delivery.
   const ledgerEntries = selection.filter((e) => LEDGER_DECISIONS.has(e.decision));
-  const pickEntries = selection.filter((e) => !LEDGER_DECISIONS.has(e.decision));
-  const ledgerOnly = ledgerEntries.length > 0 && pickEntries.length === 0;
+  const pickEntries = selection.filter(
+    (e) => !LEDGER_DECISIONS.has(e.decision) && e.decision !== "sources_unreadable",
+  );
+  // A row left alone for an unreadable source searched for nothing either; it only gets its delivery line.
+  const ledgerOnly = selection.length > 0 && pickEntries.length === 0;
   const ledgerRows = new Set(ledgerEntries.map((e) => e.row));
   const rankedRows = lib.delivered.filter((b) => !ledgerRows.has(b.row_slug));
   // A shared row is a tally of what people watched: nothing is searched for or scored. Runs that did
@@ -822,7 +827,10 @@ function LibraryFlow({
           <DeliveredList delivered={lib.delivered} />
         </>
       ) : (
-        <Muted>Nothing was delivered to this library this run.</Muted>
+        <>
+          {deliveryNote(selection.filter((e) => e.decision === "sources_unreadable"), rowNames)}
+          <Muted>Nothing was delivered to this library this run.</Muted>
+        </>
       ),
   };
   // Steps are numbered by position so the ranking step can be omitted for cold start without leaving a

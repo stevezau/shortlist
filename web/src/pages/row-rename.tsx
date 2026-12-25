@@ -2,7 +2,7 @@ import { Check, Clock, Loader2, RefreshCw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 
-import { people } from "@/lib/format";
+import { people, plural } from "@/lib/format";
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { RowName } from "@/components/rows/row-name";
@@ -30,9 +30,7 @@ import type { Collection, CollectionBody, User } from "@/lib/types";
 /**
  * How many people this row is built for: its audience, less anyone switched off or gone from the
  * server. It is the most a rename can reach — someone with too little history may have no collection
- * yet — and the stream's own total says how many were renamed in the end. An exact count before the
- * click needs a preview the server does not offer: the rename stream's `dry_run` saves the new name
- * before it previews anything.
+ * yet — and the stream's own total says how many were renamed in the end.
  */
 function renameReach(collection: Collection, users: User[]): number {
   const live = users.filter((user) => user.enabled && !user.departed);
@@ -341,7 +339,7 @@ export function RowRenamePage() {
         <div className="flex items-center gap-2 rounded-lg border bg-success/10 p-4 text-sm text-success">
           <Check className="h-4 w-4" aria-hidden="true" />
           <span>
-            Renamed {doneEvent.total} {doneEvent.total === 1 ? "row" : "rows"} on Plex.
+            Renamed {plural(doneEvent.total ?? 0, "row")} on Plex.
             {nextRun.length > 0 &&
               ` ${nextRun.length} take${nextRun.length === 1 ? "s" : ""} the new name at this row's next run.`}
             {refused.length > 0 && ` ${refused.length} could not be renamed.`}
