@@ -6,10 +6,12 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+import pytest
 from alembic import command
 
-from shortlist.server.db.session import run_migrations
-from tests.migration_helpers import alembic_config
+from tests.migration_helpers import alembic_config, run_migrations, upgrade_to
+
+pytestmark = pytest.mark.real_migrations
 
 _NEW = frozenset({"theme_mode", "explore_brief", "theme_days", "refresh_share", "repeat_cooldown_days", "avoid_rows"})
 
@@ -30,7 +32,7 @@ class TestExploreOverTime0099:
             assert columns[nullable] == (False, None)
 
     def test_existing_collection_keeps_today_s_behaviour(self, tmp_path: Path):
-        command.upgrade(alembic_config(tmp_path), "0098")
+        upgrade_to(alembic_config(tmp_path), "0098")
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
             before = con.execute("SELECT id, slug, name FROM collections").fetchall()
         assert before

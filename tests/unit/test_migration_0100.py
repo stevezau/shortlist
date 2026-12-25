@@ -6,10 +6,12 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+import pytest
 from alembic import command
 
-from shortlist.server.db.session import run_migrations
-from tests.migration_helpers import alembic_config
+from tests.migration_helpers import alembic_config, run_migrations, upgrade_to
+
+pytestmark = pytest.mark.real_migrations
 
 
 def _theme_columns(config_dir: Path) -> dict[str, bool]:
@@ -24,7 +26,7 @@ class TestToppedUpAt0100:
         assert _theme_columns(tmp_path)["topped_up_at"] is False
 
     def test_an_existing_theme_is_never_topped_up(self, tmp_path: Path):
-        command.upgrade(alembic_config(tmp_path), "0099")
+        upgrade_to(alembic_config(tmp_path), "0099")
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
             con.execute("INSERT INTO themes (slug, name) VALUES ('t', 'T')")
             con.commit()
