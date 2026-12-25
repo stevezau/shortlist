@@ -1210,7 +1210,7 @@ class TestWhichCollectionIsTonightsSeason:
         ids=["17_moved_back_to_16_march", "10_moved_to_19_june", "28_december_moved_to_6_january"],
     )
     def test_a_day_moved_by_no_more_than_the_windows_width_is_still_shown(self, day, built, season):
-        """Round 4: the record is held when it is within the window's width (lead + after) of tonight's day, either
+        """The record is held when it is within the window's width (lead + after) of tonight's day, either
         side. The one-sided "day before it opens to the day it closes" hid a row moved a day EARLIER when it had
         no days after (the default), and one moved later by more than lead + 1."""
         assert self._shown(day, built, {season.slug: season}, slugs=[season.slug]) is True

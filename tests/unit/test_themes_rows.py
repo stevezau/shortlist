@@ -284,7 +284,7 @@ class TestTheRow:
         report = pipeline_mod.run(ctx, _people())
 
         elf = next(p for p in _picks(report, "sarah", "ai-twists") if p.tmdb_id == 30)
-        assert len(elf.reason) <= 160
+        assert len(elf.reason) == 160
         assert elf.reason.endswith("… · Fits Twist endings")
 
 

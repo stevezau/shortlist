@@ -739,7 +739,7 @@ class TestThereIsOneSourceOfTruthForEveryCronDefault:
 class TestCronResolverEdges:
     """The two ways a settings row can be wrong, both of which run at BOOT."""
 
-    @pytest.mark.parametrize("planted", ["0 3 * * *", ["0 3 * * *"], 5, {"wrong": "shape"}])
+    @pytest.mark.parametrize("planted", ["7 2 * * *", ["7 2 * * *"], 5, {"wrong": "shape"}])
     def test_a_row_of_any_wrong_shape_reads_as_unset(self, app, planted):
         from shortlist.server.scheduler import effective_cron
 

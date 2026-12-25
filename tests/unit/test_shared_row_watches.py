@@ -522,6 +522,7 @@ class TestTheExpensiveMapsAreBuiltOnce:
         """The pick and snapshot tables grow every night and this pass runs on every start and stop."""
         a_pick_so_the_rating_key_resolves(world)
         a_pick_so_the_rating_key_resolves(world, tmdb_id=600, rating_key=9002, slug="another")
+        a_personal_pick(world)
         watch_session(world, 99, started=NOW - timedelta(hours=3), offset=1_800_000)
         statements: list[str] = []
         engine = world.kw["bind"]
@@ -540,8 +541,9 @@ class TestTheExpensiveMapsAreBuiltOnce:
             accounts, keys = played(s)
             assert accounts == {99}
             assert set(tmdb_by_rating_key(s, keys)) == {9001}
-            membership = RowMembership(s, accounts={77})
-            assert membership.visible_rows(s.get(User, 1), {(550, "movie")}, NOW) == []
+            user = s.get(User, 1)
+            assert RowMembership(s, accounts={99}).visible_rows(user, {(550, "movie")}, NOW) == ["mine"]
+            assert RowMembership(s, accounts={77}).visible_rows(user, {(550, "movie")}, NOW) == []
 
     def test_a_stop_that_credits_nobody_never_costs_a_progress_scan(self, world, monkeypatch):
         """`reconcile_from_events` fires on EVERY video stop, and most stops are of something nobody
