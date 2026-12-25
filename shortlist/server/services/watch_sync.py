@@ -27,7 +27,7 @@ from shortlist.engine.models import MediaType, UserProfile, UserType
 from shortlist.engine.row_settings import builds_anything_for
 from shortlist.engine.threads import map_in_context
 from shortlist.engine.timestamps import as_utc
-from shortlist.server.db.models import Setting, User
+from shortlist.server.db.models import User
 from shortlist.server.services.on_server import OnServer, on_server
 from shortlist.server.services.plex_reachability import log_failure
 from shortlist.server.services.report_cache import invalidate_report_cache
@@ -77,10 +77,8 @@ def _sweep_every(store: SettingsStore) -> timedelta:
 def plex_is_connected(sessions) -> bool:
     """Are a Plex address and token both stored? Only the token's presence is read, never its value."""
     with sessions() as session:
-        stored = dict(
-            session.query(Setting.key, Setting.value).filter(Setting.key.in_(("plex.url", "plex.token"))).all()
-        )
-    return all((stored.get(key) or {}).get("v") for key in ("plex.url", "plex.token"))
+        store = SettingsStore(session)
+        return bool(store.stored("plex.url")) and store.has_secret("plex.token")
 
 
 class NobodyReadError(RuntimeError):

@@ -94,11 +94,11 @@ class ConnectionService:
             raise ValueError("Choose a supported connection card.")
         _, keys, readiness_keys = _CONNECTIONS[service]
         values = {key: row.value if (row := session.get(Setting, key)) else None for key in keys}
-        configured = any(bool(values.get(key) and values[key].get("v")) for key in readiness_keys)
+        store = SettingsStore(session)
+        configured = any(bool(store.stored(key)) for key in readiness_keys)
         if service == "keenable":
             # Keenable searches with no key, so choosing it is what makes it configured; the key only lifts limits.
-            chosen = values.get("llm_web.search_provider")
-            configured = configured or bool(chosen and chosen.get("v") == "keenable")
+            configured = configured or store.stored("llm_web.search_provider") == "keenable"
         return revision_token(values), configured
 
     @staticmethod
