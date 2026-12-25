@@ -13,7 +13,7 @@ from loguru import logger
 from shortlist.engine.clients import http_retry
 from shortlist.engine.models import MediaType
 from shortlist.engine.threads import map_in_context
-from shortlist.engine.title_match import title_words
+from shortlist.engine.title_match import release_year, title_words
 
 API = "https://api.themoviedb.org/3"
 CACHE_TTL_S = 7 * 24 * 3600  # design: (tmdb_id, endpoint) cached 7 days
@@ -59,12 +59,6 @@ def _kind(media_type: MediaType) -> str:
     index, and an unknown value raises instead of reading the TV one.
     """
     return _KINDS[media_type]
-
-
-def release_year(item: dict) -> int | None:
-    """The year a TMDB list item (a film or a show) came out, or None when TMDB has no date for it."""
-    stamp = str(item.get("release_date") or item.get("first_air_date") or "")[:4]
-    return int(stamp) if len(stamp) == 4 and stamp.isdigit() else None
 
 
 class TmdbError(RuntimeError):
@@ -181,9 +175,9 @@ class TmdbClient:
     def search(self, title: str, media_type: MediaType, *, year: int | None = None) -> dict | None:
         """Resolve a free-text title to its best TMDB match, or None if nothing matches.
 
-        Used to turn proposed titles (which arrive as strings, not ids) into real candidates. Returns
-        one result in the same shape as ``suggestions`` items (``id``, ``title``/``name``,
-        ``genre_ids``, ``vote_average``, dates), so it pools identically.
+        For the owner's own title picker, where a person checks the answer. A title a model proposed goes through
+        ``search_all`` and ``title_match.best_match`` instead. Returns one result in the same shape as
+        ``suggestions`` items (``id``, ``title``/``name``, ``genre_ids``, ``vote_average``, dates).
 
         The year is used to RANK, never to filter. Filtering server-side looks tidier and is worse in
         both directions: a proposal whose year is off by one — common, because sources date a series

@@ -18,6 +18,7 @@ from tests.unit.candidates_support import (
     NativeCurator,
     TextCurator,
     extracted,
+    search_results,
     seed,
 )
 
@@ -47,7 +48,7 @@ def _tmdb(mock_tmdb, genres_by_title=None):
         n = ids.setdefault(title, 1000 + len(ids))
         return {"id": n, "title": title, "genre_ids": (genres_by_title or {}).get(title, [18]), "vote_average": 7.0}
 
-    mock_tmdb.search.side_effect = search
+    mock_tmdb.search_all.side_effect = search_results(search)
     return mock_tmdb
 
 
@@ -282,12 +283,14 @@ def _similar_then_web(mock_tmdb, *, similar_genres):
     mock_tmdb.suggestions.side_effect = lambda tid, mt: [
         ({"id": 1000, "title": "Known", "genre_ids": similar_genres, "vote_average": 7.0}, 0.8)
     ]
-    mock_tmdb.search.side_effect = lambda title, mt, year=None: {
-        "id": 1000,
-        "title": "Known",
-        "genre_ids": [18, 35],
-        "vote_average": 7.0,
-    }
+    mock_tmdb.search_all.side_effect = search_results(
+        lambda title, mt, year=None: {
+            "id": 1000,
+            "title": "Known",
+            "genre_ids": [18, 35],
+            "vote_average": 7.0,
+        }
+    )
     return gather_candidates(
         mock_tmdb,
         [seed(1, "R1")],

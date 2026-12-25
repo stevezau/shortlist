@@ -10,8 +10,8 @@ from contextlib import contextmanager
 from fastapi import HTTPException
 from loguru import logger
 
-from shortlist.engine.clients.tmdb import release_year
 from shortlist.engine.models import MediaType
+from shortlist.engine.title_match import release_year
 from shortlist.server.assistant.contracts import ToolResult
 from shortlist.server.assistant_auth import Capability, require_authorized
 from shortlist.server.db.adapters import DbCache

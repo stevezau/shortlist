@@ -23,7 +23,7 @@ from shortlist.engine.row_cadence import row_recipe
 from shortlist.engine.row_picking import _too_loose
 from tests.conftest import fake_media_item, make_profile, make_watched, plextv_user
 from tests.log_support import captured_messages
-from tests.unit.candidates_support import FakeSnippetSearch, make_result
+from tests.unit.candidates_support import FakeSnippetSearch, make_result, search_results
 from tests.unit.pipeline_support import (
     _ledger,
     _policy,
@@ -1633,10 +1633,12 @@ class TestTheTraceVerdictCoversEveryRowSharingASearch:
         ctx.curator.complete.return_value = json.dumps([{"title": f"T{i}", "media": "movie"} for i in ids])
         ctx.search = FakeSnippetSearch([make_result("Best films")])
         ctx.config.web_search_provider = "searxng"
-        ctx.tmdb.search.side_effect = lambda title, mt, year=None: (
-            {"id": int(title[1:]), "title": title, "genre_ids": [], "vote_average": 7.0}
-            if mt is MediaType.MOVIE
-            else None
+        ctx.tmdb.search_all.side_effect = search_results(
+            lambda title, mt, year=None: (
+                {"id": int(title[1:]), "title": title, "genre_ids": [], "vote_average": 7.0}
+                if mt is MediaType.MOVIE
+                else None
+            )
         )
         row = RowSpec(slug="all", name_template="all", size=5, media="both", candidate_sources=["llm_web"])
 
