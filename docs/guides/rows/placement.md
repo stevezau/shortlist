@@ -82,8 +82,8 @@ shelf**:
 **Settings → Defaults → Row placement** holds one switch, **Let Shortlist order the Recommended
 shelf**. Turn it off and Shortlist leaves the order alone.
 
-Shortlist re-applies your choice at the end of every run and writes nothing if the shelf is already
-right.
+Shortlist re-applies your choice at the end of every run and in the **Check and fix rows on Plex** job,
+which runs nightly. It writes nothing if the shelf is already right.
 
 ### Other tools' rows on the shelf
 

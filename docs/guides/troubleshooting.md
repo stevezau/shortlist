@@ -126,9 +126,8 @@ it exists. Run it once. See [Row placement](rows/placement.md#row-placement-reco
 
 Something else on your server is reordering that shelf. It is one server-wide list, and any tool that
 manages it (Kometa, Agregarr, Plex-Meta-Manager) moves Shortlist's rows along with everything else.
-Shortlist re-applies your chosen position at the end of every run, on every privacy sync, and whenever you
-press **Check and fix rows on Plex**. If the other tool runs more often than that, or right after, it
-wins and the rows move back.
+Shortlist puts its rows back only [after a run and once a night](rows/placement.md#row-placement-recommended-shelf).
+If the other tool runs more often than that, or right after, it wins and the rows move back.
 
 When the same row has to be put back three or more times in a day, a **"Something else is reordering your
 shelf"** alert appears in the bell. There are two ways out. Pick by which tool you want in charge:
