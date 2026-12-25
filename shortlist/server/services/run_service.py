@@ -42,6 +42,7 @@ from shortlist.server.services import jobs, notify, run_persistence
 from shortlist.server.services.collection_reconcile import row_template
 from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.services.plex_reachability import error_text
+from shortlist.server.services.poster_service import PosterStudio
 from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.run_log import RunLogBuffer, capture_warnings, problem_line
 from shortlist.server.services.sse import EventBus
@@ -116,7 +117,12 @@ def _engine_run_logged(run_id: int, log_sink: Callable[[dict], None], ctx: Engin
     the thread doing the work — set in the event loop it would reach nothing the engine does.
     """
     with capture_warnings(run_id, log_sink):
-        return engine_run(ctx, profiles)
+        report = engine_run(ctx, profiles)
+    # The engine sees only a poster artist; the images the AI one paid for are counted by the studio itself.
+    if isinstance(ctx.poster_artist, PosterStudio):
+        report.ai_posters_made = ctx.poster_artist.images_generated
+        report.ai_posters_failed = ctx.poster_artist.images_failed
+    return report
 
 
 def record_seerr_identities(sessions: sessionmaker[Session], seen: dict[int, dict]) -> int:

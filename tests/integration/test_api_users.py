@@ -1940,7 +1940,10 @@ class TestUserUpdateEvents:
 
         with client.app.state.sessions() as session:
             rows = session.query(Event).filter_by(scope="users.update").order_by(Event.id).all()
-            return [dict(row.message) for row in rows]
+            messages = [dict(row.message) for row in rows]
+        # Every change here is the owner's; the rest of the message is what each test compares.
+        assert all(message.pop("actor")["account_id"] == OWNER_ID for message in messages)
+        return messages
 
     def test_patch_user_writes_one_event_per_changed_field(self, client: TestClient):
         uid = _ids(client)["sarah"]

@@ -38,6 +38,7 @@ import {
   type RowTemplate,
 } from "@/lib/row-templates";
 import { selectedClass } from "@/lib/selected";
+import type { NewRowAnswers } from "@/components/rows/row-editor";
 import type { CollectionInput, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { personName } from "@/lib/user-names";
@@ -244,10 +245,18 @@ export function RowNewPage() {
       ? "Choose at least one person."
       : null;
 
+  // What the full editor starts from on top of the template. A blank name keeps the template's.
+  const answers: NewRowAnswers = {
+    ...(input.name ? { name: input.name } : {}),
+    audience: input.audience,
+    audience_user_ids: input.audience_user_ids,
+  };
+  const fullEditor = `/rows/new/full?template=${template.id}`;
+
   const submit = () => {
     if (isAi) {
       // An AI row needs its list written first, and that happens in the full editor.
-      navigate(`/rows/new/full?template=${template.id}`);
+      navigate(fullEditor, { state: answers });
       return;
     }
     save.mutate(
@@ -382,7 +391,7 @@ export function RowNewPage() {
               {isAi
                 ? "Next you write the row’s list, then add it."
                 : "Builds at the next run."}{" "}
-              <Link to={`/rows/new/full?template=${template.id}`} className="underline underline-offset-2 hover:text-foreground">
+              <Link to={fullEditor} state={answers} className="underline underline-offset-2 hover:text-foreground">
                 Set every option yourself
               </Link>
             </p>

@@ -95,13 +95,14 @@ const EFFECT_TAGS: Record<
     title: "Removes run history and change-log entries older than the retention limits in Settings.",
   },
   "privacy.sync": {
-    text: "Changes Plex",
+    text: "Can delete",
     title:
-      "Hides more rows in every account's share filter. It never makes a row visible.",
+      "Hides more rows in every account's share filter, and deletes a Shortlist row that no filter can hide. It never makes a row visible.",
   },
   "rows.visibility": {
-    text: "Changes Plex",
-    title: "Updates share filters, then shows or hides rows on the Plex shelves to match today.",
+    text: "Can delete",
+    title:
+      "Updates share filters, then shows or hides rows on the Plex shelves to match today. Deletes a Shortlist row that no filter can hide.",
   },
 };
 
@@ -198,7 +199,7 @@ function SchedulePanel({ entry }: { entry: JobCatalogEntry }) {
   // default", and `GET /api/settings` folds the default in, so the two are the same "" there. Reading
   // that made the off switch appear only once some other frequency had been saved — on a default
   // install there was no off control at all, for the one job the code goes out of its way to let you
-  // switch off (scheduler._register_sync_check).
+  // switch off (scheduler._SETTINGS_JOBS).
   const source = entry.schedule_optional ? schedule : settings;
   // Until the saved value has arrived there is nothing to show: an empty picker reads as a saved
   // choice. A failed fetch is not a slow one, so it gets its own message and a way back.
@@ -440,7 +441,10 @@ export function JobsPanel() {
     // it, so an unattended run demotes and reports what it would remove — only this button, pressed
     // after reading that, can destroy a collection.
     mutationFn: () => api.runJob("sync.check", { confirmed: true }),
-    onSuccess: () => driftPreview.reset(),
+    // A failed or queued fix is a 200 too. Keep the findings until it has really run.
+    onSuccess: (job) => {
+      if (job.status === "done" && !job.error) driftPreview.reset();
+    },
     onSettled: invalidateJobs,
   });
   const backupNow = useMutation({

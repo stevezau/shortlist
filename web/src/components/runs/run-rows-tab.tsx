@@ -18,7 +18,7 @@ import { UserPanel } from "@/components/runs/user-panel";
 import { UserTabs } from "@/components/runs/user-tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { errorBucket, friendlyError, startedLatest } from "@/lib/run-format";
+import { bannerListsPeople, failuresByReason, startedLatest } from "@/lib/run-format";
 import { formatDuration, runStatusLabel, runStatusVariant } from "@/lib/format";
 import {
   groupRunByRow,
@@ -177,18 +177,10 @@ function SharedRowPanel({
  * outage would look like N unrelated failures.
  */
 function CommonFailure({ run }: { run: RunDetail }) {
-  const buckets = new Map<string, { count: number; msg: string }>();
-  for (const user of run.users) {
-    if (!user.error) continue;
-    const bucket = errorBucket(user.error);
-    if (!bucket) continue;
-    buckets.set(bucket, {
-      count: (buckets.get(bucket)?.count ?? 0) + 1,
-      msg: friendlyError(user.error),
-    });
-  }
-  const top = [...buckets.values()].sort((a, b) => b.count - a.count)[0];
-  if (!top || top.count < 2) return null;
+  // The banner above already reports these people and their reason.
+  if (bannerListsPeople(run)) return null;
+  const top = failuresByReason(run.users).find((group) => group.known);
+  if (!top || top.people.length < 2) return null;
   return (
     <div
       role="alert"
@@ -197,9 +189,9 @@ function CommonFailure({ run }: { run: RunDetail }) {
       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive-text" />
       <p>
         <span className="font-medium">
-          {top.count} people failed with the same problem.
+          {top.people.length} people failed with the same problem.
         </span>{" "}
-        {top.msg} Open any row below and pick them out for the raw details.
+        {top.known} Open any row below and pick them out for the raw details.
       </p>
     </div>
   );

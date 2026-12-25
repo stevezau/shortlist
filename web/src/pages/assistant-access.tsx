@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError, api } from "@/lib/api";
+import { isExpiredGrant } from "@/lib/assistant-grants";
 import { formatDate, plural, timeAgo } from "@/lib/format";
 import { queryKeys } from "@/lib/queries";
 import { DOCS_ASSISTANT_URL } from "@/lib/support";
@@ -56,7 +57,7 @@ function GrantRow({ grant, issuing, onCredential, onEdit, onRevoke, onRemove }: 
   onRemove: (grant: AssistantGrant) => void;
 }) {
   const revoked = Boolean(grant.revoked_at);
-  const expired = Boolean(grant.expires_at && new Date(grant.expires_at) <= new Date());
+  const expired = isExpiredGrant(grant);
   const blocked = grant.requires_access_approval === true;
   const status = revoked ? "Disconnected" : expired ? "Expired" : blocked ? "Approval required" : "Active";
   const access = grant.access_role === "view" ? "View only" : grant.access_role === "manage"
@@ -75,13 +76,13 @@ function GrantRow({ grant, issuing, onCredential, onEdit, onRevoke, onRemove }: 
         </p>
         <p className="text-xs text-muted-foreground">{plural(grant.local_credential_count, "local credential")}</p>
       </div>
-      {revoked ? <Button variant="ghost" size="sm" className="text-destructive-text" onClick={() => onRemove(grant)}><XCircle aria-hidden="true" /> Remove</Button> : !expired && <div className="flex flex-wrap gap-2">
-        {!blocked && <Button variant="outline" size="sm" loading={issuing} onClick={() => onCredential(grant)}><KeyRound aria-hidden="true" /> New local credential</Button>}
-        <Button variant="outline" size="sm" onClick={() => onEdit(grant)}>Change access</Button>
+      {revoked ? <Button variant="ghost" size="sm" className="text-destructive-text" onClick={() => onRemove(grant)}><XCircle aria-hidden="true" /> Remove</Button> : <div className="flex flex-wrap gap-2">
+        {!blocked && !expired && <Button variant="outline" size="sm" loading={issuing} onClick={() => onCredential(grant)}><KeyRound aria-hidden="true" /> New local credential</Button>}
+        {!expired && <Button variant="outline" size="sm" onClick={() => onEdit(grant)}>Change access</Button>}
         <Button variant="ghost" size="sm" className="text-destructive-text" onClick={() => onRevoke(grant)}><XCircle aria-hidden="true" /> Disconnect</Button>
       </div>}
     </div>
-    {!grant.access_role && !revoked && <p className="mt-3 text-xs text-muted-foreground">Its existing permissions remain in force until you choose and save a new access level.</p>}
+    {!grant.access_role && !revoked && !expired && <p className="mt-3 text-xs text-muted-foreground">Its existing permissions remain in force until you choose and save a new access level.</p>}
   </article>;
 }
 
@@ -199,7 +200,11 @@ export function AssistantAccessPage() {
     <Dialog open={revokeTarget !== null} onOpenChange={(open) => { if (!open) setRevokeTarget(null); }}>
       <DialogContent>
         <DialogTitle>Disconnect {revokeTarget?.name}?</DialogTitle>
-        <DialogDescription>Its access stops immediately. Rows and schedules are unchanged.</DialogDescription>
+        <DialogDescription>
+          {revokeTarget && isExpiredGrant(revokeTarget)
+            ? "It has expired, so it has no access now. Disconnect it, then you can remove it from this list."
+            : "Its access stops immediately. Rows and schedules are unchanged."}
+        </DialogDescription>
         {revoke.isError && <MutationAlert error={revoke.error} fallback="Couldn’t disconnect it. Try again." />}
         <DialogFooter>
           <Button variant="outline" onClick={() => setRevokeTarget(null)}>Keep connection</Button>

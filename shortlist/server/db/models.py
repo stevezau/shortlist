@@ -499,7 +499,8 @@ class PosterAsset(Base):
     Kept in the DB (which lives under /config) rather than on the filesystem so a poster survives a
     container recreate and travels with a config backup. ``key`` namespaces the two kinds:
     ``upload:<collection_id>`` for a user's uploaded image, ``gen:<prompt_hash>`` for a generated one
-    (so an identical prompt across users/runs is generated once, not every night per person)."""
+    (so an identical prompt across users/runs is generated once, not every night per person). ``updated_at`` is
+    the last use of a generated image, which is what retention ages it by."""
 
     __tablename__ = "poster_assets"
 

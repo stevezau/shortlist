@@ -511,7 +511,9 @@ export function useCancelRun() {
     // This only ever reports "cancel requested" — cancellation is cooperative, so the run finishes
     // the person it is on and then bails. What the run SETTLED as arrives later, over SSE or via
     // `runRefetchIntervalMs`; this invalidation is not a substitute for either.
-    onSuccess: (_data, id) => {
+    //
+    // On a refusal too: it usually means the run has just ended, which the page should then show.
+    onSettled: (_data, _error, id) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.runs });
       queryClient.invalidateQueries({ queryKey: queryKeys.run(id) });
     },

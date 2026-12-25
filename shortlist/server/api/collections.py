@@ -462,7 +462,9 @@ async def create_collection(body: CollectionIn, request: Request) -> dict:
 
 
 @router.patch("/{collection_id}", response_model=CollectionOut)
-async def update_collection(collection_id: int, body: CollectionIn, request: Request) -> dict:
+async def update_collection(
+    collection_id: int, body: CollectionIn, request: Request, auth: Annotated[dict, Depends(require_owner)]
+) -> dict:
     """Edit a row. Validates the change, applies it, then queues and runs the Plex work it needs."""
     # The table of what an edit owes Plex lives in services/row_changes.py.
     validate_row(body)
@@ -728,6 +730,7 @@ async def update_collection(collection_id: int, body: CollectionIn, request: Req
                 body,
                 sent,
                 library_sections=section_snapshot,
+                actor=actor_of(auth, request),
             )
             if steps:
                 job = queue_convergence_in_session(session, steps, domain="rows", effect_key=f"row-{collection.id}")
@@ -1144,12 +1147,14 @@ class AiPauseRequest(StrictRequestModel):
 
 
 @router.post("/{collection_id}/ai-pause", response_model=CollectionOut)
-async def pause_ai(collection_id: int, body: AiPauseRequest, request: Request) -> dict:
+async def pause_ai(
+    collection_id: int, body: AiPauseRequest, request: Request, auth: Annotated[dict, Depends(require_owner)]
+) -> dict:
     """Pause or resume an AI row's AI. A paused row keeps its theme and keeps building from it; it just never
     spends tokens writing or refining one (409 from the theme endpoints until resumed)."""
     with request.app.state.sessions() as session:
         collection = _require_collection(session, collection_id)
-        set_ai_paused_in_session(session, collection, body.paused)
+        set_ai_paused_in_session(session, collection, body.paused, actor=actor_of(auth, request))
         session.commit()
         return serialize_row(session, collection, catalogue=load_catalogue(session))
 
