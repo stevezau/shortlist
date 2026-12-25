@@ -107,7 +107,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - run: pip install ruff packaging
+      # The same version as the ruff-pre-commit rev in .pre-commit-config.yaml (a test holds them equal). A newer
+      # ruff can add a rule or reformat, which would fail every run with no change in the repo.
+      - run: pip install ruff==0.16.6 packaging
       - run: ruff check .
       - run: ruff format --check .
       # A migration already applied to a database is never replayed there, so an edit to one reaches
@@ -135,7 +137,7 @@ jobs:
         run: pip install actionlint-py==1.7.12.25 && actionlint
       # A ratchet: .basedpyright/baseline.json holds the errors that existed when this was added, so only a
       # new error in shortlist/engine fails. It resolves imports from the lock, the versions the image ships.
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.0 # zizmor: ignore[cache-poisoning] lint job, publishes nothing
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2 # zizmor: ignore[cache-poisoning] lint job, publishes nothing
         with:
           enable-cache: true
           cache-dependency-glob: requirements.lock
@@ -162,7 +164,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - run: pip install playwright
+      - run: pip install playwright==1.62.0
       # Browser cache keyed on the resolved playwright version, as in e2e-shard.
       - id: pw
         run: |
@@ -207,7 +209,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.0 # zizmor: ignore[cache-poisoning] test job, publishes nothing
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2 # zizmor: ignore[cache-poisoning] test job, publishes nothing
         with:
           enable-cache: true
           cache-dependency-glob: requirements.lock
@@ -260,7 +262,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - run: pip install coverage
+      - run: pip install coverage==7.16.0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: coverage-data-*
@@ -388,7 +390,7 @@ jobs:
         with:
           python-version: "3.12"
       # uv, matching test-python: much faster than pip for the same pinned dependencies.
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.0 # zizmor: ignore[cache-poisoning] test job, publishes nothing
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2 # zizmor: ignore[cache-poisoning] test job, publishes nothing
         with:
           enable-cache: true
           cache-dependency-glob: requirements.lock

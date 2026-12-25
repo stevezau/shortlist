@@ -183,7 +183,7 @@ jobs:
         with:
           python-version: "3.12"
       - if: steps.fork.outputs.fork != 'true'
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.0 # zizmor: ignore[cache-poisoning] owner-only trigger; this job publishes nothing
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2 # zizmor: ignore[cache-poisoning] owner-only trigger; this job publishes nothing
         with:
           enable-cache: true
           cache-dependency-glob: requirements.lock
