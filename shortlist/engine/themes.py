@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 
 from loguru import logger
 
-from shortlist.engine.clients.tmdb import TmdbClient
+from shortlist.engine.clients.tmdb import TmdbClient, release_year
 from shortlist.engine.limits import apply_limits, apply_runtime_limit
 from shortlist.engine.models import Candidate, MediaType, RowLimits
 from shortlist.engine.seasons import (
@@ -163,17 +163,12 @@ def theme_as_season(spec: ThemeSpec) -> Season:
     )
 
 
-def _year(item: dict) -> int | None:
-    stamp = str(item.get("release_date") or item.get("first_air_date") or "")
-    return int(stamp[:4]) if stamp[:4].isdigit() else None
-
-
 def _candidate(media_type: MediaType, item: dict) -> Candidate:
     return Candidate(
         tmdb_id=int(item["id"]),
         title=str(item.get("title") or item.get("name") or ""),
         media_type=media_type,
-        year=_year(item),
+        year=release_year(item),
         rating=float(item.get("vote_average") or 0.0),
         vote_count=int(item.get("vote_count") or 0),
     )

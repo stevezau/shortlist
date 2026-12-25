@@ -28,6 +28,13 @@ class Breaker:
             if not self.open:
                 self._streak = 0
 
+    def trip(self) -> bool:
+        """Open at once, for an answer no retry will change. True for the one call that opens the breaker."""
+        with self._lock:
+            opened = not self.open
+            self._streak = max(self._streak, TRIP_AFTER)
+            return opened
+
     def failed(self) -> bool:
         """Count a call that got no answer. True for the one call that opens the breaker."""
         with self._lock:

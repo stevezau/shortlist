@@ -3,6 +3,7 @@ import { useEffect, useRef, type RefObject } from "react";
 import { eventsUrl } from "./api";
 import type {
   RunFinishedEvent,
+  RunProgressEvent,
   RunUserStageEvent,
   SyncFinishedEvent,
   SyncProgressEvent,
@@ -11,10 +12,14 @@ import type {
 
 export interface SSEHandlers {
   onRunUserStage?: (event: RunUserStageEvent) => void;
+  onRunProgress?: (event: RunProgressEvent) => void;
   onRunFinished?: (event: RunFinishedEvent) => void;
   onUninstallProgress?: (event: UninstallProgressEvent) => void;
   onSyncProgress?: (event: SyncProgressEvent) => void;
   onSyncFinished?: (event: SyncFinishedEvent) => void;
+  /** The stream is back after being lost. Events published meanwhile are gone, so refetch or clear
+   *  whatever they would have changed. */
+  onReconnect?: () => void;
 }
 
 const INITIAL_RETRY_MS = 1_000;
@@ -31,6 +36,7 @@ function parseData<T>(raw: string): T | null {
 /** Which handler hears each event the server publishes. */
 const HANDLER_BY_EVENT: Record<string, keyof SSEHandlers> = {
   "run.user.stage": "onRunUserStage",
+  "run.progress": "onRunProgress",
   "run.finished": "onRunFinished",
   "uninstall.progress": "onUninstallProgress",
   "sync.progress": "onSyncProgress",
@@ -57,6 +63,8 @@ function openStream(): () => void {
   let source: EventSource | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let retryMs = INITIAL_RETRY_MS;
+  // The server opens every connection with `hello`, so one after the first means a reconnect.
+  let greeted = false;
 
   const connect = (): void => {
     source = new EventSource(eventsUrl());
@@ -64,6 +72,11 @@ function openStream(): () => void {
     source.onopen = () => {
       retryMs = INITIAL_RETRY_MS;
     };
+
+    source.addEventListener("hello", () => {
+      if (greeted) publish("onReconnect", undefined);
+      greeted = true;
+    });
 
     for (const [name, handler] of Object.entries(HANDLER_BY_EVENT)) {
       source.addEventListener(name, (event: MessageEvent<string>) => {
@@ -97,7 +110,7 @@ let closeStream: (() => void) | null = null;
  * listens on every page, and a second connection per tab would use up the few a browser allows one
  * origin over HTTP/1.1. A page still calls this once and fans the events out via the handlers
  * (rules/frontend.md). The server replays nothing, so a late subscriber misses nothing it could
- * have had.
+ * have had, and one that was connected before a drop uses `onReconnect` to catch up.
  *
  * Returns nothing on purpose: a `connected` flag would re-render the whole page on every
  * open/error/close for no consumer. A page

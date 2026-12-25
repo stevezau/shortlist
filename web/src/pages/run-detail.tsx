@@ -255,6 +255,11 @@ function RunDetailView({ runId }: { runId: number }) {
   // drop events for another run from the LOG, and so is the refetch, or sitting on
   // finished run #12 while run #40 streamed would refetch #12 on every one of #40's events.
   useSSE({
+    onReconnect: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.run(runId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.runs });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.runLog(runId) });
+    },
     onRunUserStage: (event) => {
       appendStage(event);
       if (stageBelongsToRun(event, runId)) {
@@ -410,7 +415,7 @@ function RunDetailView({ runId }: { runId: number }) {
                 stays on both: the rows and the log are two views of the detail, not of the result.
                 Stats are only final once a run ends; while it is live the progress above says why
                 it is taking the time it is. */}
-            {run.finished_at && <RunStatTiles run={run} />}
+            {run.finished_at && <RunStatTiles run={run} displayName={displayName} />}
             {run.finished_at && <RunPrivacyCallout run={run} displayName={displayName} />}
             {run.finished_at && (
               <RunSlowPlexCallout found={run.stats.slow_smart_collections} />

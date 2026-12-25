@@ -135,7 +135,7 @@ class TestAnyCopyTheyCanSee:
             MagicMock(key=7, type="movie"),
             MagicMock(key=2, type="show"),
         ]
-        ctx.section_index = {1: {900: 11, 901: 12}, 7: {900: 71, 901: 72}, 2: {900: 21}}
+        ctx.section_index = {"1": {900: 11, 901: 12}, "7": {900: 71, 901: 72}, "2": {900: 21}}
         return ctx
 
     def test_a_title_visible_in_either_library_is_kept(self):

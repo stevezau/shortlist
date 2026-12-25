@@ -191,7 +191,9 @@ def recent_taste(
         and not (counts and item.is_human_rating and item.user_rating <= ratings.threshold)
         and not (counts and (item.tmdb_id, item.media_type) in ratings.blocked)
     ]
-    return TastePrompt(recent_list_text(distinct_recent(kept, limit)), False)
+    titles = distinct_recent(kept, limit)
+    # A header over an empty list would invite the model to fill it in.
+    return TastePrompt(recent_list_text(titles) if titles else NO_HISTORY_LINE, False)
 
 
 class HistoryMix(NamedTuple):

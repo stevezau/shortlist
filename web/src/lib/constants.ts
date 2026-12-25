@@ -12,6 +12,10 @@ export const ROW_SIZE_MIN = 5;
 export const ROW_SIZE_MAX = 40;
 export const ROW_SIZE_DEFAULT = 15;
 
+/** The longest row name and request tag pattern the server takes (`row_editing.py`'s `max_length`). */
+export const ROW_NAME_MAX = 255;
+export const TAG_PATTERN_MAX = 128;
+
 /**
  * What the row editor seeds a row's own counts with before settings load. MUST equal
  * `recommendations.recent_count` and `recommendations.max_seeds` in settings_store.py, pinned by

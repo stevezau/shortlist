@@ -138,15 +138,9 @@ def curator_kwargs(get: Callable[[str], object], *, provider_controls: ProviderC
     if get("curator.model"):
         kwargs["model"] = get("curator.model")
     if provider_controls is not None:
-        kwargs.update(provider_controls=provider_controls, max_retries=0, follow_redirects=False)
-        endpoints = {
-            "openai": "https://api.openai.com/v1",
-            "anthropic": "https://api.anthropic.com",
-            "google": "https://generativelanguage.googleapis.com",
-        }
-        if provider in endpoints:
-            kwargs["base_url"] = endpoints[provider]
-        elif provider in ("openai_compatible", "ollama"):
+        # With controls each curator pins its own API address, one attempt and no redirects.
+        kwargs["provider_controls"] = provider_controls
+        if provider in ("openai_compatible", "ollama"):
             # Bounded runs use the reviewed model, never a later model-list discovery.
             kwargs["model"] = str(get("curator.model") or "")
     return kwargs
@@ -671,7 +665,7 @@ class ContextBuilder:
         return MdbListClient(key, cache=DbCache(self._sessions, kind="mdblist"))
 
     @staticmethod
-    def _handled_requests(session: Session) -> set[tuple[int, str]]:
+    def _handled_requests(session: Session) -> set[tuple[str, int]]:
         """Titles the owner already sent or rejected in the inbox — the engine must not re-request them.
 
         Without this, a title still downloading was still "missing", so it out-ranked everything by
@@ -682,7 +676,7 @@ class ContextBuilder:
         rows = session.query(RequestCandidate.tmdb_id, RequestCandidate.media_type).filter(
             RequestCandidate.status.in_(("sent", "rejected"))
         )
-        return {(tmdb_id, media_type) for tmdb_id, media_type in rows} | durable_handled_requests(session)
+        return {(media_type, tmdb_id) for tmdb_id, media_type in rows} | durable_handled_requests(session)
 
     def build_plex_only(self, *, dry_run: bool) -> EngineContext:
         """A context with the PMS, plex.tv and the watch-history source — and nothing else.

@@ -252,6 +252,19 @@ export function useRecentRuns(limit = 10) {
   });
 }
 
+/**
+ * Re-reads people after a block or unblock, leaving an open history mix as it is: the blocked title stays
+ * listed there with its Undo, and the mix is read again the next time it is opened.
+ */
+function refreshAfterSeedChange(queryClient: QueryClient, userId: number) {
+  const mixes = queryKeys.userHistoryMixes(userId);
+  void queryClient.invalidateQueries({ queryKey: mixes, refetchType: "none" });
+  return queryClient.invalidateQueries({
+    queryKey: queryKeys.users,
+    predicate: (query) => query.queryKey[2] !== mixes[2],
+  });
+}
+
 export function useBlockSeed(userId: number) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -261,8 +274,7 @@ export function useBlockSeed(userId: number) {
       mediaType?: string;
       year?: number;
     }) => api.blockSeed(userId, seed),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.users }),
+    onSuccess: () => refreshAfterSeedChange(queryClient, userId),
   });
 }
 
@@ -271,8 +283,7 @@ export function useUnblockSeed(userId: number) {
   return useMutation({
     mutationFn: ({ tmdbId, mediaType }: { tmdbId: number; mediaType?: string }) =>
       api.unblockSeed(userId, tmdbId, mediaType),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.users }),
+    onSuccess: () => refreshAfterSeedChange(queryClient, userId),
   });
 }
 
@@ -920,12 +931,11 @@ export function useUserHistory(id: number) {
   });
 }
 
-/** This week's history mix for one row; fetched only once `enabled` (a live per-user Plex read). */
-export function useHistoryMix(id: number, collectionId: number, enabled: boolean) {
+/** This week's history mix for one row. A live per-user Plex read, so mount its reader only when asked. */
+export function useHistoryMix(id: number, collectionId: number) {
   return useQuery({
     queryKey: queryKeys.userHistoryMix(id, collectionId),
     queryFn: () => api.getHistoryMix(id, collectionId),
-    enabled,
     retry: false,
   });
 }
@@ -1109,8 +1119,8 @@ export function arrStatusInterval(
  * everything has already downloaded has no reason to re-read the library every 30 seconds for as
  * long as the tab happens to be open, and on a large library that is megabytes a minute for nothing.
  *
- * So the timer exists exactly while it can change something (see `arrStatusInterval`) and stops once
- * everything has settled. The two other ways the answer moves are both covered
+ * So the timer runs only while a title is downloading (a queued one does not count) or an app could not
+ * be reached, which is retried every 30 seconds (see `arrStatusInterval`). The two other ways the answer moves are both covered
  * without polling: sending a title invalidates this key outright (`useSendRequests`), and coming
  * back to the tab refetches on focus, which is when a title someone added to Radarr by hand shows
  * up. React Query also holds the interval to mounted components, so a closed page costs nothing.
@@ -1201,6 +1211,7 @@ export function useReport(window: ReportWindow = "30") {
 export function useSyncWatched() {
   const queryClient = useQueryClient();
   useSSE({
+    onReconnect: () => void queryClient.invalidateQueries({ queryKey: queryKeys.report }),
     onSyncFinished: (event) => {
       // Both kinds move the report: `watched` is the nightly sync re-reading Plex, `credited` is the
       // live pass that runs the moment someone stops playing a pick. They are separate kinds because

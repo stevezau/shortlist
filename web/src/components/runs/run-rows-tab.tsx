@@ -12,6 +12,7 @@ import { PickList } from "@/components/pick-list";
 import { RowName } from "@/components/rows/row-name";
 import { LIBRARY_NAME } from "@/lib/placeholders";
 import { Segmented } from "@/components/segmented";
+import { FailureDetails } from "@/components/runs/failure-details";
 import { LiveStateBadge } from "@/components/runs/person-status-icon";
 import { UserPanel } from "@/components/runs/user-panel";
 import { UserTabs } from "@/components/runs/user-tabs";
@@ -353,9 +354,13 @@ function RowCard({
         </p>
       )}
       {shared?.error && (
-        <pre className="max-h-40 overflow-auto border-t px-4 py-3 font-mono text-xs whitespace-pre-wrap break-all text-destructive-text">
-          {shared.error}
-        </pre>
+        <div className="border-t px-4 py-3">
+          <FailureDetails
+            run={run}
+            failure={{ slug: shared.collection_slug, status: shared.status, error: shared.error }}
+            kind="shared"
+          />
+        </div>
       )}
 
       {open &&

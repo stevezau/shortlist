@@ -36,6 +36,7 @@ import { RequestPager } from "@/components/requests/request-pager";
 import { readPageSize, savePageSize } from "@/lib/request-page-size";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
+import { TabPanel } from "@/components/ui/tabs";
 import { settingBool, settingString } from "@/lib/format";
 import { languageName } from "@/lib/request-language";
 import {
@@ -182,8 +183,8 @@ export function RequestsPage() {
   const counts = data?.counts;
 
   // Whether anything is hiding titles right now — drives the "Clear filters" control and the
-  // "nothing clears these filters" note. The media split is excluded on purpose: it only renders
-  // when both types are present, so it can never be the reason a list is empty.
+  // "nothing clears these filters" note. The media split is excluded on purpose: its own control stays
+  // on screen while a type is chosen, so it is never a hidden reason for an empty list.
   const refinements = {
     rating: minRating !== "0",
     votes: minVotes !== "0",
@@ -308,8 +309,7 @@ export function RequestsPage() {
   // A per-row decision keeps the batch someone is assembling, but must still drop the title it just
   // decided. `useSendRequests.onSuccess` doesn't return its invalidation, so `busy` goes false when
   // the POST resolves — before the refetched list arrives. In that window the row is still listed as
-  // pending, so leaving its id in `selected` lets the toolbar's Reject land on a title that was just
-  // sent (unlike /delete, /reject doesn't exclude sent rows), stamping it rejected with a sent_at.
+  // pending, so leaving its id in `selected` keeps a title that was just sent in the toolbar's count.
   const decide = (id: number, mutate: () => void) => {
     clearSendNotes();
     mutate();
@@ -414,12 +414,7 @@ export function RequestsPage() {
                           clearFilters();
                         }}
                       />
-                      <div
-                        role="tabpanel"
-                        id={`${tabsId}-panel`}
-                        aria-labelledby={`${tabsId}-${active}`}
-                        className="space-y-3"
-                      >
+                      <TabPanel id={tabsId} value={active} className="space-y-3">
                       {(showMediaFilter || total > 1 || filtered) && (
                         <div className="flex flex-wrap items-center gap-2">
                           {(showMediaFilter || media !== "all") && (
@@ -634,7 +629,7 @@ export function RequestsPage() {
                         setPageSizeState(size);
                       }}
                     />}
-                      </div>
+                      </TabPanel>
                     </div>
                   </div>
                 );

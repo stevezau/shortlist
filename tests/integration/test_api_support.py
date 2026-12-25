@@ -14,6 +14,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import ClassVar
+from unittest.mock import MagicMock
 
 import httpx
 import pytest
@@ -3219,13 +3220,32 @@ class TestHealthJudgesAiAndTmdb:
         assert (cell["ok"], cell["detail"]) == (False, "anthropic: no API key saved")
 
     @pytest.mark.parametrize(("provider", "key"), [("anthropic", "sk-test"), ("openai_compatible", ""), ("ollama", "")])
-    def test_a_usable_provider_is_healthy(self, client, provider, key):
+    def test_a_usable_provider_is_healthy(self, client, provider, key, monkeypatch):
+        curator = MagicMock()
+        curator.list_models.return_value = ["a-model"]
+        monkeypatch.setattr(support_api, "make_curator", MagicMock(return_value=curator))
         _save(client, curator__provider=provider, curator__api_key=key)
         _enable(client)
 
         cell = _health(client, "AI curator")
 
         assert (cell["ok"], cell["detail"]) == (True, provider)
+
+    @respx.mock
+    def test_a_dead_ai_key_is_a_fault_and_is_not_printed(self, client):
+        route = respx.get(url__startswith="https://api.anthropic.com/v1/models").mock(
+            return_value=httpx.Response(401, json={"type": "error", "error": {"type": "authentication_error"}})
+        )
+        _save(client, curator__provider="anthropic", curator__api_key="sk-ant-dead")
+        _enable(client)
+
+        cell = _health(client, "AI curator")
+
+        assert (cell["ok"], cell["detail"]) == (
+            False,
+            "anthropic: the model list could not be read (AuthenticationError)",
+        )
+        assert route.call_count == 1
 
     @respx.mock
     def test_a_tmdb_key_that_tmdb_rejects_is_a_fault_and_is_not_printed(self, client):

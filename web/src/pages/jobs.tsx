@@ -367,6 +367,11 @@ export function JobsPanel() {
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   useSSE({
+    onReconnect: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.jobsCatalog });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.jobs });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.users });
+    },
     onSyncProgress: (event) => {
       if (event.kind === "watched") {
         // A run has just appeared. Ask the catalogue again, dropping any request already on its way:

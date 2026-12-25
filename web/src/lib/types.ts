@@ -253,11 +253,11 @@ export type WatchedPage = Schemas["WatchedPageOut"];
 /** DELETE /api/users/{id} */
 export type UserRemoved = Schemas["RemovedOut"];
 /** PATCH /api/users/{id}. `queued`: the change still has to reach Plex. */
-export type PatchedUser = User & { queued: boolean };
+export type PatchedUser = User & Schemas["UserPatchOut"];
 /** POST /api/users/set-enabled. `queued`: the Plex changes are still waiting. */
-export type BulkEnabledResult = Schemas["BulkEnabledOut"] & { queued: boolean };
+export type BulkEnabledResult = Schemas["BulkEnabledOut"];
 /** POST /api/users/sync. `queued`: nothing was read yet, so the counts are zeros. */
-export type UserSyncResult = Schemas["UserSyncOut"] & { queued: boolean };
+export type UserSyncResult = Schemas["UserSyncOut"];
 export type BlockedSeedsResult = Schemas["BlockedSeedsOut"];
 export type RowOverrideSaved = Schemas["RowOverrideSavedOut"];
 export type RunsDeleted = Schemas["RunsDeletedOut"];
@@ -272,13 +272,12 @@ export type RequestsRejected = Schemas["RejectedOut"];
 export type RequestsRestored = Schemas["RestoredOut"];
 export type RequestsDeleted = Schemas["DeletedOut"];
 export type RequestsCleared = Schemas["ClearedOut"];
+export type RequestSentAgain = Schemas["RequestAgainOut"];
+export type ClaimReleased = Schemas["ReleasedClaimOut"];
 export type BackupCreated = Schemas["BackupCreatedOut"];
 export type BackupRestored = Schemas["BackupRestoredOut"];
-/** Looked up by path, so they follow the server's response model whatever it is named. */
-export type AssistantGrantRevoked = { revoked: boolean } &
-  paths["/assistant/grants/{grant_id}/revoke"]["post"]["responses"][200]["content"]["application/json"];
-export type AssistantConsentDecided = { redirect_to: string } &
-  paths["/assistant/oauth/consent"]["post"]["responses"][200]["content"]["application/json"];
+export type AssistantGrantRevoked = Schemas["GrantRevokedOut"];
+export type AssistantConsentDecided = Schemas["ConsentDecisionOut"];
 
 /** A Plex Home user the owner could move their watching to (GET /api/watching-account/candidates). */
 export type HomeUserCandidate = Schemas["HomeUserOut"];
@@ -601,6 +600,7 @@ export type UninstallResult = Schemas["UninstallOut"];
 /** Event `run.finished` — a run reached a terminal state. `aborted` is a cancel that still completed
  *  its privacy merge and promotion, so it is an outcome, not a failure — a consumer that folds it
  *  into "failed" (as `status !== "ok"`) is telling the owner their cancelled run broke. */
+export type RunProgressEvent = Schemas["RunProgressEvent"];
 export type RunFinishedEvent = Schemas["RunFinishedEvent"];
 
 /** One live step streamed while a real uninstall runs (SSE `uninstall.progress`). */
@@ -825,7 +825,8 @@ export interface TraceSeed {
   library: string;
   tmdb_id: number;
   weight: number;
-  /** The two ingredients behind `weight` — so the influence bar reads "watched 4×, 3 days ago". */
+  /** Read beside `weight` as "watched 4×, 3 days ago". `weight` is the decay of `recency_days` alone;
+   *  `watch_count` is shown, never scored. */
   watch_count?: number;
   recency_days?: number;
   /** Days between their last watch of it and the run. Null when nothing dates the watch; absent on
@@ -1002,6 +1003,17 @@ export interface TraceSelection {
   requests?: TraceRequest[];
   /** `requests` rows only: the row's `requests_window_days` on the night, behind any `too_old`. */
   requests_window_days?: number;
+  /** `watchlist` rows only: every saved title the run looked at for this library. */
+  watchlist?: TraceWatchlistTitle[];
+}
+
+/** One saved title a watchlist row considered (`engine/watchlist_row.py`). */
+export interface TraceWatchlistTitle {
+  tmdb_id: number;
+  media_type: "movie" | "show";
+  title: string;
+  /** A requests row's vocabulary (`TraceRequest.result`). */
+  result: string;
 }
 
 /** One request a Your requests row considered (`engine/requests_row.py`). */
@@ -1102,7 +1114,7 @@ export type SupportRows = Schemas["SupportRowSettingsOut"];
  * Every check returns its own fields PLUS `text` — the fixed-width block the copy button puts on
  * the clipboard, rendered server-side. The page reads them all through one generic panel and only
  * ever touches `text` and a handful of per-check flags (`flagged`, `never_read`, `problems`, …),
- * which `verdictFor()` looks up by id. Declaring nineteen near-identical interfaces would add no
+ * which `verdictFor()` looks up by id. Declaring a near-identical interface per check would add no
  * safety over that, since the panel is generic by design.
  */
 export interface SupportResult {

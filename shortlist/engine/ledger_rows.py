@@ -35,7 +35,11 @@ def section_lookup(policy: RowPolicy, section: Any) -> tuple[MediaType, dict[int
     """
     ctx = policy.ctx
     kind = section_kind(section)
-    return kind, ctx.section_index.get(section.key, {}), ctx.plex.placeholder_keys(section.key, kind) or frozenset()
+    return (
+        kind,
+        ctx.section_index.get(str(section.key), {}),
+        ctx.plex.placeholder_keys(section.key, kind) or frozenset(),
+    )
 
 
 def record_selection(

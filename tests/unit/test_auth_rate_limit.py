@@ -35,6 +35,17 @@ class TestPinRateLimit:
             auth.rate_limit_pin(req)  # the (N+1)th trips the per-IP limiter
         assert exc.value.status_code == 429
 
+    def test_a_refused_address_leaves_the_global_allowance_unchanged(self):
+        req = _request("4.4.4.4")
+        for _ in range(auth._PIN_MAX_PER_WINDOW):
+            auth.rate_limit_pin(req)
+
+        for _ in range(auth._PIN_MAX_GLOBAL):
+            with pytest.raises(HTTPException):
+                auth.rate_limit_pin(req)
+
+        assert len(auth._PIN_ALL) == auth._PIN_MAX_PER_WINDOW
+
     def test_limit_is_per_ip(self):
         for _ in range(auth._PIN_MAX_PER_WINDOW):
             auth.rate_limit_pin(_request("1.1.1.1"))

@@ -405,7 +405,8 @@ def retry_delivery(monkeypatch):
         delivered_keys={},
         delivered_details={},
         delivery_sections=sections,
-        section_index={},
+        # What each library holds, for every pick a test here gives it.
+        section_index={"1": {11: 1011, 12: 1012}, "3": {21: 1021}, "4": {31: 1031}},
         poster_artist=None,
     )
     policy = SimpleNamespace(ctx=ctx, user=profile, cfg=cfg, report=report)

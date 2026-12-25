@@ -91,8 +91,8 @@ class EngineContext:
     snapshots: SnapshotStore
     # Optional 'related titles' candidate source; None when no Trakt key is configured.
     trakt: TraktClient | None = None
-    # Optional external web-search backend for the llm_web source (Exa); None when no key is
-    # configured. Native provider web-search tools don't need it; a local Ollama model does.
+    # Optional external web-search backend for the llm_web source (Exa, SearXNG or Keenable); None when
+    # none is configured. Native provider web-search tools don't need it; a local Ollama model does.
     search: WebSearchProvider | None = None
     # One per run, shared by everyone: once the search backend stops answering, nobody else waits on it.
     search_breaker: Breaker = field(default_factory=Breaker)
@@ -212,13 +212,13 @@ class EngineContext:
     # every user Shortlist has. Deleting on a partial picture would wipe live rows, so the default is
     # False and every other caller (direct engine runs, tests) only ever demotes.
     may_delete_orphans: bool = False
-    # (tmdb_id, media_type) the owner has already actioned in the Requests inbox — sent or rejected.
+    # Titles the owner has already actioned in the Requests inbox — sent or rejected.
     # Keeps a slow download from re-winning a request slot every night, and a "no" from being undone
     # by a later auto-send. Empty for direct engine runs, which have no inbox.
-    handled_requests: set[tuple[int, str]] = field(default_factory=set)
+    handled_requests: set[TitleKey] = field(default_factory=set)
     # Titles a send was refused for lately in a way that will repeat, each with why: they sit out
     # auto-send for a while instead of taking a slot every night (`requests.STANDING_REFUSALS`).
-    refused_requests: dict[tuple[int, str], Refusal] = field(default_factory=dict)
+    refused_requests: dict[TitleKey, Refusal] = field(default_factory=dict)
     acquisition_guard: AcquisitionGuard | None = None
     # MDBList client (cache-backed) for the chosen non-TMDB rating source; None when neither the
     # request gate nor row ordering asks for one, or no MDBList key is set. Built by the server
@@ -227,6 +227,8 @@ class EngineContext:
     # Latched by row ordering once MDBList's quota is spent or it has stopped answering, so the rest of the run
     # orders on TMDB instead of asking again once per rating-ordered row PER USER.
     mdblist_off_for_run: bool = False
+    # Set when the reason was the daily quota rather than an outage: the owner is told about that one.
+    mdblist_quota_spent: bool = False
     # (user_slug, stage, counts, reason) -> None. `reason` explains a non-failing outcome (a
     # skipped user) in plain English; None for every stage that needs no explaining.
     progress: Callable[[str, str, dict, str | None], None] | None = None
@@ -239,8 +241,8 @@ class EngineContext:
     # (item count + last-updated). An unchanged library skips its full scan next run. NullCache (the
     # default) disables it — safe, since a stale/missing entry only ever means a re-scan.
     index_cache: Cache = field(default_factory=NullCache)
-    # Cross-run cache for per-title web-search (Exa) results, keyed (media, tmdb_id). A title many
-    # users watched is searched ONCE server-wide (Exa bills per search). NullCache disables it — safe,
+    # Cross-run cache for per-title web-search results, keyed (media, tmdb_id). A title many
+    # users watched is searched ONCE server-wide (a paid backend bills per search). NullCache disables it — safe,
     # since a miss just re-searches.
     web_search_cache: Cache = field(default_factory=NullCache)
     # (user_slug, row_slug, section_key) -> the `row_recipe` the stored picks were built under.

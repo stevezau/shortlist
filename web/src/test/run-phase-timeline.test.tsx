@@ -25,7 +25,7 @@ describe("RunPhaseTimeline", () => {
     await userEvent.click(screen.getByRole("button", { name: /Where the time went/ }));
 
     expect(screen.getByText("2m 5s")).toBeInTheDocument();
-    expect(screen.getByText("45s")).toBeInTheDocument();
+    expect(screen.getByText("45.0s")).toBeInTheDocument();
     expect(screen.queryByText("125s")).not.toBeInTheDocument();
   });
 });
