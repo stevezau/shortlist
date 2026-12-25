@@ -768,3 +768,12 @@ class TestADisabledPersonIsNotCountedAmongThoseWatching:
         # 1 watcher now (alex), 1 enabled watcher before (alex; sam is disabled): no change.
         assert report["coverage"]["users_watched"] == 1
         assert report["coverage"]["users_watched_delta"] == 0
+
+    @pytest.mark.parametrize("gone", ["departed_at", "removed_at"])
+    def test_someone_who_left_the_server_is_not_counted_even_while_still_switched_on(self, sessions, gone):
+        self._two_watchers(sessions, second_enabled=True)
+        with sessions() as session:
+            setattr(session.get(User, 2), gone, datetime.now(UTC))
+            session.commit()
+            report = effectiveness(session, "7")
+        assert (report["coverage"]["users_watched"], report["coverage"]["users_enabled"]) == (1, 1)

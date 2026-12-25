@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import PickRow, Run, RunUser, User
 from shortlist.server.services.user_sync import PlexNotConnected
-from tests.integration.conftest import sync_users
+from tests.integration.conftest import post_user_sync
 
 
 def _add_gone_people(client: TestClient, *, enabled: bool) -> None:
@@ -97,7 +97,7 @@ class TestFailedSync:
 
         monkeypatch.setattr("shortlist.server.services.user_sync.sync_users_from_state", refuse)
 
-        r = sync_users(client)
+        r = post_user_sync(client)
 
         assert r.status_code == 502
         assert "plex.tv said no" in r.json()["detail"]
@@ -111,7 +111,7 @@ class TestFailedSync:
 
         monkeypatch.setattr("shortlist.server.services.user_sync.sync_users_from_state", not_connected)
 
-        r = sync_users(client)
+        r = post_user_sync(client)
 
         assert r.status_code == 409
         assert "Plex is not connected" in r.json()["detail"]
@@ -121,7 +121,6 @@ class TestAChangeThatHasNotReachedPlex:
     """The page words its toast from `queued`, so it must be true exactly while the job is still waiting."""
 
     def test_an_edit_and_turning_everyone_off_say_queued_while_a_run_holds_plex(self, client: TestClient, monkeypatch):
-        sync_users(client)
         sarah = next(u["id"] for u in client.get("/api/users").json() if u["username"] == "sarah")
         client.patch(f"/api/users/{sarah}", json={"enabled": True})
 
@@ -138,7 +137,6 @@ class TestAChangeThatHasNotReachedPlex:
         assert everyone["queued"] is True
 
     def test_an_edit_with_nothing_to_do_on_plex_is_not_queued(self, client: TestClient):
-        sync_users(client)
         sarah = next(u["id"] for u in client.get("/api/users").json() if u["username"] == "sarah")
 
         assert client.patch(f"/api/users/{sarah}", json={"request_tag": "x"}).json()["queued"] is False
