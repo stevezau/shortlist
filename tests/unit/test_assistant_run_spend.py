@@ -18,6 +18,7 @@ from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantP
 from shortlist.server.assistant_auth.models import AssistantGrant
 from shortlist.server.assistant_auth.repository import require_current_grant_in_session
 from shortlist.server.db.models import Collection, Run, Server
+from shortlist.server.services.poster_service import OPENAI_IMAGE_MODEL
 from shortlist.server.settings_store import SettingsStore
 from tests.unit.assistant_fixtures import run_env  # noqa: F401
 
@@ -280,7 +281,7 @@ def test_acquisition_unknown_stops_subsequent_provider_calls(run_env):
 
 def test_image_allowance_is_separate_from_total_requests(run_env):
     _principal, _service, _receipt, guard = _paid_run(run_env, calls=3, images=1, dry_run=False)
-    call = _call(kind="image", model="gpt-image-1", output_tokens=None, native_tool_uses=None)
+    call = _call(kind="image", model=OPENAI_IMAGE_MODEL, output_tokens=None, native_tool_uses=None)
     with guard(call):
         pass
     with pytest.raises(ChangeError, match="image budget"), guard(call):
