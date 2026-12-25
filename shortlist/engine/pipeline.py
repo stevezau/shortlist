@@ -1732,11 +1732,10 @@ def promote_user_rows(
     for section in ctx.plex.sections():
         for collection in ctx.plex.find_owned_collections(section, user.label):
             # Identity first: a ratingKey cannot be wrong, a title can be stale or unrenderable.
-            rating_key = int(collection.ratingKey)
-            spec = by_key.get(rating_key)
+            spec = by_key.get(int(collection.ratingKey))
             # A switched-off row's collection can wear a title another row renders, so the title cannot
             # claim one the ledger already gives to a row that is not here.
-            if spec is None and not (skip_unmatched and rating_key in (placement_keys or {})):
+            if spec is None and not (skip_unmatched and collection.ratingKey in (placement_keys or {})):
                 spec = placements.get((str(section.key), collection.title))
             if only_row is not None and (spec is None or spec.slug != only_row):
                 continue
