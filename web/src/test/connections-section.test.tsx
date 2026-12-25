@@ -41,6 +41,14 @@ function renderSection(settings: Settings) {
   return { client, refresh: (next: Settings) => rerender(ui(next)) };
 }
 
+/** An option with a reason stays focusable so the reason can be read, and picking it does nothing. */
+async function expectGated(button: HTMLElement) {
+  expect(button).toHaveAttribute("aria-disabled", "true");
+  expect(button).toHaveAccessibleDescription();
+  await userEvent.click(button);
+  expect(button).toHaveAttribute("aria-pressed", "false");
+}
+
 describe("ConnectionsSection", () => {
   beforeEach(() => {
     putSettings.mockClear();
@@ -226,7 +234,7 @@ describe("ConnectionsSection", () => {
       const card = await openWebSearchCard({
         "llm_web.search_provider": "keenable",
       });
-      expect(within(card).getByRole("button", { name: "None" })).toBeDisabled();
+      await expectGated(within(card).getByRole("button", { name: "None" }));
       expect(within(card).getByRole("button", { name: /Local/i })).toBeEnabled();
     });
 
@@ -401,9 +409,7 @@ describe("ConnectionsSection", () => {
       const card = await openWebSearchCard({
         "llm_web.search_provider": "native",
       });
-      expect(
-        within(card).getByRole("button", { name: /Local/i }),
-      ).toBeDisabled();
+      await expectGated(within(card).getByRole("button", { name: /Local/i }));
       expect(
         within(card).getByRole("button", { name: "Claude" }),
       ).toBeEnabled();
@@ -413,7 +419,7 @@ describe("ConnectionsSection", () => {
       const card = await openWebSearchCard({
         "llm_web.search_provider": "searxng",
       });
-      expect(within(card).getByRole("button", { name: "None" })).toBeDisabled();
+      await expectGated(within(card).getByRole("button", { name: "None" }));
       expect(
         within(card).getByRole("button", { name: /Local/i }),
       ).toBeEnabled();
@@ -477,14 +483,14 @@ describe("ConnectionsSection", () => {
     });
 
     it("spells out why the selected provider can't be used, in text", async () => {
-      // A disabled Button carries `disabled:pointer-events-none` and takes no focus, so its tooltip
-      // is unreachable by mouse AND keyboard. The reason has to be rendered, not attached.
+      // A button's tooltip shows on hover only, so a sighted keyboard user needs the reason rendered.
       const searx = await openWebSearchCard({
         "llm_web.search_provider": "searxng",
         "curator.provider": "none",
       });
+      // The other copy is the button's own description, for a screen reader.
       expect(
-        within(searx).getByText(/SearXNG returns raw pages/i),
+        within(searx).getByText(/SearXNG returns raw pages/i, { ignore: ".sr-only" }),
       ).toBeInTheDocument();
     });
 

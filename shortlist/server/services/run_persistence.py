@@ -1594,7 +1594,8 @@ def persist_group_verifications(session: Session, report: RunReport, *, dry_run:
 
     A dry run verifies nothing real, so it stores nothing. The engine lists a record to clear when an account's
     sharing is left alone, a trim leaks or is not flushed, or a write is unconfirmed; a code change clears it in
-    `group_codes.claim_group_code`.
+    `group_codes.claim_group_code`. A trim also deletes the record itself before it writes, and lists it here as
+    verified again only after a clean check. Cleared records are applied first.
     """
     if dry_run:
         return

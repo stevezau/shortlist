@@ -12,6 +12,7 @@ from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 
 from loguru import logger
 from sqlalchemy import and_, case, func, or_
@@ -65,7 +66,7 @@ from shortlist.engine.rows import row_shown_today
 from shortlist.engine.themes import ThemeSpec
 from shortlist.engine.timestamps import as_utc
 from shortlist.engine.web_guidance import AiInstructions
-from shortlist.server.db.adapters import DbCache, DbSnapshotStore
+from shortlist.server.db.adapters import DbCache, DbFlushDebt, DbSnapshotStore, forget_group_verification
 from shortlist.server.db.models import (
     DEFAULT_SLUG,
     Collection,
@@ -607,6 +608,8 @@ class ContextBuilder:
                 history_source=history,
                 curator=curator,
                 snapshots=DbSnapshotStore(self._sessions),
+                flush_debt=DbFlushDebt(self._sessions),
+                forget_group_verification=partial(forget_group_verification, self._sessions),
                 index_cache=DbCache(self._sessions, kind="library_index"),
                 # The factory, not a session: the engine reads it from worker threads for the whole run.
                 pick_history=DbPickHistory(self._sessions),
@@ -708,6 +711,7 @@ class ContextBuilder:
                 history_source=ShareTokenWatchSource(plex, plextv, owner_token=connection.token),
                 curator=make_curator(""),
                 snapshots=DbSnapshotStore(self._sessions),
+                flush_debt=DbFlushDebt(self._sessions),
                 pick_history=DbPickHistory(self._sessions),
                 # The watch sync reads people this many at a time. Only `engine_run` and the watch
                 # sync consult it, and every plex-only caller of `engine_run` passes no users.

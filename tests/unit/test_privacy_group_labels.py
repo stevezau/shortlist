@@ -322,7 +322,7 @@ class TestTheGroupPrefixIsNeverAPerson:
         client.sections = lambda: [SimpleNamespace(type="movie")]
         client._section_collections = lambda _section: [collection]
 
-        owned = client.owned_collections("shortlist")
+        owned = client.owned_collections()
 
         assert set(owned) == {"sam"}
         assert owned["sam"].label == "Shortlist_sam"

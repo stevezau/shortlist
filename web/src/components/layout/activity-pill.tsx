@@ -41,9 +41,9 @@ const RUN_PILL_TEXT = {
  * page — a run at 03:30 or one started from another tab is visible wherever
  * you are, not only if you happen to be watching the Runs page.
  *
- * This is the ONE deliberate exception to the one-EventSource-per-page rule
- * (rules/frontend.md): the shell holds a second, app-wide subscription so
- * activity is never invisible. Terminal states linger briefly, then the pill
+ * The shell's own subscription sits beside the page's: a second listener, not a
+ * second connection (`lib/sse.ts` shares one EventSource), so activity is never
+ * invisible. Terminal states linger briefly, then the pill
  * disappears — no activity means Shortlist is idle.
  */
 export function ActivityPill({ compact = false }: { compact?: boolean }) {

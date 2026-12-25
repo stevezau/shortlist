@@ -195,7 +195,7 @@ beforeEach(() => {
   getReport.mockReset().mockResolvedValue(REPORT);
   getSchedule.mockReset().mockRejectedValue(new Error("no schedule"));
   getDeletedRows.mockReset().mockResolvedValue([]);
-  syncWatched.mockReset().mockResolvedValue({ started: true });
+  syncWatched.mockReset().mockResolvedValue({ started: true, job_id: 1 });
   clearDeletedRows.mockReset().mockResolvedValue({ cleared: 1, picks: 5, slugs: ["zz-claude-test"] });
 });
 
@@ -955,7 +955,7 @@ describe("Sync now", () => {
     // Issue 7.4: `disabled={isPending || isSuccess}` with the label keyed on `isSuccess` meant a
     // SUCCESSFUL sync permanently disabled the button and permanently read "Syncing…" until the page
     // was reloaded — the opposite of what a finished sync should look like.
-    let resolveSync!: (v: { started: boolean }) => void;
+    let resolveSync!: (v: { started: boolean; job_id: number }) => void;
     syncWatched.mockImplementation(
       () =>
         new Promise((resolve) => {
@@ -970,7 +970,7 @@ describe("Sync now", () => {
       await screen.findByRole("button", { name: /Syncing…/i }),
     ).toBeDisabled();
 
-    resolveSync({ started: true });
+    resolveSync({ started: true, job_id: 1 });
 
     const again = await screen.findByRole("button", { name: /Sync now/i });
     expect(again).toBeEnabled();

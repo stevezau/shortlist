@@ -10,6 +10,7 @@ import {
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { RunPrivacyCallout } from "@/components/runs/run-privacy-callout";
 import { hasPrivacyWarning, nameList, privacyWarnings } from "@/lib/run-privacy";
 import { ErrorState, QueryBoundary } from "@/components/query-boundary";
@@ -18,8 +19,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TitlePoster } from "@/components/title-poster";
 import { runOutcome } from "@/lib/run-outcome";
+import { runHealth } from "@/lib/run-status";
 import type { RunFinishedEvent } from "@/lib/types";
-import { api, apiErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useRun, useUsers } from "@/lib/queries";
 import { describeCounts, isTerminalStage, RUN_STAGES, STAGE_LABELS } from "@/lib/run-stages";
 import { TOTAL_STEPS } from "@/lib/wizard";
@@ -29,7 +31,7 @@ import { cn } from "@/lib/utils";
 
 import type { StepProps } from "./step-props";
 import { personName } from "@/lib/user-names";
-import { plural } from "@/lib/format";
+import { plural, people } from "@/lib/format";
 
 function durationInWords(seconds: number): string {
   if (seconds < 60) return plural(seconds, "second");
@@ -268,21 +270,22 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
   const builtFor = (savedRun.data?.users ?? []).filter((person) => person.status === "ok" || person.status === "cold_start").length;
   const builtLine =
     builtFor > 0 && seconds !== null
-      ? `Built for ${plural(builtFor, "person", "people")} in ${durationInWords(seconds)}. `
+      ? `Built for ${people(builtFor)} in ${durationInWords(seconds)}. `
       : "";
   const headerTitle = failed
     ? "The run needs attention"
     : stopped
-      ? "Stopped. Rows built before you stopped are live."
+      ? "The run stopped before it finished"
       : hasBuiltRows ? "Your rows are on Plex" : "First run complete";
   const headerWhy = failed
     ? "Check the per-person results before trying again. The Runs page keeps the full result and error details."
     : stopped
-      ? "Rows built so far are live. Run again to build the rest."
+      ? "Some rows may not be on Home yet. Run again to finish them."
       : hasBuiltRows
         ? `${builtLine}They will see it on their Home screen next time they open Plex. Skipped accounts are listed in the results.`
         : "No built rows were recorded for the people in this run. Review their results and check the full run details after finishing setup.";
   const badgeVariant = finishedStatus === "ok" ? (privacyWarned ? "warning" : "success") : stopped ? "warning" : "destructive";
+  const badgeText = finishedStatus === null ? "" : runHealth({ status: finishedStatus, privacy }).label;
   useEffect(() => {
     if (!finished) {
       setHeader?.(null);
@@ -292,10 +295,10 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
       title: headerTitle,
       why: headerWhy,
       stepLabel: `Step ${TOTAL_STEPS} of ${TOTAL_STEPS} · Done`,
-      badge: { text: `run ${finishedStatus}`, variant: badgeVariant },
+      badge: { text: badgeText, variant: badgeVariant },
     });
     return () => setHeader?.(null);
-  }, [finished, headerTitle, headerWhy, finishedStatus, badgeVariant, setHeader]);
+  }, [finished, headerTitle, headerWhy, badgeText, badgeVariant, setHeader]);
 
   return (
     <div className="space-y-6">
@@ -357,9 +360,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
       )}
 
       {run.isError && (
-        <p role="alert" className="text-sm text-destructive-text">
-          {apiErrorMessage(run.error, "Couldn’t start the run. Check the server log, then try again.")}
-        </p>
+        <MutationAlert error={run.error} fallback="Couldn’t start the run. Check the server log, then try again." />
       )}
 
       {started && (
@@ -489,9 +490,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
       )}
 
       {finish.isError && (
-        <p role="alert" className="text-sm text-destructive-text">
-          {apiErrorMessage(finish.error, "Couldn’t finish setup. Try again.")}
-        </p>
+        <MutationAlert error={finish.error} fallback="Couldn’t finish setup. Try again." />
       )}
     </div>
   );

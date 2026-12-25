@@ -23,11 +23,6 @@ export function rowReach(row: Audience, users: User[]): number | null {
   return users.length === 0 ? null : reachedUsers(row, users).length;
 }
 
-/** "1 person", "4 people". */
-export function peopleCount(count: number): string {
-  return count === 1 ? "1 person" : `${count} people`;
-}
-
 /** "Movies & TV Shows", the way the row's media reads in a sentence. */
 export function mediaLabel(media: CollectionInput["media"]): string {
   return media === "movie" ? "Movies" : media === "show" ? "TV Shows" : "Movies & TV Shows";

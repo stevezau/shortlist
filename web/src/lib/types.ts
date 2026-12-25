@@ -15,9 +15,9 @@
  *     user's `diff`/`breakdown`, the whole trace). Their keys vary by DATA, not by branch, they have
  *     changed repeatedly, and they are thinner on legacy rows — so a model would either invent the
  *     absent keys or go stale, and the UI's own account of them is the more useful one.
- *   - Responses whose routes declare no model, so the schema only says "object": acquisition claims,
- *     assistant status, sign-in, credentials and change review, and the support checks. Nothing
- *     catches these drifting from the server.
+ *   - Acquisition claims, assistant status, sign-in, credentials and change review, and the support
+ *     checks. Their routes declare response models; alias them here once the generated schema carries
+ *     those models, because until then nothing catches these drifting from the server.
  *
  *   `RunUserStageEvent` sits among them but isn't really an exception: it's `RunLogEntry`
  *   (already generated) under its SSE-facing name, not a second declaration of it.
@@ -130,7 +130,8 @@ export type Collection = Schemas["CollectionOut"];
 /** What AI web search should look for on a row (#138): the default, added to, or replaced. */
 export type AiInstructions = Collection["ai_instructions"];
 /** POST /api/ai/web-prompt-preview: a row's instructions and/or unsaved server-wide text to preview. */
-export type WebPromptPreviewInput = Schemas["WebPromptPreviewIn"];
+// `recency` is named here until the generated schema carries it.
+export type WebPromptPreviewInput = Schemas["WebPromptPreviewIn"] & { recency?: number | null };
 /** The system prompt AI web search would send, the built-in wording, and whether instructions apply. */
 export type WebPromptPreview = Schemas["WebPromptPreviewOut"];
 /** A season a row can follow (GET /api/seasons): a built-in, or one of the owner's own (#137). */
@@ -248,6 +249,36 @@ export type WatchItem = Schemas["WatchItemOut"];
  *  are filtered against, which is a DIFFERENT source from `WatchItem`'s live Plex read. */
 export type WatchedTitle = Schemas["WatchedTitleOut"];
 export type WatchedPage = Schemas["WatchedPageOut"];
+
+/** DELETE /api/users/{id} */
+export type UserRemoved = Schemas["RemovedOut"];
+/** PATCH /api/users/{id}. `queued`: the change still has to reach Plex. */
+export type PatchedUser = User & { queued: boolean };
+/** POST /api/users/set-enabled. `queued`: the Plex changes are still waiting. */
+export type BulkEnabledResult = Schemas["BulkEnabledOut"] & { queued: boolean };
+/** POST /api/users/sync. `queued`: nothing was read yet, so the counts are zeros. */
+export type UserSyncResult = Schemas["UserSyncOut"] & { queued: boolean };
+export type BlockedSeedsResult = Schemas["BlockedSeedsOut"];
+export type RowOverrideSaved = Schemas["RowOverrideSavedOut"];
+export type RunsDeleted = Schemas["RunsDeletedOut"];
+export type RunCancelled = Schemas["RunCancelledOut"];
+export type CuratorModels = Schemas["CuratorModelsOut"];
+export type Dismissed = Schemas["DismissedOut"];
+export type ClearedDeletedRows = Schemas["ClearedDeletedRowsOut"];
+export type SyncStarted = Schemas["SyncStartedOut"];
+export type LibraryCollection = Schemas["LibraryCollectionOut"];
+export type PosterUploaded = Schemas["PosterUploadOut"];
+export type RequestsRejected = Schemas["RejectedOut"];
+export type RequestsRestored = Schemas["RestoredOut"];
+export type RequestsDeleted = Schemas["DeletedOut"];
+export type RequestsCleared = Schemas["ClearedOut"];
+export type BackupCreated = Schemas["BackupCreatedOut"];
+export type BackupRestored = Schemas["BackupRestoredOut"];
+/** Looked up by path, so they follow the server's response model whatever it is named. */
+export type AssistantGrantRevoked = { revoked: boolean } &
+  paths["/assistant/grants/{grant_id}/revoke"]["post"]["responses"][200]["content"]["application/json"];
+export type AssistantConsentDecided = { redirect_to: string } &
+  paths["/assistant/oauth/consent"]["post"]["responses"][200]["content"]["application/json"];
 
 /** A Plex Home user the owner could move their watching to (GET /api/watching-account/candidates). */
 export type HomeUserCandidate = Schemas["HomeUserOut"];
@@ -381,25 +412,9 @@ export type RequestListParams = NonNullable<
 export type RequestSendResult = Schemas["SendOut"];
 
 /** A durable acquisition claim that needs owner review after an uncertain external send. */
-export interface AcquisitionClaim {
-  id: number;
-  candidate_id: number | null;
-  origin: string;
-  title: string;
-  tmdb_id: number;
-  media_type: "movie" | "show";
-  destination: string;
-  status: "reserved" | "external_started" | "outcome_unknown" | "succeeded";
-  created_at: string;
-  external_started_at: string | null;
-  finished_at: string | null;
-  review_token: string;
-}
+export type AcquisitionClaim = Schemas["AcquisitionClaimOut"];
 
-export interface AcquisitionClaimsPage {
-  items: AcquisitionClaim[];
-  next_offset: number | null;
-}
+export type AcquisitionClaimsPage = Schemas["AcquisitionClaimsOut"];
 
 /**
  * GET /api/requests/status — live Arr state for the inbox's badges.
@@ -473,28 +488,13 @@ export type AssistantGrantPreset = Schemas["GrantPreset"];
 
 export type AssistantGrantConstraints = Schemas["GrantConstraintsOut"];
 
-export type AssistantGrant = {
-  access_role?: "view" | "manage" | null;
-  capabilities: string[];
-  created_at?: string;
-  updated_at?: string;
-  revoked_at?: string | null;
-  last_used_at?: string | null;
-  local_credential_count?: number;
-  provider_call_quota?: Schemas["ProviderCallQuotaOut"];
-} & Schemas["GrantOut"];
+/** GET /assistant/grants: each connection with its activity and call accounting. */
+export type AssistantGrant = Schemas["GrantSummaryOut"];
 
-export type AssistantDestination = Schemas["ConfiguredDestination"];
+/** What POST and PATCH /assistant/grants answer with: the authority alone, without the activity fields. */
+export type AssistantGrantSaved = Schemas["GrantOut"];
 
-export interface AssistantStatus {
-  enabled: boolean;
-  resource: string | null;
-  issuer: string | null;
-  configuration_error: string | null;
-  configuration_hint: string;
-  presets: Record<AssistantGrantPreset, Schemas["Capability"][]>;
-  setting_groups: string[];
-}
+export type AssistantStatus = Schemas["AssistantStatusOut"];
 
 /** POST /assistant/grants, without the fields the app never sends. */
 export type AssistantGrantCreate = Omit<
@@ -508,34 +508,11 @@ export type AssistantGrantUpdate = {
   access_role: NonNullable<Schemas["GrantConstraintsPatchIn"]["access_role"]>;
 };
 
-export interface AssistantCredentialCreated {
-  credential: string;
-  expires_at: string;
-}
+export type AssistantCredentialCreated = Schemas["CredentialOut"];
 
-export interface AssistantConsentFlow {
-  flow_id: string;
-  csrf_token: string;
-  client: { id: string; name: string };
-  requested_scopes: Schemas["Capability"][];
-  read_only_scopes: Schemas["Capability"][];
-  resource: string;
-  expires_at: string;
-}
+export type AssistantConsentFlow = Schemas["ConsentFlowOut"];
 
-export interface AssistantChangeReview {
-  change_id: string;
-  grant_id: string;
-  client_id: string;
-  kind: string;
-  summary: Record<string, unknown>;
-  requirements: Record<string, unknown>;
-  effects: Array<Record<string, unknown>>;
-  content_hash: string;
-  expires_at: string;
-  approved: boolean;
-  operation_id: string | null;
-}
+export type AssistantChangeReview = Schemas["ChangeReviewOut"];
 
 // --- Dashboard / report ---
 
@@ -1091,119 +1068,27 @@ export type TestableService =
 
 export type SupportStatus = Schemas["StatusOut"];
 
-export interface SupportHealthCheck {
-  name: string;
-  ok: boolean;
-  detail: string;
-}
+export type SupportHealthCheck = Schemas["SupportHealthCheckOut"];
 
-export interface SupportHealth {
-  checks: SupportHealthCheck[];
-  text: string;
-}
+export type SupportHealth = Schemas["SupportHealthOut"];
 
-export interface SupportTitleDelivery {
-  row: string;
-  rank: number;
-  library: string;
-}
+export type SupportTitleDelivery = Schemas["SupportTitleDeliveryOut"];
 
-export interface SupportTitleRow {
-  user: string;
-  /** One row per person PER TITLE — a substring query can match a whole franchise, so the verdict is
-   *  meaningless without knowing which title it is about. */
-  title: string;
-  /** Null when Plex never matched the title to a TMDB id — reported as absent, not as id 0. */
-  tmdb_id: number | null;
-  watched_record: boolean;
-  media_type: string;
-  viewed_leaf_count: number | null;
-  leaf_count: number | null;
-  counts_as_watched: boolean;
-  cap_pct: number;
-  cap_source: string;
-  delivered: SupportTitleDelivery[];
-  /** Delivered to this person, not counted as watched, and their cap is 0% — the reported bug. */
-  problem: boolean;
-}
+export type SupportTitleRow = Schemas["SupportTitleRowOut"];
 
-export interface SupportTitleLookup {
-  query: string;
-  rows: SupportTitleRow[];
-  /** Usernames with at least one problem row. */
-  flagged: string[];
-  /** The same, as "user (title)" — what the copy block names. */
-  flagged_detail: string[];
-  /** True when the search hit its row cap, so the result is not the whole picture. */
-  capped: boolean;
-  text: string;
-}
+export type SupportTitleLookup = Schemas["SupportTitleLookupOut"];
 
-export interface SupportPersonLibrary {
-  section_key: string;
-  /** The library's display name from Plex; "" when Plex could not be listed. */
-  library: string;
-  titles_known: number;
-  last_full_at: string | null;
-  last_incremental_at: string | null;
-  /** False means the library has NEVER been read for this person — the signature of a refused
-   *  token, which looks identical to "watches nothing" everywhere else in the app. */
-  ever_read: boolean;
-}
+export type SupportPersonLibrary = Schemas["SupportPersonLibraryOut"];
 
-export interface SupportPerson {
-  slug: string;
-  display_name: string;
-  user_type: string;
-  enabled: boolean;
-  cold_start: boolean;
-  restricted: boolean;
-  restriction_profile: string;
-  watched_movies: number;
-  watched_shows: number;
-  libraries: SupportPersonLibrary[];
-  never_read: string[];
-  muted_rows: number[];
-  text: string;
-}
+export type SupportPerson = Schemas["SupportPersonOut"];
 
-export interface SupportLibrary {
-  key: string;
-  title: string;
-  type: string;
-  items: number;
-}
+export type SupportLibrary = Schemas["SupportLibraryOut"];
 
-export interface SupportLibraries {
-  libraries: SupportLibrary[];
-  error: string | null;
-  text: string;
-}
+export type SupportLibraries = Schemas["SupportLibrariesOut"];
 
-export interface SupportRowSetting {
-  slug: string;
-  name: string;
-  enabled: boolean;
-  media: string;
-  size: number;
-  watched_pct: number;
-  watched_pct_source: string;
-  refresh_days: number;
-  refresh_days_source: string;
-  /** The ceiling as the ENGINE applies it, so `0` here can mean "off", "forced off for a cycling
-   *  row" or "shared row" — `idle_hold_source` says which. */
-  idle_hold_days: number;
-  /** `row` · `global` · `forced` (cycling row, engine ignores the value) · `n/a` (shared row). */
-  idle_hold_source: string;
-  rewatch: boolean;
-  unstarted_only: boolean;
-}
+export type SupportRowSetting = Schemas["SupportRowSettingOut"];
 
-export interface SupportRows {
-  rows: SupportRowSetting[];
-  global_watched_pct: number;
-  text: string;
-}
+export type SupportRows = Schemas["SupportRowSettingsOut"];
 
 /**
  * Any support check's response.
@@ -1220,7 +1105,4 @@ export interface SupportResult {
 }
 
 /** Type-ahead data for the "Have an issue?" checks that take a person or a title. */
-export interface SupportSuggestions {
-  people: { slug: string; display_name: string; enabled: boolean }[];
-  titles: string[];
-}
+export type SupportSuggestions = Schemas["SupportSuggestionsOut"];

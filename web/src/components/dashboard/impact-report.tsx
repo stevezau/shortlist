@@ -14,7 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ReportSkeleton } from "@/components/dashboard/report-skeleton";
 import { nextRowRun } from "@/lib/dashboard-status";
-import { formatDate, timeAgo, timeUntil, weekStarting } from "@/lib/format";
+import { formatDate, timeAgo, timeUntil, weekStarting, plural } from "@/lib/format";
 import {
   useClearDeletedRows,
   useDeletedRows,
@@ -243,7 +243,7 @@ function Trend({ trend }: { trend: EffectivenessReport["trend"] }) {
       </p>
     );
   const total = trend.reduce((s, t) => s + t.watched, 0);
-  // The server sends only weeks that had a watch, so a short trend can be old: name its oldest week.
+  // Under three weeks (a new install) is too few to read as a chart: give the total and say since when.
   if (trend.length < 3)
     return (
       <div className="flex h-20 flex-col items-center justify-center gap-1">
@@ -335,9 +335,7 @@ function Trend({ trend }: { trend: EffectivenessReport["trend"] }) {
         })}
       </div>
 
-      {/* The axis. Only weeks with a watch get a bucket (`report_service` groups over rows that
-          exist), so the bars are not evenly spaced in time — naming both ends is what stops the
-          chart being read as sixteen consecutive weeks when it might span twenty. */}
+      {/* The axis: the bars are consecutive weeks, quiet ones included, so its two ends date them all. */}
       <div
         aria-hidden="true"
         className="flex justify-between text-xs text-muted-foreground/80"
@@ -354,7 +352,7 @@ function Trend({ trend }: { trend: EffectivenessReport["trend"] }) {
  * value in its own list.
  *
  * Not a percentage of anything: a share of a 0–100% hit rate would make real values (0–3%) a
- * one-pixel sliver on every row. Scaling to the list's own maximum is what makes "Luke watched four times what Cassie did" visible at a glance. The bar is
+ * one-pixel sliver on every row. Scaling to the list's own maximum is what makes "one person watched four times what another did" visible at a glance. The bar is
  * the chart hue: amber marks the one action on a screen, not a data series.
  */
 function CountLine({
@@ -472,18 +470,18 @@ function Disclosure({
 function ZeroDisclosure({
   count,
   noun,
-  plural,
+  nounPlural,
   children,
 }: {
   count: number;
   noun: string;
-  plural: string;
+  nounPlural: string;
   children: React.ReactNode;
 }) {
   if (count === 0) return null;
   return (
     <Disclosure
-      label={`${count} ${count === 1 ? noun : plural} with none in this window`}
+      label={`${count} ${count === 1 ? noun : nounPlural} with none in this window`}
     >
       {children}
     </Disclosure>
@@ -565,13 +563,13 @@ function ByPerson({ people }: { people: EffectivenessReport["per_user"] }) {
               section's own verb, so it read as a second, different finding under the first. */}
           {overflow.length > 0 && (
             <Disclosure
-              label={`Show ${overflow.length} more ${overflow.length === 1 ? "person" : "people"}`}
-              openLabel={`Hide ${overflow.length} more ${overflow.length === 1 ? "person" : "people"}`}
+              label={`Show ${plural(overflow.length, "more person", "more people")}`}
+              openLabel={`Hide ${plural(overflow.length, "more person", "more people")}`}
             >
               {overflow.map(line)}
             </Disclosure>
           )}
-          <ZeroDisclosure count={idle.length} noun="person" plural="people">
+          <ZeroDisclosure count={idle.length} noun="person" nounPlural="people">
             {idle.map(line)}
           </ZeroDisclosure>
         </>
@@ -669,6 +667,7 @@ function WhoIsWatching({ report, reportWindow }: { report: EffectivenessReport; 
   };
   return (
     <ReportPanel
+      testId="who-is-watching"
       title="Who’s watching"
       hint="Most watched first"
       flush
@@ -748,7 +747,7 @@ function DeletedRows({
           <ul className="text-foreground">
             {doomed.map((row) => (
               <li key={row.slug}>
-                {row.slug}: {row.picks} history {row.picks === 1 ? "record" : "records"}
+                {row.slug}: {plural(row.picks, "history record")}
               </li>
             ))}
           </ul>
@@ -761,7 +760,7 @@ function DeletedRows({
               already rejected once elsewhere on this page. */}
           {totalPicks > 0 && (
             <p className="text-foreground">
-              {totalPicks} history {totalPicks === 1 ? "record" : "records"} in
+              {plural(totalPicks, "history record")} in
               total
               {windowLabel && (
                 <>, but the lines above show only {windowLabel}</>
@@ -986,7 +985,7 @@ function WhatHappensNext({ people, pendingRequests }: { people: number; pendingR
         {next && (
           <div className={line}>
             <span>
-              The next run builds rows for {people} {people === 1 ? "person" : "people"}
+              The next run builds rows for {plural(people, "person", "people")}
             </span>
             <span className="text-sm text-muted-foreground">
               {dayTime(next.at)} · {timeUntil(next.at)}
@@ -1086,7 +1085,7 @@ function MostWatched({ titles }: { titles: EffectivenessReport["top_titles"] }) 
             {/* The faces say who; the count is in words for a screen reader and on hover. The
                 TMDB/IMDb/Trakt logos are gone from the tile — three coloured marks per poster were
                 the loudest thing on the page. */}
-            <div className="flex items-center" title={`${t.watchers} ${t.watchers === 1 ? "watcher" : "watchers"}`}>
+            <div className="flex items-center" title={plural(t.watchers, "watcher")}>
               {t.watcher_sample.length > 0 && (
                 <span className="flex -space-x-1">
                   {t.watcher_sample.map((w) => (
@@ -1095,7 +1094,7 @@ function MostWatched({ titles }: { titles: EffectivenessReport["top_titles"] }) 
                 </span>
               )}
               <span className="sr-only">
-                {t.watchers} {t.watchers === 1 ? "watcher" : "watchers"}
+                {plural(t.watchers, "watcher")}
               </span>
             </div>
           </li>

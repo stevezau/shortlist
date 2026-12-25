@@ -829,7 +829,7 @@ class TestUninstall:
             def __init__(self, *a, **k):
                 pass
 
-            def list_owned_collections(self, prefix="shortlist"):
+            def list_owned_collections(self):
                 # Plex title-cases labels; users sarah/mike exist, 'ghost' does not.
                 return [
                     {"library": "Movies", "title": "Picked for You", "label": "Shortlist_sarah", "rating_key": 1},
@@ -877,7 +877,7 @@ class TestUninstall:
             def __init__(self, *a, **k):
                 pass
 
-            def list_owned_collections(self, prefix="shortlist"):
+            def list_owned_collections(self):
                 return [row("Hers", sarah, 1), row("Shared", 0, 2), row("Stranger", 987654, 3)]
 
         monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)

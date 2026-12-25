@@ -4,11 +4,12 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RunRowsDialog } from "@/components/runs/run-rows-dialog";
+import type * as ApiModule from "@/lib/api";
 
 const { listCollections } = vi.hoisted(() => ({ listCollections: vi.fn() }));
 
-vi.mock("@/lib/api", () => ({
-  ApiError: class extends Error {},
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: { listCollections: () => listCollections() },
 }));
 

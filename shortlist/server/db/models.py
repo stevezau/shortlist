@@ -922,11 +922,10 @@ class WatchedTitle(Base):
     # records that lie on the next sync, and every seed the engine picks comes from a set with one
     # timestamp, i.e. an arbitrary order. Recommendations quietly become noise.
     #
-    # So the transfer writes the true date HERE and `watch_cache` protects it three ways: `_upsert`
-    # never writes the column, and the FULL read's replace skips rows that have one. That
-    # exemption matters most — a non-scrobbled transfer
-    # leaves rows the PMS has never heard of, so a blind replace deletes the whole transfer on the
-    # very first sync. Everything asking "how recently?" then reads this first.
+    # So the transfer writes the true date HERE, and everything asking "how recently?" reads it first. It holds
+    # while Plex's date is the copy's own write: `watch_cache._upsert` clears it when Plex reports a newer one.
+    # A row whose two dates are equal is one Plex was never told of (versions 1.2 to 1.7 could copy without
+    # scrobbling), which no read can return, so a sync never drops it.
     source_viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # What THIS person rated the title in Plex, 0..10, or NULL if they never rated it — which is the
     # overwhelming majority (0.27% of watched rows carried one on a real 50-account server). NULL is
@@ -1058,7 +1057,7 @@ class RequestCandidate(Base):
     # the same list — so the flag means "the app was told never to fetch this" on both routes.
     excluded: Mapped[bool] = mapped_column(Boolean, default=False)
     # Owner cleared this from the Sent log. The row STAYS `status="sent"` — a load-bearing tombstone
-    # that stops a still-downloading title being re-requested (see delete_requests / _persist_request_queue)
+    # that stops a still-downloading title being re-requested (see delete_requests / persist_request_queue)
     # — so we hide it from the UI instead of deleting it. Excluded from the inbox list; engine unaffected.
     hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     first_seen_run_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # which run first surfaced it

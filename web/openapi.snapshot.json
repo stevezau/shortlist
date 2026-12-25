@@ -95,6 +95,131 @@
         "title": "AccountPrivacyOut",
         "type": "object"
       },
+      "AcquisitionClaimOut": {
+        "additionalProperties": true,
+        "description": "One send of unknown outcome, waiting for the owner to check the destination.",
+        "properties": {
+          "candidate_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Id"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "destination": {
+            "title": "Destination",
+            "type": "string"
+          },
+          "external_started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "media_type": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Media Type",
+            "type": "string"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "review_token": {
+            "title": "Review Token",
+            "type": "string"
+          },
+          "status": {
+            "const": "outcome_unknown",
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_id": {
+            "title": "Tmdb Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "candidate_id",
+          "origin",
+          "title",
+          "tmdb_id",
+          "media_type",
+          "destination",
+          "status",
+          "created_at",
+          "external_started_at",
+          "finished_at",
+          "review_token"
+        ],
+        "title": "AcquisitionClaimOut",
+        "type": "object"
+      },
+      "AcquisitionClaimsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AcquisitionClaimOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          }
+        },
+        "required": [
+          "items",
+          "next_offset"
+        ],
+        "title": "AcquisitionClaimsOut",
+        "type": "object"
+      },
       "AcquisitionReleaseIn": {
         "additionalProperties": false,
         "description": "One owner-confirmed decision on an exact terminal acquisition record.",
@@ -255,14 +380,78 @@
               }
             ],
             "title": "Token"
+          },
+          "unreadable": {
+            "title": "Unreadable",
+            "type": "boolean"
           }
         },
         "required": [
           "enabled",
           "created_at",
-          "token"
+          "token",
+          "unreadable"
         ],
         "title": "ApiTokenStatusOut",
+        "type": "object"
+      },
+      "ApprovedChangeOut": {
+        "additionalProperties": true,
+        "properties": {
+          "authorization": {
+            "$ref": "#/components/schemas/ChangeAuthorizationOut"
+          },
+          "change_id": {
+            "title": "Change Id",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
+          },
+          "required_capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Required Capabilities",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "summary": {
+            "additionalProperties": true,
+            "title": "Summary",
+            "type": "object"
+          }
+        },
+        "required": [
+          "change_id",
+          "kind",
+          "revision",
+          "expires_at",
+          "summary",
+          "required_capabilities",
+          "authorization",
+          "operation_id"
+        ],
+        "title": "ApprovedChangeOut",
         "type": "object"
       },
       "ArrOptionsOut": {
@@ -345,6 +534,83 @@
         "title": "ArrStatusOut",
         "type": "object"
       },
+      "AssistantStatusOut": {
+        "additionalProperties": true,
+        "properties": {
+          "configuration_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Configuration Error"
+          },
+          "configuration_hint": {
+            "title": "Configuration Hint",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "issuer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issuer"
+          },
+          "presets": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/Capability"
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/GrantPreset"
+            },
+            "title": "Presets",
+            "type": "object"
+          },
+          "resource": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource"
+          },
+          "setting_groups": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Setting Groups",
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled",
+          "resource",
+          "issuer",
+          "configuration_error",
+          "configuration_hint",
+          "presets",
+          "setting_groups"
+        ],
+        "title": "AssistantStatusOut",
+        "type": "object"
+      },
       "BackupCreatedOut": {
         "additionalProperties": true,
         "description": "A manual backup. It carries no `created_at` because it was just taken.",
@@ -414,6 +680,7 @@
         "type": "object"
       },
       "BlockSeedBody": {
+        "additionalProperties": false,
         "properties": {
           "media_type": {
             "default": "",
@@ -516,6 +783,7 @@
         "type": "object"
       },
       "BulkEnabled": {
+        "additionalProperties": false,
         "properties": {
           "enabled": {
             "title": "Enabled",
@@ -540,6 +808,10 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "queued": {
+            "title": "Queued",
+            "type": "boolean"
+          },
           "updated": {
             "title": "Updated",
             "type": "integer"
@@ -548,7 +820,8 @@
         "required": [
           "updated",
           "cleaned",
-          "enabled"
+          "enabled",
+          "queued"
         ],
         "title": "BulkEnabledOut",
         "type": "object"
@@ -604,6 +877,103 @@
         "title": "Capability",
         "type": "string"
       },
+      "ChangeAuthorizationOut": {
+        "additionalProperties": true,
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "can_apply": {
+            "title": "Can Apply",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "can_apply",
+          "approved"
+        ],
+        "title": "ChangeAuthorizationOut",
+        "type": "object"
+      },
+      "ChangeReviewOut": {
+        "additionalProperties": true,
+        "description": "The stored plan the owner is asked to approve.",
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "change_id": {
+            "title": "Change Id",
+            "type": "string"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "effects": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Effects",
+            "type": "array"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "grant_id": {
+            "title": "Grant Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
+          },
+          "requirements": {
+            "additionalProperties": true,
+            "title": "Requirements",
+            "type": "object"
+          },
+          "summary": {
+            "additionalProperties": true,
+            "title": "Summary",
+            "type": "object"
+          }
+        },
+        "required": [
+          "change_id",
+          "grant_id",
+          "client_id",
+          "kind",
+          "summary",
+          "requirements",
+          "effects",
+          "content_hash",
+          "expires_at",
+          "approved",
+          "operation_id"
+        ],
+        "title": "ChangeReviewOut",
+        "type": "object"
+      },
       "CleanupOut": {
         "additionalProperties": true,
         "description": "What `POST /collections/{id}/cleanup` removed (or would remove, on a dry run).",
@@ -633,6 +1003,7 @@
         "type": "object"
       },
       "CleanupRequest": {
+        "additionalProperties": false,
         "properties": {
           "dry_run": {
             "default": false,
@@ -2252,7 +2623,7 @@
             "type": "array"
           },
           "shown_today": {
-            "description": "Whether this row is on its surfaces today, judged on the server's clock. That is the clock the midnight schedule and Plex follow, not the viewer's.",
+            "description": "Whether this row is on its surfaces today, judged on the server's clock. That is the clock the midnight schedule and Plex follow, not your browser's.",
             "title": "Shown Today",
             "type": "boolean"
           },
@@ -2556,6 +2927,25 @@
         "title": "ConnectionTestOut",
         "type": "object"
       },
+      "ConsentClientOut": {
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ConsentClientOut",
+        "type": "object"
+      },
       "ConsentDecisionIn": {
         "additionalProperties": false,
         "description": "One exact browser consent decision protected by an independent CSRF token.",
@@ -2590,6 +2980,93 @@
           "approved"
         ],
         "title": "ConsentDecisionIn",
+        "type": "object"
+      },
+      "ConsentDecisionOut": {
+        "additionalProperties": true,
+        "properties": {
+          "redirect_to": {
+            "title": "Redirect To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirect_to"
+        ],
+        "title": "ConsentDecisionOut",
+        "type": "object"
+      },
+      "ConsentFlowOut": {
+        "additionalProperties": true,
+        "properties": {
+          "client": {
+            "$ref": "#/components/schemas/ConsentClientOut"
+          },
+          "csrf_token": {
+            "title": "Csrf Token",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "flow_id": {
+            "title": "Flow Id",
+            "type": "string"
+          },
+          "read_only_scopes": {
+            "items": {
+              "$ref": "#/components/schemas/Capability"
+            },
+            "title": "Read Only Scopes",
+            "type": "array"
+          },
+          "redirect": {
+            "$ref": "#/components/schemas/ConsentRedirectOut"
+          },
+          "requested_scopes": {
+            "items": {
+              "$ref": "#/components/schemas/Capability"
+            },
+            "title": "Requested Scopes",
+            "type": "array"
+          },
+          "resource": {
+            "title": "Resource",
+            "type": "string"
+          }
+        },
+        "required": [
+          "flow_id",
+          "csrf_token",
+          "client",
+          "redirect",
+          "requested_scopes",
+          "read_only_scopes",
+          "resource",
+          "expires_at"
+        ],
+        "title": "ConsentFlowOut",
+        "type": "object"
+      },
+      "ConsentRedirectOut": {
+        "additionalProperties": true,
+        "description": "Where approving sends the access.",
+        "properties": {
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "loopback": {
+            "title": "Loopback",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "host",
+          "loopback"
+        ],
+        "title": "ConsentRedirectOut",
         "type": "object"
       },
       "ConstraintsIn": {
@@ -2814,6 +3291,26 @@
         "title": "CoverageOut",
         "type": "object"
       },
+      "CredentialOut": {
+        "additionalProperties": true,
+        "description": "A local credential, shown once.",
+        "properties": {
+          "credential": {
+            "title": "Credential",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "credential",
+          "expires_at"
+        ],
+        "title": "CredentialOut",
+        "type": "object"
+      },
       "CuratorModelsOut": {
         "additionalProperties": true,
         "description": "The provider the listing was made for (so a stale reply can be told apart from a live one),\nand its model ids. Best-effort: `models` is empty when the provider cannot be asked.",
@@ -2838,7 +3335,8 @@
         "type": "object"
       },
       "CuratorModelsRequest": {
-        "description": "Optional live overrides from the settings form, so the model picker can list the provider being edited\nbefore it is saved.\n\nA blank field falls back to the saved setting. A redacted API key (\"\u2022\u2022\u2022\u2022\u2022\") means use the saved key. The\nkey is used only to build the client in memory and is never logged.",
+        "additionalProperties": false,
+        "description": "Optional live overrides from the settings form, so the model picker can list the provider being edited\nbefore it is saved.\n\nA blank field falls back to the saved setting. A redacted API key (\"\u2022\u2022\u2022\u2022\u2022\") means use the saved key, which\nhappens only for the saved provider and server address. The key is used only to build the client in memory\nand is never logged.",
         "properties": {
           "api_key": {
             "anyOf": [
@@ -3002,6 +3500,7 @@
         "type": "object"
       },
       "Dismiss": {
+        "additionalProperties": false,
         "properties": {
           "id": {
             "title": "Id",
@@ -3921,6 +4420,20 @@
         "title": "GrantPreset",
         "type": "string"
       },
+      "GrantRevokedOut": {
+        "additionalProperties": true,
+        "properties": {
+          "revoked": {
+            "title": "Revoked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "revoked"
+        ],
+        "title": "GrantRevokedOut",
+        "type": "object"
+      },
       "GrantSummaryOut": {
         "additionalProperties": true,
         "description": "Grant authority plus owner-visible activity and call accounting.",
@@ -4222,6 +4735,7 @@
         "type": "object"
       },
       "HoldPreviewIn": {
+        "additionalProperties": false,
         "description": "One media type's genres, tags and exceptions the owner is considering, before they are saved.",
         "properties": {
           "except_companies": {
@@ -4344,6 +4858,7 @@
         "type": "object"
       },
       "HubAnchorIn": {
+        "additionalProperties": false,
         "description": "A per-library shelf placement for one row: the very top (`top`), or after or before another Shortlist\nrow (`row`, a row slug) or a foreign collection (`anchor`, a title).\n\n`top` needs neither. Otherwise exactly one of `row` and `anchor` must be set. `enabled` false means\nnever position this row, and needs neither.",
         "properties": {
           "anchor": {
@@ -4906,6 +5421,7 @@
         "type": "object"
       },
       "LinkRequest": {
+        "additionalProperties": false,
         "properties": {
           "machine_id": {
             "title": "Machine Id",
@@ -5084,6 +5600,14 @@
         "title": "MediaCounts",
         "type": "object"
       },
+      "MediaType": {
+        "enum": [
+          "movie",
+          "show"
+        ],
+        "title": "MediaType",
+        "type": "string"
+      },
       "NotificationOut": {
         "additionalProperties": true,
         "description": "One alert as the bell in the UI shows it. Plain text, no HTML.",
@@ -5168,6 +5692,11 @@
         "additionalProperties": true,
         "description": "Public numeric bounds.",
         "properties": {
+          "exclusive_minimum": {
+            "default": false,
+            "title": "Exclusive Minimum",
+            "type": "boolean"
+          },
           "maximum": {
             "anyOf": [
               {
@@ -5989,6 +6518,7 @@
         "type": "object"
       },
       "PosterIn": {
+        "additionalProperties": false,
         "description": "A row's custom poster settings.\n\n`mode` \"\" leaves Plex artwork alone. \"upload\" uses the image stored through the upload endpoint. \"text\"\nrenders `title` and `subtitle` with the built-in text renderer (no AI). \"ai\" renders them with the AI\nprovider's image model. The text fields accept the row-name placeholders {user}, {library_name} and\n{top_seed}.",
         "properties": {
           "mode": {
@@ -6215,6 +6745,7 @@
         "type": "object"
       },
       "PreviewIn": {
+        "additionalProperties": false,
         "properties": {
           "brief": {
             "default": "",
@@ -6466,6 +6997,7 @@
         "type": "object"
       },
       "ProbeRequest": {
+        "additionalProperties": false,
         "properties": {
           "plex_url": {
             "title": "Plex Url",
@@ -6760,6 +7292,26 @@
         "title": "ReleaseNotesOut",
         "type": "object"
       },
+      "ReleasedClaimOut": {
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "const": "released",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "title": "ReleasedClaimOut",
+        "type": "object"
+      },
       "RemovedOut": {
         "additionalProperties": true,
         "description": "What `DELETE /users/{id}` dropped. `user_id` is still valid: the person is archived, not deleted.",
@@ -6786,6 +7338,7 @@
         "type": "object"
       },
       "RenameRequest": {
+        "additionalProperties": false,
         "properties": {
           "dry_run": {
             "default": false,
@@ -6894,6 +7447,7 @@
         "type": "object"
       },
       "RequestAction": {
+        "additionalProperties": false,
         "properties": {
           "dry_run": {
             "default": false,
@@ -6913,6 +7467,26 @@
           "ids"
         ],
         "title": "RequestAction",
+        "type": "object"
+      },
+      "RequestAgainOut": {
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "const": "pending",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "title": "RequestAgainOut",
         "type": "object"
       },
       "RequestCandidateOut": {
@@ -7150,6 +7724,7 @@
         "type": "string"
       },
       "RestoreRequest": {
+        "additionalProperties": false,
         "properties": {
           "name": {
             "title": "Name",
@@ -8223,6 +8798,7 @@
         "type": "object"
       },
       "RunJobRequest": {
+        "additionalProperties": false,
         "properties": {
           "background": {
             "default": false,
@@ -8235,7 +8811,6 @@
           },
           "payload": {
             "additionalProperties": true,
-            "default": {},
             "title": "Payload",
             "type": "object"
           }
@@ -8438,6 +9013,7 @@
         "type": "object"
       },
       "RunRequest": {
+        "additionalProperties": false,
         "properties": {
           "collection_ids": {
             "anyOf": [
@@ -9606,6 +10182,7 @@
         "type": "object"
       },
       "SeenRelease": {
+        "additionalProperties": false,
         "properties": {
           "version": {
             "title": "Version",
@@ -10026,6 +10603,7 @@
         "type": "object"
       },
       "SettingsUpdate": {
+        "additionalProperties": false,
         "properties": {
           "values": {
             "additionalProperties": true,
@@ -10228,6 +10806,645 @@
           "seconds_remaining"
         ],
         "title": "StatusOut",
+        "type": "object"
+      },
+      "SupportHealthCheckOut": {
+        "additionalProperties": true,
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "ok",
+          "detail"
+        ],
+        "title": "SupportHealthCheckOut",
+        "type": "object"
+      },
+      "SupportHealthOut": {
+        "additionalProperties": true,
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/SupportHealthCheckOut"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "checks",
+          "text"
+        ],
+        "title": "SupportHealthOut",
+        "type": "object"
+      },
+      "SupportLibrariesOut": {
+        "additionalProperties": true,
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "libraries": {
+            "items": {
+              "$ref": "#/components/schemas/SupportLibraryOut"
+            },
+            "title": "Libraries",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "libraries",
+          "error",
+          "text"
+        ],
+        "title": "SupportLibrariesOut",
+        "type": "object"
+      },
+      "SupportLibraryOut": {
+        "additionalProperties": true,
+        "properties": {
+          "items": {
+            "title": "Items",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "type",
+          "items"
+        ],
+        "title": "SupportLibraryOut",
+        "type": "object"
+      },
+      "SupportPastDeliveryOut": {
+        "additionalProperties": true,
+        "properties": {
+          "row": {
+            "title": "Row",
+            "type": "string"
+          },
+          "until": {
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "until"
+        ],
+        "title": "SupportPastDeliveryOut",
+        "type": "object"
+      },
+      "SupportPersonLibraryOut": {
+        "additionalProperties": true,
+        "properties": {
+          "ever_read": {
+            "title": "Ever Read",
+            "type": "boolean"
+          },
+          "last_full_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Full At"
+          },
+          "last_incremental_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Incremental At"
+          },
+          "library": {
+            "title": "Library",
+            "type": "string"
+          },
+          "section_key": {
+            "title": "Section Key",
+            "type": "string"
+          },
+          "titles_known": {
+            "title": "Titles Known",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "section_key",
+          "library",
+          "titles_known",
+          "last_full_at",
+          "last_incremental_at",
+          "ever_read"
+        ],
+        "title": "SupportPersonLibraryOut",
+        "type": "object"
+      },
+      "SupportPersonOut": {
+        "additionalProperties": true,
+        "properties": {
+          "cold_start": {
+            "title": "Cold Start",
+            "type": "boolean"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "libraries": {
+            "items": {
+              "$ref": "#/components/schemas/SupportPersonLibraryOut"
+            },
+            "title": "Libraries",
+            "type": "array"
+          },
+          "muted_rows": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Muted Rows",
+            "type": "array"
+          },
+          "never_read": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Never Read",
+            "type": "array"
+          },
+          "restricted": {
+            "title": "Restricted",
+            "type": "boolean"
+          },
+          "restriction_profile": {
+            "title": "Restriction Profile",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "user_type": {
+            "title": "User Type",
+            "type": "string"
+          },
+          "watched_movies": {
+            "title": "Watched Movies",
+            "type": "integer"
+          },
+          "watched_shows": {
+            "title": "Watched Shows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "slug",
+          "display_name",
+          "user_type",
+          "enabled",
+          "cold_start",
+          "restricted",
+          "restriction_profile",
+          "watched_movies",
+          "watched_shows",
+          "libraries",
+          "never_read",
+          "error",
+          "muted_rows",
+          "text"
+        ],
+        "title": "SupportPersonOut",
+        "type": "object"
+      },
+      "SupportRowSettingOut": {
+        "additionalProperties": true,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "idle_hold_days": {
+            "title": "Idle Hold Days",
+            "type": "integer"
+          },
+          "idle_hold_source": {
+            "title": "Idle Hold Source",
+            "type": "string"
+          },
+          "media": {
+            "title": "Media",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "refresh_days": {
+            "title": "Refresh Days",
+            "type": "integer"
+          },
+          "refresh_days_source": {
+            "title": "Refresh Days Source",
+            "type": "string"
+          },
+          "rewatch": {
+            "title": "Rewatch",
+            "type": "boolean"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "unstarted_only": {
+            "title": "Unstarted Only",
+            "type": "boolean"
+          },
+          "watched_pct": {
+            "title": "Watched Pct",
+            "type": "number"
+          },
+          "watched_pct_source": {
+            "title": "Watched Pct Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name",
+          "enabled",
+          "media",
+          "size",
+          "watched_pct",
+          "watched_pct_source",
+          "refresh_days",
+          "refresh_days_source",
+          "idle_hold_days",
+          "idle_hold_source",
+          "rewatch",
+          "unstarted_only"
+        ],
+        "title": "SupportRowSettingOut",
+        "type": "object"
+      },
+      "SupportRowSettingsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "global_watched_pct": {
+            "title": "Global Watched Pct",
+            "type": "number"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/SupportRowSettingOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rows",
+          "global_watched_pct",
+          "text"
+        ],
+        "title": "SupportRowSettingsOut",
+        "type": "object"
+      },
+      "SupportSuggestedPersonOut": {
+        "additionalProperties": true,
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "display_name",
+          "enabled"
+        ],
+        "title": "SupportSuggestedPersonOut",
+        "type": "object"
+      },
+      "SupportSuggestionsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/SupportSuggestedPersonOut"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "titles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Titles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "people",
+          "titles"
+        ],
+        "title": "SupportSuggestionsOut",
+        "type": "object"
+      },
+      "SupportTitleDeliveryOut": {
+        "additionalProperties": true,
+        "description": "One row the title is in right now, judged by that row's own cap.",
+        "properties": {
+          "cap_pct": {
+            "title": "Cap Pct",
+            "type": "number"
+          },
+          "cap_source": {
+            "title": "Cap Source",
+            "type": "string"
+          },
+          "counts_as_watched": {
+            "title": "Counts As Watched",
+            "type": "boolean"
+          },
+          "library": {
+            "title": "Library",
+            "type": "string"
+          },
+          "problem": {
+            "title": "Problem",
+            "type": "boolean"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "rewatch": {
+            "title": "Rewatch",
+            "type": "boolean"
+          },
+          "row": {
+            "title": "Row",
+            "type": "string"
+          },
+          "watched_since_delivery": {
+            "title": "Watched Since Delivery",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "row",
+          "rank",
+          "library",
+          "counts_as_watched",
+          "cap_pct",
+          "cap_source",
+          "rewatch",
+          "watched_since_delivery",
+          "problem"
+        ],
+        "title": "SupportTitleDeliveryOut",
+        "type": "object"
+      },
+      "SupportTitleLookupOut": {
+        "additionalProperties": true,
+        "properties": {
+          "capped": {
+            "title": "Capped",
+            "type": "boolean"
+          },
+          "flagged": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Flagged",
+            "type": "array"
+          },
+          "flagged_detail": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Flagged Detail",
+            "type": "array"
+          },
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/SupportTitleRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "rows",
+          "flagged",
+          "flagged_detail",
+          "capped",
+          "text"
+        ],
+        "title": "SupportTitleLookupOut",
+        "type": "object"
+      },
+      "SupportTitleRowOut": {
+        "additionalProperties": true,
+        "description": "One person and one title: the watched record, the verdict and where it was delivered.",
+        "properties": {
+          "cap_pct": {
+            "title": "Cap Pct",
+            "type": "number"
+          },
+          "cap_source": {
+            "title": "Cap Source",
+            "type": "string"
+          },
+          "counts_as_watched": {
+            "title": "Counts As Watched",
+            "type": "boolean"
+          },
+          "delivered": {
+            "items": {
+              "$ref": "#/components/schemas/SupportTitleDeliveryOut"
+            },
+            "title": "Delivered",
+            "type": "array"
+          },
+          "delivered_before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SupportPastDeliveryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "leaf_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leaf Count"
+          },
+          "media_type": {
+            "title": "Media Type",
+            "type": "string"
+          },
+          "problem": {
+            "title": "Problem",
+            "type": "boolean"
+          },
+          "rewatch": {
+            "title": "Rewatch",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tmdb Id"
+          },
+          "user": {
+            "title": "User",
+            "type": "string"
+          },
+          "viewed_leaf_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Viewed Leaf Count"
+          },
+          "watched_record": {
+            "title": "Watched Record",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "user",
+          "title",
+          "tmdb_id",
+          "watched_record",
+          "media_type",
+          "viewed_leaf_count",
+          "leaf_count",
+          "counts_as_watched",
+          "cap_pct",
+          "cap_source",
+          "rewatch",
+          "delivered",
+          "delivered_before",
+          "problem"
+        ],
+        "title": "SupportTitleRowOut",
         "type": "object"
       },
       "SyncFinishedEvent": {
@@ -10975,6 +12192,7 @@
         "type": "object"
       },
       "ThemeSaveIn": {
+        "additionalProperties": false,
         "description": "A save: the theme, what the AI call that wrote it cost, and the row it was written for.",
         "properties": {
           "collection_id": {
@@ -11049,25 +12267,13 @@
             "default": false,
             "title": "Truncated",
             "type": "boolean"
-          },
-          "unwatched_median": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Unwatched Median"
           }
         },
         "required": [
           "named",
           "resolved",
           "in_library",
-          "after_rules",
-          "unwatched_median"
+          "after_rules"
         ],
         "title": "ThemeStatsOut",
         "type": "object"
@@ -11213,6 +12419,7 @@
         "type": "object"
       },
       "TransferIn": {
+        "additionalProperties": false,
         "properties": {
           "dry_run": {
             "default": false,
@@ -11387,6 +12594,7 @@
         "type": "object"
       },
       "UndoIn": {
+        "additionalProperties": false,
         "properties": {
           "dry_run": {
             "default": false,
@@ -11555,6 +12763,7 @@
         "type": "object"
       },
       "UninstallRequest": {
+        "additionalProperties": false,
         "properties": {
           "confirm": {
             "default": "",
@@ -11745,13 +12954,6 @@
             "title": "Prefs",
             "type": "object"
           },
-          "preview_titles": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Preview Titles",
-            "type": "array"
-          },
           "request_tag": {
             "title": "Request Tag",
             "type": "string"
@@ -11811,7 +13013,6 @@
           "last_run_at",
           "picks_watched_30d",
           "last_pick_watched_at",
-          "preview_titles",
           "unhidden_rows",
           "departed"
         ],
@@ -11819,6 +13020,7 @@
         "type": "object"
       },
       "UserPatch": {
+        "additionalProperties": false,
         "properties": {
           "enabled": {
             "anyOf": [
@@ -11902,6 +13104,162 @@
           }
         },
         "title": "UserPatch",
+        "type": "object"
+      },
+      "UserPatchOut": {
+        "additionalProperties": true,
+        "description": "One person after an edit.",
+        "properties": {
+          "avatar_url": {
+            "title": "Avatar Url",
+            "type": "string"
+          },
+          "cold_start": {
+            "title": "Cold Start",
+            "type": "boolean"
+          },
+          "departed": {
+            "title": "Departed",
+            "type": "boolean"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "friendly_name": {
+            "title": "Friendly Name",
+            "type": "string"
+          },
+          "history_depth": {
+            "title": "History Depth",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "last_pick_watched_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Pick Watched At"
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run At"
+          },
+          "manage_sharing": {
+            "title": "Manage Sharing",
+            "type": "boolean"
+          },
+          "nickname": {
+            "title": "Nickname",
+            "type": "string"
+          },
+          "picks_watched_30d": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picks Watched 30D"
+          },
+          "plex_account_id": {
+            "title": "Plex Account Id",
+            "type": "integer"
+          },
+          "prefs": {
+            "additionalProperties": true,
+            "title": "Prefs",
+            "type": "object"
+          },
+          "queued": {
+            "title": "Queued",
+            "type": "boolean"
+          },
+          "request_tag": {
+            "title": "Request Tag",
+            "type": "string"
+          },
+          "requested_by_tag": {
+            "title": "Requested By Tag",
+            "type": "string"
+          },
+          "restricted": {
+            "title": "Restricted",
+            "type": "boolean"
+          },
+          "restriction_profile": {
+            "title": "Restriction Profile",
+            "type": "string"
+          },
+          "seerr_user_id": {
+            "title": "Seerr User Id",
+            "type": "integer"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "unhidden_rows": {
+            "title": "Unhidden Rows",
+            "type": "integer"
+          },
+          "user_type": {
+            "$ref": "#/components/schemas/UserType"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "plex_account_id",
+          "username",
+          "slug",
+          "nickname",
+          "friendly_name",
+          "display_name",
+          "avatar_url",
+          "user_type",
+          "restricted",
+          "restriction_profile",
+          "enabled",
+          "manage_sharing",
+          "cold_start",
+          "request_tag",
+          "requested_by_tag",
+          "seerr_user_id",
+          "prefs",
+          "history_depth",
+          "last_run_at",
+          "picks_watched_30d",
+          "last_pick_watched_at",
+          "unhidden_rows",
+          "departed",
+          "queued"
+        ],
+        "title": "UserPatchOut",
         "type": "object"
       },
       "UserPickOut": {
@@ -12075,6 +13433,7 @@
         "type": "object"
       },
       "UserPrefs": {
+        "additionalProperties": false,
         "properties": {
           "blocked_seeds": {
             "anyOf": [
@@ -12342,6 +13701,10 @@
             "title": "Added",
             "type": "integer"
           },
+          "queued": {
+            "title": "Queued",
+            "type": "boolean"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -12354,7 +13717,8 @@
         "required": [
           "added",
           "updated",
-          "total"
+          "total",
+          "queued"
         ],
         "title": "UserSyncOut",
         "type": "object"
@@ -12857,7 +14221,7 @@
       },
       "WebPromptPreviewIn": {
         "additionalProperties": false,
-        "description": "What to preview: a row's instructions and/or unsaved server-wide text; either may be omitted.",
+        "description": "What to preview: a row's instructions and Recent releases, and/or unsaved server-wide text; any may be\nomitted.",
         "properties": {
           "ai_instructions": {
             "anyOf": [
@@ -12868,6 +14232,19 @@
                 "type": "null"
               }
             ]
+          },
+          "recency": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": -1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recency"
           },
           "server_text": {
             "anyOf": [
@@ -12977,6 +14354,7 @@
         "type": "object"
       },
       "WizardState": {
+        "additionalProperties": false,
         "properties": {
           "completed": {
             "default": false,
@@ -12985,7 +14363,6 @@
           },
           "state": {
             "additionalProperties": true,
-            "default": {},
             "title": "State",
             "type": "object"
           },
@@ -13170,9 +14547,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Review Change Api Assistant Changes  Change Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ChangeReviewOut"
                 }
               }
             },
@@ -13214,9 +14589,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Approve Change Api Assistant Changes  Change Id  Approve Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApprovedChangeOut"
                 }
               }
             },
@@ -13247,9 +14620,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Status Api Assistant Status Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/AssistantStatusOut"
                 }
               }
             },
@@ -14056,7 +15427,7 @@
     },
     "/api/collections/{collection_id}/rename": {
       "post": {
-        "description": "Rename this row's collections on Plex, streaming SSE events as each user's collection is\nrenamed. Returns a text/event-stream: one 'rename' event per user, then a 'done' event.",
+        "description": "Rename this row's collections on Plex, streaming SSE events as each user's collection is\nrenamed. Returns a text/event-stream: one 'rename' event per user, then a 'done' event. While Shortlist is\nbusy changing Plex the rename is queued, and the stream is one event whose `error` says so.",
         "operationId": "rename_collection_stream_api_collections__collection_id__rename_post",
         "parameters": [
           {
@@ -15014,9 +16385,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Acquisition Claims Api Requests Acquisition Claims Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/AcquisitionClaimsOut"
                 }
               }
             },
@@ -15069,9 +16438,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Release Acquisition Claim Api Requests Acquisition Claims  Claim Id  Release Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ReleasedClaimOut"
                 }
               }
             },
@@ -15675,9 +17042,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Request Again Api Requests  Candidate Id  Request Again Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RequestAgainOut"
                 }
               }
             },
@@ -15907,7 +17272,7 @@
     },
     "/api/runs/{run_id}/cancel": {
       "post": {
-        "description": "Ask the in-flight run to stop. It finishes the person it is on, then stops, and still merges the share\nfilters and promotes every row delivered so far.\n\nAsking twice succeeds. Answers 409 only when this server is not executing that run.",
+        "description": "Ask the in-flight run to stop. It finishes the person it is on, then stops, and still merges the share\nfilters and promotes every row delivered so far. It sends no requests to Radarr, Sonarr or Overseerr\nfrom then on.\n\nAsking twice succeeds. Answers 409 only when this server is not executing that run.",
         "operationId": "cancel_run_api_runs__run_id__cancel_post",
         "parameters": [
           {
@@ -15984,6 +17349,10 @@
             "required": false,
             "schema": {
               "default": "json",
+              "enum": [
+                "json",
+                "text"
+              ],
               "title": "Format",
               "type": "string"
             }
@@ -16224,6 +17593,7 @@
             "required": false,
             "schema": {
               "default": "",
+              "maxLength": 200,
               "title": "Q",
               "type": "string"
             }
@@ -16314,6 +17684,7 @@
             "required": false,
             "schema": {
               "default": "",
+              "maxLength": 200,
               "title": "Q",
               "type": "string"
             }
@@ -16430,6 +17801,7 @@
             "required": false,
             "schema": {
               "default": "",
+              "maxLength": 200,
               "title": "Q",
               "type": "string"
             }
@@ -16673,7 +18045,7 @@
     },
     "/api/settings/curator/models": {
       "post": {
-        "description": "Model ids an AI provider offers, for the model picker.\n\nLists the provider being edited. The request may carry the unsaved provider and key or URL from the\nsettings form, so the dropdown updates as the form changes. A blank field falls back to the saved\nsetting, and a redacted key means use the saved key. The key builds the client in memory only and is\nnever logged.\n\nBest effort: no key yet, an offline Ollama, or a provider without a models endpoint returns an empty\nlist, and the UI falls back to a free-text field.",
+        "description": "Model ids an AI provider offers, for the model picker.\n\nLists the provider being edited. The request may carry the unsaved provider and key or URL from the\nsettings form, so the dropdown updates as the form changes. A blank field falls back to the saved\nsetting, and a redacted key means use the saved key. The saved key is used only for the saved provider and\nserver address. The key builds the client in memory only and is never logged.\n\nBest effort: no key yet, an offline Ollama, or a provider without a models endpoint returns an empty\nlist, and the UI falls back to a free-text field.",
         "operationId": "curator_models_api_settings_curator_models_post",
         "requestBody": {
           "content": {
@@ -17288,9 +18660,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Health Api Support Health Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SupportHealthOut"
                 }
               }
             },
@@ -17336,9 +18706,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Libraries Api Support Libraries Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SupportLibrariesOut"
                 }
               }
             },
@@ -17371,6 +18739,7 @@
             "name": "title",
             "required": true,
             "schema": {
+              "maxLength": 200,
               "minLength": 1,
               "title": "Title",
               "type": "string"
@@ -17427,9 +18796,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Person Api Support Person  Slug  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SupportPersonOut"
                 }
               }
             },
@@ -17472,6 +18839,7 @@
             "name": "title",
             "required": true,
             "schema": {
+              "maxLength": 200,
               "minLength": 1,
               "title": "Title",
               "type": "string"
@@ -17627,9 +18995,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Rows Api Support Rows Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SupportRowSettingsOut"
                 }
               }
             },
@@ -17745,9 +19111,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Suggestions Api Support Suggestions Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SupportSuggestionsOut"
                 }
               }
             },
@@ -17852,9 +19216,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Title Lookup Api Support Title Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SupportTitleLookupOut"
                 }
               }
             },
@@ -18067,28 +19429,6 @@
         ]
       }
     },
-    "/api/system/debug": {
-      "get": {
-        "description": "A pasteable diagnostics bundle for bug reports: version, database migration head, scheduler jobs,\nconnection status and record counts.\n\nPlain text with no secrets. Each connection is reported as yes or no, never a token or key.",
-        "operationId": "debug_bundle_api_system_debug_get",
-        "responses": {
-          "200": {
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "Debug Bundle",
-        "tags": [
-          "system"
-        ]
-      }
-    },
     "/api/system/health": {
       "get": {
         "description": "Liveness check. This is the one unauthenticated endpoint and it carries no version. The UI reads the\nversion from `/system/version`, which requires the owner.",
@@ -18135,7 +19475,7 @@
     },
     "/api/system/jobs": {
       "get": {
-        "description": "Recent background jobs, newest first. Runs have their own page; this is everything else.\n\n`kind` narrows to one job type. `before_id` is a cursor: pass the id of the oldest job you already have\nto get the next older page. `status` narrows to one outcome across the whole table. `exclude_routine`\ndrops finished jobs whose result was `quiet` (a scheduled privacy sync that found nothing to change) and\nthe high-volume automatic kinds, unless they failed. A failure is never dropped.",
+        "description": "Recent background jobs, newest first. Runs have their own page; this is everything else.\n\n`kind` narrows to one job type. `before_id` is a cursor: pass the id of the oldest job you already have\nto get the next older page. `status` narrows to one outcome across the whole table; `active` is queued or\nrunning. `exclude_routine`\ndrops finished jobs whose result was `quiet` (a scheduled privacy sync that found nothing to change) and\nthe high-volume automatic kinds, unless they failed. A failure is never dropped.",
         "operationId": "list_jobs_api_system_jobs_get",
         "parameters": [
           {
@@ -18195,6 +19535,10 @@
                     "done",
                     "failed"
                   ],
+                  "type": "string"
+                },
+                {
+                  "const": "active",
                   "type": "string"
                 },
                 {
@@ -18289,7 +19633,7 @@
     },
     "/api/system/jobs/catalog": {
       "get": {
-        "description": "Every job Shortlist can run: what it does, when it next runs, and how it went last time.\n\nEach entry has enough to render a card without a second request per kind.",
+        "description": "Every job Shortlist can run: what it does, when it next runs, and how it went last time.\n\n`user.hide`, `user.restore` and `row.reconcile` now run inside \"Apply a change to Plex\", so they are listed\nonly while the history still holds jobs of them. Each entry has enough to render a card without a second request\nper kind.",
         "operationId": "jobs_catalog_api_system_jobs_catalog_get",
         "responses": {
           "200": {
@@ -18407,6 +19751,7 @@
             "required": false,
             "schema": {
               "default": "",
+              "maxLength": 1000,
               "title": "Q",
               "type": "string"
             }
@@ -18417,6 +19762,8 @@
             "required": false,
             "schema": {
               "default": 1000,
+              "maximum": 5000,
+              "minimum": 1,
               "title": "Limit",
               "type": "integer"
             }
@@ -18472,7 +19819,7 @@
     },
     "/api/system/owned-collections": {
       "get": {
-        "description": "Read-only cleanup audit: every Shortlist-labelled collection currently on Plex, one entry each.\n\nAn entry is flagged `orphan` when the owner of its label is gone from the app: the person for a\nper-person row, or the shared row for a shared collection. It does not use the database, so it shows\nwhat a cleanup or uninstall would find and remove.",
+        "description": "Read-only cleanup audit: every Shortlist collection currently on Plex, one entry each.\n\nThe list is read from Plex. `orphan` means Shortlist's own records no longer have the owner of the label:\nthe person for a per-person row, or the shared row for a shared collection. A collection with an empty\n`label` is ours by its title marker alone, which names a person but not which shared row.",
         "operationId": "owned_collections_audit_api_system_owned_collections_get",
         "responses": {
           "200": {
@@ -18494,7 +19841,7 @@
     },
     "/api/system/uninstall": {
       "post": {
-        "description": "Restore every share filter snapshot, delete every Shortlist collection, disable every row and clear its\nschedule so nothing rebuilds, and report.\n\n`dry_run=true` previews the plan. The real run requires the confirmation string `UNINSTALL`.",
+        "description": "Delete every Shortlist collection, take Shortlist's entries out of every share filter, disable every row\nand clear its schedule so nothing rebuilds, and report.\n\n`dry_run=true` previews the plan. The real run requires the confirmation string `UNINSTALL`.",
         "operationId": "uninstall_api_system_uninstall_post",
         "requestBody": {
           "content": {
@@ -18779,7 +20126,7 @@
     },
     "/api/users": {
       "get": {
-        "description": "Every person with their badges, watch depth, picks watched in 30 days and a pick preview.",
+        "description": "Every person with their badges, watch depth, and picks watched in 30 days.",
         "operationId": "list_users_api_users_get",
         "responses": {
           "200": {
@@ -18813,6 +20160,7 @@
             "name": "q",
             "required": true,
             "schema": {
+              "maxLength": 200,
               "title": "Q",
               "type": "string"
             }
@@ -18822,9 +20170,8 @@
             "name": "media_type",
             "required": false,
             "schema": {
-              "default": "movie",
-              "title": "Media Type",
-              "type": "string"
+              "$ref": "#/components/schemas/MediaType",
+              "default": "movie"
             }
           }
         ],
@@ -18994,7 +20341,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UserOut"
+                  "$ref": "#/components/schemas/UserPatchOut"
                 }
               }
             },
@@ -19124,7 +20471,7 @@
     },
     "/api/users/{user_id}/history": {
       "get": {
-        "description": "Recent watch history for this person, from Tautulli or Plex, the same source recommendations use.",
+        "description": "Recent watch history for this person, read live from Plex, the same source recommendations use.",
         "operationId": "user_history_api_users__user_id__history_get",
         "parameters": [
           {
@@ -19936,9 +21283,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Issue Credential Assistant Grants  Grant Id  Credentials Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/CredentialOut"
                 }
               }
             },
@@ -19980,11 +21325,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Revoke Grant Assistant Grants  Grant Id  Revoke Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/GrantRevokedOut"
                 }
               }
             },
@@ -20043,9 +21384,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Begin Consent Assistant Oauth Authorize Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ConsentFlowOut"
                 }
               }
             },
@@ -20086,11 +21425,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Decide Consent Assistant Oauth Consent Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ConsentDecisionOut"
                 }
               }
             },

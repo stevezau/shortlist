@@ -350,9 +350,8 @@ def test_openai_artist_is_one_image_call_and_guarded(monkeypatch):
 
 def test_google_artist_is_one_image_call_and_guarded(monkeypatch):
     fake_genai = MagicMock()
-    image = MagicMock()
-    image.image.image_bytes = b"IMAGE"
-    fake_genai.Client.return_value.models.generate_images.return_value = MagicMock(generated_images=[image])
+    image = MagicMock(data=base64.b64encode(b"IMAGE").decode())
+    fake_genai.Client.return_value.interactions.create.return_value = MagicMock(output_image=image)
     google_pkg = MagicMock(genai=fake_genai)
     monkeypatch.setitem(sys.modules, "google", google_pkg)
     monkeypatch.setitem(sys.modules, "google.genai", fake_genai)
@@ -364,13 +363,11 @@ def test_google_artist_is_one_image_call_and_guarded(monkeypatch):
         )
         == b"IMAGE"
     )
-    config = fake_genai.types.GenerateImagesConfig.call_args.kwargs
-    assert config["number_of_images"] == 1
     client_kwargs = fake_genai.Client.call_args.kwargs
     assert client_kwargs["vertexai"] is False
     http_options = client_kwargs["http_options"]
     assert http_options["base_url"] == "https://generativelanguage.googleapis.com"
-    assert http_options["retry_options"] == {"attempts": 1}
+    assert fake_genai.Client.return_value.interactions.sdk_configuration.retry_config.max_retries == 0
     assert http_options["client_args"] == {"follow_redirects": False}
     assert http_options["async_client_args"] == {"follow_redirects": False}
     assert calls[0].kind == "image"
@@ -565,7 +562,7 @@ def test_denied_guard_prevents_the_image_call(artist, monkeypatch):
         )
 
     fake_openai.OpenAI.return_value.images.generate.assert_not_called()
-    fake_genai.Client.return_value.models.generate_images.assert_not_called()
+    fake_genai.Client.return_value.interactions.create.assert_not_called()
 
 
 def test_poster_cache_hit_does_not_invoke_the_guarded_artist_again(sessions):
