@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, tzinfo
+from typing import Any
 
 from apscheduler.events import EVENT_JOB_MISSED, JobExecutionEvent
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -18,7 +20,9 @@ from apscheduler.triggers.combining import OrTrigger
 from apscheduler.triggers.cron import CronTrigger
 from loguru import logger
 
-from shortlist.server.db.models import Collection
+from shortlist.server.db.models import Collection, Job
+from shortlist.server.schedule_defaults import DEFAULT_CRONS, SCHEDULE_MISSED_SCOPE
+from shortlist.server.settings_store import SettingsStore
 
 _JOB_PREFIX = "row-schedule::"
 # A fixed daily reconcile of every user's watch status, independent of any row's cron — so the
@@ -36,50 +40,9 @@ THEMES_ROTATE_JOB_ID = "themes-rotate"
 JOBS_DRAIN_JOB_ID = "jobs.drain"
 JOBS_SWEEP_JOB_ID = "jobs.sweep"
 
-#: One event per scheduled job APScheduler skipped for starting later than its grace. Read by the bell.
-SCHEDULE_MISSED_SCOPE = "schedule.missed"
 # The queue worker's own ticks and the early requests-row poll. A late one is caught by the next tick, so
 # recording it would only bury the misses that matter.
 _UNRECORDED_MISSES = frozenset({JOBS_DRAIN_JOB_ID, JOBS_SWEEP_JOB_ID, REQUEST_LANDINGS_JOB_ID})
-
-
-#: The built-in cron for each schedulable settings key, and the ONLY place each of these expressions
-#: is written down — `settings_store.DEFAULTS` derives its blank placeholders from this dict. Keeping a
-#: second copy beside the settings defaults is what let the drift check be documented as off-by-default
-#: for months while running nightly.
-#:
-#: A BLANK setting means "use this" for every key here except `sync.check_cron`, whose blank genuinely
-#: means off — which is why the Schedule view must show the EFFECTIVE cron rather than the stored one.
-#: Reading the raw setting made a backup that runs nightly at 03:00 appear under "Not scheduled".
-DEFAULT_CRONS: dict[str, str] = {
-    # 04:17 local daily — a quiet hour, offset off the top of the hour.
-    "sync.watch_cron": "17 4 * * *",
-    # 04:47 — 30 min after the watch sync so the two don't overlap.
-    "sync.users_cron": "47 4 * * *",
-    # 03:00 — before any syncs or row runs.
-    "backup.cron": "0 3 * * *",
-    # Every 30 minutes. It reads the plex.tv account list itself, so this is how soon an account newly
-    # shared with the server stops seeing everyone's rows in the Collections tab — once a day left that
-    # open for up to 24 hours. Only ever makes the server MORE private; a clean pass takes ~20s and
-    # writes nothing (measured on a 48-account server: 320 passes in a week, 2 filter writes).
-    "privacy.sync_cron": "*/30 * * * *",
-    # 00:00 exactly, and deliberately NOT offset off the hour like the others: this is the one
-    # schedule whose whole meaning is "the day changed" (issue #102). A row set to Mondays that
-    # turned over at 00:17 would be wrong for the first seventeen minutes of every day it owns, and
-    # a Sunday row would linger into Monday — the thing the screen promises is the calendar day.
-    "rows.visibility_cron": "0 0 * * *",
-    # 05:45 — after the rows build (03:30), the syncs, and the 05:30 privacy pass, so it checks the
-    # state those actually left behind. Still turn-off-able: clearing the box stores "" and
-    # `blank_means_off` keeps it off rather than falling back to this.
-    "sync.check_cron": "45 5 * * *",
-    # 06:15 — last of the night, after every other schedule has finished writing runs and events, so
-    # the retention pass trims a settled database rather than one still being appended to.
-    "maintenance.prune_cron": "15 6 * * *",
-    # Once a day. Rows have their own crons and read the theme the DB holds, so when this fires is not
-    # load-bearing for a row's build: one that builds before it simply uses the theme it already has. The job
-    # itself judges "due" on the calendar day (UTC), so firing any time on the day gives the same answer.
-    "themes.rotate_cron": "30 1 * * *",
-}
 
 
 #: Schedules the owner can switch off entirely. For these, a stored blank means OFF; for every other
@@ -261,25 +224,19 @@ def _resolve_cron(app, key: str, fallback: str, *, blank_means_off: bool = False
     "Turn this schedule off" writes "" and the very next resolve falls straight back to the default,
     so the off switch silently does nothing. Only set it for schedules the UI offers to disable.
     """
-    from shortlist.server.db.models import Setting
-
-    # The RAW row, not SettingsStore.get: that folds `DEFAULTS` in, so an unset key and a key the
-    # owner deliberately cleared both come back as "" and the two become impossible to tell apart —
-    # which is the whole distinction `blank_means_off` exists to make.
+    # `stored`, not `get`: that folds `DEFAULTS` in, so an unset key and a key the owner deliberately
+    # cleared both come back as "" and the two become impossible to tell apart — which is the whole
+    # distinction `blank_means_off` exists to make.
     with app.state.sessions() as session:
-        row = session.get(Setting, key)
-    # `.get`, not `["v"]`: a settings row whose JSON is not shaped {"v": ...} would raise here, and
-    # this runs inside `build_scheduler` at BOOT — the one place a bad value must never
-    # crash-loop the container (see the docstring above).
-    custom = (row.value or {}).get("v") if row is not None else None
+        custom = SettingsStore(session).stored(key)
     if custom and isinstance(custom, str) and custom.strip():
         try:
             crontab_trigger(custom.strip())
             return custom.strip()
         except ValueError:
             logger.warning("invalid {} {!r} — falling back to default", key, custom)
-            # For an off-able schedule the fallback direction is OFF, not on. These are the jobs that
-            # WRITE to Plex, so a typo in the box must not quietly schedule one at the built-in time.
+            # For an off-able schedule the fallback direction is OFF: a typo in an optional schedule must not
+            # switch it on at the built-in time.
             return "" if blank_means_off else fallback
     # Stored, and empty: an explicit "off" rather than an absent setting.
     if blank_means_off and isinstance(custom, str):
@@ -287,79 +244,45 @@ def _resolve_cron(app, key: str, fallback: str, *, blank_means_off: bool = False
     return fallback
 
 
-def _register_watch_sync(scheduler: AsyncIOScheduler, app) -> None:
-    """The daily watch-status reconcile — one fixed job, unaffected by row schedules."""
-    cron = _resolve_cron(app, "sync.watch_cron", DEFAULT_CRONS["sync.watch_cron"])
-
-    async def fire() -> None:
-        # Queued, not called: watch history drives every recommendation, so a silent failure here
-        # degrades picks server-wide while everything still looks healthy.
-        await _queue_and_drain(app, "sync.history")
-
-    scheduler.add_job(fire, crontab_trigger(cron), id=WATCH_SYNC_JOB_ID, replace_existing=True)
+#: Builds the coroutine a fixed job runs. Called at each registration, so what it reads from settings is as fresh
+#: as the trigger.
+_TaskFactory = Callable[[Any], Callable[[], Awaitable[None]]]
 
 
-def _register_user_sync(scheduler: AsyncIOScheduler, app) -> None:
-    """Daily user-list reconcile — pull shared/Home users from plex.tv + Tautulli."""
-    cron = _resolve_cron(app, "sync.users_cron", DEFAULT_CRONS["sync.users_cron"])
+def _queued(kind: str) -> _TaskFactory:
+    """The task for a job that only has to put `kind` on the queue."""
 
-    async def fire() -> None:
-        # Queued, not called. This is the sync that notices a NEW account (and writes the filters that
-        # stop them seeing everyone's rows) and notices someone leaving the share — and a bare
-        # log line on failure is one nobody reads. As a job it retries with backoff, shows up
-        # on the Jobs page, and raises a notification if it gives up.
-        await _queue_and_drain(app, "sync.users")
+    def build(app):
+        async def fire() -> None:
+            await _queue_and_drain(app, kind)
 
-    scheduler.add_job(fire, crontab_trigger(cron), id=USER_SYNC_JOB_ID, replace_existing=True)
+        return fire
+
+    return build
 
 
-def _resolve_backup_settings(app) -> tuple[str, int]:
-    """Read backup cron + max_keep from settings, falling back to defaults."""
+def _backup_max_keep(app) -> int:
+    """`backup.max_keep`, or the built-in limit when it is unset or out of range."""
     from shortlist.server.services.backup import DEFAULT_MAX_BACKUPS
-    from shortlist.server.settings_store import SettingsStore
 
-    cron = _resolve_cron(app, "backup.cron", DEFAULT_CRONS["backup.cron"])
-    max_keep = DEFAULT_MAX_BACKUPS
     with app.state.sessions() as session:
-        custom_keep = SettingsStore(session).get("backup.max_keep")
-    if custom_keep and isinstance(custom_keep, int) and 1 <= custom_keep <= 100:
-        max_keep = custom_keep
-    return cron, max_keep
+        custom = SettingsStore(session).get("backup.max_keep")
+    if custom and isinstance(custom, int) and 1 <= custom <= 100:
+        return custom
+    return DEFAULT_MAX_BACKUPS
 
 
-def _register_backup(scheduler: AsyncIOScheduler, app) -> None:
-    """Scheduled DB backup — keeps the last N copies so a bad migration or data loss is recoverable."""
-    cron, max_keep = _resolve_backup_settings(app)
+def _backup_task(app):
+    max_keep = _backup_max_keep(app)
 
-    async def fire():
-        # The one job whose failure nobody notices until they need the backup — which is the worst
-        # possible moment to discover a month of unread log lines.
+    async def fire() -> None:
         await _queue_and_drain(app, "backup.take", {"label": "scheduled", "max_keep": max_keep})
 
-    scheduler.add_job(fire, crontab_trigger(cron), id=BACKUP_JOB_ID, replace_existing=True)
+    return fire
 
 
-def _register_privacy_sync(scheduler: AsyncIOScheduler, app) -> None:
-    """Scheduled re-merge of every account's share filter (every 30 minutes by default).
-
-    The automatic Privacy Check + write gate that used to VERIFY hiding before each write was removed
-    on 2026-07-16 at the owner's request, so nothing checks it after the fact any more — leak-safe
-    write ordering is the only remaining guarantee. This pass is the cheapest safety net against
-    drift: it builds nothing, delivers nothing and promotes nothing, so it can only ever make the
-    server more private.
-
-    ONE EXCEPTION, and it is bounded: for an account the owner set `manage_sharing=0` ("leave their Plex sharing
-    alone"), the pass REMOVES our per-person excludes from that one account instead of merging into it
-    (`pipeline._leave_sharing_alone`). That widens what that account sees, by request. It stays handler-safe
-    because it creates and promotes nothing — no row becomes visible that was not already on the server — and it
-    touches nobody else's filter, so every other account still excludes that person's row. Anything else that
-    widens visibility needs its own argument; rule 1 does not cover it.
-    """
-    cron = _resolve_cron(app, "privacy.sync_cron", DEFAULT_CRONS["privacy.sync_cron"])
-
+def _privacy_sync_task(app):
     async def fire() -> None:
-        from shortlist.server.db.models import Job
-
         # Writer jobs wait out a run, so a long run would otherwise leave one pass queued per tick, all run
         # back to back afterwards. One still waiting will read the state it finds when it starts — and so
         # will one waiting to RETRY, which `_finish` puts back to `queued` with its `started_at` kept. Its
@@ -372,29 +295,66 @@ def _register_privacy_sync(scheduler: AsyncIOScheduler, app) -> None:
         # `scheduled`: only a pass the timer started may count as quiet and stay out of Recent.
         await _queue_and_drain(app, "privacy.sync", {"scheduled": True})
 
-    scheduler.add_job(fire, crontab_trigger(cron), id=PRIVACY_SYNC_JOB_ID, replace_existing=True)
+    return fire
 
 
-def _register_row_visibility(scheduler: AsyncIOScheduler, app) -> None:
-    """Apply each row's day schedule when the day turns over ("When it appears", issue #102).
+#: Every fixed job whose cron is a setting, and so what a rebuild must re-derive: (settings key, job id, task).
+#: Whether a blank turns one off is `_OFF_ABLE`'s answer alone, through `effective_cron`. Each is queued, never
+#: called directly, so a failure is retried and shows on the Jobs page instead of being one log line.
+_SETTINGS_JOBS: tuple[tuple[str, str, _TaskFactory], ...] = (
+    # Watch history drives every recommendation, so a silent failure here degrades picks server-wide while
+    # everything still looks healthy.
+    ("sync.watch_cron", WATCH_SYNC_JOB_ID, _queued("sync.history")),
+    # The sync that notices a NEW account (and writes the filters that stop them seeing everyone's rows) and
+    # notices someone leaving the share.
+    ("sync.users_cron", USER_SYNC_JOB_ID, _queued("sync.users")),
+    # The one job whose failure nobody notices until they need the backup.
+    ("backup.cron", BACKUP_JOB_ID, _backup_task),
+    # Re-merges every account's share filter. Nothing checks hiding after a write (the Privacy Check and write
+    # gate were removed on 2026-07-16 at the owner's request), so leak-safe write ordering is the only guarantee
+    # and this pass is the cheapest safety net against drift: it builds, delivers and promotes nothing, so it can
+    # only make the server more private.
+    # ONE EXCEPTION, and it is bounded: for an account the owner set `manage_sharing=0` ("leave their Plex sharing
+    # alone"), it REMOVES our per-person excludes from that one account instead of merging into it
+    # (`pipeline._leave_sharing_alone`). That widens what that account sees, by request. It stays handler-safe
+    # because it creates and promotes nothing, and it touches nobody else's filter, so every other account still
+    # excludes that person's row. Anything else that widens visibility needs its own argument; rule 1 does not
+    # cover it.
+    ("privacy.sync_cron", PRIVACY_SYNC_JOB_ID, _privacy_sync_task),
+    # Applies each row's day schedule when the day turns over ("When it appears", issue #102). Rows build at
+    # 03:30, so a run is far too late to be what shows and hides them: a Monday row would stay up until 03:30
+    # Tuesday, and a row that rebuilds weekly for days. Free on a server where no row narrows its days and no
+    # seasonal row has opened or closed a season in the last week: the handler answers that from one query and
+    # returns before building a Plex client. Otherwise it costs a privacy sync (`engine_run` with no users) plus
+    # one ~5ms hub visibility write per collection; it holds no state, so anything it cannot do is done by the
+    # next night's pass.
+    ("rows.visibility_cron", ROW_VISIBILITY_JOB_ID, _queued("rows.visibility")),
+    # The drift check ships ON because drift is the failure nobody notices. It can be switched off because it
+    # WRITES corrections to Plex: an owner who wants to review drift before it is repaired must be able to say
+    # so. Deletion is separately gated behind `confirmed`, so the unattended pass corrects without removing
+    # anything.
+    ("sync.check_cron", SYNC_CHECK_JOB_ID, _queued("sync.check")),
+    # A FLOOR under the prune each run persist already queues: a server whose rows all have blank crons, or one
+    # paused with `paused_all`, would otherwise never prune, and `runs`, `events` and expired cache rows would
+    # grow without bound in the file the backup copies whole. Local database housekeeping only.
+    ("maintenance.prune_cron", MAINTENANCE_PRUNE_JOB_ID, _queued("maintenance.prune")),
+    # Gives explore rows' people their next theme (#138). Database only.
+    ("themes.rotate_cron", THEMES_ROTATE_JOB_ID, _queued("themes.rotate")),
+)
 
-    Rows build at 03:30, so a run is far too late to be what shows and hides them: a Monday row would
-    stay up until 03:30 Tuesday, and a row that rebuilds weekly for days. This tick is therefore the
-    mechanism, not a tidy-up behind one.
 
-    Free on a server where no row narrows its days and no seasonal row has opened or closed a season in
-    the last week, which is every server until somebody uses either: the handler answers that from one
-    query and returns before building a Plex client. Where a row IS scheduled, the pass costs a privacy
-    sync (`engine_run` with no users) plus one ~5ms hub visibility write per collection — it holds no
-    state, so it simply reapplies today's answer every night, and anything it cannot do is done by the
-    next one.
+def _register_settings_driven_jobs(scheduler: AsyncIOScheduler, app) -> None:
+    """Add, move or remove each job in `_SETTINGS_JOBS` to match its setting.
+
+    The jobs worker and the request-landings poll are not here: their cadence is not a setting, and a
+    rebuild must not re-add them.
     """
-    cron = _resolve_cron(app, "rows.visibility_cron", DEFAULT_CRONS["rows.visibility_cron"])
-
-    async def fire() -> None:
-        await _queue_and_drain(app, "rows.visibility")
-
-    scheduler.add_job(fire, crontab_trigger(cron), id=ROW_VISIBILITY_JOB_ID, replace_existing=True)
+    for key, job_id, build_task in _SETTINGS_JOBS:
+        cron = effective_cron(app, key)
+        if cron:
+            scheduler.add_job(build_task(app), crontab_trigger(cron), id=job_id, name=job_id, replace_existing=True)
+        elif scheduler.get_job(job_id):
+            scheduler.remove_job(job_id)  # left from before the owner cleared the box
 
 
 def _register_request_landings(scheduler: AsyncIOScheduler, app) -> None:
@@ -418,59 +378,6 @@ def _register_request_landings(scheduler: AsyncIOScheduler, app) -> None:
     scheduler.add_job(
         fire, crontab_trigger("*/5 * * * *"), id=REQUEST_LANDINGS_JOB_ID, replace_existing=True, max_instances=1
     )
-
-
-def _register_sync_check(scheduler: AsyncIOScheduler, app) -> None:
-    """The drift check — nightly at 05:45 by default; clearing the cron turns it off entirely.
-
-    It ships ON because drift is the failure nobody notices. It is still the one schedule that can be
-    switched OFF, because it WRITES corrections to Plex: an owner who wants to review drift before it
-    is repaired must be able to say so. That is what `blank_means_off` buys — a STORED blank means off
-    rather than "inherit the default". Deletion is separately gated behind `confirmed`, so the
-    unattended pass corrects without removing anything.
-    """
-    cron = _resolve_cron(app, "sync.check_cron", DEFAULT_CRONS["sync.check_cron"], blank_means_off=True)
-    if not cron:
-        # Remove any trigger left from a previous setting, so clearing the box really turns it off.
-        if scheduler.get_job(SYNC_CHECK_JOB_ID):
-            scheduler.remove_job(SYNC_CHECK_JOB_ID)
-        return
-
-    async def fire() -> None:
-        await _queue_and_drain(app, "sync.check")
-
-    scheduler.add_job(fire, crontab_trigger(cron), id=SYNC_CHECK_JOB_ID, replace_existing=True)
-
-
-def _register_maintenance_prune(scheduler: AsyncIOScheduler, app) -> None:
-    """The nightly retention pass — a FLOOR under the prune each run persist already queues.
-
-    Retention is queued after every run, which is fine until runs stop happening: a server whose rows
-    all have blank crons, or one paused with `paused_all`, never prunes anything again, so `runs`,
-    `events` and the expired cache rows grow without bound in the same file the backup copies whole
-    and keeps ten of. Local database housekeeping only — nothing on Plex changes.
-    """
-    cron = _resolve_cron(app, "maintenance.prune_cron", DEFAULT_CRONS["maintenance.prune_cron"])
-
-    async def fire() -> None:
-        await _queue_and_drain(app, "maintenance.prune")
-
-    scheduler.add_job(fire, crontab_trigger(cron), id=MAINTENANCE_PRUNE_JOB_ID, replace_existing=True)
-
-
-def _register_theme_rotation(scheduler: AsyncIOScheduler, app) -> None:
-    """The daily pass that gives explore rows' people their next theme (#138). Database only; clearing the
-    cron turns it off."""
-    cron = _resolve_cron(app, "themes.rotate_cron", DEFAULT_CRONS["themes.rotate_cron"], blank_means_off=True)
-    if not cron:
-        if scheduler.get_job(THEMES_ROTATE_JOB_ID):
-            scheduler.remove_job(THEMES_ROTATE_JOB_ID)
-        return
-
-    async def fire() -> None:
-        await _queue_and_drain(app, "themes.rotate")
-
-    scheduler.add_job(fire, crontab_trigger(cron), id=THEMES_ROTATE_JOB_ID, replace_existing=True)
 
 
 def _register_jobs_worker(scheduler: AsyncIOScheduler, app) -> None:
@@ -560,19 +467,10 @@ def _record_missed_runs(app):
     return listener
 
 
-def _register_settings_driven_jobs(scheduler: AsyncIOScheduler, app) -> None:
-    """Every fixed job whose cron comes from a setting — what a rebuild must re-derive.
-
-    The jobs worker is not here: its cadence is not a setting, and a rebuild must not re-add it.
-    """
-    _register_watch_sync(scheduler, app)
-    _register_user_sync(scheduler, app)
-    _register_backup(scheduler, app)
-    _register_privacy_sync(scheduler, app)
-    _register_row_visibility(scheduler, app)
-    _register_sync_check(scheduler, app)
-    _register_maintenance_prune(scheduler, app)
-    _register_theme_rotation(scheduler, app)
+def _describe_schedule(scheduler: AsyncIOScheduler, row_groups: int) -> str:
+    """What is scheduled, read off the scheduler so the log cannot drift from it."""
+    fixed = sorted(job.id for job in scheduler.get_jobs() if not job.id.startswith(_JOB_PREFIX))
+    return f"{row_groups} row cron group(s) + {' + '.join(fixed)}"
 
 
 def build_scheduler(app) -> AsyncIOScheduler:
@@ -586,12 +484,7 @@ def build_scheduler(app) -> AsyncIOScheduler:
     _register_settings_driven_jobs(scheduler, app)
     _register_jobs_worker(scheduler, app)
     _register_request_landings(scheduler, app)
-    logger.info(
-        "scheduled {} row cron group(s) + watch-sync + user-sync + backup + privacy-sync + row-visibility "
-        "+ prune{} + job worker",
-        len(groups),
-        " + sync-check" if scheduler.get_job(SYNC_CHECK_JOB_ID) else "",
-    )
+    logger.info("scheduled {}", _describe_schedule(scheduler, len(groups)))
     return scheduler
 
 
@@ -608,9 +501,4 @@ def rebuild_schedule(app) -> None:
             job.remove()  # a cron that no longer has any row
     _register(scheduler, app, groups)
     _register_settings_driven_jobs(scheduler, app)
-    logger.info(
-        "rebuilt schedule: {} row cron group(s) + watch-sync + user-sync + backup + privacy-sync "
-        "+ row-visibility + prune{}",
-        len(groups),
-        " + sync-check" if scheduler.get_job(SYNC_CHECK_JOB_ID) else "",
-    )
+    logger.info("rebuilt schedule: {}", _describe_schedule(scheduler, len(groups)))

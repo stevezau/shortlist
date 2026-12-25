@@ -13,7 +13,7 @@ import pytest
 
 from shortlist.server.catalogs import get_setting_definition
 from shortlist.server.db.models import Collection, Event
-from shortlist.server.scheduler import _resolve_backup_settings, schedule_groups
+from shortlist.server.scheduler import _backup_max_keep, schedule_groups
 from shortlist.server.settings_store import SettingsStore
 
 
@@ -805,9 +805,9 @@ class TestPrivacySyncSchedule:
         assert "hour='6'" in str(job.trigger)
 
     def test_clearing_the_drift_check_cron_really_turns_it_off(self, app):
-        """The one schedule the UI offers to disable, so "cleared" must not mean "inherit".
+        """One of the schedules the UI offers to disable, so "cleared" must not mean "inherit".
 
-        For every other key a blank value means "use the built-in default" — if that applied here the
+        For a key outside `_OFF_ABLE` a blank value means "use the built-in default" — if that applied here the
         "Turn this schedule off" button would write "" and the next resolve would put the job straight
         back, so the switch would silently do nothing.
         """
@@ -819,8 +819,24 @@ class TestPrivacySyncSchedule:
 
         assert build_scheduler(app).get_job(SYNC_CHECK_JOB_ID) is None
 
+    def test_every_off_able_schedule_is_removed_by_a_rebuild_that_finds_it_blank(self, app):
+        """Over every key in `_OFF_ABLE`, so a schedule added there cannot show Off while its job keeps firing."""
+        from shortlist.server.scheduler import _OFF_ABLE, _SETTINGS_JOBS, build_scheduler, rebuild_schedule
+
+        job_ids = {key: job_id for key, job_id, _task in _SETTINGS_JOBS}
+        app.state.scheduler = build_scheduler(app)
+        assert all(app.state.scheduler.get_job(job_ids[key]) for key in _OFF_ABLE)
+        with app.state.sessions() as session:
+            for key in _OFF_ABLE:
+                SettingsStore(session).set(key, "")
+
+        rebuild_schedule(app)
+
+        assert [key for key in _OFF_ABLE if app.state.scheduler.get_job(job_ids[key])] == []
+        assert all(app.state.scheduler.get_job(job_ids[key]) for key in set(job_ids) - _OFF_ABLE)
+
     def test_a_blank_cron_still_means_inherit_for_every_other_schedule(self, app):
-        """The off-switch semantics are scoped to the drift check. Applying them everywhere would turn
+        """The off-switch semantics are scoped to `_OFF_ABLE`. Applying them everywhere would turn
         a blank `backup.cron` — which has always meant "use the default" — into "never back up"."""
         from shortlist.server.scheduler import BACKUP_JOB_ID, build_scheduler
         from shortlist.server.settings_store import SettingsStore
@@ -871,21 +887,21 @@ class TestThereIsOneSourceOfTruthForEveryCronDefault:
 class TestCronResolverEdges:
     """The two ways a settings row can be wrong, both of which run at BOOT."""
 
-    def test_a_malformed_settings_row_does_not_crash_the_container(self, app):
-        """`build_scheduler` runs during startup, so anything that raises here is a crash loop — the
-        one outcome the resolver's own docstring promises can never happen."""
+    @pytest.mark.parametrize("planted", ["0 3 * * *", ["0 3 * * *"], 5, {"wrong": "shape"}])
+    def test_a_row_of_any_wrong_shape_reads_as_unset(self, app, planted):
         from shortlist.server.db.models import Setting
-        from shortlist.server.scheduler import build_scheduler
+        from shortlist.server.scheduler import DEFAULT_CRONS, build_scheduler, effective_cron
 
         with app.state.sessions() as session:
-            session.add(Setting(key="backup.cron", value={"wrong": "shape"}))
+            session.add(Setting(key="backup.cron", value=planted))
             session.commit()
 
         assert build_scheduler(app) is not None
+        assert effective_cron(app, "backup.cron") == DEFAULT_CRONS["backup.cron"]
 
     def test_a_typo_leaves_an_off_able_plex_writer_OFF(self, app):
-        """The off-able schedules are the ones that WRITE to Plex. Falling back to the built-in time
-        on a typo would schedule an unattended write the owner never asked for."""
+        """Falling back to the built-in time on a typo would switch on a schedule the owner may have
+        meant to leave off, and the drift check WRITES to Plex."""
         from shortlist.server.scheduler import SYNC_CHECK_JOB_ID, build_scheduler
         from shortlist.server.settings_store import SettingsStore
 
@@ -1146,7 +1162,7 @@ class TestBackupLimit:
         def honoured(value: int) -> bool:
             with app.state.sessions() as session:
                 SettingsStore(session).set("backup.max_keep", value)
-            return _resolve_backup_settings(app)[1] == value
+            return _backup_max_keep(app) == value
 
         assert advertised is not None
         low, high = int(advertised.minimum), int(advertised.maximum)

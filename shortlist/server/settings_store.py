@@ -14,7 +14,7 @@ from loguru import logger
 from sqlalchemy.orm import Session
 
 from shortlist.server.db.models import Setting
-from shortlist.server.scheduler import DEFAULT_CRONS as _DEFAULT_CRONS
+from shortlist.server.schedule_defaults import DEFAULT_CRONS as _DEFAULT_CRONS
 
 DEFAULTS: dict[str, Any] = {
     "plex.url": "",
@@ -113,7 +113,7 @@ DEFAULTS: dict[str, Any] = {
     # removed from Plex. It acts on one answer from the server, so it stays rare. Every sync reads each library
     # in full (issue #108).
     "sync.watch_full_days": 7,
-    # (the schedulable crons are added below, derived from scheduler.DEFAULT_CRONS)
+    # (the schedulable crons are added below, derived from schedule_defaults.DEFAULT_CRONS)
     "backup.max_keep": 10,  # how many backups to retain
     # How many read-only jobs may run at once. Jobs that WRITE to Plex/plex.tv are always exclusive
     # and never overlap a run — share-filter writes are read-modify-write merges, so two at once lose
@@ -282,15 +282,15 @@ DEFAULTS: dict[str, Any] = {
 }
 
 # Every schedulable cron ships BLANK, meaning "use the built-in default". The expressions themselves
-# live in exactly one place — `scheduler.DEFAULT_CRONS` — and are NOT copied here: a second copy is
+# live in exactly one place — `schedule_defaults.DEFAULT_CRONS` — and are NOT copied here: a second copy is
 # what let the drift check be documented as off-by-default for months while it ran nightly. Deriving
 # the keys also means a cron added there is automatically accepted by `PUT /api/settings`, whose
 # allowlist is built from this dict.
 #
-# The scheduler resolves a cron from the RAW settings row, never through here, because a stored blank
-# and an absent row must stay distinguishable: for `sync.check_cron` — the one schedule the UI offers
-# to switch off — a stored blank means OFF, while an absent row means "nightly at 05:45". So the
-# effective schedule is `scheduler.effective_cron`, not this default.
+# The scheduler resolves a cron from the stored value, never through these defaults, because a stored blank
+# and an absent row must stay distinguishable: for the schedules in `scheduler._OFF_ABLE` a stored blank
+# means OFF, while an absent row means the built-in time. So the effective schedule is
+# `scheduler.effective_cron`, not this default.
 DEFAULTS.update({key: "" for key in _DEFAULT_CRONS})
 
 # Secrets are stored Fernet-encrypted under these keys (never in the clear, never logged).
@@ -454,6 +454,15 @@ class SettingsStore:
             return self._secrets.decrypt(value)
         return value
 
+    def stored(self, key: str) -> Any:
+        """What was written for a non-secret key, or None when nothing readable was.
+
+        Unlike `get`, `DEFAULTS` are not folded in, so an absent row and a stored blank stay apart.
+        """
+        row = self._session.get(Setting, key)
+        value = _UNSET if row is None else self._unwrap(row, key)
+        return None if value is _UNSET else value
+
     def has_row(self, key: str) -> bool:
         """Whether this key has been WRITTEN, as opposed to falling back to its default.
 
@@ -515,7 +524,7 @@ class SettingsStore:
         """The row and its raw stored string for one SECRET_KEY, or (row, None) when there is nothing
         worth inspecting."""
         row = self._session.get(Setting, key)
-        value = (row.value or {}).get("v") if row else None
+        value = self._unwrap(row, key) if row else None
         return row, value if value and isinstance(value, str) else None
 
     def undecryptable_secrets(self) -> list[str]:

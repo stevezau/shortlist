@@ -22,9 +22,9 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from shortlist.engine.placeholders import names_a_seed
-from shortlist.server.db.models import Event, PickRow, Run, RunSharedRow
+from shortlist.server.db.models import DEFAULT_SLUG, Collection, Event, Job, PickRow, Run, RunSharedRow, User
 from shortlist.server.run_measurements import newest_run_with
-from shortlist.server.scheduler import SCHEDULE_MISSED_SCOPE
+from shortlist.server.schedule_defaults import SCHEDULE_MISSED_SCOPE
 from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE
 from shortlist.server.services.delivery_snapshots import utc
 from shortlist.server.services.watch_stream import STREAM_DOWN_ALERT_MINUTES, STREAM_DOWN_SINCE_KEY
@@ -467,7 +467,6 @@ def _rows_with_no_name_for_newcomers(session: Session, store: SettingsStore) -> 
     Dismissable, and the id encodes the affected rows, so naming one — or adding another — surfaces it
     again rather than staying hidden behind an old dismissal.
     """
-    from shortlist.server.db.models import DEFAULT_SLUG, Collection
 
     rows = [
         row
@@ -724,7 +723,6 @@ def _owner_sees_all_rows(session: Session) -> dict | None:
     Dismissable, because "I don't mind seeing them" is a legitimate answer — Ssvvois's, in fact.
     The id is stable (not state-encoded) so dismissing it means dismissing it for good.
     """
-    from shortlist.server.db.models import Collection, User
 
     # NOT gated on the owner being enabled. An owner who turned their OWN row off still sees every
     # friend's row on the library shelf — they own the server, so nothing hides them — and gating on
@@ -820,7 +818,6 @@ def _failed_jobs(session: Session) -> dict | None:
     The id encodes the newest failed job id, so a NEW failure re-surfaces after a dismissal rather
     than staying hidden behind the old one.
     """
-    from shortlist.server.db.models import Job
     from shortlist.server.services import jobs as jobs_service
 
     failed = session.query(Job).filter(Job.status == "failed").order_by(Job.id.desc()).all()

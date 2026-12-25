@@ -15,7 +15,7 @@ from shortlist.engine.models import (
     SONARR_MONITOR_MODES,
 )
 from shortlist.logging_config import LOG_LEVELS
-from shortlist.server.scheduler import DEFAULT_CRONS
+from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.services.notify import EVENTS as NOTIFICATION_EVENTS
 from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, SECRET_KEYS
 
