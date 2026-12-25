@@ -1,14 +1,12 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { RowEditor } from "@/components/rows/row-editor";
 import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import { findRowTemplate } from "@/lib/row-templates";
 import type { Collection, User } from "@/lib/types";
+import { renderRowEditor } from "@/test/render-row-editor";
 import { BUILTINS } from "@/test/season-fixtures";
 import { fullCollection } from "@/test/collection-builders";
 
@@ -86,16 +84,7 @@ function aiRow(patch: Partial<Collection> = {}): Collection {
 const users: User[] = [];
 
 function renderEditor(props: { collection: Collection | null; template?: ReturnType<typeof findRowTemplate> }) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const onClose = vi.fn();
-  render(
-    <MemoryRouter>
-      <QueryClientProvider client={client}>
-        <RowEditor collection={props.collection} template={props.template ?? null} users={users} onClose={onClose} />
-      </QueryClientProvider>
-    </MemoryRouter>,
-  );
-  return { onClose };
+  return renderRowEditor({ ...props, template: props.template ?? null, users, expand: false });
 }
 
 async function buildAList(brief = "films with a twist") {
