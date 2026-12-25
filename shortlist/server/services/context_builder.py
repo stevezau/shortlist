@@ -1687,7 +1687,6 @@ class ContextBuilder:
             sonarr=None if via_seerr else target("requests.sonarr"),
             incomplete_targets=incomplete,
             rating_source=store.get("requests.rating_source") or DEFAULTS["requests.rating_source"],
-            mdblist_api_key=store.get("requests.mdblist.apikey") or "",
             min_rating=float(store.get("requests.min_rating")),
             min_votes=int(store.get("requests.min_votes")),
             min_demand=int(store.get("requests.min_demand")),
