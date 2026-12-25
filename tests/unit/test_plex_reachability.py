@@ -216,3 +216,23 @@ class TestErrorText:
 
         assert text.startswith("RuntimeError: GET https://plex/library")
         assert "abcdefghij0123456789" not in text
+
+
+def test_a_swallowed_failure_is_logged_with_its_masked_message_and_where_it_was_raised():
+    from loguru import logger
+
+    from shortlist.server.services.plex_reachability import log_failure
+
+    lines: list[str] = []
+    sink = logger.add(lines.append, level="DEBUG", format="{level} {message}")
+    try:
+        try:
+            raise KeyError("http://plex.invalid?X-Plex-Token=madeuptoken123")
+        except KeyError as e:
+            log_failure("could not do it", e, "WARNING")
+    finally:
+        logger.remove(sink)
+
+    [line] = lines
+    assert line.startswith("WARNING could not do it (KeyError: ")
+    assert "test_plex_reachability.py:" in line and "REDACTED" in line and "madeuptoken123" not in line

@@ -10,9 +10,10 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
 
 import shortlist.server.services.watch_stream as watch_stream
@@ -427,22 +428,99 @@ class TestConnectionLifecycle:
 
         asyncio.run(scenario())
 
-    def test_connecting_resets_the_backoff(self, sessions, monkeypatch):
-        """`delay` used to be reset where `_listen` RETURNS, which only happens at shutdown — so every
-        real drop doubled it, for the life of the process, up to two minutes per blip."""
+    @pytest.mark.parametrize(
+        ("uptime_s", "waits"),
+        [(watch_stream.STABLE_AFTER_S + 30, [5, 5, 5]), (1, [5, 10, 20])],
+        ids=["after-a-stable-connection", "flapping"],
+    )
+    def test_the_reconnect_delay_shrinks_only_after_a_connection_that_lasted(
+        self, sessions, monkeypatch, uptime_s: int, waits: list[int]
+    ):
+        """One blip after hours of uptime retries quickly; a socket that connects and drops at once
+        backs off."""
         stream = WatchStream(sessions, lambda **kw: MagicMock())
-        stream._delay = 60
-        monkeypatch.setattr(watch_stream.websockets, "connect", connect_returning(FakeSocket()))
+        slept: list[float] = []
+
+        class Drops(FakeSocket):
+            async def recv(self):
+                stream._up_since = datetime.now(UTC) - timedelta(seconds=uptime_s)
+                raise ConnectionError("socket dropped")
+
+        monkeypatch.setattr(watch_stream.websockets, "connect", connect_returning(Drops(), Drops(), Drops()))
+
+        async def record(seconds):
+            slept.append(seconds)
+            if len(slept) == len(waits):
+                stream.stop()
+
+        monkeypatch.setattr(stream, "_sleep", record)
+
+        asyncio.run(asyncio.wait_for(stream.run(), timeout=5))
+
+        assert slept == waits
+
+    def test_the_token_is_sent_as_a_header_and_not_in_the_address(self, sessions, monkeypatch, ctx):
+        ctx.plex.token = "made-up-token"
+        ctx.plex.notification_socket_url.return_value = "ws://plex.invalid/:/websockets/notifications"
+        seen: list[tuple] = []
+        socket = FakeSocket()
+
+        def connect(*args, **kwargs):
+            seen.append((args, kwargs))
+            return socket
+
+        monkeypatch.setattr(watch_stream.websockets, "connect", connect)
+        stream = WatchStream(sessions, lambda **kw: ctx)
 
         async def scenario():
             task = asyncio.ensure_future(stream.run())
-            await until(lambda: stream._delay == 5)
+            await until(lambda: socket.idle)
             stream.stop()
             await asyncio.wait_for(task, timeout=2)
 
         asyncio.run(scenario())
 
-        assert stream._delay == 5
+        args, kwargs = seen[0]
+        assert kwargs["additional_headers"] == {"X-Plex-Token": "made-up-token"}
+        assert "made-up-token" not in str(args)
+
+    def test_a_reconnect_ends_the_old_sessions_and_forgets_who_held_each_key(self, sessions, monkeypatch, ctx):
+        """A restarted PMS numbers its sessions from the start again, and may not answer
+        `/status/sessions` yet. The cached answer names whoever held the key before."""
+        frame = json.dumps(
+            {"NotificationContainer": {"type": "playing", "PlaySessionStateNotification": [playing(offset=1000)]}}
+        )
+        stream = WatchStream(sessions, lambda **kw: ctx)
+
+        class ThenRestarts(FakeSocket):
+            async def recv(self):
+                if self.sent:
+                    stream._live["556"].started_at -= timedelta(minutes=30)
+                    ctx.plex.active_sessions.side_effect = ConnectionError("still booting")
+                    raise ConnectionError("socket dropped")
+                return await super().recv()
+
+        after = FakeSocket([frame])
+        monkeypatch.setattr(watch_stream.websockets, "connect", connect_returning(ThenRestarts([frame]), after))
+
+        async def instant(_seconds):
+            await asyncio.sleep(0)
+
+        monkeypatch.setattr(stream, "_sleep", instant)
+        tracked_after: list[dict] = []
+
+        async def scenario():
+            task = asyncio.ensure_future(stream.run())
+            await until(lambda: after.idle)
+            tracked_after.append(dict(stream._live))
+            stream.stop()
+            await asyncio.wait_for(task, timeout=3)
+
+        asyncio.run(scenario())
+
+        assert tracked_after == [{}], "the new play must not be credited to the previous account"
+        with sessions() as s:
+            assert [(r.plex_account_id, r.end_reason) for r in s.query(WatchSession).all()] == [(99, "replaced")]
 
     def test_a_malformed_frame_really_does_not_break_the_listener(self, sessions, monkeypatch, ctx):
         """Through the socket this time. `int(event["ratingKey"])` on a path-shaped value raised out
@@ -744,16 +822,6 @@ class TestHealthWritesStayOffTheEventLoop:
 
         assert seen["thread"].startswith("watch-stream"), f"ran on {seen['thread']}"
         assert seen["thread"] != seen["loop"], "the write must not be on the loop's thread"
-
-    def test_the_backoff_reset_is_immediate_and_not_deferred(self, sessions):
-        """`_delay` is a field assignment and must take effect before the next drop, so it stays
-        inline even though the write beside it does not."""
-        from shortlist.server.services.watch_stream import WatchStream
-
-        stream = WatchStream(sessions, lambda **_: None)
-        stream._delay = 120
-        asyncio.run(stream._mark_connected())
-        assert stream._delay == 5
 
 
 class TestAFlappingSocketStillRaisesTheAlarm:
@@ -1488,3 +1556,128 @@ class TestTheWakeKnowsWhenNotToFire:
         stream._flush(stream._live["556"])  # must not raise
 
         assert woken == []
+
+
+class TestWhatIsRefreshedOnATimer:
+    def test_progress_is_written_once_the_flush_interval_has_passed(self, sessions, ctx):
+        stream = WatchStream(sessions, MagicMock())
+        run(stream._on_playing(ctx, playing(offset=1000)))
+        stream._live["556"].flushed_at -= watch_stream.FLUSH_EVERY
+
+        run(stream._on_playing(ctx, playing(offset=2000)))
+
+        with sessions() as s:
+            assert s.query(WatchSession).one().max_offset_ms == 2000
+
+    def test_the_session_list_is_read_again_once_it_is_old(self, sessions, ctx):
+        stream = WatchStream(sessions, MagicMock())
+        run(stream._on_playing(ctx, playing(offset=1000)))
+        stream._snapshot_at -= watch_stream.SESSION_CACHE_TTL
+        stream._live.clear()
+
+        run(stream._on_playing(ctx, playing(offset=1000)))
+
+        assert ctx.plex.active_sessions.call_count == 2
+
+
+def _commits_fail(sessions, times: int) -> None:
+    """Make the next `times` commits raise as a held SQLite writer does."""
+    left = {"n": times}
+
+    def fail(_session):
+        if left["n"]:
+            left["n"] -= 1
+            raise OperationalError("database is locked", None, Exception())
+
+    event.listen(sessions, "before_commit", fail)
+
+
+class TestClosingWhileTheDatabaseIsBusy:
+    def _watching(self, sessions, ctx, *, saved: bool) -> WatchStream:
+        stream = WatchStream(sessions, MagicMock())
+        run(stream._on_playing(ctx, playing(offset=1000)))
+        live = stream._live["556"]
+        live.started_at -= timedelta(minutes=30)
+        if saved:
+            stream._flush(live)
+        live.max_offset_ms = 900_000
+        return stream
+
+    @pytest.mark.parametrize("saved", [True, False], ids=["stored-session", "new-session"])
+    def test_one_failed_commit_loses_nothing(self, sessions, ctx, saved: bool):
+        stream = self._watching(sessions, ctx, saved=saved)
+        _commits_fail(sessions, 1)
+
+        stream._close("556", stream._live["556"], "stopped")
+
+        with sessions() as s:
+            row = s.query(WatchSession).one()
+            assert (row.max_offset_ms, row.end_reason) == (900_000, "stopped")
+            assert row.ended_at is not None
+
+    def test_a_session_that_could_not_be_closed_is_ended_by_the_sweep(self, sessions, ctx):
+        stream = self._watching(sessions, ctx, saved=True)
+        _commits_fail(sessions, 2)
+        stream._close("556", stream._live["556"], "stopped")
+        with sessions() as s:
+            row = s.query(WatchSession).one()
+            assert row.ended_at is None
+            row.last_seen_at -= watch_stream.SESSION_TIMEOUT
+            s.query(Job).delete()
+            s.commit()
+
+        run(stream._housekeep(ctx))
+
+        with sessions() as s:
+            row = s.query(WatchSession).one()
+            assert (row.ended_at, row.end_reason) == (row.last_seen_at, "orphaned")
+            assert s.query(Job).filter_by(kind="watch.reconcile").count() == 1
+
+    def test_the_sweep_leaves_tracked_and_recent_sessions_and_runs_at_most_once_an_interval(self, sessions, ctx):
+        stream = self._watching(sessions, ctx, saved=True)
+        long_ago = datetime.now(UTC) - watch_stream.SESSION_TIMEOUT * 2
+
+        def stored(session_key: str, last_seen: datetime) -> None:
+            with sessions() as s:
+                s.add(
+                    WatchSession(
+                        plex_account_id=99,
+                        session_key=session_key,
+                        rating_key=1,
+                        media_type="movie",
+                        started_at=long_ago,
+                        last_seen_at=last_seen,
+                        max_offset_ms=1,
+                    )
+                )
+                s.commit()
+
+        with sessions() as s:
+            s.query(WatchSession).one().last_seen_at = long_ago  # stale on disk, still tracked in memory
+            s.commit()
+        stored("recent", datetime.now(UTC))
+
+        run(stream._housekeep(ctx))
+        stored("abandoned", long_ago)
+        run(stream._housekeep(ctx))
+
+        with sessions() as s:
+            assert [r.ended_at for r in s.query(WatchSession).all()] == [None, None, None]
+
+
+class TestAFailureInOurOwnCodeIsVisible:
+    def test_an_unexpected_error_is_logged_as_an_error_once_and_a_bad_frame_stays_quiet(
+        self, sessions, ctx, monkeypatch
+    ):
+        logged: list[tuple[str, str]] = []
+        monkeypatch.setattr(watch_stream, "log_failure", lambda what, error, level: logged.append((what, level)))
+        stream = WatchStream(sessions, MagicMock())
+        frame = json.dumps(
+            {"NotificationContainer": {"type": "playing", "PlaySessionStateNotification": [playing(offset=1)]}}
+        )
+
+        for error in (AttributeError("no such thing"), AttributeError("no such thing"), ValueError("bad frame")):
+            monkeypatch.setattr(stream, "_on_playing", AsyncMock(side_effect=error))
+            run(stream._on_message(ctx, frame))
+
+        assert [level for _what, level in logged] == ["ERROR", "DEBUG", "DEBUG"]
