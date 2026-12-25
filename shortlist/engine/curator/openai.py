@@ -12,7 +12,12 @@ from shortlist.engine.curator.base import (
     parse_web_titles,
 )
 from shortlist.engine.models import UserProfile
-from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, provider_call
+from shortlist.engine.provider_calls import (
+    PROVIDER_MAX_RETRIES,
+    ProviderCall,
+    ProviderCallControls,
+    provider_call,
+)
 from shortlist.engine.taste import TastePrompt
 from shortlist.engine.web_guidance import Guidance
 
@@ -103,7 +108,7 @@ class OpenAICurator(ThreadLocalTokenCounts):
         model: str = DEFAULT_MODEL,
         timeout: float = 60.0,
         base_url: str | None = None,
-        max_retries: int = 2,
+        max_retries: int = PROVIDER_MAX_RETRIES,
         follow_redirects: bool = True,
         provider_controls: ProviderCallControls | None = None,
     ):

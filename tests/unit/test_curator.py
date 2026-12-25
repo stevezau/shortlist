@@ -16,6 +16,7 @@ from unittest.mock import MagicMock
 
 import httpx
 import pytest
+import respx
 
 from shortlist.engine.curator import NullCurator, make_curator
 from shortlist.engine.curator import openai_compatible as openai_compatible_module
@@ -673,6 +674,35 @@ class TestOpenAICompatibleCurator:
         resolved = curator._send_model()
 
         assert resolved == "nomic-embed-text"  # nothing chat-capable — sends the only model there is
+
+    @respx.mock
+    @pytest.mark.parametrize(("window", "warns"), [(8192, True), (16384, False)])
+    def test_ollama_warns_for_any_window_below_the_size_it_tells_the_owner_to_set(self, window, warns):
+        # The largest AI web search prompt plus its reply is about 10,000 tokens, so 8,192 does not fit it.
+        root = "http://ollama.test:11434"
+        running = _load("ollama_api_ps.json")
+        running["models"][0]["context_length"] = window
+        respx.get(f"{root}/api/version").respond(json=_load("ollama_api_version.json"))
+        respx.get(f"{root}/api/ps").respond(json=running)
+
+        warning = openai_compatible_module.ollama_context_warning(f"{root}/v1", running["models"][0]["name"])
+
+        assert (warning is not None) is warns
+        if warns:
+            assert "8,192" in warning and "about 10,000" in warning and "OLLAMA_CONTEXT_LENGTH=16384" in warning
+
+
+@pytest.mark.parametrize(
+    ("provider", "kwargs"),
+    [
+        ("openai", {"api_key": "sk-test"}),
+        ("anthropic", {"api_key": "sk-ant-test"}),
+        ("openai_compatible", {"base_url": "http://localhost:11434/v1"}),
+    ],
+)
+def test_a_stalled_paid_request_is_sent_twice_at_most(provider, kwargs):
+    # The SDKs re-send a timed-out request, so each retry is another full wait and maybe another bill.
+    assert make_curator(provider, **kwargs)._client.max_retries == 1
 
 
 class TestGoogleCurator:

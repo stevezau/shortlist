@@ -11,6 +11,7 @@ from shortlist.engine.curator.base import (
 )
 from shortlist.engine.models import UserProfile
 from shortlist.engine.provider_calls import (
+    PROVIDER_MAX_RETRIES,
     ProviderCall,
     ProviderCallControls,
     ProviderCallRefused,
@@ -60,7 +61,7 @@ class GoogleCurator(ThreadLocalTokenCounts):
         api_key: str,
         model: str = DEFAULT_MODEL,
         timeout: float = 60.0,
-        max_retries: int = 1,
+        max_retries: int = PROVIDER_MAX_RETRIES,
         base_url: str | None = None,
         follow_redirects: bool = True,
         provider_controls: ProviderCallControls | None = None,
@@ -74,8 +75,8 @@ class GoogleCurator(ThreadLocalTokenCounts):
         # google-genai's HttpOptions.timeout is in MILLISECONDS; without this the constructor's
         # timeout was silently dropped, so a stalled Gemini call was bounded only by the SDK default.
         #
-        # `retry_options` matches what the Anthropic and OpenAI SDKs do for us (`max_retries=2`) and
-        # what `http_retry` does for every other service: a 429 or a 5xx is a blip, not an answer, so
+        # `retry_options` does what the Anthropic and OpenAI SDKs do for us
+        # (`PROVIDER_MAX_RETRIES`): a 429 or a 5xx is a blip, not an answer, so
         # it is retried with exponential backoff rather than losing the call. Without it this was the
         # one provider with no retry at all — the SDK default does not cover rate limits.
         self._client = genai.Client(
@@ -90,7 +91,7 @@ class GoogleCurator(ThreadLocalTokenCounts):
                 ),
                 "timeout": int(timeout * 1000),
                 "retry_options": {
-                    # TWO attempts. google-genai retries httpx timeouts UNCONDITIONALLY, regardless
+                    # TWO attempts by default. google-genai retries httpx timeouts UNCONDITIONALLY, regardless
                     # of `http_status_codes`, so every extra attempt multiplies the wall clock the
                     # `timeout` above exists to bound — and `recommend_web` can call this twice when
                     # a model rejects the schema. Three made a stalled call ~368s per person.

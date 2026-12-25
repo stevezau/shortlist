@@ -18,7 +18,11 @@ import httpx
 from loguru import logger
 
 from shortlist.engine.curator.openai import DEFAULT_MODEL, OpenAICurator
-from shortlist.engine.provider_calls import ProviderCallControls, ProviderCallRefused
+from shortlist.engine.provider_calls import (
+    PROVIDER_MAX_RETRIES,
+    ProviderCallControls,
+    ProviderCallRefused,
+)
 
 
 def normalize_base_url(url: str) -> str:
@@ -49,9 +53,10 @@ def _is_embedding_model(name: str) -> bool:
     return any(hint in lowered for hint in _EMBEDDING_HINTS)
 
 
-#: Shortlist's AI web-search prompts run ~3-5k tokens; below this an Ollama server truncates them.
-_MIN_OLLAMA_CONTEXT = 8192
-OLLAMA_CONTEXT_FIX = "set OLLAMA_CONTEXT_LENGTH=16384 on the Ollama server"
+#: The largest AI web search prompt (40 results of 800 characters) plus its reply is about 10,000 tokens, so this is
+#: both the window the owner is told to set and the one a smaller window is warned against.
+_MIN_OLLAMA_CONTEXT = 16384
+OLLAMA_CONTEXT_FIX = f"set OLLAMA_CONTEXT_LENGTH={_MIN_OLLAMA_CONTEXT} on the Ollama server"
 
 
 def ollama_context_warning(base_url: str, model: str) -> str | None:
@@ -77,8 +82,8 @@ def ollama_context_warning(base_url: str, model: str) -> str | None:
                 context = entry.get("context_length")
                 if isinstance(context, int) and 0 < context < _MIN_OLLAMA_CONTEXT:
                     return (
-                        f"Ollama's context window is {context:,} tokens; Shortlist's AI web search needs about "
-                        f"6,000+. {OLLAMA_CONTEXT_FIX[0].upper()}{OLLAMA_CONTEXT_FIX[1:]}."
+                        f"Ollama's context window is {context:,} tokens; Shortlist's AI web search can need "
+                        f"about 10,000. {OLLAMA_CONTEXT_FIX[0].upper()}{OLLAMA_CONTEXT_FIX[1:]}."
                     )
     except (httpx.HTTPError, ValueError, AttributeError) as e:
         logger.debug("could not read the Ollama context window ({})", type(e).__name__)
@@ -97,7 +102,7 @@ class OpenAICompatibleCurator(OpenAICurator):
         api_key: str = "",
         model: str = DEFAULT_MODEL,
         timeout: float = 300.0,
-        max_retries: int = 2,
+        max_retries: int = PROVIDER_MAX_RETRIES,
         follow_redirects: bool = True,
         provider_controls: ProviderCallControls | None = None,
     ):

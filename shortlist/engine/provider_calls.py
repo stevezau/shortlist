@@ -20,6 +20,11 @@ class ProviderCall:
     native_tool_uses: int | None = None
 
 
+#: Retries the provider SDKs make on their own, so two attempts in all. They re-send a timed-out request, and each
+#: extra attempt is another full wait and maybe another bill (#198: one stalled call cost six requests and 360s).
+PROVIDER_MAX_RETRIES = 1
+
+
 ProviderCallGuard = Callable[[ProviderCall], AbstractContextManager[None]]
 
 
