@@ -2,6 +2,7 @@ import { ArrowUpDown, SlidersHorizontal } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { QueryBoundary } from "@/components/query-boundary";
 import {
@@ -34,7 +35,6 @@ import {
 import { RequestPager } from "@/components/requests/request-pager";
 import { readPageSize, savePageSize } from "@/lib/request-page-size";
 import { Button } from "@/components/ui/button";
-import { apiErrorMessage } from "@/lib/api";
 import { settingBool, settingString } from "@/lib/format";
 import { languageName } from "@/lib/request-language";
 import {
@@ -617,12 +617,7 @@ export function RequestsPage() {
                     )}
 
                     {active !== "waiting" && idsQuery.isError && (
-                      <p role="alert" className="text-sm text-destructive-text">
-                        {apiErrorMessage(
-                          idsQuery.error,
-                          "That didn't go through. Check the server log and try again.",
-                        )}
-                      </p>
+                      <MutationAlert error={idsQuery.error} fallback="That didn't go through. Check the server log and try again." />
                     )}
 
                     {!otherTab && <RequestPager

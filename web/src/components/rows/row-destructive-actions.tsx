@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Eraser, Trash2 } from "lucide-react";
 import { useState } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,7 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { api, apiErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import { useDeleteCollection } from "@/lib/queries";
 import type { Collection } from "@/lib/types";
 
@@ -112,12 +113,7 @@ export function RowDestructiveActions({
               out there is invisible to a screen reader and buried under the overlay for everyone
               else. The failure would look like a button that simply did nothing. */}
           {remove.isError && (
-            <p role="alert" className="text-sm text-destructive-text">
-              {apiErrorMessage(
-                remove.error,
-                "Couldn’t delete this row. Try again.",
-              )}
-            </p>
+            <MutationAlert error={remove.error} fallback="Couldn’t delete this row. Try again." />
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirmOpen(false)}>
@@ -181,12 +177,7 @@ export function RowDestructiveActions({
             </p>
           )}
           {(preview.isError || cleanup.isError) && (
-            <p role="alert" className="text-sm text-destructive-text">
-              {apiErrorMessage(
-                preview.error ?? cleanup.error,
-                "Couldn’t reach Plex. Try again.",
-              )}
-            </p>
+            <MutationAlert error={preview.error ?? cleanup.error} fallback="Couldn’t reach Plex. Try again." />
           )}
           <DialogFooter>
             <Button variant="outline" disabled={cleanup.isPending} onClick={() => setCleanupOpen(false)}>

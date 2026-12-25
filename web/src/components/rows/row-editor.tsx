@@ -3,6 +3,7 @@ import { ListChecks, Lock } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { AiRowSection } from "@/components/rows/ai-row-section";
 import { AiTryIt } from "@/components/rows/ai-try-it";
@@ -46,7 +47,6 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { RowSizeField } from "@/components/row-size-field";
-import { apiErrorMessage } from "@/lib/api";
 import { blankInput, hasUnsavedChanges, OVER_TIME_DEFAULTS, toInput } from "@/lib/collections";
 import { DEFAULT_ROW_SLUG } from "@/lib/constants";
 import { LIBRARY_NAME } from "@/lib/placeholders";
@@ -1124,7 +1124,7 @@ export function RowEditor({
                       </select>
                       {saveSettings.isPending && <p role="status" className="text-xs text-muted-foreground">Saving global rating source…</p>}
                       {saveSettings.isSuccess && <p role="status" className="text-xs text-success">Global rating source saved.</p>}
-                      {saveSettings.isError && <p role="alert" className="text-xs text-destructive-text">{apiErrorMessage(saveSettings.error, "Couldn’t save the global rating source. Try again.")}</p>}
+                      {saveSettings.isError && <MutationAlert error={saveSettings.error} fallback="Couldn’t save the global rating source. Try again." className="text-xs" />}
                       <p className="text-xs text-muted-foreground">
                         {ratingSource === "tmdb"
                           ? "IMDb, Trakt, Rotten Tomatoes and Metacritic scores come from MDBList (key in Settings → Connections). TMDB scores need no setup."
@@ -1387,14 +1387,10 @@ export function RowEditor({
             )}
 
             {save.isError && (
-              <p role="alert" className="text-sm text-destructive-text">
-                {apiErrorMessage(save.error, "Couldn’t save this row. Try again.")}
-              </p>
+              <MutationAlert error={save.error} fallback="Couldn’t save this row. Try again." />
             )}
             {saveTheme.isError && (
-              <p role="alert" className="text-sm text-destructive-text">
-                {apiErrorMessage(saveTheme.error, "Couldn’t save this row’s list. Try again.")}
-              </p>
+              <MutationAlert error={saveTheme.error} fallback="Couldn’t save this row’s list. Try again." />
             )}
             {aiBlocked && (
               <p role="status" className="text-sm text-warning">

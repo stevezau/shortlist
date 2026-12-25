@@ -9,7 +9,7 @@ import { EmptyState, QueryBoundary } from "@/components/query-boundary";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api, apiErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { encode, hasHome, hasLibrary } from "@/lib/placement";
 import {
@@ -931,10 +931,7 @@ export function TransferSteps() {
         )}
 
         {transfer.isError && (
-          <p role="alert" className="text-sm text-destructive-text">
-            Couldn&rsquo;t copy the watch history.{" "}
-            {apiErrorMessage(transfer.error, "Try again.")}
-          </p>
+          <MutationAlert error={transfer.error} lead="Couldn’t copy the watch history." fallback="Try again." />
         )}
       </Step>
     </div>

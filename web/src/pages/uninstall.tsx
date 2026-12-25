@@ -11,7 +11,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api, apiErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { groupCollections, groupTitles } from "@/lib/group-titles";
 import { useSSE } from "@/lib/sse";
@@ -308,12 +308,7 @@ export function UninstallPage() {
             )}
 
             {uninstall.isError && (
-              <p role="alert" className="text-sm text-destructive-text">
-                {apiErrorMessage(
-                  uninstall.error,
-                  "Uninstall failed. Some accounts may not have been restored. See the server log, then run the uninstall again to retry.",
-                )}
-              </p>
+              <MutationAlert error={uninstall.error} fallback="Uninstall failed. Some accounts may not have been restored. See the server log, then run the uninstall again to retry." />
             )}
 
             <div className="flex flex-wrap gap-2 pt-1">
