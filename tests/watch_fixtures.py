@@ -4,13 +4,22 @@ Call these at the simulated delivery boundary. Merely inserting a diagnostic run
 or pick does not establish that Plex received it.
 """
 
-from datetime import UTC
+from datetime import UTC, timedelta
 from types import SimpleNamespace
 
 from sqlalchemy import select
 
 from shortlist.engine.models import EngineConfig
-from shortlist.server.db.models import Collection, Delivery, PickRow, RowDeliverySnapshot, Run, RunSharedRow, User
+from shortlist.server.db.models import (
+    Collection,
+    Delivery,
+    PickRow,
+    RowDeliverySnapshot,
+    Run,
+    RunSharedRow,
+    User,
+    WatchSession,
+)
 
 
 def live_row(session, user_id, slug, library):
@@ -119,6 +128,25 @@ def _delivery(session, source, owner, slug, library, rating_key, when, picks, **
     for position, snapshot in enumerate(timeline):
         snapshot.ended_at = timeline[position + 1].delivered_at if position + 1 < len(timeline) else None
     return previous
+
+
+def watch_session(sessions, account, *, started, offset, rating_key=9001, duration=6_000_000):
+    with sessions() as s:
+        s.add(
+            WatchSession(
+                plex_account_id=account,
+                session_key=f"{account}-{started.timestamp()}",
+                rating_key=rating_key,
+                media_type="movie",
+                started_at=started,
+                last_seen_at=started + timedelta(minutes=10),
+                ended_at=started + timedelta(minutes=10),
+                max_offset_ms=offset,
+                duration_ms=duration,
+                end_reason="stopped",
+            )
+        )
+        s.commit()
 
 
 def watch_context(plex=None, history_source=None, *, config=None, concurrency=1, **extra):

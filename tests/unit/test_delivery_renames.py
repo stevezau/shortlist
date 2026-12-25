@@ -12,11 +12,19 @@ from plexapi.exceptions import BadRequest
 
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.delivery import render_row_name, row_marker
-from shortlist.engine.models import LABEL_PREFIX, EngineConfig, MediaType
+from shortlist.engine.models import LABEL_PREFIX, EngineConfig
 from tests.conftest import make_profile
 from tests.log_support import captured_messages
 from tests.plex_doubles import plex_client
-from tests.unit.delivery_support import _labelling_plex_mock, _section, deliver_rows, movies, picks, shows  # noqa: F401
+from tests.unit.delivery_support import (  # noqa: F401
+    _labelling_plex_mock,
+    _section,
+    deliver_rows,
+    delivery_plex,
+    movies,
+    picks,
+    shows,
+)
 
 
 class TestAConflictingRenameDoesNotTakeThePersonDown:
@@ -41,14 +49,6 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     # A NON-409 whose ratingKey happens to contain the digits. Five- and six-digit keys are normal
     # on a real server, so roughly one collection in three hundred can produce this.
     FIVE_HUNDRED_ON_A_409_KEY = "(500) internal_server_error; http://pms:32400/library/sections/2/all?id=40953&type=18"
-
-    def _plex(self, movies, shows):
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [movies, shows]
-        plex.sections_by_type.return_value = {MediaType.MOVIE: movies, MediaType.SHOW: shows}
-        plex.find_owned_collections.return_value = []
-        plex.matches_section.return_value = True
-        return _labelling_plex_mock(plex)
 
     def _existing(self, profile, raiser):
         existing = MagicMock()
@@ -310,7 +310,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     def test_the_row_still_gets_its_titles_when_plex_refuses_the_rename(
         self, engine_config: EngineConfig, movies, shows
     ):
-        plex = self._plex(movies, shows)
+        plex = delivery_plex(movies, shows)
         profile = make_profile()
         existing = self._existing(profile, Exception(self.CONFLICT))
         plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []
@@ -328,7 +328,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     def test_a_kept_name_is_what_the_run_reports(self, engine_config: EngineConfig, movies, shows):
         """The run page and the ledger reported the name Plex refused, so that server's run pages showed four
         rows under names they did not have, and the reconcile looks a `{top_seed}` row up by that title."""
-        plex = self._plex(movies, shows)
+        plex = delivery_plex(movies, shows)
         profile = make_profile()
         existing = self._existing(profile, Exception(self.CONFLICT))
         plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []
@@ -342,7 +342,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     def test_a_rebuild_that_fails_to_create_updates_the_old_row_under_its_old_name(
         self, engine_config: EngineConfig, movies, shows
     ):
-        plex = self._plex(movies, shows)
+        plex = delivery_plex(movies, shows)
         profile = make_profile()
         existing = self._existing(profile, Exception(self.CONFLICT))
         plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []
@@ -358,7 +358,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     def test_a_rebuild_replaces_the_old_row_with_one_under_the_twins_name(
         self, engine_config: EngineConfig, movies, shows
     ):
-        plex = self._plex(movies, shows)
+        plex = delivery_plex(movies, shows)
         profile = make_profile()
         existing = self._existing(profile, Exception(self.CONFLICT))
         plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []
@@ -379,7 +379,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         """The cell a substring match gets wrong. `"409" in str(exc)` matched the collection's own
         ratingKey, so a 500 on key 40953 was swallowed AND logged as a title collision — a real
         failure reported as a benign one, in the log line an operator would go on to trust."""
-        plex = self._plex(movies, shows)
+        plex = delivery_plex(movies, shows)
         profile = make_profile()
         existing = self._existing(profile, Exception(self.FIVE_HUNDRED_ON_A_409_KEY))
         plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []
@@ -390,7 +390,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     def test_any_other_plex_error_still_propagates(self, engine_config: EngineConfig, movies, shows):
         """Only the title collision is survivable. Swallowing everything would hide a dead server,
         an expired token or a refused write behind a row that merely looks slightly stale."""
-        plex = self._plex(movies, shows)
+        plex = delivery_plex(movies, shows)
         profile = make_profile()
         existing = self._existing(profile, Exception("(401) unauthorized; http://pms:32400/x"))
         plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []

@@ -1785,7 +1785,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
             # The real shape: `place_rows` NAMES the anchors it refused, so the audit can report each
             # one on its own. It used to return for the whole library on the first bad anchor.
             ctx.plex.place_rows.return_value = placement(
-                anchor="Archive 2019",
+                anchor="top",
                 moved=[],
                 repositioned=0,
                 skipped=True,
