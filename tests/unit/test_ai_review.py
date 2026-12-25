@@ -453,6 +453,14 @@ class TestCommand:
 
         assert {"Read(//proc/**)", "Grep(//proc/**)", "Glob(//proc/**)", "Read(//etc/**)"} <= deny
 
+    def test_the_read_limits_were_checked_on_the_cli_version_ci_installs(self):
+        # A failure here means the pin moved: repeat the two checks described above REVIEWER_SETTINGS on the new
+        # version, then update CLI_CHECKED_VERSION.
+        package = Path(ai_review.__file__).parents[1] / ".github" / "issue-bot" / "package.json"
+        pinned = json.loads(package.read_text(encoding="utf-8"))["dependencies"]["@anthropic-ai/claude-code"]
+
+        assert pinned == ai_review.CLI_CHECKED_VERSION
+
     def test_the_model_comes_from_the_agent_file(self, tmp_path):
         agent = tmp_path / "docs-review.md"
         agent.write_text("---\nname: docs-review\nmodel: haiku\ntools:\n  - Read\n---\n\n# Docs review\n\nBody.\n")

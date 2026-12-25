@@ -1,4 +1,4 @@
-# Docker Hub upkeep — the two things the CI publish job deliberately doesn't do.
+# Docker Hub upkeep: the overview page, which the CI publish job deliberately doesn't sync.
 #
 # CI's `docker` job pushes :dev on every dev push and :latest/:X.Y.Z on every v* tag, to BOTH
 # registries, from one build, so every tag is already mirrored. What it can't do is update the

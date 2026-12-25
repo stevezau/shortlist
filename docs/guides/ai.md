@@ -16,6 +16,8 @@ AI is used in three places, each optional:
 - An [AI row](#an-ai-row) has AI write its list of titles, and can ask for a new theme every few days.
 - An [AI image poster](rows/placement.md#row-posters) has your AI provider draw a row's artwork.
 
+With the provider set to **None**, all three are off, except that AI web search still runs through Exa.
+
 Gathering candidates, ranking them and writing the "why" under each pick all run in code, with no
 per-token cost.
 

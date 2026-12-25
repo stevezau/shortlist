@@ -60,13 +60,16 @@ is where this codebase's recurring bug lives.
      account's label must not take everyone else's rows off Home.
    - Lost writes: PMS applies a filter change only when plex.tv pushes it a notice, and a write a few seconds after
      the previous one gets none (stored on plex.tv, never applied). Every filter-write pass ends with a flush
-     (`filter_flush`): wait out the gap, then re-send one written account's filter unchanged.
+     (`filter_flush`): wait out the gap, then re-send one written account's filter unchanged. That a flush is owed
+     is recorded durably before the write and cleared only by a flush; a pass that starts owing flushes before it
+     promotes.
    - Group excludes earn credit (let a person label be left out or trimmed) only from a check on the server: a
      sentinel collection absent from that account's own collections listing while present for the owner, recorded
      per account and code. plex.tv's copy of a filter never earns credit, and neither does the write that adds them.
    - The trim is the second write that widens what an account sees. It removes only person labels the account's
      verified group excludes cover, only on a run after the one that verified them, one canary account first, then
-     the rest; after a flush and the apply wait it lists as each trimmed account, and any other person's row in
+     the rest. The account's record is deleted before the write and stored again only after a clean check; after
+     a flush and the apply wait it lists as each trimmed account, and any other person's row in
      view is put back, re-checked, and clears that account's record. The merge never removes a covered person label.
    - Presence is not proof. Every "is this row hidden" check asks `unenforced_excludes`, never "is the label in
      the string".
