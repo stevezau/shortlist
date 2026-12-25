@@ -95,7 +95,8 @@ def seed_pending(sessions, n: int) -> None:
 
 
 def assert_names_nobody(item: dict) -> None:
-    text = f"{item['title']} {item['body']}".lower()
+    """Searches the body that is POSTed, so a name in any field that leaves the server fails."""
+    text = json.dumps(notify.webhook_body(item)).lower()
     assert "sarah" not in text and "mike" not in text, item
 
 
@@ -139,7 +140,8 @@ class TestRunEvents:
     )
     def test_each_outcome_is_its_own_event(self, seeded_sessions, secrets, status, stats, event):
         configure(seeded_sessions, secrets, events=ALL_EVENTS)
-        notify.enqueue_run_outcome(seeded_sessions, make_run(seeded_sessions, status=status, stats=stats))
+        named = stats | {"unhideable_rows": {"sarah": [1]}, "filters_not_enforced": {"mike": [2]}}
+        notify.enqueue_run_outcome(seeded_sessions, make_run(seeded_sessions, status=status, stats=named))
         assert events_queued(seeded_sessions) == [event]
         assert_names_nobody(queued(seeded_sessions)[0])
 
@@ -316,6 +318,7 @@ class TestJobEvents:
             session.commit()
         notify.enqueue_job_event(seeded_sessions, job_id, "job.finished")
         notify.enqueue_job_event(seeded_sessions, job_id, "job.failed")
+        assert events_queued(seeded_sessions) == ["job.finished", "job.failed"]
         for item in queued(seeded_sessions):
             assert_names_nobody(item)
 

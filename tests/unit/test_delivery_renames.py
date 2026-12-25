@@ -190,7 +190,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
 
     def test_a_rename_plex_accepts_updates_the_cached_title(self, movies):
         """plexapi's `editTitle` does not, and the run's collection cache keeps the object: a later lookup
-        in the same run would see the old name (architecture review 2026-09-14)."""
+        in the same run would see the old name."""
         plex = plex_mock()
         profile = make_profile()
         collection = MagicMock()

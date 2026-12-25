@@ -5,25 +5,20 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.db.models import Collection, RowDeliverySnapshot, Run, RunSharedRow
 from shortlist.server.services.report_service import row_effectiveness
-from tests.db_helpers import create_schema, disposing_engine
 
 NOW = datetime(2026, 10, 7, 17, 33, 3, tzinfo=UTC)
 
 
 @pytest.fixture
-def sessions():
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        factory = sessionmaker(engine)
-        with factory() as session:
-            session.add(Collection(slug="shared", name="Shared", enabled=True, build="shared"))
-            session.commit()
-        yield factory
+def sessions(sessions: sessionmaker):
+    with sessions() as session:
+        session.add(Collection(slug="shared", name="Shared", enabled=True, build="shared"))
+        session.commit()
+    yield sessions
 
 
 def _shared_run(

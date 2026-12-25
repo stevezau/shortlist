@@ -1841,9 +1841,8 @@ class TestUserPickOutcomes:
         assert client.get(f"/api/users/{uid}/outcomes").json() == []
 
     def test_it_returns_only_THIS_person(self, client: TestClient):
-        """The gate that matters. Deleting the user filter left every test here green (mutation
-        audit 2026-08-25) because they all used a single person — so the endpoint could have served
-        the whole server's watch history on one person's page with nothing to catch it."""
+        """The gate that matters. With one person seeded, an endpoint that dropped its user filter would
+        still pass, and would serve the whole server's watch history on one person's page."""
         users = client.get("/api/users").json()
         mine, theirs = users[0]["id"], users[1]["id"]
         settled = datetime.now(UTC) - timedelta(days=3)

@@ -1150,9 +1150,8 @@ class TestAPartialWatchIsNotLostToOneSlowWrite:
 
 class TestPlexReusesSessionKeys:
     """`sessionKey` is not unique over time — Plex recycles a number once that session ends. Two
-    guards keep a recycled key from feeding the previous title's tally, and the audit of 2026-08-24
-    found NEITHER of them pinned: both could be deleted with the whole suite green, because every
-    fixture here sends one rating key and one snapshot that always agrees with it.
+    guards keep a recycled key from feeding the previous title's tally, and only a test that reuses a key
+    can see them: every other fixture here sends one rating key and one snapshot that agrees with it.
     """
 
     def test_a_recycled_key_playing_a_different_title_is_not_fed_to_the_old_session(self, sessions, ctx):

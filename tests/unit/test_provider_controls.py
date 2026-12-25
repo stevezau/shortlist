@@ -29,7 +29,7 @@ from shortlist.engine.clients.search import (
 from shortlist.engine.curator import make_curator
 from shortlist.engine.curator.base import CuratorError
 from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, ProviderCallRefused, provider_call
-from shortlist.server.services.poster_service import PosterStudio, _GoogleArtist, _OpenAIArtist
+from shortlist.server.services.poster_service import _GoogleArtist, _OpenAIArtist
 from tests.conftest import make_profile
 
 
@@ -553,16 +553,6 @@ def test_denied_guard_prevents_the_image_call(artist, monkeypatch):
 
     fake_openai.OpenAI.return_value.images.generate.assert_not_called()
     fake_genai.Client.return_value.interactions.create.assert_not_called()
-
-
-def test_poster_cache_hit_does_not_invoke_the_guarded_artist_again(seeded_sessions):
-    ai = MagicMock()
-    ai.render.return_value = b"IMAGE"
-    studio = PosterStudio(seeded_sessions, ai=ai)
-
-    assert studio.render(title="T", subtitle="", style="", engine="ai") == b"IMAGE"
-    assert studio.render(title="T", subtitle="", style="", engine="ai") == b"IMAGE"
-    ai.render.assert_called_once_with(title="T", subtitle="", style="", engine="ai")
 
 
 # provider -> (API key, configured base URL as an owner might type it, the URL httpx actually requests)

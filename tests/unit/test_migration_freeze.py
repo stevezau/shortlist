@@ -430,7 +430,7 @@ def _revisions_built_by(source: str) -> set[str]:
     }
 
 
-def test_every_data_migration_is_named_in_a_test():
+def test_every_data_migration_has_a_test_that_starts_from_its_parent():
     """A migration that rewrites ROWS is invisible to every schema test in this repo.
 
     `0032` was a no-op on every real database on the day it was written — it compared the whole

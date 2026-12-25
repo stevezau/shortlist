@@ -49,15 +49,12 @@ class TestIsFinished:
         (a re-scanned library, a bulk mark), and `>=` must not turn that into 'unfinished'."""
         assert watched_item(MediaType.SHOW, viewed=14, leaf=12).is_finished is True
 
-    @pytest.mark.parametrize("viewed", [1, 2, 3, 11])
-    def test_a_series_short_of_its_last_episode_is_not_finished(self, viewed):
+    @pytest.mark.parametrize(("viewed", "leaf"), [(1, 12), (2, 12), (3, 12), (11, 12), (1, 176)])
+    def test_a_series_short_of_its_last_episode_is_not_finished(self, viewed, leaf):
         """3 of 12 is the case the engine calls 'already seen' (its bar is min(80%, max(3, 15%))).
-        Reporting deliberately disagrees: 'engaged enough not to re-recommend' is not 'finished'."""
-        assert watched_item(MediaType.SHOW, viewed=viewed, leaf=12).is_finished is False
-
-    def test_the_one_episode_case_that_plex_itself_calls_watched(self):
-        """`unwatched=0` returns a series from its first episode — the whole reason this exists."""
-        assert watched_item(MediaType.SHOW, viewed=1, leaf=176).is_finished is False
+        Reporting deliberately disagrees: 'engaged enough not to re-recommend' is not 'finished'. 1 of 176
+        is what `unwatched=0` returns a series for: Plex lists it from its first episode."""
+        assert watched_item(MediaType.SHOW, viewed=viewed, leaf=leaf).is_finished is False
 
     @pytest.mark.parametrize("leaf", [None, 0])
     def test_a_series_with_no_known_episode_total_is_not_finished(self, leaf):

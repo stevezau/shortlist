@@ -1158,10 +1158,9 @@ class TestStoppingPlaybackCreditsImmediately:
     def test_the_full_pass_does_not_zero_a_depth_for_a_profile_it_did_not_read(self, world):
         """The SAME rule on the other function, which is where it can actually be got wrong.
 
-        The test above covers `reconcile_from_events`, which never touches `history_depth` at all —
-        so the guard inside `reconcile_watched` (`if profile.history or "history_depth" not in
-        prefs`) could be replaced with `if True:` and nothing failed (audit 2026-08-24). That
-        replacement reintroduces verbatim the bug the function's own docstring says the line fixes:
+        The test above covers `reconcile_from_events`, which never touches `history_depth` at all, so
+        it cannot see the guard inside `reconcile_watched` (`if profile.history or "history_depth" not
+        in prefs`). Without that guard
         a SCOPED run leaves every out-of-scope profile with an empty history, and writing that over a
         real value makes the majority of the roster read "0 titles watched" on most nights.
         """
@@ -1460,8 +1459,6 @@ class TestOneSharedRowsAudienceNeverAnswersForAnother:
 class TestTheSharedPathHasTheSameGuardsAsThePersonalOne:
     """Three rules that ARE pinned on the personal path and were not on the shared one — an
     asymmetric pair is how a fix lands on half its cases, which is this codebase's most-repeated bug.
-
-    All three survived the mutation audit of 2026-08-24 with the whole suite green.
     """
 
     def _watched_to(self, world, percent: int, *, duration: int = 6_000_000):

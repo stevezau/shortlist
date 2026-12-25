@@ -2,29 +2,22 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 
 import pytest
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.db.models import PickRow, SharedRowWatch, User, WatchSession
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services import report_service
 from shortlist.server.services.report_service import engagement, resolve_outcomes
-from tests.db_helpers import disposing_engine
 
 
 @pytest.fixture
-def sessions(tmp_path: Path) -> Iterator[sessionmaker]:
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        factory = make_session_factory(engine)
-        with factory() as session:
-            session.add(User(id=1, plex_account_id=100, username="sarah", slug="sarah", user_type="shared"))
-            session.commit()
-        yield factory
+def sessions(seeded_sessions: sessionmaker):
+    with seeded_sessions() as session:
+        session.add(User(id=1, plex_account_id=100, username="sarah", slug="sarah", user_type="shared"))
+        session.commit()
+    yield seeded_sessions
 
 
 def _pick(tmdb_id: int, *, created: datetime, **fields) -> PickRow:

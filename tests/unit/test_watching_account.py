@@ -824,7 +824,7 @@ class TestDatesWhenThereIsNoPlayLog:
 
 
 class TestAPartialReadNeverDeletes:
-    """The most dangerous shape in the feature, found by reviewing rather than by a failure.
+    """The most dangerous shape in the feature, because nothing fails when it happens.
 
     `build_plan` treats the source as authoritative and REMOVES whatever it does not contain. A source
     read that quietly skipped a library — a 403, an unshared library, a token that lost access — would

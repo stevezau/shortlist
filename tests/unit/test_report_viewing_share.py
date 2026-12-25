@@ -11,28 +11,23 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.db.models import Collection, PickRow, SharedRowWatch, User, WatchedTitle
 from shortlist.server.services.report_service import effectiveness
-from tests.db_helpers import create_schema, disposing_engine
 
 NOW = datetime.now(UTC)
 
 
 @pytest.fixture
-def sessions():
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        factory = sessionmaker(engine)
-        with factory() as session:
-            session.add(User(id=1, plex_account_id=7, username="alex", slug="alex", enabled=True))
-            session.add(User(id=2, plex_account_id=8, username="sam", slug="sam", enabled=True))
-            session.add(User(id=3, plex_account_id=9, username="off", slug="off", enabled=False))
-            session.add(Collection(slug="picked", name="Picked for You", enabled=True))
-            session.commit()
-        yield factory
+def sessions(sessions: sessionmaker):
+    with sessions() as session:
+        session.add(User(id=1, plex_account_id=7, username="alex", slug="alex", enabled=True))
+        session.add(User(id=2, plex_account_id=8, username="sam", slug="sam", enabled=True))
+        session.add(User(id=3, plex_account_id=9, username="off", slug="off", enabled=False))
+        session.add(Collection(slug="picked", name="Picked for You", enabled=True))
+        session.commit()
+    yield sessions
 
 
 def watched(

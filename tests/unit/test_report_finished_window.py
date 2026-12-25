@@ -16,7 +16,6 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.db.models import Collection, PickRow, Run, SharedRowWatch, User, WatchSession
@@ -31,7 +30,6 @@ from shortlist.server.services.report_service import (
     row_effectiveness,
 )
 from tests.conftest import freeze_clock
-from tests.db_helpers import create_schema, disposing_engine
 
 # A fixed Saturday, away from New Year. The trend groups by Monday-based week, and counting a finish in the
 # week it happened instead of the week it was credited only shows if those two weeks differ for these offsets.
@@ -44,15 +42,12 @@ def _report_read_at_now(monkeypatch):
 
 
 @pytest.fixture
-def sessions():
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        factory = sessionmaker(engine)
-        with factory() as session:
-            session.add(User(id=1, plex_account_id=7, username="alex", slug="alex", enabled=True))
-            session.add(Collection(slug="picked", name="Picked for You", enabled=True))
-            session.commit()
-        yield factory
+def sessions(sessions: sessionmaker):
+    with sessions() as session:
+        session.add(User(id=1, plex_account_id=7, username="alex", slug="alex", enabled=True))
+        session.add(Collection(slug="picked", name="Picked for You", enabled=True))
+        session.commit()
+    yield sessions
 
 
 def seed(
