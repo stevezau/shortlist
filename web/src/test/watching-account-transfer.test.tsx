@@ -167,11 +167,12 @@ describe("TransferSteps with nothing to copy", () => {
   });
 
   it("says why the copy failed", async () => {
-    transferWatchHistory.mockRejectedValue(new ApiError(502, "Plex did not answer."));
+    transferWatchHistory.mockResolvedValue(result({ dry_run: true, marks: 3 }));
 
     renderSteps();
-    await userEvent.click(await screen.findByRole("radio", { name: /steve tv/i }));
-    await userEvent.click(screen.getByRole("button", { name: /^preview$/i }));
+    await previewOnto(/steve tv/i);
+    transferWatchHistory.mockRejectedValue(new ApiError(502, "Plex did not answer."));
+    await userEvent.click(screen.getByRole("button", { name: /copy my history across/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/couldn.t copy the watch history.*plex did not answer\./i);
   });
@@ -570,6 +571,63 @@ describe("TransferSteps keeps the undo reachable and correctly attributed", () =
 
     // One row failed, so exactly one message — not one under every snapshot.
     expect(await screen.findAllByText(/couldn.t undo it/i)).toHaveLength(1);
+  });
+});
+
+describe("TransferSteps tells queued work from a failure", () => {
+  const PENDING = {
+    id: 9,
+    user_id: 7,
+    username: "steve-tv",
+    taken_at: null,
+    entries: 412,
+    complete: true,
+  };
+  const BUSY = new ApiError(503, "Plex is busy. The change is queued and will finish on its own.", { queued: true });
+
+  it("says a queued copy is queued, not that it failed", async () => {
+    renderSteps();
+    transferWatchHistory.mockResolvedValue(result({ dry_run: true, marks: 3 }));
+    await previewOnto(/steve tv/i);
+    transferWatchHistory.mockRejectedValue(BUSY);
+    await userEvent.click(screen.getByRole("button", { name: /copy my history across/i }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Queued. Plex is busy, so the copy finishes on its own.");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("says a failed preview could not preview, not that it could not copy", async () => {
+    transferWatchHistory.mockRejectedValue(new ApiError(503, "Plex is busy. Try again in a few minutes."));
+
+    renderSteps();
+    await userEvent.click(await screen.findByRole("radio", { name: /steve tv/i }));
+    await userEvent.click(screen.getByRole("button", { name: /^preview$/i }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Couldn’t preview the copy. Plex is busy. Try again in a few minutes.");
+  });
+
+  it("says a queued undo is queued", async () => {
+    undoWatchTransfer.mockRejectedValue(BUSY);
+
+    renderSteps();
+    await transferOnto(/steve tv/i, result({ applied: 3, marks: 3, snapshot_id: 5 }));
+    await userEvent.click(await screen.findByRole("button", { name: /undo this/i }));
+
+    expect(await screen.findByText("Queued. Plex is busy, so the undo finishes on its own.")).toBeInTheDocument();
+    expect(screen.queryByText(/couldn.t undo it/i)).not.toBeInTheDocument();
+  });
+
+  it("shows a failed read of the undo list, with a retry that fetches it again", async () => {
+    listWatchSnapshots.mockRejectedValueOnce(new ApiError(500, "The database is locked."));
+    listWatchSnapshots.mockResolvedValue([PENDING]);
+
+    renderSteps();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Couldn’t load the copies you can undo. The database is locked.");
+    await userEvent.click(screen.getByRole("button", { name: /try again/i }));
+
+    expect(await screen.findByText(/an earlier copy can still be undone/i)).toBeInTheDocument();
   });
 });
 

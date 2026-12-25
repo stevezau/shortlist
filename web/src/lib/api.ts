@@ -119,11 +119,14 @@ import { basePath } from "./base-path";
  */
 export class ApiError extends Error {
   readonly status: number;
+  /** The server accepted the work and will finish it later, so this is not a failure. */
+  readonly queued: boolean;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, { queued = false }: { queued?: boolean } = {}) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.queued = queued;
   }
 }
 
@@ -172,6 +175,16 @@ function validationMessage(detail: unknown[]): string {
       return [field ? `${field}: ${msg}` : msg];
     })
     .join("; ");
+}
+
+/** Whether a refusal's body says the work is queued. Read from the body: a proxy sends 503 too. */
+async function saysQueued(response: Response): Promise<boolean> {
+  try {
+    const body: unknown = await response.clone().json();
+    return typeof body === "object" && body !== null && (body as Record<string, unknown>).queued === true;
+  } catch {
+    return false;
+  }
 }
 
 async function errorMessageFrom(response: Response): Promise<string> {
@@ -237,7 +250,8 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   }
 
   if (!response.ok) {
-    throw new ApiError(response.status, await errorMessageFrom(response));
+    const queued = await saysQueued(response);
+    throw new ApiError(response.status, await errorMessageFrom(response), { queued });
   }
   return response;
 }

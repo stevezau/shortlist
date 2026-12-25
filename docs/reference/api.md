@@ -121,6 +121,8 @@ Per-person, per-row settings. `recent_count` (1-25) overrides how many recent wa
 
 `POST /api/watching-account/undo {snapshot_id, dry_run?}` returns the shape of `/transfer`. It restores the watching account exactly as the transfer found it, counts and positions included. A second undo of the same snapshot is refused. Undo mirrors too, so it removes anything watched on that account since the copy: dry-run it and read `removals_preview`. It takes its own snapshot, so an undo is itself undoable.
 
+While a run is changing Plex, both calls answer `503`. A real copy or undo answers `{detail, queued: true}`: it is queued and finishes on its own. A dry run answers `{detail}`: send it again later.
+
 ## Privacy status
 
 ```
