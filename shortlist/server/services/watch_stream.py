@@ -391,7 +391,7 @@ class WatchStream:
         try:
             await self._in_pool(self.close_orphans)
         except Exception as e:
-            log_failure("watch-stream: could not close orphaned sessions — carrying on", e, "WARNING")
+            log_failure("watch-stream: could not close orphaned sessions; carrying on", e, "WARNING")
         while not self._stop.is_set():
             try:
                 ctx = await self._in_pool(lambda: self._build_context(dry_run=True, plex_only=True))
@@ -734,7 +734,7 @@ class WatchStream:
                 )
                 log_failure(
                     f"watch-stream: could not persist a {int(live.seconds)}s session for account "
-                    f"{live.account_id} — {lost}",
+                    f"{live.account_id}: {lost}",
                     e,
                     "WARNING",
                 )

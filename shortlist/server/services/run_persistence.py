@@ -988,7 +988,7 @@ def _queue_retention_prune(sessions: sessionmaker[Session]) -> None:
     try:
         jobs.enqueue(sessions, "maintenance.prune")
     except Exception as e:
-        log_failure("could not queue the retention prune — the next run will", e, "WARNING")
+        log_failure("could not queue the retention prune; the next run will", e, "WARNING")
 
 
 # Key prefixes nothing reads any more. Renaming a cache namespace strands every row under the old
