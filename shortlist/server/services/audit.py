@@ -97,6 +97,8 @@ PLEX_WRITE_SCOPES: frozenset[str] = frozenset(
         "run.hub_order",
         "run.hub_unplaced",
         "run.requests",
+        # Rows a restart left hidden, put on Home by the `run.promote` job.
+        "run.promote_after_restart",
         "collection.poster",
         "collection.build",
         "collection.audience",
