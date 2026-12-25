@@ -8,7 +8,6 @@ authoritative.
 
 from __future__ import annotations
 
-import ipaddress
 import os
 import sys
 from collections.abc import AsyncIterable, Mapping
@@ -20,19 +19,10 @@ import anyio
 from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 from mcp.server.stdio import stdio_server
 
+from shortlist.server.net_guard import is_loopback
+
 URL_ENV = "SHORTLIST_MCP_URL"
 CREDENTIAL_ENV = "SHORTLIST_MCP_CREDENTIAL"
-
-
-def _loopback(hostname: str | None) -> bool:
-    if hostname == "localhost":
-        return True
-    if hostname is None:
-        return False
-    try:
-        return ipaddress.ip_address(hostname).is_loopback
-    except ValueError:
-        return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,7 +48,7 @@ class BridgeSettings:
             raise ValueError(f"{URL_ENV} must not contain a query or fragment")
         if not parsed.path.endswith("/mcp"):
             raise ValueError(f"{URL_ENV} must end in /mcp")
-        if parsed.scheme == "http" and not _loopback(parsed.hostname):
+        if parsed.scheme == "http" and not is_loopback(parsed.hostname):
             raise ValueError(f"{URL_ENV} requires HTTPS outside loopback")
         if (
             not credential.startswith("shla_")
