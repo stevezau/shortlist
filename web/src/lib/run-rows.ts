@@ -1,4 +1,13 @@
 import { plural } from "@/lib/format";
+import {
+  LIBRARY_NAME,
+  PLACEHOLDER_EXACT,
+  PLACEHOLDER_SPLIT,
+  SEASON,
+  THEME,
+  TOP_SEED,
+  USER,
+} from "@/lib/placeholders";
 import type {
   RunDetail,
   RunPoolCost,
@@ -93,8 +102,17 @@ function asDecision(value: unknown): RowDecision | null {
     : null;
 }
 
+/** The placeholders a plain name can't simply drop, because they are often all the name there is. */
+const STAND_INS: Record<string, string> = { [SEASON]: "seasonal", [THEME]: "AI row" };
+
+/** Raise the first LETTER (an emoji prefix has none): a dropped or replaced leading placeholder leaves
+ *  what follows in lower case. */
+function capitaliseFirstLetter(name: string): string {
+  return name.replace(/^([^\p{L}]*)(\p{Ll})/u, (_, lead: string, letter: string) => lead + letter.toUpperCase());
+}
+
 /**
- * A row's own name, with its `{placeholder}` segments removed.
+ * A row's own name, without its placeholders.
  *
  * A row is configured as a TEMPLATE — `✨ {library_name} Picked for You` — and renders once per
  * library, so it has as many delivered titles as it has libraries. Using one of them as the row's
@@ -104,13 +122,24 @@ function asDecision(value: unknown): RowDecision | null {
  *
  * Rendering the raw template instead is no good either — a row that delivered nothing has no
  * rendered title anywhere, and `{library_name}` leaked onto the page. Stripping gives one stable
- * name for the row in every state.
+ * name for the row in every state. A season or theme name reads as a stand-in word, so a row named
+ * only by them never comes out blank. Only the engine's own tokens count: other braces are the
+ * owner's words and reach Plex as typed.
  */
 export function rowDisplayName(name: string): string {
-  return name
-    .replace(/\{[^}]*\}/g, " ")
+  let stoodIn = false;
+  const plain = name
+    .split(PLACEHOLDER_SPLIT)
+    .map((part) => {
+      if (!PLACEHOLDER_EXACT.test(part)) return part;
+      const word = STAND_INS[part];
+      stoodIn ||= word !== undefined;
+      return word ?? " ";
+    })
+    .join("")
     .replace(/\s+/g, " ")
     .trim();
+  return stoodIn ? capitaliseFirstLetter(plain) : plain;
 }
 
 /**
@@ -126,13 +155,10 @@ export function resolveRowName(
   known: { library?: string; topSeed?: string; user?: string } = {},
 ): string {
   const filled = template
-    .replaceAll("{library_name}", known.library ?? "")
-    .replaceAll("{top_seed}", known.topSeed ?? "…")
-    .replaceAll("{user}", known.user ?? "");
-  const name = rowDisplayName(filled);
-  // What a dropped leading `{library_name}` leaves behind starts in lower case; the first LETTER
-  // (an emoji prefix has none) is the one to raise.
-  return name.replace(/^([^\p{L}]*)(\p{Ll})/u, (_, lead: string, letter: string) => lead + letter.toUpperCase());
+    .replaceAll(LIBRARY_NAME, known.library ?? "")
+    .replaceAll(TOP_SEED, known.topSeed ?? "…")
+    .replaceAll(USER, known.user ?? "");
+  return capitaliseFirstLetter(rowDisplayName(filled));
 }
 
 /**

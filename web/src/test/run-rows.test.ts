@@ -78,6 +78,18 @@ describe("rowDisplayName", () => {
   });
 });
 
+describe("rowDisplayName with season, theme and the owner's own braces", () => {
+  it("never leaves an AI or seasonal row's name blank", () => {
+    expect(rowDisplayName("{theme_emoji} {theme}")).toBe("AI row");
+    expect(rowDisplayName("{season_emoji} {season} picks")).toBe("Seasonal picks");
+    expect(resolveRowName("{season_emoji} {season} picks")).toBe("Seasonal picks");
+  });
+
+  it("keeps braces that are not one of the engine's placeholders", () => {
+    expect(rowDisplayName("Best of {genre}")).toBe("Best of {genre}");
+  });
+});
+
 describe("resolveRowName", () => {
   it("fills the library and the lead seed where they are known", () => {
     expect(resolveRowName(CONFIG_NAMES.picked, { library: "Movies" })).toBe("✨ Movies Picked for You");
