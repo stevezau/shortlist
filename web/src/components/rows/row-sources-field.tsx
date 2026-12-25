@@ -1,9 +1,8 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Link } from "react-router";
 
 import { ErrorState } from "@/components/query-boundary";
 import { Segmented } from "@/components/segmented";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useSettings } from "@/lib/queries";
 import { SOURCES, sourceBlockedReason } from "@/lib/sources";
@@ -57,6 +56,7 @@ export function RowSourcesField({
   const settings = useSettings();
   // The mode is the owner's CHOICE, not a guess from the list's length. Deriving it meant unticking
   // the last source silently threw the row back onto the global default, with the switches gone.
+  const captionId = useId();
   const [mode, setMode] = useState<"global" | "custom">(
     value.length > 0 ? "custom" : "global",
   );
@@ -85,11 +85,14 @@ export function RowSourcesField({
 
   return (
     <div className="space-y-3 border-t pt-4">
-      <Label>Recommendation sources</Label>
+      <p id={captionId} className="text-sm font-medium">
+        Recommendation sources
+      </p>
       <p className="text-sm text-muted-foreground">
         Sources for this row.
       </p>
       <Segmented
+        ariaLabelledBy={captionId}
         value={custom ? "custom" : "global"}
         onChange={chooseMode}
         options={[

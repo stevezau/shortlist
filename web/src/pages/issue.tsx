@@ -33,6 +33,7 @@ import {
 import { DownloadButton } from "@/components/download-button";
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -904,17 +905,16 @@ function CheckPanel({ check }: { check: Check }) {
             <>
               <div className="flex min-w-40 flex-col gap-1.5">
                 <Label htmlFor={`${check.id}-endpoint`}>What to ask</Label>
-                <select
+                <Select
                   id={`${check.id}-endpoint`}
                   value={endpoint}
                   onChange={(event) => setEndpoint(event.target.value)}
-                  className="h-9 rounded-md border border-input bg-elevated px-3 text-sm"
                 >
                   <option value="libraries">Their libraries</option>
                   <option value="watched-movies">Films they've watched</option>
                   <option value="watched-shows">Shows they've watched</option>
                   <option value="home-rows">Their Home screen</option>
-                </select>
+                </Select>
               </div>
               {endpoint.startsWith("watched-") ? (
                 <div className="flex min-w-44 flex-col gap-1.5">
@@ -924,11 +924,10 @@ function CheckPanel({ check }: { check: Check }) {
                       guessing game. Filtered to the right KIND for the question too: asking for
                       watched films in a TV library returns an empty answer that reads like a finding. */}
                   {sections.length > 0 ? (
-                    <select
+                    <Select
                       id={`${check.id}-section`}
                       value={chosenSection}
                       onChange={(event) => setSection(event.target.value)}
-                      className="h-9 rounded-md border border-input bg-elevated px-3 text-sm"
                     >
                       <option value="">Choose a library…</option>
                       {sectionOptions.map((lib) => (
@@ -936,7 +935,7 @@ function CheckPanel({ check }: { check: Check }) {
                           {lib.title}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   ) : (
                     <Input
                       id={`${check.id}-section`}

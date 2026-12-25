@@ -6,6 +6,7 @@ import { Link, useSearchParams } from "react-router";
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState, QueryBoundary } from "@/components/query-boundary";
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -500,8 +501,8 @@ export function TransferSteps() {
               <span className="text-muted-foreground">
                 Copy the history from
               </span>
-              <select
-                className="min-w-0 max-w-full rounded-md border bg-background px-2 py-1 text-sm"
+              <Select
+                className="w-auto min-w-0 px-2"
                 value={effectiveSource ?? ""}
                 onChange={(e) => {
                   setSource(e.target.value ? Number(e.target.value) : null);
@@ -521,7 +522,7 @@ export function TransferSteps() {
                     {option.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           )}
           <Button

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NotificationBell } from "@/components/layout/notification-bell";
+import type * as ApiModule from "@/lib/api";
 import type { AppNotification } from "@/lib/types";
 
 const { getNotifications, dismissNotification } = vi.hoisted(() => ({
@@ -13,7 +14,8 @@ const { getNotifications, dismissNotification } = vi.hoisted(() => ({
   dismissNotification: vi.fn((_id: string) => Promise.resolve({ ok: true })),
 }));
 
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: {
     getNotifications: () => getNotifications(),
     dismissNotification: (id: string) => dismissNotification(id),

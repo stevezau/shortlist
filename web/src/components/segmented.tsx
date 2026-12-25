@@ -17,6 +17,7 @@ export function Segmented<T extends string>({
   onChange,
   legend,
   ariaLabel,
+  ariaLabelledBy,
   joined = false,
 }: {
   /** `null` when nothing is selected yet. */
@@ -32,6 +33,8 @@ export function Segmented<T extends string>({
   legend?: string;
   /** Screen-reader label when there is no visible legend. */
   ariaLabel?: string;
+  /** The id of a visible caption that names the group, where text sits between it and the buttons. */
+  ariaLabelledBy?: string;
   /** One bordered bar with hairlines between the options, rather than a row of separate chips — for
    *  a filter or a window that sits in a header row beside other controls. */
   joined?: boolean;
@@ -111,7 +114,7 @@ export function Segmented<T extends string>({
   return (
     // `min-w-0` lets a joined bar inside a flex row shrink to the row and scroll, rather than
     // holding the row open at its full width (a flex item's minimum is its content's, 384px at 320).
-    <div role="group" aria-label={ariaLabel} className={joined ? "min-w-0 max-w-full" : undefined}>
+    <div role="group" aria-label={ariaLabel} aria-labelledby={ariaLabelledBy} className={joined ? "min-w-0 max-w-full" : undefined}>
       {buttons}
     </div>
   );
