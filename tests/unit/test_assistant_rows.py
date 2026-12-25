@@ -10,11 +10,12 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.server.assistant.changes import ChangeService
-from shortlist.server.assistant.row_adapter import RowAdapter, RowIntent
+from shortlist.server.assistant.row_adapter import _COSMETIC_FIELDS, RowAdapter, RowIntent, _affects_recurrence
 from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
 from shortlist.server.db.models import Collection, Event, Server
+from shortlist.server.services.row_editing import CollectionIn
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import create_schema, disposing_engine
@@ -266,3 +267,16 @@ def test_current_libraries_are_read_before_the_write_lock_is_taken(tmp_path, mon
         assert len(reads) == 2
         with sessions() as session:
             assert session.get(Collection, row_id).library_keys == ["1", "2"]
+
+
+def test_renaming_an_active_paid_row_needs_no_new_approval(recurring_row):
+    session, row, adapter, _store = recurring_row
+    plan = adapter.prepare(session, {"action": "update", "row_id": row.id, "values": {"name": "Evening picks"}})
+    assert not plan.requirements.requires_approval
+    assert "ai.generate" not in plan.requirements.capabilities
+
+
+def test_a_row_field_nobody_has_classified_is_taken_to_change_what_is_built():
+    assert _affects_recurrence({"a_field_added_later"})
+    assert not _affects_recurrence(set(_COSMETIC_FIELDS))
+    assert set(CollectionIn.model_fields) >= _COSMETIC_FIELDS

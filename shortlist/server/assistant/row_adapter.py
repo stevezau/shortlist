@@ -35,6 +35,27 @@ from .snapshots import audience_ids as saved_audience_ids
 from .snapshots import settings_revision, snapshot, table_snapshot
 
 _SECTIONS = "assistant_library_sections"
+# Fields that only change how a row is named, described, drawn or ordered. Every other field is taken to change what
+# gets built, or how often, so a field added later asks for approval until somebody decides it is cosmetic.
+_COSMETIC_FIELDS = frozenset(
+    {
+        "description",
+        "fallback_name",
+        "hub_anchor",
+        "name",
+        "name_template",
+        "pin_top",
+        "placement",
+        "placement_friends",
+        "poster",
+        "sort_order",
+        "sort_title_prefix",
+    }
+)
+
+
+def _affects_recurrence(changed: set[str]) -> bool:
+    return bool(changed - _COSMETIC_FIELDS)
 
 
 class RowIntent(StrictModel):
@@ -103,31 +124,26 @@ class RowAdapter:
         body = RowIntent.model_validate(intent)
         if body.action != "update" or not {"media", "library_keys"} & set(body.values):
             return {}
-        current = getattr(self.state, "assistant_library_snapshot", None)
-        if current is None:
-            current = getattr(self.state, "assistant_library_sections", None)
-        if current is None:
-            store = SettingsStore(session, self.secrets)
-            url, token = store.get("plex.url"), store.get("plex.token")
-            if not url or not token:
-                raise ValueError("Connect Plex in the owner browser before changing this row's libraries.")
+        store = SettingsStore(session, self.secrets)
+        url, token = store.get("plex.url"), store.get("plex.token")
+        if not url or not token:
+            raise ValueError("Connect Plex in the owner browser before changing this row's libraries.")
+        try:
+            client = PlexClient(url, token, timeout=8, follow_redirects=False)
             try:
-                client = PlexClient(url, token, timeout=8, follow_redirects=False)
-                try:
-                    current = [
-                        SimpleNamespace(key=str(section.key), type=str(section.type)) for section in client.sections()
-                    ]
-                finally:
-                    transport = getattr(getattr(client, "_server", None), "_session", None)
-                    if transport is not None:
-                        transport.close()
-            except Exception as error:
-                logger.warning("assistant row library verification failed ({})", type(error).__name__)
-                raise ValueError(
-                    "Could not verify current Plex libraries. "
-                    "Check the owner's Plex connection and prepare a new change."
-                ) from None
-        return {_SECTIONS: [SimpleNamespace(**item) if isinstance(item, dict) else item for item in current]}
+                sections = [
+                    SimpleNamespace(key=str(section.key), type=str(section.type)) for section in client.sections()
+                ]
+            finally:
+                transport = getattr(getattr(client, "_server", None), "_session", None)
+                if transport is not None:
+                    transport.close()
+        except Exception as error:
+            logger.warning("assistant row library verification failed ({})", type(error).__name__)
+            raise ValueError(
+                "Could not verify current Plex libraries. Check the owner's Plex connection and prepare a new change."
+            ) from None
+        return {_SECTIONS: sections}
 
     @staticmethod
     def _library_sections(session, row_id: int, values: dict) -> list | None:
@@ -310,64 +326,8 @@ class RowAdapter:
             dynamic_libraries = dynamic_libraries or not previous_library_keys
 
         destination_ids: tuple[str, ...] = ()
-        # These fields change selection, cadence, or the provider/acquisition inputs.
-        # Cosmetic ordering/placement alone does not expand standing paid automation.
-        recurrence_fields = {
-            "enabled",
-            "schedule",
-            "build",
-            "audience",
-            "audience_user_ids",
-            "library_keys",
-            "media",
-            "size",
-            "candidate_sources",
-            "watched_pct",
-            "rewatch",
-            "rewatch_cooldown_days",
-            "unstarted_only",
-            "refresh_days",
-            "idle_hold_days",
-            "recency",
-            "recent_count",
-            "favourite_count",
-            "older_count",
-            "max_seeds",
-            "cold_start",
-            "seed_window",
-            "max_runtime",
-            "min_year",
-            "max_year",
-            "min_rating",
-            "min_watchers",
-            "seasons",
-            "season_lead_days",
-            "season_after_days",
-            "show_days",
-            "theme_id",
-            "theme_mode",
-            "explore_brief",
-            "theme_days",
-            "refresh_share",
-            "repeat_cooldown_days",
-            "avoid_rows",
-            "ai_instructions",
-            "ai_paused",
-            "requests_row",
-            "requests_window_days",
-            "requests_tag_pattern",
-            "requests_early_refresh",
-            "watchlist_row",
-            "request_tag",
-            "pick_order",
-            "sorted_by",
-        }
         changed = set(body.values)
-        affects_recurrence = (
-            body.action == "create"
-            or bool(recurrence_fields & changed)
-            or any(key.startswith("req_") for key in changed)
-        )
+        affects_recurrence = body.action == "create" or _affects_recurrence(changed)
         if body.action != "delete" and active:
             store = SettingsStore(session, self.secrets)
             sources = candidate_sources or tuple(store.get("candidates.sources") or ())
