@@ -82,7 +82,7 @@ describe("jobDuration", () => {
     ).toBe("400ms");
     expect(
       jobDuration(job({ id: 8, finished_at: "2026-08-12T10:02:01Z" })),
-    ).toBe("2m");
+    ).toBe("2m 0s");
   });
 });
 

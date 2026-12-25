@@ -163,6 +163,16 @@ describe("small formatters", () => {
     expect(runElapsedMs(start, "not-a-date")).toBeNull();
   });
 
+  it.each([
+    [1_000, "1 second"],
+    [41_000, "41 seconds"],
+    [59_600, "1 minute"],
+    [119_700, "2 minutes"],
+    [4_500_000, "75 minutes"],
+  ])("formatDuration spells %d ms as %s", (ms, shown) => {
+    expect(formatDuration(ms, "words")).toBe(shown);
+  });
+
   it("formatDuration reads in ms, seconds, then minutes+seconds", () => {
     expect(formatDuration(450)).toBe("450ms");
     expect(formatDuration(2500)).toBe("2.5s");

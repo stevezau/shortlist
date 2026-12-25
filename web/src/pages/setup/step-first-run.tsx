@@ -31,13 +31,7 @@ import { cn } from "@/lib/utils";
 
 import type { StepProps } from "./step-props";
 import { personName } from "@/lib/user-names";
-import { plural, people } from "@/lib/format";
-
-function durationInWords(seconds: number): string {
-  if (seconds < 60) return plural(seconds, "second");
-  const minutes = Math.round(seconds / 60);
-  return plural(minutes, "minute");
-}
+import { formatDuration, plural, people } from "@/lib/format";
 
 /** What each stage's counts mean, phrased for humans. The queue position is left out. */
 function countsLine(counts: Record<string, number | string>): string {
@@ -270,7 +264,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
   const builtFor = (savedRun.data?.users ?? []).filter((person) => person.status === "ok" || person.status === "cold_start").length;
   const builtLine =
     builtFor > 0 && seconds !== null
-      ? `Built for ${people(builtFor)} in ${durationInWords(seconds)}. `
+      ? `Built for ${people(builtFor)} in ${formatDuration(seconds * 1000, "words")}. `
       : "";
   const headerTitle = failed
     ? "The run needs attention"

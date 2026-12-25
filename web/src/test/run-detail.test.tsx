@@ -1259,7 +1259,7 @@ describe("RunDetail — where the phase breakdown lives", () => {
     const card = headline.closest("div[class*='rounded']") as HTMLElement;
     // users_done 03:30:00 -> finished 03:32:00. The number is the whole point of the collapsed state,
     // so assert the value, not just that some text is present.
-    expect(within(card).getByText("2m")).toBeInTheDocument();
+    expect(within(card).getByText("2m 0s")).toBeInTheDocument();
     expect(within(card).queryByText(/ordering rows/i)).toBeNull();
 
     await userEvent.click(screen.getByRole("button", { name: /time went/i }));

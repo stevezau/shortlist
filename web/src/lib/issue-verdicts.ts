@@ -260,7 +260,7 @@ function verdictRows(data: CheckData): Verdict | null {
     : on === 0
       ? {
           bad: true,
-          text: `All ${rows.length} rows are switched off, so no run will build anything.`,
+          text: `${rows.length === 1 ? "Your only row is" : `All ${rows.length} rows are`} switched off, so no run will build anything.`,
         }
       : {
           bad: false,
@@ -454,7 +454,7 @@ function verdictClocks(data: CheckData): Verdict | null {
   return fires
     ? {
         bad: false,
-        text: `This server runs on ${where}, and ${fires} scheduled ${fires === 1 ? "job is" : "jobs are"} due at the times below. The database stores UTC, so a log line and a database timestamp for the same event are ${offset} hours apart.`,
+        text: `This server runs on ${where}, and ${fires} scheduled ${fires === 1 ? "job is" : "jobs are"} due at the times below. The database stores UTC, so a log line and a database timestamp for the same event are ${plural(Math.abs(offset), "hour")} apart.`,
       }
     : {
         bad: true,
