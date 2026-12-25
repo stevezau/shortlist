@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from shortlist.engine.models import OwnedRow
 from shortlist.server.db.models import RestrictionSnapshotRow, Run, User
+from shortlist.server.services import connection_choices
 from tests.integration.conftest import OWNER_ID
 
 ACCOUNT_KEYS = {
@@ -39,7 +40,6 @@ ACCOUNT_KEYS = {
 def _roster(monkeypatch, filters_by_user: dict[str, dict[str, str]], ids: dict[str, int] | None = None) -> None:
     """What plex.tv reports for every account, right now. Shared + Home users only — `list_users`
     never returns the owner, which is why the owner row is added by the endpoint."""
-    from shortlist.server.services import privacy_status
 
     ids = ids or {}
     users = [
@@ -47,7 +47,7 @@ def _roster(monkeypatch, filters_by_user: dict[str, dict[str, str]], ids: dict[s
         for i, (name, filters) in enumerate(filters_by_user.items())
     ]
     monkeypatch.setattr(
-        privacy_status, "_plextv_client", lambda _store, _mid: SimpleNamespace(list_users=lambda: users)
+        connection_choices, "saved_plextv_client", lambda _store, _mid: SimpleNamespace(list_users=lambda: users)
     )
 
 
@@ -74,7 +74,6 @@ def _rows_on_plex(
     nothing for anyone to hide" banner unreachable from any test. A fake must be no easier than the
     real server; here it was harder, in the direction that hides a bug.
     """
-    from shortlist.server.services import privacy_status
 
     owned = {slug: OwnedRow(label=f"shortlist_{slug}", section_types=set(library_types or ())) for slug in slugs}
     owned |= {f"_shared_{slug}": OwnedRow(label=f"shortlist__shared_{slug}") for slug in shared}
@@ -82,8 +81,8 @@ def _rows_on_plex(
     surfaces = [{"label": row.label, "marked": True} for row in owned.values()]
     surfaces += [{"label": "", "marked": True}] * marked_but_unlabelled
     monkeypatch.setattr(
-        privacy_status,
-        "_plex_client",
+        connection_choices,
+        "saved_plex_client",
         lambda _store: SimpleNamespace(
             owned_collections=lambda: owned,
             owned_row_surfaces=lambda flags=False: surfaces,
@@ -142,14 +141,13 @@ class TestTheVerdictIsAlwaysALiveRead:
         assert sarah["state"] == "missing"
 
     def test_a_failed_plextv_read_reports_unknown_and_no_account_as_hiding(self, client: TestClient, monkeypatch):
-        from shortlist.server.services import privacy_status
 
         def boom(_store, _mid):
             return SimpleNamespace(list_users=lambda: (_ for _ in ()).throw(TimeoutError("plex.tv timed out")))
 
         _seed_users(client, [{"slug": "sarah", "plex_account_id": 1000, "enabled": True}])
         _rows_on_plex(monkeypatch, ["sarah"])
-        monkeypatch.setattr(privacy_status, "_plextv_client", boom)
+        monkeypatch.setattr(connection_choices, "saved_plextv_client", boom)
 
         body = client.get("/api/privacy/status").json()
 
@@ -159,13 +157,12 @@ class TestTheVerdictIsAlwaysALiveRead:
     def test_a_failed_plextv_read_does_not_leave_the_owner_row_behind(self, client: TestClient, monkeypatch):
         """The owner row needs no roster, so it would survive the outage — and the page's banner says
         "nothing below is current". That sentence has to be true of everything below it."""
-        from shortlist.server.services import privacy_status
 
         _seed_users(client, [{"slug": "steve", "plex_account_id": OWNER_ID, "user_type": "owner", "enabled": True}])
         _rows_on_plex(monkeypatch, ["steve"])
         monkeypatch.setattr(
-            privacy_status,
-            "_plextv_client",
+            connection_choices,
+            "saved_plextv_client",
             lambda _store, _mid: SimpleNamespace(list_users=lambda: (_ for _ in ()).throw(TimeoutError("down"))),
         )
 
@@ -177,12 +174,11 @@ class TestTheVerdictIsAlwaysALiveRead:
     def test_a_failed_pms_row_read_withholds_the_verdict(self, client: TestClient, monkeypatch):
         """No list of rows means every account trivially hides all zero of them. Saying so beats
         reporting a clean bill of health off a failed read."""
-        from shortlist.server.services import privacy_status
 
         _seed_users(client, [{"slug": "sarah", "plex_account_id": 1000, "enabled": True}])
         monkeypatch.setattr(
-            privacy_status,
-            "_plex_client",
+            connection_choices,
+            "saved_plex_client",
             lambda _store: SimpleNamespace(
                 owned_collections=lambda: (_ for _ in ()).throw(ConnectionError("PMS down"))
             ),
@@ -581,13 +577,12 @@ class TestEnforcement:
     def test_a_failed_read_still_outranks_a_measured_exposure(self, client: TestClient, monkeypatch):
         """Ranking, not a flat priority swap: with no roster nothing below is current, including
         which accounts the old measurement named."""
-        from shortlist.server.services import privacy_status
 
         self._run(client, stats={"filters_not_enforced": {"sarah": [21]}}, minutes_ago=30)
         _rows_on_plex(monkeypatch, ["sarah"])
         monkeypatch.setattr(
-            privacy_status,
-            "_plextv_client",
+            connection_choices,
+            "saved_plextv_client",
             lambda _store, _mid: SimpleNamespace(list_users=lambda: (_ for _ in ()).throw(TimeoutError("down"))),
         )
 
@@ -733,7 +728,6 @@ class TestTheEndpointContract:
     def test_the_support_tool_and_the_status_endpoint_come_from_one_computation(self, client: TestClient, monkeypatch):
         """Prevents the two drifting as one is fixed. Same fakes, same accounts, same verdict."""
         from shortlist.server.api import support as support_api
-        from shortlist.server.services import privacy_status
 
         _seed_users(
             client,
@@ -744,9 +738,6 @@ class TestTheEndpointContract:
         )
         _rows_on_plex(monkeypatch, ["sarah", "mike"])
         _roster(monkeypatch, {"sarah": {"filterMovies": ""}}, ids={"sarah": 1000})
-        # The support tool builds its own clients; point them at the same fakes.
-        monkeypatch.setattr(support_api, "_plex_client", privacy_status._plex_client)
-        monkeypatch.setattr(support_api, "_plextv_client", privacy_status._plextv_client)
         monkeypatch.setattr(support_api, "_machine_id", lambda _session: "m1")
         assert client.post("/api/support/enable").status_code == 200
 
@@ -789,7 +780,6 @@ class TestSnapshotsKept:
         assert client.get("/api/privacy/status").json()["snapshots_kept"] == 3
 
     def test_it_is_reported_even_when_plextv_cannot_be_read(self, client: TestClient, monkeypatch):
-        from shortlist.server.services import privacy_status
 
         _seed_users(client, [{"slug": "sarah", "plex_account_id": 1000, "enabled": True}])
         with client.app.state.sessions() as session:
@@ -801,7 +791,9 @@ class TestSnapshotsKept:
         def _down():
             raise RuntimeError("plex.tv unreachable")
 
-        monkeypatch.setattr(privacy_status, "_plextv_client", lambda _store, _mid: SimpleNamespace(list_users=_down))
+        monkeypatch.setattr(
+            connection_choices, "saved_plextv_client", lambda _store, _mid: SimpleNamespace(list_users=_down)
+        )
 
         body = client.get("/api/privacy/status").json()
         assert body["error"]
@@ -867,7 +859,6 @@ class TestAMeasuredUnhideableRowIsNeverPaintedGreen:
 
 def _coded_rows_on_plex(monkeypatch, rows: dict[str, set[str]]) -> None:
     """Per-person rows that carry these group labels (one row each, in a movie library)."""
-    from shortlist.server.services import privacy_status
 
     owned = {
         slug: OwnedRow(
@@ -880,8 +871,8 @@ def _coded_rows_on_plex(monkeypatch, rows: dict[str, set[str]]) -> None:
         for i, (slug, labels) in enumerate(rows.items(), start=1)
     }
     monkeypatch.setattr(
-        privacy_status,
-        "_plex_client",
+        connection_choices,
+        "saved_plex_client",
         lambda _store: SimpleNamespace(
             owned_collections=lambda: owned,
             owned_row_surfaces=lambda flags=False: [],
