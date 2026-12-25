@@ -34,6 +34,7 @@ function collection(patch: Partial<Collection> = {}): Collection {
     placement_friends: "both",
     pin_top: false,
     hub_anchor: {},
+    req_auto_user_tag: null,
     ...patch,
   } as Collection;
 }
@@ -56,7 +57,7 @@ describe("hasUnsavedChanges", () => {
     const row = collection({
       library_keys: ["1", "2"],
       hub_anchor: {
-        "1": { anchor: "recentlyAdded", row: "", before: true, top: false },
+        "1": { anchor: "recentlyAdded", row: "", before: true, top: false, enabled: true },
       },
     });
     const saved = toInput(row);
@@ -64,7 +65,7 @@ describe("hasUnsavedChanges", () => {
       ...saved,
       library_keys: [...saved.library_keys],
       hub_anchor: {
-        "1": { top: false, before: true, row: "", anchor: "recentlyAdded" },
+        "1": { enabled: true, top: false, before: true, row: "", anchor: "recentlyAdded" },
       },
       poster: {
         style: saved.poster.style,

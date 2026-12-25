@@ -58,12 +58,14 @@ from shortlist.server.db.models import (
     SharedRowWatch,
     Theme,
     User,
+    iso_utc,
 )
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.schema_base import StrictRequestModel
 from shortlist.server.services import collection_reconcile as reconcile
 from shortlist.server.services import poster_service
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.report_service import last_delivered
 from shortlist.server.services.row_changes import (
     RowChange,
 )
@@ -786,6 +788,7 @@ def serialize_row(
     *,
     catalogue: seasons_mod.Catalogue,
     previews: dict[str, list[dict]] | None = None,
+    delivered: dict[str, datetime] | None = None,
 ) -> dict:
     """One row as the API renders it.
 
@@ -796,6 +799,7 @@ def serialize_row(
         catalogue: The season catalogue, for the season status.
         previews: `preview_titles` for a whole list, read once by the caller; read here for this one
             row when omitted.
+        delivered: `report_service.last_delivered` for a whole list, read and omitted like `previews`.
 
     Returns:
         The `CollectionOut` payload.
@@ -805,6 +809,9 @@ def serialize_row(
     now = now or context_builder.local_now()
     if previews is None:
         previews = preview_titles(session, [collection.slug])
+    if delivered is None:
+        delivered = last_delivered(session, [collection.slug])
+    last_built = delivered.get(collection.slug)
     audience_ids = [
         row.user_id for row in session.query(CollectionAudience).filter_by(collection_id=collection.id).all()
     ]
@@ -824,6 +831,7 @@ def serialize_row(
         "name": name,
         "last_run_id": last_run_id,
         "preview_titles": previews.get(collection.slug, []),
+        "last_delivered_at": None if last_built is None else iso_utc(last_built),
         "build": collection.build,
         "audience": collection.audience,
         "audience_user_ids": audience_ids,
