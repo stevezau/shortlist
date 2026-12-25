@@ -278,8 +278,14 @@ describe("api — a reverse proxy's own error page", () => {
       }),
     );
 
-    await expect(api.getUsers()).rejects.toThrow(/didn't answer.*restarting/i);
-    await expect(api.getUsers()).rejects.not.toThrow(/Apache/);
+    // One call: a Response body can be read once.
+    const error = await api.getUsers().catch((caught: unknown) => caught);
+
+    expect((error as ApiError).message).toBe(
+      "Shortlist didn't answer (it may be restarting, or the request timed out). Try again in a moment.",
+    );
+    expect((error as ApiError).message).not.toContain("Apache");
+    expect((error as ApiError).message).not.toContain("shortlist.example.com");
   });
 
   it("says what the person can do about it, not the status code alone", async () => {
