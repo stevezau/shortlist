@@ -12,8 +12,10 @@ from loguru import logger
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
+    RowSpec,
     RunReport,
 )
+from tests.conftest import make_profile, plextv_user
 from tests.unit.pipeline_support import ctx  # noqa: F401 -- a fixture
 
 TOKEN = "tOkEn1234567890abcdXYZ"
@@ -58,3 +60,33 @@ class TestTheAuditSurvivesAFailedRun:
 
         assert returned is mine
         assert mine.dry_run is True
+
+
+class TestPeopleAreCountedApartFromSharedRows:
+    def _run(self, ctx: EngineContext, mock_plextv) -> tuple[dict[str, dict], RunReport]:
+        """Two people and one shared row, which needs two watchers."""
+        emitted: dict[str, dict] = {}
+        ctx.progress = lambda slug, stage, counts, reason=None: emitted.update({stage: counts})
+        mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(101, "mike")]
+        ctx.config.rows = [
+            RowSpec(slug="picked", name_template="Picked", size=5),
+            RowSpec(slug="popular", name_template="Popular here", size=5, shared=True),
+        ]
+        people = [make_profile("sarah", account_id=100), make_profile("mike", account_id=101)]
+        return emitted, pipeline_mod.run(ctx, people)
+
+    def test_a_shared_row_is_not_counted_as_a_person(self, ctx: EngineContext, mock_plextv):
+        emitted, report = self._run(ctx, mock_plextv)
+
+        assert [u.status for u in report.users] == ["ok", "ok", "ok"], "both people and the shared row built"
+        assert emitted["users_done"] == {"done": 2, "total": 2}
+        assert emitted["finished"]["ok"] == 2
+        assert emitted["finished"]["failed"] == 0
+
+    def test_a_failed_shared_row_is_still_counted_as_a_failure(self, ctx: EngineContext, mock_plextv, monkeypatch):
+        monkeypatch.setattr(pipeline_mod, "promote_shared_row", _boom)
+
+        emitted, _report = self._run(ctx, mock_plextv)
+
+        assert emitted["finished"]["ok"] == 2
+        assert emitted["finished"]["failed"] == 1

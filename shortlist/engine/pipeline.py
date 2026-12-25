@@ -12,7 +12,7 @@ import contextvars
 import json
 import time
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -230,7 +230,9 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
     # The hinge of the whole run: after this line every per-user card is terminal, and everything
     # that follows is server-wide. Without it the activity feed's last line is whichever person
     # happened to finish last, and the minutes of real work after them look like a hang.
-    done = sum(1 for u in report.users if u.status in ("ok", "cold_start"))
+    # `report.users` also holds each shared row's report; people are counted apart from them.
+    slugs = {user.slug for user in users}
+    done = _built(u for u in report.users if u.slug in slugs)
     _emit(ctx, "Shortlist", "users_done", {"done": done, "total": len(users)})
 
     # Merge the excludes into every share filter BEFORE anything is promoted.
@@ -289,18 +291,16 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
     _request_phase(ctx, requests_on, demand, report)
 
     report.finished_at = datetime.now(UTC)
-    ok = sum(1 for u in report.users if u.status in ("ok", "cold_start"))
+    people = [u for u in report.users if u.slug in slugs]
+    # A failed shared row counts here too, so it stays visible on the feed's last line.
     failed = sum(1 for u in report.users if u.status == "error")
     elapsed = (report.finished_at - report.started_at).total_seconds()
     # Errors called out separately rather than left as "N/M" arithmetic — "3/40 ok" reads as a
-    # disaster when 37 people were simply skipped, and as fine when 37 actually failed. People and
-    # shared rows apart: `report.users` also holds each shared row's report, so one list read "47 ok"
-    # for 46 people and a shared row.
-    slugs = {user.slug for user in users}
+    # disaster when 37 people were simply skipped, and as fine when 37 actually failed.
     logger.info(
         "run complete in {:.0f}s: people {}; shared rows {} (dry_run={})",
         elapsed,
-        _outcome_tally([u for u in report.users if u.slug in slugs]),
+        _outcome_tally(people),
         _outcome_tally([u for u in report.users if u.slug not in slugs]),
         ctx.config.dry_run,
     )
@@ -309,14 +309,19 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
         ctx,
         "Shortlist",
         "finished",
-        {"ok": ok, "failed": failed, "seconds": round(elapsed)},
+        {"ok": _built(people), "failed": failed, "seconds": round(elapsed)},
     )
     return report
 
 
+def _built(reports: Iterable[UserRunReport]) -> int:
+    """How many of these reports ended with a row built."""
+    return sum(1 for r in reports if r.status in ("ok", "cold_start"))
+
+
 def _outcome_tally(reports: list[UserRunReport]) -> str:
     """``"40 ok, 1 failed, 5 skipped"`` — for the run's closing log line."""
-    ok = sum(1 for r in reports if r.status in ("ok", "cold_start"))
+    ok = _built(reports)
     failed = sum(1 for r in reports if r.status == "error")
     return f"{ok} ok, {failed} failed, {len(reports) - ok - failed} skipped"
 
