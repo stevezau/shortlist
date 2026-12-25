@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Check, Plus, Search, X } from "lucide-react";
 import { useState } from "react";
 
+import { DisabledReason } from "@/components/disabled-reason";
 import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -63,33 +64,37 @@ function RecentWatchPicker({
         {shown.map((item) => {
           const isBlocked = alreadyBlocked.has(item.tmdb_id as number);
           return (
-            <Button
+            <DisabledReason
               key={`${item.tmdb_id}-${item.watched_at}`}
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={isBlocked || block.isPending}
-              className={`max-w-full ${isBlocked ? "opacity-50" : ""}`}
-              title={isBlocked ? "Already blocked" : `Block ${item.title}`}
-              onClick={() =>
-                block.mutate({
-                  tmdbId: item.tmdb_id as number,
-                  title: item.title,
-                  mediaType: item.media_type,
-                  year: item.year ?? undefined,
-                })
-              }
+              reason={isBlocked ? "Already blocked" : undefined}
             >
-              {isBlocked ? (
-                <Check className="h-3 w-3" aria-hidden />
-              ) : (
-                <Plus className="h-3 w-3" aria-hidden />
-              )}
-              <span className="min-w-0 truncate" title={item.title}>{item.title}</span>
-              {item.year && (
-                <span className="text-muted-foreground">{item.year}</span>
-              )}
-            </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={isBlocked || block.isPending}
+                className={`max-w-full ${isBlocked ? "opacity-50" : ""}`}
+                title={isBlocked ? undefined : `Block ${item.title}`}
+                onClick={() =>
+                  block.mutate({
+                    tmdbId: item.tmdb_id as number,
+                    title: item.title,
+                    mediaType: item.media_type,
+                    year: item.year ?? undefined,
+                  })
+                }
+              >
+                {isBlocked ? (
+                  <Check className="h-3 w-3" aria-hidden />
+                ) : (
+                  <Plus className="h-3 w-3" aria-hidden />
+                )}
+                <span className="min-w-0 truncate" title={item.title}>{item.title}</span>
+                {item.year && (
+                  <span className="text-muted-foreground">{item.year}</span>
+                )}
+              </Button>
+            </DisabledReason>
           );
         })}
       </div>

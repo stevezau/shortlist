@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -92,7 +92,8 @@ describe("BlockedSeedsList — picking from recent watches", () => {
 
     // By title, not by name: the blocked LIST below renders its own "Unblock Already Gone" button,
     // so matching on the text alone finds that one instead of the chip.
-    const chip = await screen.findByTitle("Already blocked");
+    // The reason sits on a wrapper: a disabled button takes no hover, so a title on it is never shown.
+    const chip = within(await screen.findByTitle("Already blocked")).getByRole("button");
     expect(chip).toBeDisabled();
     expect(chip).toHaveTextContent("Already Gone");
   });
