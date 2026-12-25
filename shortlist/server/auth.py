@@ -176,6 +176,16 @@ async def _fetch_account(client: httpx.AsyncClient, client_id: str, token: str) 
     )
 
 
+def _unreadable_token_refusal() -> HTTPException:
+    return HTTPException(
+        status_code=409,
+        detail=(
+            "The saved Plex token can't be read with this secret.key. Restore your old secret.key or set "
+            "PLEX_TOKEN, then restart Shortlist. Or start again with an empty config folder."
+        ),
+    )
+
+
 async def _seeded_token_account_id(state) -> int | None:
     """The Plex account id that this instance's env-seeded ``PLEX_TOKEN`` belongs to, or None.
 
@@ -187,31 +197,27 @@ async def _seeded_token_account_id(state) -> int | None:
     from an error:
 
     * **No token seeded** — nothing names an owner; the caller falls back to a weaker bar.
-    * **The token is dead** (plex.tv answers 401/403) — a revoked token grants nobody anything, so it
+    * **The token is dead** (plex.tv answers 401/403, and no stored token is unreadable) — a revoked token
+      grants nobody anything, so it
       is not a secret worth locking the wizard over. Failing closed here would BRICK first-run login
       for anyone whose seeded token had since been rotated, and protect nothing by doing it.
 
     A stored token this `secret.key` cannot decrypt is not "no token": it still says the instance is somebody's.
-    The `PLEX_TOKEN` in the environment stands in for it.
+    The `PLEX_TOKEN` in the environment stands in for it, and if plex.tv refuses that one nobody may claim.
 
     Raises:
-        HTTPException: 409 if the stored token cannot be decrypted and `PLEX_TOKEN` is not set. 503 if plex.tv
+        HTTPException: 409 if the stored token cannot be decrypted and `PLEX_TOKEN` is unset or refused. 503 if plex.tv
             cannot be reached at all: "couldn't ask" is not "no owner", and treating it as one would reopen the
             very hole this closes.
     """
     with state.sessions() as session:
         seeded = settings_store.SettingsStore(session, state.secrets).readable_secret("plex.token")
-    if seeded is None:
+    stored_unreadable = seeded is None
+    if stored_unreadable:
         seeded = os.environ.get("PLEX_TOKEN", "")
         if not seeded:
             logger.warning("login refused: the saved Plex token can't be read and PLEX_TOKEN is not set")
-            raise HTTPException(
-                status_code=409,
-                detail=(
-                    "The saved Plex token can't be read with this secret.key. Restore your old secret.key or set "
-                    "PLEX_TOKEN, then restart Shortlist. Or start again with an empty config folder."
-                ),
-            )
+            raise _unreadable_token_refusal()
     if not seeded:
         return None
 
@@ -225,6 +231,9 @@ async def _seeded_token_account_id(state) -> int | None:
         ) from e
 
     if response.status_code in (401, 403):
+        if stored_unreadable:
+            logger.warning("login refused: the saved Plex token can't be read and plex.tv refuses PLEX_TOKEN")
+            raise _unreadable_token_refusal()
         logger.info("seeded Plex token is no longer valid — falling back to the owns-a-server check")
         return None
     try:

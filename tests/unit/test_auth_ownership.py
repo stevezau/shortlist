@@ -312,6 +312,26 @@ class TestASeededTokenNamesWhoMayClaimTheInstance:
         assert body["linked"] is True
         assert _issued_a_session(response)
 
+    @pytest.mark.parametrize("status", [401, 403])
+    @respx.mock
+    def test_a_refused_env_token_standing_in_for_an_unreadable_one_lets_nobody_claim(self, status, monkeypatch):
+        """The instance is somebody's: a stored token says so even when this secret.key can't read it."""
+        _pin_routes(account_id=999)
+        respx.get(self.USER).mock(
+            side_effect=[httpx.Response(200, json={"id": 999, "username": "attacker"}), httpx.Response(status)]
+        )
+        _resources(OWNED)
+        request = _request(monkeypatch, owner=None)
+        monkeypatch.setattr("shortlist.server.settings_store.SettingsStore.readable_secret", lambda _self, _key: None)
+        monkeypatch.setenv("PLEX_TOKEN", "rotated-since")
+        response = Response()
+
+        with pytest.raises(HTTPException) as caught:
+            asyncio.run(poll_pin(1, request, response))
+
+        assert caught.value.status_code == 409
+        assert not response.headers.get("set-cookie")
+
     @pytest.mark.parametrize(
         "answer",
         [httpx.Response(500), httpx.Response(200, text="<html>portal</html>")],
