@@ -107,6 +107,7 @@ def test_0109_sequence_exceeds_each_retained_historical_row_reference(tmp_path, 
             elif source == "operation":
                 item = AssistantOperation(
                     id="historical-operation",
+                    status="completed",
                     grant_id="old",
                     owner_account_id=42,
                     client_id="client",
@@ -342,6 +343,7 @@ def _assistant_record(table: str):
         )
     return AssistantOperation(
         id="o",
+        status="completed",
         grant_id="g",
         owner_account_id=42,
         client_id="c",

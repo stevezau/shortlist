@@ -190,6 +190,17 @@ def test_configuration_only_returns_granted_group_and_secret_presence(service, p
     assert result.data["values"]["tmdb.apikey"]["configured"] is True
 
 
+@pytest.mark.parametrize("stored", ["bare string", ["a list"], 7, {"wrong": "shape"}], ids=type)
+def test_a_secret_row_of_the_wrong_shape_reads_as_not_configured(service, principal, stored):
+    with service.state.sessions() as session:
+        session.get(Setting, "tmdb.apikey").value = stored
+        session.commit()
+
+    result = service.configuration(principal, "metadata")
+
+    assert result.data["values"]["tmdb.apikey"]["configured"] is False
+
+
 def test_configuration_never_returns_a_password_inside_a_service_address(service, principal):
     with service.state.sessions() as session:
         session.add(Setting(key="plex.url", value={"v": "http://someone:never-export@plex:32400"}))

@@ -250,6 +250,36 @@ export type WatchItem = Schemas["WatchItemOut"];
 export type WatchedTitle = Schemas["WatchedTitleOut"];
 export type WatchedPage = Schemas["WatchedPageOut"];
 
+/** DELETE /api/users/{id} */
+export type UserRemoved = Schemas["RemovedOut"];
+/** PATCH /api/users/{id}. `queued`: the change still has to reach Plex. */
+export type PatchedUser = User & { queued: boolean };
+/** POST /api/users/set-enabled. `queued`: the Plex changes are still waiting. */
+export type BulkEnabledResult = Schemas["BulkEnabledOut"] & { queued: boolean };
+/** POST /api/users/sync. `queued`: nothing was read yet, so the counts are zeros. */
+export type UserSyncResult = Schemas["UserSyncOut"] & { queued: boolean };
+export type BlockedSeedsResult = Schemas["BlockedSeedsOut"];
+export type RowOverrideSaved = Schemas["RowOverrideSavedOut"];
+export type RunsDeleted = Schemas["RunsDeletedOut"];
+export type RunCancelled = Schemas["RunCancelledOut"];
+export type CuratorModels = Schemas["CuratorModelsOut"];
+export type Dismissed = Schemas["DismissedOut"];
+export type ClearedDeletedRows = Schemas["ClearedDeletedRowsOut"];
+export type SyncStarted = Schemas["SyncStartedOut"];
+export type LibraryCollection = Schemas["LibraryCollectionOut"];
+export type PosterUploaded = Schemas["PosterUploadOut"];
+export type RequestsRejected = Schemas["RejectedOut"];
+export type RequestsRestored = Schemas["RestoredOut"];
+export type RequestsDeleted = Schemas["DeletedOut"];
+export type RequestsCleared = Schemas["ClearedOut"];
+export type BackupCreated = Schemas["BackupCreatedOut"];
+export type BackupRestored = Schemas["BackupRestoredOut"];
+/** Looked up by path, so they follow the server's response model whatever it is named. */
+export type AssistantGrantRevoked = { revoked: boolean } &
+  paths["/assistant/grants/{grant_id}/revoke"]["post"]["responses"][200]["content"]["application/json"];
+export type AssistantConsentDecided = { redirect_to: string } &
+  paths["/assistant/oauth/consent"]["post"]["responses"][200]["content"]["application/json"];
+
 /** A Plex Home user the owner could move their watching to (GET /api/watching-account/candidates). */
 export type HomeUserCandidate = Schemas["HomeUserOut"];
 export type TransferResult = Schemas["TransferOut"];
@@ -878,7 +908,8 @@ export type ColdOrigin = "popular" | "season" | "theme";
 /** One candidate source's contribution in a gather. */
 export interface TraceSource {
   source: string;
-  status: "ok" | "failed";
+  /** "unavailable" = it is missing its setup, so it was not asked; `detail` says what is missing. */
+  status: "ok" | "failed" | "unavailable";
   contributed: number;
   detail: string;
   /** `cold_start` only: what the cold rows were drawn from. Absent on runs that predate it. */

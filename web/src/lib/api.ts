@@ -1,4 +1,26 @@
 import type {
+  AssistantConsentDecided,
+  AssistantGrantRevoked,
+  BackupCreated,
+  BackupRestored,
+  BlockedSeedsResult,
+  BulkEnabledResult,
+  ClearedDeletedRows,
+  CuratorModels,
+  Dismissed,
+  LibraryCollection,
+  PatchedUser,
+  PosterUploaded,
+  RequestsCleared,
+  RequestsDeleted,
+  RequestsRejected,
+  RequestsRestored,
+  RowOverrideSaved,
+  RunCancelled,
+  RunsDeleted,
+  SyncStarted,
+  UserRemoved,
+  UserSyncResult,
   Job,
   PrivacyStatus,
   AuditEvent,
@@ -25,7 +47,6 @@ import type {
   SeerrOptions,
   Backup,
   PendingRestore,
-  BlockedSeed,
   DeletedRowHistory,
   EffectivenessReport,
   OwnedCollectionsAudit,
@@ -119,11 +140,14 @@ import { basePath } from "./base-path";
  */
 export class ApiError extends Error {
   readonly status: number;
+  /** The server accepted the work and will finish it later, so this is not a failure. */
+  readonly queued: boolean;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, { queued = false }: { queued?: boolean } = {}) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.queued = queued;
   }
 }
 
@@ -172,6 +196,16 @@ function validationMessage(detail: unknown[]): string {
       return [field ? `${field}: ${msg}` : msg];
     })
     .join("; ");
+}
+
+/** Whether a refusal's body says the work is queued. Read from the body: a proxy sends 503 too. */
+async function saysQueued(response: Response): Promise<boolean> {
+  try {
+    const body: unknown = await response.clone().json();
+    return typeof body === "object" && body !== null && (body as Record<string, unknown>).queued === true;
+  } catch {
+    return false;
+  }
 }
 
 async function errorMessageFrom(response: Response): Promise<string> {
@@ -237,7 +271,8 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   }
 
   if (!response.ok) {
-    throw new ApiError(response.status, await errorMessageFrom(response));
+    const queued = await saysQueued(response);
+    throw new ApiError(response.status, await errorMessageFrom(response), { queued });
   }
   return response;
 }
@@ -321,7 +356,7 @@ export const api = {
       body: JSON.stringify({ expires_in_days: expiresInDays }),
     }),
 
-  revokeAssistantGrant: (grantId: string): Promise<{ revoked: boolean }> =>
+  revokeAssistantGrant: (grantId: string): Promise<AssistantGrantRevoked> =>
     request(`/assistant/grants/${encodeURIComponent(grantId)}/revoke`, {
       method: "POST",
     }),
@@ -344,7 +379,7 @@ export const api = {
     csrf_token: string;
     approved: boolean;
     grant_id: string | null;
-  }): Promise<{ redirect_to: string }> =>
+  }): Promise<AssistantConsentDecided> =>
     request("/assistant/oauth/consent", {
       method: "POST",
       body: JSON.stringify(body),
@@ -383,7 +418,7 @@ export const api = {
   // --- Users ---
   getUsers: (): Promise<User[]> => request("/api/users"),
 
-  patchUser: (id: number, patch: UserPatch): Promise<User> =>
+  patchUser: (id: number, patch: UserPatch): Promise<PatchedUser> =>
     request(`/api/users/${id}`, {
       method: "PATCH",
       body: JSON.stringify(patch),
@@ -394,16 +429,12 @@ export const api = {
    *  restores from. Refused (409) for anyone still on the share. */
   removeUser: (
     id: number,
-  ): Promise<{
-    user_id: number;
-    picks_deleted: number;
-    runs_deleted: number;
-  }> => request(`/api/users/${id}`, { method: "DELETE" }),
+  ): Promise<UserRemoved> => request(`/api/users/${id}`, { method: "DELETE" }),
 
   /** Enable or disable every user at once. Disabling also removes their rows from Plex. */
   setAllUsersEnabled: (
     enabled: boolean,
-  ): Promise<{ updated: number; cleaned: number; enabled: boolean }> =>
+  ): Promise<BulkEnabledResult> =>
     request("/api/users/set-enabled", {
       method: "POST",
       body: JSON.stringify({ enabled }),
@@ -411,20 +442,15 @@ export const api = {
 
   /** Re-pull shared + Home users (and the owner) from plex.tv/Tautulli. Returns how many rows the
    *  sync added vs. updated, and the total roster size, so the UI can report a real result. */
-  syncUsers: (): Promise<{
-    added: number;
-    updated: number;
-    total: number;
-    /** True when a run held the writer lock, so the sync is queued rather than done. */
-    queued: boolean;
-  }> => request("/api/users/sync", { method: "POST" }),
+  syncUsers: (): Promise<UserSyncResult> => request("/api/users/sync", { method: "POST" }),
 
   // --- Background jobs ---
   getJobs: (
     kind?: string,
     limit = 25,
-    status?: JobStatus,
+    status?: JobStatus | "active",
     excludeRoutine = false,
+    beforeId?: number,
   ): Promise<Job[]> =>
     request(
       `/api/system/jobs?limit=${limit}` +
@@ -434,7 +460,8 @@ export const api = {
         (status ? `&status=${encodeURIComponent(status)}` : "") +
         // Same reason, other direction: `watch.reconcile` was 165 of 197 jobs in a day, so the
         // newest page the header polls was almost all reconciles. Failures still come through.
-        (excludeRoutine ? "&exclude_routine=true" : ""),
+        (excludeRoutine ? "&exclude_routine=true" : "") +
+        (beforeId === undefined ? "" : `&before_id=${beforeId}`),
     ),
 
   /** Every job Shortlist can run, with its schedule and how it went last time. */
@@ -454,7 +481,7 @@ export const api = {
   blockSeed: (
     userId: number,
     seed: { tmdbId: number; title: string; mediaType?: string; year?: number },
-  ): Promise<{ blocked_seeds: BlockedSeed[] }> =>
+  ): Promise<BlockedSeedsResult> =>
     request(`/api/users/${userId}/blocked-seeds`, {
       method: "POST",
       body: JSON.stringify({
@@ -468,7 +495,7 @@ export const api = {
   unblockSeed: (
     userId: number,
     tmdbId: number,
-  ): Promise<{ blocked_seeds: BlockedSeed[] }> =>
+  ): Promise<BlockedSeedsResult> =>
     request(`/api/users/${userId}/blocked-seeds/${tmdbId}`, {
       method: "DELETE",
     }),
@@ -490,7 +517,7 @@ export const api = {
     id: number,
     collectionId: number,
     patch: RowOverridePatch,
-  ): Promise<unknown> =>
+  ): Promise<RowOverrideSaved> =>
     request(`/api/users/${id}/rows/${collectionId}`, {
       method: "PUT",
       body: JSON.stringify(patch),
@@ -602,7 +629,7 @@ export const api = {
   getSchedule: (): Promise<ScheduleResponse> => request("/api/schedule"),
 
   /** Delete run history and logs; keep saved picks and watch tracking. */
-  clearRuns: (): Promise<{ deleted: number }> =>
+  clearRuns: (): Promise<RunsDeleted> =>
     request("/api/runs", { method: "DELETE" }),
 
   getRunLog: (id: number): Promise<RunLogEntry[]> =>
@@ -641,7 +668,7 @@ export const api = {
     request("/api/runs", { method: "POST", body: JSON.stringify(body) }),
 
   /** Ask an in-flight run to stop (finishes the person it's on, then stops). 409 if not running. */
-  cancelRun: (id: number): Promise<{ cancelling: boolean }> =>
+  cancelRun: (id: number): Promise<RunCancelled> =>
     request(`/api/runs/${id}/cancel`, { method: "POST" }),
 
   // --- Settings ---
@@ -688,7 +715,7 @@ export const api = {
     provider: string;
     api_key?: string;
     ollama_url?: string;
-  }): Promise<{ provider: string; models: string[] }> =>
+  }): Promise<CuratorModels> =>
     request("/api/settings/curator/models", {
       method: "POST",
       body: JSON.stringify(body),
@@ -813,7 +840,7 @@ export const api = {
     request("/api/notifications"),
 
   /** Dismiss a notification by id (a new failure / newer release re-surfaces on its own). */
-  dismissNotification: (id: string): Promise<{ ok: boolean }> =>
+  dismissNotification: (id: string): Promise<Dismissed> =>
     request("/api/notifications/dismiss", {
       method: "POST",
       body: JSON.stringify({ id }),
@@ -823,7 +850,7 @@ export const api = {
   getWhatsNew: (): Promise<WhatsNew> => request("/api/notifications/whats-new"),
 
   /** Close the What's new dialog for good, up to the newest release it showed. */
-  markWhatsNewSeen: (version: string): Promise<{ ok: boolean }> =>
+  markWhatsNewSeen: (version: string): Promise<Dismissed> =>
     request("/api/notifications/whats-new/seen", {
       method: "POST",
       body: JSON.stringify({ version }),
@@ -840,7 +867,7 @@ export const api = {
   /** Permanently delete that history. Omit `slug` to clear every deleted row at once. */
   clearDeletedRows: (
     slug?: string,
-  ): Promise<{ cleared: number; picks: number; slugs: string[] }> =>
+  ): Promise<ClearedDeletedRows> =>
     request(
       slug
         ? `/api/report/deleted-rows?slug=${encodeURIComponent(slug)}`
@@ -849,7 +876,7 @@ export const api = {
     ),
 
   /** Run the daily watch-status sync on demand (fires in the background). */
-  syncWatched: (): Promise<{ started: boolean }> =>
+  syncWatched: (): Promise<SyncStarted> =>
     request("/api/report/sync", { method: "POST" }),
 
   /** A library's FOREIGN collections — ours are excluded server-side, because a Shortlist row is
@@ -858,7 +885,7 @@ export const api = {
    *  cannot anchor anything (issue #106). Plex's own built-in hubs are always true. */
   getLibraryCollections: (
     key: string,
-  ): Promise<{ title: string; on_shelf: boolean }[]> =>
+  ): Promise<LibraryCollection[]> =>
     request(`/api/system/libraries/${encodeURIComponent(key)}/collections`),
 
   /** Cleanup audit: every shortlist-labelled collection on Plex, with drift/orphan flags. */
@@ -906,7 +933,7 @@ export const api = {
   uploadPosterImage: (
     id: number,
     file: File,
-  ): Promise<{ ok: boolean; mode: string }> => {
+  ): Promise<PosterUploaded> => {
     const form = new FormData();
     form.append("file", file);
     return request(`/api/collections/${id}/poster/upload`, { method: "POST", body: form });
@@ -958,21 +985,21 @@ export const api = {
       }),
     }),
 
-  rejectRequests: (ids: number[]): Promise<{ rejected: number }> =>
+  rejectRequests: (ids: number[]): Promise<RequestsRejected> =>
     request("/api/requests/reject", {
       method: "POST",
       body: JSON.stringify({ ids }),
     }),
 
   // Un-reject: move rejected titles back to Waiting (pending) right now, metadata intact.
-  restoreRequests: (ids: number[]): Promise<{ restored: number }> =>
+  restoreRequests: (ids: number[]): Promise<RequestsRestored> =>
     request("/api/requests/restore", {
       method: "POST",
       body: JSON.stringify({ ids }),
     }),
 
   // Hard-delete (no tombstone) — a later run can re-surface the title.
-  deleteRequests: (ids: number[]): Promise<{ deleted: number }> =>
+  deleteRequests: (ids: number[]): Promise<RequestsDeleted> =>
     request("/api/requests/delete", {
       method: "POST",
       body: JSON.stringify({ ids }),
@@ -980,7 +1007,7 @@ export const api = {
 
   // Clear SENT titles from the send log — hides them (the sent tombstone stays, so they're not
   // re-requested), never un-sends from Sonarr/Radarr.
-  clearRequests: (ids: number[]): Promise<{ cleared: number }> =>
+  clearRequests: (ids: number[]): Promise<RequestsCleared> =>
     request("/api/requests/clear", {
       method: "POST",
       body: JSON.stringify({ ids }),
@@ -1006,12 +1033,12 @@ export const api = {
 
   getBackups: (): Promise<Backup[]> => request("/api/system/backups"),
 
-  createBackup: (): Promise<{ name: string; size_bytes: number }> =>
+  createBackup: (): Promise<BackupCreated> =>
     request("/api/system/backups", { method: "POST" }),
 
   restoreBackup: (
     name: string,
-  ): Promise<{ restored: string; message: string; privacy_note?: string }> =>
+  ): Promise<BackupRestored> =>
     request("/api/system/backups/restore", {
       method: "POST",
       body: JSON.stringify({ name }),

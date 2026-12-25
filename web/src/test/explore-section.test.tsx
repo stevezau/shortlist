@@ -72,7 +72,7 @@ function preview(): ThemePreview {
       ai_tokens: 0,
       stats: {},
     },
-    stats: { named: 10, resolved: 9, in_library: 8, after_rules: 7, unwatched_median: null, truncated: false },
+    stats: { named: 10, resolved: 9, in_library: 8, after_rules: 7, truncated: false },
     diff: {
       added: ["Gone Girl"],
       removed: ["Se7en"],

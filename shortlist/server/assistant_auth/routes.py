@@ -219,6 +219,14 @@ class GrantSummaryOut(GrantOut):
     provider_call_quota: ProviderCallQuotaOut
 
 
+class GrantRevokedOut(PassthroughModel):
+    revoked: bool
+
+
+class ConsentDecisionOut(PassthroughModel):
+    redirect_to: str
+
+
 class ConsentDecisionIn(StrictRequestModel):
     """One exact browser consent decision protected by an independent CSRF token."""
 
@@ -395,7 +403,7 @@ def create_owner_grant_router(repository: AssistantAuthRepository | None = None)
         credential = current_repository.issue_local_credential(grant_id, expires_at=expires_at).take()
         return {"credential": credential, "expires_at": expires_at.isoformat()}
 
-    @router.post("/{grant_id}/revoke")
+    @router.post("/{grant_id}/revoke", response_model=GrantRevokedOut)
     def revoke_grant(request: Request, grant_id: str, owner: BrowserOwnerDep) -> dict[str, bool]:
         current_repository = repository or _runtime(request).repository
         # Not `get_grant_context`: an expired connection must still be disconnectable, so it can be removed.
@@ -490,7 +498,7 @@ def create_oauth_router(
             "expires_at": (now + timedelta(minutes=10)).isoformat(),
         }
 
-    @router.post("/consent")
+    @router.post("/consent", response_model=ConsentDecisionOut)
     def decide_consent(request: Request, body: ConsentDecisionIn, owner: BrowserOwnerDep) -> dict[str, str]:
         current_runtime = None if repository is not None and oauth is not None else _runtime(request)
         current_repository = repository or current_runtime.repository

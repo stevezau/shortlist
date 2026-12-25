@@ -823,7 +823,8 @@ class RunService:
         run isn't currently executing here (already finished, never ran, or a stale id).
 
         Cooperative: the engine stops before the next user, so a user already being built finishes and
-        the privacy merge + promote still run for everyone delivered — the server stays consistent.
+        the privacy merge + promote still run for everyone delivered — the server stays consistent. No
+        requests are sent after the stop.
         """
         event = self._cancels.get(run_id)
         if event is None:
@@ -943,8 +944,3 @@ class RunService:
 
     def _persist_report(self, run_id: int, report, *, status: str | None = None, error: str | None = None) -> None:
         run_persistence.persist_report(self._sessions, run_id, report, status=status, error=error)
-
-    # The retention prunes are NOT aliased here: everything that runs them — the `maintenance.prune`
-    # handler and the tests — calls `run_persistence` directly. The inbox write still is, because
-    # `tests/unit/test_request_queue.py` drives it through the class.
-    _persist_request_queue = staticmethod(run_persistence.persist_request_queue)

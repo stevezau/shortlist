@@ -2,7 +2,7 @@
 title: "Reference: settings"
 description: Every Shortlist settings key with its default, grouped by area, per-row request overrides, and what changes on Plex the moment you save one.
 heading: Settings reference
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 ## Finding and saving settings
@@ -189,7 +189,7 @@ Cron expressions for the background jobs. Empty means the default shown, except 
 | --- | --- | --- |
 | <span id="key-log-level"></span>`log.level` | `DEBUG` | Container log verbosity: `ERROR`, `WARNING`, `INFO`, `DEBUG` or `TRACE`. DEBUG narrates a run in full: per-source candidate counts, AI calls with timing and tokens, cache hits and throttle waits. TRACE adds full AI prompts. INFO trims to stage narration. Applied live. TRACE reaches the container log only; the in-app Logs view has no TRACE filter. |
 | <span id="key-run-concurrency"></span>`run.concurrency` | `4` | How many people a run processes at once (1-16). Only history, candidate and AI reads overlap; every Plex and plex.tv write stays serial. 1 runs people one at a time. |
-| <span id="key-runs-retention"></span>`runs.retention` | `3` | Months of run history to keep. After each run, anything older is deleted (runs, per-person traces and activity logs). Picks and current delivery records are kept, so watched-pick counts, watch tracking and Plex row cleanup continue. Play history (every account's plays) is kept for this long or six months, whichever is longer. `0` keeps run history for ever, and play history for six months. |
+| <span id="key-runs-retention"></span>`runs.retention` | `3` | Months of run history to keep. After each run, anything older is deleted (runs, per-person traces, activity logs and finished background jobs; the newest job of each kind is kept). Picks and current delivery records are kept, so watched-pick counts, watch tracking and Plex row cleanup continue. Play history (every account's plays) is kept for this long or six months, whichever is longer. `0` keeps run history for ever, and play history for six months. |
 | <span id="key-events-retention"></span>`events.retention` | `0` (forever) | Months of the audit trail (`events`) to keep (0-24). `0` never prunes. Set from Settings → System → "Change log kept". |
 | <span id="key-jobs-max-parallel-readonly"></span>`jobs.max_parallel_readonly` | `3` | How many background jobs that write nothing to Plex or plex.tv may run at once (1-8), for example a backup or a webhook alert. Jobs that do write are always exclusive and never overlap a run; `sync.users` is one, because it renames collections. `sync.history` writes nothing but also waits for a run to finish. Set 1 if your PMS objects to the concurrency. |
 | <span id="key-backup-cron"></span>`backup.cron` | `""` (daily 03:00) | Automatic database backup, written to `/config/backups`. |
@@ -294,8 +294,10 @@ server-wide. See [Row placement](../guides/rows/placement.md).
 
 ### AI and candidate sources
 
-The AI provider (`curator.provider`) is optional, and ranking uses no AI. The `llm_web` source is the one
-candidate source that uses it, and with `curator.provider = none` you still get full rows.
+The AI provider (`curator.provider`) is optional, and ranking uses no AI. It powers AI web search (the
+`llm_web` source, the one candidate source that uses it), AI-written rows and AI poster images. With
+`curator.provider = none` you still get full rows, and all three are off, except that AI web search still
+runs through Exa.
 When a source's dependency is missing, the Settings UI keeps the toggle usable and shows an inline fix.
 [AI and cost](../guides/ai.md) lists everything that uses the provider.
 

@@ -129,7 +129,7 @@ export const queryKeys = {
   jobsActivity: ["jobs", "activity"] as const,
   runsActive: ["runs", "active"] as const,
   jobsOfKind: (kind: string) => ["jobs", kind] as const,
-  jobsActivityFeed: (limit: number, filter: string) => ["jobs", "activity", limit, filter] as const,
+  jobsActivityFeed: (filter: string) => ["jobs", "activity", filter] as const,
   // The built-in wording and the preview both follow Recent releases, so it is part of their keys.
   webPromptPreviewBuiltin: (backend: string, recency: number | null) =>
     ["web-prompt-preview", "builtin", backend, recency] as const,
