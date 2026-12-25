@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import time
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 import httpx
@@ -146,6 +147,8 @@ class PlexTvClient:
         self._home_profiles: dict[int, str] | None = None
         # The last list read by anyone: when, and each account not written since.
         self._last_read: tuple[float, dict[int, PlexTvUser]] = (0.0, {})
+        # Run before every share-filter write; `EngineContext` wires it to record that a flush is now owed.
+        self.before_filter_write: Callable[[], None] = lambda: None
 
     def _slow_down(self) -> None:
         """A 429 means we're going too fast — widen the spacing for the writes that follow."""
@@ -412,6 +415,7 @@ class PlexTvClient:
             httpx.TimeoutException: No answer in time. The write may or may not have been stored.
         """
         # Before the first attempt, not after a clean one: a write that raised may still have been stored.
+        self.before_filter_write()
         self._last_read[1].pop(plex_account_id, None)
         url = f"{PLEXTV}/api/users/{plex_account_id}"
         net_backoff = 2.0

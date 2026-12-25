@@ -327,7 +327,11 @@ SECRET_KEYS = {
 #: group exclude back into the filters the uninstall restored.
 UNINSTALLED_AT_KEY = "uninstall.started_at"
 
+#: True from just before a share-filter write until the flush that makes Plex apply it (`db.adapters.DbFlushDebt`).
+FILTER_FLUSH_OWED_KEY = "privacy.filter_flush_owed"
+
 PRIVATE_KEYS = {
+    FILTER_FLUSH_OWED_KEY,
     "api.token",
     "api.token_created_at",
     "api.token_hash",

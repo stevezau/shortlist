@@ -1471,6 +1471,7 @@ def _privacy_sync(state, payload: dict) -> dict:
         or swept
         or helpers_removed
         or report.filter_writes
+        or report.filter_flushed
         or report.converged
         or report.left_alone_failures
         or report.restrictions_restored
