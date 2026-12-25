@@ -19,6 +19,7 @@ from shortlist.engine.delivery import (
 )
 from shortlist.engine.models import (
     MediaType,
+    MissingTitle,
     OwnedRow,
     Pick,
     RowOverride,
@@ -26,6 +27,7 @@ from shortlist.engine.models import (
     UserRunReport,
     UserType,
 )
+from shortlist.engine.requests import wanted_count
 from shortlist.engine.rows import RowPolicy
 from shortlist.server.settings_store import DEFAULTS
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
@@ -906,6 +908,39 @@ class TestTheRunSummaryLine:
         assert [line.split(": ", 1)[1].strip() for line in lines] == [
             "people 2 ok, 0 failed, 0 skipped; shared rows 1 ok, 0 failed, 0 skipped (dry_run=False)"
         ]
+
+
+class TestTheLiveWantedCountMatchesTheRecordedOne:
+    """The progress line and the finished run both count DISTINCT titles (`requests.wanted_count`). A sum over rows
+    on the progress line would count a title two rows want twice, and the number would drop as the run ended.
+    The run-level check is in `test_pipeline_picking.py`.
+    """
+
+    def _demand_two_rows_sharing_a_title(self):
+        def t(tmdb_id: int, title: str):
+            return MissingTitle(tmdb_id, title, MediaType.MOVIE, 2021, 0.0, 0, demand=1)
+
+        shared = t(1, "Both rows want this")
+        return {
+            "row-a": {(1, MediaType.MOVIE): shared, (2, MediaType.MOVIE): t(2, "only a")},
+            "row-b": {(1, MediaType.MOVIE): shared, (3, MediaType.MOVIE): t(3, "only b")},
+        }
+
+    def test_it_counts_a_shared_title_once(self):
+        demand = self._demand_two_rows_sharing_a_title()
+
+        assert wanted_count(demand.values(), set()) == 3, "three distinct titles are missing across the two rows"
+        assert sum(len(m) for m in demand.values()) == 4, (
+            "precondition: the naive sum double-counts the title both rows want, so this case can tell the two apart"
+        )
+
+    def test_a_handled_title_is_not_wanted(self):
+        demand = self._demand_two_rows_sharing_a_title()
+
+        assert wanted_count(demand.values(), {(1, "movie")}) == 2
+
+    def test_no_rows_is_zero_not_an_error(self):
+        assert wanted_count([], set()) == 0
 
 
 class TestParallelRuns:

@@ -37,7 +37,6 @@ from tests.unit.candidates_support import (
     FakeSnippetSearch,
     NativeCurator,
     TextCurator,
-    _DictCache,
     extracted,
     make_result,
     quiet_tmdb,
@@ -935,7 +934,7 @@ class TestPerTitleWebSearchCache:
 
     def test_a_changed_search_depth_does_not_reuse_what_the_old_depth_found(self, mock_tmdb):
         mock_tmdb.genre_names.return_value = {}
-        cache = _DictCache()
+        cache = DictCache()
         instant = FakeExtractingSearch(titles=extracted("Old"), name="exa")
         instant.cache_identity = "exa-instant"
         deep = FakeExtractingSearch(titles=extracted("New"), name="exa")

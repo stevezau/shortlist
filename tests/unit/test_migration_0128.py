@@ -1,4 +1,4 @@
-"""0127 drops the two shared-row columns nothing reads and keeps every stored run."""
+"""0128 drops the two shared-row columns nothing reads and keeps every stored run."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ def _state(path) -> tuple[set[str], list[tuple]]:
 
 def test_the_columns_go_and_the_stored_runs_stay(tmp_path):
     config = alembic_config(tmp_path)
-    command.upgrade(config, "0126")
+    command.upgrade(config, "0127")
     path = tmp_path / "shortlist.db"
     with closing(sqlite3.connect(path)) as db, db:
         db.execute(
@@ -31,7 +31,7 @@ def test_the_columns_go_and_the_stored_runs_stay(tmp_path):
             "VALUES (1, 'popular', 'Popular', '[7]', NULL)"
         )
 
-    command.upgrade(config, "0127")
+    command.upgrade(config, "0128")
 
     columns, rows = _state(path)
     assert not {"audience", "muted"} & columns
@@ -40,8 +40,8 @@ def test_the_columns_go_and_the_stored_runs_stay(tmp_path):
 
 def test_a_downgrade_adds_the_columns_back_empty(tmp_path):
     config = alembic_config(tmp_path)
-    command.upgrade(config, "0127")
+    command.upgrade(config, "0128")
 
-    command.downgrade(config, "0126")
+    command.downgrade(config, "0127")
 
     assert {"audience", "muted"} <= _state(tmp_path / "shortlist.db")[0]

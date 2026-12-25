@@ -117,7 +117,7 @@ describe("simple assistant owner access", () => {
     const user = userEvent.setup();
     getAssistantGrants.mockResolvedValue([grant({ access_role: "manage", capabilities: ["instance.read"], full_management: false })]);
     renderPage();
-    expect(await screen.findByText(/Manage Shortlist · limited by client permissions/)).toBeVisible();
+    expect(await screen.findByText(/Manage Shortlist, limited to what the app asked for/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Change access" }));
     expect(screen.getByRole("button", { name: "Save access" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Save access" }));

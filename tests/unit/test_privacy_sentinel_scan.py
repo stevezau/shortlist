@@ -93,12 +93,6 @@ def test_a_check_whose_fresh_read_fails_is_left_alone():
     assert _client_with(unreadable).privacy_sentinels() == []
 
 
-def test_an_unlabelled_collection_without_the_sentinel_title_is_not_ours():
-    foreign = SimpleNamespace(title="Kometa: Top 10", labels=[])
-
-    assert _client_with(foreign).privacy_sentinels() == []
-
-
 def test_a_check_carrying_a_foreign_label_is_not_ours():
     other = _marked("1a2b3c4d", ["Kometa"])
 

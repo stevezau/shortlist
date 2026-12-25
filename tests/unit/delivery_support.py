@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from shortlist.engine import delivery
-from shortlist.engine.clients.plex_pms import section_kind
+from shortlist.engine.clients.plex_pms import PlexClient, section_kind
 from shortlist.engine.models import CollectionDiff, MediaType, Pick
 
 
@@ -146,3 +146,13 @@ def _labelling_plex_mock(plex: MagicMock) -> MagicMock:
 
     plex.create_collection.side_effect = create
     return plex
+
+
+def delivery_plex(movies: MagicMock, shows: MagicMock) -> MagicMock:
+    """A `PlexClient` mock over one movie and one show library, holding no Shortlist row."""
+    plex = MagicMock(spec=PlexClient)
+    plex.sections.return_value = [movies, shows]
+    plex.sections_by_type.return_value = {MediaType.MOVIE: movies, MediaType.SHOW: shows}
+    plex.find_owned_collections.return_value = []
+    plex.matches_section.return_value = True
+    return _labelling_plex_mock(plex)

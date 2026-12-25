@@ -29,8 +29,13 @@ const PENDING: AssistantChangeReview = {
   client_id: "client1",
   kind: "row.update",
   summary: { description: "Rename the weekend row", new_name: "Weekend picks" },
-  requirements: { row_access: "write" },
-  effects: [{ plex_collections: "renamed in 2 libraries" }],
+  requirements: { capabilities: ["rows.update"] },
+  effects: [{ kind: "assistant.converge" }],
+  lines: {
+    change: ["Name: from Weekend to Weekend picks."],
+    access: ["Lets the assistant: change rows"],
+    after: ["Renames Weekend picks on Plex."],
+  },
   content_hash: "abc123",
   expires_at: "2099-01-01T00:00:00Z",
   approved: false,
@@ -58,15 +63,22 @@ describe("AssistantChangePage", () => {
     approveChange.mockReset();
   });
 
-  it("shows what the plan needs, what it will leave behind and what it touches", async () => {
+  it("shows the server's lines for what changes, what it touches and what happens next", async () => {
     renderPage();
 
     expect(await screen.findByText("Rename the weekend row")).toBeInTheDocument();
-    expect(screen.getByText("row access")).toBeInTheDocument();
-    expect(screen.getByText("Weekend picks")).toBeInTheDocument();
-    expect(screen.getByText("renamed in 2 libraries")).toBeInTheDocument();
+    for (const line of [...PENDING.lines.change, ...PENDING.lines.access, ...PENDING.lines.after]) {
+      expect(screen.getByText(line)).toBeInTheDocument();
+    }
     expect(screen.getByText("Needs approval")).toBeInTheDocument();
     expect(getChange).toHaveBeenCalledWith("chg1");
+  });
+
+  it("renders only those lines, never the stored plan's field names", async () => {
+    renderPage();
+
+    await screen.findByText("Rename the weekend row");
+    expect(screen.queryByText(/assistant\.converge|rows\.update|new_name|content hash/i)).not.toBeInTheDocument();
   });
 
   it("approves this plan, then shows it as approved with nothing left to press", async () => {
@@ -91,22 +103,6 @@ describe("AssistantChangePage", () => {
 
     expect(await screen.findByText(badge)).toBeInTheDocument();
     expect(approveButton()).toBeNull();
-  });
-
-  it("shows what an owner is approving in everyday words, with every stored field", async () => {
-    getChange.mockResolvedValue({
-      ...PENDING,
-      kind: "settings.update",
-      summary: { description: "Change the row size", row_size: { before: 10, after: 15 } },
-      requirements: { permissions: ["settings.write"] },
-    });
-    renderPage();
-
-    expect(await screen.findByText("Change the row size")).toBeInTheDocument();
-    expect(screen.getByText("settings update")).toBeInTheDocument();
-    expect(screen.getByText("before: 10, after: 15")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Permissions it needs" })).toBeInTheDocument();
-    expect(screen.queryByText(/content hash|grant revision|mint credentials/i)).not.toBeInTheDocument();
   });
 
   it("shows the server's reason for refusing, and records nothing", async () => {

@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from shortlist.server.assistant.changes import ChangeError
 from shortlist.server.assistant.operation_models import AssistantChange
+from shortlist.server.assistant.review_wording import review_lines
 from shortlist.server.assistant_auth import Capability, GrantPreset, capabilities_for_preset
 from shortlist.server.auth import BrowserOwner, require_browser_owner
 from shortlist.server.catalogs.responses import RowTemplateDefinitionOut, SettingDefinitionOut
@@ -29,6 +30,14 @@ class AssistantStatusOut(PassthroughModel):
     setting_groups: list[str]
 
 
+class ReviewLinesOut(PassthroughModel):
+    """The plan in everyday words: what changes, what it may touch, and what happens next."""
+
+    change: list[str]
+    access: list[str]
+    after: list[str]
+
+
 class ChangeReviewOut(PassthroughModel):
     """The stored plan the owner is asked to approve."""
 
@@ -39,6 +48,7 @@ class ChangeReviewOut(PassthroughModel):
     summary: dict[str, Any]
     requirements: dict[str, Any]
     effects: list[dict[str, Any]]
+    lines: ReviewLinesOut
     content_hash: str
     expires_at: str
     approved: bool
@@ -108,6 +118,7 @@ def review_change(
             "summary": change.summary,
             "requirements": change.requirements,
             "effects": change.effects,
+            "lines": review_lines(session, change.summary, change.requirements, change.effects),
             "content_hash": change.content_hash,
             "expires_at": iso_utc(change.expires_at),
             "approved": change.approved_by is not None,

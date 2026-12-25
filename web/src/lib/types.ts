@@ -531,7 +531,10 @@ export type AssistantCredentialCreated = Schemas["CredentialOut"];
 
 export type AssistantConsentFlow = Schemas["ConsentFlowOut"] & { manage_scopes: Schemas["Capability"][] };
 
-export type AssistantChangeReview = Schemas["ChangeReviewOut"];
+export type AssistantChangeReview = Schemas["ChangeReviewOut"] & {
+  // Named here until the generated schema carries it.
+  lines: { change: string[]; access: string[]; after: string[] };
+};
 
 export type AssistantChangeApproved = Schemas["ApprovedChangeOut"];
 

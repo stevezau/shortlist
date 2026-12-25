@@ -3,8 +3,8 @@
 Who could see a shared row when it was delivered is read from `row_delivery_snapshots`, which 0102 filled
 from these two columns for the runs stored before it. Both are dropped in place, without rebuilding the table.
 
-Revision ID: 0127
-Revises: 0126
+Revision ID: 0128
+Revises: 0127
 """
 
 from __future__ import annotations
@@ -12,8 +12,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0127"
-down_revision = "0126"
+revision = "0128"
+down_revision = "0127"
 branch_labels = None
 depends_on = None
 

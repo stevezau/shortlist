@@ -294,9 +294,6 @@ class TestTheSharedPathNeverCreditsAPersonalRow:
     hand the credit to the person's own pick for it, a row that had already dropped it. So every
     assertion here is `event_credits(...) == {}` — the personal ledger stays clean — and the shared
     ledger is asserted separately in `test_shared_row_watches.py`.
-
-    This class was called `TestSharedRowsAreNotCreditedYet` while that gap was open. The tests did not
-    change when it closed; only what they mean did.
     """
 
     def _shared(self, sessions, run_id: int, tmdb_ids, audience=None):

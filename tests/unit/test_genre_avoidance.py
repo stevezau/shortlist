@@ -194,7 +194,9 @@ class TestScoreBackwardsCompatibility:
         to be what gates it — not the presence of the signal."""
         candidate = Candidate(tmdb_id=1, title="x", media_type=MediaType.MOVIE, rating=7.0, genre_penalty=-2.0)
 
-        assert ranking.score(candidate) == pytest.approx(ranking.score(candidate, genre_avoidance=0.0))
+        plain = Candidate(tmdb_id=1, title="x", media_type=MediaType.MOVIE, rating=7.0)
+
+        assert ranking.score(candidate) == pytest.approx(ranking.score(plain))
 
     def test_turning_the_dial_up_demotes_an_avoided_candidate(self):
         candidate = Candidate(tmdb_id=1, title="x", media_type=MediaType.MOVIE, rating=7.0, genre_penalty=-1.0)
