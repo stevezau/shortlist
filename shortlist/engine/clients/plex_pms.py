@@ -25,6 +25,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from itertools import pairwise
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
@@ -2388,11 +2389,14 @@ class PlexClient:
         rather than raising — when the item is simply not visible to that account, which is the
         normal outcome for a title in a library they were not shared, and must not abort a transfer
         of thousands of others.
+
+        Each call ADDS a play, so it is re-sent only when it certainly did not land (no connection, or
+        a 429). A timeout or 5xx raises: the play may have been counted.
         """
         if dry_run:
             logger.info("DRY RUN: would mark ratingKey={} played for the target account", rating_key)
             return True
-        return self._user_write("/:/scrobble", {"key": str(rating_key)}, rating_key, token)
+        return self._user_write("/:/scrobble", {"key": str(rating_key)}, rating_key, token, repeatable=False)
 
     def unscrobble_as(self, rating_key: int, token: str, *, dry_run: bool = False) -> bool:
         """Mark one item UNWATCHED as another account — the only call here that removes state.
@@ -2432,13 +2436,19 @@ class PlexClient:
             token,
         )
 
-    def _user_write(self, path: str, params: dict[str, str], rating_key: int, token: str) -> bool:
+    def _user_write(
+        self, path: str, params: dict[str, str], rating_key: int, token: str, *, repeatable: bool = True
+    ) -> bool:
         """One state write as another account. False (not an exception) when they cannot see the item.
 
         `includeToken=False` keeps the OWNER's token out of the URL — the per-user token goes in the
         header instead (rule 9).
+
+        ``repeatable`` says whether sending the write twice leaves the same state, and so whether a
+        timeout or 5xx may be retried. These writes are GETs, so the method does not say.
         """
-        r = http_retry.get(
+        send = http_retry.get if repeatable else partial(http_retry.request, "GET")
+        r = send(
             self._server.url(path, includeToken=False),
             params={**params, "identifier": "com.plexapp.plugins.library"},
             headers={"X-Plex-Token": token, "Accept": "application/json"},
