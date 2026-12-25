@@ -27,7 +27,7 @@ import textwrap
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from contextvars import ContextVar
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from functools import wraps
 from types import MappingProxyType
 from typing import Annotated, Any
@@ -43,7 +43,12 @@ import shortlist
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.plex_pms import watched_page_request
 from shortlist.engine.models import SHARED_LABEL_PREFIX, EngineConfig, RowSpec
-from shortlist.engine.rows import effective_idle_hold_days, effective_refresh_days, follows_a_watch
+from shortlist.engine.rows import (
+    effective_idle_hold_days,
+    effective_refresh_days,
+    follows_a_watch,
+    is_refresh_night,
+)
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.api.offload import MAX_SEARCH_CHARS
 from shortlist.server.auth import require_owner
@@ -61,6 +66,7 @@ from shortlist.server.db.models import (
     WatchSyncState,
     iso_utc,
 )
+from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import plex_reachability, privacy_status
 from shortlist.server.services.audit import actor_of, add_audit
@@ -1355,8 +1361,40 @@ def _last_built(session) -> dict[str, datetime]:
     return dict(session.query(PickRow.collection_slug, built_at).group_by(PickRow.collection_slug).all())
 
 
-def _copy_build_dates(session) -> dict[str, tuple[datetime, datetime]]:
-    """Per row, when the oldest and the newest copy now on Plex had its contents chosen.
+#: How many of a row's run dates to walk for its next refresh. A cadence whose nights never fall on the
+#: schedule's days (every 7 days on a weekly schedule, say) has none, so the walk has to stop somewhere.
+_RUN_DATES_WALKED = 400
+
+
+def _next_refresh(collection, period: int, owners: list[str], now: datetime) -> datetime | None:
+    """The first scheduled run that re-selects someone's titles in this row, or None when no run will.
+
+    A per-person copy refreshes on its own night, and only if the row runs that day. A shared, requests or
+    watchlist row, and a row with no copy yet, is built on whichever run comes next.
+    """
+    if not collection.enabled or not (collection.schedule or "").strip():
+        return None
+    try:
+        trigger = crontab_trigger(collection.schedule)
+    except ValueError:
+        return None
+    every_run = collection.build == "shared" or collection.requests_row or collection.watchlist_row or not owners
+    after = now.astimezone()
+    for _ in range(_RUN_DATES_WALKED):
+        fire = trigger.get_next_fire_time(None, after)
+        if fire is None:
+            return None
+        day = fire.astimezone(UTC).date()  # the engine's `run_day` is the run's UTC date
+        if every_run or any(is_refresh_night(collection.slug, owner, day.toordinal(), period) for owner in owners):
+            return fire
+        if not period:
+            return None  # built once and never refreshed
+        after = datetime.combine(day + timedelta(days=1), time.min, tzinfo=UTC).astimezone()
+    return None
+
+
+def _copy_build_dates(session) -> dict[str, tuple[datetime, datetime, list[str]]]:
+    """Per row, when the oldest and the newest copy now on Plex had its contents chosen, and whose they are.
 
     Each person's copy rebuilds on its own night, so the newest build alone hides a copy that is days older.
     Only enabled people's live picks count: a copy that left Plex will never rebuild. A row with none (shared
@@ -1365,15 +1403,19 @@ def _copy_build_dates(session) -> dict[str, tuple[datetime, datetime]]:
     enabled = {uid for (uid,) in session.query(User.id).filter(*BUILT_FOR)}
     live = [pick_id for uid, ids in live_pick_ids(session).items() if uid in enabled for pick_id in ids]
     built_at = func.max(func.coalesce(PickRow.built_at, PickRow.created_at))
-    copies: dict[str, list[datetime]] = {}
-    for slug, _user_id, built in (
-        session.query(PickRow.collection_slug, PickRow.user_id, built_at)
+    copies: dict[str, list[tuple[datetime, str]]] = {}
+    for slug, owner, built in (
+        session.query(PickRow.collection_slug, User.slug, built_at)
+        .join(User, User.id == PickRow.user_id)
         .filter(PickRow.id.in_(live))
-        .group_by(PickRow.collection_slug, PickRow.user_id)
+        .group_by(PickRow.collection_slug, User.slug)
     ):
-        copies.setdefault(slug, []).append(built)
-    newest_anywhere = {slug: (built, built) for slug, built in _last_built(session).items()}
-    return newest_anywhere | {slug: (min(dates), max(dates)) for slug, dates in copies.items()}
+        copies.setdefault(slug, []).append((built, owner))
+    newest_anywhere = {slug: (built, built, []) for slug, built in _last_built(session).items()}
+    return newest_anywhere | {
+        slug: (min(built for built, _ in found), max(built for built, _ in found), [owner for _, owner in found])
+        for slug, found in copies.items()
+    }
 
 
 @_diagnostic("/support/row-schedule")
@@ -1397,8 +1439,8 @@ def row_schedule(request: Request) -> dict:
             # 0 is "never refresh once built" — a frozen, pinned row, not a broken one.
             period, period_from = _effective_cadence(c, global_days, global_template)
             hold, hold_from = _effective_hold(c, global_hold)
-            oldest, newest = build_dates.get(c.slug, (None, None))
-            # CALENDAR days, the unit `_held_for_idle` and `_is_refresh_night` both count in.
+            oldest, newest, owners = build_dates.get(c.slug, (None, None, []))
+            # CALENDAR days, the unit `_held_for_idle` and `is_refresh_night` both count in.
             # `(now - built).days` floors on elapsed 24h periods instead, so a row built later in the
             # UTC day than the moment this is read prints one day younger than the engine believes —
             # a row showing `age 27d` against `hold 28d` reads as "still held" on the night it in
@@ -1422,6 +1464,7 @@ def row_schedule(request: Request) -> dict:
                     # Judged on the oldest copy: its owner is the one waiting longest.
                     "due": bool(period and days_since is not None and days_since >= period),
                     "never_built": newest is None,
+                    "next_refresh_at": iso_utc(_next_refresh(c, period, owners, datetime.now(UTC))),
                 }
             )
         _audit(session, "row-schedule", {"rows": len(out)})
@@ -1429,7 +1472,7 @@ def row_schedule(request: Request) -> dict:
     block = _stamp(_Block("row schedule"))
     block.rule()
     block.table(
-        ["row", "rebuilds", "hold", "oldest", "newest", "age", "due"],
+        ["row", "rebuilds", "hold", "oldest", "newest", "age", "due", "next"],
         [
             [
                 r["slug"],
@@ -1441,10 +1484,11 @@ def row_schedule(request: Request) -> dict:
                 (r["last_built_at"] or "never")[:10],
                 "-" if r["days_since_built"] is None else f"{r['days_since_built']}d",
                 "YES" if r["due"] else "no",
+                (r["next_refresh_at"] or "none")[:10],
             ]
             for r in out
         ],
-        [14, 14, 4, 10, 10, 4, 3],
+        [14, 14, 4, 10, 10, 4, 3, 10],
     )
     stale = [r["slug"] for r in out if r["rebuild_every_days"] and not r["due"] and r["days_since_built"] is not None]
     if stale:

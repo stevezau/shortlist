@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from shortlist.engine.models import UserRunReport
+from shortlist.engine.models import SkipReason, UserRunReport
 from shortlist.server.db.models import (
     Collection,
     CollectionAudience,
@@ -705,3 +705,14 @@ def test_library_skipped_on_retry_retains_its_previous_success(sessions, retry_d
         persist(session, world.report)
         user = session.get(User, 1)
         assert RowMembership(session).visible_rows(user, {(11, "movie")}, NOW + timedelta(minutes=2)) == ["picked"]
+
+
+def test_a_shared_rows_skip_code_is_stored_beside_its_sentence(sessions):
+    run_id, report = deliver(sessions, [10], at=NOW - timedelta(hours=1), shared=True)
+    report.status, report.reason_code = "skipped", SkipReason.INSUFFICIENT_COMMON_HISTORY
+    with sessions() as session:
+        _persist_shared_row_report(session, run_id, report, False)
+        session.commit()
+
+        stored = session.query(RunSharedRow).one()
+        assert stored.reason_code == "insufficient_common_history"

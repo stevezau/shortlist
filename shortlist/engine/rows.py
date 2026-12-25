@@ -65,6 +65,7 @@ from shortlist.engine.models import (
     RowLimits,
     RowSpec,
     Seed,
+    SkipReason,
     TitleKey,
     UserProfile,
     UserRunReport,
@@ -266,7 +267,7 @@ def seed_cycle_offset(row_slug: str, owner_slug: str, run_day: int) -> int:
     """Which step of the cycle a row is on tonight.
 
     A STABLE crc32 phase, never Python's per-process-salted ``hash`` — the same reasoning as
-    ``_is_refresh_night``: a phase that moved every restart would re-pick the seed on every run and
+    ``is_refresh_night``: a phase that moved every restart would re-pick the seed on every run and
     rebuild the row each time. Adding the phase to the day staggers people, so a server does not
     re-derive every cycling row on the same night.
     """
@@ -706,7 +707,7 @@ def started_shows(watched_shows: Mapping[int, tuple[int, int | None]]) -> set[tu
     return {(tid, MediaType.SHOW) for tid, (viewed, _total) in watched_shows.items() if viewed and viewed > 0}
 
 
-def _is_refresh_night(row_slug: str, owner_slug: str, run_day: int, refresh_days: int) -> bool:
+def is_refresh_night(row_slug: str, owner_slug: str, run_day: int, refresh_days: int) -> bool:
     """Whether this row rebuilds today, vs redelivering last run's picks unchanged.
 
     ``refresh_days`` IS the cadence, in days: 0 = never refresh once built (a frozen, pinned row),
@@ -757,7 +758,7 @@ def _held_for_idle(
     * ``hold_days <= 0`` — the setting is off, which is the default on every install.
     * no ``prior`` — a first build has nothing to hold, and holding would deliver an empty row.
     * no ``run_at`` — direct engine calls and tests pass none, exactly as they pass no ``run_day``,
-      and ``_is_refresh_night`` treats that as "always refresh". The two have to agree.
+      and ``is_refresh_night`` treats that as "always refresh". The two have to agree.
     * no ``built_at`` on any prior pick — picks written before the stamp existed. Same convention as
       ``recipe``: unknown never forces a decision. Holding on unknown would silently freeze every
       row on every server for the ceiling's length the moment this shipped.
@@ -780,7 +781,7 @@ def _held_for_idle(
     built = max((as_utc(p.built_at) for p in prior if p.built_at is not None), default=None)
     if built is None:
         return False
-    # CALENDAR days, the unit `_is_refresh_night` counts in (`date.toordinal()`). An exact 24-hour
+    # CALENDAR days, the unit `is_refresh_night` counts in (`date.toordinal()`). An exact 24-hour
     # multiple would make the two halves of one decision disagree about what a day is: a run starting
     # even two minutes earlier in UTC than the one that stamped the row would not expire the ceiling
     # that night, and a local-time cron springing forward does that to every row at once, once a year.
@@ -1249,7 +1250,8 @@ def _stamp_disposition(
     things are written onto ``gather_stats.trace``:
 
     * a per-source ``disposition`` tally: ``{kept, already_watched, not_in_your_libraries,
-      excluded_genre, hidden_by_their_restrictions, lost_ranking_cutoff}`` counts, and
+      excluded_genre, hidden_by_their_restrictions, not_in_season, outside_row_limits, lost_ranking_cutoff,
+      not_returned}`` counts, and
     * a ``fate`` on each already-recorded per-seed return, keyed by tmdb_id, and
     * the numbers that DECIDED that fate — the title's year, its rating, and the release-date weight
       applied to it. Without them the trace could say a title lost the cut but never why, so "it
@@ -3755,7 +3757,7 @@ def _warm_section_picks(
     # `due` is what the CADENCE says; `refresh` is what we actually do. They differ only when the
     # idle hold intervenes, and both are reported — the trace has to be able to say "it was due
     # tonight and we held it", which a single flag cannot distinguish from "it was not due".
-    due = _is_refresh_night(spec.slug, user.slug, ctx.run_day, refresh_days)
+    due = is_refresh_night(spec.slug, user.slug, ctx.run_day, refresh_days)
     # Two things outrank the hold, both for the reason they outrank the cadence. A deliberate
     # settings edit: making the owner wait out the ceiling to see it reads as the setting being
     # broken. And a MOVED SEED: an un-watch is the one thing that can change what a `{top_seed}`
@@ -4759,12 +4761,14 @@ def _shared_row(
         logger.warning("shared row '{}' has a theme, which only a per-person row can follow; skipped", spec.slug)
         user_report.status = "skipped"
         user_report.reason = SHARED_AI_ROW_REASON
+        user_report.reason_code = SkipReason.INCOMPATIBLE_SHARED_TEMPLATE
         return None
     cfg = ctx.config
     audience = [u for u in users if spec.audience is None or u.plex_account_id in spec.audience]
     if not audience:
         user_report.status = "skipped"
         user_report.reason = "Nobody in this row's audience is enabled, so there was no history to build it from."
+        user_report.reason_code = SkipReason.NO_ENABLED_AUDIENCE
         return None
 
     base_resolve = _rating_key_resolver(seed_index)
@@ -4820,6 +4824,11 @@ def _shared_row(
             f"{'is' if len(audience) == 1 else 'are'} in this row's audience and active in runs (enabled, "
             f"not paused), so it can never build. Add more people to the audience, or make this a "
             f"per-person row so each of them gets their own."
+        )
+        user_report.reason_code = (
+            SkipReason.INSUFFICIENT_COMMON_HISTORY
+            if len(audience) >= threshold
+            else SkipReason.INSUFFICIENT_ACTIVE_AUDIENCE
         )
         logger.info("shared row '{}': no title watched by >= {} people yet", spec.slug, threshold)
         return None

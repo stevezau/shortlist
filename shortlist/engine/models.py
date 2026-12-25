@@ -19,6 +19,15 @@ if TYPE_CHECKING:
     from shortlist.engine.themes import ThemeSpec
 
 
+class SkipReason(StrEnum):
+    """Why a shared row was skipped, stored beside the sentence so nothing has to read the sentence back."""
+
+    NO_ENABLED_AUDIENCE = "no_enabled_audience"
+    INSUFFICIENT_ACTIVE_AUDIENCE = "insufficient_active_audience"
+    INSUFFICIENT_COMMON_HISTORY = "insufficient_common_history"
+    INCOMPATIBLE_SHARED_TEMPLATE = "incompatible_shared_template"
+
+
 class MediaType(StrEnum):
     MOVIE = "movie"
     SHOW = "show"
@@ -1785,6 +1794,8 @@ class UserRunReport:
     # row with one enabled user can never reach its 2-watcher floor, and nothing on screen said so.
     # Distinct from `error` because the UI counts every non-null `error` as a failed user.
     reason: str | None = None
+    #: A shared row's skip, as a code (`SkipReason`), where `reason` is one a reader can act on.
+    reason_code: SkipReason | None = None
     duration_s: float = 0.0
     # Total AI tokens this user cost this run — the llm_web source (web-search title discovery) is
     # the only thing that spends them now.
