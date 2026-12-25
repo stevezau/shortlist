@@ -39,7 +39,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/pytest-serialize.sh",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/pytest_serialize.py\"",
             "timeout": 10,
             "statusMessage": "Checking for a concurrent pytest"
           },
