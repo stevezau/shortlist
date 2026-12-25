@@ -125,7 +125,7 @@ def target_snapshot(cfg: RequestConfig, media_type: str) -> dict:
         target = cfg.overseerr
         return {
             "service": "overseerr",
-            "destination": service_destination(target.url) if target else "",
+            "destination": app_destination(target.url) if target else "",
             "configured": target is not None,
             "request_as_user_id": target.request_as_user_id if target else 0,
             **_show_scope(cfg, media_type),
@@ -133,7 +133,7 @@ def target_snapshot(cfg: RequestConfig, media_type: str) -> dict:
     target = cfg.radarr if media_type == "movie" else cfg.sonarr
     return {
         "service": "radarr" if media_type == "movie" else "sonarr",
-        "destination": service_destination(target.url) if target else "",
+        "destination": app_destination(target.url) if target else "",
         "configured": target is not None,
         "quality_profile_id": target.quality_profile_id if target else None,
         "root_folder": target.root_folder if target else None,
@@ -152,16 +152,28 @@ def _show_scope(cfg: RequestConfig, media_type: str) -> dict:
 
 
 def service_destination(url: str) -> str:
-    """What a send to ``url`` is recorded and approved as: the address without any password (rule 9).
+    parsed = urlsplit(url)
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.netloc
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError("Request destinations must be configured as credential-free HTTP service URLs.")
+    return url.rstrip("/")
+
+
+def app_destination(url: str) -> str:
+    """What a send to a Sonarr, Radarr or Overseerr address is recorded as: the address without any password.
+
+    The send itself uses the address as configured, login included (rule 9 keeps it out of the record).
 
     Raises:
-        ValueError: ``url`` is not an HTTP address, or has a query or fragment.
+        ValueError: not an HTTP address, or one with a query or fragment.
     """
-    url = without_url_credentials(url)
-    parsed = urlsplit(url)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.query or parsed.fragment:
-        raise ValueError("Request destinations must be HTTP addresses with no ? or # part.")
-    return url.rstrip("/")
+    return service_destination(without_url_credentials(url))
 
 
 def candidate_resources(session: Session, rows: list[RequestCandidate]) -> dict:

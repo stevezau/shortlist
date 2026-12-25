@@ -90,9 +90,9 @@ from shortlist.server.services.plex_reachability import explained
 from shortlist.server.services.poster_service import load_upload, make_studio
 from shortlist.server.services.request_actions import (
     AutomaticRequestGuard,
+    app_destination,
     durable_handled_requests,
     recently_refused_requests,
-    service_destination,
 )
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.services.sse import EventBus
@@ -1612,7 +1612,7 @@ class ContextBuilder:
         def unusable(app: str, url: str) -> bool:
             """A stored address a send cannot be recorded against, which saving now refuses."""
             try:
-                service_destination(url)
+                app_destination(url)
             except ValueError:
                 msg = f"{app}'s address is not a plain http address. Re-enter it in Settings without any ? or # part"
                 logger.warning("{} — nothing will be requested from it", msg)

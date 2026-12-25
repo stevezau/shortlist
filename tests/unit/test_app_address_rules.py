@@ -10,7 +10,7 @@ import pytest
 from shortlist.engine.clients.http_retry import redact
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.context_builder import ContextBuilder
-from shortlist.server.services.request_actions import service_destination
+from shortlist.server.services.request_actions import app_destination
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import disposing_engine
@@ -24,7 +24,7 @@ def store(tmp_path: Path) -> Iterator[SettingsStore]:
 
 
 def test_a_destination_never_carries_the_password():
-    assert service_destination("http://someone:secret@radarr:7878/radarr/") == "http://radarr:7878/radarr"
+    assert app_destination("http://someone:secret@radarr:7878/radarr/") == "http://radarr:7878/radarr"
 
 
 def test_a_password_with_no_username_is_redacted_from_a_log_line():
