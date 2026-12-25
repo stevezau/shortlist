@@ -9,8 +9,8 @@ from pydantic import ConfigDict, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy import and_, select
 
-from shortlist.server.api.seasons import DateRuleIO, PickIO, SeasonIn
-from shortlist.server.api.users import BlockSeedBody, UserPatch, UserPrefs
+from shortlist.server.api.schemas_seasons import DateRuleIO, PickIO, SeasonIn
+from shortlist.server.api.schemas_users import BlockSeedBody, UserPatch, UserPrefs
 from shortlist.server.db.models import (
     Collection,
     Theme,

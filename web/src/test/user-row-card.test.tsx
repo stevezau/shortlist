@@ -381,7 +381,7 @@ describe("UserRowCard — history mix", () => {
     expect(getHistoryMix).not.toHaveBeenCalled();
   });
 
-  it("blocks a favourite with Don't use, then offers Undo that unblocks it", async () => {
+  it("blocks a favourite with Block title, then offers Undo that unblocks it", async () => {
     getUserRows.mockResolvedValue([row({ favourite_count: 3, older_count: 3 })]);
     getHistoryMix.mockResolvedValue(MIX);
     blockSeed.mockResolvedValue({ blocked_seeds: [{ tmdb_id: 949, title: "Heat", media_type: "movie", year: 1995 }] });
@@ -389,11 +389,11 @@ describe("UserRowCard — history mix", () => {
     renderSection();
     await userEvent.click(await screen.findByRole("button", { name: /Show this week.s mix/i }));
 
-    await userEvent.click(await screen.findByRole("button", { name: /Don.t use Heat/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /Block title Heat/ }));
     expect(blockSeed).toHaveBeenCalledWith(7, expect.objectContaining({ tmdbId: 949, title: "Heat" }));
     await userEvent.click(await screen.findByRole("button", { name: /Undo Heat/ }));
     expect(unblockSeed).toHaveBeenCalledWith(7, 949);
-    expect(await screen.findByRole("button", { name: /Don.t use Heat/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Block title Heat/ })).toBeInTheDocument();
   });
 
   it("shows a failed block inline", async () => {
@@ -402,7 +402,7 @@ describe("UserRowCard — history mix", () => {
     blockSeed.mockRejectedValue(new ApiError(500, "Database is busy."));
     renderSection();
     await userEvent.click(await screen.findByRole("button", { name: /Show this week.s mix/i }));
-    await userEvent.click(await screen.findByRole("button", { name: /Don.t use Heat/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /Block title Heat/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/Database is busy/);
   });
 

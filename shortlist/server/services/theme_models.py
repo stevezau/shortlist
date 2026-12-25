@@ -18,6 +18,7 @@ from shortlist.server.schema_base import PassthroughModel
 
 # What a stored theme may hold. The AI author cuts its proposal to the same limits, so it can always be saved.
 NAME_MAX = 60
+EMOJI_MAX = 8
 BRIEF_MAX = 1000
 REASON_MAX = 160
 TAGS_MAX = 20
@@ -70,7 +71,7 @@ class ThemeIn(BaseModel):
     model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
     name: str = Field(min_length=1, max_length=NAME_MAX)
-    emoji: str | None = Field(default=None, max_length=8)
+    emoji: str | None = Field(default=None, max_length=EMOJI_MAX)
     brief: str = Field(default="", max_length=BRIEF_MAX)
     origin: Literal["ai", "manual"] = "manual"
     media: list[Literal["movie", "show"]] = Field(min_length=1, max_length=2)
@@ -111,8 +112,15 @@ class TagNames:
 
 def refuse_unusable(draft: ThemeIn) -> None:
     """422 for a theme that would select nothing, or names a genre TMDB does not have."""
-    if not (draft.tags or draft.genres or draft.collections or draft.picks):
-        raise HTTPException(status_code=422, detail="Add at least one tag, genre, collection or title.")
+    # Genres only ever add films, so they select nothing for a theme that covers shows alone.
+    films = "movie" in draft.media
+    if not (draft.tags or draft.collections or draft.picks or (films and draft.genres)):
+        detail = (
+            "Add at least one tag, genre, collection or title."
+            if films
+            else "Genres only match films. Add at least one tag, collection or title."
+        )
+        raise HTTPException(status_code=422, detail=detail)
     unknown = [g for g in (*draft.genres, *draft.excluded_genres) if g.strip().lower() not in GENRE_IDS_BY_NAME]
     if unknown:
         raise HTTPException(status_code=422, detail=f"TMDB has no genre called “{unknown[0]}”.")

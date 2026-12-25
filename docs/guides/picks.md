@@ -19,6 +19,8 @@ feeds one pool. Shortlist keeps only titles in your library and ranks them.
   Settings → Connections → AI web search: your provider's own search, Exa, SearXNG or Keenable. See
   [AI and cost](ai.md).
 
+If none of a row's sources is set up, the row is left as it is and the run says what is missing.
+
 Each row also chooses **which libraries** it builds in, using the row editor's Libraries picker. A
 row builds one Plex collection per library you tick. All are ticked by default, or point a row at one
 library such as "4K Movies". See
@@ -66,8 +68,8 @@ library such as "4K Movies". See
   anything rated 4 stars or more) and older watches from across the years. Recent only is the
   default. With the AI's own search the extra titles are added to what the AI is told. With Exa,
   SearXNG or Keenable each one is one more search. **Older watches from** limits how far back the older ones
-  reach. On a person's page, **Show this week's mix** lists the titles a row is using, and **Don't
-  use** keeps one out of their picks from then on.
+  reach. On a person's page, **Show this week's mix** lists the titles a row is using, and **Block
+  title** keeps one out of their picks from then on.
 
 ### If a watched title still gets recommended
 

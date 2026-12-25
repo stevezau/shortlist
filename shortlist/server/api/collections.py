@@ -25,7 +25,6 @@ from shortlist.engine.models import (
 from shortlist.engine.placeholders import fill_theme, uses_season, uses_theme
 from shortlist.engine.web_guidance import INSTRUCTION_MODES
 from shortlist.server.api.offload import off_loop
-from shortlist.server.api.themes import PAUSED, PREVIEW_MAX_DETAILS
 from shortlist.server.assistant.row_effects import (
     poster_reset_step,
     privacy_sync_step,
@@ -101,8 +100,8 @@ from shortlist.server.services.row_mutations import (
     set_ai_paused_in_session,
 )
 from shortlist.server.services.season_catalogue import load_catalogue
-from shortlist.server.services.theme_author import ThemeAuthorError
-from shortlist.server.services.theme_store import spec_from_row
+from shortlist.server.services.theme_author import PREVIEW_MAX_DETAILS, ThemeAuthorError
+from shortlist.server.services.theme_store import PAUSED, spec_from_row
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/collections", tags=["collections"], dependencies=[Depends(require_owner)])
@@ -308,7 +307,7 @@ class CollectionOut(PassthroughModel):
     shown_today: bool = Field(
         description=(
             "Whether this row is on its surfaces today, judged on the server's clock. That is the "
-            "clock the midnight schedule and Plex follow, not the viewer's."
+            "clock the midnight schedule and Plex follow, not your browser's."
         )
     )
     seasons: list[str] = Field(description="Seasons this row follows, in calendar order. Empty means not seasonal.")
@@ -978,6 +977,7 @@ async def rename_collection_stream(
             if queued:
                 step = row_rename_step(
                     slug,
+                    build=build,
                     new_template=new_template,
                     old_template=body.old_template.strip(),
                     scope="collection.rename",

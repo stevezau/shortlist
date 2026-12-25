@@ -38,10 +38,10 @@ function MixItem({
           size="sm"
           className="shrink-0"
           disabled={busy}
-          aria-label={`${blocked ? "Undo" : "Don’t use"} ${item.title}`}
+          aria-label={`${blocked ? "Undo" : "Block title"} ${item.title}`}
           onClick={onToggle}
         >
-          {blocked ? "Undo" : "Don’t use"}
+          {blocked ? "Undo" : "Block title"}
         </Button>
       )}
     </li>
