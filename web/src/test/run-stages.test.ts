@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { deliveryPhase, describeCounts, describeStage, personStatus, personSteps, writeChange } from "@/lib/run-stages";
+import {
+  deliveryPhase,
+  describeCounts,
+  describeStage,
+  isTailStage,
+  personStatus,
+  personSteps,
+  writeChange,
+} from "@/lib/run-stages";
 import type { RunLogEntry } from "@/lib/types";
 
 describe("describeCounts", () => {
@@ -137,5 +145,15 @@ describe("deliveryPhase and writeChange", () => {
     expect(writeChange({ row: "Picked", library: "Movies", adding: 2, removing: 1 })).toBe(
       "adding 2 titles, removing 1 title",
     );
+  });
+});
+
+describe("server-wide stage names", () => {
+  it("words a library served from cache instead of printing the stage name", () => {
+    expect(describeStage("indexed (cached)")).toBe("library read");
+  });
+
+  it("counts the stranded-row result as part of the run's tail", () => {
+    expect(isTailStage("converged")).toBe(true);
   });
 });

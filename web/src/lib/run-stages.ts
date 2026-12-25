@@ -20,7 +20,7 @@ export const STAGE_LABELS: Record<string, string> = {
   preparing: "getting ready: reading your libraries",
   indexing: "reading library…",
   indexed: "library read",
-  cataloguing: "reading library for AI picks…",
+  "indexed (cached)": "library read",
   history: "reading watch history",
   candidates: "gathering candidates",
   curating: "curating with AI",
@@ -68,7 +68,9 @@ export function isServerStage(userSlug: string): boolean {
  *  `preparing` is server-wide too but runs BEFORE anyone — treating "server-wide" as "the tail" is
  *  what let the header claim a run was finishing up while it was 9 people into 46. */
 export function isTailStage(stage: string): boolean {
-  return (TAIL_STAGES as readonly string[]).includes(stage);
+  // `converged` reports what `converging` did. It is not in TAIL_STAGES because the phase timeline draws
+  // a bar for each of those, and this one would be an empty 0s.
+  return stage === "converged" || (TAIL_STAGES as readonly string[]).includes(stage);
 }
 
 /** Stages that write to Plex or plex.tv. The one filter worth having on a privacy-sensitive app:
@@ -254,9 +256,9 @@ export function personStatus(
   return { text: sentenceCase(STAGE_LABELS[stage] ?? stage), phase: "working" };
 }
 
-export type PersonStepState = "done" | "active" | "todo";
+type PersonStepState = "done" | "active" | "todo";
 
-export interface PersonStep {
+interface PersonStep {
   stage: string;
   label: string;
   state: PersonStepState;
