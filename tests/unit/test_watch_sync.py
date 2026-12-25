@@ -238,7 +238,7 @@ class TestAPartialReadServesTheCache:
         pms = FakePms([1])
         watch_sync = WatchSync(sessions, EventBus())
         ctx = _ctx(pms, concurrency=1)
-        watch_sync.refresh_watched(ctx, profile, force_full=True)
+        watch_sync.refresh_watched(ctx, profile)
         read = pms.watched_titles
 
         def watched_titles(section_key, media_type, token, *, since=None):
@@ -247,7 +247,7 @@ class TestAPartialReadServesTheCache:
             return read(section_key, media_type, token, since=since)
 
         pms.watched_titles = watched_titles
-        profile.take_history(watch_sync.refresh_watched(ctx, profile, force_full=True))
+        profile.take_history(watch_sync.refresh_watched(ctx, profile))
 
         assert _held(profile) == _own(1)
         assert (profile.history_read_failed, profile.history_complete) == (False, False)
