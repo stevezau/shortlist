@@ -466,7 +466,8 @@ class UninstallCollectionOut(PassthroughModel):
     """One Shortlist collection the uninstall deletes, by where it lives and whose it is."""
 
     library: str
-    person: str  # the owner's name when we know the label's slug, otherwise the slug itself
+    # The owner's name when we know them, otherwise the label's slug, or "account <id>" for a row with no label.
+    person: str
     title: str
 
 
@@ -595,6 +596,7 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
         emit(f"Switched off {rows_disabled} row{'' if rows_disabled == 1 else 's'} and cleared their schedules")
 
     def do_uninstall() -> tuple[dict, list[dict], Exception | None]:
+        from shortlist.engine.delivery import has_marker, marker_account
         from shortlist.engine.models import SHARED_LABEL_PREFIX, FilterSnapshot
         from shortlist.engine.privacy import (
             RestoreVerificationError,
@@ -650,32 +652,34 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
         try:
             emit("Reading your Plex libraries to find Shortlist collections…")
             with state.sessions() as session:
-                names_by_slug = {u.slug: u.username for u in session.query(User).all()}
+                users = session.query(User).all()
+                names_by_slug = {u.slug: u.username for u in users}
+                names_by_account = {u.plex_account_id: u.username for u in users}
             for section in ctx.plex.sections():
                 for collection in section.collections():
-                    owner_labels = [
-                        label.tag for label in collection.labels if label.tag.lower().startswith("shortlist_")
-                    ]
-                    if owner_labels:
-                        deleted.append(collection.title)
-                        label = owner_labels[0].lower()
-                        # A shared row's label is `shortlist__shared_<slug>`; slicing off "shortlist_"
-                        # would name a person "_shared_<slug>".
-                        if label.startswith(SHARED_LABEL_PREFIX.lower()):
-                            person = "Shared row"
-                        else:
-                            slug = label[len("shortlist_") :]
-                            person = names_by_slug.get(slug, slug)
-                        deleted_detail.append(
-                            {
-                                "library": section.title,
-                                "person": person,
-                                "title": collection.title,
-                            }
-                        )
-                        if not body.dry_run:
-                            emit(f"Deleting collection “{collection.title}” from Plex…")
-                            ctx.plex.delete_owned_collection(collection, "shortlist")
+                    label = next(
+                        (lb.tag.lower() for lb in collection.labels if lb.tag.lower().startswith("shortlist_")), None
+                    )
+                    # The title marker alone proves a collection is ours. A label read can come back empty, and a
+                    # row skipped here would be left with nothing hiding it once the filters are restored.
+                    if label is None and not has_marker(collection.title):
+                        continue
+                    if label is None:
+                        account = marker_account(collection.title)
+                        # A shared row's marker carries account 0.
+                        person = names_by_account.get(account, f"account {account}") if account else "Shared row"
+                    elif label.startswith(SHARED_LABEL_PREFIX.lower()):
+                        # A shared row's label is `shortlist__shared_<slug>`; slicing off "shortlist_" would name
+                        # a person "_shared_<slug>".
+                        person = "Shared row"
+                    else:
+                        slug = label[len("shortlist_") :]
+                        person = names_by_slug.get(slug, slug)
+                    deleted.append(collection.title)
+                    deleted_detail.append({"library": section.title, "person": person, "title": collection.title})
+                    if not body.dry_run:
+                        emit(f"Deleting collection “{collection.title}” from Plex…")
+                        ctx.plex.delete_owned_collection(collection, "shortlist")
             # Privacy-check collections an interrupted run left behind carry no `shortlist_` label, so the walk
             # above never matched them. `delete_privacy_sentinel` accepts nothing else.
             for sentinel in ctx.plex.privacy_sentinels():
@@ -684,6 +688,15 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
                 if not body.dry_run:
                     emit(f"Deleting privacy check collection “{sentinel.title}” from Plex…")
                     ctx.plex.delete_privacy_sentinel(sentinel)
+            if not body.dry_run:
+                # Read again before any filter is touched: a row still on the server needs the excludes hiding it.
+                ctx.plex.invalidate_collections_cache()
+                left = [f"{row['library']}: {row['title']}" for row in ctx.plex.owned_row_surfaces(flags=False)]
+                if left:
+                    raise RuntimeError(
+                        f"{len(left)} Shortlist row(s) are still on Plex, so their share filters were left in "
+                        f"place ({', '.join(left)})"
+                    )
         except Exception as e:
             return report(), per_user_events, e
 
