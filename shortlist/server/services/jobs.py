@@ -465,6 +465,10 @@ BY_KIND: dict[str, JobKind] = {k.kind: k for k in CATALOG}
 KINDS = tuple(k.kind for k in CATALOG if k.manual)
 
 
+class JobPostponed(Exception):
+    """A handler could not do its work yet. The job goes back on the queue without spending an attempt."""
+
+
 def handler(kind: str) -> Callable[[Handler], Handler]:
     """Register the function that performs `kind`. It must be idempotent (see module docstring)."""
 
@@ -1059,6 +1063,9 @@ async def _execute(state, sessions, job_id: int, kind: str) -> None:
             result = await fn(state, payload)
         else:
             result = await asyncio.get_running_loop().run_in_executor(None, functools.partial(fn, state, payload))
+    except JobPostponed as why:
+        logger.info("job {} ({}) not run: {}", job_id, kind, why)
+        await _off_loop(_release, sessions, job_id)
     except Exception as e:
         # redact: a Plex/plex.tv error can carry a tokened URL (rule 9).
         await _record(sessions, job_id, error=redact(f"{type(e).__name__}: {e}"))
@@ -1187,14 +1194,18 @@ def _merge_filters(state, ctx, dry_run: bool, kind: str, what: str):
     Returns:
         The engine's report.
     """
+    from shortlist.engine.models import RunReport
     from shortlist.engine.pipeline import run as engine_run
 
     ctx.config.manage_shelf_order = False
-    report = engine_run(ctx, [])
-    # Both before the check that may raise: an account repaired in a pass that another account blocked is
-    # still repaired, and the retry will find nothing left to report.
-    audit_restored_restrictions(state, report)
-    _audit_runless_pass(state, report, dry_run, kind)
+    report = RunReport(started_at=datetime.now(UTC))
+    # Audited however the pass ends, and before the check that may raise: a row swept or an account repaired in
+    # a pass that then failed is still swept or repaired, and the retry will find nothing left to report.
+    try:
+        report = engine_run(ctx, [], report=report)
+    finally:
+        audit_restored_restrictions(state, report)
+        _audit_runless_pass(state, report, dry_run, kind)
     _require_filters_merged(report, what)
     return report
 
@@ -1348,24 +1359,10 @@ def _audit_runless_pass(state, report, dry_run: bool, kind: str) -> None:
     survives a raise later in the job — the deletes and writes that landed are on Plex, and the retry finds
     nothing left to do.
     """
-    from shortlist.server.services.run_persistence import (
-        audit_converge_failures,
-        audit_demotions,
-        audit_filter_writes,
-        audit_group_labels,
-        audit_orphan_deletes,
-        audit_sweep,
-        persist_group_verifications,
-    )
+    from shortlist.server.services.run_persistence import audit_server_writes
 
     with state.sessions() as session:
-        audit_sweep(session, report, dry_run=dry_run, job=kind)
-        audit_filter_writes(session, report, dry_run=dry_run, job=kind)
-        audit_group_labels(session, report, dry_run=dry_run, job=kind)
-        persist_group_verifications(session, report, dry_run=dry_run)
-        audit_demotions(session, report, dry_run=dry_run, job=kind)
-        audit_orphan_deletes(session, report, dry_run=dry_run, job=kind)
-        audit_converge_failures(session, report, dry_run=dry_run, job=kind)
+        audit_server_writes(session, report, dry_run=dry_run, job=kind)
         session.commit()
 
 
@@ -1541,10 +1538,17 @@ async def _sync_history(state, payload: dict) -> dict:
     from shortlist.server.services.watch_sync import plex_is_connected
 
     # A state, not a failure, as in `_sync_users`: `sync_watched` returns quietly on it, which read as done.
-    if not plex_is_connected(state.sessions):
+    counts = await state.run_service.sync_watched() if plex_is_connected(state.sessions) else None
+    if counts is None:
         return {"skipped": True, "detail": "Skipped. Plex is not connected yet"}
-    await state.run_service.sync_watched()
-    return {"detail": "Watch history re-read for every enabled user, plus the owner"}
+    if not counts.total:
+        return {"detail": "Nobody's watch history to re-read"}
+    detail = f"Watch history re-read for {counts.read} of {counts.total} people"
+    if counts.partly:
+        detail += f"; {counts.partly} only partly, because a library could not be read"
+    if counts.unread:
+        detail += f"; could not read {counts.unread}"
+    return {"detail": detail}
 
 
 @handler("backup.take")

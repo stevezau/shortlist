@@ -591,7 +591,7 @@ class TestARunBuiltTheWayProductionBuildsIt:
             assert still_owed(s, [item]) == []
         with sessions() as s:
             run = s.get(Run, run_id)
-            _finalize_run(run, RunReport(started_at=datetime.now(UTC)), "ok", None, ok=1, errors=0)
+            _finalize_run(run, RunReport(started_at=datetime.now(UTC)), "ok", ok=1, errors=0)
             trace = {
                 "selection": [
                     {

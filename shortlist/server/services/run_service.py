@@ -47,7 +47,7 @@ from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.run_log import RunLogBuffer, capture_warnings, problem_line
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.task_drain import finish_tasks
-from shortlist.server.services.watch_sync import WatchSync
+from shortlist.server.services.watch_sync import WatchSync, WatchSyncCounts
 from shortlist.server.settings_store import SettingsStore
 
 #: How long after it started a scheduled run cut short by a restart is still worth finishing. Past this a
@@ -75,10 +75,10 @@ def missed_by_restart(session: Session, run: Run, now: datetime) -> tuple[list[i
     """``(user ids, collection ids)`` a scheduled run cut short by a restart never built, or None.
 
     Owner decision 2026-09-14: finish it once, for only the people it had not reached. Only a SCHEDULED
-    run qualifies (a run someone started by hand is theirs to start again), never a dry run, and never
-    the resumed run itself, so a restart loop cannot re-curate the server over and over. People and rows
-    switched off since are left out. Shared rows are not rebuilt: a run scoped to some people never
-    builds them (`EngineConfig.users_scoped`), and they rebuild on the next full run.
+    run qualifies (a run someone started by hand is theirs to start again), never a dry run, never one the
+    owner cancelled, and never the resumed run itself, so a restart loop cannot re-curate the server over and
+    over. People and rows switched off since are left out. Shared rows are not rebuilt: a run scoped to some
+    people never builds them (`EngineConfig.users_scoped`), and they rebuild on the next full run.
 
     Args:
         session: an open session.
@@ -91,6 +91,8 @@ def missed_by_restart(session: Session, run: Run, now: datetime) -> tuple[list[i
     if now - started > RESUME_WITHIN:
         return None
     stats = run.stats if isinstance(run.stats, dict) else {}
+    if stats.get("cancel_requested"):
+        return None
     user_slugs = [u.get("slug") for u in stats.get("expected_users") or [] if isinstance(u, dict)]
     row_slugs = [r.get("slug") for r in stats.get("expected_rows") or [] if isinstance(r, dict)]
     reached = {user_id for (user_id,) in session.query(RunUser.user_id).filter(RunUser.run_id == run.id)}
@@ -99,9 +101,10 @@ def missed_by_restart(session: Session, run: Run, now: datetime) -> tuple[list[i
         for (user_id,) in session.query(User.id).filter(User.slug.in_(user_slugs), User.enabled.is_(True))
         if user_id not in reached
     )
-    rows = sorted(
-        row_id for (row_id,) in session.query(Collection.id).filter(Collection.slug.in_(row_slugs), Collection.enabled)
+    per_person = session.query(Collection.id).filter(
+        Collection.slug.in_(row_slugs), Collection.enabled, Collection.build != "shared"
     )
+    rows = sorted(row_id for (row_id,) in per_person)
     return (users, rows) if users and rows else None
 
 
@@ -110,14 +113,17 @@ def _expected_users(profiles: list[UserProfile]) -> list[dict]:
     return [{"slug": p.slug, "username": p.username, "display_name": p.nickname or p.username} for p in profiles]
 
 
-def _engine_run_logged(run_id: int, log_sink: Callable[[dict], None], ctx: EngineContext, profiles: list) -> RunReport:
-    """The engine run, with its warnings and errors copied into the run's own activity log.
+def _engine_run_logged(
+    run_id: int, log_sink: Callable[[dict], None], ctx: EngineContext, profiles: list, report: RunReport
+) -> RunReport:
+    """The engine run, with its warnings and errors copied into the run's own activity log. ``report`` is the
+    caller's, so what was recorded on it survives the run raising.
 
     Called ON the executor thread, because the capture is scoped by a contextvar and has to be set on
     the thread doing the work — set in the event loop it would reach nothing the engine does.
     """
     with capture_warnings(run_id, log_sink):
-        report = engine_run(ctx, profiles)
+        report = engine_run(ctx, profiles, report=report)
     # The engine sees only a poster artist; the images the AI one paid for are counted by the studio itself.
     if isinstance(ctx.poster_artist, PosterStudio):
         report.ai_posters_made = ctx.poster_artist.images_generated
@@ -287,16 +293,23 @@ class RunService:
     def refresh_watched(self, ctx: EngineContext, profile: UserProfile, *, sweep_dead: bool = False) -> list:
         return self._watch.refresh_watched(ctx, profile, sweep_dead=sweep_dead)
 
-    async def sync_watched(self) -> None:
-        """Run a watch sweep owned by this service, even if its scheduler caller is cancelled."""
+    async def sync_watched(self) -> WatchSyncCounts | None:
+        """Run a watch sweep owned by this service, even if its caller is cancelled.
+
+        Returns:
+            How many people were read, or None when Plex is not connected yet.
+
+        Raises:
+            jobs.JobPostponed: the app is closing, so nothing was read and the job stays queued.
+        """
         if self._closing:
-            return
+            raise jobs.JobPostponed("Shortlist is shutting down")
         task = asyncio.create_task(self._sync_watched())
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
-        await asyncio.shield(task)
+        return await asyncio.shield(task)
 
-    async def _sync_watched(self) -> None:
+    async def _sync_watched(self) -> WatchSyncCounts | None:
         """The nightly read-only watch sweep. The four collaborators are resolved HERE, per call, not
         captured when `WatchSync` was built — `build_context` in particular is replaced wholesale by
         tests and by nothing else owning it."""
@@ -307,16 +320,19 @@ class RunService:
             built.append(ctx)
             return ctx
 
-        await self._watch.sync_watched(
-            build_context=build_context,
-            enabled_profiles=self.enabled_profiles,
-            reconcile_watched=self._reconcile_watched,
-            run_lock=self._lock,
-        )
-        # The sync reads everyone through the one history source it built, so that source's tally of
-        # watched titles dropped for want of a tmdb:// guid covers the whole job. Said once, after it.
-        for ctx in built:
-            ctx.history_source.log_unmatched_summary()
+        try:
+            return await self._watch.sync_watched(
+                build_context=build_context,
+                enabled_profiles=self.enabled_profiles,
+                reconcile_watched=self._reconcile_watched,
+                run_lock=self._lock,
+            )
+        finally:
+            # The sync reads everyone through the one history source it built, so that source's tally of
+            # watched titles dropped for want of a tmdb:// guid covers the whole job. Said once, after it,
+            # and also when it raised.
+            for ctx in built:
+                ctx.history_source.log_unmatched_summary()
 
     # -- execution -----------------------------------------------------------------------
 
@@ -550,11 +566,8 @@ class RunService:
                 finally:
                     # The SAME cleanup the main path's `finally` does, and it is not optional here.
                     # `is_running()` is `bool(self._cancels)`, and the job worker reads it to decide
-                    # whether to claim WRITER jobs — so returning without dropping the Event left this
-                    # run in flight for the life of the process, and `privacy.sync`, `user.disable`,
-                    # `user.remove` and the roster syncs were never claimed again. Silently: the queue
-                    # looks backed up rather than broken, and on a Watchtower host a departed user's
-                    # `label!=` excludes simply stop being pruned until someone restarts the container.
+                    # whether to claim WRITER jobs, so returning without dropping the Event would park
+                    # `privacy.sync` and every other writer until a restart.
                     self._cancels.pop(run_id, None)
                     self.flush_run_log(run_id)
                 return
@@ -563,6 +576,8 @@ class RunService:
             trigger = ""
             assistant_run = False
             assistant_authorized = False
+            # What the engine records as it writes, until it is saved: the audit of a run that raises.
+            unsaved: RunReport | None = RunReport(started_at=datetime.now(UTC))
             try:
                 # Inside the try so a failure here (e.g. reading users) still marks the run errored
                 # AND runs the finally that frees the cancel Event — never leaves a run stuck "running".
@@ -596,6 +611,7 @@ class RunService:
                         loop=loop,
                         log_sink=log_sink,
                         cancel=cancel,
+                        report=unsaved,
                     )
                 self._record_seerr_identities(run_id, ctx)
                 # People whose turn never came; the engine reports them as skipped.
@@ -608,6 +624,7 @@ class RunService:
                     report.users = [u for u in report.users if u.slug not in unreached]
                     self._settling.add(run_id)
                     await loop.run_in_executor(None, self._persist_interrupted, run_id, report)
+                    unsaved = None
                     return
                 aborted = cancel is not None and cancel.is_set()
                 # Settling: from here the run is finished as far as Cancel is concerned. `cancel_run`
@@ -621,6 +638,7 @@ class RunService:
                     None,
                     functools.partial(self._persist_report, run_id, report, status="aborted" if aborted else None),
                 )
+                unsaved = None
                 # The engine filled each profile's history in place, so this is the one moment we hold
                 # both "what we recommended" and "what they have since watched". A dry run is a
                 # preview and mutates nothing, matching the rest of persistence.
@@ -652,6 +670,8 @@ class RunService:
                     log_sink(problem_line(run_id, "error", f"The run failed: {error}"))
                 # Settling, as on the success path: a Cancel from here on must not write `Run.stats`.
                 self._settling.add(run_id)
+                if unsaved is not None:
+                    await loop.run_in_executor(None, self._record_failed_run_writes, run_id, unsaved)
                 await loop.run_in_executor(None, self._record_run_error, run_id, {"error": error})
                 # Both ways a run reaches `error` get the alert, and they are genuinely two paths: the
                 # engine returning a not-ok report, and it raising. Hooking only the tidy one would
@@ -687,6 +707,7 @@ class RunService:
         loop: asyncio.AbstractEventLoop,
         log_sink: Callable[[dict], None],
         cancel: threading.Event | None,
+        report: RunReport,
     ) -> tuple[EngineContext, list[UserProfile], RunReport, dict, set[str]]:
         """Read who and what the run is for, then run the engine. The caller holds the Plex writer lock.
 
@@ -770,7 +791,7 @@ class RunService:
         # and it stops existing the moment the run persists tonight's picks — so it has to be
         # read here, not at the reconcile below. See `reconcile_watched`.
         live_picks = await loop.run_in_executor(None, self._live_pick_ids)
-        report = await loop.run_in_executor(None, _engine_run_logged, run_id, log_sink, ctx, profiles)
+        report = await loop.run_in_executor(None, _engine_run_logged, run_id, log_sink, ctx, profiles, report)
         return ctx, profiles, report, live_picks, reached
 
     async def _drain_jobs_after_run(self, run_id: int) -> None:
@@ -824,54 +845,60 @@ class RunService:
             run.began_at = datetime.now(UTC)
             session.commit()
 
-    def signal_stop(self, run_id: int) -> None:
-        """Stop the run executing here without recording it as cancelled, for a caller that records its own
-        reason. No-op when the run is not executing here."""
-        if (event := self._cancels.get(run_id)) is not None:
-            event.set()
+    def signal_stop(self, run_id: int) -> bool:
+        """Ask the run executing here to stop, without recording it as cancelled.
 
-    def cancel_run(self, run_id: int) -> bool:
-        """Ask the in-flight run to stop. Returns True if a running run was signalled, False if that
-        run isn't currently executing here (already finished, never ran, or a stale id).
+        Sets the in-memory flag only. It must not write to the database: callers hold `BEGIN IMMEDIATE`, so a
+        second write here would wait on their own lock.
 
-        Cooperative: the engine stops before the next user, so a user already being built finishes and
-        the privacy merge + promote still run for everyone delivered — the server stays consistent. No
-        requests are sent after the stop.
+        Returns:
+            False when the run is not executing here.
         """
         event = self._cancels.get(run_id)
         if event is None:
             return False
-        if event.is_set():
-            return True  # already stopping — pressing again is a no-op, and a no-op is not an error
         event.set()
+        return True
+
+    def cancel_run(self, run_id: int) -> bool:
+        """Cancel a run, for every caller: signal it, record that it was cancelled and announce it.
+
+        A queued run is finished here and now, whether or not it has been handed off: it has written nothing.
+        A running one stops cooperatively: the engine stops before the next user, so a user already being built
+        finishes and the privacy merge + promote still run for everyone delivered — the server stays
+        consistent. No requests are sent after the stop.
+
+        Returns:
+            True if the run is stopping or cancelled, False if it is neither queued nor executing here (already
+            finished, or a stale id).
+        """
+        event = self._cancels.get(run_id)
+        if event is not None and event.is_set():
+            return True  # already stopping — pressing again is a no-op, and a no-op is not an error
+        # The flag first: it IS the cancellation of a running run, and the write below can wait on a locked database.
+        if not self.signal_stop(run_id):
+            # No flag: not handed off yet, so the database row is the only thing to cancel.
+            with self._sessions() as session:
+                run = session.get(Run, run_id)
+                if run is None or run.status != "queued":
+                    return False
+                self._cancel_queued(session, run)
+            return True
         if run_id in self._settling:
-            # The engine has returned and the run is being saved. The Event above is moot, and the
-            # save owns `Run.stats` now: writing the flag would race it or outlive the run.
+            # The engine has returned and the run is being saved. The flag is moot, and the save owns
+            # `Run.stats` now: writing to it would race the save or outlive the run.
             logger.info("run {} cancel ignored — it is already finishing", run_id)
             return True
-        # Recorded on the RUN, not just in memory and an SSE event, so any client can see it. A
-        # button reading "Stopping..." off local mutation state alone forgets on a page refresh,
-        # offers a live-looking Cancel, and every press after that 409s with "this run isn't
-        # currently running" — the opposite of the truth, on a run that is very much running.
-        # Best-effort: the Event above IS the cancellation, and it has already taken effect. This row
-        # is a convenience so a reloaded page knows. SQLite is single-writer and the run's own thread
-        # is writing users and log lines, so a busy timeout here must not surface as a failed cancel —
-        # which would be this endpoint lying about what it did, the very thing it was fixed to stop.
+        # Recorded on the run so a reloaded page knows. Best-effort: the run's own thread is writing users and
+        # log lines, so a busy timeout here must not surface as a failed cancel.
         try:
             with self._sessions() as session:
                 run = session.get(Run, run_id)
                 if run is not None:
-                    # A QUEUED run is finished here and now. It has not started, holds nothing and has
-                    # written nothing, so there is nothing to unwind and nothing to be careful about.
-                    #
-                    # Marking it aborted only once it ACQUIRES the Plex writer lock would wait on exactly
-                    # what it is queued behind: queue two runs, cancel both, and the second would sit on
-                    # "Stopping…" until the FIRST one finished. The
-                    # flag is still set below, so if it is already mid-start it bails there too.
+                    # A queued run is not left to finish when its turn comes: it would wait on exactly what it
+                    # is queued behind. The flag stays set, so one already mid-start bails there too.
                     if run.status == "queued":
-                        run.stats = {**(run.stats or {}), "cancel_requested": True}
-                        self._abort_unstarted(session, run)
-                        logger.info("run {} cancelled while queued — it never started", run_id)
+                        self._cancel_queued(session, run)
                         return True
                     run.stats = {**(run.stats or {}), "cancel_requested": True}
                     session.commit()
@@ -880,6 +907,11 @@ class RunService:
         self._bus.publish("run.progress", {"run_id": run_id, "status": "cancelling"})
         logger.info("run {} cancel requested", run_id)
         return True
+
+    def _cancel_queued(self, session: Session, run: Run) -> None:
+        run.stats = {**(run.stats or {}), "cancel_requested": True}
+        self._abort_unstarted(session, run)
+        logger.info("run {} cancelled while queued — it never started", run.id)
 
     def _abort_unstarted(self, session: Session, run: Run) -> None:
         """Finish a run that was cancelled before anything was built, and announce it."""
@@ -906,19 +938,28 @@ class RunService:
             session.commit()
 
     def _record_run_error(self, run_id: int, stats: dict) -> None:
-        """`_mark_run_error`, retried. Never raises, so a failed run is still announced.
+        """`_mark_run_error`, retried. Never raises, so a failed run is still announced."""
+        self._retried(run_id, "that it failed", functools.partial(self._mark_run_error, run_id, stats))
+
+    def _record_failed_run_writes(self, run_id: int, report: RunReport) -> None:
+        """`run_persistence.audit_failed_run`, retried. Never raises."""
+        write = functools.partial(run_persistence.audit_failed_run, self._sessions, run_id, report)
+        self._retried(run_id, "what it changed on Plex", write)
+
+    def _retried(self, run_id: int, what: str, write: Callable[[], None]) -> None:
+        """Make a failed run's database write, retried. Never raises.
 
         Blocks between attempts, so call it off the event loop.
         """
         for wait in (*_ERROR_WRITE_WAITS_S, None):
             try:
-                self._mark_run_error(run_id, stats)
+                write()
                 return
             except Exception as e:
                 if wait is None:
-                    logger.error("run {}: could not record that it failed ({})", run_id, type(e).__name__)
+                    logger.error("run {}: could not record {} ({})", run_id, what, type(e).__name__)
                     return
-                logger.warning("run {}: recording the failure failed, retrying ({})", run_id, type(e).__name__)
+                logger.warning("run {}: recording {} failed, retrying ({})", run_id, what, type(e).__name__)
                 time.sleep(wait)
 
     def _mark_run_error(self, run_id: int, stats: dict) -> None:
@@ -954,5 +995,5 @@ class RunService:
     def _persist_user_live(self, run_id: int, profile, user_report, dry_run: bool) -> None:
         run_persistence.persist_user_live(self._sessions, self._persist_lock, run_id, profile, user_report, dry_run)
 
-    def _persist_report(self, run_id: int, report, *, status: str | None = None, error: str | None = None) -> None:
-        run_persistence.persist_report(self._sessions, run_id, report, status=status, error=error)
+    def _persist_report(self, run_id: int, report, *, status: str | None = None) -> None:
+        run_persistence.persist_report(self._sessions, run_id, report, status=status)

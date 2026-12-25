@@ -918,11 +918,9 @@ def _masked(error: str | None) -> str | None:
     return redact(error) if error else error
 
 
-def persist_report(
-    sessions: sessionmaker[Session], run_id: int, report, *, status: str | None = None, error: str | None = None
-) -> None:
+def persist_report(sessions: sessionmaker[Session], run_id: int, report, *, status: str | None = None) -> None:
     """Persist a run's outcome. `status` overrides the report's own (a cancelled run is stored as
-    `aborted`), and `error` replaces the report's error."""
+    `aborted`)."""
     with sessions() as session:
         run = session.get(Run, run_id)
         users_by_slug = {u.slug: u for u in session.query(User).all()}
@@ -959,29 +957,62 @@ def persist_report(
             # the finalize stats. This backstops users the live path missed (e.g. it errored).
             if session.query(RunUser).filter_by(run_id=run_id, user_id=user.id).first() is None:
                 _persist_user_report(session, run_id, user, user_report, report.dry_run)
-        audit_sweep(session, report, dry_run=report.dry_run, run_id=run_id)
         audit_exclusions_skipped(session, report, dry_run=report.dry_run, run_id=run_id)
-        audit_filter_writes(session, report, dry_run=report.dry_run, run_id=run_id)
-        audit_group_labels(session, report, dry_run=report.dry_run, run_id=run_id)
-        persist_group_verifications(session, report, dry_run=report.dry_run)
-        audit_demotions(session, report, dry_run=report.dry_run, run_id=run_id)
-        audit_orphan_deletes(session, report, dry_run=report.dry_run, run_id=run_id)
-        audit_converge_failures(session, report, dry_run=report.dry_run, run_id=run_id)
+        audit_server_writes(session, report, dry_run=report.dry_run, run_id=run_id)
         _emit_hub_ordering_events(session, run_id, report)
         # Filed first: the audit event and the run stats both say how many titles truly wait.
         requests_waiting = persist_request_queue(session, run_id, report)
         _emit_request_events(session, run_id, report, waiting=requests_waiting)
         if report.error:
             _add_event(session, "run", "error", run_id, error=_masked(report.error))
-        _finalize_run(run, report, status, error, ok, errors, skipped, requests_waiting)
-        for account_id, username in report.restrictions_restored.items():
-            add_audit(session, RESTRICTION_RESTORED_SCOPE, "info", account_id=account_id, username=username)
+        _finalize_run(run, report, status, ok, errors, skipped, requests_waiting)
+        _emit_restored_restriction_events(session, report)
         session.commit()
     # Retention is applied AFTER this transaction commits, as its own `maintenance.prune` job.
     # Sharing this transaction would let a failed bulk delete across runs/run_users/run_log_lines/picks
     # take the persist down with it, discarding the results of a run that had already written to Plex.
     # Housekeeping must never be able to cost a run its record.
     _queue_retention_prune(sessions)
+
+
+def audit_server_writes(
+    session: Session, report: RunReport, *, dry_run: bool, run_id: int | None = None, job: str | None = None
+) -> None:
+    """Add the events for what a pass did to Plex and plex.tv (plex-safety rule 10), and store what it verified.
+
+    The one list of them, shared by a saved run, a failed run and a job that persists no run. Each emitter adds
+    nothing for an empty list.
+    """
+    audit_sweep(session, report, dry_run=dry_run, run_id=run_id, job=job)
+    audit_filter_writes(session, report, dry_run=dry_run, run_id=run_id, job=job)
+    audit_group_labels(session, report, dry_run=dry_run, run_id=run_id, job=job)
+    persist_group_verifications(session, report, dry_run=dry_run)
+    audit_demotions(session, report, dry_run=dry_run, run_id=run_id, job=job)
+    audit_orphan_deletes(session, report, dry_run=dry_run, run_id=run_id, job=job)
+    audit_converge_failures(session, report, dry_run=dry_run, run_id=run_id, job=job)
+
+
+def audit_failed_run(sessions: sessionmaker[Session], run_id: int, report: RunReport) -> None:
+    """Record what a run that raised had already done to Plex, which `persist_report` will never see.
+
+    The retry finds that work done, so it is recorded now or never (rule 10). People's rows are saved as each
+    person finishes; a shared row is only in the report.
+    """
+    with sessions() as session:
+        for user_report in report.users:
+            if user_report.slug.startswith(f"{SHARED_SLUG_PREFIX}_"):
+                _persist_shared_row_report(session, run_id, user_report, report.dry_run)
+                _emit_shared_row_event(session, run_id, user_report, report.dry_run)
+        audit_exclusions_skipped(session, report, dry_run=report.dry_run, run_id=run_id)
+        audit_server_writes(session, report, dry_run=report.dry_run, run_id=run_id)
+        _emit_hub_ordering_events(session, run_id, report)
+        _emit_restored_restriction_events(session, report)
+        session.commit()
+
+
+def _emit_restored_restriction_events(session: Session, report: RunReport) -> None:
+    for account_id, username in report.restrictions_restored.items():
+        add_audit(session, RESTRICTION_RESTORED_SCOPE, "info", account_id=account_id, username=username)
 
 
 def _queue_retention_prune(sessions: sessionmaker[Session]) -> None:
@@ -1097,10 +1128,31 @@ def delete_runs(session: Session, run_ids: list[int] | None) -> int:
         query = session.query(model)
         return query if run_ids is None else query.filter(run_id_column.in_(run_ids))
 
+    _keep_assistant_outcomes(session, of_those_runs(Run, Run.id).filter(Run.trigger == "assistant").all())
     of_those_runs(PickRow, PickRow.run_id).update({PickRow.run_id: None}, synchronize_session=False)
     for model in (RunUser, RunLogLine, RunSharedRow):
         of_those_runs(model, model.run_id).delete(synchronize_session=False)
     return of_those_runs(Run, Run.id).delete(synchronize_session=False)
+
+
+def _keep_assistant_outcomes(session: Session, runs: list[Run]) -> None:
+    """Keep how each assistant run ended on its operation, which outlives the run record.
+
+    Done as the record is removed, the one point every way a run can settle passes through.
+    """
+    if not runs:
+        return
+    # Imported here: the assistant package imports this module.
+    from shortlist.server.assistant.operation_models import AssistantOperation
+    from shortlist.server.assistant.run_spend import run_outcome_status, run_usages
+
+    operation_ids = {run.id: (run.stats or {}).get("assistant_actor", {}).get("operation_id") for run in runs}
+    usages = run_usages(session, operation_ids)
+    for run in runs:
+        operation = session.get(AssistantOperation, operation_ids[run.id]) if operation_ids[run.id] else None
+        if operation is not None:
+            # An underscore key is never disclosed in a receipt.
+            operation.result = {**operation.result, "_run_status": run_outcome_status(run, usages[run.id])}
 
 
 def prune_events(session: Session, retention_months: int) -> int:
@@ -1849,7 +1901,6 @@ def _finalize_run(
     run: Run,
     report,
     status: str | None,
-    error: str | None,
     ok: int,
     errors: int,
     skipped: int = 0,
@@ -1936,7 +1987,7 @@ def _finalize_run(
             if any(u.pool_costs or u.failed_sources for u in report.users)
             else {}
         ),
-        "error": _masked(error or report.error),
+        "error": _masked(report.error),
         # Every account whose share filter Plex refused this run. These are the reason nothing
         # was promoted, so the UI can say so instead of leaving "Failed" unexplained (issue #1).
         "promotion_blockers": list(report.promotion_blockers),
