@@ -7,7 +7,7 @@ those hid that title's suggestions for 24 hours — into the next night's run.
 
 from shortlist.engine.candidates import _THIN_CACHE_TTL_S, gather_candidates
 from shortlist.engine.clients.search import SearchResult, SearxngClient
-from tests.unit.test_candidates import _DictCache, _NonNativeCurator, seed, web_profile
+from tests.unit.candidates_support import _DictCache, _NonNativeCurator, seed, web_profile
 
 
 class _Searx:

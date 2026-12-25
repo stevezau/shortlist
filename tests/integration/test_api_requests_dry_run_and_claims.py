@@ -14,8 +14,8 @@ from shortlist.server.api.offload import off_loop
 from shortlist.server.assistant.operation_models import AssistantRequestDispatch
 from shortlist.server.db.models import Event, RequestCandidate
 from shortlist.server.services import request_actions
-from tests.integration import test_api_privacy_status as privacy
-from tests.integration.test_requests_api import _RADARR, FakeArr, _fake_requests_ctx, client  # noqa: F401
+from tests.integration import privacy_status_support as privacy
+from tests.integration.requests_support import _RADARR, FakeArr, _fake_requests_ctx, client  # noqa: F401
 from tests.log_support import captured_messages
 
 
@@ -130,8 +130,8 @@ def test_each_privacy_measurement_comes_from_its_own_newest_run(client, monkeypa
     old, new = 20, 10
     unhideable = {"unhideable_rows": {"kid": [31]} if unhideable_is_older else {}}
     enforcement = {"filters_not_enforced": {} if unhideable_is_older else {"sarah": [21]}}
-    u_run = privacy.TestEnforcement._run(client, stats=unhideable, minutes_ago=old if unhideable_is_older else new)
-    e_run = privacy.TestEnforcement._run(client, stats=enforcement, minutes_ago=new if unhideable_is_older else old)
+    u_run = privacy._finished_run(client, stats=unhideable, minutes_ago=old if unhideable_is_older else new)
+    e_run = privacy._finished_run(client, stats=enforcement, minutes_ago=new if unhideable_is_older else old)
     privacy._rows_on_plex(monkeypatch, [])
     privacy._roster(monkeypatch, {})
 

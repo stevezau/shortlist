@@ -17,7 +17,6 @@ from shortlist.engine.models import (
     MediaType,
     OverTime,
     Pick,
-    RowLimits,
     RowOverride,
     RowSpec,
     Seed,
@@ -38,36 +37,7 @@ from tests.conftest import (
 )
 from tests.db_helpers import create_schema, disposing_engine
 from tests.log_support import captured_messages
-
-TAG = 555
-
-
-def theme_spec(**overrides) -> ThemeSpec:
-    fields = {
-        "slug": "twists",
-        "name": "Twist endings",
-        "emoji": "🌀",
-        "media": (MediaType.MOVIE,),
-        "tags": (TAG,),
-        "genres": (),
-        "excluded_genres": (),
-        "collections": (),
-        "picks": (),
-        "rules": RowLimits(),
-        "min_votes": None,
-    }
-    return ThemeSpec(**{**fields, **overrides})
-
-
-def theme_row(theme: ThemeSpec | None = None, **overrides) -> RowSpec:
-    values = {
-        "slug": "ai-twists",
-        "name_template": "{theme_emoji} {theme}",
-        "size": 5,
-        "media": "movie",
-        "theme": theme or theme_spec(),
-    }
-    return RowSpec(**{**values, **overrides})
+from tests.unit.themes_support import TAG, theme_row, theme_spec
 
 
 @pytest.fixture

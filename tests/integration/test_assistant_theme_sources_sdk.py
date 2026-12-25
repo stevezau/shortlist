@@ -15,7 +15,7 @@ from shortlist.server.assistant.theme_adapter import AssistantTheme
 from shortlist.server.db.models import Theme
 from shortlist.server.services.theme_store import spec_from_row
 from tests.assistant_grants import find_grant_for_client, replace_grant_authority
-from tests.integration.test_assistant_mcp_tool_matrix import _apply, _approve_owner_change, _wire_app
+from tests.integration.assistant_wire_support import _apply, _approve_owner_change, _wire_app
 
 TAGS = [{"id": 111, "name": "Time travel"}]
 COLLECTIONS = [{"section_key": "1", "section_title": "Movies", "title": "Source collection"}]

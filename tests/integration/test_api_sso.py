@@ -1,5 +1,7 @@
 """Single sign-on end to end: the real app, a real provider on loopback, and every way a sign-in is refused."""
 
+# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
+
 from __future__ import annotations
 
 import logging
@@ -7,75 +9,38 @@ import time
 from collections.abc import Iterator
 from urllib.parse import parse_qs, urlsplit
 
-import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server import auth
 from shortlist.server.api import sso
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, SESSION_RENEW_AFTER_S, session_serializer
-from shortlist.server.db.models import Event, Server, Setting
+from shortlist.server.db.models import Server, Setting
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
 from tests.fakes.fake_oidc import CLIENT_ID, CLIENT_SECRET, FakeOidc
 from tests.integration.conftest import OWNER_ID
+from tests.integration.sso_support import (  # noqa: F401
+    CONNECT,
+    CONNECTED,
+    LOGIN,
+    SETTINGS,
+    _configure,
+    _connect,
+    _connected,
+    _details,
+    _events,
+    _follow,
+    _visit_provider,
+    provider,
+)
 from tests.log_support import captured_messages
 from tests.shared_app import app_for
 
 FLOW_COOKIE = "shortlist_sso"
-SETTINGS = "/api/auth/sso/settings"
-CONNECT = "/api/auth/sso/connect"
-LOGIN = "/api/auth/sso/login"
-CONNECTED = "/settings/system?sso=connected#single-sign-on"
 NOT_CONNECTED = "/settings/system?sso=failed#single-sign-on"
 FAILED = "/login?sso=failed"
 REFUSED = "/login?sso=refused"
-
-
-@pytest.fixture
-def provider() -> Iterator[FakeOidc]:
-    with FakeOidc() as running:
-        yield running
-
-
-def _details(provider: FakeOidc, **changes) -> dict:
-    return {
-        "name": "Authentik",
-        "issuer": provider.issuer,
-        "client_id": CLIENT_ID,
-        "client_secret": CLIENT_SECRET,
-        **changes,
-    }
-
-
-def _configure(client: TestClient, provider: FakeOidc, **changes) -> dict:
-    response = client.put(SETTINGS, json=_details(provider, **changes))
-    assert response.status_code == 200, response.text
-    return response.json()
-
-
-def _visit_provider(start) -> str:
-    """Follow the URL a flow started with, as the browser would, and return the path the provider sends it back to."""
-    assert start.status_code == 200, start.text
-    there = httpx.get(start.json()["url"], follow_redirects=False)
-    assert there.status_code == 302, there.text
-    back = urlsplit(there.headers["location"])
-    return f"{back.path}?{back.query}"
-
-
-def _follow(client: TestClient, callback: str):
-    response = client.get(callback, follow_redirects=False)
-    assert response.status_code == 303, response.text
-    return response
-
-
-def _connect(client: TestClient, provider: FakeOidc):
-    return _follow(client, _visit_provider(client.post(CONNECT)))
-
-
-def _connected(client: TestClient, provider: FakeOidc) -> None:
-    _configure(client, provider)
-    assert _connect(client, provider).headers["location"] == CONNECTED
 
 
 def _login(client: TestClient):
@@ -100,11 +65,6 @@ def _sso_session(client: TestClient, provider: FakeOidc) -> str:
     cookie = _login(client).cookies[SESSION_COOKIE]
     _hold(client, cookie)
     return cookie
-
-
-def _events(client: TestClient, scope: str) -> list[dict]:
-    with client.app.state.sessions() as session:
-        return [event.message for event in session.query(Event).filter_by(scope=scope)]
 
 
 class TestSettings:

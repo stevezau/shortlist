@@ -39,7 +39,7 @@ from shortlist.engine.seasons import BUILTIN_SEASONS, SeasonTitles
 from shortlist.engine.themes import ThemePick
 from tests.conftest import MemorySnapshotStore, fake_media_item, make_profile, make_watched, plextv_user
 from tests.log_support import captured_messages
-from tests.unit.test_themes_rows import theme_row, theme_spec
+from tests.unit.themes_support import theme_row, theme_spec
 
 CHRISTMAS = RowSeason(slug="christmas", name="Christmas", emoji="🎄", anchor=date(2026, 12, 25))
 HALLOWEEN = RowSeason(slug="halloween", name="Halloween", emoji="🎃", anchor=date(2026, 10, 31))
