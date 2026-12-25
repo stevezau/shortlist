@@ -428,9 +428,9 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 <p className="text-sm text-muted-foreground">
                   How many of those AI web search looks up with Exa, SearXNG or
                   Keenable, newest first. A number above &ldquo;
-                  {MAX_SEEDS_LABEL}&rdquo; changes nothing. With your AI provider&rsquo;s own search
-                  this has no effect: choose which rows use AI web search, the
-                  model or the schedule instead.
+                  {MAX_SEEDS_LABEL}&rdquo; changes nothing. Your AI provider&rsquo;s own search
+                  doesn&rsquo;t use this number: there, choose which rows use AI web search,
+                  the model or the schedule instead.
                 </p>
                 <ModifiedDefault modified={mRecentCount} name={RECENT_COUNT_LABEL} />
                 <div className="flex items-center gap-2">

@@ -10,8 +10,6 @@ from fastapi.testclient import TestClient
 
 from shortlist.server.settings_store import SettingsStore
 
-pytestmark = pytest.mark.integration
-
 
 def _plex_answers_as(monkeypatch, machine_id: str) -> list[str]:
     """Stand in for the PMS probe and return the addresses it was asked for."""
@@ -54,6 +52,23 @@ class TestSavingAPlexAddress:
 
         assert asked == ["http://elsewhere:32400"]
         assert r.status_code == 409, r.text
+
+
+class TestTheAddressProbe:
+    def test_it_refuses_redirects(self, client: TestClient, monkeypatch):
+        """The address check is worthless if the permitted host may answer 302 to one it refuses."""
+        options: list[dict] = []
+
+        class Fake:
+            def __init__(self, url, token, **kw):
+                options.append(kw)
+                self.machine_id = "some-other-server"
+
+        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", Fake)
+
+        client.put("/api/settings", json={"values": {"plex.url": "http://elsewhere:32400", "plex.token": "t"}})
+
+        assert options == [{"follow_redirects": False}]
 
 
 class TestAddressChecksRunOffTheEventLoop:

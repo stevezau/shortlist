@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ApiError, apiErrorMessage } from "@/lib/api";
+import { ApiError, ERROR_CODE, apiErrorMessage } from "@/lib/api";
 import { joinList } from "@/lib/format";
 import {
   useCreateSeason,
@@ -55,9 +55,6 @@ export type SeasonEditorTarget =
 /** What the sources section is headed, in the row's word for its titles. */
 const SOURCES_HEADING = { movie: "Films", show: "Shows", both: "Titles" } as const;
 
-/** The server's refusal of a name already taken (`api/seasons.py` `_checked`), which belongs by the name. */
-const NAME_CLASH = /already a season called/;
-
 /**
  * Create, add (from a ready-made season) or edit a season, from the Seasonal row editor (#137 D1).
  *
@@ -95,7 +92,7 @@ export function SeasonEditorDialog({
   const [draft, setDraft] = useState<SeasonDraft>(() =>
     target.kind === "create" ? blankDraft() : draftFrom(target.kind === "preset" ? target.preset : target.season),
   );
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<{ message: string; nameTaken: boolean } | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const update = (patch: Partial<SeasonDraft>) => setDraft((prev) => ({ ...prev, ...patch }));
   const nameInput = useRef<HTMLInputElement>(null);
@@ -138,10 +135,11 @@ export function SeasonEditorDialog({
           ? ` Give this one another name, like “${target.preset.label}”.`
           : " Give this one another name."
       }`
-    : saveError && NAME_CLASH.test(saveError)
-      ? saveError
+    : saveError?.nameTaken
+      ? saveError.message
       : null;
-  const footerError = saveError && !NAME_CLASH.test(saveError) ? saveError : null;
+  // A refused name belongs by the Name box; anything else by the buttons.
+  const footerError = saveError && !saveError.nameTaken ? saveError.message : null;
 
   const title =
     target.kind === "create"
@@ -184,7 +182,10 @@ export function SeasonEditorDialog({
         : await create.mutateAsync(seasonBody(draft, target.kind === "preset" ? target.preset.key : null));
       onSaved(saved.slug);
     } catch (error) {
-      setSaveError(apiErrorMessage(error, "Couldn’t save the season. Check Shortlist is running, then try again."));
+      setSaveError({
+        message: apiErrorMessage(error, "Couldn’t save the season. Check Shortlist is running, then try again."),
+        nameTaken: error instanceof ApiError && error.code === ERROR_CODE.seasonNameTaken,
+      });
     }
   };
 

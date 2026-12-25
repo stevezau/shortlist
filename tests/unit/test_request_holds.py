@@ -356,7 +356,7 @@ class TestRequestPass:
         cfg = _cfg(radarr=RADARR, auto_min_demand=3, hold_movies=_holds(tags={CONCERT_FILM}, companies={A24}))
         report = _request_missing(cfg, _run_tmdb({1}), {(1, MediaType.MOVIE): _movie(1, demand=1)}, dry_run=False)
         assert radarr.movie_calls == []
-        assert report.queued[0].detail.startswith("demand below auto_min_demand")
+        assert report.queued[0].detail.startswith("wanted by fewer than")
 
 
 class TestTheReasonInAStoredNote:

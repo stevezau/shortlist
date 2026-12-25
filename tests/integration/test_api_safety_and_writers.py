@@ -27,8 +27,6 @@ from tests.integration.test_api_collections_ai_row import (  # noqa: F401
 )
 from tests.integration.test_requests_api import FakeArr, FakeTmdb
 
-pytestmark = pytest.mark.integration
-
 _LOCAL = "http://192.168.1.50:1234"
 _ELSEWHERE = "http://192.168.1.99:1234"
 

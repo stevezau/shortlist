@@ -24,6 +24,7 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import timedelta
+from pathlib import Path
 
 from loguru import logger
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -32,7 +33,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from shortlist.engine.clients.poster import PosterArtist
 from shortlist.engine.curator.google import BASE_URL as GOOGLE_API
 from shortlist.engine.curator.openai import BASE_URL as OPENAI_API
-from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, provider_call
+from shortlist.engine.placeholders import names_a_person
+from shortlist.engine.provider_calls import (
+    PROVIDER_MAX_RETRIES,
+    ProviderCall,
+    ProviderCallControls,
+    provider_call,
+)
 from shortlist.server.db.models import PosterAsset, utcnow
 from shortlist.server.settings_store import SettingsStore
 
@@ -45,7 +52,10 @@ MAX_UPLOAD_BYTES = 8 * 1024 * 1024  # a poster is a poster; reject anything absu
 _OPENAI_SIZE = "1024x1536"
 _GOOGLE_ASPECT = "2:3"
 _POSTER_W, _POSTER_H = 1000, 1500  # 2:3 portrait for the built-in text renderer
-_TEXT_RENDERER_VERSION = 2  # 2: a word wider than the poster is broken
+_TEXT_RENDERER_VERSION = 3  # 2: a word wider than the poster is broken. 3: drawn in Noto Sans.
+# Shipped (SIL OFL, licence beside it) because Pillow's own font has no accented letters. It covers Latin, Greek
+# and Cyrillic.
+_FONT_PATH = Path(__file__).resolve().parent.parent / "fonts" / "NotoSans-Regular.ttf"
 # Days a cached render survives unused. Text redraws for free; an AI image costs money to draw again, so it is
 # kept for over a year, long enough for a yearly season's poster to come round.
 TEXT_POSTER_KEEP_DAYS = 30
@@ -164,8 +174,15 @@ class PosterStudio:
             else:
                 self.images_failed += 1
 
-    def render(self, *, title: str, subtitle: str, style: str, engine: str) -> bytes | None:
+    def render(self, *, title: str, subtitle: str, style: str, engine: str, personal: bool = False) -> bytes | None:
+        if engine == "ai" and personal:
+            # The words stay here: one artwork per style, and each person's text drawn onto it.
+            artwork = self._render_once(_artwork_seed(style), "", "", style, engine)
+            return render_text_poster(title, subtitle, style, artwork=artwork) if artwork else None
         seed = poster_seed(engine if engine == "ai" else "text", title, subtitle, style)
+        return self._render_once(seed, title, subtitle, style, engine)
+
+    def _render_once(self, seed: str, title: str, subtitle: str, style: str, engine: str) -> bytes | None:
         with self._drawing_guard:
             drawing = self._drawing.setdefault(seed, threading.Lock())
         # People are drawn for side by side, and a title naming nobody is the same image for all of them: one
@@ -205,7 +222,11 @@ def ai_image_prompt(title: str, subtitle: str, style: str) -> str:
         parts.append(f'Show smaller subtitle text exactly: "{subtitle.strip()}".')
     if style.strip():
         parts.append(f"Art style: {style.strip()}.")
-    parts.append("Any text must be spelled correctly and clearly legible. No watermarks, no borders.")
+    if title.strip() or subtitle.strip():
+        parts.append("Any text must be spelled correctly and clearly legible. No watermarks, no borders.")
+    else:
+        # Words the model invented would sit under the ones drawn onto it afterwards.
+        parts.append("No text, letters or numbers anywhere. No watermarks, no borders.")
     return " ".join(parts)
 
 
@@ -228,7 +249,7 @@ class _OpenAIArtist:
         client = openai.OpenAI(
             api_key=self._api_key,
             timeout=120.0,
-            max_retries=0 if controls is not None else 2,
+            max_retries=0 if controls is not None else PROVIDER_MAX_RETRIES,
             **(
                 {
                     "base_url": OPENAI_API,
@@ -290,10 +311,10 @@ class _GoogleArtist:
             http_options=http_options,
             **({"vertexai": False} if controls is not None else {}),
         )
-        # The OpenAI artist's two retries, and none in a controlled run. Set here because the client's
+        # The OpenAI artist's retries, and none in a controlled run. Set here because the client's
         # `retry_options` cannot ask the Interactions API for none: it turns 0 attempts into 1, which this API
         # reads as one retry.
-        client.interactions.sdk_configuration.retry_config.max_retries = 2 if controls is None else 0
+        client.interactions.sdk_configuration.retry_config.max_retries = PROVIDER_MAX_RETRIES if controls is None else 0
         with (
             _naming_a_missing_model("Google", self._model),
             provider_call(
@@ -310,35 +331,47 @@ class _GoogleArtist:
                 model=self._model,
                 input=ai_image_prompt(title, subtitle, style),
                 response_format={"type": "image", "aspect_ratio": _GOOGLE_ASPECT, "mime_type": "image/jpeg"},
-                # Google keeps an interaction unless told not to, and the prompt can carry a person's name.
+                # Google keeps an interaction unless told not to.
                 store=False,
             )
         image = interaction.output_image
         return base64.b64decode(image.data) if image is not None and image.data else None
 
 
-def render_text_poster(title: str, subtitle: str, style: str) -> bytes | None:
-    """Render a clean text poster (title/subtitle over a gradient) with Pillow — no AI, no key.
+def poster_font(size: int):
+    """The shipped poster font at ``size`` pixels."""
+    from PIL import ImageFont
 
-    Colours are derived deterministically from the text + style, so a given poster looks the same
-    every time and different posters look different. Returns PNG bytes, or None if Pillow is absent.
+    return ImageFont.truetype(str(_FONT_PATH), size)
+
+
+def render_text_poster(title: str, subtitle: str, style: str, *, artwork: bytes | None = None) -> bytes | None:
+    """Draw title and subtitle over a gradient, or over ``artwork``, with Pillow.
+
+    A gradient's colours are derived deterministically from the text + style, so a given poster looks the same
+    every time and different posters look different. Over artwork, a blank title draws nothing in its place.
+    Returns PNG bytes, or None if Pillow is absent.
     """
     try:
-        from PIL import ImageDraw, ImageFont
+        from PIL import ImageDraw
     except ImportError:  # pragma: no cover - posters extra missing from the runtime
         logger.warning("Pillow not installed — cannot render a text poster (install shortlist[posters])")
         return None
 
-    top, bottom = _palette(f"{title}|{subtitle}|{style}")
-    image = _gradient(_POSTER_W, _POSTER_H, top, bottom)
+    title = title.strip() if artwork else title.strip() or "Picked for You"
+    subtitle = subtitle.strip()
+    if artwork:
+        image = _backdrop(artwork, darken=bool(title or subtitle))
+    else:
+        top, bottom = _palette(f"{title}|{subtitle}|{style}")
+        image = _gradient(_POSTER_W, _POSTER_H, top, bottom)
     draw = ImageDraw.Draw(image)
     margin = 90
     max_w = _POSTER_W - 2 * margin
 
-    title_font = ImageFont.load_default(size=96)
-    subtitle_font = ImageFont.load_default(size=46)
-    title_lines = _wrap(draw, title.strip() or "Picked for You", title_font, max_w)
-    subtitle_lines = _wrap(draw, subtitle.strip(), subtitle_font, max_w) if subtitle.strip() else []
+    title_font, subtitle_font = poster_font(96), poster_font(46)
+    title_lines = _wrap(draw, title, title_font, max_w)
+    subtitle_lines = _wrap(draw, subtitle, subtitle_font, max_w)
 
     def _line_h(font) -> int:
         box = draw.textbbox((0, 0), "Ag", font=font)
@@ -348,8 +381,8 @@ def render_text_poster(title: str, subtitle: str, style: str) -> bytes | None:
     block_h = len(title_lines) * title_h + (len(subtitle_lines) * sub_h + 30 if subtitle_lines else 0)
     y = int(_POSTER_H * 0.62) - block_h // 2  # sit the text in the lower-middle, like a movie poster
 
-    # A subtle accent bar above the title.
-    draw.rectangle([margin, y - 34, margin + 120, y - 26], fill=(255, 255, 255))
+    if title_lines or subtitle_lines:  # a subtle accent bar above the title
+        draw.rectangle([margin, y - 34, margin + 120, y - 26], fill=(255, 255, 255))
     for line in title_lines:
         _centered_line(draw, line, title_font, y, _POSTER_W, (245, 245, 250))
         y += title_h
@@ -364,12 +397,27 @@ def render_text_poster(title: str, subtitle: str, style: str) -> bytes | None:
     return out.getvalue()
 
 
+def _backdrop(artwork: bytes, *, darken: bool):
+    """``artwork`` cut to the poster's size, with its lower part shaded so drawn text reads on any picture."""
+    from PIL import Image, ImageOps
+
+    image = ImageOps.fit(Image.open(io.BytesIO(artwork)).convert("RGB"), (_POSTER_W, _POSTER_H))
+    if not darken:
+        return image
+    fade_from = _POSTER_H * 0.35
+    shade = Image.new("L", (1, _POSTER_H))
+    for y in range(_POSTER_H):
+        shade.putpixel((0, y), int(200 * max(0.0, min(1.0, (y - fade_from) / (_POSTER_H * 0.25)))))
+    image.paste((0, 0, 0), (0, 0), shade.resize((_POSTER_W, _POSTER_H)))
+    return image
+
+
 def _palette(seed: str) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
     """Two dark, cinematic gradient colours derived deterministically from ``seed``."""
     hue = int(hashlib.sha256(seed.encode("utf-8")).hexdigest(), 16) % 360
     top = tuple(int(c * 255) for c in colorsys.hls_to_rgb(hue / 360, 0.24, 0.55))
     bottom = tuple(int(c * 255) for c in colorsys.hls_to_rgb(((hue + 35) % 360) / 360, 0.07, 0.5))
-    return top, bottom  # type: ignore[return-value]
+    return top, bottom
 
 
 def _gradient(w: int, h: int, top: tuple, bottom: tuple):
@@ -421,6 +469,11 @@ def poster_seed(engine: str, title: str, subtitle: str, style: str) -> str:
     if engine == "text":
         engine = f"text{_TEXT_RENDERER_VERSION}"
     return f"{engine}|{title}|{subtitle}|{style}"
+
+
+def _artwork_seed(style: str) -> str:
+    """The cache seed for the artwork under a personal poster's text: the style is all the provider is sent."""
+    return f"ai-art|{style}"
 
 
 def _gen_key(seed: str) -> str:
@@ -574,17 +627,31 @@ def preview_engine(mode: str) -> str:
 def preview_poster(studio: PosterStudio, mode: str, title: str, subtitle: str, style: str) -> bytes | None:
     """Render (or serve cached) a preview for the editor, with sample placeholder values filled in."""
     return studio.render(
-        title=_sample_text(title), subtitle=_sample_text(subtitle), style=style, engine=preview_engine(mode)
+        title=_sample_text(title),
+        subtitle=_sample_text(subtitle),
+        style=style,
+        engine=preview_engine(mode),
+        personal=_names_a_person(title, subtitle),
     )
 
 
+def _names_a_person(title: str, subtitle: str) -> bool:
+    return names_a_person(title) or names_a_person(subtitle)
+
+
 def _preview_seed(mode: str, title: str, subtitle: str, style: str) -> str:
+    if preview_engine(mode) == "ai" and _names_a_person(title, subtitle):
+        return _artwork_seed(style)
     return poster_seed(preview_engine(mode), _sample_text(title), _sample_text(subtitle), style)
 
 
 def load_preview(session: Session, mode: str, title: str, subtitle: str, style: str) -> bytes | None:
-    """The cached preview image for a text/AI-mode row (from a prior preview or run), or None."""
-    return load_generated(session, _preview_seed(mode, title, subtitle, style))
+    """The preview for a text/AI-mode row from what is cached (a prior preview or run), or None."""
+    seed = _preview_seed(mode, title, subtitle, style)
+    cached = load_generated(session, seed)
+    if cached is None or seed != _artwork_seed(style):
+        return cached
+    return render_text_poster(_sample_text(title), _sample_text(subtitle), style, artwork=cached)
 
 
 def has_preview(session: Session, mode: str, title: str, subtitle: str, style: str) -> bool:

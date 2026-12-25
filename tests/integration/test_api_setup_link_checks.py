@@ -5,15 +5,12 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import httpx
-import pytest
 import respx
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import Server
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.conftest import OWNER_ID
-
-pytestmark = pytest.mark.integration
 
 RESOURCES = "https://plex.tv/api/v2/resources"
 OWNED = [{"clientIdentifier": "m1", "provides": "server", "owned": True, "connections": []}]

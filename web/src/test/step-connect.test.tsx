@@ -157,10 +157,16 @@ describe("StepConnect", () => {
       plex_url: UNREACHABLE,
       machine_id: "m1",
       server_name: "Home Server",
-      version: "1.43.3",
       owner_account_id: 42,
-      plex_pass: true,
     });
+  });
+
+  it("counts one library and one title in the singular", async () => {
+    getServers.mockResolvedValue([serverWith([{ uri: UNREACHABLE, local: true, relay: false, ok: true }])]);
+    setupProbe.mockResolvedValue({ ...RESULT, libraries: [{ key: 1, title: "Movies", type: "movie", count: 1 }] });
+    renderStep();
+
+    expect(await screen.findByText(/1 library: Movies \(1 movie\)$/)).toBeInTheDocument();
   });
 
   it("keeps the URL field and Run checks behind Server address, and Link as the only action", async () => {

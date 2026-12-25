@@ -22,8 +22,6 @@ from shortlist.engine.clients.mdblist import (
 )
 from shortlist.engine.models import MediaType
 
-pytestmark = pytest.mark.integration
-
 
 def _no_answer(client: MdbListClient, tmdb_id: int) -> type[MdbListNoAnswerError]:
     with pytest.raises(MdbListNoAnswerError) as raised:

@@ -56,9 +56,6 @@ from tests.integration.assistant_wire_support import (
 from tests.integration.conftest import _wait_for_idle_jobs
 from tests.uvicorn_thread import UvicornThread
 
-pytestmark = pytest.mark.integration
-
-
 # Every entry is invoked through ``McpWire.call`` below.  Keeping this inventory beside
 # the cases makes a newly registered tool fail the matrix rather than silently escaping it.
 EXERCISED_BY_GROUP = {

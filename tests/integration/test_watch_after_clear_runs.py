@@ -14,8 +14,6 @@ from shortlist.server.services.run_persistence import (
     reconcile_from_events,
 )
 
-pytestmark = pytest.mark.integration
-
 
 def test_new_watch_and_current_picks_survive_clearing_runs(client):
     delivered = datetime.now(UTC) - timedelta(hours=2)

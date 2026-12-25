@@ -350,20 +350,12 @@ export function RequestsPage() {
           // things back. On the default "any" server nothing is.
           const languageModeOn =
             settingString(settings, "requests.language_mode", "any") !== "any";
-          // Read from the TARGET, not from whichever URLs happen to be filled in: an owner who tried
-          // Radarr first and then switched still has its address saved, and passing it here would
-          // deep-link Overseerr's sends into Radarr.
           const viaSeerr =
             requestReadiness(settings).target === "overseerr";
-          const overseerrUrl = viaSeerr
-            ? settingString(settings, "requests.overseerr.url")
-            : "";
-          const radarrUrl = viaSeerr
-            ? ""
-            : settingString(settings, "requests.radarr.url");
-          const sonarrUrl = viaSeerr
-            ? ""
-            : settingString(settings, "requests.sonarr.url");
+          // All three saved addresses: each sent title links to the app it went to, not to today's route.
+          const overseerrUrl = settingString(settings, "requests.overseerr.url");
+          const radarrUrl = settingString(settings, "requests.radarr.url");
+          const sonarrUrl = settingString(settings, "requests.sonarr.url");
           return (
             <QueryBoundary
               query={requestsQuery}

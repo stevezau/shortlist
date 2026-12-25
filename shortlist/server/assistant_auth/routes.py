@@ -324,6 +324,19 @@ class DynamicClientRegistrationIn(BaseModel):
     response_types: list[str] = Field(default_factory=lambda: ["code"])
 
 
+class ClientRegistrationOut(PassthroughModel):
+    """The public client that was registered (RFC 7591)."""
+
+    client_id: str
+    client_name: str
+    redirect_uris: list[str]
+    grant_types: list[str]
+    response_types: list[str]
+    token_endpoint_auth_method: str
+    #: Unix time in seconds.
+    client_id_issued_at: int
+
+
 def _runtime(request: Request):
     runtime = getattr(request.app.state, "assistant_auth", None)
     if runtime is None:
@@ -689,7 +702,7 @@ def create_oauth_router(
             request, "revoke", lambda server, form: server.create_endpoint_response("revocation", form)
         )
 
-    @router.post("/register", status_code=201)
+    @router.post("/register", status_code=201, response_model=ClientRegistrationOut)
     def register(request: Request, body: DynamicClientRegistrationIn) -> dict[str, Any]:
         """Register a bounded public PKCE client; this grants no Shortlist access."""
         _rate_limit_registration()

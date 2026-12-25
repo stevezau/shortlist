@@ -2,7 +2,7 @@ import { Check, Clock, Loader2, RefreshCw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 
-import { people } from "@/lib/format";
+import { people, plural } from "@/lib/format";
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { RowName } from "@/components/rows/row-name";
@@ -339,7 +339,7 @@ export function RowRenamePage() {
         <div className="flex items-center gap-2 rounded-lg border bg-success/10 p-4 text-sm text-success">
           <Check className="h-4 w-4" aria-hidden="true" />
           <span>
-            Renamed {doneEvent.total} {doneEvent.total === 1 ? "row" : "rows"} on Plex.
+            Renamed {plural(doneEvent.total ?? 0, "row")} on Plex.
             {nextRun.length > 0 &&
               ` ${nextRun.length} take${nextRun.length === 1 ? "s" : ""} the new name at this row's next run.`}
             {refused.length > 0 && ` ${refused.length} could not be renamed.`}

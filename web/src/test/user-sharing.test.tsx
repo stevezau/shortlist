@@ -1,5 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -7,6 +6,7 @@ import { UserSharing } from "@/components/user-detail/user-sharing";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import type { User, UserPatch } from "@/lib/types";
+import { renderWithProviders } from "@/test/render-app";
 import { makeUser } from "@/test/user-fixtures";
 
 const patchUser = vi.hoisted(() => vi.fn<(id: number, patch: UserPatch) => Promise<unknown>>());
@@ -21,14 +21,7 @@ function user(patch: Partial<User> = {}): User {
 }
 
 function renderCard(value: User) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={client}>
-      <UserSharing user={value} />
-    </QueryClientProvider>,
-  );
+  return renderWithProviders(<UserSharing user={value} />);
 }
 
 describe("UserSharing", () => {

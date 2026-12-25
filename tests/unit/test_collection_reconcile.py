@@ -15,7 +15,7 @@ import pytest
 
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.delivery import row_marker
-from shortlist.engine.models import LABEL_PREFIX, SHARED_LABEL_PREFIX
+from shortlist.engine.models import LABEL_PREFIX, SHARED_LABEL_PREFIX, UserProfile, UserType
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Delivery, Event, Run, RunUser, User
 from shortlist.server.services import collection_reconcile as rec
 from shortlist.server.settings_store import SettingsStore
@@ -84,14 +84,14 @@ class TestTheProfileCarriesTheGroupCode:
             session.commit()
             data = rec._users_data(session)
 
-        assert rec._profile_of(data[0]).group_code == 42
+        assert data[0]["profile"].group_code == 42
 
     def test_an_uncoded_user_renders_a_profile_without_one(self, app_sessions):
         _add_user(app_sessions, slug="mike", account_id=101)
         with app_sessions() as session:
             data = rec._users_data(session)
 
-        assert rec._profile_of(data[0]).group_code is None
+        assert data[0]["profile"].group_code is None
 
 
 class TestRowTemplate:
@@ -283,11 +283,9 @@ def _udata(uid: int, slug: str, account_id: int, prefs: dict | None = None) -> d
     return {
         "id": uid,
         "slug": slug,
-        "username": slug,
-        "nickname": "",
         "plex_account_id": account_id,
-        "user_type": "shared",
         "prefs": prefs or {},
+        "profile": UserProfile(username=slug, plex_account_id=account_id, user_type=UserType.SHARED, slug=slug),
     }
 
 

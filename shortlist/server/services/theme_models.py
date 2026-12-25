@@ -15,6 +15,7 @@ from shortlist.engine.models import MAX_TITLE_YEAR, MIN_TITLE_YEAR, RowLimits, T
 from shortlist.engine.themes import GENRE_IDS_BY_NAME, ThemeSpec, theme_content_hash
 from shortlist.server.db.models import Theme
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
+from shortlist.server.services.year_range import refuse_reversed_years
 
 # What a stored theme may hold. The AI author cuts its proposal to the same limits, so it can always be saved.
 NAME_MAX = 60
@@ -123,9 +124,7 @@ def refuse_unusable(draft: ThemeIn) -> None:
     unknown = [g for g in (*draft.genres, *draft.excluded_genres) if g.strip().lower() not in GENRE_IDS_BY_NAME]
     if unknown:
         raise HTTPException(status_code=422, detail=f"TMDB has no genre called “{unknown[0]}”.")
-    low, high = draft.rules.min_year, draft.rules.max_year
-    if low is not None and high is not None and low > high:
-        raise HTTPException(status_code=422, detail="The earliest year can't be later than the latest year.")
+    refuse_reversed_years(draft.rules.min_year, draft.rules.max_year)
 
 
 def rules_view(row_rules: dict) -> dict:

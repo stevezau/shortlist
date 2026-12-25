@@ -54,6 +54,15 @@
             "type": "string"
           },
           "state": {
+            "enum": [
+              "hiding",
+              "missing",
+              "unreadable_filter",
+              "left_alone",
+              "refused_by_plex",
+              "owner",
+              "unknown"
+            ],
             "title": "State",
             "type": "string"
           },
@@ -2068,6 +2077,17 @@
             ],
             "title": "Idle Hold Days"
           },
+          "last_delivered_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Delivered At"
+          },
           "last_run_id": {
             "anyOf": [
               {
@@ -2739,6 +2759,7 @@
           "slug",
           "name",
           "last_run_id",
+          "last_delivered_at",
           "preview_titles",
           "build",
           "audience",
@@ -2796,6 +2817,7 @@
           "req_preferred_languages",
           "req_skip_library_keys",
           "req_min_rating_other",
+          "req_auto_user_tag",
           "pick_order",
           "sorted_by",
           "placement",
@@ -4927,6 +4949,11 @@
           "before": {
             "default": false,
             "title": "Before",
+            "type": "boolean"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
             "type": "boolean"
           },
           "row": {
@@ -7565,6 +7592,11 @@
             "title": "Excluded",
             "type": "boolean"
           },
+          "held_by": {
+            "default": "",
+            "title": "Held By",
+            "type": "string"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -9440,7 +9472,7 @@
       },
       "RunUserTraceOut": {
         "additionalProperties": true,
-        "description": "The full pipeline trace for one person in one run.\n\nIt also serves a shared row's trace, which has the same stages without `history`. `username` and\n`display_name` carry the row's title there.",
+        "description": "The full pipeline trace for one person in one run.\n\nIt also serves a shared row's trace, which has `history` and no `gathers`, because a shared row is not\nsearched for. `username` and `display_name` carry the row's title there.",
         "properties": {
           "breakdown": {
             "items": {
@@ -9554,12 +9586,26 @@
             ],
             "title": "Last Status"
           },
+          "newest_warned": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WarnedRunOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "ok": {
             "title": "Ok",
             "type": "integer"
           },
           "total": {
             "title": "Total",
+            "type": "integer"
+          },
+          "warned": {
+            "title": "Warned",
             "type": "integer"
           }
         },
@@ -9568,7 +9614,9 @@
           "ok",
           "error",
           "last_finished",
-          "last_status"
+          "last_status",
+          "warned",
+          "newest_warned"
         ],
         "title": "RunsSummaryOut",
         "type": "object"
@@ -12165,19 +12213,8 @@
       },
       "ThemeRefOut": {
         "additionalProperties": true,
-        "description": "A theme as one person's rotation holds it: which one, when it started, and when it hands over.",
+        "description": "A theme as one person's rotation holds it: which one, and when it was started or queued.",
         "properties": {
-          "due_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Due At"
-          },
           "emoji": {
             "anyOf": [
               {
@@ -12214,8 +12251,7 @@
           "theme_id",
           "name",
           "emoji",
-          "started_at",
-          "due_at"
+          "started_at"
         ],
         "title": "ThemeRefOut",
         "type": "object"
@@ -13926,6 +13962,25 @@
         "title": "ViewingShareOut",
         "type": "object"
       },
+      "WarnedRunOut": {
+        "additionalProperties": true,
+        "description": "A run that finished ok with a privacy warning.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "privacy": {
+            "$ref": "#/components/schemas/RunPrivacyOut"
+          }
+        },
+        "required": [
+          "id",
+          "privacy"
+        ],
+        "title": "WarnedRunOut",
+        "type": "object"
+      },
       "WatchItemOut": {
         "additionalProperties": true,
         "description": "One recent watch, from the same source recommendations are built from.",
@@ -14246,7 +14301,7 @@
       },
       "WebPromptPreviewIn": {
         "additionalProperties": false,
-        "description": "What to preview: a row's instructions and Recent releases, and/or unsaved server-wide text; any may be\nomitted.",
+        "description": "What to preview: a row's instructions, Recent releases, history counts and watch budget, and/or unsaved\nserver-wide text; any may be omitted.",
         "properties": {
           "ai_instructions": {
             "anyOf": [
@@ -14257,6 +14312,45 @@
                 "type": "null"
               }
             ]
+          },
+          "favourite_count": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Favourite Count"
+          },
+          "max_seeds": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Seeds"
+          },
+          "older_count": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Older Count"
           },
           "recency": {
             "anyOf": [
@@ -14310,6 +14404,10 @@
           "system": {
             "title": "System",
             "type": "string"
+          },
+          "wide": {
+            "title": "Wide",
+            "type": "boolean"
           }
         },
         "required": [
@@ -14317,7 +14415,8 @@
           "system",
           "builtin_guidance",
           "builtin_template",
-          "inert"
+          "inert",
+          "wide"
         ],
         "title": "WebPromptPreviewOut",
         "type": "object"
@@ -15177,7 +15276,7 @@
     },
     "/api/collections/{collection_id}/cleanup": {
       "post": {
-        "description": "Remove this row's collections from Plex for everyone who has it, without waiting for a run.\n\nRemoval only: it never creates or promotes, so it cannot expose a row. A per-person row's collection for\neach person is found by the exact title the last run delivered. A shared row is found by its own label.\n`dry_run` previews the plan.",
+        "description": "Remove this row's collections from Plex for everyone who has it, without waiting for a run.\n\nRemoval only: it never creates or promotes, so it cannot expose a row. A per-person row's collection for\neach person is found by the ratingKey Shortlist recorded when it delivered it, by the title the row renders\nfor them, and by the title the last run used. A shared row is found by its own label. `dry_run` previews\nthe plan.",
         "operationId": "cleanup_collection_api_collections__collection_id__cleanup_post",
         "parameters": [
           {
@@ -17417,7 +17516,7 @@
     },
     "/api/runs/{run_id}/rows/{collection_slug}/trace": {
       "get": {
-        "description": "The full pipeline trace for one shared row in one run.\n\nSame response model as the person trace. A shared row is built from pooled watching, so it has `gathers`\nand no `history`. The row's title is returned as `username` and `display_name`. The body is `{}` for a\nrun recorded before shared rows were traced.",
+        "description": "The full pipeline trace for one shared row in one run.\n\nSame response model as the person trace. A shared row is a tally of pooled watching: it has `history`\n(the most watched titles, each with an empty `library`) and a filled `breakdown`, and no `gathers`, since\nnothing is searched. The row's title is returned as `username` and `display_name`. The body is `{}` for a\nrun recorded before shared rows were traced.",
         "operationId": "get_run_shared_row_trace_api_runs__run_id__rows__collection_slug__trace_get",
         "parameters": [
           {
@@ -18206,7 +18305,7 @@
     },
     "/api/setup/link": {
       "post": {
-        "description": "Persist the chosen server; the authenticated account must be its owner.",
+        "description": "Persist the chosen server; the authenticated account must be its owner, and the address must answer as it.",
         "operationId": "link_server_api_setup_link_post",
         "requestBody": {
           "content": {
@@ -19616,7 +19715,7 @@
         ]
       },
       "post": {
-        "description": "Queue a maintenance job and run it immediately. If the attempt fails, the job stays queued and the\nworker retries it with backoff.",
+        "description": "Queue a maintenance job and run it immediately. If the attempt fails, the job stays queued and the\nworker retries it with backoff.\n\nA `payload.dry_run` sent for a kind that cannot preview is refused with 422: it would do the real work.",
         "operationId": "run_job_api_system_jobs_post",
         "requestBody": {
           "content": {

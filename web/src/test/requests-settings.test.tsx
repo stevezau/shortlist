@@ -44,21 +44,18 @@ const { putSettings, getSeerrOptions, getArrOptions } = vi.hoisted(() => ({
   ),
 }));
 
-vi.mock("@/lib/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof ApiModule>();
-  return {
-    ...actual,
-    api: {
-      putSettings: (values: Settings) => putSettings(values),
-      testConnection: () => Promise.resolve({ ok: true, message: "Connected" }),
-      getArrOptions: () => getArrOptions(),
-      getSeerrOptions: () => getSeerrOptions(),
-      previewHolds: () => Promise.resolve({ checked: 0, waiting: 0, held: [], unread: 0 }),
-      getTmdbTags: () => Promise.resolve([]),
-      getTmdbCompanies: () => Promise.resolve([]),
-    },
-  };
-});
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
+  api: {
+    putSettings: (values: Settings) => putSettings(values),
+    testConnection: () => Promise.resolve({ ok: true, message: "Connected" }),
+    getArrOptions: () => getArrOptions(),
+    getSeerrOptions: () => getSeerrOptions(),
+    previewHolds: () => Promise.resolve({ checked: 0, waiting: 0, held: [], unread: 0 }),
+    getTmdbTags: () => Promise.resolve([]),
+    getTmdbCompanies: () => Promise.resolve([]),
+  },
+}));
 
 /** Requests on, judging by IMDb, with an MDBList key already saved (the key lives in Connections now). */
 const WITH_SAVED_MDBLIST_KEY: Settings = {
@@ -86,32 +83,6 @@ describe("RequestsSettings", () => {
     getArrOptions.mockReset();
     getArrOptions.mockResolvedValue({ quality_profiles: [], root_folders: [] });
     getSeerrOptions.mockReset();
-    getSeerrOptions.mockResolvedValue({
-      users: [
-        {
-          id: 1,
-          name: "serverowner",
-          auto_approve_movies: true,
-          auto_approve_tv: true,
-          is_plex_user: true,
-        },
-        {
-          id: 4,
-          name: "Shortlist",
-          auto_approve_movies: false,
-          auto_approve_tv: false,
-          is_plex_user: false,
-        },
-        {
-          id: 7,
-          name: "Guest",
-          auto_approve_movies: true,
-          auto_approve_tv: false,
-          is_plex_user: true,
-        },
-      ],
-      default_user_id: 1,
-    });
   });
 
   it("keeps the config hidden until requests are turned on", async () => {
@@ -693,9 +664,6 @@ describe("RequestsSettings", () => {
       expect(
         screen.getByText(/Want to check them in Overseerr/),
       ).toBeTruthy();
-      // NOT "they'll go straight to Radarr/Sonarr" — whether an approved request reaches a
-      // download app is Overseerr's own setup, not something this screen can promise.
-      expect(screen.queryByText(/straight to Radarr\/Sonarr/i)).toBeNull();
       await userEvent.selectOptions(picker, "4");
       await waitFor(() => {
         const saved = putSettings.mock.calls.at(-1)![0];

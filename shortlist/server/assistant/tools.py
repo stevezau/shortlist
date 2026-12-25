@@ -671,8 +671,9 @@ def register_tools(server: MCPServer, state) -> None:
             "Distinguishes a configuration commit from completed delivery, partial failure and an "
             "unknown outcome. For a run, completed, partially_applied and cancelled stand for the run "
             "report's ok, error and aborted. run_record 'removed' means the run ended and its history was "
-            "since cleared, so completed then does not say it succeeded. Do not repeat a possibly paid or "
-            "acquiring action just because a response was lost."
+            "since cleared; the status still says how it ended, except for history cleared by an earlier "
+            "version, where completed does not say it succeeded. Do not repeat a possibly paid or acquiring "
+            "action just because a response was lost."
         ),
     )
     def get_operation(request: OperationInput) -> ToolResult:
@@ -689,18 +690,25 @@ def register_tools(server: MCPServer, state) -> None:
         read_only=False,
     )
     async def cancel_operation(request: OperationInput) -> ToolResult:
-        from shortlist.server.assistant.run_adapter import record_assistant_cancellation, signal_assistant_cancellation
+        from shortlist.server.assistant.run_adapter import (
+            audit_assistant_cancellation,
+            authorize_assistant_cancellation,
+            stop_assistant_run,
+        )
 
-        def record() -> tuple[int, dict | None]:
+        def authorize() -> tuple[int, str, dict | None]:
             who = principal()
             run_id = state.assistant_changes.run_id_for(who, request.operation_id)
             if run_id is None:
                 raise ChangeError("invalid_selection", "This operation has no cancellable one-shot run.")
-            return run_id, record_assistant_cancellation(state, who, run_id)
+            return run_id, *authorize_assistant_cancellation(state, who, run_id)
 
-        run_id, settled = await asyncio.to_thread(record)
-        # Signalling publishes on the event bus, which only the loop's thread may do.
-        data = settled or signal_assistant_cancellation(state, run_id)
+        run_id, grant_id, data = await asyncio.to_thread(authorize)
+        if data is None:
+            # Cancelling publishes on the event bus, which only the loop's thread may do.
+            data = stop_assistant_run(state, run_id)
+            if data["cancel_requested"]:
+                await asyncio.to_thread(audit_assistant_cancellation, state, grant_id, run_id)
         return ToolResult(summary="Run cancellation requested.", data=data)
 
     @tool(

@@ -115,10 +115,7 @@ def client(tmp_path: Path):
                 Server(
                     machine_id="m1",
                     url="http://pms:32400",
-                    token_enc="x",
                     owner_account_id=OWNER_ID,
-                    plex_pass=True,
-                    capabilities={},
                 )
             )
             session.add(User(plex_account_id=555000100, username="sarah", slug="sarah", enabled=True))

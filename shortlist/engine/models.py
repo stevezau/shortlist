@@ -547,6 +547,16 @@ SHARED_SLUG_PREFIX = "shared"
 SHARED_LABEL_PREFIX = f"{LABEL_PREFIX}__shared_"
 
 
+def everyone_profile(*, slug: str = "everyone", history: list[WatchedItem] | None = None) -> UserProfile:
+    """The synthetic person a SHARED row is built and titled for.
+
+    A `{user}` in the row's name renders from this, at delivery and in every server-side title match.
+    """
+    return UserProfile(
+        username="Everyone", plex_account_id=0, user_type=UserType.SHARED, slug=slug, history=history or []
+    )
+
+
 @dataclass
 class PosterSpec:
     """How a row's Plex collection poster image is produced. Purely cosmetic — a poster never affects
@@ -563,6 +573,8 @@ class PosterSpec:
     title: str = ""  # generate mode: the headline text
     subtitle: str = ""  # generate mode: secondary text
     style: str = ""  # generate mode: art-style guidance
+    #: The text was filled from something that is one person's own, which no placeholder left in it can show.
+    personal: bool = False
 
 
 @dataclass(frozen=True)
@@ -1194,7 +1206,6 @@ class RequestConfig:
     # A non-TMDB source needs the MDBList client passed to the request pass (`mdblist=`); without one the
     # gate falls back to TMDB.
     rating_source: str = "tmdb"  # tmdb | imdb | trakt | tomatoes | metacritic
-    mdblist_api_key: str = ""  # nothing reads it: the client above carries its own key
     min_rating: float = 7.0  # rating floor, 0..10, on the chosen source
     min_votes: int = 100  # vote-count floor (audience-vote sources only: imdb/trakt/tmdb)
     min_demand: int = 1  # a title must be wanted by at least this many distinct people
@@ -1283,7 +1294,7 @@ class RequestOverrides:
     argument after it — the hazard ``RowSpec.fallback_name`` records.
     One optional field appended at the end is safe; ten in the middle are not.
 
-    Deliberately absent: ``enabled``, ``rating_source``, ``mdblist_api_key``, ``max_per_run``, the
+    Deliberately absent: ``enabled``, ``rating_source``, ``max_per_run``, the
     rating-lookup budget and ``tag``. Those are the run's ceilings and its single API account — a row
     that could raise one would turn the owner's global setting into a suggestion.
 
@@ -1382,7 +1393,7 @@ class MissingTitle:
     # Why this title is not on the server yet — either a real send failure ("Sonarr GET …/lookup
     # returned HTTP 503"), so a FAILED auto-send is queued back to the inbox with the reason visible
     # instead of vanishing and silently retrying every night, OR the threshold that kept it waiting
-    # ("rating below auto_min_rating (7.5)"). Both answer the inbox's one question; a failure detail
+    # ("rated below 7.5, your minimum for automatic sending"). Both answer the inbox's one question; a failure detail
     # outranks a threshold one when merging (`run_persistence._is_failure_detail`).
     detail: str = ""
     # A show's resolved TheTVDB id, cached once (Sonarr keys on TVDB) so the arr-presence check and
@@ -1965,6 +1976,27 @@ class SlowSmartCollection:
 
 
 @dataclass
+class ShelfRecord:
+    """What one run did, or could not do, to one library's Recommended shelf. Audited per record."""
+
+    library: str
+    #: Every hub moved, ours or not. None when a write failed and the count is unknown.
+    repositioned: int | None
+    #: False when a configured placement could not be applied.
+    placed: bool = True
+    #: Not placed only because the row has no collection in this library yet, which is no failure.
+    nothing_built: bool = False
+    #: The row that could not be placed, when the record is about one.
+    row: str = ""
+    anchor: str = ""
+    #: Titles of our rows that were moved, or would be in a preview.
+    moved: list[str] = field(default_factory=list)
+    #: Whether a re-read found the wanted order. None when nothing was asked of Plex.
+    verified: bool | None = None
+    reason: str | None = None
+
+
+@dataclass
 class RunReport:
     """Aggregate outcome of one engine run."""
 
@@ -2035,7 +2067,7 @@ class RunReport:
     # Empty when every library was already in place, when none holds a row of ours, or when `manage_shelf_order` is
     # off — NOT when no anchor is configured, which falls back to moving every row to the top and so fills this
     # normally.
-    hub_orderings: list[dict] = field(default_factory=list)
+    hub_orderings: list[ShelfRecord] = field(default_factory=list)
     # Sonarr/Radarr requests made (or, in dry-run, that would be made) for picks the library lacks.
     # None when the feature is off — distinct from an empty report (on, but nothing qualified).
     requests: RequestReport | None = None
@@ -2054,7 +2086,7 @@ class RunReport:
     # Plex will not accept a hide-list for. Not a blocker: nothing we do can hide these, so stopping
     # the run would punish everyone for one account. It is reported instead, because an exposure the
     # owner is not told about is the actual failure (see privacy.unhidden_rows_visible_to).
-    unhideable_rows: dict[str, list[int]] = field(default_factory=dict)
+    unhideable_rows: dict[int, dict] = field(default_factory=dict)
     # {plex account id: why} — accounts the owner asked us to LEAVE ALONE whose excludes we could not
     # actually take back off. Not a blocker (failing to remove an exclude leaves them more private
     # than asked, never less), but it is a state change the owner made that did not reach Plex, so it is
@@ -2071,7 +2103,7 @@ class RunReport:
     # ours can be written into it and verified. Not a blocker, by owner decision: one label name must not
     # take every other person's rows off Home. Read beside `unhideable_measured`, which says the privacy
     # loop ran — an empty dict clears the alert only on a run that looked.
-    unreadable_filters: dict[str, str] = field(default_factory=dict)
+    unreadable_filters: dict[int, dict] = field(default_factory=dict)
     # Smart collections in a big show library that make every Plex collection change slow. None = not
     # measured (privacy sync, or the check failed); [] = measured and clean, which clears the notification.
     slow_smart_collections: list[SlowSmartCollection] | None = None
@@ -2083,7 +2115,7 @@ class RunReport:
     # the "Plex is ignoring the privacy filter" notification and `GET /api/privacy/status`. Read it
     # beside `filters_enforcement_measured`, never alone: empty means "nothing exposed" ONLY when
     # that flag says a check actually ran.
-    filters_not_enforced: dict[str, list[int]] = field(default_factory=dict)
+    filters_not_enforced: dict[int, dict] = field(default_factory=dict)
     # Whether the enforcement spot-check actually RAN. Without it an empty result is ambiguous — "we
     # looked and every account was clean" and "we never got that far" are the same empty dict — so the
     # alert could never clear itself: written only when non-empty, one bad night pinned an

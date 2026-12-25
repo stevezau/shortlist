@@ -12,8 +12,6 @@ from tests.integration.api_collections_context_support import row_spec
 from tests.integration.api_collections_support import _plex_jobs
 from tests.integration.test_api_collections_ai_row import make_theme
 
-pytestmark = pytest.mark.integration
-
 
 class TestRowEffectiveness:
     """`GET /api/collections/{id}/effectiveness` — is one row working?

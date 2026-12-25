@@ -13,6 +13,7 @@ import { PlexPinButton } from "@/components/plex-pin-button";
 import { queryKeys, useSession } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import type { PlexServer, ProbeCheck, ProbeResult } from "@/lib/types";
+import { plural } from "@/lib/format";
 
 import type { StepProps } from "./step-props";
 
@@ -122,9 +123,7 @@ export function StepConnect({ data, update }: StepProps) {
         plex_url: url,
         machine_id: checked.machine_id,
         server_name: checked.server_name,
-        version: checked.checks.pms_version.value ?? "",
         owner_account_id: checked.owner_account_id,
-        plex_pass: checked.checks.plex_pass.ok,
       }),
     onSuccess: (_ignored, { url, checked }) => {
       update({
@@ -397,11 +396,11 @@ export function StepConnect({ data, update }: StepProps) {
               />
             </ul>
             <p className="text-sm text-muted-foreground">
-              {result.libraries.length} libraries:{" "}
+              {plural(result.libraries.length, "library", "libraries")}:{" "}
               {result.libraries
                 .map(
                   (library) =>
-                    `${library.title} (${library.count} ${library.type}s)`,
+                    `${library.title} (${plural(library.count, library.type)})`,
                 )
                 .join(", ")}
             </p>

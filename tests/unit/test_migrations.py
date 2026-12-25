@@ -1841,3 +1841,43 @@ class TestRowShowDaysDowngrade0088:
         finally:
             con.close()
         assert not ({"show_days", "shown_state"} & columns)
+
+
+class TestLookupIndexes0124:
+    @pytest.mark.parametrize(
+        ("query", "index"),
+        [
+            ("SELECT * FROM row_delivery_snapshots WHERE ended_at IS NULL", "ix_row_delivery_current"),
+            ("SELECT * FROM row_delivery_snapshots WHERE ended_at IS NULL AND user_id = 1", "ix_row_delivery_current"),
+            ("SELECT * FROM picks WHERE tmdb_id IN (1, 2)", "ix_picks_title"),
+        ],
+    )
+    def test_the_lookup_searches_an_index_instead_of_reading_the_table(self, tmp_path: Path, query: str, index: str):
+        run_migrations(tmp_path)
+
+        with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
+            plan = " ".join(row[3] for row in con.execute(f"EXPLAIN QUERY PLAN {query}"))
+
+        assert index in plan
+        assert "SCAN" not in plan
+
+
+class TestUnreadServerColumns0125:
+    def test_the_link_survives_and_the_unread_columns_are_gone(self, tmp_path: Path):
+        upgrade_to(alembic_config(tmp_path), "0124")
+        with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con, con:
+            _insert(con, "server", machine_id="m1", url="http://pms:32400", owner_account_id=7, token_enc="sealed")
+
+        run_migrations(tmp_path)
+
+        assert set(_columns(tmp_path, "server")) == {"id", "machine_id", "url", "owner_account_id"}
+        with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
+            row = con.execute("SELECT machine_id, url, owner_account_id FROM server").fetchone()
+        assert row == ("m1", "http://pms:32400", 7)
+
+    def test_a_downgrade_gives_an_older_image_its_columns_back(self, tmp_path: Path):
+        run_migrations(tmp_path)
+
+        command.downgrade(alembic_config(tmp_path), "0124")
+
+        assert {"name", "token_enc", "version", "plex_pass", "capabilities"} <= _columns(tmp_path, "server").keys()

@@ -163,7 +163,7 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 | --- | --- | --- |
 | <span id="key-notify-webhook-enabled"></span>`notify.webhook.enabled` | `false` | Send alerts to a webhook. |
 | <span id="key-notify-webhook-url"></span>`notify.webhook.url` | none | The webhook address. Secret: encrypted at rest, shown as dots. |
-| <span id="key-notify-webhook-events"></span>`notify.webhook.events` | `["run.failed", "privacy.exposure"]` | Which events are sent: `run.started`, `run.finished`, `run.partial`, `run.failed`, `run.stopped`, `job.started`, `job.finished`, `job.failed`, `job.skipped`, `privacy.exposure`, `requests.waiting`, `update.available`. See [Outgoing notifications](api.md#outgoing-notifications). |
+| <span id="key-notify-webhook-events"></span>`notify.webhook.events` | `["run.partial", "run.failed", "privacy.exposure"]` | Which events are sent: `run.started`, `run.finished`, `run.partial`, `run.failed`, `run.stopped`, `job.started`, `job.finished`, `job.failed`, `job.skipped`, `privacy.exposure`, `requests.waiting`, `update.available`. See [Outgoing notifications](api.md#outgoing-notifications). |
 | <span id="key-notify-webhook-auth-header-name"></span>`notify.webhook.auth_header_name` | `Authorization` | The header the value below is sent in. Blank sends no header. |
 | <span id="key-notify-webhook-auth-header-value"></span>`notify.webhook.auth_header_value` | none | Optional key sent with every webhook POST, for example `Bearer …`. Secret: encrypted at rest, shown as dots. |
 

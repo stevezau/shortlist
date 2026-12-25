@@ -30,6 +30,7 @@ from shortlist.server.db.models import (
     Job,
     RequestCandidate,
     Run,
+    RunSharedRow,
     RunUser,
     Setting,
     Theme,
@@ -118,6 +119,20 @@ def test_a_change_names_every_host_that_starts_receiving_prompts_or_queries(valu
         plan = SettingsAdapter(None).prepare(session, {"values": values})
 
     assert plan.requirements.destination_ids == destinations
+
+
+def test_planning_a_settings_change_looks_nothing_up(app_sessions, monkeypatch):
+    """The plan is made under SQLite's write lock, which a slow resolver must not hold."""
+
+    def lookup(*args, **kwargs):
+        raise AssertionError("a host was resolved inside the transaction")
+
+    monkeypatch.setattr("socket.getaddrinfo", lookup)
+
+    with app_sessions() as session:
+        mutation = prepare_settings_in_session(session, None, {"searxng.url": "http://searx.test:8080"})
+
+    assert mutation.values == {"searxng.url": "http://searx.test:8080"}
 
 
 @pytest.mark.parametrize("key", sorted(FETCHED_URL_KEYS))
@@ -536,6 +551,40 @@ def test_people_who_failed_or_were_cancelled_before_their_rows_are_reported(moni
     assert listed[0]["people"] == [
         {"person_id": 1, "status": "error", "rows_considered": None, "has_error": True},
         {"person_id": 2, "status": "cancelled", "rows_considered": None, "has_error": False},
+    ]
+
+
+def test_a_shared_rows_stored_skip_code_is_listed_and_an_older_run_without_one_still_reads(monitored):
+    """The list reads named columns, so a column the report needs and the query omits breaks every list."""
+    with monitored.sessions() as session:
+        for run_id in (1, 2):
+            session.add(Run(id=run_id, trigger="schedule", status="ok", stats={"scope": {"row_slugs": ["one"]}}))
+        session.flush()
+        # Run 1 predates `reason_code`: only the sentence its version wrote says why.
+        session.add(
+            RunSharedRow(
+                run_id=1,
+                collection_slug="one",
+                status="skipped",
+                reason="Nobody in this row's audience is enabled, so there was no history to build it from.",
+            )
+        )
+        session.add(
+            RunSharedRow(
+                run_id=2,
+                collection_slug="one",
+                status="skipped",
+                reason="Reworded since.",
+                reason_code="insufficient_active_audience",
+            )
+        )
+        session.commit()
+
+    listed = monitored.service.runs(monitored.principal).data["items"]
+
+    assert [(item["run_id"], item["shared_rows"][0]["reason_code"]) for item in listed] == [
+        (2, "insufficient_active_audience"),
+        (1, "no_enabled_audience"),
     ]
 
 

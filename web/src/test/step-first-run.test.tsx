@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
@@ -7,6 +7,7 @@ import { StepFirstRun } from "@/pages/setup/step-first-run";
 import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import type { SSEHandlers } from "@/lib/sse";
+import { testClient } from "@/test/render-app";
 const state = vi.hoisted(() => ({ header: vi.fn(), run: undefined as unknown, start: vi.fn(), handlers: {} as SSEHandlers, refetch: vi.fn(), useRun: vi.fn(), usersUnread: false }));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof ApiModule>()),
@@ -25,7 +26,7 @@ function Location() {
 }
 function mount(id?: number) {
   const update = vi.fn();
-  render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><StepFirstRun data={{ first_run_id: id }} update={update} next={vi.fn()} complete={vi.fn()} setHeader={state.header} /></MemoryRouter></QueryClientProvider>);
+  render(<QueryClientProvider client={testClient()}><MemoryRouter><StepFirstRun data={{ first_run_id: id }} update={update} next={vi.fn()} complete={vi.fn()} setHeader={state.header} /></MemoryRouter></QueryClientProvider>);
   return update;
 }
 beforeEach(() => { state.header.mockReset(); state.run = undefined; state.start.mockReset(); state.refetch.mockReset(); state.useRun.mockReset(); state.usersUnread = false; });
@@ -84,6 +85,12 @@ it("restores a built person's measured pick count after reload", () => {
   state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "ok", picks: [{ id: 1 }, { id: 2 }], duration_ms: 2000, reason: null }] };
   mount(42);
   expect(screen.getByText("row built: 2 picks in 2s")).toBeInTheDocument();
+});
+
+it("counts a single built pick in the singular", () => {
+  state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "ok", picks: [{ id: 1 }], reason: null }] };
+  mount(42);
+  expect(screen.getByText("row built: 1 pick")).toBeInTheDocument();
 });
 
 it("describes cold-start picks without claiming they were delivered", () => {
@@ -168,7 +175,7 @@ it("keeps the success badge and shows no privacy note when nothing was flagged",
 it("says why setup could not be finished, and stays on the step", async () => {
   state.run = OK_RUN;
   const complete = vi.fn().mockRejectedValue(new Error("No people are synced yet."));
-  render(<QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={["/setup"]}><StepFirstRun data={{ first_run_id: 42 }} update={vi.fn()} next={vi.fn()} complete={complete} setHeader={state.header} /><Location /></MemoryRouter></QueryClientProvider>);
+  render(<QueryClientProvider client={testClient()}><MemoryRouter initialEntries={["/setup"]}><StepFirstRun data={{ first_run_id: 42 }} update={vi.fn()} next={vi.fn()} complete={complete} setHeader={state.header} /><Location /></MemoryRouter></QueryClientProvider>);
 
   await userEvent.click(screen.getByRole("button", { name: "Add more rows" }));
 

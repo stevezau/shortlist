@@ -16,6 +16,7 @@ import asyncio
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from loguru import logger
@@ -85,6 +86,19 @@ def plex_is_connected(sessions) -> bool:
 
 class NobodyReadError(RuntimeError):
     """A sync that read no one's watch history, though it had people to read."""
+
+
+@dataclass(frozen=True)
+class WatchSyncCounts:
+    """How many people one sweep read in full, only partly (a library could not be read), and not at all."""
+
+    read: int
+    partly: int
+    unread: int
+
+    @property
+    def total(self) -> int:
+        return self.read + self.partly + self.unread
 
 
 def _for_each_profile(ctx, profiles: list, work: Callable[[UserProfile], None]) -> None:
@@ -378,7 +392,7 @@ class WatchSync:
         enabled_profiles: Callable[[Session], list],
         reconcile_watched: Callable[..., None],
         run_lock: asyncio.Lock,
-    ) -> None:
+    ) -> WatchSyncCounts | None:
         """Refresh every enabled user's ``watched_at`` (and the owner's — see ``_with_owner``) from
         their current watch history WITHOUT rebuilding rows or writing to Plex — a read-only
         reconcile so the effectiveness report stays fresh daily even when a row's own cron is weekly
@@ -387,7 +401,7 @@ class WatchSync:
         Reads people ``run.concurrency`` at a time (`ctx.concurrency`); their cache writes still take
         turns — see ``_cache_writes``.
 
-        Skips quietly if Plex isn't connected yet. A per-user history-fetch failure is logged and
+        Skips quietly, returning None, if Plex isn't connected yet. A per-user history-fetch failure is logged and
         skipped rather than aborting the sweep. Anything else that fails, including reading nobody at
         all, is raised so the job queue retries it and reports it. Serialized against runs by
         ``run_lock`` — the run orchestrator's own lock — so it never overlaps a live run's per-user
@@ -401,7 +415,7 @@ class WatchSync:
             # work() runs in an executor thread; publish must hop back to the loop (see system.py).
             loop.call_soon_threadsafe(self._bus.publish, event, {"kind": "watched", **data})
 
-        def work() -> int:
+        def work() -> WatchSyncCounts:
             # Plex-only: this reads watch history and writes nothing anywhere. The full context also
             # builds TMDB, Trakt, Exa, MDBList and the LLM curator, so a nightly READ of watch history
             # failed when an LLM key was wrong — a failure with nothing to do with what it was doing.
@@ -477,16 +491,17 @@ class WatchSync:
                 if sweep_dead:
                     store.set("report.watch_full_at", datetime.now(UTC).isoformat())
             invalidate_report_cache()
-            return total
+            return WatchSyncCounts(read=total - unread - partly, partly=partly, unread=unread)
 
         async with run_lock:
             try:
-                count = await loop.run_in_executor(None, work)
+                counts = await loop.run_in_executor(None, work)
             except Exception as e:
                 self._bus.publish("sync.finished", {"kind": "watched", "ok": False, "error": type(e).__name__})
                 if plex_is_connected(self._sessions):
                     raise
                 logger.info("watch-sync skipped: Plex is not connected yet")
-                return
-            logger.info("watch-sync: refreshed watch status for {} user(s)", count)
-            self._bus.publish("sync.finished", {"kind": "watched", "ok": True, "count": count})
+                return None
+            logger.info("watch-sync: refreshed watch status for {} user(s)", counts.total)
+            self._bus.publish("sync.finished", {"kind": "watched", "ok": True, "count": counts.total})
+            return counts

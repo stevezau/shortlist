@@ -129,9 +129,9 @@ DEFAULTS: dict[str, Any] = {
     # SECRET_KEY below: it is a bearer token in a URL.
     "notify.webhook.enabled": False,
     "notify.webhook.url": "",
-    # Which events go out (services/notify.py EVENTS). The default is the two an owner cannot see
-    # before their next login: a whole run failing, and a live privacy exposure.
-    "notify.webhook.events": ["run.failed", "privacy.exposure"],
+    # Which events go out (services/notify.py EVENTS). The default is what an owner cannot see before
+    # their next login: a run that failed for someone or everyone, and a live privacy exposure.
+    "notify.webhook.events": ["run.partial", "run.failed", "privacy.exposure"],
     # An optional header sent with every POST, for receivers that authenticate (ntfy, Gotify, n8n).
     # Sent only when the value is set; the value is a SECRET_KEY.
     "notify.webhook.auth_header_name": "Authorization",
@@ -268,7 +268,7 @@ DEFAULTS: dict[str, Any] = {
     # tokens+latency, HTTP call timing, cache hits and throttle waits; TRACE adds the full prompts;
     # INFO trims to the stage narration. Live-changeable in Settings → Diagnostics.
     "log.level": "DEBUG",
-    "paused_all": False,  # Danger zone: stop all scheduled + manual runs without disabling users
+    "paused_all": False,  # The pause-all switch: stop all scheduled + manual runs without disabling users
     "setup.completed": False,
     "setup.step": 0,
     "setup.state": {},

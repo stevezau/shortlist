@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { QueryBoundary, EmptyState } from "@/components/query-boundary";
 import { Segmented } from "@/components/segmented";
@@ -17,33 +17,21 @@ import { cn } from "@/lib/utils";
 // No TRACE: the rotating file sink these lines are read from is opened at DEBUG
 // (`configure_logging`), so TRACE entries never reach disk and the option could only ever show the
 // same rows as DEBUG while implying something quieter was being hidden.
+// `context` is how many lines either side of each match the server also sends.
 const VIEWS = [
-  { value: "all", label: "All", level: "INFO" },
-  // Reads at INFO and keeps only the warnings and the lines around them, so a warning is seen next
-  // to what happened just before it rather than as a line with no story.
-  { value: "warnings", label: "Warnings", level: "INFO" },
-  { value: "errors", label: "Errors", level: "ERROR" },
+  { value: "all", label: "All", level: "INFO", context: 0 },
+  // The lines around a warning show what happened just before it, rather than a line with no story.
+  { value: "warnings", label: "Warnings", level: "WARNING", context: 2 },
+  { value: "errors", label: "Errors", level: "ERROR", context: 0 },
   // Last: the tabs run from the usual view to the most specific, and Debug is for digging.
-  { value: "debug", label: "Debug", level: "DEBUG" },
+  { value: "debug", label: "Debug", level: "DEBUG", context: 0 },
 ] as const;
 type View = (typeof VIEWS)[number]["value"];
 
 /** The view that shows more than this one, for the empty state's "show me more" button. */
 const MORE_VERBOSE: Record<View, View | null> = { errors: "warnings", warnings: "all", all: "debug", debug: null };
 
-/** How many lines either side of a warning the Warnings view keeps. */
-const CONTEXT = 2;
-
 const isWarning = (line: LogLine) => ["WARNING", "ERROR", "CRITICAL"].includes(line.level);
-
-/** The lines a view shows: everything the server returned, or for Warnings only the warnings and
- *  the lines within {@link CONTEXT} of one. */
-function visibleLines(lines: LogLine[], view: View): LogLine[] {
-  if (view !== "warnings") return lines;
-  return lines.filter((_, i) =>
-    lines.slice(Math.max(0, i - CONTEXT), i + CONTEXT + 1).some(isWarning),
-  );
-}
 
 const LIMIT = 1000;
 
@@ -106,20 +94,17 @@ function toPlainText(lines: LogLine[]): string {
 /** The Log tab of the Activity page (it was the Logs page until the two merged). */
 export function LogsPanel() {
   const [view, setView] = useState<View>("all");
-  const { level } = VIEWS.find((option) => option.value === view) ?? VIEWS[0];
+  const { level, context } = VIEWS.find((option) => option.value === view) ?? VIEWS[0];
   // A hardcoded "Debug" would be a no-op when you are already on it, and the button has to
   // disappear rather than do nothing.
   const quieter = VIEWS.find((option) => option.value === MORE_VERBOSE[view]);
   const [search, setSearch] = useState("");
   const [follow, setFollow] = useState(true);
   const debouncedSearch = useDebouncedValue(search, 300);
-  const query = useLogs(level, debouncedSearch, LIMIT, follow);
+  const query = useLogs(level, debouncedSearch, LIMIT, context, follow);
   const paneRef = useRef<HTMLDivElement>(null);
 
-  const lines = useMemo(() => visibleLines(query.data?.lines ?? [], view), [query.data, view]);
-  // The server sends only the newest LIMIT matches, so on a capped page "none" speaks for those alone.
-  const capped = query.data?.truncated ? query.data.lines.length : null;
-  const within = capped === null ? "" : ` in the newest ${capped.toLocaleString()} lines`;
+  const lines = query.data?.lines;
 
   // Follow the tail as new lines arrive, but never yank the page for reduced-motion users.
   //
@@ -148,9 +133,9 @@ export function LogsPanel() {
         <div className="flex shrink-0 gap-2">
           <CopyButton
             size="default"
-            text={() => toPlainText(lines)}
+            text={() => toPlainText(lines ?? [])}
             failedLabel="Couldn’t copy. Try again."
-            disabled={lines.length === 0}
+            disabled={!lines?.length}
           />
           <DownloadButton
             url={api.logsDownloadUrl()}
@@ -198,22 +183,18 @@ export function LogsPanel() {
       <QueryBoundary
         query={query}
         skeleton={<Skeleton className="h-96 w-full" />}
-        isEmpty={(page: LogPage) => visibleLines(page.lines, view).length === 0}
+        isEmpty={(page: LogPage) => page.lines.length === 0}
         // The hint states the fact; the remedies are buttons. They were prose ("Try DEBUG, or clear
         // the filter") naming two controls already on this page — an instruction to go and find
         // something, where the thing itself fits in the same space.
         empty={
           <EmptyState
-            title={
-              search ? "Nothing matches that filter" : view === "warnings" ? `No warnings${within}` : "No log lines yet"
-            }
+            title={search ? "Nothing matches that filter" : view === "warnings" ? "No warnings" : "No log lines yet"}
             hint={
               view === "warnings"
-                ? `${
-                    search
-                      ? `No warnings, or lines beside one, contain “${search}”${within}.`
-                      : `Nothing${within} is a warning or an error.`
-                  }${capped === null ? "" : " The download has the full history."}`
+                ? search
+                  ? `No warning or error contains “${search}”.`
+                  : "Nothing recent is a warning or an error. The download has the full history."
                 : search
                   ? `No ${level}-or-louder lines contain “${search}”.`
                   : `Nothing has been logged at ${level} or louder yet.`
@@ -258,7 +239,7 @@ export function LogsPanel() {
                 role="log"
                 aria-label="Application logs"
               >
-                {lines.map((line, i) => (
+                {page.lines.map((line, i) => (
                   <LogRow key={`${line.ts}-${i}`} line={line} />
                 ))}
               </div>
@@ -270,10 +251,8 @@ export function LogsPanel() {
                 next to the line that already distinguishes this view from the download. */}
             <p className="text-xs text-muted-foreground">
               {!page.truncated
-                ? `${lines.length} ${lines.length === 1 ? "line" : "lines"}`
-                : view === "warnings"
-                  ? `Showing ${lines.length} of the newest ${page.lines.length} lines (${page.total_matched} in all)`
-                  : `Showing the newest ${page.lines.length} of ${page.total_matched} matching lines`}
+                ? `${page.lines.length} ${page.lines.length === 1 ? "line" : "lines"}`
+                : `Showing the newest ${page.lines.length} of ${page.total_matched} matching lines`}
               {page.file ? ` · ${page.file}` : ""} · everything down to DEBUG is
               recorded whatever level you pick. The download has the full history.
             </p>

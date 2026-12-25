@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from shortlist.server.db.models import DEFAULT_SLUG, Collection
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
-from shortlist.server.scheduler import DEFAULT_CRONS
+from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.settings_mutations import prepare_settings_in_session
 from shortlist.server.settings_store import DEFAULTS, SettingsStore

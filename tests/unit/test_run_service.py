@@ -173,7 +173,7 @@ def service(sessions, tmp_path, monkeypatch) -> RunService:
     """A RunService with a stand-in engine context, whose engine returns `fake_report()`."""
     service = RunService(sessions, EventBus(), SecretBox(tmp_path))
     monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
-    monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: fake_report())
+    monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: fake_report())
     return service
 
 
@@ -192,6 +192,12 @@ def cancel_while_queued(service: RunService) -> int:
     return asyncio.run(scenario())
 
 
+def _sweep_on(report: RunReport) -> None:
+    """What an engine run has recorded once it has deleted a row and written a shared one."""
+    report.swept_rows = {"mike": ["Picked for mike"]}
+    report.users = [UserRunReport(username="Shared", slug="shared_trending", status="ok")]
+
+
 def healthy_report() -> RunReport:
     return RunReport(
         started_at=datetime.now(UTC),
@@ -200,6 +206,88 @@ def healthy_report() -> RunReport:
         users=[UserRunReport(username="sarah", slug="sarah", status="ok", diff=CollectionDiff(added=["Movie"]))],
         unhideable_measured=True,
     )
+
+
+class TestARunThatRaisesKeepsItsAudit:
+    """Rule 10: what a run had already deleted or written when it raised is recorded, or it never is."""
+
+    def _scopes(self, sessions, run_id: int) -> list[str]:
+        with sessions() as session:
+            return sorted(
+                event.scope
+                for event in session.query(Event)
+                if event.message.get("run_id") == run_id and event.scope in {"run.sweep", "run.shared"}
+            )
+
+    def test_an_engine_that_raises_after_its_sweep(self, service, sessions, monkeypatch):
+        def sweep_then_fail(ctx, profiles, *, report):
+            _sweep_on(report)
+            raise ConnectionError("plex went away")
+
+        monkeypatch.setattr(run_service_mod, "engine_run", sweep_then_fail)
+
+        run = run_to_completion(service, sessions)
+
+        assert run.status == "error"
+        assert self._scopes(sessions, run.id) == ["run.shared", "run.sweep"]
+
+    def test_a_save_that_raises(self, service, sessions, monkeypatch):
+        def sweep(ctx, profiles, *, report):
+            _sweep_on(report)
+            return report
+
+        def refuse(*args, **kwargs):
+            raise OSError("disk full")
+
+        monkeypatch.setattr(run_service_mod, "engine_run", sweep)
+        monkeypatch.setattr(service, "_persist_report", refuse)
+
+        run = run_to_completion(service, sessions)
+
+        assert run.status == "error"
+        assert self._scopes(sessions, run.id) == ["run.shared", "run.sweep"]
+
+    def test_a_run_that_raises_after_it_was_saved_is_not_audited_twice(self, service, sessions, monkeypatch):
+        def sweep(ctx, profiles, *, report):
+            _sweep_on(report)
+            return report
+
+        def refuse(*args):
+            raise OSError("no alert")
+
+        monkeypatch.setattr(run_service_mod, "engine_run", sweep)
+        monkeypatch.setattr(run_service_mod.notify, "enqueue_run_outcome", refuse)
+
+        async def scenario() -> int:
+            run_id = await service.start_run(trigger="manual", dry_run=False)
+            await asyncio.wait(set(service._tasks), timeout=10)
+            return run_id
+
+        run_id = asyncio.run(scenario())
+
+        assert self._scopes(sessions, run_id) == ["run.shared", "run.sweep"]
+
+
+class TestCancelRun:
+    def test_a_queued_run_that_was_never_handed_off_is_aborted(self, service, sessions):
+        with sessions() as session:
+            run = service.queue_run_in_session(session, trigger="assistant", dry_run=True)
+            session.commit()
+            run_id = run.id
+
+        assert service.cancel_run(run_id) is True
+
+        with sessions() as session:
+            run = session.get(Run, run_id)
+            assert (run.status, run.stats["cancel_requested"]) == ("aborted", True)
+            assert run.finished_at is not None
+        assert service.cancel_run(run_id) is False
+
+    def test_signal_stop_says_whether_the_run_is_executing_here(self, service):
+        assert service.signal_stop(7) is False
+        service._cancels[7] = threading.Event()
+        assert service.signal_stop(7) is True
+        assert service._cancels[7].is_set()
 
 
 class TestRunExecution:
@@ -254,7 +342,7 @@ class TestRunExecution:
                 UserRunReport(username="mike", slug="mike", status="ok", diff=CollectionDiff(added=["Movie"])),
             ],
         )
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: report)
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: report)
 
         run = run_to_completion(service, sessions)
 
@@ -340,7 +428,7 @@ class TestRunExecution:
         Hooking only the tidy path would stay silent exactly when Plex or plex.tv fell over.
         """
 
-        def _boom(ctx, profiles):
+        def _boom(ctx, profiles, **_):
             raise RuntimeError("plex.tv went away")
 
         monkeypatch.setattr(run_service_mod, "engine_run", _boom)
@@ -355,7 +443,7 @@ class TestRunExecution:
 
     def test_a_healthy_run_queues_no_alert(self, service, sessions, monkeypatch):
         """The guard at the call site. Without it the hook fires on every run and the owner mutes it."""
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: healthy_report())
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: healthy_report())
         with sessions() as session:
             SettingsStore(session).set("notify.webhook.enabled", True)
 
@@ -366,7 +454,7 @@ class TestRunExecution:
 
     def test_a_run_announces_its_start_and_its_finish_when_the_owner_chose_them(self, service, sessions, monkeypatch):
         """The wiring for `run.started` and `run.finished`, through the real `RunService`."""
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: healthy_report())
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: healthy_report())
         with sessions() as session:
             store = SettingsStore(session)
             store.set("notify.webhook.enabled", True)
@@ -392,7 +480,7 @@ class TestRunExecution:
             return _fake_ctx()
 
         monkeypatch.setattr(service, "build_context", fake_build_context)
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: fake_report(dry_run=True))
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: fake_report(dry_run=True))
 
         run = run_to_completion(service, sessions)
         assert captured["dry_run"] is True  # engine built in dry-run despite the caller's dry_run=False
@@ -555,7 +643,7 @@ class TestRunExecution:
             duration_s=0.5,
         )
         report = RunReport(started_at=datetime.now(UTC), finished_at=datetime.now(UTC), users=[shared])
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: report)
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: report)
 
         run = run_to_completion(service, sessions)
 
@@ -589,7 +677,7 @@ class TestRunExecution:
             breakdown=[{"row_slug": "popular", "row_title": "👥 Popular on Home Server", "library_key": "1"}],
         )
         report = RunReport(started_at=datetime.now(UTC), finished_at=datetime.now(UTC), users=[shared])
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: report)
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: report)
 
         run = run_to_completion(service, sessions)
 
@@ -632,7 +720,7 @@ class TestRunExecution:
             ],
         )
         report = RunReport(started_at=datetime.now(UTC), finished_at=datetime.now(UTC), users=[shared])
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: report)
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: report)
 
         run_to_completion(service, sessions)
 
@@ -652,7 +740,7 @@ class TestRunExecution:
             counts=StageCounts(),
         )
         report = RunReport(started_at=datetime.now(UTC), finished_at=datetime.now(UTC), users=[shared])
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: report)
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: report)
 
         run = run_to_completion(service, sessions)
 
@@ -673,7 +761,7 @@ class TestRunExecution:
             duration_s=0.1,
         )
         report = RunReport(started_at=datetime.now(UTC), finished_at=datetime.now(UTC), users=[shared])
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: report)
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: report)
 
         run = run_to_completion(service, sessions)
 
@@ -740,7 +828,7 @@ class TestRunExecution:
                 WatchedItem(title="Watched", media_type=MediaType.MOVIE, watched_at=now, tmdb_id=1),
             ],
         )
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: report)
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: report)
         monkeypatch.setattr(service, "enabled_profiles", lambda session, user_ids=None: [profile])
 
         run_to_completion(service, sessions)
@@ -771,7 +859,7 @@ class TestRunExecution:
                 sent=[sent],
             ),
         )
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: report)
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: report)
 
         run_to_completion(service, sessions)
 
@@ -807,7 +895,7 @@ class TestRunExecution:
         ctx = _fake_ctx()
         ctx.request_ledger = SimpleNamespace(seerr_identity_seen={7: identity})
         monkeypatch.setattr(service, "build_context", lambda **kw: ctx)
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: fake_report(dry_run=True))
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: fake_report(dry_run=True))
 
         run_to_completion(service, sessions, dry_run=True)
 
@@ -815,7 +903,7 @@ class TestRunExecution:
             assert session.query(User).filter_by(username="sarah").one().seerr_identity == identity
 
     def test_dry_run_persists_no_picks(self, service, sessions, monkeypatch):
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: fake_report(dry_run=True))
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: fake_report(dry_run=True))
 
         run_to_completion(service, sessions, dry_run=True)
         with sessions() as session:
@@ -997,7 +1085,7 @@ class TestAFinishedRunStartsTheWorkItWasBlocking:
 
     def test_it_drains_as_soon_as_the_run_finishes(self, sessions, tmp_path, monkeypatch):
         service, drained = self._service_with_a_drain_spy(sessions, tmp_path, monkeypatch)
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: fake_report())
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: fake_report())
 
         run_to_completion(service, sessions)
 
@@ -1011,7 +1099,7 @@ class TestAFinishedRunStartsTheWorkItWasBlocking:
         """
         service, drained = self._service_with_a_drain_spy(sessions, tmp_path, monkeypatch)
 
-        def boom(ctx, profiles):
+        def boom(ctx, profiles, **_):
             raise RuntimeError("plex went away mid-run")
 
         monkeypatch.setattr(run_service_mod, "engine_run", boom)
@@ -1023,7 +1111,7 @@ class TestAFinishedRunStartsTheWorkItWasBlocking:
 
     def test_a_broken_queue_never_fails_an_otherwise_good_run(self, sessions, service, monkeypatch):
         """The drain is opportunistic: the queue is durable and the worker re-ticks regardless."""
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: healthy_report())
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: healthy_report())
         drains: list[str] = []
 
         async def exploding_drain(state, reason):
@@ -1051,7 +1139,7 @@ class TestAFinishedRunStartsTheWorkItWasBlocking:
         service, drained = self._service_with_a_drain_spy(sessions, tmp_path, monkeypatch)
         engine_started = threading.Event()
 
-        def engine_that_stops_when_asked(ctx, profiles):
+        def engine_that_stops_when_asked(ctx, profiles, **_):
             engine_started.set()
             deadline = time.monotonic() + 5
             while not ctx.cancelled() and time.monotonic() < deadline:
@@ -1094,7 +1182,7 @@ class TestShutdownNeverStartsAWriterBesideALiveEngine:
         service.state = SimpleNamespace(run_service=service, sessions=sessions)
         engine_started, release_engine, engine_done = threading.Event(), threading.Event(), threading.Event()
 
-        def engine_still_mid_run(ctx, profiles):
+        def engine_still_mid_run(ctx, profiles, **_):
             engine_started.set()
             release_engine.wait(timeout=10)
             engine_done.set()
@@ -1295,6 +1383,23 @@ class TestTheWatchSyncSaysItsUnmatchedWatchedSummaryOnce:
         asyncio.run(service.sync_watched())  # must not raise
         assert attempts, "the sync never tried to build a context, so the failure was never injected"
 
+    def test_the_summary_is_asked_for_when_the_sweep_raises(self, sessions, tmp_path, monkeypatch):
+        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
+        asked: list[bool] = []
+        ctx = SimpleNamespace(history_source=SimpleNamespace(log_unmatched_summary=lambda: asked.append(True)))
+
+        async def sweep(*, build_context, **kwargs):
+            build_context(dry_run=True, plex_only=True)
+            raise OSError("boom")
+
+        monkeypatch.setattr(service, "build_context", lambda **kwargs: ctx)
+        monkeypatch.setattr(service._watch, "sync_watched", sweep)
+
+        with pytest.raises(OSError, match="boom"):
+            asyncio.run(service.sync_watched())
+
+        assert asked == [True]
+
 
 class TestTheRunLogCarriesTheEnginesWarnings:
     """`run_log_lines.level` read 'info' on every row ever written: the progress hook carries no level,
@@ -1319,7 +1424,7 @@ class TestTheRunLogCarriesTheEnginesWarnings:
     def test_a_warning_and_an_error_land_in_the_runs_log_with_their_level(self, sessions, tmp_path, monkeypatch):
         from loguru import logger
 
-        def engine(ctx, profiles):
+        def engine(ctx, profiles, **_):
             logger.info("narration that belongs in the container log only")
             logger.warning("tmdb gave up on 3 titles")
             logger.error("plex refused a write")
@@ -1336,7 +1441,7 @@ class TestTheRunLogCarriesTheEnginesWarnings:
         """A job or the watch stream logs from its own thread, which never carried this run's context."""
         from loguru import logger
 
-        def engine(ctx, profiles):
+        def engine(ctx, profiles, **_):
             other = threading.Thread(target=lambda: logger.warning("a job's warning"))
             other.start()
             other.join()
@@ -1352,7 +1457,7 @@ class TestTheRunLogCarriesTheEnginesWarnings:
         (plex-safety rule 9). Client errors embed the request URL, credential and all."""
         from loguru import logger
 
-        def engine(ctx, profiles):
+        def engine(ctx, profiles, **_):
             logger.warning(
                 "PMS refused GET /library/sections?X-Plex-Token=abc123 and TMDB /3/movie/5?api_key=deadbeef99"
             )
@@ -1380,7 +1485,7 @@ class TestTheRunLogCarriesTheEnginesWarnings:
         monkeypatch.setattr(HTTPAdapter, "send", lambda self, request, **kw: SimpleNamespace(status_code=200))
         monkeypatch.setattr(plex_pms, "_SLOW_PMS_S", 0.0)  # every call is "slow"
 
-        def engine(ctx, profiles):
+        def engine(ctx, profiles, **_):
             plex_pms._TimingHTTPAdapter().send(requests.Request("GET", "http://pms:32400/library/sections").prepare())
             logger.warning("tmdb gave up on 3 titles")
             return fake_report()
@@ -1399,7 +1504,7 @@ class TestTheRunLogCarriesTheEnginesWarnings:
         """The capture is torn down with the run: a warning after it reaches no run's log."""
         from loguru import logger
 
-        service, run_id = self._run(sessions, tmp_path, monkeypatch, lambda ctx, profiles: fake_report())
+        service, run_id = self._run(sessions, tmp_path, monkeypatch, lambda ctx, profiles, **_: fake_report())
         # Carrying the run's own context, so only the handler's removal can keep this line out.
         with logger.contextualize(**{_RUN_KEY: run_id}):
             logger.warning("after the run")
@@ -1514,7 +1619,7 @@ class TestThePerRowRequestBreakdownIsPersisted:
             claimed_by_row={"picked": 6, "because": 1},
             sent_by_row={"picked": 5},
         )
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: report)
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: report)
 
         stats = run_to_completion(service, sessions).stats
         # `claimed` is what the caps allocated; `sent` is what the Arr accepted. They differ when a
@@ -1619,7 +1724,7 @@ class TestTheLiveRowSnapshotIsTakenBeforeTheRebuild:
             slug="sarah",
             history=[WatchedItem(title="Watched", media_type=MediaType.MOVIE, watched_at=now, tmdb_id=1)],
         )
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: report)
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: report)
         monkeypatch.setattr(service, "enabled_profiles", lambda session, user_ids=None: [profile])
 
         run_to_completion(service, sessions)
@@ -1642,7 +1747,7 @@ class TestARunSettlesOffTheEventLoop:
 
     def _service(self, sessions, tmp_path, monkeypatch):
         service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: fake_report())
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: fake_report())
         service.state = None
         return service
 
@@ -1767,7 +1872,7 @@ class TestAFinishedRunDropsTheCachedReport:
     def test_a_run_that_errors_clears_the_cache(self, service, sessions, monkeypatch):
         from shortlist.server.services import report_cache
 
-        def boom(ctx, profiles):
+        def boom(ctx, profiles, **_):
             raise RuntimeError("plex went away mid-run")
 
         monkeypatch.setattr(run_service_mod, "engine_run", boom)
@@ -1787,7 +1892,7 @@ class TestAFinishedRunDropsTheCachedReport:
 
         engine_started = threading.Event()
 
-        def engine_that_stops_when_asked(ctx, profiles):
+        def engine_that_stops_when_asked(ctx, profiles, **_):
             engine_started.set()
             deadline = time.monotonic() + 5
             while not ctx.cancelled() and time.monotonic() < deadline:

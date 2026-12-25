@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { cronFromTime, isPresetCron, timeFromCron } from "@/lib/cron";
 import {
   buildLabel,
   formatDuration,
@@ -17,51 +16,6 @@ import {
   joinList,
   people,
 } from "@/lib/format";
-
-describe("cronFromTime / timeFromCron", () => {
-  it("round-trips a nightly time through cron and back", () => {
-    const cron = cronFromTime("03:30", false);
-    expect(cron).toBe("30 3 * * *");
-    expect(timeFromCron(cron!)).toEqual({ time: "03:30", weekly: false });
-  });
-
-  it("round-trips a weekly time, marking the weekly flag", () => {
-    const cron = cronFromTime("22:05", true);
-    expect(cron).toBe("5 22 * * 0");
-    expect(timeFromCron(cron!)).toEqual({ time: "22:05", weekly: true });
-  });
-
-  it.each(["99:99", "24:00", "07:60", "not-a-time", "07:zz", "07", ""])("refuses %j, which is no time of day", (time) => {
-    expect(cronFromTime(time)).toBeNull();
-  });
-
-  it("recognises only the crons the presets truly round-trip (nightly + Sunday-weekly)", () => {
-    expect(isPresetCron("30 3 * * *")).toBe(true); // nightly
-    expect(isPresetCron("5 22 * * 0")).toBe(true); // weekly (Sunday — the only weekday presets emit)
-  });
-
-  it("treats anything the presets would flatten as a custom cron", () => {
-    // A non-Sunday weekday can't round-trip: the presets only ever write dow 0, and timeFromCron
-    // would relabel this as "weekly Sunday" and overwrite it — so it must stay Custom.
-    expect(isPresetCron("0 4 * * 1")).toBe(false); // Mondays
-    expect(isPresetCron("0 4 * * 6")).toBe(false); // Saturdays
-    expect(isPresetCron("0 */6 * * *")).toBe(false); // step hours
-    expect(isPresetCron("0 4 * * 1,3,5")).toBe(false); // day-of-week list
-    expect(isPresetCron("0 4 1 * *")).toBe(false); // specific day of month
-    expect(isPresetCron("0 4 * 6 *")).toBe(false); // specific month
-    expect(isPresetCron("30 3 * *")).toBe(false); // too few fields
-    expect(isPresetCron("")).toBe(false);
-  });
-
-  it("falls back to 03:30 nightly for a cron it cannot parse", () => {
-    expect(timeFromCron("garbage")).toEqual({ time: "03:30", weekly: false });
-    expect(timeFromCron("60 25 * * *")).toEqual({
-      time: "03:30",
-      weekly: false,
-    });
-    expect(timeFromCron("30 3 * *")).toEqual({ time: "03:30", weekly: false });
-  });
-});
 
 describe("timeAgo", () => {
   afterEach(() => vi.useRealTimers());

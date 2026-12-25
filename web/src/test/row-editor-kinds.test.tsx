@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -369,7 +369,27 @@ describe("explicit Per person / Shared choice", () => {
   });
 });
 
+/** What Save sends for an untouched row: a pin is stored with every field and sent back trimmed to the one that places it. */
+function asSaved(collection: Collection) {
+  const pinned = Object.keys(collection.hub_anchor).length > 0;
+  return { ...toInput(collection), hub_anchor: pinned ? { "1": { top: true } } : {} };
+}
+
 describe("opening a row never changes it", () => {
+  it("leaves the retired pin_top flag alone, with no unsaved change", async () => {
+    librariesData.current = [{ key: "2", title: "TV Shows", type: "show" }];
+    const pinned = row({ ...named("✨ {library_name} Picks"), pin_top: true });
+    renderEditor(pinned);
+    await screen.findByRole("option", { name: "Don’t place this row", hidden: true });
+    await act(async () => {});
+
+    expect(screen.queryByText(/unsaved changes?/i)).toBeNull();
+    await save();
+
+    await waitFor(() => expect(updateCollection).toHaveBeenCalledTimes(1));
+    expect(updateCollection.mock.calls[0]?.[1]).toEqual(toInput(pinned));
+  });
+
   it.each(FIXTURES)("%s: no unsaved changes, and Save sends the row exactly as it was", async (_, collection) => {
     renderEditor(collection);
     await screen.findByRole("radiogroup", { name: "What kind of row is this?" });
@@ -381,7 +401,7 @@ describe("opening a row never changes it", () => {
     await waitFor(() => expect(updateCollection).toHaveBeenCalledTimes(1));
     const [id, body] = updateCollection.mock.calls[0] ?? [];
     expect(id).toBe(collection.id);
-    expect(body).toEqual(toInput(collection));
+    expect(body).toEqual(asSaved(collection));
   });
 });
 
@@ -447,7 +467,6 @@ describe("the kind picker", () => {
   });
 
   it("turning it on follows every season, a month ahead", async () => {
-    // Moved from row-seasons-field.test.tsx: "Follow the calendar" is the Seasonal kind now.
     renderEditor(null);
     await userEvent.type(screen.getByLabelText("Name"), "{{season} picks");
     await waitFor(() => expect(kindRadio("Seasonal")).toBeEnabled());
@@ -815,7 +834,7 @@ describe("switching kind is reversible, and only the last switch counts", () => 
     expect(screen.queryByText(/to match its new kind/i)).toBeNull();
     // The Name box exists only while a switch's rename is pending; back to the saved name, it is gone.
     expect(screen.queryByLabelText("Name")).toBeNull();
-    expect(await savedBody()).toEqual(toInput(collection));
+    expect(await savedBody()).toEqual(asSaved(collection));
     expect(onRename).not.toHaveBeenCalled();
   });
 
@@ -964,7 +983,7 @@ describe("switching kind is reversible, and only the last switch counts", () => 
     }
 
     expect(screen.queryByText(/unsaved changes/i)).toBeNull();
-    expect(await savedBody()).toEqual(toInput(collection));
+    expect(await savedBody()).toEqual(asSaved(collection));
     expect(onRename).not.toHaveBeenCalled();
   });
 });
@@ -1365,7 +1384,7 @@ describe("a pending rename never changes the kind on screen", () => {
     expect(screen.queryByText(/to match its new kind/i)).toBeNull();
     // The Name box exists only while a switch's rename is pending; back to the saved name, it is gone.
     expect(screen.queryByLabelText("Name")).toBeNull();
-    expect(await savedBody()).toEqual(toInput(collection));
+    expect(await savedBody()).toEqual(asSaved(collection));
     expect(onRename).not.toHaveBeenCalled();
   });
 });

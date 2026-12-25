@@ -30,8 +30,6 @@ from shortlist.server.db.models import Event, Server, Setting
 from tests.assistant_oauth import pkce_challenge
 from tests.shared_app import app_for
 
-pytestmark = pytest.mark.integration
-
 HTTP_CONTRACTS = frozenset(
     {
         ("GET", "/mcp"),
@@ -72,7 +70,7 @@ def _owner_client(
     app = app_for(tmp_path)
     with TestClient(app, base_url="http://localhost") as client:
         with app.state.sessions() as session:
-            session.add(Server(machine_id="http-matrix", url="http://plex.invalid", token_enc="x", owner_account_id=42))
+            session.add(Server(machine_id="http-matrix", url="http://plex.invalid", owner_account_id=42))
             session.commit()
         client.cookies.set(SESSION_COOKIE, session_serializer(app.state.session_secret).dumps({"account_id": 42}))
         client.headers[CSRF_HEADER] = "1"

@@ -17,6 +17,7 @@ from shortlist.engine.models import (
     MissingTitle,
     RequestConfig,
     SeerrTarget,
+    TitleKey,
 )
 from tests.unit.requests_support import (
     RADARR,
@@ -839,8 +840,8 @@ class TestHybridSplit:
         text = self._blocked_log(self._hybrid(), demand)
 
         assert fake.movie_calls == []
-        assert "auto_min_demand (3)" in text, "the demand-blocked title must name its bar"
-        assert "auto_min_rating (8.0)" in text, "the rating-blocked title must name its bar"
+        assert "wanted by fewer than 3 people" in text, "the demand-blocked title must name its bar"
+        assert "rated below 8.0, your minimum" in text, "the rating-blocked title must name its bar"
         assert "exclusion list" in text, "the excluded title must name its reason"
 
     def test_the_log_names_auto_send_being_off_as_the_reason(self, monkeypatch):
@@ -856,7 +857,7 @@ class TestHybridSplit:
         demand = demand_of(
             *[MissingTitle(i, f"t{i}", MediaType.MOVIE, 2020, rating=9.0, vote_count=900, demand=5) for i in range(4)]
         )
-        assert "max_per_run (2) already filled" in self._blocked_log(self._hybrid(max_per_run=2), demand)
+        assert "over your per-run limit of 2" in self._blocked_log(self._hybrid(max_per_run=2), demand)
 
     def test_auto_send_off_queues_every_qualifying_title(self, monkeypatch):
         fake = FakeArr()
@@ -1074,8 +1075,8 @@ class TestRequestTitles:
 class TestWhyATitleWasNotSent:
     """A queued title records WHY it stayed queued.
 
-    The engine already worked the reason out per title — "demand below auto_min_demand (2)",
-    "max_per_run (3) already filled" — and then dropped it into a Counter for one aggregate log line.
+    The engine already worked the reason out per title — "wanted by fewer than 2 people, ...",
+    "over your per-run limit of 3" — and then dropped it into a Counter for one aggregate log line.
     So every `sent` row carried a detail and every `pending` row carried none, and the one question
     an owner actually asks of the requests inbox ("why didn't THIS one go?") had no answer anywhere
     in the product. The reason is now kept on the title, which is what reaches the DB and the trace.
@@ -1094,7 +1095,7 @@ class TestWhyATitleWasNotSent:
             dry_run=True,
         )
         assert len(report.queued) == 1
-        assert "auto_min_rating" in report.queued[0].detail
+        assert "rated below 8.0" in report.queued[0].detail
 
     def test_a_title_below_the_auto_demand_bar_says_so(self):
         cfg = _cfg(radarr=RADARR, auto_min_demand=3, auto_min_rating=0.0, min_rating=7.0)
@@ -1104,7 +1105,7 @@ class TestWhyATitleWasNotSent:
             demand_of(MissingTitle(1, "Lonely", MediaType.MOVIE, 2020, rating=9.0, vote_count=900, demand=1)),
             dry_run=True,
         )
-        assert "auto_min_demand" in report.queued[0].detail
+        assert "wanted by fewer than 3 people" in report.queued[0].detail
 
     def test_a_title_that_overflowed_the_per_run_cap_says_so(self):
         cfg = _cfg(radarr=RADARR, max_per_run=1, auto_min_demand=1, auto_min_rating=0.0, min_rating=7.0)
@@ -1118,7 +1119,7 @@ class TestWhyATitleWasNotSent:
             dry_run=False,
         )
         assert len(report.queued) == 1
-        assert "max_per_run" in report.queued[0].detail
+        assert "over your per-run limit" in report.queued[0].detail
 
     def test_auto_send_switched_off_says_so(self):
         cfg = _cfg(radarr=RADARR, auto_send=False, min_rating=7.0)
@@ -1734,14 +1735,14 @@ class FakeSeerr:
     """A stand-in Overseerr/Jellyseerr client that records requests and can be told to fail.
 
     Deliberately NOT easier than the real client: `media_state` is keyed the way the real one keys
-    it, `(media_type.value, tmdb_id)`, so a test cannot pass against a keying production doesn't use.
+    it, by `TitleKey`, so a test cannot pass against a keying production doesn't use.
     """
 
     def __init__(
         self,
         *,
-        state: dict[tuple[str, int], str] | None = None,
-        blocked: set[tuple[str, int]] | None = None,
+        state: dict[TitleKey, str] | None = None,
+        blocked: set[TitleKey] | None = None,
         raise_on_state: Exception | None = None,
         target: SeerrTarget = OVERSEERR,
     ):
@@ -1757,10 +1758,10 @@ class FakeSeerr:
         self.season_calls: list[list[int] | None] = []  # the seasons each request named; None = all
         self.blocklist_error: str | None = None
 
-    def blocklisted(self) -> set[tuple[str, int]]:
+    def blocklisted(self) -> set[TitleKey]:
         return self.blocked
 
-    def media_state(self) -> dict[tuple[str, int], str]:
+    def media_state(self) -> dict[TitleKey, str]:
         self.state_calls += 1
         if self.raise_on_state:
             raise self.raise_on_state
@@ -1769,7 +1770,7 @@ class FakeSeerr:
     def request_title(self, tmdb_id: int, media_type: MediaType, *, dry_run: bool, seasons: list[int] | None = None):
         self.requests.append((tmdb_id, media_type, dry_run))
         self.season_calls.append(seasons)
-        if (media_type.value, tmdb_id) in self.state:
+        if TitleKey(tmdb_id, media_type) in self.state:
             return "skipped_present", "already in Overseerr", None
         return ("would_request" if dry_run else "requested"), "requested from Overseerr", None
 
@@ -1800,7 +1801,7 @@ class TestOverseerrTarget:
     def test_a_title_overseerr_already_knows_is_dropped_before_the_gate(self, monkeypatch):
         """Overseerr's media table is the union of "in Plex" and "already requested", so a title it
         knows about is not missing — the same drop `_apply_arr_state` does from four Arr calls."""
-        fake = FakeSeerr(state={("movie", 603): "downloading"})
+        fake = FakeSeerr(state={TitleKey(603, MediaType.MOVIE): "downloading"})
         demand = demand_of(
             MissingTitle(603, "on its way", MediaType.MOVIE, 1999, rating=8.7, vote_count=900, demand=3),
             MissingTitle(604, "genuinely missing", MediaType.MOVIE, 1999, rating=8.6, vote_count=900, demand=3),
@@ -1812,7 +1813,7 @@ class TestOverseerrTarget:
     def test_a_show_is_matched_on_tmdb_not_tvdb(self, monkeypatch):
         """`FakeTmdb` would happily hand back a TVDB id; reading one here would be a bug, because
         Overseerr keys shows by TMDB and the inbox's stale-row prune keys `arr_present` the same."""
-        fake = FakeSeerr(state={("show", 1399): "downloaded"})
+        fake = FakeSeerr(state={TitleKey(1399, MediaType.SHOW): "downloaded"})
         demand = demand_of(MissingTitle(1399, "a show", MediaType.SHOW, 2011, rating=9.2, vote_count=900, demand=3))
         _, report = self._run(monkeypatch, fake, demand)
         assert fake.requests == []
@@ -1943,7 +1944,7 @@ class TestOverseerrTarget:
         """The gap this closes. This route was documented as having no "never fetch this" list — it
         has one, spelled `/blocklist`, and ignoring it meant re-asking every night for exactly the
         titles the owner had gone out of their way to refuse."""
-        fake = FakeSeerr(blocked={("movie", 603)})
+        fake = FakeSeerr(blocked={TitleKey(603, MediaType.MOVIE)})
         demand = demand_of(
             MissingTitle(603, "blocklisted", MediaType.MOVIE, 1999, rating=8.7, vote_count=900, demand=3),
             MissingTitle(604, "fine", MediaType.MOVIE, 1999, rating=8.6, vote_count=900, demand=3),

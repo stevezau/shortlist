@@ -76,6 +76,7 @@ from shortlist.engine.models import (
     UserType,
     WatchedItem,
     WrittenDetails,
+    everyone_profile,
     is_blocked,
     plex_sort,
 )
@@ -4851,13 +4852,7 @@ def _shared_row(
     agg_history = [example[key] for key, who in watchers.items() if len(who) >= threshold]
     user_report.counts.history = len(agg_history)
 
-    agg = UserProfile(
-        username="Everyone",
-        plex_account_id=0,
-        user_type=UserType.SHARED,
-        slug=slug,
-        history=agg_history,
-    )
+    agg = everyone_profile(slug=slug, history=agg_history)
     if not agg_history:
         user_report.status = "skipped"
         # The commonest cause by far is a shared row whose audience is smaller than the floor, where
