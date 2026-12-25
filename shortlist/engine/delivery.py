@@ -17,6 +17,7 @@ from plexapi.library import LibrarySection
 from shortlist.engine import placeholders
 from shortlist.engine.clients.plex_pms import CollectionRejectedItems, PlexClient, is_smart, log_title, smart_row_sort
 from shortlist.engine.clients.poster import PosterArtist
+from shortlist.engine.marker import MARKER_LENGTH, has_marker, marker_account, row_marker, strip_marker
 from shortlist.engine.models import (
     LABEL_PREFIX,
     PLEX_SORTS,
@@ -357,60 +358,6 @@ def _log_kept(profile: UserProfile, collection, title: str, section, why: str) -
         getattr(section, "title", "?"),
         why,
     )
-
-
-# Zero-width space / zero-width non-joiner. Both render as nothing.
-_INVISIBLE = ("​", "‌")
-
-
-def row_marker(plex_account_id: int) -> str:
-    """An invisible per-account suffix that makes a row's title unique within its library.
-
-    A Plex collection is a TAG on items, keyed by TITLE within a library — not an independent bag
-    with its own membership. Two rows sharing a title in one library are therefore ONE membership,
-    and every user's row shows the union of everyone's picks: on a live server a film picked for a
-    single user turned up in another user's row, carrying one collection tag (a large production server, 2026-07-13).
-    "Picked for You" has to mean picked for YOU, so the titles must differ.
-
-    They must also LOOK identical — nobody wants their own name stapled to their row — so the
-    difference is invisible: the account id, written in zero-width characters. Verified against a
-    real PMS: the suffix survives the round trip, and two titles differing only by it have separate
-    memberships.
-
-    The encoding is injective over the full 64-bit id, so distinct accounts always get distinct
-    markers. Truncating it would quietly reintroduce the bug for any two ids congruent modulo the
-    cutoff — a collision no test could see.
-    """
-    return "".join(_INVISIBLE[(plex_account_id >> bit) & 1] for bit in range(64))
-
-
-def strip_marker(title: str) -> str:
-    """A collection's human title with the invisible per-account marker removed — for display in
-    audits and for matching a delivered display name against what Plex stores.
-
-    The marker is ALWAYS exactly 64 marker-chars (``row_marker``), so strip that fixed-width suffix
-    rather than every trailing invisible char — a human title that legitimately ends in one is kept.
-    """
-    suffix = title[-64:]
-    if len(suffix) == 64 and all(c in _INVISIBLE for c in suffix):
-        return title[:-64]
-    return title
-
-
-def has_marker(title: str) -> bool:
-    """Whether a title ends with a valid 64-char Shortlist marker — proof the collection is ours even
-    when its ``shortlist_*`` label is missing (an orphan from an interrupted run). No other tool
-    produces a 64-char zero-width suffix, so this is a safe ownership test (plex-safety rule 4)."""
-    return strip_marker(title) != title
-
-
-def marker_account(title: str) -> int | None:
-    """Decode the Plex account id a marker encodes (inverse of ``row_marker``), or None if unmarked —
-    so an unlabelled orphan can still be attributed to a user in the audit trail."""
-    if not has_marker(title):
-        return None
-    suffix = title[-64:]
-    return sum((1 << bit) for bit, c in enumerate(suffix) if c == _INVISIBLE[1])
 
 
 def named_seed_pick(picks: list[Pick]) -> Pick | None:
@@ -2538,7 +2485,9 @@ def sweep_broken_rows(
                     log_title(collection.title),
                 )
                 continue
-            orphan_slug = slug_by_marker.get(collection.title[-64:]) or f"orphan:{marker_account(collection.title)}"
+            orphan_slug = (
+                slug_by_marker.get(collection.title[-MARKER_LENGTH:]) or f"orphan:{marker_account(collection.title)}"
+            )
             if is_name_freeing_helper(collection.title):
                 # Stopped between the helper's rename and its label: not a row of this person's either.
                 orphan_slug = f"{FREED_NAME_HELPER_KEY}{orphan_slug}"
