@@ -1,5 +1,5 @@
 import { ChevronDown } from "lucide-react";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 
 /** A setting's current value stays visible; its original controls stay mounted below it. */
@@ -8,17 +8,19 @@ export function SettingDisclosure({ title, value, description, children, default
   value?: ReactNode;
   description?: string;
   children: ReactNode;
+  /** Whether it starts open. A later change never closes it: the control that changed it may be inside. */
   defaultOpen?: boolean;
 }) {
   const { hash, key } = useLocation();
   const ref = useRef<HTMLDetailsElement>(null);
+  const [open, setOpen] = useState(defaultOpen);
   useEffect(() => {
     const target = hash ? document.getElementById(hash.slice(1)) : null;
-    if (target && ref.current?.contains(target)) ref.current.open = true;
+    if (target && ref.current?.contains(target)) setOpen(true);
   }, [hash, key]);
 
   return (
-    <details ref={ref} open={defaultOpen || undefined} className="group/setting">
+    <details ref={ref} open={open} onToggle={(e) => setOpen(e.currentTarget.open)} className="group/setting">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-4 py-4 sm:px-5 [&::-webkit-details-marker]:hidden">
         <span className="min-w-0">
           <span className="block text-sm font-medium">{title}</span>
