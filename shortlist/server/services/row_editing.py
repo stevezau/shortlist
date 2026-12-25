@@ -1443,6 +1443,7 @@ def apply_row_patch(
     *,
     is_default: bool,
     default_rename_to: str,
+    actor: dict | None = None,
 ) -> None:
     """Write a validated PATCH onto the row. Every write the handler makes, and nothing else.
 
@@ -1486,7 +1487,8 @@ def apply_row_patch(
         collection.schedule = body.schedule.strip()  # a whitespace-only cron means "no schedule"
     if "poster" in sent:
         collection.poster = body.poster.model_dump()
-        add_audit(session, "collection.poster", "info", slug=collection.slug, mode=body.poster.mode or "default")
+        mode = body.poster.mode or "default"
+        add_audit(session, "collection.poster", "info", slug=collection.slug, mode=mode, actor=actor)
     if "ai_instructions" in sent:
         collection.prompt = stored_instructions(body.ai_instructions)
         add_audit(
@@ -1496,6 +1498,7 @@ def apply_row_patch(
             slug=collection.slug,
             mode=body.ai_instructions.mode,
             chars=len(body.ai_instructions.text.strip()),
+            actor=actor,
         )
     if "hub_anchor" in sent:
         collection.hub_anchor = {k: v.model_dump() for k, v in body.hub_anchor.items()}

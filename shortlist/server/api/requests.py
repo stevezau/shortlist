@@ -29,6 +29,7 @@ from shortlist.engine.threads import map_in_context
 from shortlist.server.api.offload import MIN_SEARCH_CHARS, off_loop, tmdb_or_503
 from shortlist.server.auth import BrowserOwnerDep, require_owner
 from shortlist.server.db.models import Collection, RequestCandidate, User, iso_utc
+from shortlist.server.db.session import title_contains
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
@@ -178,12 +179,6 @@ class RequestPageOut(PassthroughModel):
     media: MediaCounts  # on this tab, with every filter except `media_type`
 
 
-def _like_pattern(needle: str) -> str:
-    """`needle` as a contains-pattern for `LIKE ... ESCAPE '\\'`, so a typed `%` or `_` matches itself."""
-    escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return f"%{escaped}%"
-
-
 def _wanter_entries(wanters: ColumnElement):
     """One row per entry of a `wanters` list, the entry in column `value`."""
     return func.json_each(wanters).table_valued("value")
@@ -209,13 +204,10 @@ def _inbox_conditions(session: Session, f: InboxFilters) -> dict[str, ColumnElem
     if f.wanted_by:
         conditions["wanted_by"] = _wanters_exist(lambda value: value.in_(f.wanted_by))
     if f.q:
-        pattern = _like_pattern(f.q)
         by_display_name = [u.username for u in session.query(User).all() if f.q in (u.display_name or "").lower()]
         conditions["q"] = or_(
-            func.py_lower(RequestCandidate.title).like(pattern, escape="\\"),
-            _wanters_exist(
-                lambda value: or_(func.py_lower(value).like(pattern, escape="\\"), value.in_(by_display_name))
-            ),
+            title_contains(RequestCandidate.title, f.q),
+            _wanters_exist(lambda value: or_(title_contains(value, f.q), value.in_(by_display_name))),
         )
     return conditions
 
@@ -361,18 +353,18 @@ def _change_inbox(body: RequestAction, request: Request, auth: dict, action: str
     changes nothing."""
     with request.app.state.sessions() as session:
         rows = session.query(RequestCandidate).filter(RequestCandidate.id.in_(body.ids)).all()
-        count = len(apply_inbox_action(session, action, rows, dry_run=body.dry_run))
+        changed_ids = apply_inbox_action(session, action, rows, dry_run=body.dry_run)
         add_audit(
             session,
             f"requests.{action}",
             "info",
-            ids=body.ids,
-            count=count,
+            ids=changed_ids,
+            count=len(changed_ids),
             dry_run=body.dry_run,
             actor=actor_of(auth, request),
         )
         session.commit()
-    return count
+    return len(changed_ids)
 
 
 @router.post("/reject", response_model=RejectedOut)
