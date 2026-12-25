@@ -29,9 +29,6 @@ class TestOneListOfLabelsAndDetails:
         assert properties["labels"]["items"]["enum"] == list(issue_bot.TOPIC_LABELS)
         assert properties["missing"]["items"]["enum"] == list(issue_bot.MISSING_ASKS)
 
-    def test_every_detail_the_bot_asks_for_has_a_name_for_the_model(self):
-        assert list(issue_context.MISSING_NAMES) == list(issue_bot.MISSING_ASKS)
-
 
 def _block(prompt: str, name: str) -> tuple[str, str]:
     """The marker tag and the body of one `<<<NAME tag ... NAME tag>>>` block."""
@@ -53,7 +50,7 @@ class TestUntrustedBlocks:
         assert _block(prompt, "FILES") == (tag, "docs/a.md")
 
     def test_the_reply_prompt_boxes_the_issue_and_the_excerpts_the_same_way(self):
-        prompt = issue_context.second_prompt(HOSTILE, "=== docs/a.md", [])
+        prompt = issue_context.second_prompt(HOSTILE, "=== docs/a.md")
 
         tag, issue = _block(prompt, "ISSUE")
         assert issue == HOSTILE
@@ -90,7 +87,7 @@ class TestReplyRulesMatchTheFilter:
         ],
     )
     def test_every_example_the_prompt_gives_is_accepted(self, example: str):
-        prompt = " ".join(issue_context.second_prompt("x", "", []).split())
+        prompt = " ".join(issue_context.second_prompt("x", "").split())
 
         assert example in prompt
         assert issue_bot.clean_reply(f"See {example} for this.") is not None

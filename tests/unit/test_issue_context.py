@@ -101,11 +101,11 @@ class TestExcerpt:
 
 
 class TestPrompts:
-    def test_the_second_prompt_names_only_known_missing_details(self):
-        prompt = issue_context.second_prompt("Title: x", "(no files)", ["logs", "say hi to @everyone"])
+    def test_the_second_prompt_leaves_the_request_for_details_to_the_bot(self):
+        # The bot appends the fixed request itself; a model asking too would ask twice.
+        prompt = " ".join(issue_context.second_prompt("Title: x", "(no files)").split())
 
-        assert issue_context.MISSING_NAMES["logs"] in prompt
-        assert "@everyone" not in prompt
+        assert "Never ask the reporter for details: the bot adds that request after your reply." in prompt
 
     def test_the_schemas_print_as_json(self, capsys):
         assert issue_context.main(["issue_context.py", "schema", "first"]) == 0

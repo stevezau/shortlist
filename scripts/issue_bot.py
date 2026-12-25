@@ -3,8 +3,8 @@
 The model reads untrusted issue text, has no tools and never writes to GitHub. This script does. Labels and
 duplicate numbers come from allow-lists. The model's reply is posted only if `clean_reply` accepts all of it, and
 that check allows rather than blocks: plain text, bare links to the docs site or this repo's issues, and inline
-code that is a single path or name. A reply that fails is dropped whole, and the fixed request for missing details
-is posted instead when there is one.
+code that is a single path or name. A reply that fails is dropped whole. A bug report that is missing details gets
+the fixed request for them after the reply, or on its own.
 
 Labels:
     needs reply       someone other than the owner is waiting on the owner. The owner's next comment, or closing
@@ -204,7 +204,8 @@ def plan_new_issue(
     reply = clean_reply(result.get("reply"))
     if reply:
         parts.append(reply)
-    elif asking:
+    # Never left to the model: `waiting response` closes the issue if the author doesn't answer.
+    if asking:
         parts.append(missing_details_text(missing))
 
     raw = result.get("duplicates")

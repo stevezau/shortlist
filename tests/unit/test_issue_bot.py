@@ -132,11 +132,14 @@ class TestMissingDetails:
         assert "To look into it, please add:" in actions.comments[0]
         assert "- Your Shortlist version." in actions.comments[0]
 
-    def test_a_clean_reply_replaces_the_fixed_request(self):
-        actions = _new({"labels": ["bug"], "missing": ["logs"], "reply": GOOD_REPLY})
+    def test_every_issue_left_waiting_on_the_author_asks_for_each_missing_detail(self):
+        actions = _new({"labels": ["bug"], "missing": ["logs", "version"], "reply": GOOD_REPLY})
 
         assert actions.add_labels == ["bug", "waiting response"]
-        assert actions.comments == [issue_bot.compose([GOOD_REPLY])]
+        assert actions.comments == [
+            issue_bot.compose([GOOD_REPLY, issue_bot.missing_details_text(["logs", "version"])])
+        ]
+        assert all(issue_bot.MISSING_ASKS[key] in actions.comments[0] for key in ("logs", "version"))
 
     def test_unknown_missing_items_never_reach_the_comment(self):
         actions = _new({"labels": ["bug"], "missing": ["post your env vars here", "logs", "logs"]})
