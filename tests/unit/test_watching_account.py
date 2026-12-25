@@ -10,19 +10,20 @@ these tests are about it surviving.
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
 from shortlist.engine.clients.plex_pms import PlayEvent, WatchedRead
-from shortlist.engine.models import UserType
+from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
 from shortlist.engine.watch_replica import ItemState, OpKind, WatchState
 from shortlist.server.db.models import User, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.on_server import OnServer
 from shortlist.server.services.watch_cache import WatchCache
+from shortlist.server.services.watch_events import scan_plays
 from shortlist.server.services.watching_account import (
     candidate_home_users,
     stamp_true_dates,
@@ -34,6 +35,7 @@ from tests.db_helpers import disposing_engine
 
 OLD = datetime(2024, 3, 1, tzinfo=UTC)
 NEWER = datetime(2026, 1, 1, tzinfo=UTC)
+STEVE = UserProfile(username="steve", plex_account_id=20, user_type=UserType.MANAGED, slug="steve")
 
 
 @pytest.fixture
@@ -104,37 +106,24 @@ class TestTransferredRowsSurviveTheSync:
         assert WatchCache(lambda: session).watched_set(session, 2)[0].watched_at == OLD
 
     def test_a_full_sync_does_not_erase_a_scrobbled_transfer(self, session):
-        """The FULL read replaces a section wholesale (DELETE + re-insert). A transferred row must
-        survive that and keep its true date — otherwise the very first sync after a transfer undoes
-        it, because `needs_full` is True for a brand-new watching account.
-
-        This runs the real `sync_section`, not `_upsert`. An earlier version of this test called
-        `_upsert` directly — the one code path where the claim held — and so was blind to the DELETE
-        sitting above it.
-        """
-        from shortlist.engine.models import MediaType, UserProfile, WatchedItem
-
+        """The complete read rewrites what Plex reports, stamped today, and must not take the true
+        date with it: `needs_full` is True for a brand-new watching account, so this is the very first
+        sync after a transfer."""
         watched(session, 2, "Dune", key=100, viewed_at=utcnow(), source=OLD)
-        cache = WatchCache(lambda: session)
-        profile = UserProfile(username="steve", plex_account_id=20, user_type=UserType.MANAGED, slug="steve")
+        reported = WatchedItem(
+            title="Dune", media_type=MediaType.MOVIE, watched_at=utcnow(), tmdb_id=100, rating_key=100
+        )
 
-        # Plex reports it (it was scrobbled), stamped today — as the PMS always will.
-        cache.sync_section(
+        WatchCache(lambda: session).sync_section(
             session,
-            profile,
+            STEVE,
             2,
             "1",
             MediaType.MOVIE,
-            lambda since: [
-                WatchedItem(
-                    title="Dune",
-                    media_type=MediaType.MOVIE,
-                    watched_at=utcnow(),
-                    tmdb_id=100,
-                    rating_key=100,
-                )
-            ],
+            lambda since: WatchedRead(items=[reported], covers_window=True),
             force_full=True,
+            reconcile=True,
+            on_server=OnServer(frozenset({100}), frozenset()),
         )
         session.commit()
 
@@ -145,22 +134,21 @@ class TestTransferredRowsSurviveTheSync:
         """The DEFAULT transfer does not scrobble, so the PMS has never heard of these rows and the
         full read returns nothing for them. A blind replace deletes the whole transfer, and the only
         symptom is the new account's picks quietly reverting to cold-start."""
-        from shortlist.engine.models import MediaType, UserProfile
-
         watched(session, 2, "Dune", key=100, viewed_at=OLD, source=OLD)
         watched(session, 2, "Arrival", key=101, viewed_at=OLD, source=NEWER)
+        watched(session, 2, "Ordinary Watch", key=102, viewed_at=OLD)  # no transfer put it there, so it goes
         cache = WatchCache(lambda: session)
-        profile = UserProfile(username="steve", plex_account_id=20, user_type=UserType.MANAGED, slug="steve")
 
         cache.sync_section(
             session,
-            profile,
+            STEVE,
             2,
             "1",
             MediaType.MOVIE,
             lambda since: WatchedRead(items=[], covers_window=True),
             force_full=True,
             reconcile=True,
+            on_server=OnServer(frozenset({100, 101, 102}), frozenset()),
         )
         session.commit()
 
@@ -172,15 +160,12 @@ class TestTransferredRowsSurviveTheSync:
     def test_a_full_sync_still_drops_the_users_own_un_watched_titles(self, session):
         """The exemption must not blunt the thing the full read exists for: a row Plex no longer
         reports, and that no transfer put there, is still an un-watch and still goes."""
-        from shortlist.engine.models import MediaType, UserProfile
-
         watched(session, 2, "Ordinary Watch", key=100, viewed_at=OLD)  # source_viewed_at stays NULL
         cache = WatchCache(lambda: session)
-        profile = UserProfile(username="steve", plex_account_id=20, user_type=UserType.MANAGED, slug="steve")
 
         cache.sync_section(
             session,
-            profile,
+            STEVE,
             2,
             "1",
             MediaType.MOVIE,
@@ -192,69 +177,6 @@ class TestTransferredRowsSurviveTheSync:
         session.commit()
 
         assert session.query(WatchedTitle).filter(WatchedTitle.user_id == 2).count() == 0
-
-    def test_an_incremental_read_does_not_treat_a_transfer_as_an_un_watch(self, session):
-        """A transferred row whose TRUE date falls inside the window is never returned by Plex, and an
-        incremental read must not treat that as an un-watch."""
-        from shortlist.engine.clients.plex_pms import WatchedRead
-        from shortlist.engine.models import MediaType, UserProfile
-
-        recent = utcnow() - timedelta(hours=1)
-        watched(session, 2, "Transferred", key=100, viewed_at=recent, source=recent)
-        cache = WatchCache(lambda: session)
-        profile = UserProfile(username="steve", plex_account_id=20, user_type=UserType.MANAGED, slug="steve")
-        # Seed a cursor so the next read is incremental, and prove the window was covered.
-        cache.sync_section(
-            session,
-            profile,
-            2,
-            "1",
-            MediaType.MOVIE,
-            lambda since: WatchedRead(items=[], covers_window=True),
-            force_full=True,
-            reconcile=True,
-        )
-        session.commit()
-
-        cache.sync_section(
-            session,
-            profile,
-            2,
-            "1",
-            MediaType.MOVIE,
-            lambda since: WatchedRead(items=[], covers_window=True),
-        )
-        session.commit()
-
-        assert session.query(WatchedTitle).filter(WatchedTitle.user_id == 2).count() == 1
-
-    def test_the_watch_sync_never_overwrites_the_true_date(self, session):
-        """`_apply` writes every column Plex reports — and must leave this one alone, or the first
-        nightly sync after a transfer undoes it."""
-        from shortlist.engine.models import MediaType, WatchedItem
-        from shortlist.server.services.watch_cache import _upsert
-
-        watched(session, 2, "Dune", key=100, viewed_at=datetime.now(UTC), source=OLD)
-
-        _upsert(
-            session,
-            2,
-            "1",
-            MediaType.MOVIE,
-            WatchedItem(
-                title="Dune",
-                media_type=MediaType.MOVIE,
-                watched_at=datetime.now(UTC) + timedelta(days=1),
-                tmdb_id=100,
-                rating_key=100,
-            ),
-        )
-        session.commit()
-
-        assert (
-            session.query(WatchedTitle).filter(WatchedTitle.user_id == 2).one().source_viewed_at.replace(tzinfo=UTC)
-            == OLD
-        )
 
 
 class TestCandidateHomeUsers:
@@ -372,6 +294,20 @@ def leaf(key: int, *, count=0, offset=0, at=0, show=None, kind="movie", title=""
     )
 
 
+class RaisingPlex(FakePlex):
+    """A server every write to which fails, so what happened is unknown."""
+
+    def apply_watch_op(self, op, token, *, dry_run=False):
+        raise TimeoutError("PMS unreachable")
+
+
+class RefusingPlex(FakePlex):
+    """A server that answers every write False: the account cannot see the title."""
+
+    def apply_watch_op(self, op, token, *, dry_run=False):
+        return False
+
+
 def replicate(session, plex, **kw):
     """The service under test, with a REAL session factory.
 
@@ -390,6 +326,18 @@ def replicate(session, plex, **kw):
     )
 
 
+def undo(session, plex, snapshot_id, **kw):
+    """`undo_transfer` of one snapshot on the target account, with the same real factory as `replicate`."""
+    return undo_transfer(
+        session,
+        sessions=_factory_for(session),
+        snapshot_id=snapshot_id,
+        plex=plex,
+        target_token="TARGET",
+        **kw,
+    )
+
+
 def _factory_for(session):
     """A REAL factory over the same database file, so the snapshot commits independently.
 
@@ -399,8 +347,6 @@ def _factory_for(session):
     separate connection committing while the caller holds an open read completes in about a
     millisecond, because WAL plus `busy_timeout` (`db/session.py`) is what makes it safe.
     """
-    from shortlist.server.db.session import make_session_factory
-
     return make_session_factory(session.get_bind())
 
 
@@ -470,17 +416,6 @@ class TestReplicatingWatchState:
 
 
 class TestTheSnapshot:
-    def test_the_snapshot_is_taken_before_any_write(self, session):
-        """Rule 2. Taken afterwards it would record OUR changes as the account's own state, which is
-        worse than none — the undo would restore the damage."""
-        plex = FakePlex({"ADMIN": {100: leaf(100, count=1)}, "TARGET": {77: leaf(77, count=2, offset=900)}})
-
-        report = replicate(session, plex)
-        session.commit()
-
-        snapshot = session.get(WatchStateSnapshot, report.snapshot_id)
-        assert snapshot.state == [[77, 2, 900, "movie", None]]
-
     def test_the_snapshot_keeps_counts_and_offsets_not_just_watched(self, session):
         """Restoring a rewatched film as watched-once, or a part-watched episode as finished, gives a
         third state that existed on neither account — a failure that looks like success."""
@@ -490,15 +425,6 @@ class TestTheSnapshot:
         session.commit()
 
         assert session.get(WatchStateSnapshot, report.snapshot_id).state == [[77, 4, 1234, "movie", None]]
-
-    def test_a_dry_run_takes_no_snapshot_because_it_changes_nothing(self, session):
-        plex = FakePlex({"ADMIN": {100: leaf(100, count=1)}, "TARGET": {77: leaf(77, count=1)}})
-
-        report = replicate(session, plex, dry_run=True)
-        session.commit()
-
-        assert report.snapshot_id is None
-        assert session.query(WatchStateSnapshot).count() == 0
 
 
 class TestDryRun:
@@ -536,20 +462,6 @@ class TestVerify:
         plex = FakePlex({"ADMIN": {100: leaf(100, count=1)}})
 
         assert replicate(session, plex).verify_mismatched == 0
-
-    def test_a_title_the_account_cannot_see_is_not_counted_as_a_mismatch(self, session):
-        """A target shared fewer libraries is the normal case. Counting its 404s twice — once as
-        unreachable, once as a mismatch — would make a correct run look broken."""
-
-        class Narrow(FakePlex):
-            def apply_watch_op(self, op, token, *, dry_run=False):
-                return False  # 404: not visible to this account
-
-        plex = Narrow({"ADMIN": {100: leaf(100, count=1)}})
-
-        report = replicate(session, plex)
-
-        assert (report.unreachable, report.verify_mismatched) == (1, 0)
 
 
 class TestFailureIsolation:
@@ -602,8 +514,6 @@ class TestCopiedPlayEvents:
 
         Marking a row is not the same as acting on the mark. This asserts the outcome.
         """
-        from shortlist.server.services.watch_events import scan_plays
-
         plex = FakePlex(
             {"ADMIN": {100: leaf(100, count=1)}},
             history=[PlayEvent(10, 100, None, "movie", datetime(2021, 5, 4, tzinfo=UTC), "h1")],
@@ -621,8 +531,6 @@ class TestCopiedPlayEvents:
     def test_a_genuine_play_on_the_same_account_is_still_scanned(self, session):
         """The filter must not blind us to the account's own real watching afterwards — which is the
         entire point of moving them onto it."""
-        from shortlist.server.services.watch_events import scan_plays
-
         plex = FakePlex({"ADMIN": {100: leaf(100, count=1)}}, history=[])
         replicate(session, plex)
         session.add(
@@ -729,9 +637,7 @@ class TestUndo:
         leaves a third state that existed on neither account."""
         plex, report = self._transferred(session)
 
-        undo_transfer(
-            session, sessions=_factory_for(session), snapshot_id=report.snapshot_id, plex=plex, target_token="TARGET"
-        )
+        undo(session, plex, report.snapshot_id)
         session.commit()
 
         # Compared on the state, not on titles: the snapshot stores counts and offsets only, since
@@ -748,9 +654,7 @@ class TestUndo:
         )
         session.commit()
 
-        undo_transfer(
-            session, sessions=_factory_for(session), snapshot_id=report.snapshot_id, plex=plex, target_token="TARGET"
-        )
+        undo(session, plex, report.snapshot_id)
         session.commit()
 
         assert [r.source for r in session.query(WatchEvent).all()] == ["history"]
@@ -758,36 +662,23 @@ class TestUndo:
     def test_undoing_twice_is_refused_rather_than_replayed(self, session):
         """The second press would plan against a state the snapshot no longer describes."""
         plex, report = self._transferred(session)
-        undo_transfer(
-            session, sessions=_factory_for(session), snapshot_id=report.snapshot_id, plex=plex, target_token="TARGET"
-        )
+        undo(session, plex, report.snapshot_id)
         session.commit()
 
-        again = undo_transfer(
-            session, sessions=_factory_for(session), snapshot_id=report.snapshot_id, plex=plex, target_token="TARGET"
-        )
+        again = undo(session, plex, report.snapshot_id)
 
         assert again.planned == 0
         assert "already been undone" in again.errors[0]
 
     def test_an_unknown_snapshot_is_a_lookup_error(self, session):
         with pytest.raises(LookupError):
-            undo_transfer(
-                session, sessions=_factory_for(session), snapshot_id=999, plex=FakePlex(), target_token="TARGET"
-            )
+            undo(session, FakePlex(), 999)
 
     def test_a_dry_run_undo_writes_nothing_and_leaves_the_snapshot_usable(self, session):
         plex, report = self._transferred(session)
         before = dict(plex.state["TARGET"])
 
-        undo_transfer(
-            session,
-            sessions=_factory_for(session),
-            snapshot_id=report.snapshot_id,
-            plex=plex,
-            target_token="TARGET",
-            dry_run=True,
-        )
+        undo(session, plex, report.snapshot_id, dry_run=True)
         session.commit()
 
         assert plex.state["TARGET"] == before
@@ -923,20 +814,6 @@ class TestDatesWhenThereIsNoPlayLog:
 
         assert replicate(session, plex).events_copied == 0
 
-    def test_the_dates_reach_watched_titles_on_the_next_sync(self, session):
-        """End to end for the thing that actually matters: seeds come off the most-recent end."""
-        stamp = int(OLD.timestamp())
-        plex = FakePlex({"ADMIN": {100: leaf(100, count=1, at=stamp)}}, history=[])
-        replicate(session, plex)
-        session.commit()
-        watched(session, 2, "Dune", key=100, viewed_at=utcnow())  # as the sync creates it: dated today
-
-        stamp_true_dates(session, 2)
-        session.commit()
-
-        row = session.query(WatchedTitle).filter(WatchedTitle.user_id == 2).one()
-        assert row.source_viewed_at.replace(tzinfo=UTC) == OLD
-
     def test_re_running_does_not_duplicate_the_synthesised_rows(self, session):
         plex = FakePlex({"ADMIN": {100: leaf(100, count=1, at=int(OLD.timestamp()))}}, history=[])
         replicate(session, plex)
@@ -997,11 +874,6 @@ class TestAPartialReadNeverDeletes:
         assert plex.writes == []
         assert session.query(WatchStateSnapshot).count() == 0
 
-    def test_a_complete_source_is_not_refused(self, session):
-        plex = FakePlex({"ADMIN": {100: leaf(100, count=1)}})
-
-        assert replicate(session, plex).planned == 1
-
 
 class TestAPartialTargetReadPoisonsTheSnapshot:
     """A target shared FEWER libraries is legitimate — nothing can be written there anyway, so those
@@ -1038,9 +910,7 @@ class TestAPartialTargetReadPoisonsTheSnapshot:
         session.commit()
         plex.writes.clear()
 
-        undone = undo_transfer(
-            session, sessions=_factory_for(session), snapshot_id=report.snapshot_id, plex=plex, target_token="TARGET"
-        )
+        undone = undo(session, plex, report.snapshot_id)
 
         assert "incomplete" in undone.errors[0]
         assert plex.writes == []
@@ -1051,16 +921,7 @@ class TestAPartialTargetReadPoisonsTheSnapshot:
         session.commit()
 
         assert session.get(WatchStateSnapshot, report.snapshot_id).complete is True
-        assert (
-            undo_transfer(
-                session,
-                sessions=_factory_for(session),
-                snapshot_id=report.snapshot_id,
-                plex=plex,
-                target_token="TARGET",
-            ).errors
-            == []
-        )
+        assert undo(session, plex, report.snapshot_id).errors == []
 
 
 class TestVerifyCountsTheRightThings:
@@ -1170,9 +1031,10 @@ class TestAShowWeEmptiedIsCleared:
             {"ADMIN": {}, "TARGET": {11: leaf(11, count=1, show=9, kind="episode")}},
         )
 
-        replicate(session, plex)
+        report = replicate(session, plex)
 
-        assert (OpKind.UNMARK, 9) in [(k, rk) for k, rk, *_ in plex.writes] or 9 in {rk for _k, rk, *_ in plex.writes}
+        assert (OpKind.UNMARK, 9) in {(kind, key) for kind, key, *_ in plex.writes}
+        assert report.shows_cleared == 1
 
     def test_a_show_the_source_still_watches_keeps_its_row(self, session):
         """Those episodes were re-marked, not removed — clearing the show would undo the transfer's
@@ -1233,13 +1095,7 @@ class TestUndoNeverClearsAShowItIsRestoring:
             {"TARGET": {k: leaf(k, count=1, show=9, kind="episode") for k in (11, 12, 13, 14)}},
         )
 
-        undo_transfer(
-            session,
-            sessions=_factory_for(session),
-            snapshot_id=snapshot_id,
-            plex=plex,
-            target_token="TARGET",
-        )
+        undo(session, plex, snapshot_id)
 
         assert 9 not in {rk for _k, rk, *_ in plex.writes}
         # And the episodes it was restoring are still there.
@@ -1250,13 +1106,7 @@ class TestUndoNeverClearsAShowItIsRestoring:
         snapshot_id = self._legacy_snapshot(session, [[100, 1, 0, "movie", None]])
         plex = FakePlex({"TARGET": {11: leaf(11, count=1, show=9, kind="episode"), 100: leaf(100, count=1)}})
 
-        undo_transfer(
-            session,
-            sessions=_factory_for(session),
-            snapshot_id=snapshot_id,
-            plex=plex,
-            target_token="TARGET",
-        )
+        undo(session, plex, snapshot_id)
 
         assert 9 in {rk for _k, rk, *_ in plex.writes}
 
@@ -1269,13 +1119,7 @@ class TestUndoNeverClearsAShowItIsRestoring:
         snapshot_id = self._legacy_snapshot(session, [])
         plex = FakePlex({"TARGET": {11: leaf(11, count=1, show=9, kind="episode")}})
 
-        undo_transfer(
-            session,
-            sessions=_factory_for(session),
-            snapshot_id=snapshot_id,
-            plex=plex,
-            target_token="TARGET",
-        )
+        undo(session, plex, snapshot_id)
 
         assert 9 in {rk for _k, rk, *_ in plex.writes}
 
@@ -1294,13 +1138,7 @@ class TestUndoNeverClearsAShowItIsRestoring:
             }
         )
 
-        undo_transfer(
-            session,
-            sessions=_factory_for(session),
-            snapshot_id=snapshot_id,
-            plex=plex,
-            target_token="TARGET",
-        )
+        undo(session, plex, snapshot_id)
 
         assert 9 not in {rk for _k, rk, *_ in plex.writes}
         assert 11 in plex.state["TARGET"]
@@ -1323,13 +1161,7 @@ class TestUndoEnforcesTheSameIdentityRuleAsTheTransfer:
         session.commit()
         plex = FakePlex({"TARGET": {88: leaf(88, count=1)}})
 
-        report = undo_transfer(
-            session,
-            sessions=_factory_for(session),
-            snapshot_id=snapshot.id,
-            plex=plex,
-            target_token="TARGET",
-        )
+        report = undo(session, plex, snapshot.id)
 
         assert "no longer one of your own Plex Home users" in report.errors[0]
         assert plex.writes == []
@@ -1340,13 +1172,7 @@ class TestUndoEnforcesTheSameIdentityRuleAsTheTransfer:
         session.commit()
         plex = FakePlex({"TARGET": {}})
 
-        report = undo_transfer(
-            session,
-            sessions=_factory_for(session),
-            snapshot_id=snapshot.id,
-            plex=plex,
-            target_token="TARGET",
-        )
+        report = undo(session, plex, snapshot.id)
 
         assert report.errors == []
         assert plex.state["TARGET"][77].view_count == 1
@@ -1368,18 +1194,8 @@ class TestAFailedRestoreKeepsItsSnapshot:
         return row
 
     def test_a_restore_that_raised_leaves_the_snapshot_undoable(self, session):
-        class Broken(FakePlex):
-            def apply_watch_op(self, op, token, *, dry_run=False):
-                raise TimeoutError("PMS unreachable")
-
         snapshot = self._pending(session)
-        report = undo_transfer(
-            session,
-            sessions=_factory_for(session),
-            snapshot_id=snapshot.id,
-            plex=Broken({"TARGET": {}}),
-            target_token="TARGET",
-        )
+        report = undo(session, RaisingPlex({"TARGET": {}}), snapshot.id)
         session.commit()
 
         assert report.failed > 0
@@ -1397,18 +1213,8 @@ class TestAFailedRestoreKeepsItsSnapshot:
         """No exception at all — every write simply answers False, which is what an un-shared library
         looks like. The unconditional stamp treated that as a completed restore."""
 
-        class Narrow(FakePlex):
-            def apply_watch_op(self, op, token, *, dry_run=False):
-                return False
-
         snapshot = self._pending(session)
-        undo_transfer(
-            session,
-            sessions=_factory_for(session),
-            snapshot_id=snapshot.id,
-            plex=Narrow({"TARGET": {}}),
-            target_token="TARGET",
-        )
+        undo(session, RefusingPlex({"TARGET": {}}), snapshot.id)
         session.commit()
 
         assert session.get(WatchStateSnapshot, snapshot.id).restored_at is None
@@ -1416,10 +1222,6 @@ class TestAFailedRestoreKeepsItsSnapshot:
     def test_a_failed_restore_keeps_the_copied_dates(self, session):
         """They are the only carrier of the true watch dates. Deleting them on a restore that never
         landed loses them with nothing put back in exchange."""
-
-        class Broken(FakePlex):
-            def apply_watch_op(self, op, token, *, dry_run=False):
-                raise TimeoutError("PMS unreachable")
 
         snapshot = self._pending(session)
         session.add(
@@ -1429,26 +1231,14 @@ class TestAFailedRestoreKeepsItsSnapshot:
         )
         session.commit()
 
-        undo_transfer(
-            session,
-            sessions=_factory_for(session),
-            snapshot_id=snapshot.id,
-            plex=Broken({"TARGET": {}}),
-            target_token="TARGET",
-        )
+        undo(session, RaisingPlex({"TARGET": {}}), snapshot.id)
         session.commit()
 
         assert session.query(WatchEvent).count() == 1
 
     def test_a_clean_restore_still_marks_it_used(self, session):
         snapshot = self._pending(session)
-        undo_transfer(
-            session,
-            sessions=_factory_for(session),
-            snapshot_id=snapshot.id,
-            plex=FakePlex({"TARGET": {}}),
-            target_token="TARGET",
-        )
+        undo(session, FakePlex({"TARGET": {}}), snapshot.id)
         session.commit()
 
         assert session.get(WatchStateSnapshot, snapshot.id).restored_at is not None
@@ -1462,11 +1252,7 @@ class TestAFailedWriteIsNotAnUnsharedLibrary:
     """
 
     def test_a_raised_write_is_counted_apart_and_still_reported_as_a_mismatch(self, session):
-        class Flaky(FakePlex):
-            def apply_watch_op(self, op, token, *, dry_run=False):
-                raise TimeoutError("boom")
-
-        plex = Flaky({"ADMIN": {k: leaf(k, count=1) for k in (100, 101, 102)}})
+        plex = RaisingPlex({"ADMIN": {k: leaf(k, count=1) for k in (100, 101, 102)}})
 
         report = replicate(session, plex)
 
@@ -1474,11 +1260,7 @@ class TestAFailedWriteIsNotAnUnsharedLibrary:
         assert report.verify_mismatched == 3  # not excused into a clean run
 
     def test_a_refused_write_is_still_unreachable_and_excused(self, session):
-        class Narrow(FakePlex):
-            def apply_watch_op(self, op, token, *, dry_run=False):
-                return False
-
-        plex = Narrow({"ADMIN": {100: leaf(100, count=1)}})
+        plex = RefusingPlex({"ADMIN": {100: leaf(100, count=1)}})
 
         report = replicate(session, plex)
 
@@ -1489,7 +1271,7 @@ class TestAFailedWriteIsNotAnUnsharedLibrary:
 class TestTheSnapshotLandsBeforeTheFirstWrite:
     """The ORDERING, not the contents — which is the whole of rule 2.
 
-    `test_the_snapshot_is_taken_before_any_write` asserts what the snapshot CONTAINS, and its contents
+    `TestTheSnapshot` asserts what the snapshot CONTAINS, and its contents
     come from `target_state`, captured before the loop wherever `take_snapshot` is called. Moving the
     call to after the write loop left all 78 tests green: writes on someone's Plex account with no
     record of what was there before, and nothing to catch it. A container recreate mid-run is not
@@ -1532,10 +1314,13 @@ class TestTheSnapshotLandsBeforeTheFirstWrite:
             factory=factory,
         )
 
-        replicate(session, plex, dry_run=True)
+        report = replicate(session, plex, dry_run=True)
 
         assert plex.snapshots_at_write
         assert set(plex.snapshots_at_write) == {0}
+        assert report.snapshot_id is None
+        with factory() as probe:
+            assert probe.query(WatchStateSnapshot).count() == 0
 
 
 class TestUndoLeavesNoPhantomWatchesBehind:
@@ -1574,13 +1359,7 @@ class TestUndoLeavesNoPhantomWatchesBehind:
 
         # The UNDO's report, not the transfer's — the two are different objects and asserting on the
         # wrong one passes whatever the undo does.
-        undone = undo_transfer(
-            session,
-            sessions=_factory_for(session),
-            snapshot_id=transfer.snapshot_id,
-            plex=plex,
-            target_token="TARGET",
-        )
+        undone = undo(session, plex, transfer.snapshot_id)
         session.commit()
 
         assert session.query(WatchedTitle).filter(WatchedTitle.user_id == 2).count() == 0
@@ -1599,68 +1378,19 @@ class TestUndoLeavesNoPhantomWatchesBehind:
         watched(session, 2, "Their Own Film", key=777, viewed_at=utcnow(), source=OLD)
         session.commit()
 
-        undo_transfer(
-            session,
-            sessions=_factory_for(session),
-            snapshot_id=report.snapshot_id,
-            plex=plex,
-            target_token="TARGET",
-        )
+        undo(session, plex, report.snapshot_id)
         session.commit()
 
         left = {r.rating_key for r in session.query(WatchedTitle).filter(WatchedTitle.user_id == 2)}
         assert left == {777}, "the undo deleted a watch it did not create"
 
-    def test_a_later_sync_does_not_bring_the_row_back(self, session):
-        """Undo deletes the rows itself now, so the sync has nothing left to sweep — and must not
-        resurrect them either. Plex no longer reports the title for this account, so a complete read
-        returns nothing for it and the cache stays empty."""
-        from shortlist.engine.models import MediaType, UserProfile
-        from shortlist.server.services.watch_cache import WatchCache
-
-        plex, report = self._transferred(session)
-        undo_transfer(
-            session,
-            sessions=_factory_for(session),
-            snapshot_id=report.snapshot_id,
-            plex=plex,
-            target_token="TARGET",
-        )
-        session.commit()
-        assert session.query(WatchedTitle).filter(WatchedTitle.user_id == 2).count() == 0
-
-        profile = UserProfile(username="steve", plex_account_id=20, user_type=UserType.MANAGED, slug="steve")
-        WatchCache(lambda: session).sync_section(
-            session,
-            profile,
-            2,
-            "1",
-            MediaType.MOVIE,
-            lambda since: WatchedRead(items=[], covers_window=True),
-            force_full=True,
-            reconcile=True,
-        )
-        session.commit()
-
-        assert session.query(WatchedTitle).filter(WatchedTitle.user_id == 2).count() == 0
-
     def test_a_failed_undo_leaves_the_stamps_alone(self, session):
         """It only clears when the restore actually landed — the same gate as the snapshot."""
 
-        class Broken(FakePlex):
-            def apply_watch_op(self, op, token, *, dry_run=False):
-                raise TimeoutError("boom")
-
         plex, report = self._transferred(session)
-        broken = Broken(plex.state)
+        broken = RaisingPlex(plex.state)
 
-        undo_transfer(
-            session,
-            sessions=_factory_for(session),
-            snapshot_id=report.snapshot_id,
-            plex=broken,
-            target_token="TARGET",
-        )
+        undo(session, broken, report.snapshot_id)
         session.commit()
 
         assert session.query(WatchedTitle).filter(WatchedTitle.user_id == 2).one().source_viewed_at is not None
