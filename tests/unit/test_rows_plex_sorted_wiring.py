@@ -121,7 +121,6 @@ class TestDeliveringASharedRow:
             [watcher_a, watcher_b],
             {},
             {},
-            {},
             UserRunReport(username="x", slug="shared_gems"),
             "shared_gems",
         )

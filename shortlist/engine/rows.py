@@ -4537,7 +4537,6 @@ def run_shared(
     spec: RowSpec,
     users: list[UserProfile],
     seed_index: dict[int, int],
-    library_index: dict[MediaType, dict[int, int]],
     stored_labels: dict[str, str],
     report,
     order_work: list[tuple] | None = None,
@@ -4558,9 +4557,7 @@ def run_shared(
     user_report = UserRunReport(username=f"Shared · {spec.slug}", slug=slug)
     report.users.append(user_report)
     try:
-        agg = _shared_row(
-            ctx, spec, users, seed_index, library_index, stored_labels, user_report, slug, order_work, on_first_row
-        )
+        agg = _shared_row(ctx, spec, users, seed_index, stored_labels, user_report, slug, order_work, on_first_row)
     except Exception as e:  # one shared row's failure never stops the next (rule 6 resume-safety)
         user_report.status = "error"
         user_report.error = describe_error(e)
@@ -4581,7 +4578,6 @@ def _shared_row(
     spec: RowSpec,
     users: list[UserProfile],
     seed_index: dict[int, int],
-    library_index: dict[MediaType, dict[int, int]],
     stored_labels: dict[str, str],
     user_report: UserRunReport,
     slug: str,

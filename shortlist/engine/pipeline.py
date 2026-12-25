@@ -985,7 +985,6 @@ def _deliver_phase(
             spec,
             users,
             seed_index,
-            library_index,
             stored_labels,
             report,
             order_work,
