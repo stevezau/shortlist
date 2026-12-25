@@ -59,7 +59,8 @@ All notable changes to this project are documented here. This project follows
 - Stopping a run now stops it sending requests. With Overseerr chosen but not connected, wanted titles wait in the Requests inbox.
 - A **Your requests** row is left as it was when Overseerr, Radarr or Sonarr can't be read, and no longer shows titles Shortlist added itself or another person's titles. A newer pending season no longer hides one that has arrived.
 - Radarr, Sonarr and Overseerr addresses with a username and password now work, and a mistyped address or port gives a clear message.
-- When MDBList is down or out of daily lookups, the run says so and uses TMDB ratings where it can.
+- When MDBList is down, rows are ordered by TMDB ratings and only titles it has already rated are requested. When its daily lookups run out, both use TMDB ratings. The run says so.
+- An AI model list that can't be read now shows **Couldn't list models**. Claude no longer offers a built-in list in its place.
 - Blocking a movie no longer blocks the show with the same TMDB number. Rows of people who have blocked a title rebuild once.
 - A film and its remake now count as two titles, a title rotated out of a row no longer comes straight back, and picks for new people respect excluded genres and what they have watched.
 - Excluded genres now apply to titles only Trakt suggested, genre avoidance weighs recent watches more and no longer marks film genres because of TV watching, and a pick's reason names only genres it really shares.
