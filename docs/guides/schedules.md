@@ -53,6 +53,10 @@ Runs as **Resumed after a restart**. It happens once. Runs you started by hand a
 hours old are not resumed, and shared rows rebuild on the next full run. Schedule your auto-updater
 for after your rows finish.
 
+A run can also restart after it built rows and before it put them on Home. Shortlist then updates
+everyone's share filters and shows those people's rows, for any run that wrote to Plex. This is
+**Show rows a restart left hidden** on Jobs. If a share filter can't be written, nothing is shown.
+
 ### Writing a custom schedule
 
 Every **Custom** schedule box in Shortlist (a row's schedule, and the watch-history, user-sync and
