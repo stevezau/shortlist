@@ -11,10 +11,10 @@ from loguru import logger
 
 from shortlist.engine import delivery
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.delivery import deliver_rows, row_marker, sweep_broken_rows
-from shortlist.engine.models import EngineConfig, MediaType
+from shortlist.engine.delivery import deliver_rows, remove_row, row_marker, sweep_broken_rows
+from shortlist.engine.models import CollectionDiff, EngineConfig, MediaType, RowSpec, UserProfile, UserType
 from tests.conftest import make_profile
-from tests.unit.delivery_support import _section, movies, picks, shows  # noqa: F401
+from tests.unit.delivery_support import _labelling_plex_mock, _section, movies, picks, shows  # noqa: F401
 
 
 class TestSweepBrokenRows:
@@ -28,7 +28,6 @@ class TestSweepBrokenRows:
 
     def _plex(self, movies: MagicMock, shows: MagicMock, *collections: MagicMock) -> MagicMock:
         plex = MagicMock(spec=PlexClient)
-        plex.fetch_items.return_value = ([], [])
         plex.sections.return_value = [movies, shows]
         movies.collections.return_value = [c for c in collections if c.section is movies]
         shows.collections.return_value = [c for c in collections if c.section is shows]
@@ -348,16 +347,19 @@ class TestAnUnlabelledRowIsNeverLeftBehind:
     Create and label must therefore succeed together, or delivery deletes the row itself.
     """
 
-    def test_a_failure_to_label_deletes_the_row_it_just_created(self, engine_config: EngineConfig):
+    def _plex(self, created: MagicMock) -> MagicMock:
         movies = _section("Movies", "movie", 1)
-        created = MagicMock()
         plex = MagicMock(spec=PlexClient)
-        plex.fetch_items.return_value = ([], [])
         plex.sections.return_value = [movies]
         plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
         plex.find_owned_collections.return_value = []
         plex.matches_section.return_value = True
         plex.create_collection.return_value = created
+        return _labelling_plex_mock(plex)
+
+    def test_a_failure_to_label_deletes_the_row_it_just_created(self, engine_config: EngineConfig):
+        created = MagicMock()
+        plex = self._plex(created)
         plex.stored_label.side_effect = RuntimeError("PMS timed out")
 
         with pytest.raises(RuntimeError, match="PMS timed out"):
@@ -369,16 +371,9 @@ class TestAnUnlabelledRowIsNeverLeftBehind:
         """The owner needs to know the LABEL write failed — that is the actionable fault. The log says what
         is left on Plex, why the delete failed (never its message, which can carry a token) and that the
         sweep removes it."""
-        movies = _section("Movies", "movie", 1)
         created = MagicMock(ratingKey=4321)
         created.delete.side_effect = RuntimeError("(500) internal_server_error; http://pms?X-Plex-Token=secret")
-        plex = MagicMock(spec=PlexClient)
-        plex.fetch_items.return_value = ([], [])
-        plex.sections.return_value = [movies]
-        plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
-        plex.find_owned_collections.return_value = []
-        plex.matches_section.return_value = True
-        plex.create_collection.return_value = created
+        plex = self._plex(created)
         plex.stored_label.side_effect = RuntimeError("label write failed")
 
         records: list = []
@@ -411,12 +406,10 @@ class TestARowSharingItsTagWithOthers:
 
     def _plex(self, movies: MagicMock, shows: MagicMock) -> MagicMock:
         plex = MagicMock(spec=PlexClient)
-        plex.fetch_items.return_value = ([], [])
         plex.sections.return_value = [movies, shows]
         plex.sections_by_type.return_value = {MediaType.MOVIE: movies, MediaType.SHOW: shows}
         plex.matches_section.return_value = True
-        plex.stored_label.return_value = "Shortlist_sarah"
-        return plex
+        return _labelling_plex_mock(plex)
 
     def test_a_row_without_the_marker_is_rebuilt_not_renamed(self, engine_config: EngineConfig, movies, shows):
         legacy = MagicMock()
@@ -444,7 +437,6 @@ class TestFindThisRowsCollection:
 
     def _plex(self, matches_section: bool = True) -> MagicMock:
         plex = MagicMock(spec=PlexClient)
-        plex.fetch_items.return_value = ([], [])
         plex.matches_section.return_value = matches_section
         return plex
 
@@ -596,7 +588,6 @@ class TestTheSweepRemovesSharedTagRows:
 
     def _plex(self, movies: MagicMock, shows: MagicMock, *collections: MagicMock) -> MagicMock:
         plex = MagicMock(spec=PlexClient)
-        plex.fetch_items.return_value = ([], [])
         plex.sections.return_value = [movies, shows]
         plex.matches_section.return_value = True  # correctly typed: only the TAG is wrong
         movies.collections.return_value = [c for c in collections if c.section is movies]
@@ -662,7 +653,6 @@ class TestRemoveRowCollections:
         keep = MagicMock(title="💎 Hidden Gems" + row_marker(100))
         drop = MagicMock(title="✨ Picked for You" + row_marker(100))
         plex = MagicMock(spec=PlexClient)
-        plex.fetch_items.return_value = ([], [])
         plex.sections.return_value = [movies]
         plex.find_owned_collections.side_effect = lambda section, label: [keep, drop]
 
@@ -679,7 +669,6 @@ class TestRemoveRowCollections:
         m = MagicMock(title="🔥 Popular" + row_marker(0))
         s = MagicMock(title="🔥 Popular" + row_marker(0))
         plex = MagicMock(spec=PlexClient)
-        plex.fetch_items.return_value = ([], [])
         plex.sections.return_value = [movies, shows]
         plex.find_owned_collections.side_effect = lambda section, label: [m] if section is movies else [s]
 
@@ -697,7 +686,6 @@ class TestRemoveRowCollections:
 
         c = MagicMock(title="✨ Picked for You" + row_marker(100))
         plex = MagicMock(spec=PlexClient)
-        plex.fetch_items.return_value = ([], [])
         plex.sections.return_value = [movies]
         plex.find_owned_collections.side_effect = lambda section, label: [c]
 
@@ -709,6 +697,36 @@ class TestRemoveRowCollections:
         plex.delete_owned_collection.assert_not_called()
 
 
+def _remove_row_plex(collections: list) -> tuple[MagicMock, list, list[str]]:
+    """A one-library server holding `collections`: the client, its sections and the titles deleted."""
+    deleted: list[str] = []
+    section = SimpleNamespace(title="Movies", key="1", type="movie")
+    plex = MagicMock()
+    plex.sections_by_type.return_value = {"movie": section}
+    plex.find_owned_collections.return_value = collections
+    plex.delete_owned_collection.side_effect = lambda c, prefix: deleted.append(c.title)
+    return plex, [section], deleted
+
+
+def _remove_row_titles(titles: list[str]) -> tuple[MagicMock, list, list[str]]:
+    return _remove_row_plex([SimpleNamespace(title=t) for t in titles])
+
+
+def _remove(plex, sections, template, delivered_keys=None, fallback_name: str = "") -> CollectionDiff:
+    diff = CollectionDiff()
+    remove_row(
+        plex,
+        UserProfile(username="sarah", plex_account_id=100, user_type=UserType.SHARED, slug="sarah"),
+        EngineConfig(),
+        RowSpec(slug="because", name_template=template, size=5, fallback_name=fallback_name),
+        dry_run=False,
+        diff=diff,
+        sections=sections,
+        delivered_keys=delivered_keys,
+    )
+    return diff
+
+
 class TestMutingNeverDeletesADifferentRow:
     """`remove_row` matches a muted row's collection by its rendered title — and per-person rows share
     ONE label, told apart by title alone.
@@ -717,36 +735,10 @@ class TestMutingNeverDeletesADifferentRow:
     title would find whatever else is titled that: the user's live default row, or a cold-start row.
     """
 
-    def _plex(self, titles: list[str]):
-        deleted: list[str] = []
-        section = SimpleNamespace(title="Movies", key="1", type="movie")
-        plex = MagicMock()
-        plex.sections_by_type.return_value = {"movie": section}
-        plex.find_owned_collections.return_value = [SimpleNamespace(title=t) for t in titles]
-        plex.delete_owned_collection.side_effect = lambda c, prefix: deleted.append(c.title)
-        return plex, [section], deleted
-
-    def _remove(self, plex, sections, template, delivered_keys=None):
-        from shortlist.engine.delivery import remove_row
-        from shortlist.engine.models import CollectionDiff, RowSpec, UserProfile, UserType
-
-        diff = CollectionDiff()
-        remove_row(
-            plex,
-            UserProfile(username="sarah", plex_account_id=100, user_type=UserType.SHARED, slug="sarah"),
-            EngineConfig(),
-            RowSpec(slug="because", name_template=template, size=5),
-            dry_run=False,
-            diff=diff,
-            sections=sections,
-            delivered_keys=delivered_keys,
-        )
-        return diff
-
     def test_a_top_seed_row_leaves_the_live_default_row_alone(self):
-        plex, sections, deleted = self._plex(["✨ Picked for You" + row_marker(100)])
+        plex, sections, deleted = _remove_row_titles(["✨ Picked for You" + row_marker(100)])
 
-        diff = self._remove(plex, sections, "Because you watched {top_seed}")
+        diff = _remove(plex, sections, "Because you watched {top_seed}")
 
         assert deleted == [], "muting a {top_seed} row must not touch the row that happens to hold that title"
         assert diff.deleted == []
@@ -754,9 +746,9 @@ class TestMutingNeverDeletesADifferentRow:
     def test_a_blank_template_is_equally_refused(self):
         """A whitespace-only template renders to no title at all — test the RESULT, not a substring,
         or '   ' slips through and matches a title nobody gave this row."""
-        plex, sections, deleted = self._plex(["✨ Picked for You" + row_marker(100)])
+        plex, sections, deleted = _remove_row_titles(["✨ Picked for You" + row_marker(100)])
 
-        self._remove(plex, sections, "   ")
+        _remove(plex, sections, "   ")
 
         assert deleted == []
 
@@ -764,17 +756,17 @@ class TestMutingNeverDeletesADifferentRow:
         """The guard is per LIBRARY, not once up front: `{library_name}` collapses to the bare default
         only when there is no library name, and here there always is. Guarding globally would stop the
         default row — the one nearly every server has — from ever being un-muted correctly."""
-        plex, sections, deleted = self._plex(["✨ Movies Picked for You" + row_marker(100)])
+        plex, sections, deleted = _remove_row_titles(["✨ Movies Picked for You" + row_marker(100)])
 
-        diff = self._remove(plex, sections, "✨ {library_name} Picked for You")
+        diff = _remove(plex, sections, "✨ {library_name} Picked for You")
 
         assert deleted == ["✨ Movies Picked for You" + row_marker(100)]
         assert diff.deleted == ["✨ Movies Picked for You"]
 
     def test_a_static_titled_row_is_still_removed(self):
-        plex, sections, deleted = self._plex(["Hidden Gems" + row_marker(100)])
+        plex, sections, deleted = _remove_row_titles(["Hidden Gems" + row_marker(100)])
 
-        self._remove(plex, sections, "Hidden Gems")
+        _remove(plex, sections, "Hidden Gems")
 
         assert deleted == ["Hidden Gems" + row_marker(100)]
 
@@ -789,40 +781,14 @@ class TestTheLedgerRemovesAnUnrenderableRow:
     than widening ownership.
     """
 
-    def _plex(self, collections):
-        deleted: list[str] = []
-        section = SimpleNamespace(title="Movies", key="1", type="movie")
-        plex = MagicMock()
-        plex.sections_by_type.return_value = {"movie": section}
-        plex.find_owned_collections.return_value = collections
-        plex.delete_owned_collection.side_effect = lambda c, prefix: deleted.append(c.title)
-        return plex, [section], deleted
-
     def _collection(self, title: str, rating_key: int):
         return SimpleNamespace(title=title, ratingKey=rating_key)
 
-    def _remove(self, plex, sections, template, delivered_keys):
-        from shortlist.engine.delivery import remove_row
-        from shortlist.engine.models import CollectionDiff, RowSpec, UserProfile, UserType
-
-        diff = CollectionDiff()
-        remove_row(
-            plex,
-            UserProfile(username="sarah", plex_account_id=100, user_type=UserType.SHARED, slug="sarah"),
-            EngineConfig(),
-            RowSpec(slug="because", name_template=template, size=5),
-            dry_run=False,
-            diff=diff,
-            sections=sections,
-            delivered_keys=delivered_keys,
-        )
-        return diff
-
     def test_a_top_seed_row_is_removed_by_its_ledger_key(self):
         target = self._collection("Because you watched The Bear" + row_marker(100), 4242)
-        plex, sections, deleted = self._plex([target])
+        plex, sections, deleted = _remove_row_plex([target])
 
-        diff = self._remove(plex, sections, "Because you watched {top_seed}", {"1": 4242})
+        diff = _remove(plex, sections, "Because you watched {top_seed}", {"1": 4242})
 
         assert deleted == ["Because you watched The Bear" + row_marker(100)]
         # The COLLECTION's own title, not the computed one — nothing can be computed here, so only the
@@ -833,24 +799,10 @@ class TestTheLedgerRemovesAnUnrenderableRow:
         """With no picks a `{top_seed}` row renders its FALLBACK name, but a seeded person's collection wears
         "Because you watched X". Matched on the fallback, removal would find nothing of this row's and could
         delete a sibling row that happens to carry that title, so only the ledger may select one."""
-        from shortlist.engine.delivery import remove_row
-        from shortlist.engine.models import CollectionDiff, RowSpec, UserProfile, UserType
-
         sibling = self._collection("Weekend picks" + row_marker(100), 777)
-        plex, sections, deleted = self._plex([sibling])
+        plex, sections, deleted = _remove_row_plex([sibling])
 
-        remove_row(
-            plex,
-            UserProfile(username="sarah", plex_account_id=100, user_type=UserType.SHARED, slug="sarah"),
-            EngineConfig(),
-            RowSpec(
-                slug="because", name_template="Because you watched {top_seed}", size=5, fallback_name="Weekend picks"
-            ),
-            dry_run=False,
-            diff=CollectionDiff(),
-            sections=sections,
-            delivered_keys={},
-        )
+        _remove(plex, sections, "Because you watched {top_seed}", {}, fallback_name="Weekend picks")
 
         assert deleted == []
 
@@ -859,9 +811,9 @@ class TestTheLedgerRemovesAnUnrenderableRow:
         exact collection the title guard exists to protect."""
         other = self._collection("✨ Picked for You" + row_marker(100), 999)
         target = self._collection("Because you watched The Bear" + row_marker(100), 4242)
-        plex, sections, deleted = self._plex([other, target])
+        plex, sections, deleted = _remove_row_plex([other, target])
 
-        self._remove(plex, sections, "Because you watched {top_seed}", {"1": 4242})
+        _remove(plex, sections, "Because you watched {top_seed}", {"1": 4242})
 
         assert deleted == ["Because you watched The Bear" + row_marker(100)]
 
@@ -870,9 +822,9 @@ class TestTheLedgerRemovesAnUnrenderableRow:
         for a collection carrying no key. Treating it as a match would delete every keyless collection
         under this label."""
         keyless = self._collection("✨ Picked for You" + row_marker(100), 0)
-        plex, sections, deleted = self._plex([keyless])
+        plex, sections, deleted = _remove_row_plex([keyless])
 
-        self._remove(plex, sections, "Because you watched {top_seed}", {"1": 0})
+        _remove(plex, sections, "Because you watched {top_seed}", {"1": 0})
 
         assert deleted == []
 
@@ -885,10 +837,10 @@ class TestTheLedgerRemovesAnUnrenderableRow:
         and logged it as an ordinary removal.
         """
         live_default = self._collection("✨ Picked for You" + row_marker(100), 4242)
-        plex, sections, deleted = self._plex([live_default])
+        plex, sections, deleted = _remove_row_plex([live_default])
 
         # A static-titled row being removed, carrying a stale key that now names the default row.
-        self._remove(plex, sections, "Hidden Gems", {"1": 4242})
+        _remove(plex, sections, "Hidden Gems", {"1": 4242})
 
         assert deleted == [], "a stale ledger key deleted a different row that titles perfectly well"
 
@@ -896,8 +848,8 @@ class TestTheLedgerRemovesAnUnrenderableRow:
         """Keys are per section. A row's copy in Movies must not be matched by the key of its copy in
         TV, or narrowing a row to one library would delete the wrong side of it."""
         target = self._collection("Because you watched The Bear", 4242)
-        plex, sections, deleted = self._plex([target])
+        plex, sections, deleted = _remove_row_plex([target])
 
-        self._remove(plex, sections, "Because you watched {top_seed}", {"77": 4242})
+        _remove(plex, sections, "Because you watched {top_seed}", {"77": 4242})
 
         assert deleted == []

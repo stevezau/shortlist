@@ -275,32 +275,24 @@ class TestSwitchingWhoSorts:
         assert diff.created is True
 
     def test_a_dry_run_switch_is_logged(self, engine_config, movies, shows):
-        from loguru import logger
-
         plex, profile = _plex(movies, shows), make_profile()
         _with_existing(plex, _existing(profile, smart=False), movies)
-        lines: list[str] = []
-        sink = logger.add(lambda m: lines.append(str(m)), level="INFO")
-        try:
-            deliver_rows(plex, profile, picks(), engine_config, _spec(), dry_run=True, order_work=[])
-        finally:
-            logger.remove(sink)
+
+        lines = _log_lines(
+            lambda: deliver_rows(plex, profile, picks(), engine_config, _spec(), dry_run=True, order_work=[])
+        )
 
         assert any("would rebuild" in line and "so Plex sorts it" in line for line in lines), lines
 
     def test_a_dry_run_switch_to_shortlist_names_shortlist(self, engine_config, movies, shows):
-        from loguru import logger
-
         plex, profile = _plex(movies, shows), make_profile()
         _with_existing(plex, _existing(profile, smart=True), movies)
-        lines: list[str] = []
-        sink = logger.add(lambda m: lines.append(str(m)), level="INFO")
-        try:
-            deliver_rows(
+
+        lines = _log_lines(
+            lambda: deliver_rows(
                 plex, profile, picks(), engine_config, _spec(sorted_by="shortlist"), dry_run=True, order_work=[]
             )
-        finally:
-            logger.remove(sink)
+        )
 
         assert any("would rebuild" in line and "so Shortlist sorts it" in line for line in lines), lines
 

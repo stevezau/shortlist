@@ -42,12 +42,10 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
 
     def _plex(self, movies, shows):
         plex = MagicMock(spec=PlexClient)
-        plex.fetch_items.return_value = ([], [])
         plex.sections.return_value = [movies, shows]
         plex.sections_by_type.return_value = {MediaType.MOVIE: movies, MediaType.SHOW: shows}
         plex.find_owned_collections.return_value = []
         plex.matches_section.return_value = True
-        plex.fetch_items.return_value = ([], [])
         return _labelling_plex_mock(plex)
 
     def _existing(self, profile, raiser):
