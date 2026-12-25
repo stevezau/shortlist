@@ -4025,7 +4025,15 @@ POST   /api/runs/{id}/cancel
 DELETE /api/runs
 ```
 
-- `GET /api/runs` is newest first, and `before_id` pages backwards. Every run carries `privacy`: `{can_see_others, unreadable_filters, filters_not_enforced}`, the accounts that run found able to see other people's rows, whose filter Plex cannot read, or whose filter Plex is not applying. `privacy` is null when the run did not measure it, and always for a dry run. Each of the last two lists is null when that check did not run and `[]` when it found nothing. A finding never changes `status`.
+- `GET /api/runs` is newest first, and `before_id` pages backwards. Every run carries `privacy`: `{can_see_others, unreadable_filters, filters_not_enforced, unchecked, write_failed, left_alone}`, each a list of account names:
+  - `can_see_others`: can see other people's rows, and Plex refuses hide rules for the account.
+  - `unreadable_filters`: Plex cannot read the account's share filter.
+  - `filters_not_enforced`: Plex is not applying the filter Shortlist wrote.
+  - `unchecked`: has a Restriction Profile the run could not check.
+  - `write_failed`: the share-filter write failed.
+  - `left_alone`: you chose not to manage this account's sharing, so it sees every row.
+
+  `privacy` is null when the run did not measure it, and always for a dry run. Every list except `can_see_others` is null when the run did not record it and `[]` when it found nothing. A finding never changes `status`.
 - `GET /api/runs/{id}`: each user carries `status`, `error`, `reason` (why a `skipped` user built nothing), `has_trace`, and `cost`.
 - `cost` is that person's timing and token spend for this run, `null` on a run recorded before this was measured (render it as "not recorded"). When present it is `{setup_ms, rows: {row_slug: {duration_ms, blocked_ms}}, pools: [{label, tokens, exa_searches, duration_ms, rows}]}`.
   - `setup_ms` and `pools` are the person's shared spend (history fetch and candidate gather), repeated on every row.
