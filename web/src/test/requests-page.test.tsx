@@ -1364,6 +1364,17 @@ describe("RequestsPage", () => {
     expect(screen.getByText(/because they watched Futurama/i)).toBeTruthy();
   });
 
+  it("names a templated row without showing its placeholders", async () => {
+    listRequests.mockResolvedValue([
+      candidate({
+        why: [{ user: "Sarah", row: "✨ {library_name} Picked for {user}", seed: "", source: "trakt" }],
+      }),
+    ]);
+    renderPage();
+
+    expect(await screen.findByText("✨ Picked for Sarah")).toBeTruthy();
+  });
+
   it("collapses a long why-list to a few reasons with an expander", async () => {
     const why = Array.from({ length: 6 }, (_, i) => ({
       user: `person${i}`,

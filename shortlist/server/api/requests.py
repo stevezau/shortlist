@@ -57,7 +57,7 @@ def _tmdb_failure_level(error: Exception) -> str:
 
 class RequestWhyOut(PassthroughModel):
     user: str  # whose taste surfaced it
-    row: str  # the row that wanted it (the name the user sees)
+    row: str  # the row that wanted it; its name may still hold placeholders such as {library_name}
     seed: str  # the history title behind it ("because you watched …"); "" for seedless sources
     source: str  # the candidate source that produced it
 
