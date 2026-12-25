@@ -57,7 +57,7 @@ def box(sessions: sessionmaker, tmp_path: Path) -> SecretBox:
         store.set("notify.webhook.enabled", True)
         store.set("notify.webhook.url", "http://hook.invalid/x")
         store.set("notify.webhook.events", ["update.available"])
-        session.add(Server(name="Home", machine_id="m1", url="http://pms:32400", token_enc="x", owner_account_id=1))
+        session.add(Server(machine_id="m1", url="http://pms:32400", owner_account_id=1))
         session.add(User(id=1, plex_account_id=100, username="sarah", slug="sarah", user_type="shared"))
         session.commit()
     return box
