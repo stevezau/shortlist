@@ -134,7 +134,7 @@ season is hidden, never deleted. "This season" means the same season with a reco
 than the window is wide. Comparing the year instead was wrong for a moving date such as Diwali.
 
 **Sweep deletes, share-filter writes, trims, demotions, orphan deletes and cleared verifications are audited as they
-happen** (`EngineContext.on_write` → `run_persistence.WriteRecorder`), so a pass that raises or a process that is
+happen** (`EngineContext.on_write` → `write_audit.WriteRecorder`), so a pass that raises or a process that is
 killed keeps the record. Group-label writes and what was verified and flushed are read off the report at the end:
 by `persist_report` for a run, and by `_audit_runless_pass` for a job that persists none, which commits before any
 check that can raise (rule 10).
