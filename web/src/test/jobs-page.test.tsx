@@ -281,6 +281,17 @@ describe("JobsPage — sync users and watch history", () => {
     }
   });
 
+  it("reads the jobs again when the stream comes back", async () => {
+    renderPage();
+    await screen.findByTestId("job-sync.users");
+    emitSse("hello", {});
+    const reads = getJobCatalog.mock.calls.length;
+
+    emitSse("hello", {});
+
+    await waitFor(() => expect(getJobCatalog.mock.calls.length).toBeGreaterThan(reads));
+  });
+
   it("says when a schedule change was not saved, and tries the same value again", async () => {
     putSettings.mockRejectedValueOnce(new Error("refused")).mockResolvedValue({});
     renderPage();

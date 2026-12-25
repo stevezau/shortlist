@@ -227,8 +227,6 @@ describe("ImpactReport", () => {
     expect(when).toHaveAttribute("title", longDateTime(watch.watched_at!));
     expect(when.getAttribute("title")).toContain(String(new Date(watch.watched_at!).getFullYear()));
     expect(screen.queryByText("1h ago")).toBeNull();
-    // Counts, labelled — never "3 of 6". They are two different sets (watched-in-window vs
-    // delivered-in-window), so a fraction makes "4 of 0" reachable when delivery paused.
     // Counts, labelled — never "3 of 6". Two different sets (watched-in-window vs
     // delivered-in-window), so a fraction makes "4 of 0" reachable when delivery paused.
     // "delivered", not "sent": the Requests card uses "sent" for Sonarr asks on this same page.
