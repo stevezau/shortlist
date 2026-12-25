@@ -226,6 +226,7 @@ def collect_requests(
     ledger = RequestLedger(titles=[], complete=True)
     by_plex = {p.plex_account_id: p for p in people}
     seerr_plex, chosen = seerr_identity(people, {})
+    listed: frozenset[int] | None = None  # the accounts Overseerr lists; None until its user list is read
     seerr_client = seerr or (SeerrClient(sources.overseerr) if sources.overseerr else None)
     # (media, tmdb id, person) -> pattern -> title. Pattern "" holds in every requests row the person
     # has; any other only in the rows using that pattern.
@@ -269,6 +270,8 @@ def collect_requests(
         try:
             live = seerr_client.user_identities()
             plex_ids = {uid: identity["plex_id"] for uid, identity in live.items()}
+            # A Seerr with an admin has at least one user, so an empty list is a broken read.
+            listed = frozenset(plex_ids) or None
             ledger.seerr_identity_seen = unverified_identities(people, live)
             people, mismatched = verify_chosen(people, live)
             by_plex = {p.plex_account_id: p for p in people}
@@ -312,9 +315,8 @@ def collect_requests(
     for kind, client, pending in arr_reads:
         try:
             tags, items = pending.result()
-            owners, problems = _tag_owners(
-                tags, people, by_plex, seerr_plex, seerr_client is not None, sources, patterns
-            )
+            seerr_users = _SeerrUsers(seerr_client is not None, listed, seerr_plex, chosen)
+            owners, problems = _tag_owners(tags, people, by_plex, seerr_users, sources, patterns)
             tagged, matches, unmatched = _tagged_titles(kind, items, tags, owners, sources)
         except Exception as e:
             # The walk is in here too: a record it cannot read is a source that was not read.
@@ -503,12 +505,42 @@ class _TagOwner(NamedTuple):
     ambiguous: bool = False
 
 
+class _SeerrUsers(NamedTuple):
+    """What is known about Overseerr's accounts when a tag starting with a number is read."""
+
+    connected: bool
+    listed: frozenset[int] | None  # None when the user list was not read
+    plex: dict[int, int | None]  # ``seerr_identity``'s map: chosen accounts over Overseerr's own plexId
+    chosen: dict[int, int | None]
+
+    @property
+    def unread(self) -> bool:
+        return self.connected and self.listed is None
+
+
+def _pattern_claimants(
+    label: str, patterns: frozenset[str], people: list[UserProfile]
+) -> tuple[dict[int, UserProfile], tuple[str, ...]]:
+    """Who the rows' own tag patterns render this label for, and which patterns did.
+
+    Every pattern, not the first that fits: ``req-{username}`` and ``req-{name}`` can render one tag for two
+    different people, and whichever sorted first would take the other's request.
+    """
+    claimants: dict[int, UserProfile] = {}
+    matched: list[str] = []
+    for pattern in sorted(patterns):
+        hits = pattern_matches(label, pattern, people)
+        if hits:
+            matched.append(pattern)
+            claimants.update((p.plex_account_id, p) for p in hits)
+    return claimants, tuple(matched)
+
+
 def _tag_owners(
     tags: dict[int, str],
     people: list[UserProfile],
     by_plex: dict[int, UserProfile],
-    seerr_plex: dict[int, int | None],
-    seerr_connected: bool,
+    seerr: _SeerrUsers,
     sources: RequestSources,
     patterns: frozenset[str],
 ) -> tuple[dict[int, _TagOwner], list[str]]:
@@ -523,7 +555,7 @@ def _tag_owners(
     for tag_id, label in tags.items():
         uid = parse_requester_tag(label)
         if (
-            seerr_connected
+            seerr.connected
             and uid is not None
             and sources.exclude_seerr_user_id
             and uid == sources.exclude_seerr_user_id
@@ -543,42 +575,45 @@ def _tag_owners(
             holders = override[_norm(label)]
             chosen_for = {p.plex_account_id for p in people if uid and p.seerr_user_id == uid}
             # The same holds for an account Overseerr matched to someone else by plexId.
-            matched_plex_id = seerr_plex.get(uid) if uid is not None else None
+            matched_plex_id = seerr.plex.get(uid) if uid is not None else None
             auto_matched = by_plex.get(matched_plex_id) if matched_plex_id is not None else None
             ambiguous = (
                 len(holders) > 1
                 or bool(chosen_for - {holders[0].plex_account_id})
                 or (auto_matched is not None and auto_matched.plex_account_id != holders[0].plex_account_id)
             )
-            owner_of[tag_id] = _TagOwner(None if ambiguous else holders[0], "override", ("",), ambiguous)
+            # With the user list unread, the number may be someone else's account and nothing can say so.
+            # Only the holder's own chosen account settles it.
+            unchecked = uid is not None and seerr.unread and holders[0].seerr_user_id != uid
+            person = None if ambiguous or unchecked else holders[0]
+            owner_of[tag_id] = _TagOwner(person, "override", ("",), ambiguous)
             continue
-        if uid is not None:
-            # The number is a Seerr user id, meaningful only through Seerr's user list — the name
-            # after it is whatever the person was called when the tag was made, never a key.
-            if not seerr_connected:
-                if not warned_seerr:
-                    problems.append(
-                        "Overseerr requester tags were found in Radarr/Sonarr, but Overseerr isn't connected, "
-                        "so they can't be traced to a person"
-                    )
-                    warned_seerr = True
-                continue
-            plex_id = seerr_plex.get(uid)
-            person = by_plex.get(plex_id) if plex_id is not None else None
+        claimants, matched = _pattern_claimants(label, patterns, people)
+        only = next(iter(claimants.values())) if len(claimants) == 1 else None
+        by_pattern = _TagOwner(only, "pattern", matched, len(claimants) > 1)
+        if uid is None:
+            if claimants:
+                owner_of[tag_id] = by_pattern
+            continue
+        # The number is a Seerr user id, meaningful only through Seerr's user list — the name after it is
+        # whatever the person was called when the tag was made, never a key. A pattern can render the same
+        # shape (``{name}`` for "2 Dads"), so both readings are weighed.
+        has_account = uid in seerr.chosen or uid in (seerr.listed or ())
+        plex_id = seerr.plex.get(uid)
+        person = by_plex.get(plex_id) if plex_id is not None else None
+        agrees = person is not None and set(claimants) == {person.plex_account_id}
+        if claimants and has_account and not agrees:
+            owner_of[tag_id] = _TagOwner(None, "overseerr", ("",), True)
+        elif claimants and (not seerr.connected or not (has_account or seerr.unread)):
+            owner_of[tag_id] = by_pattern
+        elif seerr.connected:
             owner_of[tag_id] = _TagOwner(person, "overseerr", ("",))
-            continue
-        # Every pattern, not the first that fits: `req-{username}` and `req-{name}` can render one tag
-        # for two different people, and whichever sorted first would take the other's request.
-        claimants: dict[int, UserProfile] = {}
-        matched: list[str] = []
-        for pattern in sorted(patterns):
-            hits = pattern_matches(label, pattern, people)
-            if hits:
-                matched.append(pattern)
-                claimants.update((p.plex_account_id, p) for p in hits)
-        if matched:
-            only = next(iter(claimants.values())) if len(claimants) == 1 else None
-            owner_of[tag_id] = _TagOwner(only, "pattern", tuple(matched), len(claimants) > 1)
+        elif not warned_seerr:
+            problems.append(
+                "Overseerr requester tags were found in Radarr/Sonarr, but Overseerr isn't connected, "
+                "so they can't be traced to a person"
+            )
+            warned_seerr = True
     return owner_of, problems
 
 
