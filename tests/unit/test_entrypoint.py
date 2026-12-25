@@ -26,6 +26,8 @@ ENTRYPOINT = Path(__file__).resolve().parents[2] / "docker" / "entrypoint.sh"
 
 #: Docker's default `docker stop` grace before it SIGKILLs.
 DOCKER_STOP_GRACE_S = 10
+#: How long the lifespan shutdown waits for the playback listener (`wait_for` in server/main.py).
+LISTENER_SHUTDOWN_S = 5
 
 
 def _uvicorn_launches() -> list[str]:
@@ -46,7 +48,10 @@ class TestEveryLaunchBoundsTheGracefulShutdown:
 
         assert launches, "found no uvicorn launch in the entrypoint — the parse is out of date"
         for launch in launches:
-            assert "--timeout-graceful-shutdown" in launch, launch
+            timeout = re.search(r"--timeout-graceful-shutdown[ =](\d+)", launch)
+            assert timeout, launch
+            # A stuck connection, then the listener's own wait, must both fit before Docker's SIGKILL.
+            assert int(timeout.group(1)) + LISTENER_SHUTDOWN_S < DOCKER_STOP_GRACE_S, launch
 
 
 def _free_port() -> int:
