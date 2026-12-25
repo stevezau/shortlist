@@ -13,8 +13,7 @@ from loguru import logger
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.models import HoldFilter, MediaType, MissingTitle
 
-# The leading words of every hold's inbox reason; `requests.QUEUE_REASON_PREFIXES` carries them so a
-# held title classifies as a queue note, never as a failed send.
+# The leading words of every hold's inbox reason, which `held_by` reads back out of a stored note.
 HOLD_REASON_PREFIX = "held by your request filter"
 
 

@@ -88,6 +88,7 @@ class TestARealFailureOutlivesAThresholdReason:
                 vote_count=500,
                 demand=2,
                 detail=detail,
+                send_failed="HTTP" in detail,  # the two failures here; the rest are threshold notes
             )
             report = RunReport(started_at=datetime.now(UTC), dry_run=False, requests=RequestReport(queued=[title]))
             with sessions() as session:

@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import ast
-import inspect
-import textwrap
 from collections import Counter
 from dataclasses import replace
 from types import SimpleNamespace
@@ -26,7 +23,7 @@ from shortlist.engine.models import (
 from shortlist.engine.request_holds import held_by
 from shortlist.engine.requests import Refusal, SendSetup, _auto_eligible
 from shortlist.server.db.models import RequestCandidate
-from shortlist.server.services.run_persistence import _is_failure_detail, persist_request_queue
+from shortlist.server.services.run_persistence import persist_request_queue
 
 
 def _report(
@@ -355,7 +352,8 @@ class TestWhatALaterRunKeeps:
         ],
     )
     def test_the_stored_reason(self, app_sessions: sessionmaker, first, second, kept):
-        row = self._persist_twice(app_sessions, _title(1, detail=first), _title(1, detail=second))
+        titles = (_title(1, detail=d, send_failed="HTTP" in d) for d in (first, second))  # the failures; rest are notes
+        row = self._persist_twice(app_sessions, *titles)
         assert row.detail == kept
 
     def test_a_blank_language_imdb_id_and_row_keep_the_stored_values(self, app_sessions: sessionmaker):
@@ -377,16 +375,10 @@ class TestWhatALaterRunKeeps:
 
 
 class TestEveryQueueReasonIsAThresholdNotAFailure:
-    """`_is_failure_detail` classifies a stored `detail` by its leading words, so a queue reason that starts
-    with none of `QUEUE_REASON_PREFIXES` is recorded as a request that FAILED, and then outlives the
-    threshold note that should have replaced it."""
+    """A title held back from auto-send carries a note, never a failed send: a failed send outlives the notes of
+    later runs."""
 
-    def test_every_queue_reason_the_gate_can_emit_classifies_as_a_threshold(self):
-        """Each way `_auto_eligible` holds a title back, produced by running it, so a reason built any way counts.
-
-        The assignments to `reason` are counted from its source: a new way to hold a title fails here until
-        it has a case.
-        """
+    def test_no_reason_the_gate_holds_a_title_for_is_a_failed_send(self):
         radarr, sonarr = ArrTarget("http://radarr", "k", 1, "/m"), ArrTarget("http://sonarr", "k", 1, "/t")
         seerr = SeerrTarget("http://seerr", "k")
         arr = RequestConfig(auto_send=True, radarr=radarr, sonarr=sonarr, auto_min_demand=1, auto_min_rating=0.0)
@@ -414,17 +406,10 @@ class TestEveryQueueReasonIsAThresholdNotAFailure:
         for cfg, title, extra in cases:
             eligible, held_back = _auto_eligible(cfg, [replace(title)], Counter(), **extra)
             assert not eligible, (cfg, extra)
+            assert not held_back[0].send_failed, held_back[0].detail
             reasons.append(held_back[0].detail)
 
-        tree = ast.parse(textwrap.dedent(inspect.getsource(_auto_eligible)))
-        ways = [
-            2 if isinstance(node.value, ast.IfExp) else 1
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "reason" for t in node.targets)
-        ]
-        assert len(set(reasons)) == len(reasons) == sum(ways), reasons
-        for text in reasons:
-            assert not _is_failure_detail(text), f"{text!r} reads as a send failure"
+        assert len(set(reasons)) == len(reasons), "each case holds for its own reason"
         # Only the owner's request filter is named to the inbox as a hold.
         assert [held_by(text) for text in reasons if held_by(text)] == ["genre Music"]
 

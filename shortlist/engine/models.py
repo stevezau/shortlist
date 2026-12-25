@@ -1393,8 +1393,8 @@ class MissingTitle:
     # Why this title is not on the server yet — either a real send failure ("Sonarr GET …/lookup
     # returned HTTP 503"), so a FAILED auto-send is queued back to the inbox with the reason visible
     # instead of vanishing and silently retrying every night, OR the threshold that kept it waiting
-    # ("rated below 7.5, your minimum for automatic sending"). Both answer the inbox's one question; a failure detail
-    # outranks a threshold one when merging (`run_persistence._is_failure_detail`).
+    # ("rated below 7.5, your minimum for automatic sending"). Both answer the inbox's one question; `send_failed`
+    # says which, and a failure outranks a note when merging (`run_persistence._refresh_pending`).
     detail: str = ""
     # A show's resolved TheTVDB id, cached once (Sonarr keys on TVDB) so the arr-presence check and
     # the eventual send don't each pay a separate TMDB lookup. None until resolved / for movies.
@@ -1409,6 +1409,8 @@ class MissingTitle:
     # True when the title sits on Sonarr/Radarr's import-exclusion list (from a past delete): it's
     # surfaced for the owner but never auto-sent, since the Arr would refuse it until un-excluded.
     excluded: bool = False
+    # True when `detail` is a send that was attempted and failed (`RequestOutcome.send_failed`).
+    send_failed: bool = False
 
     @property
     def key(self) -> TitleKey:
@@ -1446,6 +1448,14 @@ class RequestOutcome:
     # straight to the series/movie page: Sonarr has no id-based URL, only `/series/<slug>`. None when
     # the arr didn't resolve it (error) or for a source that doesn't report one.
     arr_slug: str | None = None
+    #: The app, or the connection to it, failed this send, so ``detail`` is worth keeping until one succeeds. False
+    #: for a skip of ours (nothing to send to, held back before anything went). Set for the statuses that can only
+    #: mean that; a ``skipped_not_sent`` the app caused passes it in.
+    send_failed: bool = False
+
+    def __post_init__(self) -> None:
+        if self.status in ("error", "skipped_refused", "skipped_not_found"):
+            self.send_failed = True
 
     @property
     def key(self) -> TitleKey:
