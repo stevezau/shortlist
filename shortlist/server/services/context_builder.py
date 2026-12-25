@@ -89,6 +89,7 @@ from shortlist.server.services.connection_checks import app_address
 from shortlist.server.services.delivery_snapshots import current_pick_ids
 from shortlist.server.services.group_codes import claim_group_code
 from shortlist.server.services.linked_server import SWITCH_SERVERS_HELP, linked_server
+from shortlist.server.services.person_row_overrides import base_row_values, stored_override_values
 from shortlist.server.services.pick_history import DbPickHistory
 from shortlist.server.services.plex_reachability import explained
 from shortlist.server.services.poster_service import load_upload, make_studio
@@ -1155,13 +1156,8 @@ class ContextBuilder:
             slug = slug_by_id.get(row.collection_id)
             if slug is None:
                 continue
-            out.setdefault(row.user_id, {})[slug] = RowOverride(
-                muted=row.muted,
-                size=row.row_size,
-                recent_count=row.recent_count,
-                favourite_count=row.favourite_count,
-                older_count=row.older_count,
-            )
+            values = stored_override_values(row)
+            out.setdefault(row.user_id, {})[slug] = RowOverride(size=values.pop("row_size"), **values)
         return out
 
     @staticmethod
@@ -1361,7 +1357,7 @@ class ContextBuilder:
                     # (row.name_template / row.size) — that's what the wizard and Settings edit — so
                     # they stay in sync; other rows use their own.
                     name_template="" if is_default else (collection.name_template or collection.name),
-                    size=int(store.get("row.size")) if is_default else collection.size,
+                    size=base_row_values(collection, store)["row_size"],
                     media=collection.media,
                     shared=shared,
                     audience=audience,

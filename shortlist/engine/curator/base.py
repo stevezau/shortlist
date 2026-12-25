@@ -130,7 +130,7 @@ class Curator(Protocol):
         ...
 
 
-def taste_summary(profile: UserProfile, max_titles: int = 20) -> str:
+def taste_summary(profile: UserProfile, max_titles: int = RECENT_TITLES_MAX) -> str:
     """Compact history summary for the prompt. Titles+years only — no PII.
 
     Distinct titles: a show's episodes collapse to the one show, so a binge of 20 episodes counts
