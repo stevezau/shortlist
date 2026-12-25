@@ -94,15 +94,17 @@ class TestCurateSettingsCleared:
     def _seed_and_replay(tmp_path: Path) -> tuple[int, int]:
         from sqlalchemy.orm import Session
 
-        from shortlist.server.db.models import Collection, User
+        from shortlist.server.db.models import Collection, Setting, User
         from shortlist.server.settings_store import SettingsStore
 
         run_migrations(tmp_path)  # full schema at head
         with disposing_engine(make_engine(tmp_path)) as engine, Session(engine) as session:
             store = SettingsStore(session)
-            store.set("curator.prompt_tone", "adventurous")
-            store.set("curator.prompt_guidance", "be bold")
-            store.set("curator.prompt_template", "tpl")
+            # Retired keys, which the store now refuses to write.
+            session.add_all(
+                Setting(key=f"curator.prompt_{name}", value={"v": value})
+                for name, value in (("tone", "adventurous"), ("guidance", "be bold"), ("template", "tpl"))
+            )
             store.set("candidates.sources", ["tmdb_similar", "llm_library", "llm_web"])
             store.set("curator.provider", "anthropic")  # a real, untouched setting
             user = User(

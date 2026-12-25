@@ -202,6 +202,8 @@ def _sync_owner(
     # account that carried the flag before an owner transfer keeps badging the owner for a state
     # that cannot exist.
     user.manage_sharing = True
+    # Nothing else can: the owner is in neither the roster loop nor the departure sweep.
+    _mark_present(user)
     return "updated"
 
 
@@ -219,6 +221,19 @@ class _RosterChanges:
     departed: list[str] = field(default_factory=list)
     #: {slug -> previous display name} for everyone whose `{user}` name moved.
     renamed: dict[str, str] = field(default_factory=dict)
+
+
+def _mark_present(user: User) -> None:
+    """This account is on the server now, so it has neither left nor is it filed away."""
+    # Re-DERIVED every sync, never latched: plex.tv lists them (or they own the server). A re-invite, a
+    # re-link back, or a roster blip that slipped past the sweep's guards therefore heals itself instead of
+    # leaving a permanent "gone" badge on a present account.
+    user.departed_at = None
+    # `removed_at` too. It is the owner's INTENT, so it is not re-derived lightly — but the intent was "file
+    # away someone who is gone", and they are not gone. Left latched, a re-invited person is absent from
+    # `/api/users` for ever with no field able to restore them: the list filters on it, and DELETE 409s because
+    # they are no longer departed.
+    user.removed_at = None
 
 
 def _save_roster(
@@ -262,15 +277,7 @@ def _save_roster(
             # Refreshed every sync so a rename in Tautulli follows through — but `nickname`
             # (the owner's own choice) is never touched, so an override always survives.
             user.friendly_name = friendly_names.get(r.id, user.friendly_name)
-            # Re-DERIVED every sync, never latched: plex.tv lists them, so they have not left.
-            # A re-invite (or a roster blip that slipped past the guards below) therefore heals
-            # itself here instead of leaving a permanent "gone" badge on a present account.
-            user.departed_at = None
-            # `removed_at` too. It is the owner's INTENT, so it is not re-derived lightly — but the
-            # intent was "file away someone who is gone", and they are not gone. Left latched, a
-            # re-invited person is absent from `/api/users` for ever with no field able to restore
-            # them: the list filters on it, and DELETE now 409s because they are no longer departed.
-            user.removed_at = None
+            _mark_present(user)
             changes.updated += 1
         progress(i)
 
