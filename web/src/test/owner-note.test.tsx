@@ -138,9 +138,8 @@ describe("OwnerNote", () => {
     } as NotificationsPage);
     const { client } = renderIn(<OwnerNote />);
 
-    // The note is also up while the answer is loading, so wait for the answer before looking.
     await waitFor(() => expect(client.getQueryState(queryKeys.notifications)?.status).toBe("success"));
-    expect(screen.getByText(/you.ll see every person.s row/i)).toBeInTheDocument();
+    expect(await screen.findByText(/you.ll see every person.s row/i)).toBeInTheDocument();
   });
 
   it("stays hidden once the server confirms its own id was dismissed", async () => {
@@ -148,13 +147,25 @@ describe("OwnerNote", () => {
       notifications: [],
       dismissed: [OWNER_SHELF_NOTE_ID],
     } as NotificationsPage);
+    const { client } = renderIn(<OwnerNote />);
+
+    // Nothing shows while the answer is loading either, so wait for the answer before looking.
+    await waitFor(() => expect(client.getQueryState(queryKeys.notifications)?.status).toBe("success"));
+    expect(screen.queryByText(/you.ll see every person.s row/i)).not.toBeInTheDocument();
+  });
+
+  it("waits to hear whether it was dismissed before showing", () => {
+    getNotifications.mockReturnValue(new Promise(() => {}));
     renderIn(<OwnerNote />);
 
-    await waitFor(() =>
-      expect(
-        screen.queryByText(/you.ll see every person.s row/i),
-      ).not.toBeInTheDocument(),
-    );
+    expect(screen.queryByText(/you.ll see every person.s row/i)).not.toBeInTheDocument();
+  });
+
+  it("still shows when the dismissals could not be read", async () => {
+    getNotifications.mockRejectedValue(new Error("boom"));
+    renderIn(<OwnerNote />);
+
+    expect(await screen.findByText(/you.ll see every person.s row/i)).toBeInTheDocument();
   });
 
   it("stays visible when the dismissal fails, rather than pretending it saved", async () => {
@@ -167,7 +178,7 @@ describe("OwnerNote", () => {
       await screen.findByRole("button", { name: /don.t show this again/i }),
     );
 
-    expect(await screen.findByText(/Couldn.t save that/i)).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t dismiss this note. Try again.");
     // One write at a time: sent together, the failed first save would not have stopped the second.
     expect(dismissNotification).toHaveBeenCalledTimes(1);
     expect(

@@ -1,6 +1,7 @@
 import { TriangleAlert, X } from "lucide-react";
 import { Link } from "react-router";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
 import { useNotifications } from "@/lib/queries";
 import { OWNER_SHELF_NOTE_ID, useRetireOwnerNotices } from "@/lib/use-retire-owner-notices";
@@ -31,7 +32,8 @@ export function OwnerNote({ className }: { className?: string }) {
   // Hidden only once the server CONFIRMS the dismissal. Hiding on click would be quicker but would
   // also hide it when the write failed, leaving the owner believing they had silenced something that
   // will be back next reload.
-  if (notifications.data?.dismissed?.includes(OWNER_SHELF_NOTE_ID)) return null;
+  // Not before the answer either, or a dismissed note flashes on every load. A failed read shows it.
+  if (notifications.isPending || notifications.data?.dismissed?.includes(OWNER_SHELF_NOTE_ID)) return null;
 
   return (
     <div
@@ -87,10 +89,7 @@ export function OwnerNote({ className }: { className?: string }) {
         </div>
 
         {dismiss.isError && (
-          <p className="text-xs text-destructive-text">
-            Couldn&rsquo;t save that. The note will be back on the next reload.
-            Try again.
-          </p>
+          <MutationAlert error={dismiss.error} lead="Couldn’t dismiss this note." fallback="Try again." className="text-xs" />
         )}
       </div>
     </div>
