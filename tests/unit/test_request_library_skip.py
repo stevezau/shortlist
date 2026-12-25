@@ -63,7 +63,9 @@ class _FakePolicy:
 
     def __init__(self, rows: list[tuple[RowSpec, list[tuple[list, list[Candidate] | None]]]], sections: list):
         self.ctx = SimpleNamespace(delivery_sections=sections, write_lock=threading.Lock())
-        self.user = SimpleNamespace(slug="sarah", username="sarah", request_tag="", display_name="Sarah")
+        self.user = SimpleNamespace(
+            slug="sarah", username="sarah", request_tag="", display_name="Sarah", plex_account_id=4242
+        )
         self.cfg = SimpleNamespace(requests=None)
         self.library_index = {}
         self._rows = dict((spec.slug, groups) for spec, groups in rows)
@@ -97,6 +99,14 @@ def _record(rows, sections=(MOVIES, KIDS, SHOWS)) -> dict[str, set]:
 
 
 class TestRecordDemand:
+    def test_each_reason_carries_the_account_that_wanted_the_title(self):
+        demand: dict = {}
+
+        record_demand(_FakePolicy([(_row("r"), [([MOVIES], [_movie(1)])])], [MOVIES]), demand)
+
+        (title,) = demand["r"].values()
+        assert [why.account_id for why in title.why] == [4242]
+
     def test_nothing_skipped_records_everything_even_a_type_the_row_has_no_library_for(self):
         pool = [_movie(1), _show(2)]
         for overrides in (None, RequestOverrides(min_rating=5.0)):

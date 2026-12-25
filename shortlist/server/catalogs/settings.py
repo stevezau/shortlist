@@ -1087,7 +1087,8 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "backup.max_keep",
         "Backups to keep",
-        "Maximum number of automatic Shortlist database backups retained on disk.",
+        "Maximum number of automatic Shortlist database backups retained on disk. The copy made before the latest "
+        "upgrade is kept for 7 days whatever this is.",
         SettingGroup.SYSTEM,
         range=NumericRange(minimum=1, maximum=100, unit="backups"),
     ),

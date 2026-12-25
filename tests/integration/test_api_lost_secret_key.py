@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from shortlist.server.db.models import User
 from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import SECRET_KEYS, SettingsStore, UnreadableSecret
@@ -43,6 +44,18 @@ def test_a_screen_that_needs_the_credential_names_it(client: TestClient, tmp_pat
     _store_under_a_lost_key(client, tmp_path, {"plex.url": "http://pms:32400", "plex.token": "old-token"})
 
     response = client.get("/api/system/owned-collections")
+
+    assert response.status_code == 409, response.text
+    assert "plex.token" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("path", ["/api/users/{sarah}/history", "/api/watching-account/candidates"])
+def test_a_screen_that_reads_plex_off_the_request_thread_names_it_too(client: TestClient, tmp_path: Path, path: str):
+    _store_under_a_lost_key(client, tmp_path, {"plex.url": "http://pms:32400", "plex.token": "old-token"})
+    with client.app.state.sessions() as session:
+        sarah = session.query(User).filter(User.slug == "sarah").one().id
+
+    response = client.get(path.format(sarah=sarah))
 
     assert response.status_code == 409, response.text
     assert "plex.token" in response.json()["detail"]

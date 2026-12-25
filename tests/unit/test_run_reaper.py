@@ -172,7 +172,14 @@ class TestAScheduledRunCutShortIsFinishedOnce:
 
     @staticmethod
     def _seed(
-        client: TestClient, *, trigger="schedule", dry_run=False, hours_ago=1.0, reached=("amy",), promoted=False
+        client: TestClient,
+        *,
+        trigger="schedule",
+        dry_run=False,
+        hours_ago=1.0,
+        reached=("amy",),
+        promoted=False,
+        status="ok",
     ) -> dict:
         from datetime import timedelta
 
@@ -210,7 +217,7 @@ class TestAScheduledRunCutShortIsFinishedOnce:
             session.add(run)
             session.flush()
             for slug in reached:
-                session.add(RunUser(run_id=run.id, user_id=people[slug].id, status="ok"))
+                session.add(RunUser(run_id=run.id, user_id=people[slug].id, status=status))
             session.commit()
             return {"users": {s: u.id for s, u in people.items()}, "rows": {r.slug: r.id for r in rows}}
 
@@ -243,12 +250,14 @@ class TestAScheduledRunCutShortIsFinishedOnce:
         ("seed", "promoted_for"),
         [
             ({}, ["amy"]),
+            ({"status": "cold_start"}, ["amy"]),
+            ({"status": "error"}, None),
             ({"trigger": "manual", "reached": ("amy", "bob")}, ["amy", "bob"]),
             ({"promoted": True}, None),
             ({"dry_run": True}, None),
             ({"reached": ()}, None),
         ],
-        ids=["scheduled", "by-hand", "already-promoted", "dry-run", "nobody-delivered"],
+        ids=["scheduled", "new-person", "failed", "by-hand", "already-promoted", "dry-run", "nobody-delivered"],
     )
     def test_the_rows_it_delivered_and_never_promoted_are_queued_to_be_shown(
         self, tmp_path: Path, started, seed, promoted_for, boot: Callable[[Path], TestClient]

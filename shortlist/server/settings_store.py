@@ -395,7 +395,7 @@ LEGACY_KEYS = {
     "agregarr.apikey",
     # Shelf placement lives on each row (`Collection.hub_anchor`).
     "rows.hub_anchor",
-    # Migration 0124 moved its value to `curator.openai_base_url`.
+    # Migration 0129 moved its value to `curator.openai_base_url`.
     "curator.ollama_url",
     # Written by earlier releases' user sync and read by nothing.
     "report.users_synced_at",

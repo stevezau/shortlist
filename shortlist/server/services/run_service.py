@@ -123,7 +123,9 @@ def unpromoted_by_restart(session: Session, run: Run) -> list[str]:
     if run.dry_run or stats.get(_PROMOTED):
         return []
     delivered = session.query(User.slug).join(RunUser, RunUser.user_id == User.id)
-    return sorted(slug for (slug,) in delivered.filter(RunUser.run_id == run.id, RunUser.status == "ok"))
+    return sorted(
+        slug for (slug,) in delivered.filter(RunUser.run_id == run.id, RunUser.status.in_(("ok", "cold_start")))
+    )
 
 
 def _expected_users(profiles: list[UserProfile]) -> list[dict]:

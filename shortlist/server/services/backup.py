@@ -30,13 +30,15 @@ from shortlist.server.assistant_auth.models import (
 )
 from shortlist.server.auth import API_TOKEN_KEY
 from shortlist.server.db.models import Setting
-from shortlist.server.db.session import ALEMBIC_DIR, script_revisions
+from shortlist.server.db.session import ALEMBIC_DIR, PRE_MIGRATION_LABEL, read_stamp, script_revisions
 from shortlist.server.settings_store import SSO_CONNECTION_KEY
 
 DEFAULT_MAX_BACKUPS = 10
 #: The largest `backup.max_keep` honoured, the same range the settings validator accepts.
 MAX_BACKUPS_CEILING = 100
 BACKUP_SUBDIR = "backups"
+#: How long the database from before the latest upgrade outlasts `backup.max_keep`.
+PRE_UPGRADE_KEPT_FOR = timedelta(days=7)
 #: A backup is written under its final name plus this, and renamed only once complete. The listing and
 #: rotation match `shortlist_*.db`, which never matches it, so an unfinished copy is never a restore point.
 PARTIAL_SUFFIX = ".partial"
@@ -222,8 +224,33 @@ def _stat(path: Path) -> os.stat_result | None:
         return None
 
 
+def _pre_upgrade_copy(backup_dir: Path) -> str | None:
+    """The name of the oldest recent copy taken before the latest upgrade, or None.
+
+    "Latest" is the revision the newest pre-migration copy is stamped at. A retried upgrade copies the same
+    revision again, and only the first of those is sure to be from before any attempt.
+    """
+    since = (datetime.now(UTC) - PRE_UPGRADE_KEPT_FOR).timestamp()
+    recent = []
+    for path in backup_dir.glob(f"shortlist_*_{PRE_MIGRATION_LABEL}.db"):
+        stat = _stat(path)
+        if stat is None or stat.st_mtime < since:
+            continue
+        try:
+            # `immutable` so reading a finished backup cannot leave -wal/-shm files beside it.
+            revision = read_stamp(f"{path.resolve().as_uri()}?mode=ro&immutable=1")
+        except sqlite3.Error as e:
+            logger.warning("could not read backup {} ({})", path.name, e)
+            continue
+        recent.append((stat.st_mtime, path.name, revision))
+    if not recent:
+        return None
+    latest = max(recent)[2]
+    return min(copy for copy in recent if copy[2] == latest)[1]
+
+
 def _rotate(backup_dir: Path, max_keep: int) -> None:
-    """Keep only the most recent `max_keep` backups, delete the rest.
+    """Keep only the most recent `max_keep` backups, delete the rest but `_pre_upgrade_copy`.
 
     Every file is handled independently: `glob` gives a snapshot, and by the time we `stat` or
     `unlink` an entry it may be gone — a concurrent boot rotating the same directory, a manual
@@ -239,7 +266,10 @@ def _rotate(backup_dir: Path, max_keep: int) -> None:
     waiting = pending_restore(backup_dir.parent)
     keep = waiting["backup"] if waiting else None
     backups = sorted((b for b in backup_dir.glob("shortlist_*.db") if b.name != keep), key=_mtime, reverse=True)
+    before_upgrade = _pre_upgrade_copy(backup_dir)
     for old in backups[max_keep:]:
+        if old.name == before_upgrade:
+            continue
         try:
             old.unlink()
         except FileNotFoundError:
