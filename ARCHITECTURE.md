@@ -47,6 +47,8 @@ docs/                 user docs and the GitHub Pages site
 Engine, `shortlist/engine/`:
 
 - `pipeline.py`: runs the stages above for each person and owns the write order.
+- `run_inputs.py`, `indexes.py`: what a run reads before building anything: season, theme and request lists, and
+  which title each library holds. `shelf_order.py`: placing promoted rows on the recommended shelf.
 - `models.py`, `context.py`: the dataclasses (seeds, candidates, picks, run reports) and the run context.
 - `history.py`, `watch_replica.py`: the watched set per person; moving one account's watch state to another.
 - `candidates.py`: pools TMDB, Trakt and AI web-search titles and tags each with its seed.
@@ -62,9 +64,12 @@ Engine, `shortlist/engine/`:
 - `watchlist_row.py`: the "From your watchlist" row, read from each person's Seerr watchlist.
 - `ledger_rows.py`: what those two rows share, turning a person's eligible titles into one library's picks.
 - `delivery.py`: create or update the Plex collection, its sort order, label and poster.
+- `row_titles.py`, `row_targets.py`, `row_posters.py`: what a row is called, which libraries it is built in, and
+  its poster art.
 - `privacy.py`: parse, merge and apply share filters; snapshots and diffs.
 - `group_labels.py`: the group labels on private rows that keep share filters short.
 - `filter_flush.py`: makes the PMS apply the share-filter writes of a pass.
+- `clients/plex_http.py`, `clients/plex_shelf.py`: how PMS calls behave, and planning the recommended shelf.
 - `curator/`: LLM providers behind one interface (`anthropic.py`, `openai.py`, `openai_compatible.py`,
   `google.py`, `null.py`).
 - `clients/`: thin wrappers for the PMS, plex.tv, TMDB, Tautulli, Radarr and Sonarr, Seerr, Trakt, MDBList and search.
@@ -74,7 +79,9 @@ Server, `shortlist/server/`:
 - `main.py`: app factory; serves the built SPA from `web/dist` and registers the `/api` routers.
 - `api/`: one router module per area (users, collections, runs, settings, setup and so on).
 - `services/`: the logic behind the routes. `run_service.py` adapts the engine and emits SSE events;
-  `jobs.py` is the durable job queue, and `convergence.py` the ordered job that carries each edit to Plex.
+  `jobs.py` is the durable job queue (`job_catalog.py` lists every kind), and `convergence.py` the ordered job
+  that carries each edit to Plex. `run_persistence.py` saves a run; `write_audit.py`, `pick_outcomes.py` and
+  `retention.py` record its writes, credit watches and prune what has aged out.
 - `db/`: `models.py`, the session factory and Alembic migrations in `db/alembic/versions/`.
 - `scheduler.py`: APScheduler cron triggers (each job's built-in cron, plus a cron on each row).
 - `schedule_defaults.py`: those built-in crons (`DEFAULT_CRONS`), importable without loading APScheduler.

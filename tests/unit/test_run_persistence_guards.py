@@ -8,7 +8,7 @@ import pytest
 
 from shortlist.engine.models import MediaType, MissingTitle, RequestWhy, RunReport, UserRunReport
 from shortlist.server.db.models import Event, PickRow, Run, RunLogLine, RunSharedRow, RunUser, User
-from shortlist.server.services import run_persistence
+from shortlist.server.services import pick_outcomes, retention, run_persistence
 
 
 @pytest.fixture
@@ -69,7 +69,7 @@ def test_deleting_runs_takes_their_records_and_keeps_picks(sessions, which: str,
         session.commit()
 
     with sessions() as session:
-        gone = run_persistence.delete_runs(session, [ids[0]] if which == "one" else None)
+        gone = retention.delete_runs(session, [ids[0]] if which == "one" else None)
         session.commit()
 
         assert gone == len(ids) - left
@@ -82,7 +82,7 @@ def test_deleting_runs_takes_their_records_and_keeps_picks(sessions, which: str,
 @pytest.mark.parametrize(("age", "withdrawn"), [(0, ["Kept"]), (1, [])], ids=["at-the-cutoff", "past-it"])
 def test_only_a_credit_inside_the_window_is_withdrawn(sessions, age: int, withdrawn: list[str]):
     now = datetime.now(UTC)
-    watched = now - timedelta(days=run_persistence.UNWATCH_WITHDRAW_DAYS, seconds=age)
+    watched = now - timedelta(days=pick_outcomes.UNWATCH_WITHDRAW_DAYS, seconds=age)
     with sessions() as session:
         session.add(
             PickRow(user_id=1, tmdb_id=5, media_type="movie", rating_key=1, rank=1, title="Kept", watched_at=watched)
@@ -91,4 +91,4 @@ def test_only_a_credit_inside_the_window_is_withdrawn(sessions, age: int, withdr
 
         user = session.get(User, 1)
 
-        assert run_persistence._withdraw_unwatched(session, user, {}, set(), now=now) == withdrawn
+        assert pick_outcomes._withdraw_unwatched(session, user, {}, set(), now=now) == withdrawn

@@ -1012,7 +1012,7 @@ class TestSyncWatched:
             s.flush()
             # In her row, and the collection is still on Plex (the ledger entry): a pick is only
             # creditable while the person could actually have been looking at it
-            # (`run_persistence.live_pick_ids`).
+            # (`pick_outcomes.live_pick_ids`).
             s.add(Delivery(collection_slug=DEFAULT_SLUG, user_slug="sarah", library_key="1", rating_key=7))
             s.add(
                 PickRow(
@@ -1406,7 +1406,7 @@ class TestSyncWatched:
         from datetime import timedelta
 
         from shortlist.engine.models import WatchedItem
-        from shortlist.server.services.run_persistence import reconcile_watched
+        from shortlist.server.services.pick_outcomes import reconcile_watched
 
         with seeded_sessions() as session:
             user = session.query(User).one()

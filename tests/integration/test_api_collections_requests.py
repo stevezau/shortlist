@@ -162,7 +162,7 @@ class TestRowEffectiveness:
         (migration 0040). Both the count and the list it links to then stop claiming that run —
         the alternative is a tile that counts history nobody can open."""
         from shortlist.server.db.models import Run
-        from shortlist.server.services.run_persistence import prune_runs
+        from shortlist.server.services.retention import prune_runs
 
         self._picks(client, "picked", [(1, 40, True, "Movies")])
         self._picks(client, "picked", [(2, 20, False, "Movies")])

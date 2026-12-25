@@ -10,19 +10,17 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine.clients.plex_pms import ShelfWriteError
+from shortlist.engine import indexes
+from shortlist.engine.clients.plex_shelf import ShelfWriteError
 from shortlist.engine.clients.tmdb import NullCache
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import (
-    render_row_name,
-    resolve_row_template,
-    row_marker,
-)
+from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import (
     MediaType,
     RowSpec,
 )
 from shortlist.engine.pipeline import _promote_phase
+from shortlist.engine.row_titles import render_row_name, resolve_row_template
 from tests.conftest import make_profile, make_watched, plextv_user
 from tests.log_support import captured_messages
 from tests.plex_doubles import placement
@@ -523,7 +521,7 @@ class TestLibraryScoping:
         scanned: list[str] = []
         ctx.plex.build_library_index.side_effect = lambda sec: scanned.append(str(sec.key)) or {}
 
-        pipeline_mod.build_indexes(ctx, [make_profile("sarah", account_id=100)], [movies, sports, shows])
+        indexes.build_indexes(ctx, [make_profile("sarah", account_id=100)], [movies, sports, shows])
 
         assert scanned == ["1"]  # Movies only — Sports and TV Shows never read
         assert [str(s.key) for s in ctx.delivery_sections] == ["1"]
@@ -545,7 +543,7 @@ class TestLibraryScoping:
         scanned: list[str] = []
         ctx.plex.build_library_index.side_effect = lambda sec: scanned.append(str(sec.key)) or {}
 
-        pipeline_mod.build_indexes(ctx, [], [movies, sports])
+        indexes.build_indexes(ctx, [], [movies, sports])
 
         assert [str(s.key) for s in ctx.delivery_sections] == ["1"]  # the shelf phase has a library
         assert scanned == []  # and not one item was read
@@ -560,7 +558,7 @@ class TestLibraryScoping:
         scanned: list[str] = []
         ctx.plex.build_library_index.side_effect = lambda sec: scanned.append(str(sec.key)) or {}
 
-        pipeline_mod.build_indexes(ctx, [make_profile("sarah", account_id=100)], [movies, shows])
+        indexes.build_indexes(ctx, [make_profile("sarah", account_id=100)], [movies, shows])
 
         assert sorted(scanned) == ["1", "2"]
 
@@ -650,11 +648,11 @@ class TestLibraryIndexCache:
         """
         cache = DictCache()
         section = MagicMock(key="1", title="Movies")
-        pipeline_mod._library_index(self._ctx_with_genres(cache), section)  # dial off
+        indexes._library_index(self._ctx_with_genres(cache), section)  # dial off
 
         counts: Counter[str] = Counter()
         ctx_on = self._ctx_with_genres(cache)
-        pipeline_mod._library_index(ctx_on, section, counts)
+        indexes._library_index(ctx_on, section, counts)
 
         assert counts == Counter({"Drama": 3}), "the dial-on run inherited an empty tally"
         assert ctx_on.plex.build_library_index.call_count == 1, "it should have re-scanned"
@@ -662,11 +660,11 @@ class TestLibraryIndexCache:
     def test_a_cached_tally_is_served_without_re_scanning(self):
         cache = DictCache()
         section = MagicMock(key="1", title="Movies")
-        pipeline_mod._library_index(self._ctx_with_genres(cache), section, Counter())
+        indexes._library_index(self._ctx_with_genres(cache), section, Counter())
 
         counts: Counter[str] = Counter()
         ctx_second = self._ctx_with_genres(cache)
-        pipeline_mod._library_index(ctx_second, section, counts)
+        indexes._library_index(ctx_second, section, counts)
 
         assert counts == Counter({"Drama": 3})
         assert ctx_second.plex.build_library_index.call_count == 0, "a tallied entry must hit"
@@ -680,51 +678,51 @@ class TestLibraryIndexCache:
         """
         cache = DictCache()
         section = MagicMock(key="1", title="Movies")
-        pipeline_mod._library_index(self._ctx_with_genres(cache, genres={}), section, Counter())
+        indexes._library_index(self._ctx_with_genres(cache, genres={}), section, Counter())
 
         ctx_second = self._ctx_with_genres(cache, genres={})
-        pipeline_mod._library_index(ctx_second, section, Counter())
+        indexes._library_index(ctx_second, section, Counter())
 
         assert ctx_second.plex.build_library_index.call_count == 0, "an empty tally re-scanned for ever"
 
     def test_a_tallied_entry_still_serves_a_run_that_does_not_want_genres(self):
         cache = DictCache()
         section = MagicMock(key="1", title="Movies")
-        pipeline_mod._library_index(self._ctx_with_genres(cache), section, Counter())
+        indexes._library_index(self._ctx_with_genres(cache), section, Counter())
 
         ctx_second = self._ctx_with_genres(cache)
-        assert pipeline_mod._library_index(ctx_second, section) == {42: 1}
+        assert indexes._library_index(ctx_second, section) == {42: 1}
         assert ctx_second.plex.build_library_index.call_count == 0
 
     def test_unchanged_library_serves_the_cached_index_without_re_scanning(self):
         ctx = self._ctx(DictCache())
         section = MagicMock(key="1", title="Movies")
-        first = pipeline_mod._library_index(ctx, section)
-        second = pipeline_mod._library_index(ctx, section)
+        first = indexes._library_index(ctx, section)
+        second = indexes._library_index(ctx, section)
         assert first == second == {42: 1}
         assert ctx.plex.build_library_index.call_count == 1  # second run served from cache
 
     def test_a_changed_signature_re_scans(self):
         ctx = self._ctx(DictCache())
         section = MagicMock(key="1", title="Movies")
-        pipeline_mod._library_index(ctx, section)
+        indexes._library_index(ctx, section)
         ctx.plex.section_signature.return_value = "101:200"  # a title was added/removed/edited
-        pipeline_mod._library_index(ctx, section)
+        indexes._library_index(ctx, section)
         assert ctx.plex.build_library_index.call_count == 2
 
     def test_nullcache_always_scans(self):
         ctx = self._ctx(NullCache())
         section = MagicMock(key="1", title="Movies")
-        pipeline_mod._library_index(ctx, section)
-        pipeline_mod._library_index(ctx, section)
+        indexes._library_index(ctx, section)
+        indexes._library_index(ctx, section)
         assert ctx.plex.build_library_index.call_count == 2
 
     def test_a_missing_signature_disables_the_cache(self):
         ctx = self._ctx(DictCache())
         ctx.plex.section_signature.return_value = None  # neither totalSize nor updatedAt available
         section = MagicMock(key="1", title="Movies")
-        pipeline_mod._library_index(ctx, section)
-        pipeline_mod._library_index(ctx, section)
+        indexes._library_index(ctx, section)
+        indexes._library_index(ctx, section)
         assert ctx.plex.build_library_index.call_count == 2
 
 
@@ -749,9 +747,9 @@ class TestShelfSequenceIsTotal:
     )
     def test_every_row_is_placed_exactly_once_behind_exactly_one_marker(self, rows):
 
-        from shortlist.engine.clients.plex_pms import ANCHOR_KINDS, TOP
+        from shortlist.engine.clients.plex_shelf import ANCHOR_KINDS, TOP
         from shortlist.engine.models import HubAnchor
-        from shortlist.engine.pipeline import _shelf_sequence
+        from shortlist.engine.shelf_order import _shelf_sequence
 
         specs, keys = [], {}
         for n, (slug, kind, target) in enumerate(rows):
@@ -791,7 +789,7 @@ class TestShelfOrderFailureIsAudited:
         """
         from types import SimpleNamespace
 
-        from shortlist.engine.pipeline import _apply_placement
+        from shortlist.engine.shelf_order import _apply_placement
 
         ctx = placement_ctx(lambda *a, **k: (_ for _ in ()).throw(RuntimeError("plex 500")))
         report = run_report()
@@ -811,7 +809,7 @@ class TestShelfOrderFailureIsAudited:
     def test_the_failure_record_carries_the_move_count_or_says_it_is_unknown(self, error, moves):
         from types import SimpleNamespace
 
-        from shortlist.engine.pipeline import _apply_placement
+        from shortlist.engine.shelf_order import _apply_placement
 
         def fail(*args, **kwargs):
             raise error from RuntimeError("boom")
@@ -834,7 +832,7 @@ class TestShelfOrderFailureIsAudited:
         """
         from types import SimpleNamespace
 
-        from shortlist.engine.pipeline import _apply_placement
+        from shortlist.engine.shelf_order import _apply_placement
 
         result = placement(anchor="top", moved=[], repositioned=3, skipped=False, verified=True)
         ctx = placement_ctx(lambda *a, **k: result)
@@ -850,7 +848,7 @@ class TestShelfOrderFailureIsAudited:
         production failure this whole change exists to fix. It was unaudited for the same reason."""
         from types import SimpleNamespace
 
-        from shortlist.engine.pipeline import _apply_placement
+        from shortlist.engine.shelf_order import _apply_placement
 
         result = placement(anchor="top", moved=[], repositioned=9, skipped=False, verified=False)
         ctx = placement_ctx(lambda *a, **k: result)
@@ -866,7 +864,7 @@ class TestShelfOrderFailureIsAudited:
         a nightly "we changed nothing" and the contention detector counts its own noise."""
         from types import SimpleNamespace
 
-        from shortlist.engine.pipeline import _apply_placement
+        from shortlist.engine.shelf_order import _apply_placement
 
         result = placement(anchor="top", moved=[], repositioned=0, skipped=True, reason="already in place")
         ctx = placement_ctx(lambda *a, **k: result)
@@ -891,7 +889,7 @@ class TestShelfSequence:
 
     def _seq(self, specs, keys):
 
-        from shortlist.engine.pipeline import _shelf_sequence
+        from shortlist.engine.shelf_order import _shelf_sequence
 
         report = run_report()
         return _shelf_sequence(specs, "1", keys, "Movies", {s.slug: s.slug for s in specs}, report), report
@@ -1188,7 +1186,7 @@ class TestAFailedOrderingNeverLogsTheToken:
     def test_a_hub_ordering_failure_is_logged_and_recorded_redacted(self):
         from types import SimpleNamespace
 
-        from shortlist.engine.pipeline import _apply_placement
+        from shortlist.engine.shelf_order import _apply_placement
 
         def boom(*args, **kwargs):
             raise RuntimeError(self.LEAKY)

@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
+from shortlist.engine import run_inputs
 from shortlist.engine.context import EngineContext
 from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import (
@@ -219,7 +220,7 @@ class TestTheRow:
 
     def test_the_theme_is_read_once_for_the_whole_run(self, ctx):
         ctx.config.rows = [theme_row()]
-        with patch.object(pipeline_mod, "load_theme", wraps=load_theme) as loaded:
+        with patch.object(run_inputs, "load_theme", wraps=load_theme) as loaded:
             pipeline_mod.run(ctx, _people())
 
         assert loaded.call_count == 1
@@ -237,7 +238,7 @@ class TestTheRow:
         row = SimpleNamespace(title="Twist endings" + row_marker(100), ratingKey=5151, labels=[])
         ctx.plex.find_owned_collections.side_effect = lambda section, label: [row] if label == "shortlist_sarah" else []
         ctx.config.rows = [theme_row(), RowSpec(slug="plain", name_template="Plain picks", size=5, media="movie")]
-        with patch.object(pipeline_mod, "load_theme", side_effect=RuntimeError("TMDB 503")):
+        with patch.object(run_inputs, "load_theme", side_effect=RuntimeError("TMDB 503")):
             report = pipeline_mod.run(ctx, _people())
 
         assert _picks(report, "sarah", "ai-twists") == []
@@ -412,7 +413,7 @@ class TestAnAiRowNeverRequests:
             ids = {**loaded.titles.ids, MediaType.MOVIE: loaded.titles.ids[MediaType.MOVIE] | {77}}
             return dataclasses.replace(loaded, titles=dataclasses.replace(loaded.titles, ids=ids))
 
-        monkeypatch.setattr(pipeline_mod, "load_theme", keeps_the_unowned_title)
+        monkeypatch.setattr(run_inputs, "load_theme", keeps_the_unowned_title)
 
         def spy(cfg, tmdb, demand, *, dry_run, already_handled=None, **kw):
             captured["demand"] = demand
@@ -446,7 +447,7 @@ class TestOtherRowsClaimAThemedTitle:
         return FakePlex(), deleted
 
     def test_the_themed_row_claims_its_filled_title(self):
-        from shortlist.engine.delivery import titles_other_rows_build
+        from shortlist.engine.row_targets import titles_other_rows_build
 
         movies = SimpleNamespace(key="1", title="Movies", type="movie")
         ai = theme_row(theme_spec(emoji=None, name="Twist endings"), name_template="{theme}", media="both")
@@ -871,7 +872,7 @@ class TestPersonThemes:
             person_themes=(("sarah", shared), ("mike", shared)),
         )
         ctx.config.rows = [row]
-        with patch.object(pipeline_mod, "load_theme", wraps=load_theme) as loaded:
+        with patch.object(run_inputs, "load_theme", wraps=load_theme) as loaded:
             report = pipeline_mod.run(ctx, _people())
 
         assert [call.args[2].slug for call in loaded.call_args_list] == ["solo"]
@@ -891,7 +892,7 @@ class TestPersonThemes:
                 raise RuntimeError("TMDB 503")
             return load_theme(tmdb, plex, theme, index)
 
-        with patch.object(pipeline_mod, "load_theme", side_effect=load):
+        with patch.object(run_inputs, "load_theme", side_effect=load):
             report = pipeline_mod.run(ctx, _people())
 
         assert "bad" in ctx.theme_failures and "good" not in ctx.theme_failures
@@ -899,7 +900,7 @@ class TestPersonThemes:
         assert {p.tmdb_id for p in _picks(report, "mike", "ai-twists")} == {30, 31}
 
     def test_people_over_the_cap_build_from_the_rows_own_theme_not_a_frozen_row(self, ctx, monkeypatch):
-        monkeypatch.setattr(pipeline_mod, "_MAX_PERSON_THEMES", 1)
+        monkeypatch.setattr(run_inputs, "_MAX_PERSON_THEMES", 1)
         self._themes_by_tag(ctx, {"601": [20, 30], "602": [31]})
         sarah_theme, mike_theme = theme_spec(slug="t0", tags=(601,)), theme_spec(slug="t1", tags=(602,))
         base = theme_spec(slug="base", tags=(601,))
@@ -917,7 +918,7 @@ class TestPersonThemes:
         self._themes_by_tag(ctx, {"601": [20, 30], "602": [31]})
         mine, yours = theme_spec(slug="a", tags=(601,)), theme_spec(slug="b", tags=(602,))
         ctx.config.rows = [theme_row(person_themes=(("sarah", mine), ("mike", yours)))]
-        with patch.object(pipeline_mod, "load_theme", wraps=load_theme) as loaded:
+        with patch.object(run_inputs, "load_theme", wraps=load_theme) as loaded:
             pipeline_mod.run(ctx, _people()[:1])
 
         assert [call.args[2].slug for call in loaded.call_args_list] == ["a"]
@@ -926,7 +927,7 @@ class TestPersonThemes:
         self._themes_by_tag(ctx, {"601": [20, 30]})
         mine = theme_spec(slug="a", tags=(601,))
         ctx.config.rows = [theme_row(theme_spec(slug="base", tags=(601,)), person_themes=(("sarah", mine),))]
-        with patch.object(pipeline_mod, "load_theme", wraps=load_theme) as loaded:
+        with patch.object(run_inputs, "load_theme", wraps=load_theme) as loaded:
             pipeline_mod.run(ctx, _people())
 
         assert sorted(call.args[2].slug for call in loaded.call_args_list) == ["a", "base"]
@@ -1087,7 +1088,7 @@ class TestSiblingTitleClaims:
     """An explore row wears a different title for each person, so the title it claims is that person's (#121, #138)."""
 
     def test_a_sibling_claims_the_title_of_the_persons_own_theme(self):
-        from shortlist.engine.delivery import titles_other_rows_build
+        from shortlist.engine.row_targets import titles_other_rows_build
 
         section = SimpleNamespace(key="1", title="Movies", type="movie")
         mine = theme_spec(slug="mine", name="Cosy nights", emoji="")

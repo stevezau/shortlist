@@ -64,7 +64,7 @@ export function namedRowSeeds(media: string): number {
 }
 
 /**
- * The name template the engine renders for this row (`delivery.raw_row_template`): the row's own,
+ * The name template the engine renders for this row (`row_titles.raw_row_template`): the row's own,
  * else — for the default row only — the global `row.name_template`. A new row has no template yet,
  * so its typed name stands in.
  */
@@ -1019,7 +1019,7 @@ function renameFor(
   const seedName = namesASeed(before, ctx);
   // A {top_seed} name reads a Picked for You row straight back as Because you watched, and a shared
   // row has no watch to fill it with: its picks carry no seed (`shared_rows._shared_row`), so
-  // `delivery.render_row_name` renders no name and the row isn't built. The API accepts it all the
+  // `row_titles.render_row_name` renders no name and the row isn't built. The API accepts it all the
   // same. Watch it again keeps it: the engine names that row after a watch too (`row_cadence.title_names_a_watch`
   // ignores rewatch), and rebuilds it nightly.
   const refusesSeed = REFUSES_SEED.has(fill);

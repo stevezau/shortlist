@@ -26,7 +26,7 @@ from shortlist.server.db.models import RunLogLine, iso_utc
 #: loop) never carries it, which is the whole of the scoping.
 _RUN_KEY = "shortlist_run_log"
 
-#: Bound by `plex_pms._TimingHTTPAdapter` on its `PMS SLOW` line. Those were 423 of 457 WARNING/ERROR
+#: Bound by `plex_http._TimingHTTPAdapter` on its `PMS SLOW` line. Those were 423 of 457 WARNING/ERROR
 #: lines on a real server: they are for reading lock-wait in the container log, and on the Runs page
 #: they would bury every warning that matters.
 _TIMING_KEY = "timing"

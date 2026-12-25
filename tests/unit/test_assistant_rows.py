@@ -15,7 +15,7 @@ from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantP
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
 from shortlist.server.db.models import Collection, Event, Server
-from shortlist.server.services.row_editing import CollectionIn
+from shortlist.server.services.row_models import CollectionIn
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import create_schema, disposing_engine

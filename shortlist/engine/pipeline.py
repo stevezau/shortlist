@@ -4,14 +4,11 @@
 sweep unhidable rows, deliver every row UNPROMOTED, merge every share filter, promote, then request.
 Row construction itself lives in ``rows.py``, ``shared_rows.py`` and the ``row_*.py`` modules;
 this module owns only the ordering and the privacy
-guarantees that depend on it.
-"""
+guarantees that depend on it."""
 
 from __future__ import annotations
 
-import json
 import time
-from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -22,29 +19,20 @@ from loguru import logger
 from plexapi.collection import Collection
 
 import shortlist.engine.rows as rows
-from shortlist.engine import filter_flush, group_labels, row_cadence, row_settings, shared_rows
+from shortlist.engine import filter_flush, group_labels, row_cadence, shared_rows
 from shortlist.engine import requests as requests_mod
-from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.clients.http_retry import describe_error, redact
-from shortlist.engine.clients.plex_pms import TOP, ShelfWriteError, section_kind
 from shortlist.engine.clients.plextv import FilterWriteRefused, PlexTvUser
 from shortlist.engine.context import EngineContext, emit
-from shortlist.engine.delivery import (
-    is_name_freeing_helper,
-    render_row_name,
-    resolve_row_template,
-    row_marker,
-    sweep_broken_rows,
-    target_sections,
-)
+from shortlist.engine.delivery import is_name_freeing_helper, row_marker, sweep_broken_rows
 from shortlist.engine.discover_watched import DiscoverWatched, read_discover_watched
+from shortlist.engine.indexes import build_indexes
 from shortlist.engine.marker import log_title
 from shortlist.engine.models import (
     LABEL_PREFIX,
     SHARED_SLUG_PREFIX,
     CollectionDiff,
     EngineConfig,
-    HubAnchor,
     MediaType,
     OrphanDeleted,
     OwnedRow,
@@ -53,7 +41,6 @@ from shortlist.engine.models import (
     RowSpec,
     RowSwept,
     RunReport,
-    ShelfRecord,
     TitleKey,
     UserProfile,
     UserRunReport,
@@ -78,13 +65,20 @@ from shortlist.engine.privacy import (
     voids_owner_restriction,
 )
 from shortlist.engine.request_config import resolve_request_config
-from shortlist.engine.requests_row import collect_requests
-from shortlist.engine.themes import ThemeSpec, load_theme
+from shortlist.engine.row_targets import target_sections
+from shortlist.engine.row_titles import render_row_name, resolve_row_template
+from shortlist.engine.run_inputs import (
+    load_request_ledger,
+    load_season_titles,
+    load_theme_titles,
+    load_watchlist_ledger,
+)
+from shortlist.engine.shelf_order import live_delivered_keys, order_phase
 from shortlist.engine.threads import map_in_context
-from shortlist.engine.watchlist_row import collect_watchlists, distrust_an_all_empty_read
 
 #: How many accounts of one type the filter-enforcement spot-check may try before giving up.
 _ENFORCEMENT_SPOT_CHECK_ATTEMPTS = 3
+
 
 #: Plex takes ~25s to apply a share-filter change (measured, pms_share_filter_boolean_semantics.json), so
 #: an account written more recently than this still shows its OLD filter to a spot-check. Not
@@ -188,10 +182,10 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
     # one-move-per-item ordering never runs inside the serial delivery write-lock and can't stall it.
     order_work: list[tuple] = []
 
-    _load_season_titles(ctx, users, library_index)
-    _load_theme_titles(ctx, users, library_index)
-    _load_request_ledger(ctx, users)
-    _load_watchlist_ledger(ctx, users)
+    load_season_titles(ctx, users, library_index)
+    load_theme_titles(ctx, users, library_index)
+    load_request_ledger(ctx, users)
+    load_watchlist_ledger(ctx, users)
 
     # Deliver every per-person and shared row UNPROMOTED — nothing is on anyone's Home yet.
     to_promote, shared_to_promote = _deliver_phase(
@@ -316,354 +310,6 @@ def _outcome_tally(reports: list[UserRunReport]) -> str:
     ok = _built(reports)
     failed = sum(1 for r in reports if r.status == "error")
     return f"{ok} ok, {failed} failed, {len(reports) - ok - failed} skipped"
-
-
-# The real invalidation is the section SIGNATURE (item count + last-updated + Agregarr trailers): the moment the library
-# changes, the key changes and this is bypassed. This TTL is only a backstop for the rare change the
-# signature can't see (a 1-for-1 swap that doesn't bump updatedAt); 7 days matches the TMDB/Trakt
-# caches — a 1-for-1 swap that never bumps updatedAt is rare enough that a fortnight-scale backstop
-# still self-heals it, and the signature catches every real change immediately regardless.
-INDEX_CACHE_TTL_S = 7 * 24 * 3600
-
-
-def index_cache_key(section_key: object, signature: str) -> str:
-    """The cross-run cache key of one library's index at one change signature."""
-    # v3 key: the payload regained an envelope, this time to carry the genre tally beside the index.
-    # A new prefix makes any older entry a clean miss (re-scan) rather than a parse crash — the same
-    # move v2 made when it dropped the original {"index", "episodes"} envelope.
-    return f"index3:{section_key}:{signature}"
-
-
-def encode_index_entry(index: dict[int, int], genres: Mapping[str, int], *, tallied: bool) -> str:
-    """The cached payload for one library: its index, and the genre tally taken from the same listing.
-
-    ``tallied`` records whether a tally was TAKEN, which is not the same as whether it found anything.
-    """
-    return json.dumps({"index": {str(k): v for k, v in index.items()}, "genres": dict(genres), "tallied": tallied})
-
-
-def decode_index_entry(raw: str) -> tuple[dict[int, int], dict[str, int], bool]:
-    """``(index, genres, tallied)`` from `encode_index_entry`'s payload (JSON keys are strings)."""
-    payload = json.loads(raw)
-    return {int(k): v for k, v in payload["index"].items()}, payload.get("genres", {}), bool(payload.get("tallied"))
-
-
-def _library_index(ctx: EngineContext, section, genre_counts: Counter[str] | None = None) -> dict[int, int]:
-    """This section's ``tmdb_id -> ratingKey`` index — from the cross-run cache when unchanged.
-
-    Keyed on the section + a change signature (item count + last-updated + Agregarr trailers, one small PMS
-    read per section per run, `PlexClient.section_signature`); a signature change
-    (a title added/removed/edited) misses and re-scans. JSON object keys are strings, so tmdb ids
-    round-trip through ``str()``/``int()``. A missing signature or NullCache just always re-scans.
-
-    ``genre_counts``, when given, is also filled with this section's genre tally. It has to ride the
-    CACHE as well as the scan: genres come free from the listing, but only when the listing is
-    actually fetched, and a cache hit fetches nothing — so a cached section would otherwise
-    contribute an empty tally and silently skew the baseline toward whichever libraries happened to
-    miss.
-    """
-    signature = ctx.plex.section_signature(section)
-    cache_key = index_cache_key(section.key, signature) if signature else None
-    if cache_key and (cached := ctx.index_cache.get(cache_key)):
-        cached_index, cached_genres, tallied = decode_index_entry(cached)
-        # A run with the dial OFF writes no tally under this same key. Serving that to a later run
-        # with the dial ON is worse than useless: with every section cached the tally is empty and the
-        # dial silently does nothing, and with only SOME sections re-scanned the baseline becomes
-        # whichever libraries happened to miss — so movie candidates get scored against a TV-only
-        # population and are demoted on arithmetic derived from the wrong library.
-        #
-        # Gated on `tallied`, which records that a tally was TAKEN — not on the tally being non-empty.
-        # Those differ for a real library whose items simply carry no <Genre> children (or whose
-        # `.genres` raises per item, which `build_library_index` suppresses): a full index and an
-        # empty tally. Inferring from emptiness would make such a section miss on every single run,
-        # for ever — a complete `section.all()` walk per run, which is exactly the "thousands of PMS
-        # reads" `build_indexes` avoids. Entries written before this key existed carry no `tallied`,
-        # so they miss once and self-heal.
-        if genre_counts is None or tallied:
-            if genre_counts is not None:
-                genre_counts.update(cached_genres)
-            emit(ctx, section.title, "indexed (cached)", {"items": len(cached_index)})
-            return cached_index
-    emit(ctx, section.title, "indexing", {})
-    section_genres: Counter[str] = Counter()
-    # Only ask for the tally when someone wants it. Passing `genre_counts=` unconditionally would
-    # make the call signature-sensitive for every caller and stub, for a value nobody reads when the
-    # dial is off — an owner who never enables this makes exactly the call they always did.
-    if genre_counts is None:
-        index = ctx.plex.build_library_index(section)
-    else:
-        index = ctx.plex.build_library_index(section, genre_counts=section_genres)
-        genre_counts.update(section_genres)
-    if cache_key:
-        ctx.index_cache.set(
-            cache_key,
-            encode_index_entry(index, section_genres, tallied=genre_counts is not None),
-            INDEX_CACHE_TTL_S,
-        )
-    emit(ctx, section.title, "indexed", {"items": len(index)})
-    return index
-
-
-def build_indexes(
-    ctx: EngineContext, users: list[UserProfile], sections: list
-) -> tuple[dict[int, int], dict[MediaType, dict[int, int]]]:
-    """Build the library indexes a run reads from.
-
-    Three indexes, because they answer different questions.
-
-    Only the libraries the rows actually TARGET are read (their media type + ``library_keys``), so a
-    library no row uses — a Sports library, a music library mis-typed as a show — is never scanned or
-    shown in the activity log. The privacy sweep walks EVERY library independently (it deletes leaking
-    rows regardless of targeting), so narrowing here never weakens hiding.
-
-    `seed_index` (ratingKey -> tmdb_id, across every TARGETED library) turns what a user WATCHED into a
-    TMDB id, and people watch films in "4K Movies" too. It is keyed by ratingKey, not by tmdb_id,
-    because that is the direction it is READ in: the same film in two movie libraries is ONE tmdb id
-    and TWO ratingKeys, so a tmdb-keyed index would keep only the last library scanned — and every
-    watch in the other library would resolve to nothing, leaving that user seedless with an empty row
-    and a run that still reported success. A watch in a library no row targets simply doesn't seed
-    (nothing could be recommended from it anyway).
-
-    `library_index` (per media type) decides what may be RECOMMENDED: a title is deliverable if it
-    lives in ANY library of its type, since a row can target any of them. A pick in no delivery
-    library could never be shown to anyone.
-
-    `ctx.section_index` (per section key) decides WHERE a pick can go: a Plex collection lives in one
-    library and can only hold that library's items (its ratingKeys), so delivering a row into a
-    specific library needs that library's ratingKey for each pick.
-    """
-    seed_index: dict[int, int] = {}
-    library_index: dict[MediaType, dict[int, int]] = {MediaType.MOVIE: {}, MediaType.SHOW: {}}
-    section_index: dict[str, dict[int, int]] = {}
-    # Read only the libraries some row targets (media type + library_keys). Retired rows are included
-    # so a disabled row is still curated/indexed where it lives; the mute/retire CLEANUP scans every
-    # library independently (row_delivery.remove_muted_and_retired), and the leak sweep covers everything else
-    # independently too. A library no row uses (e.g. a Sports library) is skipped entirely.
-    #
-    # The EFFECTIVE specs — per_person_rows() synthesizes the legacy default row when rows aren't
-    # managed, so an unconfigured run still reads every library (it targets them all).
-    wanted_keys = {
-        str(section.key)
-        for spec in (*ctx.config.per_person_rows(), *ctx.config.shared_rows(), *ctx.config.retired_rows)
-        for section in target_sections(sections, spec)
-    }
-    # WHICH libraries rows live in, and WHETHER to walk their contents, are two different questions.
-    # One list for both would leave a run with no users — `engine_run(ctx, [])`, i.e. every
-    # `privacy.sync` — with `delivery_sections = []`, and the shelf-ordering phase would iterate nothing
-    # at all: even with the right rows to move, there would be no libraries to move them in, so a job
-    # could never repair a large server's shelf.
-    # Naming the sections is pure in-memory filtering of a list we already hold; it is the INDEXING
-    # below that costs thousands of PMS reads, and that is what stays gated on there being users.
-    ctx.delivery_sections = [section for section in sections if str(section.key) in wanted_keys]
-    # Only when there is someone to recommend to. The indexes are read only inside run_user, so with
-    # no users they are thousands of PMS reads thrown away, in front of the sweep, on the one path (a
-    # closed gate) where the sweep and merge are the entire point.
-    index_sections = ctx.delivery_sections if users else []
-    # Only tally genres when something will actually read them. An owner who has never turned
-    # genre avoidance on pays nothing — not even the dict churn.
-    want_genres = ctx.config.genre_avoidance > 0
-    for section in index_sections:
-        kind = section_kind(section)
-        index = _library_index(ctx, section, ctx.library_genre_counts[kind] if want_genres else None)
-        seed_index.update({rating_key: tmdb_id for tmdb_id, rating_key in index.items()})
-        # Every library of a deliverable type is both a recommendation source (union) and a possible
-        # delivery target (its own per-section index) — a row picks which ones under library_keys.
-        library_index[kind].update(index)
-        section_index[str(section.key)] = index
-    ctx.section_index = section_index
-    return seed_index, library_index
-
-
-def _load_season_titles(
-    ctx: EngineContext, users: list[UserProfile], library_index: dict[MediaType, dict[int, int]]
-) -> None:
-    """Read, once for the whole run, every season a seasonal row builds for tonight (discussion #124).
-
-    Only seasons a row in this run's scope actually builds — never an out-of-season row's — and only when
-    there is someone to build for: a no-user run (every privacy sync) reads no list at all. A season
-    that cannot be read is recorded, not raised: the rows that need it keep what they have, as a row
-    whose sources are all down does, and every other row still builds.
-    """
-    if not users:
-        return
-    wanted = {
-        spec.season.slug: spec.season
-        for spec in ctx.config.rows
-        if spec.season is not None and ctx.config.should_build(spec)
-    }
-    if not wanted:
-        return
-    catalogue = ctx.config.season_catalogue()
-    for slug, season in wanted.items():
-        catalogued = catalogue.get(slug)
-        if catalogued is None:
-            ctx.season_failures[slug] = "it is not a season this version knows"
-            continue
-        titles = _load_list(
-            lambda catalogued=catalogued: seasons_mod.load_titles(ctx.tmdb, ctx.plex, catalogued, library_index),
-            slug=slug,
-            noun=f"the {season.name} list",
-            failures=ctx.season_failures,
-        )
-        if titles is None:
-            continue
-        ctx.season_titles[slug] = titles
-        _log_title_counts(f"{season.name} list", titles)
-        if titles.missing_collections:
-            logger.info(
-                "{} list: built without {} — not in your library tonight",
-                season.name,
-                ", ".join(f"“{title}”" for title in titles.missing_collections),
-            )
-
-
-def _load_list[T](load: Callable[[], T], *, slug: str, noun: str, failures: dict[str, str]) -> T | None:
-    """One season's or theme's titles, or None with the reason recorded in ``failures`` when they cannot be read."""
-    try:
-        return load()
-    except Exception as e:
-        # Redacted: it reaches the person's saved run error, and a TMDB or Plex error can carry a credential.
-        failures[slug] = describe_error(e)
-        logger.warning("{} could not be read ({}) — its rows keep what they have tonight", noun, type(e).__name__)
-        return None
-
-
-def _log_title_counts(name: str, titles: seasons_mod.SeasonTitles) -> None:
-    logger.info(
-        "{}: {} films and {} shows, {} of them in your libraries",
-        name,
-        len(titles.ids[MediaType.MOVIE]),
-        len(titles.ids[MediaType.SHOW]),
-        sum(len(items) for items in titles.in_library.values()),
-    )
-
-
-_MAX_PERSON_THEMES = 100  # distinct person themes read from TMDB in one run
-
-
-def _someone_uses_row_theme(spec: RowSpec, users: list[UserProfile]) -> bool:
-    """Whether anyone in this run is built from the row's own theme: an explore row gives each person their own
-    and falls back to its theme only for someone without one, so a row whose whole run has one is not read."""
-    if not spec.person_themes:
-        return True
-    own = {slug for slug, _ in spec.person_themes}
-    return any(u.slug not in own and row_settings.wants_row(u, spec) for u in users)
-
-
-def _scope_person_themes(ctx: EngineContext, users: list[UserProfile], wanted: dict[str, ThemeSpec]) -> None:
-    """Trim every row's per-person themes to the people in THIS run, and to the per-run cap.
-
-    A scoped run reads only its own people's themes. Over the cap, a person's theme is dropped from the row for
-    this run, so they build from the row's own theme (read here too): a row that cannot read a theme must not
-    freeze that person, and ordering by roster would freeze the same people every night.
-    """
-    in_run = {u.slug for u in users}
-    read: set[str] = set()
-    for index, spec in enumerate(ctx.config.rows):
-        if not spec.person_themes or not ctx.config.should_build(spec):
-            continue
-        kept: list[tuple[str, ThemeSpec]] = []
-        for user_slug, person_theme in spec.person_themes:
-            if user_slug not in in_run:
-                continue
-            if person_theme.slug not in wanted and person_theme.slug not in read:
-                if len(read) >= _MAX_PERSON_THEMES:
-                    logger.warning(
-                        "person theme {} not read: over the per-run cap of {}; they build from the row's theme",
-                        person_theme.name,
-                        _MAX_PERSON_THEMES,
-                    )
-                    if spec.theme:
-                        wanted[spec.theme.slug] = spec.theme
-                    continue
-                read.add(person_theme.slug)
-            kept.append((user_slug, person_theme))
-        ctx.config.rows[index] = replace(spec, person_themes=tuple(kept))
-
-
-def _person_themes_to_read(ctx: EngineContext) -> dict[str, ThemeSpec]:
-    return {
-        person_theme.slug: person_theme
-        for spec in ctx.config.rows
-        if ctx.config.should_build(spec)
-        for _, person_theme in spec.person_themes
-    }
-
-
-def _load_theme_titles(
-    ctx: EngineContext, users: list[UserProfile], library_index: dict[MediaType, dict[int, int]]
-) -> None:
-    """Read, once for the whole run, every theme an AI row builds tonight (#138), as seasons are read.
-
-    A theme that cannot be read is recorded, not raised: its rows keep what they have, as a row whose
-    sources are all down does, and every other row still builds. A no-user run reads nothing.
-    """
-    if not users:
-        return
-    wanted: dict[str, ThemeSpec] = {}
-    for spec in ctx.config.rows:
-        if ctx.config.should_build(spec) and spec.theme and _someone_uses_row_theme(spec, users):
-            wanted[spec.theme.slug] = spec.theme
-    _scope_person_themes(ctx, users, wanted)
-    wanted.update(_person_themes_to_read(ctx))
-    for slug, theme in wanted.items():
-        loaded = _load_list(
-            lambda theme=theme: load_theme(ctx.tmdb, ctx.plex, theme, library_index),
-            slug=slug,
-            noun=f"the {theme.name} theme",
-            failures=ctx.theme_failures,
-        )
-        if loaded is None:
-            continue
-        ctx.theme_titles[slug] = loaded
-        _log_title_counts(f"{theme.name} theme", loaded.titles)
-
-
-def _load_request_ledger(ctx: EngineContext, users: list[UserProfile]) -> None:
-    """Read who-asked-for-what once per run, shared by every person's requests row (issue #127).
-
-    Built only when a requests row is DUE and a source is configured, so a server without one pays
-    nothing and another row's scoped run reads nothing; and never fatal — an unreadable source leaves
-    ``complete=False``, which stops the row REMOVALS but not the rest of the night. ``users=[]`` is the
-    privacy-sync shape (sweep + merge only): nothing is built for anyone, so nothing is read.
-
-    Resolved against the whole roster (``ctx.roster``), not the scoped ``users``: a tag two people
-    render to is ambiguous whoever is in tonight's run, and a subset would credit the one in scope.
-    Likewise against every ENABLED requests row's pattern, not only the due rows': one row due alone
-    would otherwise hand a tag two rows' patterns name two people for to the one its own names.
-    ``config.rows`` is every enabled row on a scoped run too; only the due rows are built from it.
-    """
-    request_rows = [spec for spec in ctx.config.rows if spec.requests_row]
-    sources = ctx.config.request_sources
-    if not users or not any(map(ctx.config.should_build, request_rows)) or sources is None or not sources.any():
-        return
-    patterns = frozenset(spec.requests_tag_pattern for spec in request_rows if spec.requests_tag_pattern)
-    ctx.request_ledger = collect_requests(sources, ctx.roster or users, patterns=patterns)
-    for problem in ctx.request_ledger.problems:
-        logger.warning("requests row: {}", problem)
-
-
-def _load_watchlist_ledger(ctx: EngineContext, users: list[UserProfile]) -> None:
-    """Read each person's Plex watchlist from Seerr once per run, for the people a watchlist row is due for.
-
-    Built only when a watchlist row is DUE and Seerr is configured, and only for people in that row's
-    audience who have not muted it, so another row's scoped run reads nothing. Never fatal: a read that
-    fails leaves that person out of ``ledger.read``, which stops their row being REMOVED but not the rest of
-    the night. So does a read where everyone came back empty (``distrust_an_all_empty_read``). Accounts are
-    resolved against the whole roster (``ctx.roster``), as the request ledger does.
-    """
-    watchlist_rows = [spec for spec in ctx.config.rows if spec.watchlist_row and ctx.config.should_build(spec)]
-    target = ctx.config.request_sources.overseerr if ctx.config.request_sources else None
-    if not watchlist_rows or target is None:
-        return
-    viewers = [user for user in users if any(row_settings.wants_row(user, spec) for spec in watchlist_rows)]
-    if not viewers:
-        return
-    ledger = collect_watchlists(target, ctx.roster or users, viewers)
-    slugs = {spec.slug for spec in watchlist_rows}
-    delivered = {person for (person, row, _library), picks in ctx.previous_picks.items() if row in slugs and picks}
-    distrust_an_all_empty_read(ledger, {user.plex_account_id for user in viewers if user.slug in delivered})
-    ctx.watchlist_ledger = ledger
 
 
 def _read_server(
@@ -1725,37 +1371,6 @@ def _privacy_sync_phase(
     return not sync_failed
 
 
-def live_delivered_keys(ctx: EngineContext, report: RunReport) -> dict[tuple[str, str, str], int]:
-    """The delivery ledger with THIS run's own deliveries laid over the top.
-
-    ``(user_slug, row_slug, library_key) -> ratingKey``. ``ctx.delivered_keys`` is a SNAPSHOT taken
-    when the context was built — before this run delivered anything — so a row created tonight (a
-    first delivery, or a repair that recreates one: wrong type, or refusing every add) has a ratingKey
-    the snapshot cannot know. The overlay replays the adapter's ledger write in ITS order: forget what
-    the run removed, then record what it delivered. Recording alone is not the same write — Plex
-    ratingKeys are rowids and get reused, so an id freed by an in-run removal can be handed to a
-    collection created later in the same run, and keeping the dead entry claims one collection for two
-    rows.
-
-    Shared rows come through here too: their report is filed under `shared_<row slug>`, the same
-    string the ledger's `user_slug` holds for them, so the overlay replaces rather than duplicates.
-
-    A dry run carries ``rating_key: 0`` and contributes nothing, which is right — it created no
-    collection.
-    """
-    keys: dict[tuple[str, str, str], int] = dict(ctx.delivered_keys)
-    for user in report.users:
-        for entry in user.removed_deliveries or []:
-            keys.pop((user.slug, entry.get("row_slug") or "", str(entry.get("library_key") or "")), None)
-    for user in report.users:
-        for entry in user.breakdown or []:
-            rating_key = int(entry.get("rating_key") or 0)
-            row_slug, library_key = entry.get("row_slug") or "", str(entry.get("library_key") or "")
-            if rating_key and row_slug and library_key:
-                keys[(user.slug, row_slug, library_key)] = rating_key
-    return keys
-
-
 def built_seasons(ctx: EngineContext, report: RunReport | None = None) -> dict[tuple[str, str, str], str]:
     """``(user_slug, row_slug, library_key) -> the season that collection was last built for``.
 
@@ -2147,6 +1762,8 @@ def promote_user_rows(
 
 #: A read or write Plex never answered, as opposed to one it refused.
 _PMS_UNANSWERED = (requests.exceptions.ConnectionError, requests.exceptions.Timeout)
+
+
 #: Unanswered calls in a row before a best-effort pass gives up. The client has already retried each read, so
 #: three is a server that is down, and one slow collection or two is not.
 PMS_GONE_AFTER = 3
@@ -2478,294 +2095,6 @@ def _collection_order_phase(ctx: EngineContext, order_work: list[tuple]) -> None
                 "ordering '{}' failed ({}) — left in delivery order", log_title(collection.title), describe_error(e)
             )
     logger.info("ordered {} collection(s), {} move(s) total", len(deduped), total)
-
-
-def _row_keys_by_slug(ctx: EngineContext, report: RunReport, section_key: str) -> dict[str, set[int]]:
-    """row slug -> the Plex ratingKeys that row's collections have in this library: the DURABLE
-    delivery ledger, with THIS run's own deliveries laid over the top.
-
-    The ledger is the base, not this run's report, on purpose: a run with no users (`engine_run(ctx, [])`,
-    every `privacy.sync`) delivered nothing, and still has a shelf to order. Past runs wrote the ledger,
-    so it answers for them too.
-
-    The overlay of this run's own deliveries, and why it replays both the forget and the record steps
-    in that order, lives in `live_delivered_keys` — this function is only about grouping the result
-    per library.
-    """
-    keys = live_delivered_keys(ctx, report)
-    out: dict[str, set[int]] = {}
-    for (_user_slug, row_slug, key), rating_key in keys.items():
-        if key == section_key and rating_key:
-            out.setdefault(row_slug, set()).add(rating_key)
-    return out
-
-
-def order_phase(ctx: EngineContext, report: RunReport) -> None:
-    """Place each library's Shortlist rows in its Recommended shelf, per that row's own placement.
-
-    Each row carries its placement per library (``RowSpec.hub_anchors``); a row with none configured
-    defaults to the top. There is no global per-library default any more — it was a second source of
-    truth for the same decision, and it disagreed with the screen that set it: "Wherever Plex puts
-    them" wrote no entry, and no entry anywhere meant "top of the shelf", while the moment one
-    library WAS configured every other one silently meant "leave alone".
-    """
-    if not ctx.config.manage_shelf_order:
-        # The owner turned shelf ordering off (a co-managing tool like agregarr/Kometa owns the order),
-        # so leave the Recommended shelf exactly as it is — deliver + hide + promote still ran above.
-        logger.debug("shelf ordering is off — leaving the Recommended shelf order to Plex / a co-managing tool")
-        return
-    _apply_shelf_anchors(ctx, report)
-
-
-def _anchor_of(entry: HubAnchor) -> tuple[str, str]:
-    """The ``(anchor_row, anchor_title)`` this entry is placed against, at most one of them set, by
-    `HubAnchor`'s precedence: ``to_top`` ignores both, and ``anchor_row`` wins over ``anchor_title``."""
-    if entry.to_top:
-        return "", ""
-    if entry.anchor_row:
-        return entry.anchor_row, ""
-    return "", entry.anchor_title
-
-
-def _shelf_sequence(
-    rows_here: list[RowSpec],
-    key: str,
-    keys_by_slug: dict[str, set[int]],
-    section_title: str,
-    names: dict[str, str],
-    report: RunReport,
-) -> list[tuple[str, object]]:
-    """The wanted arrangement of this library's shelf, top first, as ``place_rows`` takes it.
-
-    Two entries per row: a POSITION marker — ``("anchor", title)``, ``("anchor_before", title)`` or
-    ``("top", "")`` — followed by that row's block, ``("rows", ratingKeys)``. A row's collections are a
-    SET: one per person, nobody sees anyone else's, so their order among themselves is not a thing to
-    maintain.
-
-    It is one sequence, not a series of ``move(after=…)`` calls: an anchored move halves the float gap
-    between two hubs, so a shelf dies after ~50 of them. ``place_rows`` builds the whole shelf from the
-    bottom instead.
-    """
-    placements: dict[str, HubAnchor] = {}
-    for spec in rows_here:
-        # NO entry means the shipped default: on, at the top. Not "leave it alone" — Plex appends a
-        # new hub at the BOTTOM, so a new row nothing positions starts out of sight. Opting out is
-        # `enabled=False`, which the owner sets deliberately per row.
-        #
-        entry = spec.hub_anchors.get(key) or HubAnchor(to_top=True)
-        if not entry.enabled:
-            continue
-        if not keys_by_slug.get(spec.slug):
-            if spec.dormant:
-                continue  # out of season: it has nothing here by design
-            # Nothing delivered for this row here yet. Said out loud and recorded, because an
-            # unplaced row does not stay put — Plex appends new hubs at the bottom.
-            logger.info(
-                "hub order: row '{}' has nothing recorded in {} yet, so it is not placed this run",
-                spec.slug,
-                section_title,
-            )
-            report.hub_orderings.append(
-                ShelfRecord(
-                    library=section_title,
-                    repositioned=0,
-                    placed=False,
-                    row=names.get(spec.slug, spec.slug),
-                    reason="row not in the delivery ledger, so it was not placed this run",
-                    # Expected for a row nobody qualifies for yet, so it is recorded without a warning.
-                    nothing_built=True,
-                )
-            )
-            continue
-        placements[spec.slug] = entry
-
-    if not placements:
-        return []
-
-    # Row order: a row placed relative to ANOTHER row follows (or precedes) it; everything else keeps
-    # the owner's own row order. A cycle is impossible to honour, so it is reported and the rows fall
-    # back to declaration order rather than being dropped — an unplaced row sinks to the bottom.
-    declared = [spec.slug for spec in rows_here if spec.slug in placements]
-
-    def follows(slug: str, ancestor: str) -> bool:
-        """Whether ``slug`` is somewhere in ``ancestor``'s chain of followers.
-
-        The sibling scan below needs the whole SUBTREE, not the direct children: with two rows
-        following one row and one of them carrying a follower of its own, scanning past direct
-        children only inserted the second sibling INSIDE the first one's subtree, breaking that
-        deeper row's "right after <row>" silently.
-        """
-        seen: set[str] = set()
-        current = target_of(slug)
-        while current and current not in seen:
-            if current == ancestor:
-                return True
-            seen.add(current)
-            current = target_of(current)
-        return False
-
-    def target_of(slug: str) -> str:
-        """The row this one is placed against, or "" — a row naming ITSELF included.
-
-        The editor refuses self-reference for the row being saved but deliberately tolerates one
-        further down a chain it did not create, so it reaches here and must not be followed.
-        """
-        target, _title = _anchor_of(placements[slug])
-        return target if target and target != slug and target in placements else ""
-
-    # Built by INSERTION, not by settling a fixpoint. A row is placed next to its target's group as
-    # soon as that target has a place, so "after X" is expressed by construction — immediately so,
-    # unless two rows name the same target, which no single arrangement can satisfy for both; they
-    # then sit together on the named side in the owner's row order. Asking
-    # for it as an index could not express two rows following one target — that is unsatisfiable for
-    # two distinct positions, so the loop oscillated, burned its passes, and reported the owner's
-    # perfectly legal config as a placement cycle before dropping both followers ABOVE their target.
-    order: list[str] = []
-    pending = list(declared)
-    while pending:
-        progress = False
-        for slug in list(pending):
-            target = target_of(slug)
-            if not target:
-                order.append(slug)  # a landmark of its own, or none — keeps the owner's row order
-            elif target in order:
-                at = order.index(target)
-                if placements[slug].before:
-                    # Immediately above the target — which is the target's own index, so an earlier
-                    # sibling that also sits above it stays above this one, in the owner's row order.
-                    order.insert(at, slug)
-                else:
-                    at += 1
-                    # Below the target, and below everything already following it — its whole
-                    # subtree, so several rows sharing one target keep the order the Rows page has
-                    # them in without either of them landing inside the other's chain.
-                    while at < len(order) and follows(order[at], target) and not placements[order[at]].before:
-                        at += 1
-                    order.insert(at, slug)
-            else:
-                continue  # its target has no place yet — settle that first
-            pending.remove(slug)
-            progress = True
-        if not progress:
-            # Nothing left can be resolved, so the remainder point at each other. A cycle cannot be
-            # honoured; dropping the rows would let them sink to the bottom, so they take the owner's
-            # row order — recorded, not just logged, because a setting doing nothing has to be
-            # answerable from the UI (plex-safety rule 10).
-            logger.warning(
-                "hub order: the row placements in {} refer to each other in a loop — using your row order instead",
-                section_title,
-            )
-            report.hub_orderings.append(
-                ShelfRecord(
-                    library=section_title,
-                    repositioned=0,
-                    placed=False,
-                    row=", ".join(names.get(slug, slug) for slug in pending),
-                    reason="these rows are placed relative to each other in a loop. Put them in row order instead",
-                )
-            )
-            order.extend(pending)
-            pending = []
-
-    def marker_for(slug: str) -> tuple[str, str]:
-        """This row's POSITION marker: its own landmark, or the one at the head of its chain.
-
-        A row placed relative to ANOTHER row names no landmark itself, so it has to adopt whatever
-        the chain it belongs to ends at. `order` above has already put chain members next to each
-        other in the right sequence, and `place_rows` accumulates repeated markers for one anchor in
-        sequence order, so repeating the head's marker realises the whole chain.
-
-        Every block gets its own marker: a block without one would take whatever position the block
-        before it had.
-
-        A chain that leads nowhere Shortlist places — the head is on Top, or names a row whose own
-        placement is off, or one with nothing in this library yet — means the top of the shelf, in
-        your row order. NOT "left alone": Plex appends new hubs at the bottom.
-        """
-        seen: set[str] = set()
-        current = slug
-        while current not in seen:
-            seen.add(current)
-            entry = placements[current]
-            target, title = _anchor_of(entry)
-            if title:
-                return ("anchor_before" if entry.before else "anchor", title)
-            if not target or target == current or target not in placements:
-                break
-            current = target
-        return (TOP, "")
-
-    # One POSITION marker per block, always, and never de-duplicated. `place_rows` accumulates
-    # repeats of the same anchor correctly, whereas dropping a repeated marker made that block
-    # inherit whatever position the block before it had.
-    sequence: list[tuple[str, object]] = []
-    for slug in order:
-        sequence.append(marker_for(slug))
-        sequence.append(("rows", keys_by_slug[slug]))
-    return sequence
-
-
-def _apply_shelf_anchors(ctx: EngineContext, report: RunReport) -> None:
-    """Put each library's Recommended shelf into the arrangement the owner configured."""
-    names = {spec.slug: (spec.name_template or ctx.config.row_name_template or spec.slug) for spec in ctx.config.rows}
-    for section in ctx.delivery_sections:
-        key = str(section.key)
-        rows_here = [spec for spec in ctx.config.rows if target_sections([section], spec)]
-        if not rows_here:
-            continue
-        keys_by_slug = _row_keys_by_slug(ctx, report, key)
-        sequence = _shelf_sequence(rows_here, key, keys_by_slug, section.title, names, report)
-        if not sequence:
-            logger.debug("hub order: nothing to place in {} — leaving its shelf alone", section.title)
-            continue
-        _apply_placement(ctx, report, section, sequence)
-
-
-def _apply_placement(ctx: EngineContext, report: RunReport, section, sequence: list[tuple[str, object]]) -> None:
-    """One best-effort placement call plus its audit.
-
-    A shelf reorder is cosmetic and privacy-neutral — the hubs are already promoted and already
-    covered by the share-filter excludes, and the only Plex call made here changes a position — so a
-    failure never fails the run; the next run re-applies it.
-    """
-    try:
-        with ctx.write_lock:
-            result = ctx.plex.place_rows(
-                section,
-                sequence=sequence,
-                dry_run=ctx.config.dry_run,
-            )
-        # One record per anchor we could not use, naming it. `place_rows` refuses only the rows
-        # pointed at that anchor and places the rest, so several can be refused in one pass and the
-        # owner needs to know WHICH of their settings is doing nothing — the single joined `anchor`
-        # string could not say.
-        for title in result.refused:
-            report.hub_orderings.append(
-                ShelfRecord(
-                    library=section.title, repositioned=0, placed=False, anchor=title, reason="anchor not found"
-                )
-            )
-        # Then the pass itself, gated on WORK rather than on our titles: a bottom-build moves the
-        # backbone too, and when our only row here is already the shelf's last hub the move loop skips
-        # it — so `moved` comes back empty while real hub moves went to Plex. Gating on `moved` left
-        # those unaudited, including the `verified: False` shape this whole change exists to fix
-        # (plex-safety rule 10). Both facts can hold at once — hubs moved AND a placement refused —
-        # so this runs alongside the loop above rather than instead of it.
-        if not result.skipped and (result.moved or result.repositioned):
-            report.hub_orderings.append(result.record(section.title))
-    except Exception as e:
-        cause, moves = (e.__cause__ or e, e.repositioned) if isinstance(e, ShelfWriteError) else (e, None)
-        logger.warning("{}: hub ordering failed ({}) — left Plex's order", section.title, describe_error(cause))
-        # A raise can land MID-SEQUENCE: some hubs moved, the rest not. Recorded, because the events
-        # feed otherwise says the run touched no shelf at all (plex-safety rule 10).
-        report.hub_orderings.append(
-            ShelfRecord(
-                library=section.title,
-                repositioned=moves,
-                placed=False,
-                reason=f"the shelf write failed part-way ({type(cause).__name__}), so the order is left as Plex has it",
-            )
-        )
 
 
 def _rows_to_request(ctx: EngineContext, demand: requests_mod.RowDemand) -> list[requests_mod.RowRequest]:

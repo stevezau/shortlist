@@ -17,9 +17,7 @@ from shortlist.engine import filter_flush, row_delivery
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import FilterWriteRefused
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import (
-    row_marker,
-)
+from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import (
     OrphanDeleted,
     OwnedRow,
@@ -607,7 +605,7 @@ class TestCollectionOrderPhase:
         """The agregarr/Kometa coexistence toggle: with manage_shelf_order=False the order phase must
         never touch the Recommended shelf, even when anchors are configured."""
         from shortlist.engine.models import HubAnchor, RunReport
-        from shortlist.engine.pipeline import order_phase
+        from shortlist.engine.shelf_order import order_phase
 
         anchors = {"1": HubAnchor(anchor_title="Recently Added Movies")}
         ctx.config.rows = [RowSpec(slug="gems", name_template="Gems", size=5, media="movie", hub_anchors=anchors)]

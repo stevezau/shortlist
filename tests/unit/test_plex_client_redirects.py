@@ -13,7 +13,7 @@ from shortlist.engine.clients import plex_pms
 def test_every_request_of_a_client_told_not_to_follow_redirects_says_so(monkeypatch, follow_redirects: bool):
     session = MagicMock()
     send = session.request
-    monkeypatch.setattr(plex_pms, "_retrying_session", lambda: session)
+    monkeypatch.setattr(plex_pms, "retrying_session", lambda: session)
     monkeypatch.setattr(plex_pms, "PlexServer", MagicMock())
 
     plex_pms.PlexClient("http://pms:32400", "token", follow_redirects=follow_redirects)

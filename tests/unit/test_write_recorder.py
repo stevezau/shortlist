@@ -6,7 +6,7 @@ import pytest
 
 from shortlist.engine.models import FilterWritten, RowSwept, TrimChanged, VerificationCleared
 from shortlist.server.db.models import Event, User
-from shortlist.server.services.run_persistence import WriteRecorder
+from shortlist.server.services.write_audit import WriteRecorder
 
 
 def _events(sessions, scope: str) -> list[dict]:

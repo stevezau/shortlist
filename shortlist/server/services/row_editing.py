@@ -1,63 +1,35 @@
 """Row validation, serialisation and patching, shared by the collections API and the assistant.
 
 Below both transports so neither imports the other. The request models (`CollectionIn`) live here because the
-checks read them; the HTTP routes and their response models stay in `shortlist.server.api.collections`.
-"""
+checks read them; the HTTP routes and their response models stay in `shortlist.server.api.collections`."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import replace
-from datetime import datetime
-from typing import Literal
 
 from loguru import logger
-from pydantic import Field, field_validator
 from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 import shortlist.server.services.context_builder as context_builder
 from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.candidates import KNOWN_SOURCES
-from shortlist.engine.delivery import target_sections
 from shortlist.engine.models import (
     COLD_STARTS,
     LANGUAGE_MODES,
-    MAX_MAX_SEEDS,
-    MAX_PAST_COUNT,
-    MAX_RECENT_COUNT,
-    MAX_REFRESH_DAYS,
-    MAX_REQUEST_YEAR,
-    MAX_REQUESTS_PER_RUN,
-    MAX_ROW_SIZE,
-    MAX_RUNTIME_MINUTES,
-    MAX_SEASON_COUNT,
-    MAX_TITLE_YEAR,
-    MIN_PAST_COUNT,
-    MIN_RECENT_COUNT,
-    MIN_ROW_MAX_SEEDS,
-    MIN_ROW_SIZE,
-    MIN_SEASON_COUNT,
-    MIN_TITLE_YEAR,
     PLEX_SORTS,
     SONARR_MONITOR_MODES,
     SORTED_BY_PLEX,
-    SORTED_BY_SHORTLIST,
     SORTERS,
     RowSpec,
     dedupe_slug,
     is_language_code,
     normalise_languages,
-    row_language_mode_or_inherit,
-    row_languages_or_inherit,
-    row_monitor_or_inherit,
-    row_season_count_or_inherit,
 )
 from shortlist.engine.placeholders import refusal
-from shortlist.engine.row_order import ROW_ORDERS
-from shortlist.engine.row_settings import row_shown_today
+from shortlist.engine.row_targets import target_sections
 from shortlist.engine.themes import ThemeSpec
-from shortlist.engine.web_guidance import INSTRUCTION_MODES, MAX_INSTRUCTIONS_CHARS
+from shortlist.engine.web_guidance import INSTRUCTION_MODES
 from shortlist.server.db.models import (
     DEFAULT_SLUG,
     Collection,
@@ -71,18 +43,23 @@ from shortlist.server.db.models import (
     SharedRowWatch,
     Theme,
     User,
-    iso_utc,
 )
 from shortlist.server.scheduler import crontab_trigger
-from shortlist.server.schema_base import StrictRequestModel
-from shortlist.server.services import collection_reconcile as reconcile
-from shortlist.server.services import poster_service
+from shortlist.server.services import title_clashes
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.report_service import last_delivered
 from shortlist.server.services.row_changes import (
     RowChange,
 )
-from shortlist.server.services.row_views import ai_instructions_view, live_avoid_rows, row_display_name
+from shortlist.server.services.row_models import (
+    AUDIENCES,
+    BUILDS,
+    MEDIA,
+    ORDERS,
+    PLACEMENTS,
+    POSTER_MODES,
+    AiInstructionsIn,
+    CollectionIn,
+)
 from shortlist.server.services.rule_error import RuleError
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.services.secrets import SecretBox
@@ -94,593 +71,9 @@ from shortlist.server.settings_store import SettingsStore
 RESERVED_SLUGS = {"probe", "shared"}
 
 
-BUILDS = {"per_person", "shared"}
-
-
-AUDIENCES = {"everyone", "subset"}
-
-
-MEDIA = {"movie", "show", "both"}
-
-
-# "off" = neither surface. promote() browse-hides unconditionally, so an "off" row still exists and
-# stays reachable from the library's Collections tab — it just claims no Home or Recommended slot.
-PLACEMENTS = {"both", "home", "library", "off"}
-
-
-#: How a row's picks are ordered in the delivered collection.
-ORDERS = frozenset(ROW_ORDERS)
 PLEX_ORDER_REFUSAL = (
     "Plex can only sort by rating, release date or shuffle. Pick one of those orders, or let Shortlist sort the row."
 )
-
-
-# "" (Plex default), "upload", "text" (built-in Pillow), "ai" (image model).
-POSTER_MODES = {"", "upload", "text", "ai"}
-
-
-def closed_set(values: frozenset[str] | set[str], default: str, description: str) -> Field:
-    """A string field whose accepted values are ADVERTISED in the OpenAPI schema.
-
-    `validate_row` below is what actually rejects a bad value, and it stays the enforcement point — it
-    raises one plain-English 422 naming the valid options, which a Pydantic enum error does not.
-    But a schema that says only `str` is a schema that lies by omission: the SPA's types are
-    generated from it, so every one of these closed sets arrived in TypeScript as a bare `string`
-    and the UI had to re-declare the union by hand to get any checking at all.
-    Sorted so the emitted schema is stable — `tests/unit/test_openapi_snapshot.py` compares it
-    byte-for-byte, and a set's iteration order is not something to hang that on.
-    """
-    return Field(default=default, description=description, json_schema_extra={"enum": sorted(values)})
-
-
-def closed_set_out(values: frozenset[str] | set[str], description: str) -> Field:
-    """`closed_set` for a RESPONSE field: same advertised set, no default.
-
-    Required rather than defaulted on purpose. A response model with a default can INVENT the key
-    when a handler stops sending it — the mirror image of the drop that `extra="allow"` prevents —
-    so every field a handler always returns is declared required, and a missing one fails loudly.
-    """
-    return Field(description=description, json_schema_extra={"enum": sorted(values)})
-
-
-class HubAnchorIn(StrictRequestModel):
-    """A per-library shelf placement for one row: the very top (`top`), or after or before another Shortlist
-    row (`row`, a row slug) or a foreign collection (`anchor`, a title).
-
-    `top` needs neither. Otherwise exactly one of `row` and `anchor` must be set. `enabled` false means
-    never position this row, and needs neither.
-    """
-
-    # row is a slug, not a title, because a per-person row is one Plex collection per person and a title names one
-    # account's copy (issue #81).
-
-    anchor: str = Field(default="", max_length=255)
-    row: str = Field(default="", max_length=255)
-    before: bool = False
-    top: bool = False
-    #: The owner's per-row switch for this library. False means Shortlist never positions this row,
-    #: so it sits wherever Plex put it — a new row starts at the bottom of the shelf.
-    enabled: bool = True
-
-
-class PosterIn(StrictRequestModel):
-    """A row's custom poster settings.
-
-    `mode` "" leaves Plex artwork alone. "upload" uses the image stored through the upload endpoint. "text"
-    renders `title` and `subtitle` with the built-in text renderer (no AI). "ai" renders them with the AI
-    provider's image model. The text fields accept the row-name placeholders {user}, {library_name} and
-    {top_seed}.
-    """
-
-    mode: str = closed_set(POSTER_MODES, "", 'Poster source; "" leaves Plex artwork alone.')
-    title: str = Field(default="", max_length=120)
-    subtitle: str = Field(default="", max_length=120)
-    style: str = Field(default="", max_length=400)
-
-    @field_validator("mode", mode="before")
-    @classmethod
-    def _current_mode_name(cls, mode: object) -> object:
-        """API clients were told to send "generate", the old name of "ai", so it is translated here and
-        nowhere else."""
-        return "ai" if mode == "generate" else mode
-
-
-class AiInstructionsIn(StrictRequestModel):
-    """What AI web search should look for on this row.
-
-    `default` uses the built-in wording plus the server-wide instructions. `add` appends `text` to them.
-    `own` replaces them.
-    """
-
-    # Issue #138.
-
-    mode: str = closed_set(set(INSTRUCTION_MODES), "default", "AI instructions must be default, add or own")
-    text: str = Field(default="", max_length=MAX_INSTRUCTIONS_CHARS)
-
-
-class CollectionIn(StrictRequestModel):
-    name: str = Field(
-        min_length=1,
-        max_length=255,
-        description="The row's name. It is also the collection title unless name_template is set.",
-    )
-    build: str = closed_set(BUILDS, "per_person", "Who the row is built for: one per person, or one shared row.")
-    audience: str = closed_set(AUDIENCES, "everyone", "Everyone, or the subset named by audience_user_ids.")
-    audience_user_ids: list[int] = Field(
-        default_factory=list, description="The people a subset row is for, as ids from GET /api/users."
-    )
-    enabled: bool = Field(default=True, description="Whether the row is active.")
-    # New rows default to a nightly 03:30 so they work out of the box; there is no global schedule.
-    schedule: str = Field(
-        default="30 3 * * *",
-        max_length=64,
-        description="This row's own run schedule, as a 5-field cron. Empty means it never runs on a schedule.",
-    )
-    size: int = Field(
-        default=15, ge=MIN_ROW_SIZE, le=MAX_ROW_SIZE, description="How many titles the row holds in each library."
-    )
-    media: str = closed_set(MEDIA, "both", "Which library types this row builds in.")
-    sort_order: int = Field(default=0, description="The row's place in your Rows order, lowest first.")
-    name_template: str = Field(
-        default="",
-        description=(
-            "The collection title; takes {user}, {library_name}, {top_seed} and the season or theme "
-            "placeholders. Empty uses name."
-        ),
-    )
-    # With no fallback the row is simply not built for them: Shortlist never invents a name (issue #84).
-    fallback_name: str = Field(
-        default="",
-        max_length=255,
-        description=(
-            "What to call this row for someone whose name can't be filled in. Empty means the row is not "
-            "built for them."
-        ),
-    )
-
-    @field_validator("fallback_name")
-    @classmethod
-    def _a_fallback_cannot_need_a_seed(cls, value: str) -> str:
-        """The fallback is what a row is called when `{top_seed}` CANNOT be filled — so one that also
-        needs a seed is no fallback at all. `render_row_name` refuses it, which was the whole of the
-        behaviour: the API accepted it, the "no name for newcomers" alert saw a non-empty value and
-        went quiet, and the row still was not built. The operator does exactly what the alert asks and
-        is told it worked. That is issue #84's symptom re-entering through the field built to fix it.
-        """
-        if why := refusal(value, "fallback"):
-            raise ValueError(why)
-        return value
-
-    min_watchers: int = Field(
-        default=2,
-        ge=2,
-        description=(
-            "On a shared row, how many different people must have watched a title before that watch can shape the row."
-        ),
-    )  # a public row must never be shaped by one person
-    request_tag: str = Field(default="", max_length=64, description="Tag added to titles requested through this row.")
-    candidate_sources: list[str] = Field(
-        default_factory=list,
-        description="Where this row's candidates come from. Empty inherits the global candidates.sources.",
-    )
-    watched_pct: float | None = Field(
-        default=None,
-        ge=0.0,
-        le=1.0,
-        description=(
-            "The largest share of the row that may be already watched, 0 to 1; null inherits "
-            "recommendations.watched_pct."
-        ),
-    )
-    # Set by a caller that is about to stream the rename itself (the rename page). The PATCH then
-    # saves the template but leaves the Plex work alone, instead of renaming everything inline and
-    # leaving the stream to report "renamed 0 collections" for a rename that did happen.
-    defer_rename: bool = Field(
-        default=False,
-        description="PATCH only: save a new name_template without renaming the row's collections on Plex.",
-    )
-    # Preview only: validate this edit, work out what it would owe Plex, and write NOTHING — not the
-    # row, not the audience, not `row.name_template`, not the job queue (plex-safety rule 8).
-    # Implemented by PROJECTING the post-edit snapshot (`projected_snapshot`), never by applying the
-    # edit and rolling back: a preview must write nothing and hold no write transaction.
-    # Composes with `defer_rename` rather than clashing with it — a deferred rename simply plans no
-    # RENAME, in the preview exactly as in the save.
-    dry_run: bool = Field(
-        default=False, description="PATCH only: preview what the edit would do to Plex and write nothing."
-    )
-    rewatch: bool = Field(default=False, description="Lead the row with titles the person has already finished.")
-    rewatch_cooldown_days: int = Field(
-        default=30,
-        ge=0,
-        le=MAX_REFRESH_DAYS,
-        description="Rewatch rows only: leave out titles finished within this many days. 0 is no cooldown.",
-    )
-    unstarted_only: bool = Field(
-        default=False, description="Shows only: leave out every series the person has started."
-    )
-    refresh_days: int | None = Field(
-        default=None,
-        ge=0,
-        le=MAX_REFRESH_DAYS,
-        description=(
-            "How often the row is rebuilt, in days; 0 freezes it. Null inherits recommendations.refresh_days."
-        ),
-    )
-    idle_hold_days: int | None = Field(
-        default=None,
-        ge=0,
-        le=MAX_REFRESH_DAYS,
-        description=(
-            "How long the row waits to rebuild while its person has watched nothing; 0 never waits. Null "
-            "inherits recommendations.idle_hold_days."
-        ),
-    )
-    recency: float | None = Field(
-        default=None,
-        ge=-1.0,
-        le=1.0,
-        description=(
-            "How much release date counts when ranking: -1 leans older, 0 ignores age, 1 leans newer. Null "
-            "inherits recommendations.recency."
-        ),
-    )
-    recent_count: int | None = Field(
-        default=None,
-        ge=MIN_RECENT_COUNT,
-        le=MAX_RECENT_COUNT,
-        description="How many recent watches the AI web search draws on; null inherits recommendations.recent_count.",
-    )
-    # Long-time favourites and older watches the web search also looks up (#152); None -> inherit the global.
-    favourite_count: int | None = Field(
-        default=None,
-        ge=MIN_PAST_COUNT,
-        le=MAX_PAST_COUNT,
-        description=(
-            "How many long-time favourites the AI web search also draws on; null inherits "
-            "recommendations.favourite_count."
-        ),
-    )
-    older_count: int | None = Field(
-        default=None,
-        ge=MIN_PAST_COUNT,
-        le=MAX_PAST_COUNT,
-        description=(
-            "How many older watches the AI web search also draws on; null inherits recommendations.older_count."
-        ),
-    )
-    max_seeds: int | None = Field(
-        default=None,
-        ge=MIN_ROW_MAX_SEEDS,
-        le=MAX_MAX_SEEDS,
-        description="How many watched titles the row is built from; null inherits recommendations.max_seeds.",
-    )
-    # Per-row limits on what may be picked; None = no limit (#138). Year order is checked in `validate_row`.
-    max_runtime: int | None = Field(
-        default=None,
-        ge=1,
-        le=MAX_RUNTIME_MINUTES,
-        description="Longest title in minutes (a show's episode runtime); null is no limit.",
-    )
-    min_year: int | None = Field(
-        default=None, ge=MIN_TITLE_YEAR, le=MAX_TITLE_YEAR, description="Earliest release year; null is no limit."
-    )
-    max_year: int | None = Field(
-        default=None, ge=MIN_TITLE_YEAR, le=MAX_TITLE_YEAR, description="Latest release year; null is no limit."
-    )
-    min_rating: float | None = Field(default=None, ge=0.0, le=10.0, description="Lowest TMDB rating; null is no limit.")
-    # "popular" | "skip" | None -> inherit the global recommendations.cold_start. Enforced in
-    # `validate_row`, like every other closed set here.
-    cold_start: str | None = Field(
-        default=None,
-        json_schema_extra={"enum": [*sorted(COLD_STARTS), None]},
-        description="What this row does for someone with too little watch history; null inherits the global setting.",
-    )
-    # This row's own Sonarr/Radarr settings; null -> inherit the global `requests.*` setting. Only
-    # the profile and root folder are per row — URL and API key stay global (one Radarr, different
-    # folders). `max_per_run` and the rating source are deliberately NOT here: they are the run's
-    # ceiling and its one MDBList account, and `req_max_per_row` may only restrict below the former.
-    # Meaningless on a shared row, which surfaces nothing missing to request.
-    req_min_rating: float | None = Field(
-        default=None,
-        ge=0.0,
-        le=10.0,
-        description="Lowest rating for a title this row requests; null inherits requests.min_rating.",
-    )
-    req_min_votes: int | None = Field(
-        default=None,
-        ge=0,
-        description="Fewest rating votes for a title this row requests; null inherits requests.min_votes.",
-    )
-    req_min_demand: int | None = Field(
-        default=None,
-        ge=1,
-        description=(
-            "Fewest people who must want a title before this row requests it; null inherits requests.min_demand."
-        ),
-    )
-    req_min_year: int | None = Field(
-        default=None,
-        ge=0,
-        le=MAX_REQUEST_YEAR,
-        description="Earliest release year this row requests; null inherits requests.min_year.",
-    )
-    req_max_year: int | None = Field(
-        default=None,
-        ge=0,
-        le=MAX_REQUEST_YEAR,
-        description="Latest release year this row requests; null inherits requests.max_year.",
-    )
-    req_auto_send: bool | None = Field(
-        default=None,
-        description="Whether this row's requests are sent without approval; null inherits requests.auto_send.",
-    )
-    req_auto_min_demand: int | None = Field(
-        default=None,
-        ge=1,
-        description=(
-            "Fewest people who must want a title for it to auto-send; null inherits requests.auto_min_demand."
-        ),
-    )
-    req_auto_min_rating: float | None = Field(
-        default=None,
-        ge=0.0,
-        le=10.0,
-        description="Lowest rating for a title to auto-send; null inherits requests.auto_min_rating.",
-    )
-    req_max_per_row: int | None = Field(
-        default=None,
-        ge=0,
-        le=MAX_REQUESTS_PER_RUN,
-        description="The most titles this row may request in one run; null allows up to requests.max_per_run.",
-    )
-    req_radarr_quality_profile_id: int | None = Field(
-        default=None, ge=1, description="Radarr quality profile for this row's requests; null inherits the global one."
-    )
-    req_radarr_root_folder: str | None = Field(
-        default=None,
-        max_length=512,
-        description="Radarr root folder for this row's requests; null inherits the global one.",
-    )
-    req_sonarr_quality_profile_id: int | None = Field(
-        default=None, ge=1, description="Sonarr quality profile for this row's requests; null inherits the global one."
-    )
-    req_sonarr_root_folder: str | None = Field(
-        default=None,
-        max_length=512,
-        description="Sonarr root folder for this row's requests; null inherits the global one.",
-    )
-    # Enforced in `validate_row` (a plain-English 422 naming the modes, which a Pydantic enum error is
-    # not). The enum is ADVERTISED so the SPA's generated type is the union rather than a bare
-    # string — the row editor picks from it, and a bare string there checks nothing.
-    req_sonarr_monitor: str | None = Field(
-        default=None,
-        max_length=32,
-        json_schema_extra={"enum": [*SONARR_MONITOR_MODES, None]},
-        description=(
-            "How much of a show Sonarr monitors for this row's requests (Sonarr's Add Series 'Monitor' "
-            "choice); null inherits the global requests.sonarr.monitor."
-        ),
-    )
-    req_season_count: int | None = Field(
-        default=None,
-        ge=MIN_SEASON_COUNT,
-        le=MAX_SEASON_COUNT,
-        description=(
-            "How many seasons 'firstSeason'/'lastSeason' take for this row's requests; null inherits the "
-            "global requests.season_count."
-        ),
-    )
-    # Same advertised-enum reasoning as `req_sonarr_monitor` above.
-    req_language_mode: str | None = Field(
-        default=None,
-        max_length=16,
-        json_schema_extra={"enum": [*LANGUAGE_MODES, None]},
-        description=(
-            "How this row treats a title's original language when requesting: 'any' (one bar for "
-            "everything), 'prefer' (other languages need a higher rating to auto-send), or 'only' (never "
-            "request another language); null inherits the global requests.language_mode."
-        ),
-    )
-    # null inherits the owner's list; [] is a row that CLEARED its languages and means it (in "only"
-    # mode it requests nothing). The two must stay distinct all the way to the column — see 0085.
-    req_preferred_languages: list[str] | None = Field(
-        default=None,
-        max_length=50,
-        description=(
-            "ISO 639-1 codes this row treats as preferred; null inherits the global "
-            "requests.preferred_languages. An empty list is a row that cleared its languages."
-        ),
-    )
-    # Issue #169.
-    req_skip_library_keys: list[str] | None = Field(
-        default=None,
-        max_length=100,
-        description=(
-            "Keys of this row's libraries it does not request titles for; null or empty requests for all of "
-            "them. A library added to Plex later is on by default."
-        ),
-    )
-    # null means "follow this row's own req_min_rating + 1.5", not "unset" — so a row that raises its
-    # base floor carries this bar up with it.
-    req_min_rating_other: float | None = Field(
-        default=None,
-        ge=0.0,
-        le=10.0,
-        description=(
-            "Rating another language must reach for this row to auto-send it. Null uses the global "
-            "requests.min_rating_other. If that is also unset, the row uses its own req_min_rating plus 1.5."
-        ),
-    )
-    req_auto_user_tag: bool | None = Field(
-        default=None,
-        description=(
-            "Tag this row's Sonarr/Radarr requests with the wanting person's slug; null inherits the global "
-            "requests.auto_user_tag."
-        ),
-    )
-    # Capped at 20: past that the "recent" the row's title claims stops being true, and the cycle takes
-    # three weeks to come round — indistinguishable from the stuck row this exists to fix.
-    seed_window: int = Field(
-        default=1,
-        ge=1,
-        le=20,
-        description="How many recent watches the row cycles between, one per day. 1 is always the most recent.",
-    )
-    pick_order: str = closed_set(ORDERS, "best", "How the delivered collection is ordered.")
-    sorted_by: str = closed_set(SORTERS, SORTED_BY_SHORTLIST, "Who sorts the delivered row: Shortlist or Plex.")
-    library_keys: list[str] = Field(
-        default_factory=list,
-        description="Plex library keys the row builds in. Empty means every library of its media type.",
-    )
-    placement: str = closed_set(PLACEMENTS, "both", "Where the owner's own collection appears.")
-    placement_friends: str = closed_set(PLACEMENTS, "both", "Where each friend's own collection appears.")
-    # WHICH DAYS the row appears, as ISO weekdays (1=Mon .. 7=Sun). [] -> every day. The pair with
-    # `placement` is the whole of "When it appears" (issue #102): placement is WHERE, this is WHEN.
-    show_days: list[int] = Field(
-        default_factory=list,
-        description="Days this row appears, as ISO weekdays (1=Monday .. 7=Sunday). Empty means every day.",
-    )
-    # The web editor turns it into a per-library "Top" in `hub_anchor`.
-    pin_top: bool = Field(default=False, description="Legacy: the engine ignores it. Use hub_anchor to place the row.")
-    hub_anchor: dict[str, HubAnchorIn] = Field(
-        default_factory=dict,
-        description=(
-            "Where the row sits on each library's Recommended shelf, keyed by Plex section key. "
-            "Empty is the top of the shelf."
-        ),
-    )
-    poster: PosterIn = Field(default_factory=PosterIn, description="The row's custom poster.")
-    ai_instructions: AiInstructionsIn = Field(
-        default_factory=AiInstructionsIn, description="What AI web search should look for on this row."
-    )
-    # The collection's Plex summary and sort title (issue #120). "" leaves that field on Plex alone.
-    description: str = Field(
-        default="",
-        max_length=2000,
-        description="The collection's Plex summary; takes {user}, {library_name} and {top_seed}. "
-        "Empty leaves the summary on Plex alone.",
-    )
-    sort_title_prefix: str = Field(
-        default="",
-        max_length=64,
-        description="Put before the row's name to make its Plex sort title, e.g. '!010_'. Orders the row "
-        "in the library's Collections tab, not on Home. Empty leaves the sort title alone.",
-    )
-
-    @field_validator("description", "sort_title_prefix")
-    @classmethod
-    def _blank_is_empty(cls, value: str) -> str:
-        """Whitespace alone is no value. Anything else is kept verbatim — a prefix's trailing space
-        (`01 `) is part of how it sorts."""
-        return value if value.strip() else ""
-
-    # A "Your requests" row (issue #127): what each person asked for in Overseerr/Radarr/Sonarr, never
-    # the candidate pool. Always per-person, never rewatch, never seasonal — `validate_row` says so.
-    requests_row: bool = Field(
-        default=False,
-        description="Make this a 'Your requests' row: what each person asked for that is now on Plex and unwatched.",
-    )
-    requests_window_days: int = Field(
-        default=90,
-        ge=0,
-        le=3650,
-        description=(
-            "Requests rows only: drop titles that arrived more than this many days ago. 0 keeps them until watched."
-        ),
-    )
-    requests_tag_pattern: str = Field(
-        default="",
-        max_length=128,
-        description=(
-            "Requests rows only: the Radarr/Sonarr tag pattern that credits a person, with {username} or {name} in it."
-        ),
-    )
-    # Issue #191. Saved off for a non-requests row.
-    requests_early_refresh: bool = Field(
-        default=True, description="Requests rows only: rebuild soon after one of its requests arrives on Plex."
-    )
-    # A "From your watchlist" row: each person's own watchlist titles that are in the library and unwatched.
-    # Always per-person, never rewatch, never seasonal, never an AI row, never also a requests row.
-    watchlist_row: bool = Field(
-        default=False,
-        description=(
-            "Make this a 'From your watchlist' row: each person's own watchlist titles that are in the "
-            "library and unwatched."
-        ),
-    )
-
-    # The seasons this row follows (discussion #124); [] -> not seasonal. Out of season the row is hidden,
-    # and it shows from `season_lead_days` before each season's day to `season_after_days` after it.
-    seasons: list[str] = Field(
-        default_factory=list,
-        description="Seasons this row follows (see GET /api/seasons). Empty means it is not seasonal.",
-    )
-    season_lead_days: int = Field(
-        default=30,
-        ge=0,
-        le=seasons_mod.MAX_LEAD_DAYS,
-        description="How many days before each season's day the row starts showing.",
-    )
-    season_after_days: int = Field(
-        default=0,
-        ge=0,
-        le=seasons_mod.MAX_AFTER_DAYS,
-        description="How many days after each season's day the row stays up.",
-    )
-
-    # An AI row (#138): the theme it is filled from. Set it on create and the row is made disabled, so the
-    # owner sees the theme before the first build. Null is an ordinary row.
-    theme_id: int | None = Field(
-        default=None, description="The theme this AI row follows (see POST /api/themes). Null for an ordinary row."
-    )
-
-    # Explore (#138): an AI row that gives each person a new theme every ``theme_days`` days. These and the
-    # three controls below exist only on an AI row; every default is today's behaviour.
-    theme_mode: Literal["fixed", "explore"] = Field(
-        default="fixed", description="fixed keeps one theme; explore picks a new one for each person on a schedule."
-    )
-    explore_brief: str = Field(
-        default="", max_length=500, description="What kind of themes Explore should look for; blank lets the AI choose."
-    )
-    theme_days: int | None = Field(
-        default=None, ge=1, le=90, description="How many days a theme lasts in Explore; null is 7."
-    )
-    refresh_share: float | None = Field(
-        default=None, gt=0, le=1, description="The share of picks swapped on a refresh night; null keeps two thirds."
-    )
-    repeat_cooldown_days: int | None = Field(
-        default=None, ge=1, le=365, description="Don't pick a title again within this many days; null is off."
-    )
-    avoid_rows: list[str] | None = Field(
-        default=None, description="Slugs of other per-person rows whose titles this row keeps out; null is none."
-    )
-
-    @field_validator("avoid_rows")
-    @classmethod
-    def _check_avoid_rows(cls, slugs: list[str] | None) -> list[str] | None:
-        return list(dict.fromkeys(slugs)) if slugs else None
-
-    @field_validator("show_days")
-    @classmethod
-    def _check_show_days(cls, days: list[int]) -> list[int]:
-        return normalise_show_days(days)
-
-
-def normalise_show_days(days: list[int]) -> list[int]:
-    """Sorted, de-duplicated ISO weekdays. Raises ValueError for anything outside 1..7.
-
-    0 is the one to care about: JavaScript's `Date.getDay()` calls Sunday 0, so an untyped client
-    would send it and the row would silently never appear on a Sunday — a bug with no error message
-    and no visible cause.
-    """
-    bad = sorted({d for d in days if d < 1 or d > 7})
-    if bad:
-        raise ValueError(f"show_days must be ISO weekdays 1 (Monday) to 7 (Sunday); got {bad}")
-    chosen = sorted(set(days))
-    # ALL SEVEN collapses to "every day", so there is ONE stored form for one meaning. Otherwise the
-    # midnight job treats the row as scheduled and converges the whole server nightly for a row that is
-    # never hidden, and the Rows page badges it as an override of the default it actually is.
-    return [] if len(chosen) == 7 else chosen
 
 
 def stored_instructions(body: AiInstructionsIn) -> dict[str, str]:
@@ -907,266 +300,6 @@ def validate_pairing(*, rewatch: bool, unstarted_only: bool, media: str) -> None
         raise RuleError("unstarted_only applies to shows only.", safe_to_show=True)
 
 
-def poster_view(session: Session, collection: Collection) -> dict:
-    """The row's poster config for the editor — never the image bytes, just what's set plus whether an
-    image is viewable (so the editor/row card can show a thumbnail via the image endpoint).
-
-    A "text" poster is always renderable; "upload"/"ai" report an image only when one is stored/cached.
-    """
-    cfg = collection.poster or {}
-    mode = (cfg.get("mode") or "").strip()
-    image_version = None
-    if mode == "upload":
-        image_version = poster_service.upload_version(session, collection.id)
-        has_image = image_version is not None
-    elif mode == "text":
-        has_image = True
-    elif mode == "ai":
-        has_image = poster_service.has_preview(
-            session, mode, cfg.get("title") or "", cfg.get("subtitle") or "", cfg.get("style") or ""
-        )
-    else:
-        has_image = False
-    return {
-        "mode": mode,
-        "title": cfg.get("title") or "",
-        "subtitle": cfg.get("subtitle") or "",
-        "style": cfg.get("style") or "",
-        "has_image": has_image,
-        "image_version": image_version,
-    }
-
-
-def season_window_view(window: seasons_mod.SeasonWindow | None) -> dict | None:
-    if window is None:
-        return None
-    return {
-        "slug": window.season.slug,
-        "name": window.season.name,
-        "emoji": window.season.emoji,
-        "starts": window.starts.isoformat(),
-        "ends": window.ends.isoformat(),
-    }
-
-
-def season_status(collection: Collection, now: datetime, *, catalogue: seasons_mod.Catalogue) -> dict | None:
-    """Which season a seasonal row shows today and which comes next, on the server's clock; None if not seasonal."""
-    if not collection.seasons:
-        return None
-    args = (list(collection.seasons), collection.season_lead_days, collection.season_after_days, now.date())
-    showing = seasons_mod.shown_on(*args, catalogue=catalogue)
-    if showing is not None:
-        # Its last day on screen, which is not its window's end when a following season takes over first.
-        showing = replace(showing, ends=seasons_mod.last_shown_day(*args, catalogue=catalogue))
-    upcoming = seasons_mod.next_after(*args, catalogue=catalogue)
-    return {"showing": season_window_view(showing), "next": season_window_view(upcoming)}
-
-
-#: How many titles the Rows list's collage shows for a row.
-PREVIEW_TITLE_COUNT = 4
-
-
-def preview_titles(session: Session, slugs: list[str]) -> dict[str, list[dict]]:
-    """Up to four titles from each row's most recent delivery, keyed by slug, for the Rows list.
-
-    Read confirmed current delivery snapshots, independently of diagnostic run history. Personal
-    titles are deduplicated at their best rank; shared titles retain their delivered order. Picks
-    without a matched Plex rating key have no artwork to show and are left out.
-
-    Args:
-        session: An open database session.
-        slugs: The rows to read.
-
-    Returns:
-        slug -> `{"rating_key", "title"}` dicts, best ranked first. A row that never built is absent.
-    """
-    from shortlist.server.services.delivery_snapshots import current_pick_ids, current_snapshots
-
-    snapshots = current_snapshots(session)
-    ids = {pick_id for picks in current_pick_ids(session, snapshots=snapshots).values() for pick_id in picks}
-    best_rank = func.min(PickRow.rank)
-    per_person = (
-        session.query(PickRow.collection_slug, PickRow.rating_key, func.min(PickRow.title), best_rank)
-        .filter(PickRow.id.in_(ids), PickRow.collection_slug.in_(slugs), PickRow.rating_key > 0)
-        .group_by(PickRow.collection_slug, PickRow.rating_key)
-        .order_by(PickRow.collection_slug, best_rank, PickRow.rating_key)
-        .all()
-    )
-    previews: dict[str, list[dict]] = {}
-    for slug, rating_key, title, _rank in per_person:
-        titles = previews.setdefault(slug, [])
-        if len(titles) < PREVIEW_TITLE_COUNT:
-            titles.append({"rating_key": rating_key, "title": title})
-
-    for snapshot in snapshots:
-        if not snapshot.shared or snapshot.collection_slug not in slugs:
-            continue
-        titles = previews.setdefault(snapshot.collection_slug, [])
-        seen = {pick["rating_key"] for pick in titles}
-        for pick in snapshot.picks:
-            rating_key = pick.get("rating_key") or 0
-            if rating_key <= 0 or rating_key in seen or len(titles) >= PREVIEW_TITLE_COUNT:
-                continue
-            seen.add(rating_key)
-            titles.append({"rating_key": rating_key, "title": pick.get("title") or ""})
-
-    return previews
-
-
-def serialize_row(
-    session: Session,
-    collection: Collection,
-    now: datetime | None = None,
-    *,
-    catalogue: seasons_mod.Catalogue,
-    previews: dict[str, list[dict]] | None = None,
-    delivered: dict[str, datetime] | None = None,
-) -> dict:
-    """One row as the API renders it.
-
-    Args:
-        session: An open database session.
-        collection: The row.
-        now: The one clock read for the whole response; read here when omitted.
-        catalogue: The season catalogue, for the season status.
-        previews: `preview_titles` for a whole list, read once by the caller; read here for this one
-            row when omitted.
-        delivered: `report_service.last_delivered` for a whole list, read and omitted like `previews`.
-
-    Returns:
-        The `CollectionOut` payload.
-    """
-    # One clock read for everything this row reports about today: the badge and the season status must
-    # describe the same day, even for a response built across midnight.
-    now = now or context_builder.local_now()
-    if previews is None:
-        previews = preview_titles(session, [collection.slug])
-    if delivered is None:
-        delivered = last_delivered(session, [collection.slug])
-    last_built = delivered.get(collection.slug)
-    audience_ids = [
-        row.user_id for row in session.query(CollectionAudience).filter_by(collection_id=collection.id).all()
-    ]
-    name = row_display_name(session, collection)
-    # An Explore row wears a different theme each period, so only a fixed row has one name to show.
-    fixed_theme = (
-        session.get(Theme, collection.theme_id)
-        if collection.theme_id is not None and (collection.theme_mode or "fixed") == "fixed"
-        else None
-    )
-    return {
-        "id": collection.id,
-        "slug": collection.slug,
-        "name": name,
-        "preview_titles": previews.get(collection.slug, []),
-        "last_delivered_at": None if last_built is None else iso_utc(last_built),
-        "build": collection.build,
-        "audience": collection.audience,
-        "audience_user_ids": audience_ids,
-        "enabled": collection.enabled,
-        "schedule": collection.schedule or "",
-        "size": collection.size,
-        "media": collection.media,
-        "sort_order": collection.sort_order,
-        # Never ship the DEFAULT row's own column: its title is the global `row.name_template`,
-        # already rendered into `name` above. A database written before the API guarded that column
-        # still carries a stale value, and the SPA reads `name_template || name` in three places —
-        # so the editor would show a title Plex no longer uses, and the rename screen would send it
-        # as `old_template`, match nothing, report "renamed 0
-        # collections", and leave the next run to build a second collection beside the old one.
-        # Neutralising it here rather than in a migration keeps one place responsible for the rule.
-        "name_template": "" if collection.slug == DEFAULT_SLUG else collection.name_template,
-        "fallback_name": collection.fallback_name or "",
-        "description": collection.description or "",
-        "sort_title_prefix": collection.sort_title_prefix or "",
-        "min_watchers": collection.min_watchers,
-        "request_tag": collection.request_tag or "",
-        "candidate_sources": list(collection.candidate_sources or []),
-        "watched_pct": collection.watched_pct,
-        "rewatch": bool(collection.rewatch),
-        "rewatch_cooldown_days": collection.rewatch_cooldown_days,
-        "requests_row": bool(collection.requests_row),
-        "requests_window_days": collection.requests_window_days,
-        "requests_tag_pattern": collection.requests_tag_pattern or "",
-        "requests_early_refresh": bool(collection.requests_early_refresh),
-        "watchlist_row": bool(collection.watchlist_row),
-        "unstarted_only": bool(collection.unstarted_only),
-        "refresh_days": collection.refresh_days,
-        "idle_hold_days": collection.idle_hold_days,
-        "recency": collection.recency,
-        "recent_count": collection.recent_count,
-        "favourite_count": collection.favourite_count,
-        "older_count": collection.older_count,
-        "max_seeds": collection.max_seeds,
-        "max_runtime": collection.max_runtime,
-        "min_year": collection.min_year,
-        "max_year": collection.max_year,
-        "min_rating": collection.min_rating,
-        "cold_start": collection.cold_start,
-        "seed_window": int(collection.seed_window or 1),
-        "req_min_rating": collection.req_min_rating,
-        "req_min_votes": collection.req_min_votes,
-        "req_min_demand": collection.req_min_demand,
-        "req_min_year": collection.req_min_year,
-        "req_max_year": collection.req_max_year,
-        "req_auto_send": collection.req_auto_send,
-        "req_auto_min_demand": collection.req_auto_min_demand,
-        "req_auto_min_rating": collection.req_auto_min_rating,
-        "req_max_per_row": collection.req_max_per_row,
-        "req_radarr_quality_profile_id": collection.req_radarr_quality_profile_id,
-        "req_radarr_root_folder": collection.req_radarr_root_folder,
-        "req_sonarr_quality_profile_id": collection.req_sonarr_quality_profile_id,
-        "req_sonarr_root_folder": collection.req_sonarr_root_folder,
-        # Not the raw column: a mode this build no longer offers is served as null ("inherits"),
-        # which is also what the run does with it. Serving it raw let the editor PATCH it straight
-        # back and be refused by the closed-set check, so a row holding a retired mode could not be
-        # saved at all — not even renamed.
-        "req_sonarr_monitor": row_monitor_or_inherit(collection.req_sonarr_monitor),
-        "req_season_count": row_season_count_or_inherit(collection.req_season_count),
-        "req_language_mode": row_language_mode_or_inherit(collection.req_language_mode),
-        "req_preferred_languages": row_languages_or_inherit(collection.req_preferred_languages),
-        "req_min_rating_other": collection.req_min_rating_other,
-        "req_skip_library_keys": list(collection.req_skip_library_keys or []) or None,
-        "req_auto_user_tag": collection.req_auto_user_tag,
-        "pick_order": collection.pick_order or "best",
-        "sorted_by": collection.sorted_by,
-        "placement": collection.placement or "both",
-        "show_days": list(collection.show_days or []),
-        # Resolved HERE, on the server's clock — the same one the midnight job and Plex follow. A
-        # badge computed in the browser reads the admin's timezone, which can disagree with what
-        # Plex is actually showing for as long as the offset lasts.
-        "shown_today": row_shown_today(
-            collection.show_days,
-            collection.seasons,
-            collection.season_lead_days,
-            collection.season_after_days,
-            now,
-            catalogue=catalogue,
-        ),
-        "seasons": list(collection.seasons or []),
-        "season_lead_days": collection.season_lead_days,
-        "season_after_days": collection.season_after_days,
-        "season_status": season_status(collection, now, catalogue=catalogue),
-        "placement_friends": collection.placement_friends or "both",
-        "pin_top": bool(collection.pin_top),
-        "hub_anchor": collection.hub_anchor or {},
-        "library_keys": [str(k) for k in (collection.library_keys or [])],
-        "poster": poster_view(session, collection),
-        "ai_instructions": ai_instructions_view(collection.prompt),
-        "theme_id": collection.theme_id,
-        "theme_name": None if fixed_theme is None else fixed_theme.name,
-        "theme_emoji": None if fixed_theme is None else fixed_theme.emoji or None,
-        "ai_paused": bool(collection.ai_paused),
-        "ai_tokens": collection.ai_tokens or 0,
-        "theme_mode": collection.theme_mode or "fixed",
-        "explore_brief": collection.explore_brief or "",
-        "theme_days": collection.theme_days,
-        "refresh_share": collection.refresh_share,
-        "repeat_cooldown_days": collection.repeat_cooldown_days,
-        "avoid_rows": live_avoid_rows(session, collection),
-    }
-
-
 def reject_season_name_without_seasons(template: str, seasons: list[str], *, row_has_theme: bool = False) -> None:
     """Refuse a name that uses the season on a row that follows none, or the theme on a row that is not an AI
     row: it could never be filled in, so the row would never be built for anyone (discussion #124, #138)."""
@@ -1221,6 +354,8 @@ EXPLORE_DEFAULTS = {
     "repeat_cooldown_days": None,
     "avoid_rows": None,
 }
+
+
 EXPLORE_COLUMNS = tuple(EXPLORE_DEFAULTS)
 
 
@@ -1287,7 +422,7 @@ def reject_duplicate_name(
     already_clashing: frozenset[str] = frozenset(),
     theme: ThemeSpec | None = None,
 ) -> None:
-    """Refuse a row title another row is already titled from — see `reconcile.rows_titled_from` for
+    """Refuse a row title another row is already titled from — see `title_clashes.rows_titled_from` for
     what "already titled from" means and why the `name` column is the wrong thing to compare.
 
     ``template`` is the EFFECTIVE template being proposed (`name_template or name`), not the raw name:
@@ -1301,7 +436,7 @@ def reject_duplicate_name(
     clash = next(
         (
             row
-            for row in reconcile.rows_titled_from(
+            for row in title_clashes.rows_titled_from(
                 session,
                 template,
                 secrets=secrets,
@@ -1330,7 +465,7 @@ def reject_duplicate_name(
     # the title of …") on a fallback clash sends the operator to the box that isn't the problem.
     culprit = template
     where = "name"
-    if fallback_name and reconcile.title_key(fallback_name) in reconcile.row_title_keys(
+    if fallback_name and title_clashes.title_key(fallback_name) in title_clashes.row_title_keys(
         session, clash, secrets, catalogue=load_catalogue(session)
     ):
         culprit = fallback_name
@@ -1381,11 +516,11 @@ def reject_new_person_title_clash(
         members = audience_after_set(session, collection, body)
         accounts = frozenset(account_by_user[uid] for uid in members if uid in account_by_user) if subset else None
     else:
-        accounts = reconcile.frozenset_or_none(
+        accounts = title_clashes.frozenset_or_none(
             context_builder.ContextBuilder.subset_audience(collection, account_by_user, audience_by_collection)
         )
     theme_mode = body.theme_mode if "theme_mode" in sent else collection.theme_mode
-    after = reconcile.RowView(
+    after = title_clashes.RowView(
         slug=collection.slug,
         name=collection.name,
         template=merged_template(collection, body, sent),
@@ -1397,7 +532,7 @@ def reject_new_person_title_clash(
         explore=theme_mode == "explore",
         row_id=collection.id,
     )
-    clash = reconcile.new_person_clash(session, secrets, collection, after)
+    clash = title_clashes.new_person_clash(session, secrets, collection, after)
     if clash is None:
         return
     other, person, title = clash

@@ -27,6 +27,7 @@ from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Event, Job, PickRow, Run, RunSharedRow, User
 from shortlist.server.run_measurements import Measurement, newest_measurement, newest_run_with, privacy_findings
 from shortlist.server.schedule_defaults import SCHEDULE_FAILED_SCOPE, SCHEDULE_MISSED_SCOPE
+from shortlist.server.services import job_catalog
 from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE, service_error_filters
 from shortlist.server.services.context_builder import BUILT_FOR
 from shortlist.server.services.watch_stream import STREAM_DOWN_ALERT_MINUTES, STREAM_DOWN_SINCE_KEY
@@ -999,13 +1000,12 @@ def _failed_jobs(session: Session) -> dict | None:
     The id encodes the newest failed job id, so a NEW failure re-surfaces after a dismissal rather
     than staying hidden behind the old one.
     """
-    from shortlist.server.services import jobs as jobs_service
 
     failed = session.query(Job).filter(Job.status == "failed").order_by(Job.id.desc()).all()
     # A failure a later successful run of the same whole-job kind has already repaired is not news. By FINISH
     # time, not id: ids follow queue order, and a pass retrying through an outage can fail after a later one
     # already succeeded.
-    for kind in {e.kind for e in jobs_service.CATALOG if e.later_success_clears_failure}:
+    for kind in {e.kind for e in job_catalog.CATALOG if e.later_success_clears_failure}:
         last_success = session.query(func.max(Job.finished_at)).filter(Job.kind == kind, Job.status == "done").scalar()
         if last_success is not None:
             failed = [
@@ -1021,7 +1021,7 @@ def _failed_jobs(session: Session) -> dict | None:
     # in the manual allow-list, so "run it again" points at a button that returns 422. The same holds
     # for `backup.take` and `maintenance.prune`.
 
-    entries = {e.kind: e for e in jobs_service.CATALOG}
+    entries = {e.kind: e for e in job_catalog.CATALOG}
     touched_plex = any(entries[k].writes_plex for k in kinds if k in entries)
     rerunnable = any(entries[k].manual for k in kinds if k in entries)
     consequence = " Plex may not reflect what you asked for." if touched_plex else " Nothing on Plex changed."

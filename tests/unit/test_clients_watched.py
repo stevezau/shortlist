@@ -12,11 +12,7 @@ import pytest
 import respx
 from sqlalchemy.orm import sessionmaker
 
-from shortlist.engine.clients.plex_pms import (
-    LibraryCollection,
-    LibraryTitle,
-    PlexClient,
-)
+from shortlist.engine.clients.plex_pms import LibraryCollection, LibraryTitle, PlexClient
 from shortlist.engine.models import MediaType
 from tests.log_support import captured_messages
 from tests.unit.clients_support import FIXTURES

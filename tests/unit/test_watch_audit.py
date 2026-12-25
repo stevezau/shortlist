@@ -26,8 +26,8 @@ from shortlist.server.db.models import (
     WatchSession,
 )
 from shortlist.server.services import report_service, watch_events
+from shortlist.server.services.pick_outcomes import FINISHED_PERCENT, reconcile_watched
 from shortlist.server.services.report_service import BOUNCE_PERCENT, engagement, resolve_outcomes
-from shortlist.server.services.run_persistence import FINISHED_PERCENT, reconcile_watched
 from shortlist.server.services.watch_events import (
     RowMembership,
     _session_starts,
@@ -786,7 +786,7 @@ class TestWatchHistoryAgesOutOnItsOwnSchedule:
         """`runs.retention = 0` is a supported setting, and these tables grow with every play by every
         account on the server — not with Shortlist's own activity. Behind the run guards they grew
         without bound whenever no run was old enough, retention was off, or runs had been cleared."""
-        from shortlist.server.services.run_persistence import prune_runs
+        from shortlist.server.services.retention import prune_runs
 
         with world() as s:
             s.add(
@@ -821,7 +821,7 @@ class TestWatchHistoryAgesOutOnItsOwnSchedule:
 
         The existing test above seeds `source='history'` and so passes with the exemption deleted.
         """
-        from shortlist.server.services.run_persistence import prune_runs
+        from shortlist.server.services.retention import prune_runs
 
         with world() as s:
             s.add_all(
@@ -959,7 +959,7 @@ class TestAFilmPlayedToTheEndIsFinished:
     counts the stamp) and the engagement detail (which reads the outcome) cannot disagree."""
 
     def test_a_full_watch_is_finished_not_abandoned(self, world):
-        from shortlist.server.services.run_persistence import reconcile_from_events
+        from shortlist.server.services.pick_outcomes import reconcile_from_events
 
         pick(world, 2, 510, rating_key=10, created=NOW - timedelta(days=1))
         session_row(world, 10, started=NOW - timedelta(hours=3), offset=6_000_000, duration=6_000_000)
@@ -974,7 +974,7 @@ class TestAFilmPlayedToTheEndIsFinished:
 
     def test_stopping_just_short_is_still_a_drop(self, world):
         """Plex's own watched bar is around 90%, so below it we have no basis to claim a finish."""
-        from shortlist.server.services.run_persistence import FINISHED_PERCENT, reconcile_from_events
+        from shortlist.server.services.pick_outcomes import FINISHED_PERCENT, reconcile_from_events
 
         pick(world, 2, 511, rating_key=11, created=NOW - timedelta(days=1))
         short = int(6_000_000 * (FINISHED_PERCENT - 5) / 100)
@@ -990,8 +990,8 @@ class TestAFilmPlayedToTheEndIsFinished:
     def test_the_headline_and_the_detail_agree(self, world):
         """Decided once and stored, so the Finished tile (which counts the stamp) and the engagement
         list (which reads the outcome) cannot say different things about the same watch."""
+        from shortlist.server.services.pick_outcomes import reconcile_from_events
         from shortlist.server.services.report_service import effectiveness
-        from shortlist.server.services.run_persistence import reconcile_from_events
 
         pick(world, 2, 510, rating_key=10, created=NOW - timedelta(days=1))
         session_row(world, 10, started=NOW - timedelta(hours=3), offset=6_000_000, duration=6_000_000)

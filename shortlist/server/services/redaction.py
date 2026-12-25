@@ -7,7 +7,7 @@ carry the same guarantee:
 
 * `/api/support/report.zip`   — the report plus every log file
 * `/api/system/logs/download` — every log file
-* the report body itself, via `support._scrub`
+* the report body itself, via `support_report.scrub_text`
 
 The machine id reached a real report through the third's sibling twice because each caller had its
 own partial copy of this logic. One module, three callers, no drift.

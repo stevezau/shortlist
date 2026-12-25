@@ -9,13 +9,9 @@ from collections.abc import Callable
 from loguru import logger
 
 from shortlist.engine.clients.http_retry import describe_error
+from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.context import EngineContext, emit
-from shortlist.engine.delivery import (
-    RowDeliveryRetry,
-    deliver_rows,
-    section_kind,
-    target_sections,
-)
+from shortlist.engine.delivery import RowDeliveryRetry, deliver_rows
 from shortlist.engine.models import (
     SHARED_SLUG_PREFIX,
     CollectionDiff,
@@ -33,6 +29,7 @@ from shortlist.engine.models import (
 from shortlist.engine.row_delivery import deliver_with_retry, drawn_posters, written_details
 from shortlist.engine.row_order import apply_order
 from shortlist.engine.row_pools import list_titles, rating_key_resolver
+from shortlist.engine.row_targets import target_sections
 from shortlist.engine.row_trace import TRACE_HISTORY_SAMPLE, why_season_row_empty
 
 #: Why a shared row with a theme is skipped. Stored on the run; the assistant matches it by text.

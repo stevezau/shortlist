@@ -11,6 +11,7 @@ a pass whose flush failed, or a process that died in the wait, is made good by t
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from urllib.parse import unquote
 
 from loguru import logger
@@ -116,9 +117,9 @@ def _with_what_this_run_wrote(fresh: str, written: str) -> str:
 def flush_filters(ctx: EngineContext, report: RunReport) -> bool:
     """Wait out the gap since the last filter write, then re-send an account's filters unchanged.
 
-    One call per pass, after its last write. The account re-sent is the most recently written one still on the
-    server's roster: one that left it cannot be written. A pass that wrote nothing re-sends one account only when
-    an earlier pass's flush is still owed. Does nothing otherwise, or when the flush is off. A dry run only logs.
+    One call per pass, after its last write. The account re-sent is the most recently written one that is still on
+    the server's roster and that plex.tv does not refuse. A pass that wrote nothing re-sends one account only when an
+    earlier pass's flush is still owed. Does nothing otherwise, or when the flush is off. A dry run only logs.
     Returns False when the re-send could not be made: the PMS may not have applied the writes, and the caller must
     not treat them as enforced.
     """
@@ -139,25 +140,44 @@ def flush_filters(ctx: EngineContext, report: RunReport) -> bool:
         ctx.sleep(wait)
     try:
         roster = {u.id: u for u in ctx.plextv.list_users()}
-        account_id = next((a for a in newest_first if a in roster), None)
-        if account_id is None:
+        written = [roster[a] for a in newest_first if a in roster]
+        if not written:
             logger.warning("no account written this pass still shares this server; nothing to flush through")
             return False
-        entry = report.filter_writes[account_id]
-        fields = {
-            name: _with_what_this_run_wrote(roster[account_id].filters[name], entry["fields"][name][1])
-            for name in RESTRICTED_FILTER_FIELDS
-            if name in entry["fields"]
-        }
-        ctx.plextv.update_user_filters(account_id, fields)
+
+        def as_written(account: PlexTvUser) -> dict[str, str]:
+            fields = report.filter_writes[account.id]["fields"]
+            return {
+                name: _with_what_this_run_wrote(account.filters[name], fields[name][1])
+                for name in RESTRICTED_FILTER_FIELDS
+                if name in fields
+            }
+
+        sent = _send_to_first_accepted(ctx, written, as_written)
+        if sent is None:
+            logger.warning("plex.tv refused every account written this pass: its share filters are unflushed")
+            return False
     except Exception as e:
         logger.warning("could not flush share-filter writes ({})", type(e).__name__)
         return False
     ctx.sleep(_SETTLE_S)
     _mark_flushed(ctx, report)
     _settle(ctx)
-    logger.info("share-filter writes flushed through {}", entry["username"])
+    logger.info("share-filter writes flushed through {}", report.filter_writes[sent.id]["username"])
     return True
+
+
+def _send_to_first_accepted(
+    ctx: EngineContext, accounts: list[PlexTvUser], filters_of: Callable[[PlexTvUser], dict[str, str]]
+) -> PlexTvUser | None:
+    """Send the first account plex.tv does not refuse its `filters_of`, and return it; None when all are refused."""
+    for account in accounts:
+        try:
+            ctx.plextv.update_user_filters(account.id, filters_of(account))
+        except FilterWriteRefused:
+            continue
+        return account
+    return None
 
 
 def _holds_our_excludes(account: PlexTvUser) -> bool:
@@ -185,15 +205,12 @@ def _flush_owed(ctx: EngineContext, report: RunReport, gap: float) -> bool:
             logger.warning("an earlier pass's share filters are unflushed and there is no account to flush through")
             return True
         # One already holding our excludes has taken a write of ours before.
-        for account in sorted(accounts, key=lambda a: not _holds_our_excludes(a)):
-            try:
-                ctx.plextv.update_user_filters(
-                    account.id, {name: account.filters[name] for name in RESTRICTED_FILTER_FIELDS}
-                )
-                break
-            except FilterWriteRefused:
-                continue
-        else:
+        account = _send_to_first_accepted(
+            ctx,
+            sorted(accounts, key=lambda a: not _holds_our_excludes(a)),
+            lambda a: {name: a.filters[name] for name in RESTRICTED_FILTER_FIELDS},
+        )
+        if account is None:
             logger.warning("plex.tv refused every account: an earlier pass's share filters are still unflushed")
             return False
     except Exception as e:

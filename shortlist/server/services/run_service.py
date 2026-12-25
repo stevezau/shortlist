@@ -37,8 +37,7 @@ from shortlist.engine.provider_calls import ProviderCallControls
 from shortlist.engine.requests import AcquisitionGuard
 from shortlist.server.db.models import Collection, Run, RunTrigger, RunUser, User
 from shortlist.server.safe_mode import force_dry_run
-from shortlist.server.services import jobs, notify, run_persistence
-from shortlist.server.services.collection_reconcile import row_template
+from shortlist.server.services import jobs, notify, pick_outcomes, run_persistence, write_audit
 from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.services.plex_reachability import error_text, log_failure
 from shortlist.server.services.poster_service import PosterStudio
@@ -46,6 +45,7 @@ from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.run_log import RunLogBuffer, capture_warnings, problem_line
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.task_drain import finish_tasks
+from shortlist.server.services.title_clashes import row_template
 from shortlist.server.services.watch_sync import WatchSync, WatchSyncCounts
 from shortlist.server.settings_store import SettingsStore
 
@@ -813,7 +813,7 @@ class RunService:
         # and it stops existing the moment the run persists tonight's picks — so it has to be
         # read here, not at the reconcile below. See `reconcile_watched`.
         live_picks = await loop.run_in_executor(None, self._live_pick_ids)
-        writes = run_persistence.WriteRecorder(self._sessions, dry_run=ctx.config.dry_run, run_id=run_id)
+        writes = write_audit.WriteRecorder(self._sessions, dry_run=ctx.config.dry_run, run_id=run_id)
         ctx.on_write = writes
         try:
             report = await loop.run_in_executor(None, _engine_run_logged, run_id, log_sink, ctx, profiles, report)
@@ -1041,13 +1041,13 @@ class RunService:
             log_failure(f"run {run_id}: recording Overseerr account identities failed", e, "WARNING")
 
     def _reconcile_watched(self, profiles, live_picks: dict[int, set[int]] | None = None) -> None:
-        run_persistence.reconcile_watched(self._sessions, profiles, live_picks)
+        pick_outcomes.reconcile_watched(self._sessions, profiles, live_picks)
 
     def _live_pick_ids(self) -> dict[int, set[int]]:
         """What is in everyone's rows right now — read BEFORE a run rebuilds them (see
         `reconcile_watched`, which cannot ask this question after the fact)."""
         with self._sessions() as session:
-            return run_persistence.live_pick_ids(session)
+            return pick_outcomes.live_pick_ids(session)
 
     def _persist_user_live(self, run_id: int, profile, user_report, dry_run: bool) -> None:
         run_persistence.persist_user_live(self._sessions, self._persist_lock, run_id, profile, user_report, dry_run)

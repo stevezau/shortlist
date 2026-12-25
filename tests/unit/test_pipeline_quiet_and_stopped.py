@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
+from shortlist.engine import shelf_order
 from shortlist.engine.models import RowSpec
 
 
@@ -16,7 +17,7 @@ def test_only_a_row_that_could_have_been_built_is_reported_as_unplaced(seasons, 
     spec = RowSpec(slug="picked", name_template="picked", size=10, seasons=seasons)
     report = pipeline_mod.RunReport(started_at=datetime.now(UTC))
 
-    sequence = pipeline_mod._shelf_sequence([spec], "1", {}, "Movies", {"picked": "picked"}, report)
+    sequence = shelf_order._shelf_sequence([spec], "1", {}, "Movies", {"picked": "picked"}, report)
 
     assert sequence == []
     assert len(report.hub_orderings) == reported

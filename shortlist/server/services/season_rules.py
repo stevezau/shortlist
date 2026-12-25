@@ -23,7 +23,7 @@ from shortlist.engine.row_settings import row_shown_today
 from shortlist.engine.seasons import BUILTIN_SEASONS, DateRule, Season
 from shortlist.server.coded_error import SEASON_NAME_TAKEN, CodedError
 from shortlist.server.db.models import Collection, SeasonDef
-from shortlist.server.services import collection_reconcile as reconcile
+from shortlist.server.services import title_clashes
 from shortlist.server.services.row_views import row_display_name
 from shortlist.server.services.season_catalogue import rule_from_body, rule_from_row
 from shortlist.server.text import join_names
@@ -173,17 +173,17 @@ def reject_row_title_clashes(session: Session, state: State, season: Season) -> 
     A row named ``{season}`` is titled after whichever season it shows, so a new or renamed season can give
     it the title of a plain row beside it, and delivery would then write both rows into one Plex collection
     (#137 I-2). The row editor refuses such a name (`row_editing.reject_duplicate_name`); this is the same
-    check, `collection_reconcile.rows_titled_from`, on each seasonal row's title in this season. Every row
+    check, `title_clashes.rows_titled_from`, on each seasonal row's title in this season. Every row
     named after its season, not only those that tick this one: any of them may tick it later. The season is
     already in ``session``, so the rows checked against see its name too.
     """
     clashes: list[tuple[str, str, str]] = []
     for row in session.scalars(select(Collection).order_by(Collection.sort_order, Collection.id)):
-        template = reconcile.row_template(session, row.slug, state.secrets)
+        template = title_clashes.row_template(session, row.slug, state.secrets)
         if not uses_season(template):
             continue
-        title = reconcile.season_title(template, season)
-        for other in reconcile.rows_titled_from(
+        title = title_clashes.season_title(template, season)
+        for other in title_clashes.rows_titled_from(
             session,
             title,
             secrets=state.secrets,

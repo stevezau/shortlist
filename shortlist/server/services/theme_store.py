@@ -255,13 +255,14 @@ def reject_person_title_clash(session: Session, secrets, collection: Collection,
     """Raise `TitleClash` when ``theme`` would title ``collection`` for this person what another of their rows
     already wears in a library the two share. ``theme`` is a `ThemeSpec` or a stored `Theme`."""
     # Imported here: the reconcile service imports this module.
-    from shortlist.server.services import collection_reconcile
+
+    from shortlist.server.services import title_clashes
 
     person = session.get(User, user_id)
     if person is None:
         return
     spec = theme if isinstance(theme, ThemeSpec) else spec_from_row(theme)
-    clash = collection_reconcile.person_title_clash(session, secrets, collection, person, spec)
+    clash = title_clashes.person_title_clash(session, secrets, collection, person, spec)
     if clash is not None:
         raise TitleClash(
             f"The theme {spec.name!r} would title this row the same as the row {clash.name!r} ({clash.slug}) "

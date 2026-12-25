@@ -7,16 +7,14 @@ from unittest.mock import MagicMock
 
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import (
-    render_row_name,
-    row_marker,
-)
+from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import (
     MediaType,
     PosterSpec,
     RowOverride,
     RowSpec,
 )
+from shortlist.engine.row_titles import render_row_name
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
 from tests.unit.candidates_support import FakeCurator
 from tests.unit.pipeline_support import (

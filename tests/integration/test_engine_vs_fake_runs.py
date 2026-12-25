@@ -771,7 +771,7 @@ def test_a_scoped_run_does_not_resurrect_a_scheduled_off_seeded_row(fakes):
     # (`context_builder._delivered_keys`). The fake context is built fresh, so model it here — without
     # it this test proves nothing about production, where the ledger is exactly what identifies a row
     # whose title cannot be re-rendered.
-    from shortlist.engine.pipeline import live_delivered_keys
+    from shortlist.engine.shelf_order import live_delivered_keys
 
     ctx.delivered_keys = live_delivered_keys(ctx, report)
     assert any(row_slug == "seeded" for (_u, row_slug, _l) in ctx.delivered_keys), "ledger did not record it"

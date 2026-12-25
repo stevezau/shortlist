@@ -11,12 +11,9 @@ from loguru import logger
 from shortlist.engine import limits as limits_mod
 from shortlist.engine import picker
 from shortlist.engine import seasons as seasons_mod
-from shortlist.engine.clients.plex_pms import UNDATED, is_undated
+from shortlist.engine.clients.plex_pms import UNDATED, is_undated, section_kind
 from shortlist.engine.clients.tmdb import release_year
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import (
-    section_kind,
-)
 from shortlist.engine.history import (
     FAVOURITE_RATING,
 )
@@ -360,7 +357,7 @@ def _reseed_survivors(kept: list[Pick], sub: list[Candidate], seeds: list[Seed])
     """A named row's refresh survivors, each attributed only to a watch in tonight's seed set.
 
     A carried pick keeps the seed it was found through, and a `{top_seed}` title names the best-ranked
-    pick that has one (`delivery.named_seed_pick`). Above one seed per library, a survivor whose seed has
+    pick that has one (`row_titles.named_seed_pick`). Above one seed per library, a survivor whose seed has
     since left the set (un-watched, or pushed out by newer watches) can be re-ranked to the head of the
     row by `_rank_against_pool` while `has_seed_moved` passes — so the row was renamed after a watch it is no
     longer built from, until the next night's check read that name back and rebuilt the whole row.

@@ -170,7 +170,7 @@ class EngineContext:
     # computed for an owner who never asked for it.
     library_genre_counts: defaultdict[MediaType, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
     # Seasonal rows (discussion #124): each season a row builds for tonight, read from TMDB once for the
-    # whole run (`pipeline._load_season_titles`), and why any that could not be read failed. A row whose
+    # whole run (`run_inputs.load_season_titles`), and why any that could not be read failed. A row whose
     # season is missing here keeps what it has — the same as a row whose every source is down.
     season_titles: dict[str, SeasonTitles] = field(default_factory=dict)
     season_failures: dict[str, str] = field(default_factory=dict)

@@ -21,7 +21,7 @@ import pytest
 from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import EngineConfig, RowSpec, RunReport, ShelfRecord
 from shortlist.server.db.models import Event, Job
-from shortlist.server.services import jobs, run_persistence
+from shortlist.server.services import job_catalog, jobs, write_audit
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.settings_store import SettingsStore
 from tests.plex_doubles import placement
@@ -673,10 +673,10 @@ class TestHandlers:
             "assistant.run",
             "assistant.request_send",
         ):
-            assert targeted not in jobs.KINDS, targeted
-            assert not jobs.BY_KIND[targeted].manual, targeted
+            assert targeted not in job_catalog.KINDS, targeted
+            assert not job_catalog.BY_KIND[targeted].manual, targeted
         # The manual kinds are all converge-to-desired-state passes that take no target.
-        assert set(jobs.KINDS) == {
+        assert set(job_catalog.KINDS) == {
             "sync.check",
             "privacy.sync",
             "sync.users",
@@ -693,14 +693,14 @@ class TestHandlers:
     def test_the_catalog_describes_every_registered_handler(self):
         """The Jobs page renders straight from CATALOG, so a kind missing from it is a job the
         operator cannot see ran at all — and a CATALOG entry with no handler is a button that 500s."""
-        assert set(jobs.BY_KIND) == set(jobs._HANDLERS)
-        for entry in jobs.CATALOG:
+        assert set(job_catalog.BY_KIND) == set(jobs._HANDLERS)
+        for entry in job_catalog.CATALOG:
             assert entry.label and entry.description, entry.kind
             # A kind no button can start has to say what DOES start it, or its card reads as broken.
             assert entry.manual or entry.trigger, entry.kind
 
     def test_the_theme_job_is_called_what_the_docs_and_the_web_call_it(self):
-        assert jobs.BY_KIND["themes.rotate"].label == "Pick new row themes"
+        assert job_catalog.BY_KIND["themes.rotate"].label == "Pick new row themes"
 
     def test_scheduled_kinds_point_at_a_real_scheduler_job_id(self):
         """`schedule_job_id` is how a card finds its next run. The ids are string literals here
@@ -717,7 +717,7 @@ class TestHandlers:
             scheduler.ROW_VISIBILITY_JOB_ID,
             scheduler.THEMES_ROTATE_JOB_ID,
         }
-        scheduled = {e.schedule_job_id for e in jobs.CATALOG if e.schedule_job_id}
+        scheduled = {e.schedule_job_id for e in job_catalog.CATALOG if e.schedule_job_id}
         assert scheduled == ids
 
     def test_every_scheduled_kind_names_the_setting_that_edits_its_cron(self):
@@ -725,7 +725,7 @@ class TestHandlers:
         render a schedule nobody can change."""
         from shortlist.server.settings_store import DEFAULTS
 
-        for entry in jobs.CATALOG:
+        for entry in job_catalog.CATALOG:
             if not entry.schedule_job_id:
                 continue
             assert entry.schedule_setting, f"{entry.kind} is scheduled but names no settings key"
@@ -738,7 +738,7 @@ class TestHandlers:
         bug class the audit in jobs-and-runs-design.md tracks. Adding a kind without thinking about this
         must fail here rather than defaulting quietly.
         """
-        readers = {e.kind for e in jobs.CATALOG if not e.writes_plex}
+        readers = {e.kind for e in job_catalog.CATALOG if not e.writes_plex}
         # Pinned by name, not counted: if a kind changes side, that is a decision someone has to
         # make here, in a diff, rather than a number quietly moving.
         # `watch.reconcile` is a reader of Plex and a writer of our OWN database only: it credits
@@ -758,7 +758,7 @@ class TestHandlers:
             "assistant.run",
             "assistant.request_send",
         }
-        writers = {e.kind for e in jobs.CATALOG if e.writes_plex}
+        writers = {e.kind for e in job_catalog.CATALOG if e.writes_plex}
         assert "privacy.sync" in writers and "sync.check" in writers
         assert {"user.cleanup", "user.hide", "user.restore", "row.reconcile"} <= writers
 
@@ -769,7 +769,7 @@ class TestHandlers:
         TITLE, so a rename during converge can make a live collection look orphaned (converge deletes
         orphans) or make delivery build a second collection beside the renamed one.
         """
-        assert jobs.BY_KIND["sync.users"].writes_plex is True
+        assert job_catalog.BY_KIND["sync.users"].writes_plex is True
 
     def test_hiding_a_paused_user_takes_every_row_off_every_surface(self, app_sessions):
         """Pause keeps the collection and its label — so everyone else's exclude still matches, and
@@ -1790,7 +1790,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
 
         state.run_service.build_context = build
         written: list = []
-        monkeypatch.setattr(run_persistence, "add_audit", lambda s, scope, level, **kw: written.append((scope, kw)))
+        monkeypatch.setattr(write_audit, "add_audit", lambda s, scope, level, **kw: written.append((scope, kw)))
 
         jobs._HANDLERS["sync.check"](state, {"confirmed": True})
 
@@ -1806,7 +1806,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         """
         self._converge_spy(monkeypatch)
         audits: list[tuple] = []
-        monkeypatch.setattr(run_persistence, "add_audit", lambda s, scope, level, **f: audits.append((scope, level, f)))
+        monkeypatch.setattr(write_audit, "add_audit", lambda s, scope, level, **f: audits.append((scope, level, f)))
         state = self._state(sections=[MagicMock(type="movie", key="1", title="Movies")])
 
         jobs._HANDLERS["sync.check"](state, {"confirmed": True})
@@ -1820,7 +1820,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         """A shelf we asked for and did not get has to reach the operator, not just the log."""
         self._converge_spy(monkeypatch)
         audits: list[tuple] = []
-        monkeypatch.setattr(run_persistence, "add_audit", lambda s, scope, level, **f: audits.append((scope, level, f)))
+        monkeypatch.setattr(write_audit, "add_audit", lambda s, scope, level, **f: audits.append((scope, level, f)))
         state = self._state(sections=[MagicMock(type="movie", key="1", title="Movies")])
 
         original = state.run_service.build_context
@@ -1848,7 +1848,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         """
         self._converge_spy(monkeypatch)
         audits: list[tuple] = []
-        monkeypatch.setattr(run_persistence, "add_audit", lambda s, scope, level, **f: audits.append((scope, level, f)))
+        monkeypatch.setattr(write_audit, "add_audit", lambda s, scope, level, **f: audits.append((scope, level, f)))
         state = self._state(sections=[MagicMock(type="movie", key="1", title="Movies")])
         original = state.run_service.build_context
 
@@ -1881,7 +1881,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
 
     def test_a_dry_run_never_files_an_unplaceable_row_as_a_warning(self, monkeypatch):
         """A dry run asked Plex for nothing, so it is a preview either way — the rule
-        `run_persistence.audit_hub_orderings` already states for `verified`.
+        `write_audit.audit_hub_orderings` already states for `verified`.
 
         Driven through `_audit_hub_orderings` directly: `sync.check` without `confirmed` previews
         DELETES but still writes, so it is not a dry run and cannot exercise this branch.
@@ -1889,7 +1889,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         from types import SimpleNamespace
 
         audits: list[tuple] = []
-        monkeypatch.setattr(run_persistence, "add_audit", lambda s, scope, level, **f: audits.append((scope, level, f)))
+        monkeypatch.setattr(write_audit, "add_audit", lambda s, scope, level, **f: audits.append((scope, level, f)))
         report = SimpleNamespace(
             hub_orderings=[
                 ShelfRecord("Movies", 0, placed=False, reason="anchor not found"),
@@ -3235,14 +3235,14 @@ class TestSyncCheckAuditsWhatItConverged:
         """The collection is gone from Plex before the shelf pass reads the libraries, and the retry's converge
         finds nothing left to delete — so a record written only on success would be lost for good. Driven
         through the queue and read back from a fresh session."""
-        from shortlist.engine import pipeline
+        from shortlist.engine import indexes
 
         state = self._state(app_sessions, monkeypatch, orphan=True, paused=False)
 
         def unreachable(*args, **kwargs):
             raise RuntimeError("PMS went away")
 
-        monkeypatch.setattr(pipeline, "build_indexes", unreachable)
+        monkeypatch.setattr(indexes, "build_indexes", unreachable)
         job_id = jobs.enqueue(app_sessions, "sync.check", {"confirmed": True}, max_attempts=1)
 
         drain(state)

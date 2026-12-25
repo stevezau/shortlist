@@ -37,8 +37,6 @@ from shortlist.server.services.row_editing import (
     EXPLORE_COLUMNS,
     REQUEST_COLUMNS,
     TITLE_MOVING_FIELDS,
-    CollectionIn,
-    PosterIn,
     anchored_to,
     apply_row_patch,
     known_seasons,
@@ -50,7 +48,6 @@ from shortlist.server.services.row_editing import (
     row_change,
     row_snapshot,
     rows_anchored_to,
-    serialize_row,
     set_audience,
     stored_instructions,
     stranded_sections,
@@ -64,6 +61,8 @@ from shortlist.server.services.row_editing import (
     validate_row,
     validate_theme,
 )
+from shortlist.server.services.row_models import CollectionIn, PosterIn
+from shortlist.server.services.row_serialize import serialize_row
 from shortlist.server.services.theme_store import delete_themes, themes_only_in
 
 
@@ -317,14 +316,14 @@ def _check_row_edit(
     Raises:
         HTTPException: 422 naming what is wrong.
     """
-    from shortlist.server.services.collection_reconcile import (
+    from shortlist.server.services.theme_store import spec_from_row
+    from shortlist.server.services.title_clashes import (
         row_template,
         rows_titled_from,
         season_title,
         theme_of,
         title_key,
     )
-    from shortlist.server.services.theme_store import spec_from_row
     from shortlist.server.settings_store import SettingsStore
 
     validate_row(body)

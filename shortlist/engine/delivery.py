@@ -5,8 +5,8 @@ from __future__ import annotations
 import re
 import time
 import uuid
-from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass, field, replace
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -15,15 +15,12 @@ from plexapi.collection import Collection
 from plexapi.library import LibrarySection
 
 from shortlist.engine import placeholders
+from shortlist.engine.clients.plex_http import failure_summary, is_pms_overload, plex_status
 from shortlist.engine.clients.plex_pms import (
     CollectionRejectedItems,
     PlexClient,
     create_or_remove_stray,
-    failure_summary,
-    is_pms_overload,
     is_smart,
-    plex_status,
-    section_kind,
     smart_row_sort,
 )
 from shortlist.engine.clients.poster import PosterArtist
@@ -34,7 +31,6 @@ from shortlist.engine.models import (
     SHARED_SLUG_PREFIX,
     CollectionDiff,
     EngineConfig,
-    MediaType,
     Pick,
     PosterSpec,
     RowSpec,
@@ -46,27 +42,40 @@ from shortlist.engine.models import (
 from shortlist.engine.placeholders import (
     fill_season,
     fill_theme,
-    names_a_person,
     names_a_seed,
-    needs_a_run,
-    season_renderings,
     uses_season,
     uses_theme,
 )
 from shortlist.engine.privacy import row_group_labels
+from shortlist.engine.row_posters import POSTER_TEXT_MODES, library_picks, poster_request, season_poster
+from shortlist.engine.row_targets import target_sections, titles_only_others_build, titles_other_rows_build
+from shortlist.engine.row_titles import (
+    raw_row_template,
+    render_row_name,
+    resolve_row_template,
+    seed_source,
+    top_seed_of,
+)
 
 #: What `rename_or_keep` did: the row has its new name, it kept its old one, or it has to be rebuilt to
 #: get the new one.
 RENAMED, KEPT, REBUILD = "renamed", "kept", "rebuild"
+
+
 #: KEPT because a collection in this very library has the name: the one refusal nothing here can fix.
 HELD = "held"
+
 
 #: The name a helper collection moves to once it has freed a row's name (`_reclaim_orphaned_name`). A
 #: helper still standing is debris from a stopped run: `sweep_broken_rows` deletes it and promotion skips it.
 FREED_NAME_PREFIX = "Shortlist freed name "
+
+
 #: `sweep_broken_rows` files a deleted helper under this prefix + the owner's slug, not the slug alone:
 #: that key lists a person's deleted ROWS, and a helper was never one.
 FREED_NAME_HELPER_KEY = "freed-name helper:"
+
+
 _FREED_NAME = re.compile(rf"^{re.escape(FREED_NAME_PREFIX)}[0-9a-f]{{12}}$")
 
 
@@ -339,232 +348,6 @@ def _log_kept(profile: UserProfile, collection, title: str, section, why: str) -
     )
 
 
-def named_seed_pick(picks: list[Pick]) -> Pick | None:
-    """The pick a `{top_seed}` title names: the best-matching (lowest `rank`) pick that HAS a seed.
-
-    One definition, because two questions must get the same answer: what the title says
-    (`top_seed_of`), and whether the watch it names has since moved (`row_cadence.has_seed_moved`). The move
-    check once read pick #1 as it stood while the title skipped unseeded picks, so a row led by an
-    unseeded pick never saw its seed move and kept naming the old watch every night (issue #133).
-    """
-    seeded = [p for p in picks if p.seed_title]
-    return min(seeded, key=lambda p: p.rank) if seeded else None
-
-
-def top_seed_of(picks: list[Pick]) -> str:
-    """The title `{top_seed}` renders to: the best-matching pick that actually HAS a seed.
-
-    "Best-matching" is the lowest `rank`, not `picks[0]`. Those were the same thing until a row could
-    choose its own display order: `picks` arrives in the order it is written to Plex, so reading
-    position 0 renamed a `{top_seed}` row after whichever pick happened to sort first — a shuffled row
-    would have picked a new name most nights, rewriting the title on Plex each time. `rank` is stamped
-    before ordering and still means "how good a match".
-
-    Skipping the UNSEEDED picks is issue #84. Taking the single best pick's seed "if it has one"
-    would render no seed AT ALL whenever the top pick came from a source that seeds nothing (trending,
-    popular on this server, a web-search suggestion), falling back to the default title with a dozen
-    perfectly good seeded picks right behind it. "No seed" is supposed to mean a cold start.
-
-    When NO pick carries a seed, the title names the watch the row was built from (`lead_seed_title`,
-    stamped on every pick). That is issue #133: a new watch with no look-alikes in the library leaves
-    a row filled only by sources that seed nothing, and rendering "" there made delivery leave the old
-    collection — last watch's title and items — on Plex until a later watch happened to have some.
-    """
-    named = named_seed_pick(picks)
-    if named:
-        return named.seed_title or ""
-    return next((p.lead_seed_title for p in picks if p.lead_seed_title), "")
-
-
-def seed_source(section_picks: list[Pick], row_picks: list[Pick]) -> list[Pick]:
-    """Which picks name a row IN ONE LIBRARY: its own when they carry a seed, else the whole row's.
-
-    ONE function because two modules need the identical answer. `delivery._deliver_one` renders the
-    title Plex is given; `rows.run_user` re-renders it to stamp `placement_titles`, which is how the
-    promote phase finds the collection it just wrote. Disagree by one character and promote looks up a
-    title delivery never created — the row keeps whatever placement it had, or drops to the no-spec
-    default. Two copies of a four-value rule (both seeded / this library seedless / row seedless /
-    no row picks at all) is how that drift happens, so there is only one copy.
-
-    A library uses its OWN seed first: a `{top_seed}` row spanning two libraries genuinely follows a
-    different watch in each and its titles should say so (pinned by
-    test_pipeline_shelf.py::TestPlacement::test_a_top_seed_row_records_a_placement_title_per_library).
-    Borrowing is the step BEFORE giving up and using the default name — issue #84, where a
-    `movies & shows` row whose seeds were all films delivered the seeded title to Movies and
-    "✨ Picked for You" to TV, so one row appeared twice under two names on the same person's Plex.
-
-    Since issue #133 it borrows only when this library has no watch of its OWN: `top_seed_of` falls
-    back to the library's lead seed first, so a TV row whose show has no look-alikes in the library
-    names that show rather than the film the person watched.
-    """
-    return section_picks if top_seed_of(section_picks) else row_picks
-
-
-def _fill(template: str, profile: UserProfile, top_seed: str, library_name: str) -> str:
-    """Substitute the placeholders and tidy the spacing. No fallbacks, no opinions."""
-    rendered = (
-        template.replace(placeholders.TOP_SEED, top_seed)
-        .replace(placeholders.USER, profile.display_name)
-        .replace(placeholders.LIBRARY_NAME, library_name)
-    )
-    # A {library_name} title with no (or a padding-adjacent) library leaves double spaces where the
-    # placeholder was — collapse runs of whitespace so the human title reads clean either way.
-    return " ".join(rendered.split()) if placeholders.LIBRARY_NAME in template else rendered.strip()
-
-
-def render_row_name(
-    template: str,
-    profile: UserProfile,
-    picks: list[Pick],
-    library_name: str = "",
-    fallback_name: str = "",
-) -> str:
-    """Render the row title as a HUMAN reads it — no marker. **"" means this row has no name.**
-
-    ``library_name`` fills the ``{library_name}`` placeholder with the delivering library's own name,
-    so the same row gets a distinct title per library (a privacy requirement: per-person rows share one
-    label and are told apart only by title). Every caller that renders a title to MATCH a collection on
-    the PMS — deliver, promote, mute/retire, rename — must pass the SAME library name delivery used, or
-    it would look for a title delivery never wrote and silently no-op (a row could stay unhidden).
-
-    The seed comes from the best-matching pick that HAS one — see `top_seed_of`.
-
-    **Returning "" is the point of this function** (issue #84). A `{top_seed}` template needs a pick
-    that traces back to something the person watched, and someone below the history threshold has
-    none — their picks come from the cold-start fill and carry no seed at all. This used to answer
-    with a hardcoded "✨ Picked for You", which on a 22-user server with a French row-name template
-    put "✨ Picked for You" on 19 people's Plex: not the operator's words, and a claim about a watch
-    that never happened. `fallback_name` is the operator's own answer to that — and when they have
-    not given one, the honest result is no name, which the caller must read as "do not build this row
-    for this person". Nothing here invents a title. `render_poster_text` has always worked this way;
-    row titles simply never did.
-    """
-    top_seed = top_seed_of(picks)
-    # A season placeholder still standing here had no season to fill it (`resolve_row_template` fills
-    # them), so it is unfillable exactly as a `{top_seed}` with no seed is.
-    unfillable = (names_a_seed(template) and not top_seed) or uses_season(template) or uses_theme(template)
-    rendered = "" if unfillable else _fill(template, profile, top_seed, library_name)
-    if rendered:
-        return rendered
-    # The row's own name could not be produced — a `{top_seed}` with nothing to name, or a template
-    # that is blank once rendered. Fall back only to what the OPERATOR wrote, and only if that itself
-    # can be rendered: a fallback that also needs a seed (or a season) is no fallback at all.
-    if fallback_name and not needs_a_run(fallback_name):
-        return _fill(fallback_name, profile, "", library_name)
-    return ""
-
-
-def season_poster(spec: RowSpec) -> PosterSpec | None:
-    """The row's poster with its season filled into the text lines; None when the row has no poster."""
-    if spec.poster is None or (spec.season is None and spec.theme is None):
-        return spec.poster
-    # An Explore theme is written from one person's watching.
-    own_theme = any(spec.theme == theme for _slug, theme in spec.person_themes)
-    return replace(
-        spec.poster,
-        title=fill_theme(fill_season(spec.poster.title, spec.season), spec.theme),
-        subtitle=fill_theme(fill_season(spec.poster.subtitle, spec.season), spec.theme),
-        personal=own_theme and (uses_theme(spec.poster.title) or uses_theme(spec.poster.subtitle)),
-    )
-
-
-def render_poster_text(field_value: str, profile: UserProfile, picks: list[Pick], library_name: str) -> str:
-    """Fill a poster text field's placeholders (``{user}``/``{library_name}``/``{top_seed}``) for the
-    user and library it lands on, using the same helper delivery uses for titles.
-
-    ``render_row_name`` returns "" when a field cannot be filled — a blank one, or a ``{top_seed}``
-    with no seed — so the text is dropped rather than becoming "✨ Picked for You". This was the one
-    place that already refused a substitute; row titles now behave the same way (issue #84), so the
-    special-casing that used to be needed here is gone.
-    """
-    field_value = field_value.strip()
-    if not field_value:
-        return ""
-    return render_row_name(field_value, profile, picks, library_name=library_name)
-
-
-# Poster modes that produce an image from text (vs "upload", which carries its own bytes). Each is also
-# the name of the render engine the injected artist is asked for.
-_POSTER_TEXT_MODES = ("text", "ai")
-
-
-def _poster_request(poster: PosterSpec, profile: UserProfile, picks: list[Pick], library_name: str) -> dict:
-    """What the artist is asked to draw for one person's row in one library: `PosterArtist.render`'s arguments."""
-    request: dict = {
-        "title": render_poster_text(poster.title, profile, picks, library_name),
-        "subtitle": render_poster_text(poster.subtitle, profile, picks, library_name),
-        "style": poster.style,
-        "engine": poster.mode,
-    }
-    # Asked of the template: the filled text no longer says where a name or a title came from.
-    if request["engine"] == "ai" and (
-        poster.personal or names_a_person(poster.title) or names_a_person(poster.subtitle)
-    ):
-        request["personal"] = True
-    return request
-
-
-class _DrawnPosters:
-    """The posters one row's delivery uploads, drawn beforehand: `render` only looks one up."""
-
-    def __init__(self) -> None:
-        self.images: dict[tuple[str, str, str, str, bool], bytes | None] = {}
-
-    def render(self, *, title: str, subtitle: str, style: str, engine: str, personal: bool = False) -> bytes | None:
-        return self.images.get((title, subtitle, style, engine, personal))
-
-
-def draw_posters(
-    profile: UserProfile,
-    picks: list[Pick],
-    config: EngineConfig,
-    spec: RowSpec,
-    *,
-    sections: list,
-    section_index: dict[str, dict[int, int]],
-    section_picks: dict[str, list[Pick]],
-    artist: PosterArtist | None,
-) -> PosterArtist | None:
-    """Draw a row's posters before its Plex writes, and return the artist `deliver_rows` should be given.
-
-    Drawing can take minutes on an image model and delivery holds the run's one Plex write lock, so every
-    other row would wait on it, and so would the exclude that hides a person's first row. Takes the arguments
-    `deliver_rows` takes, so it asks for what each library's upload will. A poster that fails to draw leaves
-    that row with Plex's own artwork, and a dry run draws nothing.
-
-    Returns:
-        ``artist`` itself when there is nothing to draw, else one that only hands back what was drawn.
-    """
-    poster = season_poster(spec)
-    if artist is None or config.dry_run or poster is None or poster.mode not in _POSTER_TEXT_MODES:
-        return artist
-    drawn = _DrawnPosters()
-    template = resolve_row_template(spec, profile, config)
-    for section in target_sections(sections, spec):
-        own = _library_picks(section, section_picks, section_index)
-        library_name = getattr(section, "title", "") or ""
-        if not own or not render_row_name(
-            template, profile, seed_source(own, picks), library_name=library_name, fallback_name=spec.fallback_name
-        ):
-            continue  # delivery writes no row here
-        request = _poster_request(poster, profile, own, library_name)
-        key = (
-            request["title"],
-            request["subtitle"],
-            request["style"],
-            request["engine"],
-            request.get("personal", False),
-        )
-        if key in drawn.images:
-            continue
-        try:
-            drawn.images[key] = artist.render(**request)
-        except Exception as exc:  # cosmetic: a poster must never break delivery
-            # Only the exception TYPE, not its message: a provider auth error can carry a key fragment.
-            logger.warning("{}: couldn't draw the poster ({})", profile.username, type(exc).__name__)
-    return drawn
-
-
 def apply_poster(
     plex: PlexClient,
     collection: Collection | None,
@@ -591,11 +374,11 @@ def apply_poster(
             return
         if poster.mode == "upload":
             image = poster.image
-        elif poster.mode in _POSTER_TEXT_MODES:
+        elif poster.mode in POSTER_TEXT_MODES:
             if artist is None:
                 logger.debug("{}: no poster artist available — skipping poster in '{}'", profile.username, library_name)
                 return
-            image = artist.render(**_poster_request(poster, profile, picks, library_name))
+            image = artist.render(**poster_request(poster, profile, picks, library_name))
         else:
             return
         if not image:
@@ -742,126 +525,6 @@ def apply_row_details(
     return after, changes
 
 
-def resolve_row_template(spec: RowSpec, profile: UserProfile, config: EngineConfig) -> str:
-    """The row-name template to render, most-specific wins: the row's own template, else the user's
-    per-user override, else the global default.
-
-    This MUST be the single source of truth for that precedence. The promote phase renders the
-    delivered collection's title from the same resolution to find the row it just wrote; if a caller
-    resolved the template differently, promote would look for a title delivery never created and the
-    row's placement/privacy promotion would silently no-op (plex-safety: a row could stay unhidden).
-    """
-    return fill_theme(fill_season(raw_row_template(spec, profile, config), spec.season), spec.theme)
-
-
-def raw_row_template(spec: RowSpec, profile: UserProfile, config: EngineConfig) -> str:
-    """The template `resolve_row_template` starts from, before the row's season is filled in.
-
-    For the question "can this row's title be predicted at all": a seasonal row's collection wears
-    whichever season it was last built for, which need not be tonight's.
-    """
-    return spec.name_template or (profile.row_name_template or config.row_name_template)
-
-
-def _allowed_media(media: str) -> set[MediaType]:
-    """Which media types a row writes to. 'both' -> movies and shows; else that one type."""
-    if media == "both":
-        return {MediaType.MOVIE, MediaType.SHOW}
-    return {MediaType(media)}
-
-
-def sections_for_keys(sections: list, library_keys: Iterable[str | int]) -> list:
-    """The sections a row's ``library_keys`` name, in ``sections`` order.
-
-    str() on BOTH sides is load-bearing: the pool-narrowing half of the decision
-    (row_pools.row_library_index) coerces too, so if either side ever compared an int the two would
-    silently disagree — the row would curate fine and land in no library at all.
-    """
-    wanted = {str(key) for key in library_keys}
-    return [s for s in sections if str(s.key) in wanted]
-
-
-def target_sections(sections: list, spec: RowSpec) -> list:
-    """The libraries this row delivers into: the specific ones it named (``library_keys``), else
-    every library of an allowed media type. A named key that no longer exists is simply skipped."""
-    allowed = _allowed_media(spec.media)
-    candidates = [s for s in sections if section_kind(s) in allowed]
-    return sections_for_keys(candidates, spec.library_keys) if spec.library_keys else candidates
-
-
-def rows_can_share_a_library(
-    media_a: str, keys_a: Iterable[str | int], media_b: str, keys_b: Iterable[str | int]
-) -> bool:
-    """Whether two rows could ever build in the same library, answered without reading Plex.
-
-    The duplicate-title check's scope (issue #121): per-person rows are told apart by title only
-    WITHIN a library, so two rows may share a title exactly when this is False. Deliberately static —
-    an empty ``library_keys`` follows the server and picks up libraries added later, so the only safe
-    "no" is one that holds for every library the server could ever have: media types that never meet,
-    or two named library sets with nothing in common. It errs towards "yes" (a refused save) and never
-    towards "no" (two rows on one collection); `test_delivery_renames.py::TestRowsCanShareALibrary` pins that
-    against `target_sections`.
-    """
-    media_types_meet = bool(_allowed_media(media_a) & _allowed_media(media_b))
-    named_sets_apart = bool(keys_a) and bool(keys_b) and not {str(k) for k in keys_a} & {str(k) for k in keys_b}
-    return media_types_meet and not named_sets_apart
-
-
-def titles_other_rows_build(
-    sections: list, profile: UserProfile, config: EngineConfig, rows: list[RowSpec], slug: str
-) -> set[tuple[str, str]]:
-    """``{(section key, display title)}`` that this person's OTHER per-person rows build under.
-
-    The guard every title match on a removal, rename or poster reset applies (issue #121). All of a
-    person's rows share one label and one invisible marker, so a title is the only thing telling them
-    apart — and it tells them apart only WITHIN a library. Two rows may share a title when they build in
-    different libraries, so row A's title found in a library row B builds in is B's collection, not a
-    leftover of A's, whatever library A used to build in.
-
-    Rendered without picks, exactly as the removal paths render their own row. A ``{top_seed}`` row
-    therefore claims only its fallback name, the one title it can be predicted to wear.
-    """
-    claimed: set[tuple[str, str]] = set()
-    for other in rows:
-        if other.slug == slug or other.shared:
-            continue
-        if not other.is_for(profile.plex_account_id):
-            continue  # builds nothing for this person, so no title of theirs can be its collection
-        # A seasonal row claims the title of EVERY season, not only tonight's: its collection wears
-        # whichever season it was last built for. Claiming more only ever removes less.
-        # A themed row's name follows its theme, which is known without picks: fill it, or its title
-        # renders empty and the row claims nothing.
-        # ...from THIS person's theme: an explore row wears a different one for each person.
-        raw = fill_theme(raw_row_template(other, profile, config), other.for_person(profile.slug).theme)
-        templates = season_renderings(raw, config.season_catalogue()) if uses_season(raw) else [raw]
-        for section in target_sections(sections, other):
-            for template in templates:
-                display = render_row_name(
-                    template,
-                    profile,
-                    [],
-                    library_name=getattr(section, "title", "") or "",
-                    fallback_name=other.fallback_name,
-                )
-                if display:
-                    claimed.add((str(section.key), display))
-    return claimed
-
-
-def titles_only_others_build(
-    sections: list, profile: UserProfile, config: EngineConfig, rows: list[RowSpec], spec: RowSpec
-) -> set[tuple[str, str]]:
-    """`titles_other_rows_build`, less the names ``spec`` builds under itself.
-
-    A collection wearing one of these is some other row's by name, so a ledger key of ``spec``'s that points at it
-    is not believed: ratingKeys are rowids that Plex reuses.
-    """
-    claimed = titles_other_rows_build(sections, profile, config, rows, spec.slug)
-    if not claimed:
-        return claimed  # nothing to take names from, so ``spec``'s own are not rendered
-    return claimed - titles_other_rows_build(sections, profile, config, [spec], slug="")
-
-
 @dataclass
 class RowDeliveryRetry:
     """Evidence owned by one person's single row-retry chain, never reused by another delivery."""
@@ -999,7 +662,7 @@ def deliver_rows(
     combined.collection_title = render_row_name(template, profile, picks, fallback_name=spec.fallback_name)
 
     for section in target_sections(sections, spec):
-        this_section = _library_picks(section, section_picks, section_index)
+        this_section = library_picks(section, section_picks, section_index)
         if not this_section:
             continue
         identity = (profile.plex_account_id, profile.slug, spec.slug, str(section.key))
@@ -1161,16 +824,6 @@ def deliver_rows(
                 entry["details_changed"] = changes
 
 
-def _library_picks(
-    section: Any, section_picks: dict[str, list[Pick]], section_index: dict[str, dict[int, int]]
-) -> list[Pick]:
-    """One library's own picks, under its own ratingKeys: a Plex collection holds only its library's items."""
-    keys = section_index.get(str(section.key), {})
-    return [
-        replace(p, rating_key=keys[p.tmdb_id]) for p in section_picks.get(str(section.key), []) if p.tmdb_id in keys
-    ]
-
-
 def remove_row(
     plex: PlexClient,
     profile: UserProfile,
@@ -1182,6 +835,7 @@ def remove_row(
     sections: list,
     delivered_keys: dict[str, int] | None = None,
     other_rows: list[RowSpec] | None = None,
+    other_rows_keys: dict[str, frozenset[int]] | None = None,
     removed_in: list[str] | None = None,
 ) -> list[str]:
     """Delete a user's collection for a row they've muted or that a cold start skips, in every library.
@@ -1215,12 +869,15 @@ def remove_row(
     ratingKeys are rowids that Plex reuses, and no delete path here prunes the ledger, so a stale key
     can name a live object; scoped to this label that object would be one of this user's OTHER rows.
     Restricting the key to the case that has no other handle bounds that to rows whose title genuinely
-    cannot be computed, where doing nothing is the only alternative. `context_builder._delivered_keys`
+    cannot be computed, where doing nothing is the only alternative. `context_builder.delivered_keys`
     additionally drops any ratingKey two rows both claim, so an ambiguous key selects nothing at all.
 
     ``other_rows`` is every per-person row the run knows (this one may be among them). A title another
     of them builds under in a library is that row's collection, never this one's, so it is matched only
     when the ledger names it as this row's too (issue #121) — see `titles_other_rows_build`.
+
+    ``other_rows_keys`` ({section key -> ratingKeys} the ledger gives this person's OTHER rows) are never
+    matched by title: a row whose rename failed on Plex still wears a name the ledger, not config, ties to it.
 
     Returns the section keys a collection was actually deleted in, so the caller can have those ledger
     entries forgotten — a key whose collection is gone must not be re-presented on the next run.
@@ -1284,14 +941,16 @@ def remove_row(
             # sibling collection under this same label — the user's live default row — and delete it,
             # logged as an ordinary removal. `removed_in` below is what keeps a key from GOING stale.
             # The claimed-title branch is the one place a titled row consults the key, and only as a
-            # second condition on top of the title — safe because `_delivered_keys` has already dropped
+            # second condition on top of the title — safe because `delivered_keys` has already dropped
             # any key two rows hold, which is exactly the key a same-titled sibling would share.
             if unrenderable:
                 if _rating_key(collection) != ledger_key:
                     continue
                 if (str(section.key), strip_marker(collection.title)) in only_others:
                     continue
-            elif collection.title != title:
+            elif collection.title != title or _rating_key(collection) in (other_rows_keys or {}).get(
+                str(section.key), ()
+            ):
                 continue
             elif (str(section.key), display) in claimed and (
                 ledger_key is None or _rating_key(collection) != ledger_key
@@ -1325,6 +984,7 @@ def remove_row_collections(
     in_sections: set[str] | None = None,
     rating_keys: set[int] | None = None,
     claimed_titles: set[tuple[str, str]] | None = None,
+    other_rows_keys: dict[str, frozenset[int]] | None = None,
     gone: list[tuple[str, str]] | None = None,
 ) -> list[str]:
     """Delete Shortlist collections carrying ``label`` — an on-demand reconcile OUTSIDE a run (a
@@ -1344,7 +1004,8 @@ def remove_row_collections(
     ``claimed_titles`` (``{(section key, display)}``, from `titles_other_rows_build`) are titles another
     of this person's rows builds under in that library, so ``displays`` never matches them there (issue
     #121): all of a person's rows share this label, and there the title is that other row's. It limits
-    the title match only — ``rating_keys`` is identity, not a title.
+    the title match only — ``rating_keys`` is identity, not a title. ``other_rows_keys`` limits it the same
+    way, by identity: see `remove_row`.
 
     ``in_sections`` (section keys) limits WHERE: used when a row is narrowed rather than removed —
     its ``media`` changed from both to movie, or a library was dropped from ``library_keys`` — so only
@@ -1376,6 +1037,7 @@ def remove_row_collections(
         label=label,
         displays=displays,
         claimed_titles=claimed_titles,
+        other_rows_keys=other_rows_keys,
         rating_keys=rating_keys,
         in_sections=in_sections,
     ):
@@ -1396,6 +1058,7 @@ def _row_collections(
     label: str,
     displays: set[str] | None,
     claimed_titles: set[tuple[str, str]] | None,
+    other_rows_keys: dict[str, frozenset[int]] | None,
     rating_keys: set[int] | None,
     in_sections: set[str] | None = None,
 ) -> Iterator[tuple[LibrarySection, Collection, str]]:
@@ -1407,7 +1070,8 @@ def _row_collections(
         for collection in plex.find_owned_collections(section, label):
             display = strip_marker(collection.title)
             claimed = (str(section.key), display) in (claimed_titles or set())
-            by_title = displays is None or (display in displays and not claimed)
+            theirs = _rating_key(collection) in (other_rows_keys or {}).get(str(section.key), ())
+            by_title = displays is None or (display in displays and not claimed and not theirs)
             # A key pointing at a name that is another row's and not this one's is a reused ratingKey.
             by_key = (
                 bool(rating_keys)
@@ -1426,13 +1090,14 @@ def reset_row_posters(
     dry_run: bool,
     failed: list[str],
     claimed_titles: set[tuple[str, str]] | None = None,
+    other_rows_keys: dict[str, frozenset[int]] | None = None,
     rating_keys: set[int] | None = None,
 ) -> list[str]:
     """Revert a row's collection(s) to Plex's own artwork — used when a row switches back to 'Plex
     default' after having had a custom poster. Cosmetic and privacy-neutral (the hiding label and
     promotion are untouched). Which collections is matched exactly as `remove_row_collections` matches
     them: ``displays`` (None = every collection under ``label``, a shared row's single membership), less
-    ``claimed_titles``, plus ``rating_keys``.
+    ``claimed_titles`` and ``other_rows_keys``, plus ``rating_keys``.
 
     One collection Plex will not reset does not stop the rest: it is logged and appended to the caller's
     ``failed`` as ``"library (error type and status)"``. Returns the library titles reset (or that would be).
@@ -1447,7 +1112,12 @@ def reset_row_posters(
         return []
     reset: list[str] = []
     for section, collection, display in _row_collections(
-        plex, label=label, displays=displays, claimed_titles=claimed_titles, rating_keys=rating_keys
+        plex,
+        label=label,
+        displays=displays,
+        claimed_titles=claimed_titles,
+        other_rows_keys=other_rows_keys,
+        rating_keys=rating_keys,
     ):
         if dry_run:
             logger.info("[dry-run] would reset poster on '{}' in '{}'", display, section.title)

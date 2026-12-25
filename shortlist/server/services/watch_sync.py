@@ -22,8 +22,7 @@ from datetime import UTC, datetime, timedelta
 from loguru import logger
 from sqlalchemy.orm import Session, sessionmaker
 
-from shortlist.engine.clients.plex_pms import SectionNotShared
-from shortlist.engine.delivery import section_kind
+from shortlist.engine.clients.plex_pms import SectionNotShared, section_kind
 from shortlist.engine.models import MediaType, UserProfile, UserType
 from shortlist.engine.row_settings import builds_anything_for
 from shortlist.engine.threads import map_in_context

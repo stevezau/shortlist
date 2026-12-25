@@ -7,12 +7,12 @@ from fastapi import HTTPException
 
 from shortlist.server.db.models import Collection, CollectionAudience, User
 from shortlist.server.services.row_editing import (
-    CollectionIn,
     audience_after_set,
     projected_snapshot,
     set_audience,
     validate_audience_ids,
 )
+from shortlist.server.services.row_models import CollectionIn
 
 
 @pytest.fixture

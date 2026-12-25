@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
-from shortlist.engine.clients.plex_pms import PlexClient, ShelfPlacement
+from shortlist.engine.clients.plex_pms import PlexClient
+from shortlist.engine.clients.plex_shelf import ShelfPlacement
 
 
 def plex_client(server: object | None = None, *, timeout: int = 20) -> PlexClient:

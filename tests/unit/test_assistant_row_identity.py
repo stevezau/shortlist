@@ -27,7 +27,7 @@ from shortlist.server.db.models import (
     Server,
     User,
 )
-from shortlist.server.services.row_editing import CollectionIn
+from shortlist.server.services.row_models import CollectionIn
 from shortlist.server.services.row_mutations import create_row_in_session, delete_row_in_session
 from shortlist.server.services.secrets import SecretBox
 from tests.db_helpers import app_memory_sessions, create_schema, disposing_engine

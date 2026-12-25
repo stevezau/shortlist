@@ -33,7 +33,6 @@ from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.clients.trakt import TraktClient
 from shortlist.engine.context import EngineContext
 from shortlist.engine.curator import make_curator
-from shortlist.engine.delivery import render_row_name
 from shortlist.engine.history import ShareTokenWatchSource, distinct_recent, ratings_are_trustworthy
 from shortlist.engine.models import (
     ArrTarget,
@@ -64,6 +63,7 @@ from shortlist.engine.models import (
 from shortlist.engine.provider_calls import ProviderCallControls
 from shortlist.engine.requests import AcquisitionGuard
 from shortlist.engine.row_settings import row_shown_today
+from shortlist.engine.row_titles import render_row_name
 from shortlist.engine.themes import ThemeSpec
 from shortlist.engine.web_guidance import AiInstructions
 from shortlist.server.db.adapters import DbCache, DbFlushDebt, DbSnapshotStore, forget_group_verification
@@ -540,7 +540,7 @@ class ContextBuilder:
             config = self.engine_config(session, store, dry_run=dry_run, collection_ids=collection_ids)
             previous = self._previous_picks(session)
             previous_recipes = self._previous_recipes(previous)
-            delivered_keys = self._delivered_keys(session)
+            delivered_keys = self.delivered_keys(session)
             delivered_details = self._delivered_details(session)
             delivered_seasons = self._delivered_seasons(session)
             # Read once, so every set below describes the same moment.
@@ -951,7 +951,8 @@ class ContextBuilder:
             ),
         }
 
-    def _delivered_keys(self, session: Session) -> dict[tuple[str, str, str], int]:
+    @staticmethod
+    def delivered_keys(session: Session) -> dict[tuple[str, str, str], int]:
         """The delivery ledger as the engine wants it: (user_slug, row_slug, section_key) -> ratingKey.
 
         Delivery uses it to answer "is this collection mine, under a title I no longer render?" by
@@ -981,7 +982,7 @@ class ContextBuilder:
 
     def _delivered_details(self, session: Session) -> dict[tuple[str, str, str], WrittenDetails]:
         """What Shortlist last wrote to each collection's summary and sort title, keyed like
-        `_delivered_keys`. Only collections carrying a record: the rest have nothing to hand back."""
+        `delivered_keys`. Only collections carrying a record: the rest have nothing to hand back."""
         rows = session.query(Delivery).filter(
             (Delivery.summary_written.isnot(None)) | (Delivery.title_sort_written.isnot(None))
         )
@@ -993,7 +994,7 @@ class ContextBuilder:
         }
 
     def _delivered_seasons(self, session: Session) -> dict[tuple[str, str, str], str]:
-        """The season each collection was last built for, keyed like `_delivered_keys`. Only collections
+        """The season each collection was last built for, keyed like `delivered_keys`. Only collections
         carrying a record: one delivered before seasons were recorded is judged by its picks' recipe."""
         rows = session.query(Delivery).filter(Delivery.season.isnot(None))
         return {(row.user_slug, row.collection_slug, row.library_key): row.season for row in rows}
@@ -1500,7 +1501,7 @@ class ContextBuilder:
         audience THEN, not necessarily now. It skips the render gate on purpose, because a switched
         `{top_seed}` row is the case most likely to be missed: `remove_row` matches an unrenderable title by
         its ledger key ONLY and leaves a copy the ledger does not name alone. Not a DISABLED shared row:
-        retired specs are indexed where they live (`pipeline.build_indexes`), so one would keep a library
+        retired specs are indexed where they live (`indexes.build_indexes`), so one would keep a library
         that nothing else targets in every run's index, and its watches seeding everyone's picks.
         """
         account_by_user, audience_by_collection = self.audience_maps(session)

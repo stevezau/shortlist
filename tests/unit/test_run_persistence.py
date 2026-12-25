@@ -17,18 +17,19 @@ from shortlist.engine.models import (
     UserRunReport,
 )
 from shortlist.server.db.models import Delivery, Event, RequestCandidate, Run, User
+from shortlist.server.services import write_audit
 from shortlist.server.services.context_builder import ContextBuilder
+from shortlist.server.services.pick_outcomes import reconcile_watched
 from shortlist.server.services.run_persistence import (
-    WriteRecorder,
     _cost_blob,
     _finalize_run,
     _persist_user_report,
     _record_deliveries,
     persist_report,
     persist_request_queue,
-    reconcile_watched,
 )
 from shortlist.server.services.sse import EventBus
+from shortlist.server.services.write_audit import WriteRecorder
 from tests.watch_fixtures import live_row, personal_delivery
 from tests.write_events import writes_of
 
@@ -134,12 +135,10 @@ class TestTheShelfEventsANightlyRunEmits:
         from types import SimpleNamespace
         from unittest.mock import patch
 
-        from shortlist.server.services import run_persistence as rp
-
         seen: list[tuple] = []
         report = SimpleNamespace(hub_orderings=entries)
-        with patch.object(rp, "add_audit", lambda session, scope, level, **f: seen.append((scope, level, f))):
-            rp.audit_hub_orderings(None, report, dry_run=dry_run, run_id=7)
+        with patch.object(write_audit, "add_audit", lambda session, scope, level, **f: seen.append((scope, level, f))):
+            write_audit.audit_hub_orderings(None, report, dry_run=dry_run, run_id=7)
         return seen
 
     def test_a_placement_that_could_not_be_applied_gets_its_own_scope_and_no_verified(self):
@@ -535,7 +534,7 @@ class TestTheZeroRequestedEventSaysWhetherItWasReachable:
             mdblist_rate_limited=False,
             users=[UserRunReport(username=f"u{i}", slug=f"u{i}") for i in range(users)],
         )
-        with patch.object(rp, "add_audit", lambda session, scope, level, **f: seen.append((scope, level, f))):
+        with patch.object(write_audit, "add_audit", lambda session, scope, level, **f: seen.append((scope, level, f))):
             rp._emit_request_events(None, 7, report)
         return next(f | {"_level": level} for scope, level, f in seen if scope == "requests.none_qualified")
 
@@ -567,7 +566,7 @@ class TestRunLevelFailuresAreRecorded:
 
         seen: list[tuple] = []
         report = RunReport(started_at=datetime.now(UTC), **report_fields)
-        with patch.object(rp, "add_audit", lambda session, scope, level, **f: seen.append((scope, level, f))):
+        with patch.object(write_audit, "add_audit", lambda session, scope, level, **f: seen.append((scope, level, f))):
             if emitter == "requests":
                 rp._emit_request_events(None, 7, report)
             else:
@@ -620,7 +619,7 @@ class TestTheRequestsEventIsWrittenWheneverThePassDidAnything:
 
         seen: list[tuple] = []
         report = SimpleNamespace(requests=requests, dry_run=False, users=[], mdblist_rate_limited=False)
-        with patch.object(rp, "add_audit", lambda session, scope, level, **f: seen.append((scope, level, f))):
+        with patch.object(write_audit, "add_audit", lambda session, scope, level, **f: seen.append((scope, level, f))):
             rp._emit_request_events(None, 7, report, **kwargs)
         return [(level, fields) for scope, level, fields in seen if scope == "run.requests"]
 

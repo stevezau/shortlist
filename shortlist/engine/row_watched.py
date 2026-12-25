@@ -6,10 +6,8 @@ from collections.abc import Callable, Mapping
 
 from loguru import logger
 
+from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import (
-    section_kind,
-)
 from shortlist.engine.models import (
     MediaType,
     RowSpec,
