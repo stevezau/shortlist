@@ -10,21 +10,19 @@ import type { UserRunSummary } from "@/lib/types";
 /** How this person fared in a run, in their words — not the run's.
  *
  *  A run is server-wide: its status says whether the RUN succeeded, which tells you nothing about
- *  whether this person got a row. `skipped` with a reason is a normal, healthy outcome and must not
- *  wear the same red as `error`. */
-const OUTCOME: Record<string, { label: string; tone: "ok" | "muted" | "bad" }> =
-  {
-    ok: { label: "built", tone: "ok" },
-    cold_start: { label: "cold start", tone: "muted" },
-    skipped: { label: "skipped", tone: "muted" },
-    error: { label: "failed", tone: "bad" },
-    pending: { label: "pending", tone: "muted" },
-  };
+ *  whether this person got a row. `skipped` with a reason is a normal, healthy outcome. */
+const OUTCOME: Record<string, string> = {
+  ok: "built",
+  cold_start: "cold start",
+  skipped: "skipped",
+  error: "failed",
+  pending: "pending",
+};
 
 function RunLine({ run, userSlug }: { run: UserRunSummary; userSlug: string }) {
   const added = run.diff.added?.length ?? 0;
   const removed = run.diff.removed?.length ?? 0;
-  const outcome = OUTCOME[run.status] ?? { label: run.status, tone: "muted" };
+  const outcome = OUTCOME[run.status] ?? run.status;
   // The column defaults to 0 for a run that never timed this person.
   const took = run.duration_ms ? formatDuration(run.duration_ms) : null;
 
@@ -39,7 +37,7 @@ function RunLine({ run, userSlug }: { run: UserRunSummary; userSlug: string }) {
           >
             Run #{run.run_id}
           </Link>
-          <Badge variant={runStatusVariant(run.status)}>{outcome.label}</Badge>
+          <Badge variant={runStatusVariant(run.status)}>{outcome}</Badge>
           {run.dry_run && (
             <Badge
               variant="outline"

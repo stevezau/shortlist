@@ -1,4 +1,4 @@
-import { type UseQueryResult, useQuery } from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
@@ -34,13 +34,12 @@ import {
   COLD_START_LABELS,
   COLD_STARTS,
 } from "@/lib/cold-start";
-import { queryKeys } from "@/lib/queries";
+import { useBuiltinWebPrompt } from "@/lib/queries";
 import {
   asRatingSource,
   RATING_LABELS,
   RATING_SOURCES,
 } from "@/lib/rating-sources";
-import { api } from "@/lib/api";
 import { useSettingsForm } from "@/lib/autosave";
 import { plural } from "@/lib/format";
 import { recencySeed } from "@/lib/row-globals";
@@ -49,6 +48,12 @@ import {
   REFRESH_DAYS_DEFAULT,
   RECENCY_DEFAULT,
   WATCHED_PCT_DEFAULT,
+  MAX_MAX_SEEDS,
+  MAX_MIN_HISTORY,
+  MAX_RECENT_COUNT,
+  MIN_GLOBAL_MAX_SEEDS,
+  MIN_MIN_HISTORY,
+  MIN_RECENT_COUNT,
 } from "@/lib/constants";
 import { mixModeLine } from "@/lib/history-mix";
 import { useSettingDefaults } from "@/lib/queries";
@@ -213,14 +218,12 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
   const webSearchOn = enabled.includes("llm_web");
   // Shortlist's built-in guidance: shown until the owner writes their own, and the template (placeholders
   // unfilled) that "Write your own" starts from and that saving compares against.
-  const builtin = useQuery({
-    queryKey: queryKeys.webPromptPreviewBuiltin(
-      String(settings["llm_web.search_provider"] || "native"),
-      recencySeed(settings),
-    ),
-    queryFn: () => api.previewWebPrompt({}),
-    enabled: webSearchOn,
-  });
+  const builtin = useBuiltinWebPrompt(
+    String(settings["llm_web.search_provider"] || "native"),
+    recencySeed(settings),
+    {},
+    webSearchOn,
+  );
   useEffect(() => {
     builtinTemplate.current = builtin.data?.builtin_template ?? "";
   }, [builtin.data]);
@@ -407,8 +410,8 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
               <div className="flex items-center gap-2">
                 <NumberInput
                   id="max-seeds"
-                  min={5}
-                  max={100}
+                  min={MIN_GLOBAL_MAX_SEEDS}
+                  max={MAX_MAX_SEEDS}
                   value={maxSeeds}
                   onCommit={setMaxSeeds}
                   className="w-24"
@@ -430,8 +433,8 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 <div className="flex items-center gap-2">
                   <NumberInput
                     id="recent-count"
-                    min={1}
-                    max={25}
+                    min={MIN_RECENT_COUNT}
+                    max={MAX_RECENT_COUNT}
                     value={recentCount}
                     onCommit={setRecentCount}
                     className="w-24"
@@ -557,8 +560,8 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 <NumberInput
                   id="min-history"
 
-                  min={1}
-                  max={100}
+                  min={MIN_MIN_HISTORY}
+                  max={MAX_MIN_HISTORY}
                   value={minHistory}
                   onCommit={setMinHistory}
                   className="w-24"

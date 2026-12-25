@@ -4,6 +4,7 @@ import { Link } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { EmptyState, ErrorState } from "@/components/query-boundary";
+import { SafeModeNotice } from "@/components/safe-mode-notice";
 import {
   NoMatches,
   PendingRow,
@@ -378,6 +379,7 @@ export function WaitingSection({
           )}
         </div>
       )}
+      {(send.data?.dry_run || progress?.dryRun) && <SafeModeNotice outcome="sent" />}
       {skippedNotes.length > 0 && (
         <ul role="status" className="space-y-1 px-1 text-sm text-muted-foreground">
           {skippedNotes.map((line) => (

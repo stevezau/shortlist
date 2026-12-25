@@ -9,7 +9,7 @@ import { useSettings } from "@/lib/queries";
 import { globalSources, SOURCES, sourceBlockedReason } from "@/lib/sources";
 import type { Settings } from "@/lib/types";
 
-const GLOBAL_SOURCES_HREF = "/settings/defaults#sources";
+export const GLOBAL_SOURCES_HREF = "/settings/defaults#sources";
 const LINK_CLASS = "underline underline-offset-2 hover:text-foreground";
 
 /** The inherited set, read back as names ("TMDB Similar and TMDB Discover"). Null until settings

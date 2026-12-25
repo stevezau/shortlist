@@ -12,6 +12,8 @@ import type {
   PatchedUser,
   PosterUploaded,
   RequestsCleared,
+  RequestSentAgain,
+  ClaimReleased,
   RequestsDeleted,
   RequestsRejected,
   RequestsRestored,
@@ -985,7 +987,7 @@ export const api = {
     claimId: number,
     reviewToken: string,
     expectedStatus: "outcome_unknown" | "succeeded",
-  ): Promise<{ id: number; status: "released" }> =>
+  ): Promise<ClaimReleased> =>
     request(`/api/requests/acquisition-claims/${claimId}/release`, {
       method: "POST",
       body: JSON.stringify({
@@ -1024,7 +1026,7 @@ export const api = {
     }),
 
   // Move a SENT title back to Waiting, releasing its finished acquisition claim so it can be sent again.
-  requestAgain: (id: number): Promise<{ id: number; status: string }> =>
+  requestAgain: (id: number): Promise<RequestSentAgain> =>
     request(`/api/requests/${id}/request-again`, { method: "POST" }),
 
   /** Live Sonarr/Radarr status for every waiting and sent title, plus whether each app answered. */

@@ -62,6 +62,11 @@ export function ActivityPill({ compact = false }: { compact?: boolean }) {
   };
 
   useSSE({
+    // What it shows may be over, and nothing will say so. A live run's next step brings it back.
+    onReconnect: () => {
+      if (clearTimer.current) clearTimeout(clearTimer.current);
+      setActivity(null);
+    },
     onRunUserStage: (event) =>
       show({
         text: describeStage(event.stage, event.counts ?? {}),
@@ -78,7 +83,7 @@ export function ActivityPill({ compact = false }: { compact?: boolean }) {
       ),
   });
 
-  // The stream replays nothing, so a restart or a dropped connection can lose `run.finished` and
+  // `run.finished` can be lost while the stream still looks fine, or before it is back, which would
   // leave the last step spinning. While a step shows, the run itself is checked too.
   const step = activity?.step;
   const runs = useQuery({

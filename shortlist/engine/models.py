@@ -115,8 +115,10 @@ def slugify(name: str) -> str:
     return text or "user"
 
 
-def dedupe_slug(base: str, is_taken: Callable[[str], bool]) -> str:
+def dedupe_slug(base: str, is_taken: Callable[[str], bool], separator: str = "_") -> str:
     """Return ``base``, or ``base_2``, ``base_3``, … — the first that ``is_taken`` reports free.
+
+    Theme and season slugs pass "-", the separator their names are slugified with.
 
     Slugs are what row labels are built from and must be unique per owner: two Plex display names
     can slugify alike (Plex names are free text), so the second claimant gets a numeric suffix
@@ -125,7 +127,7 @@ def dedupe_slug(base: str, is_taken: Callable[[str], bool]) -> str:
     slug = base
     n = 2
     while is_taken(slug):
-        slug = f"{base}_{n}"
+        slug = f"{base}{separator}{n}"
         n += 1
     return slug
 
@@ -498,6 +500,14 @@ class UserProfile:
         self.played_earlier = [item for item in items if item.only_played_earlier]
 
     @property
+    def rated_history(self) -> list[WatchedItem]:
+        """Everything their ratings are judged over: `history`, plus the shows only played earlier (#173).
+
+        A rating is the person's own whatever became of the episodes.
+        """
+        return [*self.history, *self.played_earlier]
+
+    @property
     def display_name(self) -> str:
         """What `{user}` renders as — the nickname when they have one, else their Plex username."""
         return self.nickname.strip() or self.username
@@ -511,6 +521,8 @@ class UserProfile:
 # `slugify` collapses any run of non-alphanumerics to a SINGLE "_" and strips leading ones, so a
 # username can never produce a slug containing "__" — the DOUBLE underscore here makes a shared
 # label unreachable from any user slug, so a private row can never be mistaken for a shared one.
+# The run report and the delivery ledger key a shared row as `shared_<row slug>`, one underscore: that key is
+# kept apart from people by the server's `unique_slug`, which never gives a person a slug starting `shared_`.
 SHARED_SLUG_PREFIX = "shared"
 SHARED_LABEL_PREFIX = f"{LABEL_PREFIX}__shared_"
 
@@ -890,6 +902,9 @@ class RowSpec:
 SORTED_BY_SHORTLIST = "shortlist"
 SORTED_BY_PLEX = "plex"
 SORTERS = frozenset({SORTED_BY_SHORTLIST, SORTED_BY_PLEX})
+
+#: What someone below the watch-history threshold gets: the server's popular titles, or no row.
+COLD_STARTS = ("popular", "skip")
 #: The only orders Plex can apply itself, as the `sort=` of a smart row's rule. "best", "new_first" and "rotate"
 #: are Shortlist's own and have no Plex sort; "shuffle" is `random`, which Plex keeps between ordinary Home loads
 #: and reshuffles when it rebuilds the hub.
@@ -963,6 +978,15 @@ def row_language_mode_or_inherit(stored: str | None) -> str | None:
     — because the editor PATCHes the whole row back. See that function for the full account.
     """
     return stored if stored in LANGUAGE_MODES else None
+
+
+def is_language_code(value: str) -> bool:
+    """Whether ``value`` has the shape of TMDB's ``original_language``: two ASCII letters, in either case.
+
+    ``[a-z]{2}`` and not ``str.isalpha()``, which is Unicode-aware: a Cyrillic homoglyph pair passes it, reads
+    back identically to the Latin spelling and matches no TMDB title.
+    """
+    return re.fullmatch(r"[a-z]{2}", value.strip().lower()) is not None
 
 
 def normalise_languages(codes) -> tuple[str, ...]:
@@ -1509,6 +1533,25 @@ DEFAULT_ROW_TEMPLATE = "✨ {library_name} Picked for You"
 # the maximum is how the pool cap below silently stopped clearing it.
 MIN_ROW_SIZE = 5
 MAX_ROW_SIZE = 40
+
+# The bounds more than one of the settings validators, the settings catalog, the row API, themes and the web
+# mirror (pinned by tests/unit/test_web_constant_parity.py).
+#: Recent watches the AI web search looks up.
+MIN_RECENT_COUNT, MAX_RECENT_COUNT = 1, 25
+#: Long-time favourites, and older watches, it looks up on top of those.
+MIN_PAST_COUNT, MAX_PAST_COUNT = 0, 10
+#: Watched titles a row is built from. A single row may go down to one ("Because you watched"); the global may not.
+MIN_ROW_MAX_SEEDS, MIN_GLOBAL_MAX_SEEDS, MAX_MAX_SEEDS = 1, 5, 100
+#: Watched titles someone needs before their own taste is used.
+MIN_MIN_HISTORY, MAX_MIN_HISTORY = 1, 100
+#: Seasons a "first/last seasons" request takes.
+MIN_SEASON_COUNT, MAX_SEASON_COUNT = 1, 99
+#: The longest running time a row may ask for, in minutes.
+MAX_RUNTIME_MINUTES = 600
+#: Release years a row's or a theme's limits may name. Request windows use `MAX_REQUEST_YEAR`, with 0 for none.
+MIN_TITLE_YEAR, MAX_TITLE_YEAR = 1850, 2200
+#: Titles one run may request, and one row's share of them.
+MAX_REQUESTS_PER_RUN = 100
 
 # The slowest refresh cadence a row may be set to, in days. A VALIDATION bound (reject nonsense),
 # not a behaviour cap: the engine handles any period.

@@ -12,6 +12,20 @@ export const ROW_SIZE_MIN = 5;
 export const ROW_SIZE_MAX = 40;
 export const ROW_SIZE_DEFAULT = 15;
 
+/** Bounds of the number fields: the server's own, from shortlist/engine/models.py (test_web_constant_parity.py). */
+export const MIN_RECENT_COUNT = 1;
+export const MAX_RECENT_COUNT = 25;
+export const MAX_PAST_COUNT = 10;
+export const MIN_ROW_MAX_SEEDS = 1;
+export const MIN_GLOBAL_MAX_SEEDS = 5;
+export const MAX_MAX_SEEDS = 100;
+export const MIN_MIN_HISTORY = 1;
+export const MAX_MIN_HISTORY = 100;
+export const MAX_RUNTIME_MINUTES = 600;
+export const MIN_TITLE_YEAR = 1850;
+export const MAX_TITLE_YEAR = 2200;
+export const MAX_REQUESTS_PER_RUN = 100;
+
 /** The longest row name and request tag pattern the server takes (`row_editing.py`'s `max_length`). */
 export const ROW_NAME_MAX = 255;
 export const TAG_PATTERN_MAX = 128;

@@ -10,7 +10,7 @@ from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from shortlist.engine.models import MediaType
+from shortlist.engine.models import MediaType, dedupe_slug
 from shortlist.engine.seasons import BUILTIN_SEASONS, CollectionRef, DateRule, Season, season_content_hash
 from shortlist.server.db.models import SeasonDef
 
@@ -98,8 +98,4 @@ def make_slug(name: str, taken: set[str]) -> str:
     text = name.replace("'", "").replace("\N{RIGHT SINGLE QUOTATION MARK}", "")
     text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
     base = re.sub(r"[^a-z0-9]+", "-", text).strip("-")[:_MAX_SLUG_BASE].rstrip("-") or "season"
-    slug, n = base, 2
-    while slug in taken:
-        slug = f"{base}-{n}"
-        n += 1
-    return slug
+    return dedupe_slug(base, taken.__contains__, "-")
