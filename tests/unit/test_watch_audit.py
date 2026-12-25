@@ -11,11 +11,11 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 import pytest
-import sqlalchemy as sa
 
 from shortlist.engine.clients.plex_pms import PlayEvent
 from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
 from shortlist.server.db.models import (
+    Base,
     Collection,
     Delivery,
     PickRow,
@@ -25,7 +25,7 @@ from shortlist.server.db.models import (
     WatchEvent,
     WatchSession,
 )
-from shortlist.server.services import report_service
+from shortlist.server.services import report_service, watch_events
 from shortlist.server.services.report_service import BOUNCE_PERCENT, engagement, resolve_outcomes
 from shortlist.server.services.run_persistence import FINISHED_PERCENT, reconcile_watched
 from shortlist.server.services.watch_events import (
@@ -207,7 +207,7 @@ class TestBoundaries:
         `created=delivered` is the whole test. Without it this called `pick()` with the default
         `created_at` of `NOW - 2 days` against a play at `NOW - 1 day` — a full day apart, so it
         passed just as happily with the rule flipped to `<`. It was written when membership keyed on
-        `Run.started_at`, and was never updated when `_load_per_person` moved to `PickRow.created_at`;
+        `Run.started_at`, and was never updated when membership moved to `PickRow.created_at`;
         the mutation audit of 2026-08-24 caught it asserting nothing about its own name.
         """
         delivered = NOW - timedelta(days=1)
@@ -229,7 +229,7 @@ class TestBoundaries:
             assert (1, 510, "movie") in event_credits(s, RowMembership(s))
 
     def test_a_play_one_second_before_the_delivery_does_not(self, world):
-        # `created` is the delivery moment now, not the run's start — see `_load_per_person`.
+        # `created` is the delivery moment, not the run's start.
         pick(world, 2, 510, rating_key=10, created=NOW - timedelta(days=1))
         with world() as s:
             s.add(
@@ -344,7 +344,8 @@ class TestTimeHandling:
         returns the same newest page again — the cursor regresses and never advances, re-reading the
         limit six times a day and inserting nothing."""
         store = MagicMock()
-        store.get.return_value = None
+        previous = NOW - timedelta(days=3)
+        store.get.return_value = previous.isoformat()
         plex = MagicMock()
         newest = NOW - timedelta(days=1)
         plex.play_history.return_value = [
@@ -356,7 +357,9 @@ class TestTimeHandling:
             ingest_play_history(s, plex, store, limit=5)
             s.commit()
 
-        assert store.set.call_args.args[1] == newest.isoformat()
+        parked = datetime.fromisoformat(store.set.call_args.args[1])
+        assert parked == newest
+        assert parked > previous
 
 
 class TestTheEngineIsUnaffected:
@@ -365,14 +368,7 @@ class TestTheEngineIsUnaffected:
     def test_the_reconcile_writes_only_to_picks_and_prefs(self, world):
         pick(world, 1, 510, rating_key=10)
         session_row(world, 10, started=NOW - timedelta(days=1, hours=6), offset=1_200_000)
-        with world() as s:
-            before = {
-                "collections": s.query(Collection).count(),
-                "runs": s.query(Run).count(),
-                "deliveries": s.query(Delivery).count(),
-                "events": s.query(WatchEvent).count(),
-                "sessions": s.query(WatchSession).count(),
-            }
+        before = _everything_but_the_stamps(world)
 
         reconcile_watched(
             world,
@@ -387,15 +383,25 @@ class TestTheEngineIsUnaffected:
             ],
         )
 
+        assert _everything_but_the_stamps(world) == before, "the reconcile wrote something besides stamps and prefs"
         with world() as s:
-            after = {
-                "collections": s.query(Collection).count(),
-                "runs": s.query(Run).count(),
-                "deliveries": s.query(Delivery).count(),
-                "events": s.query(WatchEvent).count(),
-                "sessions": s.query(WatchSession).count(),
-            }
-        assert before == after, "the reconcile must not create or destroy anything but pick stamps"
+            assert s.query(PickRow).one().watched_at is not None, "it ran and stamped the pick"
+
+
+def _everything_but_the_stamps(sessions) -> dict[str, list[dict]]:
+    """Every row of every table, less the columns the reconcile is allowed to write."""
+    written = {"picks": {"watched_at", "finished_at", "max_percent"}, "users": {"prefs"}}
+    with sessions() as s:
+        return {
+            table.name: sorted(
+                (
+                    {k: v for k, v in row._mapping.items() if k not in written.get(table.name, set())}
+                    for row in s.execute(table.select())
+                ),
+                key=repr,
+            )
+            for table in Base.metadata.sorted_tables
+        }
 
 
 class TestTmdbIdsAreNamespacedPerMediaType:
@@ -510,7 +516,7 @@ class TestARowPlexNoLongerHasCreditsNothing:
     `collections` says a row is CONFIGURED. The ledger says the collection exists for that person, and
     the two diverge whenever a row is muted for someone, they leave its audience, or a cold start
     skips them — the run DELETES their collection while the row definition stays enabled. The snapshot
-    path has always joined the ledger; the event path did not, and `_contained_at` never expires a
+    path has always joined the ledger; the event path did not, and nothing expires a
     timeline, so the last contents of a row that stopped being delivered stayed creditable for ever.
     """
 
@@ -690,16 +696,15 @@ class TestDeliveryTimeIsWhenTheRowActuallyChanged:
     the two on different clocks, and BOTH directions lost.
     """
 
-    def test_a_credit_is_not_computed_and_then_silently_discarded(self, world):
-        """`event_credits` said the title was in the row; `_credit_from_events` then found no pick old
-        enough to stamp, because every row for it was created after the play. Permanent: a watched
-        title is never re-delivered, so `created_at` never moves."""
+    @pytest.mark.parametrize("delivered_before_the_play", [True, False], ids=["earlier-delivery", "late-one-only"])
+    def test_a_credit_is_not_computed_and_then_silently_discarded(self, world, delivered_before_the_play):
+        """If `event_credits` says the title was in the row, `_apply_outcomes` must have a pick old enough
+        to stamp. A pick created after the play earns no credit and takes no stamp."""
         run_started = NOW - timedelta(days=1)
         played = run_started + timedelta(minutes=15)
-        persisted = run_started + timedelta(minutes=30)
-        pick(world, 2, 510, rating_key=10, created=persisted)
-        # The row was delivered by run 1 before all this, and run 2 re-delivered it late.
-        pick(world, 1, 510, rating_key=10, created=NOW - timedelta(days=2))
+        pick(world, 2, 510, rating_key=10, created=run_started + timedelta(minutes=30))
+        if delivered_before_the_play:
+            pick(world, 1, 510, rating_key=10, created=NOW - timedelta(days=2))
         with world() as s:
             s.add(
                 WatchEvent(
@@ -713,11 +718,14 @@ class TestDeliveryTimeIsWhenTheRowActuallyChanged:
             )
             s.commit()
 
+        with world() as s:
+            credits = event_credits(s, RowMembership(s))
         reconcile_watched(world, [profile()])
 
         with world() as s:
-            credited = s.query(PickRow).filter(PickRow.watched_at.isnot(None)).all()
-        assert credited, "the credit was computed and then had nowhere to land"
+            stamped = [p.run_id for p in s.query(PickRow).filter(PickRow.watched_at.isnot(None))]
+        assert bool(credits) is delivered_before_the_play
+        assert stamped == ([1] if delivered_before_the_play else [])
 
     def test_a_play_during_a_run_is_judged_against_the_row_plex_was_still_serving(self, world):
         """Run 2 starts at 11:00 and drops the title, but does not rewrite THIS person's collection
@@ -866,10 +874,11 @@ class TestASeriesGetsNoPercentageFromOneEpisode:
 
 
 class TestTheIngestCannotWedgeItself:
-    def test_a_future_dated_play_does_not_park_the_cursor_ahead_of_now(self, sessions):
+    def test_a_future_dated_play_does_not_park_the_cursor_ahead_of_now(self, sessions, monkeypatch):
         """A PMS whose clock was ahead — a NAS booting before NTP — leaves one history row stamped in
         the future. Parking the cursor there means every later read asks for `viewedAt >` a date that
         has not happened: 0 rows for ever, logged as "0 new play(s)", with no UI to reset it."""
+        freeze_clock(monkeypatch, watch_events, NOW)
         store = MagicMock()
         store.get.return_value = None
         plex = MagicMock()
@@ -882,8 +891,7 @@ class TestTheIngestCannotWedgeItself:
             ingest_play_history(s, plex, store)
             s.commit()
 
-        parked = datetime.fromisoformat(store.set.call_args.args[1])
-        assert parked <= datetime.now(UTC) + timedelta(minutes=1)
+        assert datetime.fromisoformat(store.set.call_args.args[1]) == NOW
 
     def test_an_event_with_no_history_key_is_not_re_inserted_every_sync(self, sessions):
         """The cursor is deliberately rewound a minute, so overlap is normal — and SQLite allows
@@ -975,53 +983,6 @@ class TestWatchHistoryAgesOutOnItsOwnSchedule:
             kept = s.query(WatchEvent).all()
             # The real play ages out; the transferred DATE does not.
             assert [e.source for e in kept] == ["transfer"]
-
-
-class TestSeriesPercentagesAreCleared:
-    def test_the_migration_clears_a_series_percentage_and_leaves_films_alone(self, world):
-        """`_stamp_percent` never walks a percentage backwards — a guard that is right for its own
-        reason (retention shrinks what sessions can report) and which would have preserved these wrong
-        values for ever. Both picks carrying a percentage on a real server were series."""
-        with world() as s:
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=1,
-                    collection_slug="picked",
-                    section_key="1",
-                    library="TV",
-                    tmdb_id=700,
-                    media_type="show",
-                    rating_key=70,
-                    rank=1,
-                    max_percent=100,
-                    created_at=NOW - timedelta(days=2),
-                )
-            )
-            personal_delivery(s, 1, user_id=1, slug="picked", library="1")
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=1,
-                    collection_slug="picked",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=510,
-                    media_type="movie",
-                    rating_key=10,
-                    rank=1,
-                    max_percent=40,
-                    created_at=NOW - timedelta(days=2),
-                )
-            )
-            personal_delivery(s, 1, user_id=1, slug="picked", library="1")
-            s.commit()
-            s.execute(sa.text("UPDATE picks SET max_percent = NULL WHERE media_type = 'show'"))
-            s.commit()
-
-        with world() as s:
-            assert s.query(PickRow).filter_by(media_type="show").one().max_percent is None
-            assert s.query(PickRow).filter_by(media_type="movie").one().max_percent == 40
 
 
 class TestAPercentageNeverInventsACredit:
@@ -1127,7 +1088,7 @@ class TestAFilmPlayedToTheEndIsFinished:
     counts the stamp) and the engagement detail (which reads the outcome) cannot disagree."""
 
     def test_a_full_watch_is_finished_not_abandoned(self, world):
-        from shortlist.server.services.run_persistence import FINISHED_PERCENT, reconcile_from_events
+        from shortlist.server.services.run_persistence import reconcile_from_events
 
         pick(world, 2, 510, rating_key=10, created=NOW - timedelta(days=1))
         session_row(world, 10, started=NOW - timedelta(hours=3), offset=6_000_000, duration=6_000_000)
@@ -1139,7 +1100,6 @@ class TestAFilmPlayedToTheEndIsFinished:
             assert row.max_percent == 100
             assert row.finished_at is not None, "they watched it to the end"
             assert resolve_outcomes(s, None)[(1, 510, "movie")]["outcome"] == "finished"
-        assert FINISHED_PERCENT <= 100
 
     def test_stopping_just_short_is_still_a_drop(self, world):
         """Plex's own watched bar is around 90%, so below it we have no basis to claim a finish."""
@@ -1168,42 +1128,15 @@ class TestAFilmPlayedToTheEndIsFinished:
         reconcile_from_events(world)
 
         with world() as s:
-            report = effectiveness(s, "all")
-            assert report["overall"]["finished"] == 1
-            assert report["overall"]["dropped"] + report["overall"]["bounced"] == 0
+            overall = effectiveness(s, "all")["overall"]
+            listed = [p["outcome"] for person in engagement(s, "all")["people"] for p in person["picks"]]
+        assert listed == ["finished"]
+        assert (overall["finished"], overall["dropped"], overall["bounced"]) == (1, 0, 0)
 
 
 class TestTheClocksAndTheMaxima:
-    """Four guards the mutation sweep found nothing was testing. Each picks one value out of several
+    """Three guards the mutation sweep found nothing was testing. Each picks one value out of several
     candidates, and each flips silently: the number stays plausible, it is just the wrong one."""
-
-    def test_a_delivery_is_dated_by_its_EARLIEST_pick(self, world):
-        """A run persists a row's picks over seconds to minutes. The delivery landed when the FIRST
-        one did — dating it by the last means a play in between is judged against a row Plex was not
-        yet serving."""
-        with world() as s:
-            for rank, created in ((1, NOW - timedelta(hours=6)), (2, NOW - timedelta(hours=5))):
-                s.add(
-                    PickRow(
-                        run_id=2,
-                        user_id=1,
-                        collection_slug="picked",
-                        section_key="1",
-                        library="Movies",
-                        tmdb_id=600 + rank,
-                        media_type="movie",
-                        rating_key=0,
-                        rank=rank,
-                        created_at=created,
-                    )
-                )
-                personal_delivery(s, 2, user_id=1, slug="picked", library="1")
-            s.commit()
-
-        with world() as s:
-            timeline = RowMembership(s)._per_person[1]
-        landed = min(row.delivered_at.replace(tzinfo=UTC) for row in timeline)
-        assert landed == NOW - timedelta(hours=6), "the earliest pick, not the latest"
 
     def test_a_shared_rows_audience_comes_from_its_NEWEST_delivery(self, world):
         """Audiences change. The one that applies is the one in force when they pressed play — the

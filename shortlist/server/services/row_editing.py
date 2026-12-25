@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import HTTPException
@@ -41,7 +41,7 @@ from shortlist.engine.models import (
     row_season_count_or_inherit,
 )
 from shortlist.engine.placeholders import refusal
-from shortlist.engine.rows import row_shown_today
+from shortlist.engine.rows import ROW_ORDERS, row_shown_today
 from shortlist.engine.themes import ThemeSpec
 from shortlist.engine.web_guidance import INSTRUCTION_MODES, MAX_INSTRUCTIONS_CHARS
 from shortlist.server.db.models import (
@@ -49,7 +49,6 @@ from shortlist.server.db.models import (
     Collection,
     CollectionAudience,
     Delivery,
-    Event,
     Job,
     PickRow,
     RequestCandidate,
@@ -63,7 +62,7 @@ from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.schema_base import StrictRequestModel
 from shortlist.server.services import collection_reconcile as reconcile
 from shortlist.server.services import poster_service
-from shortlist.server.services.poster_service import load_upload
+from shortlist.server.services.audit import add_audit
 from shortlist.server.services.row_changes import (
     RowChange,
 )
@@ -91,8 +90,8 @@ MEDIA = {"movie", "show", "both"}
 PLACEMENTS = {"both", "home", "library", "off"}
 
 
-#: How a row's picks are ordered in the delivered collection. Mirrors `engine.rows.ROW_ORDERS`.
-ORDERS = {"best", "rating", "newest", "shuffle", "new_first", "rotate"}
+#: How a row's picks are ordered in the delivered collection.
+ORDERS = frozenset(ROW_ORDERS)
 PLEX_ORDER_REFUSAL = (
     "Plex can only sort by rating, release date or shuffle. Pick one of those orders, or let Shortlist sort the row."
 )
@@ -222,8 +221,7 @@ class CollectionIn(StrictRequestModel):
     # Preview only: validate this edit, work out what it would owe Plex, and write NOTHING — not the
     # row, not the audience, not `row.name_template`, not the job queue (plex-safety rule 8).
     # Implemented by PROJECTING the post-edit snapshot (`projected_snapshot`), never by applying the
-    # edit and rolling back: `SettingsStore.set` commits inside itself, so a rollback would not undo
-    # a default-row rename and the "preview" would have permanently retitled every row on the server.
+    # edit and rolling back: a preview must write nothing and hold no write transaction.
     # Composes with `defer_rename` rather than clashing with it — a deferred rename simply plans no
     # RENAME, in the preview exactly as in the save.
     dry_run: bool = False
@@ -481,7 +479,7 @@ def validate_row(body: CollectionIn) -> None:
             detail=f"req_language_mode must be null or one of {sorted(LANGUAGE_MODES)}",
         )
     if body.req_preferred_languages is not None:
-        # `[a-z]{2}`, not `.isalpha()` — see `_language_codes` in api/settings.py for why a
+        # `[a-z]{2}`, not `.isalpha()` — see `_language_codes` in services/settings_validation.py for why a
         # Unicode-aware check lets a homoglyph through that matches no TMDB language.
         bad = [c for c in body.req_preferred_languages if not re.fullmatch(r"[a-z]{2}", str(c).strip().lower())]
         if bad:
@@ -541,6 +539,11 @@ def validate_row(body: CollectionIn) -> None:
     )
 
 
+def ai_row_refusal(kind: str) -> str:
+    """Why an AI row can't be a "requests" or "watchlist" row, worded once for both checks that refuse it."""
+    return f"An AI row can't also be a {kind} row"
+
+
 def validate_ledger_row(
     *, requests_row: bool, watchlist_row: bool, build: str, rewatch: bool, seasons: list[str], has_theme: bool = False
 ) -> None:
@@ -567,7 +570,17 @@ def validate_ledger_row(
     if seasons:
         raise HTTPException(status_code=422, detail=f"A {kind} row can't be seasonal. It shows {whenever}.")
     if has_theme:
-        raise HTTPException(status_code=422, detail=f"A {kind} row can't also be an AI row")
+        raise HTTPException(status_code=422, detail=ai_row_refusal(kind))
+
+
+def followed_rows(hub_anchor: object) -> dict[str, str]:
+    """Section key -> the row each stored ``hub_anchor`` entry positions its row against.
+
+    Read with the engine's own parser, so an entry that is switched off or set to top follows nothing,
+    whatever ``row`` it still carries.
+    """
+    parsed = context_builder.ContextBuilder._parse_hub_anchors(hub_anchor)
+    return {library: anchor.anchor_row for library, anchor in parsed.items() if anchor.anchor_row}
 
 
 def validate_anchor_rows(session: Session, body: CollectionIn, editing_slug: str) -> None:
@@ -582,10 +595,10 @@ def validate_anchor_rows(session: Session, body: CollectionIn, editing_slug: str
     ``editing_slug`` is "" when creating: a brand-new row has no slug yet and nothing can point at it,
     so it cannot be part of a cycle — only its own outgoing edges need checking.
     """
-    wanted = {lib: a.row.strip() for lib, a in body.hub_anchor.items() if a.row.strip()}
+    wanted = followed_rows({lib: a.model_dump() for lib, a in body.hub_anchor.items()})
     if not wanted:
         return
-    rows = {c.slug: (c.hub_anchor or {}) for c in session.query(Collection).all()}
+    rows = {c.slug: followed_rows(c.hub_anchor) for c in session.query(Collection).all()}
     for lib, target in wanted.items():
         if target == editing_slug:
             raise HTTPException(status_code=422, detail=f"hub_anchor[{lib}]: a row can't be positioned after itself")
@@ -612,8 +625,7 @@ def validate_anchor_rows(session: Session, body: CollectionIn, editing_slug: str
                 )
                 break
             seen.add(hop)
-            entry = rows.get(hop, {})
-            hop = str(entry.get(lib, {}).get("row") or "").strip() if isinstance(entry.get(lib), dict) else ""
+            hop = rows.get(hop, {}).get(lib, "")
 
 
 def anchored_to(entry: object, gone: str) -> bool:
@@ -673,15 +685,12 @@ def poster_view(session: Session, collection: Collection) -> dict:
     cfg = collection.poster or {}
     mode = (cfg.get("mode") or "").strip()
     if mode == "upload":
-        has_image = load_upload(session, collection.id) is not None
+        has_image = poster_service.has_upload(session, collection.id)
     elif mode == "text":
         has_image = True
     elif mode in ("ai", "generate"):
-        has_image = (
-            poster_service.load_preview(
-                session, mode, cfg.get("title") or "", cfg.get("subtitle") or "", cfg.get("style") or ""
-            )
-            is not None
+        has_image = poster_service.has_preview(
+            session, mode, cfg.get("title") or "", cfg.get("subtitle") or "", cfg.get("style") or ""
         )
     else:
         has_image = False
@@ -826,7 +835,7 @@ def serialize_row(
         # already rendered into `name` above. A database written before the API guarded that column
         # still carries a stale value, and the SPA reads `name_template || name` in three places —
         # so the editor would show a title Plex no longer uses, and the rename screen would send it
-        # as `old_template`, match nothing (`collection_reconcile.py:527`), report "renamed 0
+        # as `old_template`, match nothing, report "renamed 0
         # collections", and leave the next run to build a second collection beside the old one.
         # Neutralising it here rather than in a migration keeps one place responsible for the rule.
         "name_template": "" if collection.slug == DEFAULT_SLUG else collection.name_template,
@@ -961,13 +970,10 @@ def validate_theme(
     if rewatch:
         raise HTTPException(status_code=422, detail="An AI row can't also be a rewatch row")
     if requests_row:
-        raise HTTPException(status_code=422, detail="An AI row can't also be a requests row")
+        raise HTTPException(status_code=422, detail=ai_row_refusal("requests"))
     if watchlist_row:
-        raise HTTPException(status_code=422, detail="An AI row can't also be a watchlist row")
+        raise HTTPException(status_code=422, detail=ai_row_refusal("watchlist"))
     return theme
-
-
-EXPLORE_COLUMNS = ("theme_mode", "explore_brief", "theme_days", "refresh_share", "repeat_cooldown_days", "avoid_rows")
 
 
 EXPLORE_DEFAULTS = {
@@ -978,6 +984,7 @@ EXPLORE_DEFAULTS = {
     "repeat_cooldown_days": None,
     "avoid_rows": None,
 }
+EXPLORE_COLUMNS = tuple(EXPLORE_DEFAULTS)
 
 
 def validate_explore(
@@ -1138,7 +1145,7 @@ def reject_new_person_title_clash(
     audience_sent = bool(sent & {"audience", "audience_user_ids"})
     if audience_sent:
         subset = (body.audience if "audience" in sent else collection.audience) == "subset"
-        members = audience_after_set(body)
+        members = audience_after_set(session, collection, body)
         accounts = frozenset(account_by_user[uid] for uid in members if uid in account_by_user) if subset else None
     else:
         accounts = reconcile.frozenset_or_none(
@@ -1230,41 +1237,35 @@ def unique_slug(session: Session, base: str) -> str:
 
 
 def set_audience(session: Session, collection: Collection, body: CollectionIn) -> None:
-    """Replace this row's audience with the requested user ids, refusing any that don't exist.
-
-    The ids are RESOLVED first, deliberately. `CollectionAudience.user_id` is a foreign key and the
-    connection runs with `PRAGMA foreign_keys=ON`, so an unknown id used to surface as an
-    `IntegrityError` at commit — an unhandled 500 carrying a SQL string, where every other bad input
-    on this router is a 422. And on a SHARED row this list is what decides who is excluded from the
-    share filter, so silently dropping an id nobody recognises is the wrong direction to fail in.
-    """
-    session.query(CollectionAudience).filter_by(collection_id=collection.id).delete()
+    """Replace this row's audience with the requested user ids, refusing any that don't exist
+    (see :func:`validate_audience_ids`) before anything is deleted."""
     validate_audience_ids(session, body)
-    for user_id in audience_after_set(body):
+    members = audience_after_set(session, collection, body)  # read before the delete: it may be the stored list
+    session.query(CollectionAudience).filter_by(collection_id=collection.id).delete()
+    for user_id in members:
         session.add(CollectionAudience(collection_id=collection.id, user_id=user_id))
 
 
-def audience_after_set(body: CollectionIn) -> list[int]:
+def audience_after_set(session: Session, collection: Collection, body: CollectionIn) -> list[int]:
     """The membership :func:`set_audience` leaves behind, deduped and in request order.
 
-    Gated on the RAW ``body.audience``, NOT the row's merged value — and that distinction is the
-    whole reason this is a function. `CollectionIn.audience` defaults to "everyone", so a PATCH that
-    sends ``audience_user_ids`` ALONE clears the membership of a row that stays "subset": everyone
-    is dropped, not just the ids left out. A preview that reasoned from the merged audience instead
-    reported one person's collection going while the save removed all forty.
+    Each half of the audience comes from the request when the request sent it and from the row when it
+    did not, so a PATCH naming only the people, or only "subset", never reads the other half's default.
     """
-    if body.audience != "subset":
+    sent = body.model_fields_set
+    if (body.audience if "audience" in sent else collection.audience) != "subset":
         return []
-    return list(dict.fromkeys(body.audience_user_ids))  # dedupe, keep order
+    if "audience_user_ids" in sent:
+        return list(dict.fromkeys(body.audience_user_ids))  # dedupe, keep order
+    stored = session.query(CollectionAudience.user_id).filter_by(collection_id=collection.id)
+    return sorted(user_id for (user_id,) in stored)
 
 
 def validate_audience_ids(session: Session, body: CollectionIn) -> None:
     """Refuse an audience naming a user who does not exist.
 
-    Hoisted out of `set_audience` so the PATCH handler can run it BEFORE its first write. It used to
-    fire from inside the apply half, after `SettingsStore.set` had already committed — so a
-    default-row rename refused for an unknown id answered 422 while every row on the server had been
-    permanently retitled.
+    Its own function so the PATCH handler can run it before its first write, and so a preview, which
+    writes nothing, refuses the same ids the save would.
 
     Raises:
         HTTPException: 422 naming the unknown ids. `CollectionAudience.user_id` is a foreign key and
@@ -1274,7 +1275,9 @@ def validate_audience_ids(session: Session, body: CollectionIn) -> None:
             excluded from the share filter, so silently dropping an unrecognised id is the wrong
             direction to fail in.
     """
-    wanted = audience_after_set(body)
+    if "audience" in body.model_fields_set and body.audience != "subset":
+        return
+    wanted = list(dict.fromkeys(body.audience_user_ids))
     if not wanted:
         return
     known = {user_id for (user_id,) in session.query(User.id).filter(User.id.in_(wanted)).all()}
@@ -1437,9 +1440,8 @@ def apply_row_patch(
 ) -> None:
     """Write a validated PATCH onto the row. Every write the handler makes, and nothing else.
 
-    Split out so the handler reads validate → (preview and stop) → apply, and so the one write that a
-    transaction cannot take back — `SettingsStore.set`, which commits inside itself — sits on this
-    side of that line rather than up among the checks.
+    Split out so the handler reads validate → (preview and stop) → apply: a preview must write nothing
+    and hold no write transaction, so every write sits on this side of that line.
 
     Args:
         session: Open session; the caller commits.
@@ -1451,6 +1453,7 @@ def apply_row_patch(
         default_rename_to: The new global ``row.name_template`` a default-row rename resolved to,
             or "" for every other edit. Resolved by the caller before the preview branch.
     """
+    was_requests_row = bool(collection.requests_row)  # read before the column loop overwrites it
     if default_rename_to:
         SettingsStore(session, secrets).set_in_transaction("row.name_template", default_rename_to)
     elif "name" in sent and not is_default:
@@ -1458,19 +1461,16 @@ def apply_row_patch(
     for column in PATCHABLE_COLUMNS:
         if column in sent:
             # The DEFAULT row must never carry its own `name_template`: its title IS the global
-            # `row.name_template`, written just above. The engine already knows this and forces
-            # the field empty for this row when it builds specs (`context_builder.py:604,698`),
-            # so a stored value never reaches delivery — but `report_service.py` PREFERS it over
-            # the global, so a row that has one shows a stale name in reports the moment
-            # Settings → Defaults changes. The rename screen sends `name` and `name_template`
-            # together, which is right for every other row, so the guard belongs here rather
-            # than in one caller: any client sending the field would otherwise reintroduce it.
+            # `row.name_template`, written just above, and every reader takes it from there, so a
+            # stored value would only go stale. The rename screen sends `name` and `name_template`
+            # together, which is right for every other row, so the guard belongs here rather than
+            # in one caller.
             if column == "name_template" and is_default:
                 continue
             setattr(collection, column, getattr(body, column))
     if not collection.requests_row:
         collection.requests_early_refresh = False  # only a requests row has requests to wait for
-    elif "requests_row" in sent and "requests_early_refresh" not in sent:
+    elif not was_requests_row and "requests_early_refresh" not in sent:
         collection.requests_early_refresh = True  # a row turned into a requests row starts on
     if "theme_id" in sent and body.theme_id is None:
         # Without a theme the row is no longer an AI row, and these exist only on one.
@@ -1480,30 +1480,16 @@ def apply_row_patch(
         collection.schedule = body.schedule.strip()  # a whitespace-only cron means "no schedule"
     if "poster" in sent:
         collection.poster = body.poster.model_dump()
-        session.add(
-            Event(
-                scope="collection.poster",
-                level="info",
-                message={
-                    "slug": collection.slug,
-                    "mode": body.poster.mode or "default",
-                    "at": datetime.now(UTC).isoformat(),
-                },
-            )
-        )
+        add_audit(session, "collection.poster", "info", slug=collection.slug, mode=body.poster.mode or "default")
     if "ai_instructions" in sent:
         collection.prompt = stored_instructions(body.ai_instructions)
-        session.add(
-            Event(
-                scope="collection.ai_instructions",
-                level="info",
-                message={
-                    "slug": collection.slug,
-                    "mode": body.ai_instructions.mode,
-                    "chars": len(body.ai_instructions.text.strip()),
-                    "at": datetime.now(UTC).isoformat(),
-                },
-            )
+        add_audit(
+            session,
+            "collection.ai_instructions",
+            "info",
+            slug=collection.slug,
+            mode=body.ai_instructions.mode,
+            chars=len(body.ai_instructions.text.strip()),
         )
     if "hub_anchor" in sent:
         collection.hub_anchor = {k: v.model_dump() for k, v in body.hub_anchor.items()}
@@ -1562,18 +1548,14 @@ def row_snapshot(session: Session, collection: Collection) -> dict:
 def projected_snapshot(session: Session, collection: Collection, body: CollectionIn, sent: set[str]) -> dict:
     """What :func:`row_snapshot` WOULD return after this PATCH, computed without touching the row.
 
-    The dry-run counterpart to `row_snapshot`, and deliberately NOT "apply it and roll back": the
-    handler's default-row rename goes through `SettingsStore.set`, which commits inside itself, so a
-    rollback would not undo it — a preview of one row's rename would permanently retitle every row on
-    the server.
+    The dry-run counterpart to `row_snapshot`, and deliberately NOT "apply it and roll back": a
+    preview must write nothing and hold no write transaction.
 
     Every field here is one `row_snapshot` reads, resolved the way the apply path resolves it. A
     projection that drifts is a preview that lies about a deletion, which is worse than no preview at
-    all, so two tests pin it: `test_a_dry_run_projects_exactly_what_the_real_patch_produces` runs both
-    over the matrix `plan_row_changes` branches on, and
-    `test_a_dry_run_reports_the_wipe_that_ids_without_an_audience_actually_perform` covers the
-    audience branch that matrix CANNOT reach — every row in it is `audience="everyone"`, which
-    resolves to the whole roster on both sides and so agrees trivially.
+    all, so `test_a_dry_run_projects_exactly_what_the_real_patch_produces` runs both over the matrix
+    `plan_row_changes` branches on. Every row in that matrix is `audience="everyone"`, so the subset
+    branch is pinned separately in `test_api_collections_audience_merge.py`.
 
     Args:
         session: Open session, for resolving the audience against the roster.
@@ -1595,11 +1577,8 @@ def projected_snapshot(session: Session, collection: Collection, body: Collectio
         # roster right now — which is what makes a row switched to everyone drop nobody.
         audience = frozenset(user_id for (user_id,) in session.query(User.id).all())
     elif sent & {"audience", "audience_user_ids"}:
-        # ...but the MEMBERSHIP is rewritten by `set_audience`, which gates on the RAW body value.
-        # Deferring to `audience_after_set` is what keeps the two from disagreeing: read from the
-        # merged audience instead and a PATCH sending only `audience_user_ids` previews one removal
-        # where the save performs one per person on the server.
-        audience = frozenset(audience_after_set(body))
+        # The same function the save writes the membership with, so the preview cannot disagree with it.
+        audience = frozenset(audience_after_set(session, collection, body))
     else:
         audience = before["audience"]
     return {

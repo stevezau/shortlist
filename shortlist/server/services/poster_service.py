@@ -20,6 +20,8 @@ import base64
 import colorsys
 import hashlib
 import io
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from loguru import logger
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -39,6 +41,7 @@ MAX_UPLOAD_BYTES = 8 * 1024 * 1024  # a poster is a poster; reject anything absu
 _OPENAI_SIZE = "1024x1536"
 _GOOGLE_ASPECT = "3:4"
 _POSTER_W, _POSTER_H = 1000, 1500  # 2:3 portrait for the built-in text renderer
+_TEXT_RENDERER_VERSION = 2  # 2: a word wider than the poster is broken
 
 
 def image_provider_status(store: SettingsStore) -> dict:
@@ -70,6 +73,25 @@ def image_provider_status(store: SettingsStore) -> dict:
             "reason": f"Add your {provider} API key in Settings → Connections to use AI artwork.",
         }
     return {"capable": True, "provider": provider, "reason": ""}
+
+
+@contextmanager
+def _naming_a_missing_model(provider: str, model: str) -> Iterator[None]:
+    """Log which image model was not found, then let the error carry on.
+
+    Callers log only the exception's type (its message can quote the key), which does not say that a
+    retired model is what failed. OpenAI's errors carry ``status_code``, google-genai's carry ``code``.
+    """
+    try:
+        yield
+    except Exception as e:
+        if 404 in (getattr(e, "status_code", None), getattr(e, "code", None)):
+            logger.warning(
+                "{} has no image model '{}', or this API key cannot use it: AI posters cannot be drawn",
+                provider,
+                model,
+            )
+        raise
 
 
 def make_studio(
@@ -150,13 +172,16 @@ class _OpenAIArtist:
                 else {}
             ),
         )
-        with provider_call(
-            controls,
-            ProviderCall(
-                kind="image",
-                provider="openai",
-                destination="https://api.openai.com/v1",
-                model=OPENAI_IMAGE_MODEL,
+        with (
+            _naming_a_missing_model("OpenAI", OPENAI_IMAGE_MODEL),
+            provider_call(
+                controls,
+                ProviderCall(
+                    kind="image",
+                    provider="openai",
+                    destination="https://api.openai.com/v1",
+                    model=OPENAI_IMAGE_MODEL,
+                ),
             ),
         ):
             resp = client.images.generate(
@@ -180,30 +205,30 @@ class _GoogleArtist:
         except ImportError as exc:  # pragma: no cover - image extra missing from the runtime
             raise ImportError("Google image generation needs `pip install shortlist[google]`") from exc
         controls = self._provider_controls
+        # Both always set: the SDK's default is no timeout at all, and a stalled image call would hold the run
+        # for ever. The values are the OpenAI artist's (120s, two retries); a controlled run gets one attempt.
+        http_options: dict = {"timeout": 120000, "retry_options": {"attempts": 3 if controls is None else 1}}
+        if controls is not None:
+            http_options.update(
+                base_url="https://generativelanguage.googleapis.com",
+                client_args={"follow_redirects": False},
+                async_client_args={"follow_redirects": False},
+            )
         client = genai.Client(
             api_key=self._api_key,
-            **(
-                {
-                    "vertexai": False,
-                    "http_options": {
-                        "base_url": "https://generativelanguage.googleapis.com",
-                        "timeout": 120000,
-                        "retry_options": {"attempts": 1},
-                        "client_args": {"follow_redirects": False},
-                        "async_client_args": {"follow_redirects": False},
-                    },
-                }
-                if controls is not None
-                else {}
-            ),
+            http_options=http_options,
+            **({"vertexai": False} if controls is not None else {}),
         )
-        with provider_call(
-            controls,
-            ProviderCall(
-                kind="image",
-                provider="google",
-                destination="https://generativelanguage.googleapis.com",
-                model=GOOGLE_IMAGE_MODEL,
+        with (
+            _naming_a_missing_model("Google", GOOGLE_IMAGE_MODEL),
+            provider_call(
+                controls,
+                ProviderCall(
+                    kind="image",
+                    provider="google",
+                    destination="https://generativelanguage.googleapis.com",
+                    model=GOOGLE_IMAGE_MODEL,
+                ),
             ),
         ):
             resp = client.models.generate_images(
@@ -284,7 +309,7 @@ def _gradient(w: int, h: int, top: tuple, bottom: tuple):
 
 def _wrap(draw, text: str, font, max_w: int) -> list[str]:
     lines, current = [], ""
-    for word in text.split():
+    for word in (piece for raw in text.split() for piece in _break_word(draw, raw, font, max_w)):
         trial = f"{current} {word}".strip()
         if draw.textlength(trial, font=font) <= max_w or not current:
             current = trial
@@ -294,6 +319,17 @@ def _wrap(draw, text: str, font, max_w: int) -> list[str]:
     if current:
         lines.append(current)
     return lines
+
+
+def _break_word(draw, word: str, font, max_w: int) -> list[str]:
+    """``word`` cut into pieces that each fit ``max_w``, so one long word cannot run off both sides."""
+    pieces = [""]
+    for char in word:
+        if pieces[-1] and draw.textlength(pieces[-1] + char, font=font) > max_w:
+            pieces.append(char)
+        else:
+            pieces[-1] += char
+    return pieces
 
 
 def _centered_line(draw, text: str, font, y: int, width: int, fill: tuple) -> None:
@@ -306,7 +342,12 @@ def _centered_line(draw, text: str, font, y: int, width: int, fill: tuple) -> No
 
 
 def poster_seed(engine: str, title: str, subtitle: str, style: str) -> str:
-    """The cache seed for a rendered poster — same inputs, same image, across users and runs."""
+    """The cache seed for a rendered poster — same inputs, same image, across users and runs.
+
+    The text renderer's version is part of it, so a change to how it draws replaces what is cached.
+    """
+    if engine == "text":
+        engine = f"text{_TEXT_RENDERER_VERSION}"
     return f"{engine}|{title}|{subtitle}|{style}"
 
 
@@ -341,6 +382,16 @@ def load_upload(session: Session, collection_id: int) -> tuple[bytes, str] | Non
     return (asset.image, asset.content_type) if asset is not None else None
 
 
+def _has_asset(session: Session, key: str) -> bool:
+    """Whether an image is stored under ``key``, without reading the image itself."""
+    return session.query(PosterAsset.key).filter(PosterAsset.key == key).first() is not None
+
+
+def has_upload(session: Session, collection_id: int) -> bool:
+    """Whether a row has an uploaded image."""
+    return _has_asset(session, _upload_key(collection_id))
+
+
 def load_generated(session: Session, seed: str) -> bytes | None:
     """The cached rendered image for a (engine, text, style) ``seed`` (prior render), or None."""
     asset = session.get(PosterAsset, _gen_key(seed))
@@ -360,7 +411,8 @@ _MAX_UPLOAD_PIXELS = 64_000_000
 def normalize_upload(raw: bytes) -> tuple[bytes, str]:
     """Validate + downscale an uploaded image to a sane portrait poster (JPEG).
 
-    Uses Pillow when available: rejects non-images, flattens to RGB, and caps the longest side so a
+    Uses Pillow when available: rejects non-images, applies the camera's rotation tag, flattens to RGB
+    (transparent areas become black), and caps the longest side so a
     40-megapixel phone photo doesn't bloat the DB. If Pillow is missing it stores the bytes as-is —
     a poster is cosmetic, so a best-effort store beats a hard failure.
 
@@ -368,7 +420,7 @@ def normalize_upload(raw: bytes) -> tuple[bytes, str]:
         ValueError: the bytes aren't a decodable image (only when Pillow is available to tell).
     """
     try:
-        from PIL import Image, UnidentifiedImageError
+        from PIL import Image, ImageOps, UnidentifiedImageError
     except ImportError:  # pragma: no cover - posters extra missing from the runtime
         return raw, "image/png"
     # A decompression bomb — a 100,000 x 100,000 PNG is a few hundred KB on the wire and gigabytes
@@ -380,6 +432,12 @@ def normalize_upload(raw: bytes) -> tuple[bytes, str]:
         image = Image.open(io.BytesIO(raw))
         if image.width * image.height > _MAX_UPLOAD_PIXELS:
             raise ValueError("that image is too large to process")
+        # Turn the pixels as the camera said to: saving as JPEG drops the tag that says so.
+        image = ImageOps.exif_transpose(image)
+        if "A" in image.getbands() or "transparency" in image.info:
+            # JPEG has no alpha, and a plain convert shows whatever colour happens to be stored under it.
+            image = image.convert("RGBA")
+            image = Image.alpha_composite(Image.new("RGBA", image.size, "black"), image)
         image = image.convert("RGB")
     except (UnidentifiedImageError, OSError) as exc:
         raise ValueError("that file isn't an image we can read") from exc
@@ -419,7 +477,15 @@ def preview_poster(studio: PosterStudio, mode: str, title: str, subtitle: str, s
     )
 
 
+def _preview_seed(mode: str, title: str, subtitle: str, style: str) -> str:
+    return poster_seed(preview_engine(mode), _sample_text(title), _sample_text(subtitle), style)
+
+
 def load_preview(session: Session, mode: str, title: str, subtitle: str, style: str) -> bytes | None:
     """The cached preview image for a text/AI-mode row (from a prior preview or run), or None."""
-    engine = preview_engine(mode)
-    return load_generated(session, poster_seed(engine, _sample_text(title), _sample_text(subtitle), style))
+    return load_generated(session, _preview_seed(mode, title, subtitle, style))
+
+
+def has_preview(session: Session, mode: str, title: str, subtitle: str, style: str) -> bool:
+    """Whether a preview image is cached for a text/AI-mode row, without reading it."""
+    return _has_asset(session, _gen_key(_preview_seed(mode, title, subtitle, style)))

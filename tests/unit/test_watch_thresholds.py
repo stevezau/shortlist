@@ -19,8 +19,10 @@ this file exists to remove.
 
 from __future__ import annotations
 
-import inspect
+import asyncio
+from unittest.mock import MagicMock
 
+from shortlist.server.services import watch_stream
 from shortlist.server.services.report_service import BOUNCE_PERCENT
 from shortlist.server.services.run_persistence import (
     FINISHED_PERCENT,
@@ -104,13 +106,23 @@ class TestTheLiveListener:
         enough that a genuinely dead listener is reported the same evening."""
         assert STREAM_DOWN_ALERT_MINUTES == 45
 
-    def test_reconnect_backoff_never_grows_past_two_minutes(self):
+    def test_reconnect_backoff_never_grows_past_two_minutes(self, threaded_sessions, monkeypatch):
         """120 seconds. The listener doubles its wait after each failed connect; the cap is what
         bounds how long a recovered PMS goes unnoticed."""
-        from shortlist.server.services import watch_stream
+        stream = watch_stream.WatchStream(threaded_sessions, lambda **_: MagicMock())
+        slept: list[float] = []
 
-        source = inspect.getsource(watch_stream)
-        assert "min(self._delay * 2, 120)" in source, "the reconnect backoff cap moved"
+        async def record(seconds):
+            slept.append(seconds)
+            if len(slept) == 7:
+                stream.stop()
+
+        monkeypatch.setattr(stream, "_sleep", record)
+        monkeypatch.setattr(watch_stream.websockets, "connect", MagicMock(side_effect=OSError("refused")))
+
+        asyncio.run(asyncio.wait_for(stream.run(), timeout=5))
+
+        assert slept == [5, 10, 20, 40, 80, 120, 120]
 
     def test_an_offset_past_the_runtime_is_tolerated_by_five_percent(self):
         """1.05. Plex reports offsets slightly past a file's stated duration (container padding,

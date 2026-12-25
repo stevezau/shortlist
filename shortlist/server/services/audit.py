@@ -108,6 +108,13 @@ PLEX_WRITE_SCOPES: frozenset[str] = frozenset(
         "user.disable.cleanup",
         "user.pause.hide",
         "user.unpause.restore",
+        # Muting a row for one person deletes their collections of it.
+        "user.row_override.mute",
+        # A day or season schedule putting a row on Home or taking it off.
+        "rows.visibility",
+        # Watch history copied to another Plex account, and that copy undone.
+        "watching_account.transfer",
+        "watching_account.undo",
         # Shelf placement a job does outside a run (jobs.py, `_audit_hub_orderings`).
         "shelf.order",
         "shelf.unplaced",
@@ -134,7 +141,7 @@ def add_audit(session: Session, scope: str, level: Level, **message) -> None:
     session.add(Event(scope=scope, level=level, message=dict(message)))
 
 
-def write_audit(state, scope: str, level: str, **message) -> None:
+def write_audit(state, scope: str, level: Level, **message) -> None:
     """Write one audit Event in its own session and commit it.
 
     Use this from code with no transaction of its own (job handlers, the on-demand reconciles): the

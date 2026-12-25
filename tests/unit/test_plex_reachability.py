@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import socket
+
 import httpx
 import pytest
 import requests
@@ -94,6 +96,18 @@ class TestFailureReason:
 
     def test_an_error_that_is_not_about_the_connection_is_not_ours(self):
         assert failure_reason(RuntimeError("401 unauthorized")) is None
+
+    def test_an_httpx_error_raised_from_a_failed_lookup_reads_as_dns_whatever_it_says(self):
+        error = httpx.ConnectError("some wording this module has never seen")
+        lookup = OSError("transport")
+        lookup.__context__ = socket.gaierror(-5, "lookup failed")
+        error.__cause__ = lookup
+
+        assert failure_reason(error) == "dns"
+
+    @pytest.mark.parametrize("text", ["[Errno -5] No address associated with hostname", "Name does not resolve"])
+    def test_the_other_lookup_failure_wordings_read_as_dns(self, text: str):
+        assert failure_reason(httpx.ConnectError(text)) == "dns"
 
 
 class TestExplainUnreachable:
@@ -202,3 +216,23 @@ class TestErrorText:
 
         assert text.startswith("RuntimeError: GET https://plex/library")
         assert "abcdefghij0123456789" not in text
+
+
+def test_a_swallowed_failure_is_logged_with_its_masked_message_and_where_it_was_raised():
+    from loguru import logger
+
+    from shortlist.server.services.plex_reachability import log_failure
+
+    lines: list[str] = []
+    sink = logger.add(lines.append, level="DEBUG", format="{level} {message}")
+    try:
+        try:
+            raise KeyError("http://plex.invalid?X-Plex-Token=madeuptoken123")
+        except KeyError as e:
+            log_failure("could not do it", e, "WARNING")
+    finally:
+        logger.remove(sink)
+
+    [line] = lines
+    assert line.startswith("WARNING could not do it (KeyError: ")
+    assert "test_plex_reachability.py:" in line and "REDACTED" in line and "madeuptoken123" not in line

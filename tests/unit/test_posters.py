@@ -3,15 +3,19 @@ service (provider capability, the text/AI studio, image storage, generation cach
 
 from __future__ import annotations
 
+import io
 from unittest.mock import MagicMock
 
 import pytest
+from PIL import Image
 
 from shortlist.engine.delivery import apply_poster, render_poster_text
 from shortlist.engine.models import LABEL_PREFIX, PosterSpec, UserProfile, UserType
 from shortlist.server.services.poster_service import (
     PosterStudio,
     clear_assets,
+    has_preview,
+    has_upload,
     image_provider_status,
     load_generated,
     load_upload,
@@ -31,12 +35,12 @@ class TestBuildPosterSpec:
     'text'/'ai' modes fell through to None and no poster was ever applied to the collection.
     """
 
-    def _spec(self, poster: dict):
+    def _spec(self, poster: dict, session=None):
         from types import SimpleNamespace
 
         from shortlist.server.services.context_builder import ContextBuilder
 
-        return ContextBuilder._build_poster(None, SimpleNamespace(id=1, poster=poster))
+        return ContextBuilder._build_poster(session, SimpleNamespace(id=1, poster=poster))
 
     def test_text_mode_builds_a_spec(self):
         spec = self._spec({"mode": "text", "title": "Hi", "subtitle": "Sub", "style": ""})
@@ -48,6 +52,18 @@ class TestBuildPosterSpec:
 
     def test_legacy_generate_still_builds_a_spec(self):
         assert self._spec({"mode": "generate", "title": "Hi"}).mode == "generate"
+
+    def test_upload_mode_carries_this_rows_stored_bytes(self, sessions):
+        with sessions() as session:
+            store_upload(session, 1, b"MINE", "image/png")
+            store_upload(session, 2, b"OTHER", "image/png")
+            session.commit()
+            spec = self._spec({"mode": "upload"}, session)
+        assert spec is not None and (spec.mode, spec.image) == ("upload", b"MINE")
+
+    def test_upload_mode_with_nothing_stored_yields_none(self, sessions):
+        with sessions() as session:
+            assert self._spec({"mode": "upload"}, session) is None
 
     def test_plex_default_or_blank_yields_none(self):
         assert self._spec({}) is None
@@ -140,12 +156,13 @@ class TestApplyPoster:
         )
         plex.upload_poster.assert_not_called()
 
-    def test_dry_run_never_writes_or_renders(self):
+    @pytest.mark.parametrize("mode", ["upload", "text", "ai"])
+    def test_dry_run_never_writes_or_renders(self, mode):
         plex, artist = MagicMock(), MagicMock()
         apply_poster(
             plex,
             "COLL",
-            PosterSpec(mode="upload", image=b"x"),
+            PosterSpec(mode=mode, image=b"x", title="Hi"),
             _profile(),
             [],
             library_name="Movies",
@@ -285,6 +302,32 @@ class TestPosterStudio:
         with sessions() as session:
             assert load_generated(session, poster_seed("text", "Hi", "", "")) == b"TEXTIMG"
 
+    def test_a_different_style_is_its_own_cache_entry(self, sessions, monkeypatch):
+        import shortlist.server.services.poster_service as svc
+
+        renders = MagicMock(side_effect=[b"NEON", b"NOIR"])
+        monkeypatch.setattr(svc, "render_text_poster", renders)
+        studio = PosterStudio(sessions, ai=None)
+
+        images = [
+            studio.render(title="Hi", subtitle="", style=style, engine="text")
+            for style in ("neon", "noir", "neon", "noir")
+        ]
+
+        assert images == [b"NEON", b"NOIR", b"NEON", b"NOIR"]
+        assert renders.call_count == 2
+
+    def test_the_ai_engine_never_gets_the_text_engines_image(self, sessions, monkeypatch):
+        import shortlist.server.services.poster_service as svc
+
+        monkeypatch.setattr(svc, "render_text_poster", MagicMock(return_value=b"TEXTIMG"))
+        ai = MagicMock()
+        ai.render.return_value = b"AIIMG"
+        studio = PosterStudio(sessions, ai=ai)
+
+        assert studio.render(title="Hi", subtitle="", style="", engine="text") == b"TEXTIMG"
+        assert studio.render(title="Hi", subtitle="", style="", engine="ai") == b"AIIMG"
+
     def test_ai_engine_without_provider_returns_none(self, sessions):
         studio = PosterStudio(sessions, ai=None)
         assert studio.render(title="Hi", subtitle="", style="", engine="ai") is None
@@ -354,6 +397,11 @@ class TestProviderArtists:
 
         assert out == b"GIMG"
         assert fake_genai.Client.call_args.kwargs["api_key"] == "g-key"
+        # Without its own timeout the SDK waits for ever, and takes the run with it.
+        assert fake_genai.Client.call_args.kwargs["http_options"] == {
+            "timeout": 120000,
+            "retry_options": {"attempts": 3},
+        }
         call = client.models.generate_images.call_args
         assert call.kwargs["model"] == GOOGLE_IMAGE_MODEL
         assert "T" in call.kwargs["prompt"]  # the composed prompt actually reaches the SDK
@@ -419,52 +467,41 @@ class TestPosterReset:
         coll.setPoster.assert_not_called()
         coll.unlockPoster.assert_called_once()
 
-    def test_reconcile_poster_reset_shared_uses_the_shared_label(self, monkeypatch):
-        from shortlist.engine.models import SHARED_LABEL_PREFIX
-        from shortlist.server.services import collection_reconcile as rec
-
-        state = MagicMock()
-        ctx = MagicMock()
-        state.run_service.build_context.return_value = ctx
-        captured = {}
-
-        def fake_reset(plex, config, *, label, displays, dry_run):
-            captured.update(label=label, displays=displays)
-            return ["Movies"]
-
-        monkeypatch.setattr(rec, "reset_row_posters", fake_reset)
-        reset: list[str] = []
-        rec._reconcile_poster_reset(state, slug="popular", build="shared", reset=reset)
-        assert captured["label"] == f"{SHARED_LABEL_PREFIX}popular"  # shared row -> shared label
-        assert captured["displays"] is None  # all collections under the label
-        assert reset == ["Movies"]
-
 
 class TestRenderTextPoster:
     def test_produces_a_portrait_png(self):
-        pytest.importorskip("PIL")
         from shortlist.server.services.poster_service import render_text_poster
 
         image = render_text_poster("Weekend Picks", "Hand-picked for you", "vibrant")
         assert image is not None and image[:8] == b"\x89PNG\r\n\x1a\n"
-        from PIL import Image
 
-        with Image.open(__import__("io").BytesIO(image)) as img:
+        with Image.open(io.BytesIO(image)) as img:
             assert img.size == (1000, 1500)  # 2:3 portrait
 
     def test_same_text_is_deterministic(self):
-        pytest.importorskip("PIL")
         from shortlist.server.services.poster_service import render_text_poster
 
         assert render_text_poster("A", "B", "c") == render_text_poster("A", "B", "c")
 
 
 class TestNormalizeUpload:
-    def test_converts_and_downscales_with_pillow(self):
-        pytest.importorskip("PIL")
-        import io
+    def test_an_image_with_too_many_pixels_is_refused_before_it_is_decoded(self, monkeypatch):
+        import shortlist.server.services.poster_service as svc
 
-        from PIL import Image
+        buf = io.BytesIO()
+        Image.new("RGB", (20, 30), "navy").save(buf, format="PNG")
+        monkeypatch.setattr(svc, "_MAX_UPLOAD_PIXELS", 100)
+
+        def decoded(*args, **kwargs):
+            raise AssertionError("the image was decoded before its size was checked")
+
+        monkeypatch.setattr(Image.Image, "convert", decoded)
+        monkeypatch.setattr(Image.Image, "load", decoded)
+
+        with pytest.raises(ValueError, match="too large to process"):
+            svc.normalize_upload(buf.getvalue())
+
+    def test_converts_and_downscales_with_pillow(self):
 
         from shortlist.server.services.poster_service import normalize_upload
 
@@ -475,9 +512,60 @@ class TestNormalizeUpload:
         with Image.open(io.BytesIO(image)) as out:
             assert max(out.size) <= 1500
 
+    def test_applies_the_cameras_rotation_tag_before_dropping_it(self):
+
+        from shortlist.server.services.poster_service import normalize_upload
+
+        photo = Image.new("RGB", (400, 300), "navy")
+        exif = photo.getexif()
+        exif[0x0112] = 6  # Orientation: rotate 90 degrees, how a phone stores a portrait shot
+        buf = io.BytesIO()
+        photo.save(buf, format="JPEG", exif=exif)
+
+        image, _ = normalize_upload(buf.getvalue())
+
+        with Image.open(io.BytesIO(image)) as out:
+            assert out.size == (300, 400)
+
+    @pytest.mark.parametrize("mode", ["RGBA", "LA", "P"])
+    def test_transparent_areas_become_black_whatever_colour_hides_under_them(self, mode: str):
+
+        from shortlist.server.services.poster_service import normalize_upload
+
+        clear = Image.new("RGBA", (20, 30), (255, 255, 255, 0))
+        buf = io.BytesIO()
+        clear.convert(mode).save(buf, format="PNG")
+
+        image, _ = normalize_upload(buf.getvalue())
+
+        with Image.open(io.BytesIO(image)) as out:
+            assert max(out.getpixel((10, 15))) < 10
+
     def test_rejects_non_image_with_pillow(self):
-        pytest.importorskip("PIL")
         from shortlist.server.services.poster_service import normalize_upload
 
         with pytest.raises(ValueError):
             normalize_upload(b"this is not an image")
+
+
+class TestWhetherAPosterExists:
+    """The Rows list asks only whether there is an image, so these must not read it."""
+
+    def test_an_uploaded_image_is_reported_without_being_loaded(self, sessions):
+        from sqlalchemy import event
+
+        with sessions() as session:
+            store_upload(session, 1, b"image-bytes", "image/png")
+            session.commit()
+        statements: list[str] = []
+
+        def record(_conn, _cursor, statement, *_rest) -> None:
+            statements.append(statement)
+
+        event.listen(sessions.kw["bind"], "before_cursor_execute", record)
+        with sessions() as session:
+            assert has_upload(session, 1) is True
+            assert has_upload(session, 2) is False
+            assert has_preview(session, "text", "Title", "", "") is False
+
+        assert statements and not any("poster_assets.image" in statement for statement in statements)

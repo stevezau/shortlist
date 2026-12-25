@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import ClassVar
@@ -31,6 +32,12 @@ SOURCES = RequestSources(overseerr=SeerrTarget(url="http://seerr", api_key="k"))
 @pytest.fixture
 def sessions(threaded_sessions):
     return threaded_sessions
+
+
+@pytest.fixture(autouse=True)
+def _live_mode(monkeypatch):
+    """`still_owed` reads safe mode from the environment, so a shell that exports it must not reach these tests."""
+    monkeypatch.delenv("SHORTLIST_DRY_RUN", raising=False)
 
 
 def seed(sessions, *, people: int = 1, **row) -> tuple[int, list[int]]:
@@ -162,6 +169,16 @@ class TestLandings:
         with sessions() as s:
             assert landings(s, done, SOURCES, people, {101: 1, 102: 2}, {9: 101, 33: None}) == []
 
+    def test_the_account_shortlist_requests_as_is_never_a_persons(self, sessions):
+        seed(sessions)
+        people = profiles()
+        people[0].seerr_user_id = 9
+        done = [request(1, 9)]
+        with sessions() as s:
+            assert [o.request_id for o in landings(s, done, SOURCES, people, {101: 1}, {9: 101})] == [1]
+            ours = replace(SOURCES, exclude_seerr_user_id=9)
+            assert landings(s, done, ours, people, {101: 1}, {9: 101}) == []
+
     def test_ineligible_rows_or_people_excluded(self, sessions):
         _, (u0, u1, u2, u3) = seed(sessions, people=4, audience="subset")
         with sessions() as s:
@@ -215,6 +232,23 @@ class TestShouldStart:
             s.query(Run).update({"started_at": NOW - timedelta(minutes=61)})
             s.commit()
             assert should_start(s, [owed(timedelta(minutes=11))], NOW, GAP) is True
+
+    def test_a_recent_scheduled_run_does_not_count_towards_the_gap(self, sessions):
+        add_run(sessions, started=NOW - timedelta(minutes=30), trigger="schedule")
+        with sessions() as s:
+            assert should_start(s, [owed(timedelta(minutes=11))], NOW, GAP) is True
+
+    def test_one_row_due_on_its_own_does_not_hold_back_another(self, sessions):
+        soon = (NOW + timedelta(minutes=20)).astimezone()
+        with sessions() as s:
+            rows = [
+                Collection(slug="due", name="Due", schedule=f"{soon.minute} {soon.hour} * * *"),
+                Collection(slug="idle", name="Idle", schedule=""),
+            ]
+            s.add_all(rows)
+            s.commit()
+            both = [owed(timedelta(minutes=11), row=row.id, rid=row.id) for row in rows]
+            assert should_start(s, both, NOW, GAP) is True
 
     @pytest.mark.parametrize("status", ["queued", "running"])
     @pytest.mark.parametrize("trigger", ["schedule", "manual", "request_landed"])
@@ -323,6 +357,14 @@ class TestStillOwed:
         with sessions() as s:
             assert still_owed(s, [item]) == [item]
 
+    def test_a_run_between_two_completions_settles_only_the_earlier_one(self, sessions):
+        row, (u0,) = seed(sessions)
+        add_run(sessions, started=NOW - timedelta(minutes=30), verdicts={"u0": {603: "in_row"}})
+        earlier = owed(timedelta(minutes=40), row=row, user=u0)
+        later = owed(timedelta(minutes=20), row=row, user=u0, tmdb=11, rid=2)
+        with sessions() as s:
+            assert still_owed(s, [earlier, later]) == [later]
+
     def test_run_for_other_person_or_row_does_not_cover(self, sessions):
         row, (u0, _u1) = seed(sessions, people=2)
         add_run(sessions, started=NOW - timedelta(minutes=5), users=("u1",), verdicts={"u1": {603: "in_row"}})
@@ -377,6 +419,7 @@ class TestStillOwed:
 class FakeSeerr:
     calls = 0
     fail = False
+    since: datetime | None = None
     completed: ClassVar[list[dict]] = []
 
     def __init__(self, target) -> None:
@@ -384,6 +427,7 @@ class FakeSeerr:
 
     def recently_completed(self, since):
         type(self).calls += 1
+        type(self).since = since
         if type(self).fail:
             raise RuntimeError("seerr down")
         return type(self).completed
@@ -413,7 +457,7 @@ class FakeRunService:
 
 @pytest.fixture
 def seerr(monkeypatch):
-    FakeSeerr.calls, FakeSeerr.fail, FakeSeerr.completed = 0, False, []
+    FakeSeerr.calls, FakeSeerr.fail, FakeSeerr.since, FakeSeerr.completed = 0, False, None, []
     monkeypatch.setattr(request_landings, "SeerrClient", FakeSeerr)
     monkeypatch.setattr(request_landings, "_now", lambda: NOW)
     return FakeSeerr
@@ -429,6 +473,7 @@ class TestTick:
         seerr.completed = [request(i, i, ago=timedelta(minutes=15)) for i in range(1, 41)]
         service = FakeRunService(profiles(40), {101 + i: uid for i, uid in enumerate(ids)})
         asyncio.run(tick(make_app(sessions, service)))
+        assert seerr.since == NOW - timedelta(hours=24)
         assert len(service.started) == 1
         call = service.started[0]
         assert call == {

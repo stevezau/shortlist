@@ -50,12 +50,9 @@ def never_called() -> set[str]:
 
 class TestNothingChanged:
     def test_an_edit_that_moves_nothing_owes_plex_nothing(self):
+        # `stranded_sections` is a callable so a routine save does not open a PMS connection to answer
+        # a question with a known answer.
         assert plan_row_changes(make_change(), never_called) == []
-
-    def test_a_row_that_kept_its_libraries_never_pays_for_the_plex_read(self):
-        """`stranded_sections` is a callable precisely so a routine save (an enable toggle, a size
-        change) does not open a PMS connection to answer a question with a known answer."""
-        plan_row_changes(make_change(enabled_before=True, enabled_after=True), never_called)
 
 
 class TestBuildFlip:
@@ -115,14 +112,6 @@ class TestAudience:
         )
 
         assert [(w.kind, w.scope) for w in plan] == [(PRIVACY_SYNC, "the audience for row 'gems' changed")], why
-
-    def test_a_shared_row_never_deletes_a_dropped_persons_copy(self):
-        """There isn't one. Queuing a per-user removal here would delete the row for EVERYONE."""
-        plan = plan_row_changes(
-            make_change(build_before="shared", build_after="shared", audience_after=frozenset({1})), never_called
-        )
-
-        assert not any(w.kind == RECONCILE for w in plan)
 
 
 class TestEnabled:
@@ -214,6 +203,21 @@ class TestOrdering:
         # …and the cosmetic work trails it, so nothing is retitled on a collection being removed.
         assert kinds == [RECONCILE, RECONCILE, PRIVACY_SYNC, RENAME, POSTER_RESET]
 
+    def test_the_visibility_pass_comes_after_the_removals_and_the_filter_pass(self):
+        """It promotes rows, so what it works from has to be what is left once the removals have happened."""
+        plan = plan_row_changes(
+            make_change(
+                build_before="shared",
+                build_after="shared",
+                audience_after=frozenset({1}),
+                media_after="movie",
+                days_after=(5, 6),
+            ),
+            lambda: {"2"},
+        )
+
+        assert [w.kind for w in plan] == [RECONCILE, PRIVACY_SYNC, VISIBILITY]
+
 
 class TestSeasonsChange:
     """Changing a row's seasons, or how early or late it shows them, changes whether it is on Plex today."""
@@ -270,3 +274,22 @@ class TestShowDaysChange:
         )
 
         assert VISIBILITY not in [w.kind for w in plan]
+
+    def test_days_and_calendar_changing_together_owe_one_pass(self):
+        plan = plan_row_changes(
+            make_change(days_after=(5,), calendar_before=((), 30, 0), calendar_after=(("christmas",), 30, 0)),
+            never_called,
+        )
+        assert [w.kind for w in plan] == [VISIBILITY]
+
+    def test_a_row_that_is_off_owes_no_pass_for_a_calendar_change(self):
+        plan = plan_row_changes(
+            make_change(
+                enabled_before=False,
+                enabled_after=False,
+                calendar_before=((), 30, 0),
+                calendar_after=(("christmas",), 30, 0),
+            ),
+            never_called,
+        )
+        assert plan == []

@@ -9,6 +9,8 @@ internet, and `localhost` typed into a container (issue #139).
 from __future__ import annotations
 
 import ipaddress
+import socket
+import traceback
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -16,6 +18,7 @@ from urllib.parse import urlsplit
 
 import httpx
 import requests
+from loguru import logger
 
 from shortlist.engine.clients.http_retry import redact
 
@@ -39,7 +42,15 @@ _REASONS = {
 }
 
 # How a failed lookup reads across urllib3, glibc, musl, macOS and Windows.
-_DNS_SIGNS = ("nameresolutionerror", "name or service not known", "name resolution", "getaddrinfo", "nodename nor")
+_DNS_SIGNS = (
+    "nameresolutionerror",
+    "name or service not known",
+    "name resolution",
+    "getaddrinfo",
+    "nodename nor",
+    "no address associated with hostname",
+    "name does not resolve",
+)
 
 
 class PlexUnreachable(RuntimeError):
@@ -92,11 +103,24 @@ def describe_address(url: str) -> str:
     return f"a {address_kind(url)} address ({urlsplit(url).scheme})"
 
 
+def _from_failed_lookup(error: BaseException) -> bool:
+    """Was this raised out of a `socket.gaierror`? httpx keeps it down the cause chain, whatever the text says."""
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        if isinstance(current, socket.gaierror):
+            return True
+        seen.add(id(current))
+        current = current.__cause__ or current.__context__
+    return False
+
+
 def failure_reason(error: Exception) -> str | None:
     """Which way a connection failed: `refused`, `dns`, `timeout`, `tls` or `unreachable`.
 
     Reads both `requests` errors (plexapi's transport) and `httpx` ones (the setup wizard's address
-    probe). The refused/DNS split is only in the message text — both libraries raise one class for it.
+    probe). Both libraries raise one class for refused and DNS failures, so the split comes from the message
+    text, or for a lookup from the `socket.gaierror` underneath.
 
     Returns:
         The reason, or None when the error is not a connection failure at all.
@@ -110,7 +134,7 @@ def failure_reason(error: Exception) -> str | None:
     text = str(error).lower()
     if "refused" in text:
         return "refused"
-    if any(sign in text for sign in _DNS_SIGNS):
+    if _from_failed_lookup(error) or any(sign in text for sign in _DNS_SIGNS):
         return "dns"
     if "certificate" in text or "ssl" in text:
         return "tls"
@@ -225,3 +249,16 @@ def error_text(error: Exception) -> str:
     if isinstance(error, PlexUnreachable):
         return str(error)
     return redact(f"{type(error).__name__}: {error}")
+
+
+def log_failure(what: str, error: Exception, level: str) -> None:
+    """Log a swallowed exception with enough to find it: its redacted message and where it was raised.
+
+    Args:
+        what: What could not be done.
+        error: The exception being swallowed.
+        level: A loguru level name.
+    """
+    frames = traceback.extract_tb(error.__traceback__)
+    where = f" at {Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else ""
+    logger.opt(depth=1).log(level, "{} ({}{})", what, error_text(error), where)

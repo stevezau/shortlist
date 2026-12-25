@@ -5,7 +5,7 @@ trail (plex-safety rule 10) and the retention prunes that trim them. Written as 
 taking a session (or a session factory) so the retention pass can be driven by the
 `maintenance.prune` job without going through a live `RunService`.
 
-Nothing here talks to Plex. It reads a finished ``EngineReport`` and writes what it says.
+Nothing here talks to Plex. It reads a finished ``RunReport`` and writes what it says.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from loguru import logger
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.delivery import FREED_NAME_HELPER_KEY
 from shortlist.engine.models import SHARED_SLUG_PREFIX, RunReport
 from shortlist.engine.requests import QUEUE_REASON_PREFIXES
@@ -43,7 +44,7 @@ from shortlist.server.db.models import (
     WatchSession,
 )
 from shortlist.server.services import jobs
-from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE, add_audit
+from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE, Level, add_audit
 from shortlist.server.services.delivery_snapshots import (
     close_snapshots,
     current_pick_ids,
@@ -51,6 +52,7 @@ from shortlist.server.services.delivery_snapshots import (
     record_snapshots,
 )
 from shortlist.server.services.delivery_snapshots import utc as _as_utc
+from shortlist.server.services.plex_reachability import log_failure
 from shortlist.server.services.watch_events import (
     RowMembership,
     attribution_floor,
@@ -75,10 +77,8 @@ HIT_WINDOW_DAYS = 30
 #:
 #: Plex's own default watched threshold is ~90%, so a film we watched reach this WILL be flagged
 #: watched by Plex, and the nightly sync would stamp `finished_at` from that flag anyway. Inferring
-#: it here only makes the live pass agree with the conclusion already coming — the alternative is
-#: what shipped: a film someone watched to the very end was reported on the dashboard as
-#: "gave up on Fight Club after 100%", under a heading reading "where the picks are not landing",
-#: from the moment the credits rolled until 04:17 the next morning.
+#: it here only makes the live pass agree with the conclusion already coming, so a film watched to the
+#: end is not reported as given up on until that sync.
 #:
 #: Films only, and that needs no guard: `session_progress` returns None for a series, because one
 #: episode's progress is not the show's (migration 0077).
@@ -229,7 +229,7 @@ def _row_slug(m) -> str | None:
     to None when there is no provenance at all — which sends the approval to the global config, the
     same behaviour as every row queued before per-row settings existed.
     """
-    if getattr(m, "row_slug", None):
+    if m.row_slug:
         return m.row_slug
     return next((w.row_slug for w in (m.why or []) if w.row_slug), None)
 
@@ -243,12 +243,9 @@ def live_pick_ids(session: Session, *, user_id: int | None = None) -> dict[int, 
 class _Outcome:
     """Everything concluded about one (person, title), before any of it is written.
 
-    The whole point is that this is decided ONCE. Five separate call sites used to write these three
-    columns — five writers across three columns, since collapsed into this one pair — and every
-    ordering bug this feature has had came from that: a
-    percentage walking backwards because one writer had the guard and another did not, a credit and a
-    percentage landing on different delivery rows, a completion dated before its own credit. With one
-    decider and one writer those are not bugs to fix, they are states that cannot be represented.
+    Decided once and written by one writer (:func:`_apply_outcomes`), so the three columns cannot
+    disagree: a percentage cannot walk backwards, a credit and its percentage cannot land on different
+    delivery rows, and a completion cannot be dated before its own credit.
     """
 
     #: When the row got them to press play. Never moves once set: the hit belongs to the week it
@@ -279,9 +276,9 @@ def _decide_outcomes(
 
     1. **An event** — the play log or a live session, at a moment `RowMembership` confirms the title
        was in a row they could see. This is the real timestamp and it knows which rows.
-    2. **The snapshot** — Plex flagged the title watched with no play behind it. 893 of one real
-       user's 1,840 watched titles are in this state (marked by hand, bulk-marked, or watched before
-       the log existed), so it is not a fallback for rare cases; it is half the data.
+    2. **The snapshot** — Plex flagged the title watched with no play behind it (marked by hand,
+       bulk-marked, or watched before the log existed). This is a large share of a watched set, not a
+       rare fallback.
     """
     desired: dict[tuple[int, str], _Outcome] = defaultdict(_Outcome)
 
@@ -375,9 +372,8 @@ def _apply_outcomes(session: Session, user: User, desired: dict[tuple[int, str],
     * `created_at <= watched_at` — a delivery made after they watched it cannot be why they did;
     * `collection_slug in slugs` — only the rows that were actually showing it.
     """
-    # ONE query for the user, grouped in Python — not one per title. A real server carries ~139
-    # credited-but-unfinished titles per person plus the day's credits, across 47 people, seven times
-    # a day, against a single SQLite writer.
+    # ONE query for the user, grouped in Python — not one per title. This runs for every person on
+    # every pass, against a single SQLite writer.
     by_title: dict[tuple[int, str], list[PickRow]] = defaultdict(list)
     if desired:
         for pick in (
@@ -572,27 +568,26 @@ def _withdraw_unwatched(
     """
     cutoff = now - timedelta(days=UNWATCH_WITHDRAW_DAYS)
     withdrawn: list[str] = []
-    for pick in session.query(PickRow).filter(PickRow.user_id == user.id, PickRow.watched_at.isnot(None)).all():
+    candidates = session.query(PickRow).filter(
+        PickRow.user_id == user.id,
+        # A percentage is playback we watched happen — the same evidence `observed` carries, but
+        # recorded on the pick itself rather than derived from a snapshot taken at the top of this
+        # pass. A live credit committed after `scan` was read but before this runs would otherwise
+        # look unjustified, and a partial watch has no other source. It also means the percentage
+        # never needs clearing below. What protects against a percentage outliving its credit (the
+        # credited row deleted and its history cleared) is `resolve_outcomes`, which refuses to call
+        # a percentage with no credit an outcome.
+        PickRow.max_percent.is_(None),
+        # Also drops uncredited picks. Older credits are settled history — see UNWATCH_WITHDRAW_DAYS.
+        PickRow.watched_at >= cutoff,
+    )
+    for pick in candidates.all():
         key = (pick.tmdb_id, pick.media_type)
         if key in latest_watch or key in observed:
             continue
-        # A percentage is playback we watched happen — the same evidence `observed` carries, but
-        # recorded on the pick itself rather than derived from a snapshot taken at the top of this
-        # pass. That snapshot is the gap: a live credit committed after `scan` was read but before
-        # this runs looks unjustified, and its credit AND its percentage were cleared. It healed on
-        # the next session end, but a partial watch is the one signal with no other source, so the
-        # cheap check is worth more than the tidiness of one rule.
-        if pick.max_percent is not None:
-            continue
-        if _as_utc(pick.watched_at) < cutoff:
-            continue  # settled history — see UNWATCH_WITHDRAW_DAYS
         pick.watched_at = None
         pick.finished_at = None
         withdrawn.append(pick.title or f"tmdb:{pick.tmdb_id}")
-        # The percentage is NOT cleared here, and cannot need to be: the guard above means a pick
-        # carrying one is never withdrawn at all. What protects against a percentage outliving its
-        # credit — which happens when the credited row is deleted and its history cleared — is
-        # `resolve_outcomes`, which refuses to call a percentage with no credit an outcome.
     return sorted(withdrawn)
 
 
@@ -603,13 +598,11 @@ class _CreditInputs:
     :func:`reconcile_from_events` and :func:`reconcile_watched` must see the SAME world — the cheap
     pass runs seconds after someone presses stop and the full one runs hours later over the same
     events, and a disagreement between them shows up as a credit that appears and then vanishes.
-    They used to build these independently, in the same order, from the same tables, which is two
-    copies of "what happened" and two places for it to drift.
 
     `progress` and `observed` are LAZY, and that is not a micro-optimisation. `reconcile_from_events`
     fires on every single video stop and returns immediately when the play earned nobody a credit;
-    building them eagerly put `session_progress` (128-230ms at real-server sizes) on that path to be
-    thrown away. Reading either attribute computes it once and caches it, so both callers still write
+    building them eagerly would put `session_progress`, a slow read, on that path to be thrown away.
+    Reading either attribute computes it once and caches it, so both callers still write
     `inputs.progress` and neither has to know.
 
     Holding the session is safe by construction: the object is created and dropped inside one
@@ -646,11 +639,9 @@ def _credit_inputs(session: Session) -> _CreditInputs:
     Membership is a question about the PAST — "was this in their row when they pressed play" —
     answered from the play log's exact timestamps against the delivery history in `picks` + `runs`.
 
-    `tmdb_by_rating_key` is a DISTINCT over the largest table in the schema (158,737 pick rows on a
-    real server) and `scan_plays` walks the whole event log; between them the credit path was
-    rebuilding both up to five times per pass, seven passes a day, for byte-identical results. They
-    stay private to this object: they are how the credits are derived, not something a caller should
-    re-derive its own answer from.
+    `tmdb_by_rating_key` is a DISTINCT over the largest table in the schema and `scan_plays` walks the
+    whole event log, so each is built once per pass. They stay private to this object: they are how the
+    credits are derived, not something a caller should re-derive its own answer from.
     """
     membership = RowMembership(session)
     tmdb_of = tmdb_by_rating_key(session)
@@ -747,9 +738,6 @@ def reconcile_watched(
 ) -> None:
     """Mark the picks a person actually watched — the hit rate, and the whole point of the app.
 
-    `picks.watched_at` was declared, migrated and read by the hit-rate query, but never WRITTEN:
-    every user's hit rate was structurally 0%, while the docs promised "expect 20-40%".
-
     **A pick is credited only if the title was in one of their LIVE rows at the time.** Crediting on a 30-day
     clock from delivery with no membership test would credit a title
     the row had dropped weeks earlier — they could not have watched it from a shelf that no longer
@@ -759,13 +747,11 @@ def reconcile_watched(
     hit would score zero. Hence `live_picks` — a snapshot taken BEFORE the rebuild (see
     `RunService.start_run`), which is what was on their shelf during the window they were watching in.
 
-    `history_depth` is refreshed here too; it was likewise surfaced in the UI and written nowhere, so
-    every user read "0 titles watched".
+    `history_depth` is refreshed here too.
 
     `finished_at` is stamped alongside, and answers the harder question. `watched_at` comes from
-    Plex's binary flag, which for a SERIES flips on the first finished episode — so it has always
-    scored one episode of a 60-episode show like a whole film (measured 2026-08-16: only 21 of 158
-    credited show picks were actually finished). See `WatchedItem.is_finished` for the threshold and
+    Plex's binary flag, which for a SERIES flips on the first finished episode — so it scores one
+    episode of a 60-episode show like a whole film. See `WatchedItem.is_finished` for the threshold and
     why it is ours to choose rather than Plex's to report.
 
     Completion is deliberately NOT gated on membership: once a pick is credited, the title leaves the
@@ -787,8 +773,7 @@ def reconcile_watched(
     with sessions() as session:
         # The same world the cheap pass sees — see `_credit_inputs`. `live_picks` below is the old
         # snapshot path, kept only for the watches that produced no event (a title Plex marked watched
-        # with no play recorded, 48% of one real user's watched set) and therefore still have to be
-        # asked about as of now.
+        # with no play recorded) and therefore still have to be asked about as of now.
         inputs = _credit_inputs(session)
         membership, credits, shared, progress, observed = (
             inputs.membership,
@@ -800,22 +785,18 @@ def reconcile_watched(
         shared_rows: dict[int, dict[tuple[str, int, str], SharedRowWatch]] = defaultdict(dict)
         for row in session.query(SharedRowWatch).all():
             shared_rows[row.user_id][(row.collection_slug, row.tmdb_id, row.media_type)] = row
-        # The snapshot path is NOT redundant now that events exist, and was very nearly deleted as
-        # such. It credits a title Plex flagged as watched with no play event behind it — 893 of one
-        # real user's 1,840 watched titles, 48%: marked watched by hand, bulk-marked, or watched
-        # before the log existed. None of those ever generated an event, so the event path is blind
-        # to them. It runs first and wins where it has an answer; this catches the rest.
+        # The snapshot path is not redundant beside events: a title marked watched by hand, bulk-marked,
+        # or watched before the log existed never generated one. Events run first and win where they
+        # have an answer; this catches the rest.
         live = live_picks if live_picks is not None else live_pick_ids(session)
         for profile in profiles:
             user = session.query(User).filter_by(slug=profile.slug).first()
             if user is None:
                 continue
-            # Only when this pass actually READ their history. A scoped run — "the common case,
-            # not the rare one" per `WatchSync.has_a_row_in_scope` — leaves every out-of-scope profile
-            # with an empty list, and writing that reintroduced the exact bug the docstring above
-            # says this line fixed: "every user read 0 titles watched", now for the majority of
-            # people on most nights. An empty history with no prior value still writes 0, which
-            # is the truth for someone who genuinely has none.
+            # Only when this pass actually READ their history: a scoped run (see
+            # `WatchSync.has_a_row_in_scope`) leaves every out-of-scope profile empty, and writing that
+            # would show "0 titles watched" for most people. An empty history with no prior value still
+            # writes 0, which is the truth for someone who has none.
             if profile.history or "history_depth" not in (user.prefs or {}):
                 user.prefs = {**(user.prefs or {}), "history_depth": len(profile.history)}
 
@@ -852,15 +833,14 @@ def reconcile_watched(
             # Withdrawal acts on ABSENCE and cannot be undone, so it runs only when THIS person's own
             # read proved it saw everything — `history_complete`, stamped by `refresh_watched`.
             #
-            # A roster-wide flag was wrong and provably so: `ShareTokenWatchSource.fetch` swallows an
-            # unreadable library as "nothing watched there" and returns the other libraries' titles,
-            # which is non-empty and looks exactly like a complete read. Every credited pick in the
-            # unreadable library then read as un-watched and lost its credit for good.
+            # Never a roster-wide flag: `ShareTokenWatchSource.fetch` swallows an unreadable library as
+            # "nothing watched there" and returns the other libraries' titles, which looks exactly like a
+            # complete read, and every credited pick in that library would lose its credit.
             #
             # An EMPTY history is excluded from the other direction: a read that failed and a person
             # who has watched nothing are indistinguishable here, and wrongly wiping real history is
             # far worse than leaving one stale credit for someone who un-watched their only title.
-            if getattr(profile, "history_complete", False) and profile.history:
+            if profile.history_complete and profile.history:
                 # A show whose watched episodes were deleted (#173) is in `played_earlier`, not
                 # `history`, and keeps its credit: Plex still counts it as played. Un-marking each
                 # episode leaves the same counters (pms_show_counters_after_deleting_episodes.json),
@@ -933,11 +913,16 @@ def persist_user_live(
         session.commit()
 
 
+def _masked(error: str | None) -> str | None:
+    """An error as it may be stored: exception text can carry a tokened URL (plex-safety rule 9)."""
+    return redact(error) if error else error
+
+
 def persist_report(
     sessions: sessionmaker[Session], run_id: int, report, *, status: str | None = None, error: str | None = None
 ) -> None:
-    """Persist a run's outcome. `status`/`error` override what the report says — the gated
-    path uses them so a refused run is never even momentarily written as a success."""
+    """Persist a run's outcome. `status` overrides the report's own (a cancelled run is stored as
+    `aborted`), and `error` replaces the report's error."""
     with sessions() as session:
         run = session.get(Run, run_id)
         users_by_slug = {u.slug: u for u in session.query(User).all()}
@@ -986,7 +971,7 @@ def persist_report(
         requests_waiting = persist_request_queue(session, run_id, report)
         _emit_request_events(session, run_id, report, waiting=requests_waiting)
         if report.error:
-            _add_event(session, "run", "error", run_id, error=report.error)
+            _add_event(session, "run", "error", run_id, error=_masked(report.error))
         _finalize_run(run, report, status, error, ok, errors, skipped, requests_waiting)
         for account_id, username in report.restrictions_restored.items():
             add_audit(session, RESTRICTION_RESTORED_SCOPE, "info", account_id=account_id, username=username)
@@ -1003,14 +988,12 @@ def _queue_retention_prune(sessions: sessionmaker[Session]) -> None:
     try:
         jobs.enqueue(sessions, "maintenance.prune")
     except Exception as e:
-        logger.warning("could not queue the retention prune ({}) — the next run will", type(e).__name__)
+        log_failure("could not queue the retention prune — the next run will", e, "WARNING")
 
 
 # Key prefixes nothing reads any more. Renaming a cache namespace strands every row under the old
 # name: no code can reach them again, but they keep their TTL and sit in the file the nightly backup
-# copies whole. `websearch:` was retired for `websearch2:` when the payload changed shape to carry
-# extracted titles beside the raw results — 711 stranded rows on a 46-user server, none of them
-# expired, all of them unreadable. Expiry alone clears these eventually; naming them clears them now.
+# copies whole. Expiry alone clears them eventually; naming the retired prefixes clears them now.
 _RETIRED_CACHE_PREFIXES = ("websearch:", "index2:")
 
 
@@ -1099,13 +1082,24 @@ def prune_runs(session: Session, retention_months: int) -> int:
     old_ids = [rid for (rid,) in old]
     if not old_ids:
         return 0
-    session.query(PickRow).filter(PickRow.run_id.in_(old_ids)).update({PickRow.run_id: None}, synchronize_session=False)
-    session.query(RunUser).filter(RunUser.run_id.in_(old_ids)).delete(synchronize_session=False)
-    # Explicit, not left to the FK's ON DELETE CASCADE: SQLite only enforces foreign keys when
-    # `PRAGMA foreign_keys` is on, and a bulk ORM delete does not cascade in Python either.
-    session.query(RunLogLine).filter(RunLogLine.run_id.in_(old_ids)).delete(synchronize_session=False)
-    session.query(RunSharedRow).filter(RunSharedRow.run_id.in_(old_ids)).delete(synchronize_session=False)
-    return session.query(Run).filter(Run.id.in_(old_ids)).delete(synchronize_session=False)
+    return delete_runs(session, old_ids)
+
+
+def delete_runs(session: Session, run_ids: list[int] | None) -> int:
+    """Delete runs and their per-run records, returning how many runs went. None means every run.
+
+    Picks are kept and only detached: they are the history of what each person was given. The per-run
+    tables are deleted by name because `run_users` has no ON DELETE CASCADE.
+    """
+
+    def of_those_runs(model, run_id_column):
+        query = session.query(model)
+        return query if run_ids is None else query.filter(run_id_column.in_(run_ids))
+
+    of_those_runs(PickRow, PickRow.run_id).update({PickRow.run_id: None}, synchronize_session=False)
+    for model in (RunUser, RunLogLine, RunSharedRow):
+        of_those_runs(model, model.run_id).delete(synchronize_session=False)
+    return of_those_runs(Run, Run.id).delete(synchronize_session=False)
 
 
 def prune_events(session: Session, retention_months: int) -> int:
@@ -1121,7 +1115,9 @@ def prune_events(session: Session, retention_months: int) -> int:
     return session.query(Event).filter(Event.ts < cutoff).delete(synchronize_session=False)
 
 
-def _add_event(session: Session, scope: str, level: str, run_id: int | None, *, dry_run: bool | None = None, **fields):
+def _add_event(
+    session: Session, scope: str, level: Level, run_id: int | None, *, dry_run: bool | None = None, **fields
+):
     """Append one audit Event, injecting the run_id (and dry_run, where relevant) that every
     emitter shares (plex-safety rule 10). Callers pass only their distinctive message fields."""
     extra = {"dry_run": dry_run} if dry_run is not None else {}
@@ -1143,7 +1139,7 @@ def _emit_shared_row_event(session: Session, run_id: int, user_report, dry_run: 
         row=user_report.slug,
         status=user_report.status,
         picks=len(user_report.picks),
-        error=user_report.error,
+        error=_masked(user_report.error),
         # A shared row gets no RunUser row, so this event is the ONLY place its outcome is
         # recorded — without the reason, "why did my shared row build nothing" is answerable
         # from the container log and nowhere else (issue #3).
@@ -1167,9 +1163,8 @@ def _pick_dicts(user_report) -> list[dict]:
             # year. Title matching is the kind of guess that has bitten this codebase before.
             "tmdb_id": p.tmdb_id,
             # TMDB ids are namespaced PER TYPE — movie 1399 is not show 1399 — so the id alone does
-            # not identify a title. Omitting this made every shared-row credit a silent no-op on the
-            # real server: the pool keyed `(tmdb_id, "")` and never intersected the `(tmdb_id,
-            # "movie")` the play log resolves to. Found on a large production server 2026-08-24, not by any test.
+            # not identify a title: a shared-row credit matches on `(tmdb_id, media_type)`, so without
+            # this it silently never matches.
             "media_type": p.media_type.value,
             "rating_key": p.rating_key,
             "rank": p.rank,
@@ -1186,12 +1181,10 @@ def _pick_dicts(user_report) -> list[dict]:
 
 
 def _shared_muted(session: Session, slug: str) -> list[int] | None:
-    """Who had this row switched off at delivery, as a DENY-list.
+    """The plex account ids that had this shared row switched off at delivery; None = nobody.
 
-    Muting is the other way somebody does not get a row, and it applies to a public row too — so a
-    snapshot that only looked at `collection_audience` would credit a shared row for a play by
-    someone who had turned it off. Kept apart from `audience` because subtracting it there turns
-    "everyone" into a fixed list; see `RunSharedRow.muted`.
+    Stored on the run's record as history. Who gets credit for a watch is read from the delivery snapshots
+    (`delivery_snapshots.record_snapshots`), not from this.
     """
     collection = session.query(Collection).filter_by(slug=slug).first()
     if collection is None:
@@ -1210,12 +1203,10 @@ def _shared_muted(session: Session, slug: str) -> list[int] | None:
 
 
 def _shared_audience(session: Session, slug: str) -> list[int] | None:
-    """The plex account ids that could SEE this shared row at delivery; None = everyone.
+    """The plex account ids that could see this shared row at delivery; None = everyone.
 
-    Snapshotted per run because `collection_audience` is current state with no history. Without it,
-    adding someone to a subset row today would retroactively credit every watch they made before they
-    could see the row — attribution would silently change for the past every time the owner edited an
-    audience.
+    Stored on the run's record as history. Who gets credit for a watch is read from the delivery snapshots
+    (`delivery_snapshots.record_snapshots`), not from this. Mutes are not subtracted: `_shared_muted` holds them.
     """
     collection = session.query(Collection).filter_by(slug=slug).first()
     if collection is None:
@@ -1223,18 +1214,6 @@ def _shared_audience(session: Session, slug: str) -> list[int] | None:
     if collection.audience != "subset":
         # Public is public. `None` means no allow-list at all.
         return None
-    # The allow-list ONLY. Mutes are a separate deny-list (`_shared_muted` / `RunSharedRow.muted`),
-    # and the two columns must not encode the same fact: subtract the mute here and `audience` stops
-    # meaning "who was allowed to see this" and starts meaning "who was allowed AND had not muted it",
-    # which no reader can tell apart from the first. `RowMembership.visible_shared_rows` then answers correctly only
-    # because it applies the deny-list a second time, so the column is wrong and the answer is right
-    # by luck. Any future reader of `audience` alone — a UI, an export, an audit of who a row went to
-    # — inherits the corruption.
-    #
-    # It is NOT a live credit-loss bug, and an earlier version of this comment claimed it was: both
-    # columns are frozen on the same `RunSharedRow` by the same run, so un-muting someone changes
-    # neither until the next run rewrites both, and both shapes exclude them meanwhile. Verified by
-    # review 2026-08-24 across the full matrix — the outcomes are identical, only the record differs.
     return sorted(
         account_id
         for (account_id,) in session.query(User.plex_account_id)
@@ -1265,7 +1244,7 @@ def _persist_shared_row_report(session: Session, run_id: int, user_report, dry_r
         session.add(row)
     row.row_title = row_title
     row.status = user_report.status
-    row.error = user_report.error
+    row.error = _masked(user_report.error)
     row.reason = user_report.reason
     row.duration_ms = int(user_report.duration_s * 1000)
     row.llm_tokens = user_report.llm_tokens
@@ -1335,7 +1314,7 @@ def _persist_user_report(session: Session, run_id: int, user: User, user_report,
             run_id=run_id,
             user_id=user.id,
             status=user_report.status,
-            error=user_report.error,
+            error=_masked(user_report.error),
             reason=user_report.reason,
             duration_ms=int(user_report.duration_s * 1000),
             llm_tokens=user_report.llm_tokens,
@@ -1393,7 +1372,7 @@ def _persist_user_report(session: Session, run_id: int, user: User, user_report,
         privacy_synced=user_report.privacy_synced,
         llm_tokens=user_report.llm_tokens,
         exa_searches=user_report.exa_searches,
-        error=user_report.error,
+        error=_masked(user_report.error),
     )
 
 
@@ -1639,9 +1618,8 @@ def _emit_hub_ordering_events(session: Session, run_id: int, report) -> None:
     for entry in report.hub_orderings:
         # `verified` is the whole point of the record. "We asked" and "it happened" are different
         # facts — a co-managing tool (agregarr, Kometa) reorders the same shelf on its own clock — and an
-        # audit that only ever said the first is how a shelf owned by another tool was reported as a
-        # successful reorder for weeks (a large production server, 2026-08-12). A dry run asked for nothing, so it
-        # is neither verified nor a warning.
+        # audit that only ever said the first would report a shelf owned by another tool as a
+        # successful reorder. A dry run asked for nothing, so it is neither verified nor a warning.
         #
         # An unplaceable entry asked Plex for nothing either, so it carries NO `verified` and gets its
         # own scope — `_shelf_contention` counts repeated moves within a bounded event budget, and a
@@ -1877,14 +1855,14 @@ def _finalize_run(
         "titles_removed": titles_removed,
         "titles_requested": report.requests.requested if report.requests else 0,
         "requests_warnings": report.requests.warnings if report.requests else [],
-        # What "0 requested" was arrived at from — see RequestReport. Kept beside the count because a
-        # zero on its own is unreadable, and the run page is where it gets read.
         # How many are WAITING for the owner. Without it "0 requested" reads as a failure even when
         # the run worked perfectly and simply put five titles in the inbox for approval.
         "requests_queued": len(report.requests.queued) if report.requests else 0,
         # The part of `requests_queued` that really sits in the Requests inbox. The rest was already
         # requested or already in the library, so "N waiting for approval" would be false for it.
         "requests_waiting": requests_waiting,
+        # What "0 requested" was arrived at from — see RequestReport. Kept beside the count because a
+        # zero on its own is unreadable, and the run page is where it gets read.
         "requests_wanted": report.requests.wanted if report.requests else 0,
         # Per row, because the aggregates cannot answer the question the feature exists to make
         # answerable: WHICH row was starved. Written only when there is something to say — a run with
@@ -1918,7 +1896,7 @@ def _finalize_run(
         # "1 searched · N from cache" — without it a fully-cached run shows a bare exa_searches:1
         # and looks like the source did nothing (it didn't: the cache did the work).
         "exa_cache_hits": sum(u.exa_cache_hits for u in report.users),
-        "error": error or report.error,
+        "error": _masked(error or report.error),
         # Every account whose share filter Plex refused this run. These are the reason nothing
         # was promoted, so the UI can say so instead of leaving "Failed" unexplained (issue #1).
         "promotion_blockers": list(report.promotion_blockers),
@@ -1968,7 +1946,9 @@ def _finalize_run(
     # Accounts the owner left alone whose excludes could not be taken back off. Written only when
     # non-empty: an empty key would read as a measurement on every run that never got this far.
     if report.left_alone_failures:
-        stats["left_alone_failures"] = {str(account): why for account, why in report.left_alone_failures.items()}
+        stats["left_alone_failures"] = {
+            str(account): _masked(why) for account, why in report.left_alone_failures.items()
+        }
     # Assigned whole rather than mutated in place: `stats` is a JSON column, and an in-place edit
     # after assignment would not reliably mark it dirty.
     # `scope` rides along so the early requests-row poll can tell what a finished run covered (#191);
