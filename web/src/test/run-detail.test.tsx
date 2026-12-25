@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import { RunDetailPage } from "@/pages/run-detail";
 import type { RunLogEntry, RunDetail, RunUserResult } from "@/lib/types";
@@ -1605,6 +1606,19 @@ describe("RunDetailPage — header actions", () => {
     renderDetail();
 
     expect(await screen.findByRole("button", { name: /Stopping…/ })).toBeDisabled();
+  });
+
+  it("says why a Stop was refused, and reads the run again", async () => {
+    getRun.mockResolvedValue({ ...run([]), status: "running", finished_at: null });
+    cancelRun.mockRejectedValue(new ApiError(409, "This run isn't currently running."));
+    renderDetail();
+    const stop = await screen.findByRole("button", { name: "Stop run" });
+    const reads = getRun.mock.calls.length;
+
+    await userEvent.click(stop);
+
+    expect(await screen.findByText(/this run isn't currently running/i)).toBeInTheDocument();
+    await waitFor(() => expect(getRun.mock.calls.length).toBeGreaterThan(reads));
   });
 
   it("offers no second run while this one is still going", async () => {
