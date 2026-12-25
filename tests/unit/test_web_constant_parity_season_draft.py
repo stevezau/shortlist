@@ -12,7 +12,8 @@ from pathlib import Path
 import pytest
 
 from shortlist.engine.seasons import MAX_AFTER_DAYS, MAX_EASTER_OFFSET, MAX_LEAD_DAYS
-from shortlist.server.api.seasons import _NO_PLEX, _NO_TMDB, SeasonIn
+from shortlist.server.api.offload import _NO_PLEX, _NO_TMDB
+from shortlist.server.api.seasons import SeasonIn
 
 SEASON_DRAFT_TS = Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "season-draft.ts"
 
