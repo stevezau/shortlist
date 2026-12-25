@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy.orm import Session
 
+from shortlist.server.db.models import DEFAULT_SLUG, Collection
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.scheduler import DEFAULT_CRONS
 from shortlist.server.services.secrets import SecretBox
@@ -44,3 +45,13 @@ def test_a_reset_summarises_long_values_and_hides_secrets(session) -> None:
     assert len(changed["searxng.url"]["from"]) < 250
     assert changed["searxng.url"]["to"] == DEFAULTS["searxng.url"]
     assert changed["plex.token"] == {"from": "<redacted>", "to": "<redacted>", "reset": True}
+
+
+def test_a_rename_of_a_shared_default_row_is_queued_as_a_shared_rename(session) -> None:
+    db, box = session
+    db.query(Collection).filter_by(slug=DEFAULT_SLUG).one().build = "shared"
+    db.commit()
+
+    steps = prepare_settings_in_session(db, box, {"row.name_template": "Picks for the house"}).steps
+
+    assert [step["payload"]["build"] for step in steps if step["kind"] == "row.rename"] == ["shared"]
