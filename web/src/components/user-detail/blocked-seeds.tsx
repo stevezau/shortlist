@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, apiErrorMessage } from "@/lib/api";
 import { useBlockSeed, useUnblockSeed, useUserHistory } from "@/lib/queries";
-import { blockedSeeds } from "@/lib/types";
+import { blockedSeeds, isSeedBlocked } from "@/lib/types";
 import type { BlockedSeed, TitleMatch, User, WatchItem } from "@/lib/types";
 
 function seedLabel(seed: TitleMatch): string {
@@ -56,7 +56,6 @@ function RecentWatchPicker({
   const history = useUserHistory(userId);
   const block = useBlockSeed(userId);
 
-  const alreadyBlocked = new Set(blocked.map((seed) => seed.tmdb_id));
   const candidates = blockable(history.data);
   const shown = expanded ? candidates : candidates.slice(0, 8);
 
@@ -73,7 +72,7 @@ function RecentWatchPicker({
       </p>
       <div className="flex flex-wrap gap-2">
         {shown.map((item) => {
-          const isBlocked = alreadyBlocked.has(item.tmdb_id as number);
+          const isBlocked = isSeedBlocked(blocked, item.tmdb_id as number, item.media_type);
           return (
             <DisabledReason
               key={`${item.tmdb_id}-${item.watched_at}`}
@@ -272,7 +271,7 @@ export function BlockedSeedsList({ user }: { user: User }) {
         <ul className="space-y-1">
           {blocked.map((seed) => (
             <li
-              key={seed.tmdb_id}
+              key={`${seed.media_type}-${seed.tmdb_id}`}
               className="flex min-w-0 items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm"
             >
               <span className="min-w-0 break-words">{seedLabel(seed)}</span>
@@ -280,7 +279,7 @@ export function BlockedSeedsList({ user }: { user: User }) {
                 variant="ghost"
                 size="sm"
                 className="shrink-0"
-                onClick={() => unblock.mutate(seed.tmdb_id)}
+                onClick={() => unblock.mutate({ tmdbId: seed.tmdb_id, mediaType: seed.media_type })}
                 title={`Use ${seed.title || "this title"} for their picks again`}
                 aria-label={`Unblock ${seed.title || `TMDB ${seed.tmdb_id}`}`}
               >

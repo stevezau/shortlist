@@ -268,7 +268,8 @@ export function useBlockSeed(userId: number) {
 export function useUnblockSeed(userId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (tmdbId: number) => api.unblockSeed(userId, tmdbId),
+    mutationFn: ({ tmdbId, mediaType }: { tmdbId: number; mediaType?: string }) =>
+      api.unblockSeed(userId, tmdbId, mediaType),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: queryKeys.users }),
   });

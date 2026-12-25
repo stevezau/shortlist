@@ -299,6 +299,12 @@ export type WatchedFilters = {
 
 /** `prefs.blocked_seeds` as records, whatever shape it is stored in. Mirrors the server's
  *  `blocked_entries` — an old install's bare-int list is valid data and keeps working. */
+/** Whether a block covers this title. A movie and a show can share a TMDB number; a block stored
+ *  without a type covers both. */
+export function isSeedBlocked(blocked: BlockedSeed[], tmdbId: number, mediaType: string): boolean {
+  return blocked.some((seed) => seed.tmdb_id === tmdbId && (!seed.media_type || seed.media_type === mediaType));
+}
+
 export function blockedSeeds(prefs: UserPrefs | undefined): BlockedSeed[] {
   return (prefs?.blocked_seeds ?? []).map((entry) =>
     typeof entry === "number"

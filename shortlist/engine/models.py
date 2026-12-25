@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Set
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
@@ -38,6 +38,15 @@ LABEL_PREFIX = "shortlist"
 # owner from a `shortlist_` label can read one as a person (plex-safety rule 4).
 GROUP_LABEL_PREFIX = "shortlistgroup"
 GROUP_BITS = 7
+
+
+#: A title someone asked never to seed from: a TMDB id with its media type, or the bare id when the type was
+#: not recorded, which covers both (TMDB numbers movies and shows separately).
+BlockedSeed = int | tuple[int, MediaType]
+
+
+def is_blocked(blocked: Set[BlockedSeed], tmdb_id: int | None, media_type: MediaType) -> bool:
+    return tmdb_id in blocked or (tmdb_id, media_type) in blocked
 
 
 def is_group_label(value: str) -> bool:
@@ -447,7 +456,7 @@ class UserProfile:
     #: `HistorySource.fetch`; an account that can never be read is not a failed read.
     history_read_failed: bool = False
     excluded_genres: set[str] = field(default_factory=set)
-    blocked_seeds: set[int] = field(default_factory=set)
+    blocked_seeds: set[BlockedSeed] = field(default_factory=set)
     row_name_template: str | None = None
     request_tag: str = ""  # tag added to titles requested for this user (layered onto global + row tags)
     # Per-row overrides keyed by collection slug; a slug absent here uses the row's own settings.

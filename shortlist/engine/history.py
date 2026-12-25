@@ -26,7 +26,16 @@ from shortlist.engine.clients.plex_pms import (
     section_kind,
 )
 from shortlist.engine.clients.plextv import PlexTvClient
-from shortlist.engine.models import MediaType, Seed, UserProfile, UserType, WatchedItem, is_human_rating
+from shortlist.engine.models import (
+    BlockedSeed,
+    MediaType,
+    Seed,
+    UserProfile,
+    UserType,
+    WatchedItem,
+    is_blocked,
+    is_human_rating,
+)
 from shortlist.engine.timestamps import as_utc
 
 #: A Plex rating (0..10) at or above this marks a favourite: four stars or more.
@@ -479,7 +488,7 @@ def derive_seeds(
     resolve_tmdb_id: Callable[[WatchedItem], int | None],
     *,
     max_seeds: int = 30,
-    blocked: set[int] | None = None,
+    blocked: set[BlockedSeed] | None = None,
     window: int = 1,
     cycle_offset: int = 0,
     disliked: set[tuple[int, MediaType]] | None = None,
@@ -526,11 +535,8 @@ def derive_seeds(
             continue  # no TMDB id, so nothing to search from
         media_type, tmdb_id = key
         title = max(items, key=lambda i: i.watched_at).title
-        if blocked and tmdb_id in blocked:
+        if blocked and is_blocked(blocked, tmdb_id, media_type):
             continue
-        # Checked HERE rather than unioned into `blocked`, because only here is the media type in
-        # hand. `blocked` is owner-typed and id-only; a rating exclusion is auto-derived and must
-        # carry the type, or a disliked movie deletes the show sharing its TMDB number.
         if disliked and (tmdb_id, media_type) in disliked:
             continue
         watch_count = sum(i.watch_count for i in items)

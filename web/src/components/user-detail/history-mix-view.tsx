@@ -5,8 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiErrorMessage } from "@/lib/api";
 import { useBlockSeed, useHistoryMix, useUnblockSeed } from "@/lib/queries";
-import { blockedSeeds } from "@/lib/types";
-import type { HistoryMixItem, User } from "@/lib/types";
+import { blockedSeeds, isSeedBlocked } from "@/lib/types";
+import type { BlockedSeed, HistoryMixItem, User } from "@/lib/types";
 
 const RECENT_SHOWN = 5;
 
@@ -79,7 +79,7 @@ export function HistoryMixView({
   const query = useHistoryMix(user.id, collectionId, true);
   const block = useBlockSeed(user.id);
   const unblock = useUnblockSeed(user.id);
-  const [blockedIds, setBlockedIds] = useState<Set<number> | null>(null);
+  const [changed, setChanged] = useState<BlockedSeed[] | null>(null);
   const [showAllRecent, setShowAllRecent] = useState(false);
 
   if (query.isPending) return <Skeleton className="h-24 w-full" />;
@@ -94,23 +94,23 @@ export function HistoryMixView({
   }
 
   const mix = query.data;
-  const blocked =
-    blockedIds ?? new Set(blockedSeeds(user.prefs).map((seed) => seed.tmdb_id));
+  const blocked = changed ?? blockedSeeds(user.prefs);
   const busy = block.isPending || unblock.isPending;
-  const remember = (seeds: { tmdb_id: number }[]) =>
-    setBlockedIds(new Set(seeds.map((seed) => seed.tmdb_id)));
 
   const toggle = (item: HistoryMixItem) => {
     if (item.tmdb_id === null) return;
     // One message covers both changes, so an older failure must not outlive this attempt.
     block.reset();
     unblock.reset();
-    if (blocked.has(item.tmdb_id)) {
-      unblock.mutate(item.tmdb_id, { onSuccess: (r) => remember(r.blocked_seeds) });
+    if (isSeedBlocked(blocked, item.tmdb_id, item.media_type)) {
+      unblock.mutate(
+        { tmdbId: item.tmdb_id, mediaType: item.media_type },
+        { onSuccess: (r) => setChanged(r.blocked_seeds) },
+      );
     } else {
       block.mutate(
         { tmdbId: item.tmdb_id, title: item.title, mediaType: item.media_type, year: item.year ?? undefined },
-        { onSuccess: (r) => remember(r.blocked_seeds) },
+        { onSuccess: (r) => setChanged(r.blocked_seeds) },
       );
     }
   };
@@ -125,7 +125,7 @@ export function HistoryMixView({
         <MixItem
           key={`${item.media_type}-${item.tmdb_id ?? item.title}`}
           item={item}
-          blocked={item.tmdb_id !== null && blocked.has(item.tmdb_id)}
+          blocked={item.tmdb_id !== null && isSeedBlocked(blocked, item.tmdb_id, item.media_type)}
           busy={busy}
           onToggle={() => toggle(item)}
         />

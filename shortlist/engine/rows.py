@@ -55,6 +55,7 @@ from shortlist.engine.history import (
 from shortlist.engine.ledger_rows import record_selection
 from shortlist.engine.models import (
     SHARED_SLUG_PREFIX,
+    BlockedSeed,
     Candidate,
     CollectionDiff,
     EngineConfig,
@@ -1028,6 +1029,12 @@ _RECIPE_THEME = "theme="
 _RECIPE_OVER_TIME = "over_time="
 
 
+def _blocked_repr(blocked: set[BlockedSeed]) -> bytes:
+    """One stable spelling of a block set. A set of bare ids spells as a sorted list of ints, the form stored
+    recipes already hold, so it does not rebuild their rows."""
+    return repr(sorted(blocked, key=lambda b: (b, "") if isinstance(b, int) else (b[0], b[1]))).encode()
+
+
 def row_recipe(policy: RowPolicy, spec: RowSpec) -> str:
     """A fingerprint of the settings that decide a row's CONTENTS, for change detection.
 
@@ -1071,7 +1078,7 @@ def row_recipe(policy: RowPolicy, spec: RowSpec) -> str:
             effective_max_seeds(spec, policy.cfg.max_seeds),
             effective_seed_window(spec),
             effective_cold_start(spec, policy.cfg),
-            *((hashlib.blake2b(repr(sorted(blocked)).encode(), digest_size=8).hexdigest(),) if blocked else ()),
+            *((hashlib.blake2b(_blocked_repr(blocked), digest_size=8).hexdigest(),) if blocked else ()),
             # Rewatch rows only, for the same reason the blocked seeds are conditional: an unconditional
             # part would mismatch every other row's stored recipe and rebuild the server on the night
             # this shipped. Rewatch rows DO rebuild once, which is what they need — they were broken.
