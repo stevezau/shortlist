@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
+import { isExpiredGrant } from "@/lib/assistant-grants";
 import { formatDate } from "@/lib/format";
 import { queryKeys, useSession } from "@/lib/queries";
 import type { AssistantConsentFlow, AssistantGrant } from "@/lib/types";
@@ -18,7 +19,8 @@ import type { AssistantConsentFlow, AssistantGrant } from "@/lib/types";
 /** Grants this client could reuse: live, and not waiting on the owner's separate access approval. */
 function compatibleGrants(grants: AssistantGrant[] | undefined, clientId: string): AssistantGrant[] {
   return (grants ?? []).filter(
-    (grant) => !grant.revoked_at && !grant.requires_access_approval && grant.client_id === clientId,
+    (grant) =>
+      !grant.revoked_at && !isExpiredGrant(grant) && !grant.requires_access_approval && grant.client_id === clientId,
   );
 }
 

@@ -286,5 +286,7 @@ Revocation doesn't delete or disable work the connection already created. A sche
 after its connection expires or is revoked. Review **Activity → Jobs**, disable the schedule or row if
 needed, and use Shortlist's normal undo or repair flow for completed changes.
 
+A connection that has expired is already without access. Choose **Disconnect** on it first, then remove it.
+
 After revocation, **Remove** clears the old connection record and its credentials from the list. It
 doesn't erase Shortlist's activity history or audit record.
