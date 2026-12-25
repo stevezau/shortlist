@@ -30,6 +30,7 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.privacy import (
     RESTRICTED_FILTER_FIELDS,
+    PartlyRestoredError,
     RestoreVerificationError,
     resolve_restore_targets,
     restore_user_restrictions,
@@ -385,6 +386,10 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
                     per_user_events.append(
                         filters_event(snapshot, e.diff, attempted=attempted, verified=False, error=detail)
                     )
+                elif isinstance(e, PartlyRestoredError):
+                    to_flush(snapshot, e.diff)
+                    now = {name: after for name, (_before, after) in e.diff.items()}
+                    per_user_events.append(filters_event(snapshot, e.diff, restored_to=now, error=detail))
                 emit(f"    ✗ {snapshot.username} could not be restored: {detail}")
 
         # Plex drops the notice for a filter write made seconds after another one (plex-safety rule 3), and no

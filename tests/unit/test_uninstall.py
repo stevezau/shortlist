@@ -370,6 +370,25 @@ class TestUninstallSurvivesADepartedUser:
             events = [e.message for e in session.query(Event).filter_by(scope="uninstall.user").all()]
         assert [e["user"] for e in events] == ["sarah"]
 
+    def test_an_account_restored_in_one_field_only_is_audited_and_reported(self, client: TestClient, monkeypatch):
+        """The other field holds our entries behind a label nobody can read, so the owner has to be told."""
+        _plex, plextv = fake_context(monkeypatch, client)
+        television = "label!=Kids & Family&label!=Shortlist_mike"
+        live = {"filterMovies": "contentRating!=R|label!=Shortlist_mike", "filterTelevision": television}
+        plextv.list_users.side_effect = lambda: [SimpleNamespace(id=555000100, filters=dict(live))]
+        plextv.get_user.side_effect = lambda _id: SimpleNamespace(filters=dict(live))
+        plextv.update_user_filters.side_effect = lambda _id, fields: live.update(fields)
+
+        body = client.post("/api/system/uninstall", json={"confirm": "UNINSTALL"}).json()
+
+        assert live == {"filterMovies": "contentRating!=R", "filterTelevision": television}
+        assert [f["user"] for f in body["filters_failed"]] == ["sarah"]
+        assert "filterTelevision cannot be read" in body["filters_failed"][0]["error"]
+        with client.app.state.sessions() as session:
+            (event,) = [e.message for e in session.query(Event).filter_by(scope="uninstall.user").all()]
+        assert event["restored_to"] == {"filterMovies": "contentRating!=R"}
+        assert "verified" not in event
+
     def test_a_write_plextv_accepted_but_we_could_not_verify_is_still_audited(self, client: TestClient, monkeypatch):
         """Rule 10. The read-back disagreeing means the PUT landed and the account's filters have
         already changed — reporting only an error string would leave that write recorded nowhere."""
