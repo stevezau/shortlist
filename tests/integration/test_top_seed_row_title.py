@@ -29,7 +29,7 @@ from shortlist.engine.curator import NullCurator
 from shortlist.engine.delivery import strip_marker
 from shortlist.engine.models import EngineConfig, MediaType, RowSpec, UserProfile, UserType, WatchedItem
 from shortlist.engine.pipeline import run as engine_run
-from tests.conftest import NOW
+from tests.conftest import NOW, MemorySnapshotStore
 from tests.fakes.fake_plex import (
     make_fake_plex,
     make_fake_plextv,
@@ -37,7 +37,6 @@ from tests.fakes.fake_plex import (
     seed_state,
 )
 from tests.fakes.fake_tmdb import make_fake_tmdb
-from tests.fakes.file_stores import FileSnapshotStore
 from tests.uvicorn_thread import UvicornThread
 
 SARAH = 201
@@ -80,7 +79,7 @@ class Shelf:
 
 
 class Harness:
-    def __init__(self, monkeypatch, tmp_path, similar: dict[tuple[str, int], list[int]]):
+    def __init__(self, monkeypatch, similar: dict[tuple[str, int], list[int]]):
         self.state = seed_state()
         self.servers = [
             UvicornThread(make_fake_plex(self.state)).start(),
@@ -116,7 +115,7 @@ class Harness:
             tmdb=TmdbClient("test-key"),
             history_source=self.history,
             curator=NullCurator(),
-            snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+            snapshots=MemorySnapshotStore(),
         )
         self._previous_members: dict[str, set[int]] = {}
 
@@ -179,11 +178,11 @@ class Harness:
 
 
 @pytest.fixture
-def harness(monkeypatch, tmp_path):
+def harness(monkeypatch):
     made: list[Harness] = []
 
     def make(similar: dict[tuple[str, int], list[int]]) -> Harness:
-        h = Harness(monkeypatch, tmp_path, similar)
+        h = Harness(monkeypatch, similar)
         made.append(h)
         return h
 
