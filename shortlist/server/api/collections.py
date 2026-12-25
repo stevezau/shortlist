@@ -1399,13 +1399,10 @@ async def upload_poster_image(
     The image is downscaled to poster size and saved as JPEG. Any text the person typed for a generated
     poster is kept.
     """
-    # Refuse on the declared length BEFORE reading the body: `await file.read()` buffers the whole
-    # upload (Starlette spills past ~1 MB to a temp file), so checking the size afterwards means a
-    # 500 MB post is fully received and written to disk only to be rejected. A missing or lying
-    # Content-Length still hits the real check below — this is a cheap early out, not the guard.
-    # The 4 KB allowance is the multipart envelope (boundaries + part headers), which Content-Length
-    # counts and the image bytes do not — without it a file a few bytes under the cap would be
-    # refused here by a check that is only meant to catch the obviously-too-big.
+    # FastAPI has already received the whole body (and spilled a large file to disk) before this runs, so this
+    # only saves reading an obviously oversized upload into memory. The size check on the bytes is the guard.
+    # The 4 KB allowance is the multipart envelope (boundaries + part headers), which Content-Length counts and
+    # the image bytes do not.
     declared = request.headers.get("content-length")
     if declared is not None and declared.isdigit() and int(declared) > poster_service.MAX_UPLOAD_BYTES + 4096:
         raise HTTPException(status_code=413, detail="The image is over 8 MB. Use a smaller one.")
