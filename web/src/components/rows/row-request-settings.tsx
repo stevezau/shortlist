@@ -18,26 +18,32 @@
  * WATCHED, which are by definition already on the server, so it can never surface a missing title to
  * request — controls here would be offered and then silently ignored.
  */
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { Link } from "react-router";
 
+import { ArrFilingFields } from "@/components/arr-filing-fields";
 import { GlobalDefaultToggle } from "@/components/rows/global-default-row";
-import { LimitInput } from "@/components/rows/row-limits-fields";
 import { SettingsNumberField } from "@/components/settings/number-field";
 import { ShowSeasonsControl } from "@/components/show-seasons-control";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import {
   requestAutoSendGlobal,
+  requestAutoSendSeed,
   requestAutoUserTagGlobal,
   requestDemandGlobal,
+  requestDemandSeed,
   requestMaxPerRunGlobal,
+  requestMaxPerRunSeed,
   requestLanguageGlobal,
   requestRatingGlobal,
+  requestRatingSeed,
   requestRootFolderGlobal,
   requestSonarrMonitorGlobal,
   requestYearGlobal,
+  requestYearSeed,
 } from "@/lib/row-globals";
 import type { RowLanguageMode } from "@/lib/request-language";
 import {
@@ -59,7 +65,6 @@ const MAX_RATING = 10;
 const MAX_PER_ROW = 100;
 const MAX_DEMAND = 1000;
 const MAX_YEAR = 2999;
-const MAX_PROFILE_ID = 1_000_000;
 
 /** The subset of the row draft this section reads and writes. */
 export type RowRequestInput = {
@@ -201,6 +206,59 @@ function RequestField({
   );
 }
 
+/**
+ * A row's own root folder and quality profile for one app, chosen from the app's lists.
+ *
+ * "Overridden" is remembered here as well as read off the values: both pickers can sit on "Same as
+ * Settings" (nothing stored), and the fields must not vanish while they are being chosen.
+ */
+function RowFiling({
+  service,
+  label,
+  description,
+  settings,
+  rootFolder,
+  profileId,
+  onChange,
+}: {
+  service: "radarr" | "sonarr";
+  label: string;
+  description: string;
+  settings: Settings | undefined;
+  rootFolder: string | null;
+  profileId: number | null;
+  onChange: (next: { rootFolder?: string | null; profileId?: number | null }) => void;
+}) {
+  const [opened, setOpened] = useState(false);
+  const app = service === "radarr" ? "Radarr" : "Sonarr";
+  const choose = (next: { rootFolder?: string | null; profileId?: number | null }) => {
+    setOpened(true);
+    onChange(next);
+  };
+  return (
+    <RequestField
+      label={label}
+      description={description}
+      inheriting={!opened && rootFolder === null && profileId === null}
+      globalValue={requestRootFolderGlobal(settings, service)}
+      onToggle={(on) => {
+        setOpened(!on);
+        if (on) onChange({ rootFolder: null, profileId: null });
+      }}
+    >
+      <ArrFilingFields
+        service={service}
+        rootFolder={rootFolder ?? ""}
+        profileId={profileId ?? 0}
+        onFolderChange={(folder) => choose({ rootFolder: folder || null })}
+        onProfileChange={(id) => choose({ profileId: id || null })}
+        inheritLabel="Same as Settings"
+        labels={{ profile: `${app} quality profile`, folder: `${app} folder` }}
+      />
+    </RequestField>
+  );
+}
+
 export function RowRequestSettings({
   input,
   set,
@@ -241,6 +299,7 @@ export function RowRequestSettings({
   const hideRadarr = target === "overseerr" || !radarrReady || media === "show" || noEnabledMovies;
   const hideSonarr = target === "overseerr" || !sonarrReady || media === "movie" || noEnabledShows;
   const hideTag = target === "overseerr";
+  const destination = target === "overseerr" ? "Overseerr" : "Sonarr/Radarr";
   // Both routes take a season choice; a Sonarr that isn't set up only matters when it is the route.
   const hideShowSeasons =
     media === "movie" || (target !== "overseerr" && !sonarrReady) || noEnabledShows;
@@ -290,7 +349,7 @@ export function RowRequestSettings({
         description="A lower number holds this row back. It can’t take more than the run allows."
         inheriting={input.req_max_per_row === null}
         globalValue={requestMaxPerRunGlobal(settings)}
-        onToggle={(on) => set({ req_max_per_row: on ? null : 1 })}
+        onToggle={(on) => set({ req_max_per_row: on ? null : requestMaxPerRunSeed(settings) })}
       >
         <SettingsNumberField
           id="row-req-max"
@@ -308,10 +367,10 @@ export function RowRequestSettings({
 
       <RequestField
         label="Approval"
-        description="Automatic sends this row's strongest picks straight to Sonarr/Radarr. Otherwise they wait in Requests."
+        description={`Automatic sends this row's strongest picks straight to ${destination}. Otherwise they wait in Requests.`}
         inheriting={input.req_auto_send === null}
         globalValue={requestAutoSendGlobal(settings)}
-        onToggle={(on) => set({ req_auto_send: on ? null : false })}
+        onToggle={(on) => set({ req_auto_send: on ? null : requestAutoSendSeed(settings) })}
       >
         <div className="flex items-center justify-between gap-4">
           <span className="text-sm">Send automatically</span>
@@ -328,14 +387,14 @@ export function RowRequestSettings({
         labelFor="row-req-rating"
         inheriting={input.req_min_rating === null}
         globalValue={requestRatingGlobal(settings)}
-        onToggle={(on) => set({ req_min_rating: on ? null : 7 })}
+        onToggle={(on) => set({ req_min_rating: on ? null : requestRatingSeed(settings) })}
       >
         <SettingsNumberField
           id="row-req-rating"
           min={0}
           max={MAX_RATING}
           step={0.1}
-          value={input.req_min_rating ?? 7}
+          value={input.req_min_rating ?? requestRatingSeed(settings)}
           onCommit={(rating) => set({ req_min_rating: oneDecimal(rating) })}
         />
       </RequestField>
@@ -346,7 +405,7 @@ export function RowRequestSettings({
         description="Counted within this row only."
         inheriting={input.req_min_demand === null}
         globalValue={requestDemandGlobal(settings)}
-        onToggle={(on) => set({ req_min_demand: on ? null : 1 })}
+        onToggle={(on) => set({ req_min_demand: on ? null : requestDemandSeed(settings) })}
         after={
           soleAudienceWarning ? (
             <p role="alert" className="text-sm text-destructive-text">
@@ -370,13 +429,14 @@ export function RowRequestSettings({
         description="A box left at 0 has no limit at that end."
         inheriting={input.req_min_year === null && input.req_max_year === null}
         globalValue={requestYearGlobal(settings)}
-        onToggle={(on) =>
+        onToggle={(on) => {
+          const seed = requestYearSeed(settings);
           set(
             on
               ? { req_min_year: null, req_max_year: null }
-              : { req_min_year: 0, req_max_year: 0 },
-          )
-        }
+              : { req_min_year: seed.min, req_max_year: seed.max },
+          );
+        }}
       >
         <div className="flex items-center gap-2">
           <SettingsNumberField
@@ -419,9 +479,8 @@ export function RowRequestSettings({
           )
         }
       >
-        <select
+        <Select
           id="row-req-language-mode"
-          className="h-9 w-full rounded-md border bg-elevated px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           value={input.req_language_mode ?? "any"}
           onChange={(e) =>
             set({ req_language_mode: asLanguageMode(e.target.value) })
@@ -432,7 +491,7 @@ export function RowRequestSettings({
               {LANGUAGE_MODE_LABELS[mode]}
             </option>
           ))}
-        </select>
+        </Select>
         <p className="text-sm text-muted-foreground">
           {LANGUAGE_MODE_HINTS[input.req_language_mode ?? "any"]}
         </p>
@@ -461,9 +520,10 @@ export function RowRequestSettings({
                   </button>
                 </span>
               ))}
-              <select
+              <Select
+                compact
                 aria-label="Add a language to this row"
-                className="h-8 rounded-md border bg-elevated px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="text-sm"
                 value=""
                 onChange={(e) => {
                   const code = e.target.value;
@@ -484,7 +544,7 @@ export function RowRequestSettings({
                     {languageName(c)} ({c})
                   </option>
                 ))}
-              </select>
+              </Select>
               {/* `[]` is a row that CLEARED its languages; `null` means it inherits the owner's
                   list and the run will use that — warning there would contradict what actually
                   happens. Only reachable via a PATCH that sets the mode without the list, but that
@@ -540,85 +600,37 @@ export function RowRequestSettings({
       )}
 
       {!hideRadarr && (
-        <RequestField
+        <RowFiling
+          service="radarr"
           label="Where films from this row land"
-          labelFor="row-req-radarr-folder"
           description="The Radarr root folder and quality profile for films this row asks for."
-          inheriting={
-            input.req_radarr_root_folder === null &&
-            input.req_radarr_quality_profile_id === null
+          settings={settings}
+          rootFolder={input.req_radarr_root_folder}
+          profileId={input.req_radarr_quality_profile_id}
+          onChange={({ rootFolder, profileId }) =>
+            set({
+              ...(rootFolder !== undefined && { req_radarr_root_folder: rootFolder }),
+              ...(profileId !== undefined && { req_radarr_quality_profile_id: profileId }),
+            })
           }
-          globalValue={requestRootFolderGlobal(settings, "radarr")}
-          onToggle={(on) =>
-            set(
-              on
-                ? {
-                    req_radarr_root_folder: null,
-                    req_radarr_quality_profile_id: null,
-                  }
-                : { req_radarr_root_folder: "" },
-            )
-          }
-        >
-          <Input
-            id="row-req-radarr-folder"
-            placeholder="/data/Kids Movies"
-            value={input.req_radarr_root_folder ?? ""}
-            onChange={(e) =>
-              set({ req_radarr_root_folder: e.target.value || null })
-            }
-          />
-          <LimitInput
-            label="Radarr quality profile id"
-            min={1}
-            max={MAX_PROFILE_ID}
-            placeholder="Quality profile ID (blank = global)"
-            className="w-full"
-            value={input.req_radarr_quality_profile_id}
-            onChange={(req_radarr_quality_profile_id) => set({ req_radarr_quality_profile_id })}
-          />
-        </RequestField>
+        />
       )}
 
       {!hideSonarr && (
-        <RequestField
+        <RowFiling
+          service="sonarr"
           label="Where shows from this row land"
-          labelFor="row-req-sonarr-folder"
           description="The Sonarr root folder and quality profile for shows this row asks for."
-          inheriting={
-            input.req_sonarr_root_folder === null &&
-            input.req_sonarr_quality_profile_id === null
+          settings={settings}
+          rootFolder={input.req_sonarr_root_folder}
+          profileId={input.req_sonarr_quality_profile_id}
+          onChange={({ rootFolder, profileId }) =>
+            set({
+              ...(rootFolder !== undefined && { req_sonarr_root_folder: rootFolder }),
+              ...(profileId !== undefined && { req_sonarr_quality_profile_id: profileId }),
+            })
           }
-          globalValue={requestRootFolderGlobal(settings, "sonarr")}
-          onToggle={(on) =>
-            set(
-              on
-                ? {
-                    req_sonarr_root_folder: null,
-                    req_sonarr_quality_profile_id: null,
-                  }
-                : { req_sonarr_root_folder: "" },
-            )
-          }
-        >
-          <Input
-            id="row-req-sonarr-folder"
-            placeholder="/data/Kids TV"
-            value={input.req_sonarr_root_folder ?? ""}
-            onChange={(e) =>
-              set({ req_sonarr_root_folder: e.target.value || null })
-            }
-          />
-          <LimitInput
-            label="Sonarr quality profile id"
-            min={1}
-            max={MAX_PROFILE_ID}
-            placeholder="Quality profile ID (blank = global)"
-            className="w-full"
-            value={input.req_sonarr_quality_profile_id}
-            onChange={(req_sonarr_quality_profile_id) => set({ req_sonarr_quality_profile_id })}
-          />
-        </RequestField>
+        />
       )}
       {!hideShowSeasons && (
         <RequestField

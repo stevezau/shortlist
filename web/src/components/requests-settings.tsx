@@ -2,6 +2,7 @@ import { Film, Inbox, Tv } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 
+import { ArrFilingFields } from "@/components/arr-filing-fields";
 import { RequestHoldsField } from "@/components/request-holds-field";
 import { LimitInput } from "@/components/rows/row-limits-fields";
 import { SaveStatus } from "@/components/save-status";
@@ -11,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import type { RatingSource } from "@/lib/rating-sources";
 import { RATING_LABELS, RATING_SOURCES } from "@/lib/rating-sources";
@@ -32,7 +34,7 @@ import { useAutosavedSettings } from "@/lib/autosave";
 import { REDACTED } from "@/lib/constants";
 import { settingBool, settingNumber, settingString } from "@/lib/format";
 import { readHolds, writeHolds, type HoldDraft, type HoldMedia } from "@/lib/request-holds";
-import { useArrOptions, useSeerrOptions } from "@/lib/queries";
+import { useSeerrOptions } from "@/lib/queries";
 import {
   autoSendBarsMatchGuardrails,
   describeRequestFlow,
@@ -186,15 +188,6 @@ function readForm(settings: Settings): RequestsForm {
   };
 }
 
-// Split so a caller can opt OUT of full width. Appending `w-auto` to a class string that already
-// contains `w-full` does not work: both utilities land in the same Tailwind layer, so the winner is
-// whichever comes later in the GENERATED stylesheet, not in the attribute. The language picker asked
-// for `w-auto` and rendered full-panel-width for a two-letter choice.
-const selectBase =
-  "h-9 rounded-md border bg-elevated px-3 text-sm focus-visible:outline-none " +
-  "focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60";
-const selectClass = `${selectBase} w-full`;
-
 /** One app's where-to-file choices for requests (Radarr for movies, Sonarr for shows). The
  *  connection itself — address + API key — lives in Settings → Connections; this only picks the
  *  quality profile, folder and (Sonarr) how much of a show to take, and only once that app is
@@ -217,12 +210,6 @@ function ArrCard({
   connected: boolean;
   onGoToConnections: () => void;
 }) {
-  const options = useArrOptions(service, connected);
-  const profileId = useId();
-  const folderId = useId();
-  // A saved choice the list lacks still needs its own option: with none, the select shows the first
-  // real one while requests go on being sent with the saved value. "Gone" only once the list is in.
-  const unlisted = (saved: string) => (options.data ? `${saved} (no longer available)` : saved);
   return (
     <div className="space-y-4">
       <div className="space-y-1">
@@ -254,72 +241,13 @@ function ArrCard({
           </Button>
         </div>
       ) : (
-        <>
-          {options.isError && (
-            <p className="text-sm text-destructive-text">
-              Couldn&rsquo;t reach {title} to load its quality profiles and
-              folders. Check its address and API key on the {title} card in
-              Connections, and press Test there.
-            </p>
-          )}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor={profileId}>Quality</Label>
-              <select
-                id={profileId}
-                className={selectClass}
-                disabled={options.isPending}
-                value={form.qualityProfileId}
-                onChange={(e) =>
-                  onChange({
-                    ...form,
-                    qualityProfileId: Number(e.target.value),
-                  })
-                }
-              >
-                <option value={0} disabled>
-                  {options.isPending ? "Loading…" : "Choose a quality profile"}
-                </option>
-                {options.data?.quality_profiles.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-                {!options.isPending &&
-                  form.qualityProfileId !== 0 &&
-                  !options.data?.quality_profiles.some((p) => p.id === form.qualityProfileId) && (
-                    <option value={form.qualityProfileId}>
-                      {unlisted(`Profile #${form.qualityProfileId}`)}
-                    </option>
-                  )}
-              </select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor={folderId}>Save to</Label>
-              <select
-                id={folderId}
-                className={selectClass}
-                disabled={options.isPending}
-                value={form.rootFolder}
-                onChange={(e) => onChange({ ...form, rootFolder: e.target.value })}
-              >
-                <option value="" disabled>
-                  {options.isPending ? "Loading…" : "Choose a folder"}
-                </option>
-                {options.data?.root_folders.map((f) => (
-                  <option key={f.id} value={f.path}>
-                    {f.path}
-                  </option>
-                ))}
-                {!options.isPending &&
-                  form.rootFolder !== "" &&
-                  !options.data?.root_folders.some((f) => f.path === form.rootFolder) && (
-                    <option value={form.rootFolder}>{unlisted(form.rootFolder)}</option>
-                  )}
-              </select>
-            </div>
-          </div>
-        </>
+        <ArrFilingFields
+          service={service}
+          profileId={form.qualityProfileId}
+          rootFolder={form.rootFolder}
+          onProfileChange={(qualityProfileId) => onChange({ ...form, qualityProfileId })}
+          onFolderChange={(rootFolder) => onChange({ ...form, rootFolder })}
+        />
       )}
     </div>
   );
@@ -430,9 +358,9 @@ function OverseerrCard({
                 default in the meantime.
               </p>
             )}
-            <select
+            <Select
               id={userSelectId}
-              className={`${selectBase} w-full sm:w-auto sm:min-w-[24rem] sm:max-w-full`}
+              className="sm:w-auto sm:min-w-[24rem]"
               disabled={options.isPending}
               value={userId}
               onChange={(e) => onUserChange(Number(e.target.value))}
@@ -479,7 +407,7 @@ function OverseerrCard({
               {userId !== 0 && !chosen && (
                 <option value={userId}>Account #{userId}</option>
               )}
-            </select>
+            </Select>
           </div>
           {/* Only the ACTION. The dropdown above already states whether this account approves,
               and the summary below states what that means for a title — saying it a third time
@@ -1050,10 +978,11 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                           </Button>
                         </span>
                       ))}
-                      <select
+                      <Select
+                        compact
                         id={addLanguageId}
                         aria-label="Add a language"
-                        className={`${selectBase} h-8 w-auto`}
+                        className="text-sm"
                         value=""
                         onChange={(e) => {
                           const code = e.target.value;
@@ -1074,7 +1003,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                             {languageName(c)} ({c})
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     </div>
                     {form.preferredLanguages.length === 0 && (
                       <p role="alert" className="text-sm text-destructive-text">

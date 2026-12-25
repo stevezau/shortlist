@@ -155,6 +155,30 @@ export function maxSeedsSeed(settings: Settings | undefined): number {
   return num(settings, "recommendations.max_seeds") ?? MAX_SEEDS_DEFAULT;
 }
 
+/** The request dials a row can override, as a toggle should first set them. The fallbacks while
+ *  settings load are the server's own defaults (`settings_store.py`). */
+export function requestRatingSeed(settings: Settings | undefined): number {
+  return num(settings, "requests.min_rating") ?? 7;
+}
+
+export function requestDemandSeed(settings: Settings | undefined): number {
+  return num(settings, "requests.min_demand") ?? 1;
+}
+
+/** 0 is "no limit at that end", for the server-wide setting and a row alike. */
+export function requestYearSeed(settings: Settings | undefined): { min: number; max: number } {
+  return { min: num(settings, "requests.min_year") ?? 0, max: num(settings, "requests.max_year") ?? 0 };
+}
+
+export function requestMaxPerRunSeed(settings: Settings | undefined): number {
+  return num(settings, "requests.max_per_run") ?? 5;
+}
+
+export function requestAutoSendSeed(settings: Settings | undefined): boolean {
+  const raw = settings?.["requests.auto_send"];
+  return typeof raw === "boolean" ? raw : true;
+}
+
 /** The request globals a row can inherit, phrased for the caption under its inherit toggle.
  *
  * Same contract as the recommendation getters above: `null` while settings are loading, so the UI
