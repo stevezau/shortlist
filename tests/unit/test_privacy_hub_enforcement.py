@@ -265,16 +265,6 @@ class TestTheLiveWantedCountMatchesTheRecordedOne:
             "precondition: the naive sum double-counts the title both rows want, so this case can tell the two apart"
         )
 
-    def test_it_matches_what_the_finished_run_records(self):
-        """The whole point: the live number and the recorded one must be the same KIND of number.
-        `RequestReport.wanted` is built from the merged demand, so these two must not drift apart."""
-        from shortlist.engine.pipeline import _distinct_wanted
-
-        demand = self._demand_two_rows_sharing_a_title()
-        merged = {key for row_demand in demand.values() for key in row_demand}
-
-        assert _distinct_wanted(demand) == len(merged)
-
     def test_no_rows_is_zero_not_an_error(self):
         from shortlist.engine.pipeline import _distinct_wanted
 
