@@ -79,6 +79,14 @@ describe("BlockedSeedsList — picking from recent watches", () => {
     );
   });
 
+  it("leaves the show with a blocked movie's TMDB number blockable", async () => {
+    getUserHistory.mockResolvedValue([watch({ title: "The Series", tmdb_id: 11, media_type: "show" })]);
+
+    renderList({ blocked_seeds: [{ tmdb_id: 11, title: "The Film", media_type: "movie" }] });
+
+    expect(await screen.findByRole("button", { name: /The Series/ })).toBeEnabled();
+  });
+
   it("marks an already-blocked watch instead of hiding it", async () => {
     // Hiding it makes a second click look like it did nothing; disabled-and-ticked shows it worked.
     getUserHistory.mockResolvedValue([
@@ -231,13 +239,13 @@ describe("BlockedSeedsList — blocking from the search and unblocking", () => {
     renderList({
       blocked_seeds: [
         { tmdb_id: 30, title: "Kept Out" },
-        { tmdb_id: 31, title: "Also Out" },
+        { tmdb_id: 31, title: "Also Out", media_type: "movie" },
       ],
     });
 
     await userEvent.click(screen.getByRole("button", { name: "Unblock Also Out" }));
 
-    await waitFor(() => expect(unblockSeed).toHaveBeenCalledWith(7, 31));
+    await waitFor(() => expect(unblockSeed).toHaveBeenCalledWith(7, 31, "movie"));
   });
 
   it("blocks a search result with everything TMDB said about it", async () => {

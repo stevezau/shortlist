@@ -32,6 +32,7 @@ import { EmptyState, QueryBoundary } from "@/components/query-boundary";
 import { PageHeader } from "@/components/page-header";
 import { RowName } from "@/components/rows/row-name";
 import { rowDisplayName } from "@/lib/run-rows";
+import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -1015,9 +1016,9 @@ function LibraryFlow({
   return (
     <div className="flex flex-col gap-4 md:flex-row md:gap-6">
       <label ref={stepPicker} className="sticky top-16 z-10 flex items-center gap-3 rounded-md border bg-background p-2 text-sm md:hidden">Jump to step
-        <select aria-label="Trace step" value={active || steps[0]?.id} className="min-w-0 flex-1 rounded border bg-card p-2" onChange={(event) => jumpToStep(event.target.value)}>
+        <Select aria-label="Trace step" value={active || steps[0]?.id} className="min-w-0 flex-1" onChange={(event) => jumpToStep(event.target.value)}>
           {steps.map((step) => <option key={step.id} value={step.id}>{step.n}. {step.rail}</option>)}
-        </select>
+        </Select>
       </label>
       <StepRail steps={steps} active={active} />
       <div className="min-w-0 flex-1 space-y-4">

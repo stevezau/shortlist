@@ -61,11 +61,8 @@ export function othersCount(users: User[]): number {
   return users.filter((user) => user.user_type !== "owner").length;
 }
 
-/** "a", "a and b", "a, b and c" — for reading a placement back as a sentence. */
-export const joinPhrases = joinList;
-
 function surfaces(home: boolean, library: boolean, whose: string): string {
-  return joinPhrases(
+  return joinList(
     [
       home ? `${whose} Home screen` : "",
       library ? `${whose} Recommended shelf` : "",
@@ -90,7 +87,7 @@ export function placementSummary(
     else if (ownerHome) where.push("your Home screen");
     else if (friendsHome) where.push("everyone else’s Home screen");
     if (ownerLibrary || friendsLibrary) where.push("the Recommended shelf");
-    return `This row shows on ${joinPhrases(where)}.`;
+    return `This row shows on ${joinList(where)}.`;
   }
 
   const yours = surfaces(ownerHome, ownerLibrary, "your");

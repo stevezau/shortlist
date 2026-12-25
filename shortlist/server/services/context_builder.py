@@ -84,7 +84,7 @@ from shortlist.server.db.models import (
     iso_utc,
     utcnow,
 )
-from shortlist.server.prefs import blocked_ids
+from shortlist.server.prefs import blocked_keys
 from shortlist.server.services.delivery_snapshots import current_pick_ids
 from shortlist.server.services.group_codes import claim_group_code
 from shortlist.server.services.pick_history import DbPickHistory
@@ -1134,7 +1134,7 @@ class ContextBuilder:
             excluded_genres=set(prefs.get("excluded_genres") or []),
             # Through the reader, not straight off prefs: the list holds bare ints on an
             # older install and records on a newer one, and the engine only wants ids.
-            blocked_seeds=blocked_ids(prefs),
+            blocked_seeds=blocked_keys(prefs),
             row_name_template=prefs.get("row_name_tpl"),
             request_tag=request_tag,
             requested_by_tag=(user.requested_by_tag or "").strip(),

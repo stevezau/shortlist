@@ -888,3 +888,13 @@ describe("the facts the table needs beside the sentence", () => {
     expect(isNoOpChange(event("run.user", { run_id: 12, status: "error", diff: {}, error: "boom" }, "error"))).toBe(false);
   });
 });
+
+describe("describeChange on cleared run history", () => {
+  it("says how many runs went (api/runs.py:clear_runs)", () => {
+    expect(describeChange(event("runs.cleared", { deleted: 3, actor: "owner" }))).toEqual({
+      who: "Whole server",
+      what: "Run history",
+      change: "3 runs of history deleted",
+    });
+  });
+});
