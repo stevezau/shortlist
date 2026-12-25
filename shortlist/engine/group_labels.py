@@ -38,6 +38,7 @@ from shortlist.engine.privacy import (
     expected_verified_code,
     group_excludes,
     has_allow_list,
+    is_shared_label,
     merge_label_excludes,
     plan_trim,
     row_group_labels,
@@ -52,6 +53,7 @@ __all__ = [
     "backfill_group_labels",
     "believed_row_groups",
     "claim_codes",
+    "has_private_row",
     "labels_unreadable",
     "remove_leftover_sentinels",
     "verify_and_trim",
@@ -129,6 +131,12 @@ def labels_unreadable(
         return True
     labelled = {key for row in owned.values() for key in row.rating_keys}
     return not set(marked_keys) <= labelled
+
+
+def has_private_row(owned: Mapping[str, OwnedRow], marked_accounts: set[int]) -> bool:
+    """Whether the server holds any person's row, by its label or by its title marker. A shared row's label is no
+    person's, and its marker carries account 0."""
+    return any(not is_shared_label(row.label) for row in owned.values()) or any(marked_accounts)
 
 
 def believed_row_groups(

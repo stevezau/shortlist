@@ -24,6 +24,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from shortlist.engine.breaker import Breaker
 from shortlist.engine.models import MediaType, UserProfile
 from shortlist.engine.web_guidance import AiInstructions
 from shortlist.server.db.models import (
@@ -56,9 +57,6 @@ NEXT_LEAD_DAYS = 1
 DEFAULT_THEME_DAYS = 7
 _RECENT_NAMES = 6
 _CLASH_NAMES = 3
-#: Unanswered AI calls in a row before a pass stops asking. The same count as MDBList's breaker: enough to tell an
-#: outage from a blip, while a hung provider cannot hold the job queue (and the privacy sync) for every person.
-_UNANSWERED_LIMIT = 5
 _DEFAULT_BRIEF = "Choose a theme this person would love from what they watch."
 TOP_UP_CHANGE = "Add about 40 more titles that fit this theme. Do not repeat any title already on the list."
 
@@ -91,32 +89,22 @@ def theme_lock(theme_id: int) -> threading.Lock:
         return _THEME_LOCKS.setdefault(theme_id, threading.Lock())
 
 
-class _ProviderBreaker:
-    """Opens after ``_UNANSWERED_LIMIT`` AI calls in a row got no reply. One per pass, so the next one asks again.
+def _watched(author: Callable[..., ThemeDraft], breaker: Breaker) -> Callable[..., ThemeDraft]:
+    """``author``, with each call counted. A reply that could not be used is still an answer."""
 
-    A reply that could not be used is an answer: it clears the count.
-    """
+    def call(**kwargs) -> ThemeDraft:
+        try:
+            draft = author(**kwargs)
+        except ThemeAuthorError as e:
+            if e.answered:
+                breaker.succeeded()
+            else:
+                breaker.failed()
+            raise
+        breaker.succeeded()
+        return draft
 
-    def __init__(self) -> None:
-        self._unanswered = 0
-
-    @property
-    def open(self) -> bool:
-        return self._unanswered >= _UNANSWERED_LIMIT
-
-    def watch(self, author: Callable[..., ThemeDraft]) -> Callable[..., ThemeDraft]:
-        """``author``, with each call counted."""
-
-        def call(**kwargs) -> ThemeDraft:
-            try:
-                draft = author(**kwargs)
-            except ThemeAuthorError as e:
-                self._unanswered = 0 if e.answered else self._unanswered + 1
-                raise
-            self._unanswered = 0
-            return draft
-
-        return call
+    return call
 
 
 @dataclass(frozen=True)
@@ -127,7 +115,8 @@ class _Pass:
     secrets: object
     author: Callable[..., ThemeDraft]
     tools: Callable[[], AuthoringTools]
-    breaker: _ProviderBreaker
+    #: Stops the pass asking a hung provider, which would hold the job queue (and the privacy sync) for every person.
+    breaker: Breaker
     profile_for: Callable[[Session, int], UserProfile] | None = None
     dry_run: bool = False
 
@@ -152,11 +141,11 @@ def rotate_themes(
     """
     moment = _naive_utc(now)
     targets = rotation_targets(sessions)
-    breaker = _ProviderBreaker()
+    breaker = Breaker()
     deps = _Pass(
         sessions=sessions,
         secrets=secrets,
-        author=breaker.watch(author),
+        author=_watched(author, breaker),
         tools=call_once(tools),
         breaker=breaker,
         profile_for=profile_for,
@@ -819,9 +808,9 @@ def top_up_themes(
     Returns how many themes were topped up. A dry run makes no call and writes nothing.
     """
     moment = _naive_utc(now)
-    breaker = _ProviderBreaker()
+    breaker = Breaker()
     deps = _Pass(
-        sessions=sessions, secrets=secrets, author=breaker.watch(author), tools=call_once(tools), breaker=breaker
+        sessions=sessions, secrets=secrets, author=_watched(author, breaker), tools=call_once(tools), breaker=breaker
     )
     done = 0
     for collection_id in top_up_rows(sessions):

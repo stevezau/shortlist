@@ -40,7 +40,7 @@ from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import jobs, log_reader
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.connection_choices import read_libraries, read_library_anchor_choices
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import UNINSTALLED_AT_KEY, SettingsStore
 
 _TOKEN_CREATED_KEY = "api.token_created_at"
 
@@ -532,6 +532,7 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
         if not body.dry_run:
             for row in enabled_rows:
                 row.enabled = False
+            SettingsStore(session).set(UNINSTALLED_AT_KEY, datetime.now(UTC).isoformat())
             session.commit()
     if not body.dry_run:
         rebuild_schedule(request.app)

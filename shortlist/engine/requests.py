@@ -31,6 +31,7 @@ from shortlist.engine.clients.mdblist import (
     VOTE_SOURCES,
     MdbListClient,
     MdbListRateLimitError,
+    MdbListUnavailableError,
 )
 from shortlist.engine.clients.seerr import SeerrClient, SeerrError
 from shortlist.engine.clients.tmdb import TmdbClient
@@ -707,7 +708,9 @@ def _log_nothing_sent(report: RequestReport) -> None:
         report.examined,
         report.lookups_spent,
     )
-    if report.pool_size and not report.considered and report.examined < report.pool_size:
+    if report.ratings_unavailable:
+        logger.warning("requests: MDBList stopped answering, so titles it had not already rated were not requested")
+    elif report.pool_size and not report.considered and report.examined < report.pool_size:
         logger.warning(
             "requests: the rating gate stopped {} titles into a pool of {} — nothing it rated "
             "cleared the rating floor. Raise requests.max_per_run to rate more per run, or lower it.",
@@ -1188,7 +1191,9 @@ def _gate_by_source(
 
     Walks the demand-ranked pool and rates titles until ``_lookup_budget`` LIVE lookups have been
     spent, so a big missing pool stays well under MDBList's daily cap. A lookup that fails or has no
-    score for this source just drops that title. If the daily quota runs out mid-gate, we stop, flag
+    score for this source just drops that title. Once MDBList stops answering, only titles already in
+    the cache can qualify and the run is flagged: nothing is judged on TMDB instead, because a quiet
+    night is harmless and an unwanted download is not. If the daily quota runs out mid-gate, we stop, flag
     the run, and fall back to TMDB for the WHOLE pool so the run still completes (the owner is alerted
     from the flag).
 
@@ -1229,6 +1234,9 @@ def _gate_by_source(
             report.examined += len(pool)  # TMDB reads the whole pool, the part walked here included
             report.lookups_spent += spent()
             return _gate_by_tmdb(cfg, pool)
+        except MdbListUnavailableError:
+            report.ratings_unavailable = True
+            continue
         except Exception as e:  # a single lookup hiccup drops that title, never the whole gate
             logger.warning("{} rating lookup for {!r} failed: {}", source, title.title, e)
             continue

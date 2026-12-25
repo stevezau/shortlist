@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
+from shortlist.engine.breaker import Breaker
 from shortlist.engine.clients.mdblist import MdbListClient
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import PlexTvClient
@@ -55,6 +56,8 @@ class EngineContext:
     # Optional external web-search backend for the llm_web source (Exa); None when no key is
     # configured. Native provider web-search tools don't need it; a local Ollama model does.
     search: WebSearchProvider | None = None
+    # One per run, shared by everyone: once the search backend stops answering, nobody else waits on it.
+    search_breaker: Breaker = field(default_factory=Breaker)
     # Optional image-generation backend for generate-mode row posters, built from the AI curator's
     # provider/key. None when the curator provider can't make images (Anthropic, Ollama) or none is set.
     poster_artist: PosterArtist | None = None
@@ -178,11 +181,9 @@ class EngineContext:
     # request gate nor row ordering asks for one, or no MDBList key is set. Built by the server
     # adapter so it shares the persistent cache.
     mdblist: MdbListClient | None = None
-    # Latched by row ordering the first time MDBList answers 429, so the rest of the run orders on
-    # TMDB instead of re-attempting once per rating-ordered row PER USER — each attempt is retried
-    # three times honouring Retry-After (up to 60s), so an unlatched quota failure costs minutes of
-    # stall for results that are discarded anyway.
-    mdblist_rate_limited: bool = False
+    # Latched by row ordering once MDBList's quota is spent or it has stopped answering, so the rest of the run
+    # orders on TMDB instead of asking again once per rating-ordered row PER USER.
+    mdblist_off_for_run: bool = False
     # (user_slug, stage, counts, reason) -> None. `reason` explains a non-failing outcome (a
     # skipped user) in plain English; None for every stage that needs no explaining.
     progress: Callable[[str, str, dict, str | None], None] | None = None

@@ -714,6 +714,32 @@ def _mdblist_quota(session: Session) -> dict | None:
     }
 
 
+def _mdblist_unavailable(session: Session) -> dict | None:
+    """MDBList stopped answering in a recent run, so titles it had not already rated were not requested. The id
+    encodes the day, like :func:`_mdblist_quota`'s."""
+    since = datetime.now(UTC) - timedelta(days=1)
+    event = (
+        session.query(Event)
+        .filter(Event.scope == "requests.ratings_unavailable", Event.ts >= since)
+        .order_by(Event.ts.desc())
+        .first()
+    )
+    if event is None:
+        return None
+    return {
+        "id": f"mdblist-unavailable-{event.ts.date().isoformat()}",
+        "severity": "warning",
+        "title": "MDBList couldn't be reached",
+        "body": (
+            "A recent run couldn't reach MDBList, so titles it hadn't already rated were not requested. "
+            "None were rated from TMDB instead. The next run tries again."
+        ),
+        "action_url": "/settings#requests",
+        "action_label": "Requests settings",
+        "dismissable": True,
+    }
+
+
 def _is_evidence_of_nothing_requested(event: Event) -> bool:
     """Whether one ``requests.none_qualified`` event says anything about the owner's SETTINGS.
 
@@ -722,7 +748,7 @@ def _is_evidence_of_nothing_requested(event: Event) -> bool:
     for an alert whose whole job is to break a five-day silence.
     """
     data = event.message if isinstance(event.message, dict) else {}
-    return not data.get("dry_run") and not data.get("demand_unreachable")
+    return not any(data.get(key) for key in ("dry_run", "demand_unreachable", "ratings_unavailable"))
 
 
 def _nothing_requested_streak(session: Session) -> list[Event]:
@@ -758,6 +784,8 @@ def _requests_found_nothing(session: Session) -> dict | None:
     and queues nothing shows "0 requested" on a green run, which is also what a run with nothing to
     do shows. It went unnoticed for five days in production. Fires only after TWO runs, so a single
     quiet night — genuinely common — never nags.
+
+    A run that could not reach MDBList is not evidence either: it has its own alert.
 
     Two shapes of that zero are NOT evidence, because both fired this alert on a real server while
     the nightly run was requesting normally (2026-09-03: six events, every one of them from a
@@ -1374,6 +1402,7 @@ def build_notifications(session: Session, store: SettingsStore, current_version:
         _scheduled_jobs_missed(session),
         _scheduled_jobs_failed(session),
         _mdblist_quota(session),
+        _mdblist_unavailable(session),
         _requests_found_nothing(session),
         _recent_service_errors(session),
         _rows_with_no_name_for_newcomers(session, store),

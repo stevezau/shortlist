@@ -43,6 +43,7 @@ function requestHint(s: RunDetail["stats"]): string | undefined {
   // A healthy run on a complete library also lands on pool === 0, so blaming the floors there would
   // report a fault where there is none. `wanted` is net of titles already sent or rejected.
   if (wanted === 0) return undefined;
+  if (s.requests_ratings_unavailable) return "MDBList couldn't be reached";
   const pool = s.requests_pool ?? 0;
   if (pool === 0) return "nothing cleared the demand or year limits";
   const examined = s.requests_examined ?? 0;

@@ -54,6 +54,7 @@ NOT_PLEX_WRITES = frozenset(
         "requests.landed",
         "requests.none_qualified",
         "requests.rate_limited",
+        "requests.ratings_unavailable",
         "requests.reject",
         "requests.request_again",
         "requests.restore",
