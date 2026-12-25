@@ -7,6 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { apiErrorMessage } from "@/lib/api";
 import { usePatchUser } from "@/lib/queries";
 import type { User } from "@/lib/types";
+import { personName } from "@/lib/user-names";
 
 /**
  * Whether Shortlist may edit this person's Plex sharing settings.
@@ -76,7 +77,7 @@ export function UserSharing({ user }: { user: User }) {
             checked={user.manage_sharing}
             onCheckedChange={save}
             disabled={patchUser.isPending}
-            aria-label={`Manage Plex sharing settings for ${user.username}`}
+            aria-label={`Manage Plex sharing settings for ${personName(user)}`}
           />
         </div>
         {!user.manage_sharing && (

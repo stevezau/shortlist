@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiErrorMessage } from "@/lib/api";
 import { blankInput, OVER_TIME_DEFAULTS } from "@/lib/collections";
+import { ROW_NAME_MAX } from "@/lib/constants";
 import { describeCron } from "@/lib/cron";
 import { sampleLibraryName } from "@/lib/format";
 import { LIBRARY_NAME, USER } from "@/lib/placeholders";
@@ -306,6 +307,7 @@ export function RowNewPage() {
                 <Input
                   aria-label="Row name"
                   value={name}
+                  maxLength={ROW_NAME_MAX}
                   onChange={(event) => setName(event.target.value)}
                   placeholder="e.g. ✨ Hidden Gems for {user}"
                 />
@@ -367,7 +369,7 @@ export function RowNewPage() {
             <p className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-muted-foreground">
               {NO_REQUEST_SOURCE}{" "}
               <Link to={CONNECTIONS_SETTINGS} className="underline underline-offset-2 hover:text-foreground">
-                Settings &rsaquo; Connections
+                Settings → Connections
               </Link>
             </p>
           )}

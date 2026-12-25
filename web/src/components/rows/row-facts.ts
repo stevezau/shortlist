@@ -23,6 +23,11 @@ export function rowReach(row: Audience, users: User[]): number | null {
   return users.length === 0 ? null : reachedUsers(row, users).length;
 }
 
+/** A saved AI row's theme, as `{theme}` and `{theme_emoji}` take it; undefined when it follows none. */
+export function savedTheme(row: Collection | null): { name: string; emoji: string } | undefined {
+  return row?.theme_name ? { name: row.theme_name, emoji: row.theme_emoji ?? "" } : undefined;
+}
+
 /** "1 person", "4 people". */
 export function peopleCount(count: number): string {
   return count === 1 ? "1 person" : `${count} people`;

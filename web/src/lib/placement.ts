@@ -103,3 +103,50 @@ export function placementSummary(
     : "Everyone else’s row doesn’t claim a shelf.";
   return `${first} ${second}`;
 }
+
+/** The surfaces a placement turns on, as a phrase; null when it claims none. */
+function surfacesOn(placement: Placement): string | null {
+  const surfaces = [
+    hasHome(placement) ? "the Home screen" : "",
+    hasLibrary(placement) ? "the Recommended shelf" : "",
+  ].filter(Boolean);
+  return surfaces.length > 0 ? joinPhrases(surfaces) : null;
+}
+
+/**
+ * The placement read back as what each side sees: the people who get the row, and the owner.
+ *
+ * A shared row is one collection with one Recommended flag, on when either half asks for it
+ * (`RowSpec.show_library`); only the two Home flags are each side's own.
+ */
+export function placementColumns(
+  placement: Placement,
+  placementFriends: Placement,
+  isShared: boolean,
+): { theirs: string; yours: string } {
+  if (isShared) {
+    const shelf = hasLibrary(placement) || hasLibrary(placementFriends);
+    const shared = (side: Placement) => {
+      const where = surfacesOn(encode(shelf, hasHome(side)));
+      return where
+        ? `The shared row on ${where}.`
+        : "The shared row doesn’t claim a shelf. It sits in the library’s Collections tab.";
+    };
+    return { theirs: shared(placementFriends), yours: shared(placement) };
+  }
+  const theirs = surfacesOn(placementFriends);
+  const yours = surfacesOn(placement);
+  return {
+    theirs: theirs
+      ? `Their own row on ${theirs}.`
+      : "Their row doesn’t claim a shelf. It sits in the library’s Collections tab.",
+    yours: [
+      yours ? `Your own row on ${yours}.` : "Your row doesn’t claim a shelf.",
+      // Their Recommended flag puts their rows on the shelf the owner looks at too.
+      hasLibrary(placementFriends) ? "Everyone else’s rows show on your Recommended shelf too." : "",
+      "Plex shows you every person’s row in the library’s Collections tab, and never on your Home screen.",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  };
+}

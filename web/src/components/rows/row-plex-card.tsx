@@ -118,7 +118,7 @@ export function RowPlexCard({
                 : "Plex’s own artwork"}
             </div>
           ) : (
-            <PosterWords title={posterTitle || shown} subtitle={posterSubtitle} posterStyle={input.poster.style} />
+            <PosterWords title={posterTitle || shown} subtitle={posterSubtitle} />
           )}
         </div>
       )}

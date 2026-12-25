@@ -25,9 +25,8 @@ const OFF_LABEL = "Don’t place this row";
 
 /** No entry = the default, which is the top of the shelf. `enabled: false` = never positioned.
  *
- * There is one default, stated here: a per-library default in Settings would be decided two ways
- * (the top with no library configured, "leave alone" for every other library once one was) while the
- * screen read "Wherever Plex puts them" in both cases. */
+ * There is one default, stated here. A per-library default in Settings would be a second place to
+ * decide the same thing, and could disagree with what this screen shows. */
 function modeOf(entry: Entry | undefined): Mode {
   if (!entry) return "top";
   if (entry.enabled === false) return "off";

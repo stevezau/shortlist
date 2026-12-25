@@ -8,13 +8,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RowAiInstructionsField } from "@/components/rows/row-ai-instructions-field";
 import type { AiInstructionsInert } from "@/lib/sources";
 import type { AiInstructions, Settings } from "@/lib/types";
+import type * as ApiModule from "@/lib/api";
+import { ApiError } from "@/lib/api";
 
 const { getSettings, previewWebPrompt } = vi.hoisted(() => ({
   getSettings: vi.fn(),
   previewWebPrompt: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: { getSettings: () => getSettings(), previewWebPrompt: (body: unknown) => previewWebPrompt(body) },
 }));
 
@@ -244,8 +247,15 @@ describe("RowAiInstructionsField", () => {
     read.mockRejectedValueOnce(new Error("boom"));
     renderField({ value: { mode: "default", text: "" } });
     expect(await screen.findByText("Couldn't load the default instructions.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("BUILT IN")).toBeInTheDocument();
+  });
+
+  it("says why the preview can't load, when the server gave a reason", async () => {
+    previewWebPrompt.mockRejectedValueOnce(new ApiError(500, "The database is locked."));
+    renderField({ value: { mode: "add", text: "x" } });
+    await userEvent.click(screen.getByText("What's sent"));
+    expect(await screen.findByText("The database is locked.")).toBeInTheDocument();
   });
 
   it("offers a retry when the preview can't load", async () => {
@@ -254,7 +264,7 @@ describe("RowAiInstructionsField", () => {
     await userEvent.click(screen.getByText("What's sent"));
     expect(await screen.findByText("Couldn't load the preview.")).toBeInTheDocument();
     previewWebPrompt.mockResolvedValue({ backend: "native", system: "SYSTEM TEXT", builtin_guidance: "", inert: false });
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(/SYSTEM TEXT/)).toBeInTheDocument();
   });
 });

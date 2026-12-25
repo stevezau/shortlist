@@ -48,7 +48,7 @@ export interface RowKindContext {
   /** The built-in seasons' slugs — what a row turned Seasonal starts with. A season the owner made is
    *  ticked row by row, never by default (#137). */
   builtinSeasons: readonly string[];
-  /** Settings › Danger zone's `paused_all`: no run or Plex pass happens until it is lifted. */
+  /** Settings → Danger zone's `paused_all`: no run or Plex pass happens until it is lifted. */
   pausedAll?: boolean;
 }
 
@@ -135,10 +135,10 @@ export function rowKindOf(input: CollectionInput, ctx: KindGlobals): RowKindChoi
 export const SEED_NAME_IN_SETTINGS =
   "This row's name (set in Settings) follows one watch. Change it in Settings first.";
 
-/** Where the default row's name is changed: Settings › Row defaults. */
+/** Where the default row's name is changed: Settings → Row defaults. */
 export const DEFAULT_ROW_NAME_SETTINGS = "/settings#defaults";
 
-/** Where the Overseerr, Radarr and Sonarr connections are made: Settings › Connections. */
+/** Where the Overseerr, Radarr and Sonarr connections are made: Settings → Connections. */
 export const CONNECTIONS_SETTINGS = "/settings#connections";
 
 /** The one sentence, in the gallery and the editor, for a server with no request source at all. */
@@ -569,6 +569,8 @@ export function needsPlexOrder(input: Pick<CollectionInput, "sorted_by" | "pick_
 export const PICK_ORDER_LABELS: Record<CollectionInput["pick_order"], string> = {
   best: "Best match",
   rating: "Highest rated",
+  // "Newest released", not "Newest": it sits two chips from "Just added", and the two mean different
+  // things (when a film came out, against when it joined this row).
   newest: "Newest released",
   shuffle: "Shuffled",
   new_first: "Just added",
@@ -579,6 +581,14 @@ export const SORTED_BY_LABELS: Record<CollectionInput["sorted_by"], string> = {
   shortlist: "Shortlist",
   plex: "Plex",
 };
+
+/** The two controls' options, in the order of the maps above. */
+export const PICK_ORDER_OPTIONS = choicesOf(PICK_ORDER_LABELS);
+export const SORTED_BY_OPTIONS = choicesOf(SORTED_BY_LABELS);
+
+function choicesOf<V extends string>(labels: Record<V, string>): { value: V; label: string }[] {
+  return (Object.entries(labels) as [V, string][]).map(([value, label]) => ({ value, label }));
+}
 
 const ALWAYS_VISIBLE: readonly RowSettingKey[] = [
   "kind",
