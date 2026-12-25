@@ -181,11 +181,13 @@ class TestListingSurvivesAVanishingFile:
 
 
 class TestARestoreOfABackupFromANewerVersion:
-    def test_it_is_refused_and_the_database_is_left_alone(self, tmp_path: Path):
+    @pytest.mark.parametrize("revision", ["9999", "0012"], ids=["a_newer_one", "a_never_released_one"])
+    def test_it_is_refused_and_the_database_is_left_alone(self, tmp_path: Path, revision: str):
+        """No migration here starts from either stamp, so the next boot would refuse the restored database."""
         run_migrations(tmp_path)
         newer = backup_mod.take_backup(tmp_path, label="newer")
         with closing(sqlite3.connect(newer)) as con, con:
-            con.execute("UPDATE alembic_version SET version_num = '9999'")
+            con.execute("UPDATE alembic_version SET version_num = ?", (revision,))
         live = (tmp_path / "shortlist.db").read_bytes()
         assert backup_mod.request_restore(tmp_path, newer.name)
 
@@ -195,11 +197,8 @@ class TestARestoreOfABackupFromANewerVersion:
         assert (tmp_path / "shortlist.db").read_bytes() == live
         assert not (tmp_path / backup_mod.RESTORE_STAGING).exists()
 
-    @pytest.mark.parametrize("revision", ["0001", "0012"], ids=["an_older_one", "a_squashed_one"])
-    def test_an_older_backup_still_restores(self, tmp_path: Path, revision: str):
+    def test_an_older_backup_still_restores(self, tmp_path: Path):
         upgrade_to(alembic_config(tmp_path), "0001")
-        with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con, con:
-            con.execute("UPDATE alembic_version SET version_num = ?", (revision,))
         older = backup_mod.take_backup(tmp_path, label="older")
 
         assert backup_mod.restore_backup(tmp_path, older.name) is True

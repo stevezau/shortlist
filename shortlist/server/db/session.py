@@ -77,7 +77,7 @@ def _read_stamp(database_uri: str) -> str | None:
 
 
 @functools.cache
-def _script_revisions(script_location: str) -> tuple[str | None, frozenset[str]]:
+def script_revisions(script_location: str) -> tuple[str | None, frozenset[str]]:
     """(head, every revision) of the migration scripts. Cached: reading them costs ~50 ms, and they never
     change while the process runs (a test suite boots the app ~1,400 times)."""
     from alembic.script import ScriptDirectory
@@ -187,7 +187,7 @@ def run_migrations(config_dir: Path) -> None:
         MigrationBackupError: a migration is pending and its backup could not be written. Nothing
             has been migrated; the database is exactly as it was.
     """
-    from shortlist.server.services.backup import BACKUP_SUBDIR, DEFAULT_MAX_BACKUPS, _rotate, take_backup
+    from shortlist.server.services.backup import rotate_backups, take_backup
 
     cfg = AlembicConfig()
     cfg.set_main_option("script_location", str(ALEMBIC_DIR))
@@ -196,7 +196,7 @@ def run_migrations(config_dir: Path) -> None:
     db_path = config_dir / "shortlist.db"
     has_data = db_path.exists() and db_path.stat().st_size > 0
     stamp = _read_stamp(db_path.resolve().as_uri()) if has_data else None
-    head, known = _script_revisions(cfg.get_main_option("script_location"))
+    head, known = script_revisions(cfg.get_main_option("script_location"))
     if stamp is not None and stamp not in known:
         raise _refuse_unknown_revision(config_dir, stamp)
     # An unstamped database counts as pending: `upgrade` runs the whole chain.
@@ -220,8 +220,5 @@ def run_migrations(config_dir: Path) -> None:
     if pending:
         command.upgrade(cfg, "head")
     if has_data and pending:
-        try:
-            _rotate(config_dir / BACKUP_SUBDIR, DEFAULT_MAX_BACKUPS)
-        except OSError as exc:
-            logger.warning("could not rotate old backups ({}); keeping them", exc)
+        rotate_backups(config_dir)
     logger.info("database migrated to head at {}", config_dir / "shortlist.db")

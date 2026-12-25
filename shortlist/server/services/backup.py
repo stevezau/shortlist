@@ -18,8 +18,6 @@ from datetime import UTC, datetime, timedelta
 from fnmatch import fnmatch
 from pathlib import Path
 
-from alembic.config import Config as AlembicConfig
-from alembic.script import ScriptDirectory
 from loguru import logger
 
 from shortlist.server.assistant_auth.models import (
@@ -31,7 +29,7 @@ from shortlist.server.assistant_auth.models import (
 )
 from shortlist.server.auth import API_TOKEN_KEY
 from shortlist.server.db.models import Setting
-from shortlist.server.db.session import _SQUASHED_REVISIONS, ALEMBIC_DIR
+from shortlist.server.db.session import ALEMBIC_DIR, script_revisions
 from shortlist.server.services.delivery_snapshots import utc
 
 DEFAULT_MAX_BACKUPS = 10
@@ -170,6 +168,16 @@ def write_backup(config_dir: Path, *, label: str = "scheduled", max_keep: int | 
     return backup_path
 
 
+def rotate_backups(config_dir: Path) -> None:
+    """Drop the backups beyond the owner's limit. A failure only logs: the backups stay."""
+    try:
+        keep = _saved_backup_limit(config_dir / "shortlist.db")
+        if keep is not None:
+            _rotate(config_dir / BACKUP_SUBDIR, keep)
+    except OSError as e:
+        logger.warning("could not rotate old backups ({}); keeping them", e)
+
+
 def _sweep_partials(backup_dir: Path) -> None:
     """Remove unfinished copies a stopped process left behind. Housekeeping: a failure only logs."""
     for stale in backup_dir.glob(_PARTIAL_GLOB):
@@ -272,19 +280,15 @@ def _passes_integrity_check(path: Path) -> bool:
     return rows == [("ok",)] and has_version
 
 
-def _made_by_a_newer_version(path: Path) -> bool:
-    """True when `path` is stamped at a revision this version has no migration for.
+def _has_an_unknown_revision(path: Path) -> bool:
+    """True when `path` is stamped at a revision this version has no migration for, as a newer one's is.
 
-    Restoring it would swap the database in and then fail to migrate on that boot and every one after it.
+    Restoring it would swap the database in, and then every boot would refuse it.
     """
     with closing(sqlite3.connect(path)) as con:
         stamps = {row[0] for row in con.execute("SELECT * FROM alembic_version")}
-    if not stamps:
-        return False
-    cfg = AlembicConfig()
-    cfg.set_main_option("script_location", str(ALEMBIC_DIR))
-    known = {script.revision for script in ScriptDirectory.from_config(cfg).walk_revisions()}
-    return bool(stamps - known - _SQUASHED_REVISIONS)
+    _, known = script_revisions(str(ALEMBIC_DIR))
+    return bool(stamps - known)
 
 
 def restore_backup(config_dir: Path, backup_name: str, *, max_keep: int | None = None) -> bool:
@@ -331,7 +335,7 @@ def restore_backup(config_dir: Path, backup_name: str, *, max_keep: int | None =
         )
         return False
 
-    if _made_by_a_newer_version(staged):
+    if _has_an_unknown_revision(staged):
         staged.unlink(missing_ok=True)
         logger.error(
             "refusing to restore {}: it was made by a newer Shortlist, so the database was not changed. "
