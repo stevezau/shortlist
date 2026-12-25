@@ -75,12 +75,12 @@ class LookupGuard:
     def open(self) -> bool:
         return self._streak >= _MAX_CONSECUTIVE_FAILURES
 
-    def call[T](self, label: str, lookup: Callable[[], T]) -> tuple[bool, T | None]:
-        """``(True, lookup())``, or ``(False, None)`` when it failed or was not tried."""
+    def call[T](self, label: str, lookup: Callable[[], T]) -> tuple[T] | None:
+        """``(lookup(),)``, or None when it failed or was not tried. The tuple keeps a lookup's own None apart."""
         if self.open:
             with self._lock:
                 self.skipped += 1
-            return False, None
+            return None
         try:
             value = lookup()
         except Exception as e:
@@ -90,11 +90,11 @@ class LookupGuard:
                 self.failed.append(label)
                 self.error = e
             logger.debug("lookup failed for {} ({})", label, type(e).__name__)
-            return False, None
+            return None
         with self._lock:
             self._streak = 0
             self.succeeded += 1
-        return True, value
+        return (value,)
 
 
 class _DetailsFetcher(LookupGuard):
@@ -105,7 +105,8 @@ class _DetailsFetcher(LookupGuard):
         self._tmdb = tmdb
 
     def get(self, c: Candidate) -> dict | None:
-        return self.call(f"{c.media_type} {c.tmdb_id}", lambda: self._tmdb.details(c.tmdb_id, c.media_type))[1]
+        got = self.call(f"{c.media_type} {c.tmdb_id}", lambda: self._tmdb.details(c.tmdb_id, c.media_type))
+        return got[0] if got else None
 
 
 def apply_limits(candidates: list[Candidate], limits: RowLimits, tmdb: TmdbClient) -> LimitResult:

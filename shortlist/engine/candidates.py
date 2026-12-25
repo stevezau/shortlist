@@ -1302,12 +1302,12 @@ def gather_candidates(
             for seed in seeds:
                 if not named(guard, seed.media_type):
                     continue
-                ok, suggested = guard.call(seed.title, partial(tmdb.suggestions, seed.tmdb_id, seed.media_type))
-                if not ok:
+                got = guard.call(seed.title, partial(tmdb.suggestions, seed.tmdb_id, seed.media_type))
+                if got is None:
                     continue
                 seed_genres = _seed_genre_ids(tmdb, seed)
                 returned: list[tuple[int, str]] = []
-                for item, affinity in suggested:
+                for item, affinity in got[0]:
                     coherence = genre_coherence(seed_genres, item.get("genre_ids") or [])
                     add(item, seed.media_type, "tmdb_similar", affinity * coherence).seeds.append(seed)
                     returned.append((int(item.get("id") or 0), item.get("title") or item.get("name") or ""))
@@ -1333,10 +1333,10 @@ def gather_candidates(
             for media_type in {s.media_type for s in seeds}:
                 if not named(guard, media_type):
                     continue
-                ok, widened = guard.call(f"{media_type.value} discover", partial(widen, media_type))
-                if not ok:
+                got = guard.call(f"{media_type.value} discover", partial(widen, media_type))
+                if got is None:
                     continue
-                genre_names, items = widened
+                genre_names, items = got[0]
                 discover_genres[media_type.value] = genre_names
                 returned = []
                 for item in items:
@@ -1361,11 +1361,11 @@ def gather_candidates(
             for seed in seeds:
                 if not named(guard, seed.media_type):
                     continue
-                ok, related = guard.call(seed.title, partial(trakt.related, seed.tmdb_id, seed.media_type))
-                if not ok:
+                got = guard.call(seed.title, partial(trakt.related, seed.tmdb_id, seed.media_type))
+                if got is None:
                     continue
                 returned = []
-                for item in related:
+                for item in got[0]:
                     # Related-to-a-seed, so keep the provenance (a real "because you watched X").
                     cand = merge(
                         item["tmdb_id"], item["title"], seed.media_type, item.get("year"), item.get("genres"), "trakt"
@@ -1423,11 +1423,10 @@ def gather_candidates(
                 media_type = MediaType.SHOW if rec.get("media") == "show" else MediaType.MOVIE
                 if not named(guard, media_type):
                     continue
-                ok, found = guard.call(
-                    rec["title"], partial(tmdb.search, rec["title"], media_type, year=rec.get("year"))
-                )
-                if not ok:
+                got = guard.call(rec["title"], partial(tmdb.search, rec["title"], media_type, year=rec.get("year")))
+                if got is None:
                     continue
+                found = got[0]
                 if found:
                     credit_seeds = rec.get("for") or []
                     if credit_seeds:
@@ -1553,8 +1552,8 @@ def _dominant_genre_ids(tmdb: TmdbClient, seeds: list[Seed], media_type: MediaTy
     for seed in seeds:
         if seed.media_type is not media_type:
             continue
-        _, genre_ids = guard.call(seed.title, partial(tmdb.genre_ids_for, seed.tmdb_id, seed.media_type))
-        for gid in genre_ids or []:
+        got = guard.call(seed.title, partial(tmdb.genre_ids_for, seed.tmdb_id, seed.media_type))
+        for gid in got[0] if got else []:
             counts[gid] += seed.weight
     if guard.error and not guard.succeeded:
         raise guard.error
