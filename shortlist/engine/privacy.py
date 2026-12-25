@@ -1636,6 +1636,7 @@ def restore_user_restrictions(
     Raises:
         FilterParseError: a filter cannot be read, so it is left exactly as it is.
         LookupError: the second read no longer lists the account; nothing is written.
+        FilterWriteRefused: plex.tv answered 422; nothing was stored.
         RestoreVerificationError: the write reached plex.tv but the read-back disagreed or could not
             be made. Carries `diff` so the caller can audit a write it could not confirm.
     """
@@ -1652,7 +1653,7 @@ def restore_user_restrictions(
         )
         return changed
     # The PUT is INSIDE the try, not before it: a write that raised may still have applied, so every failure
-    # from here carries `changed` for the caller to audit (rule 10). That audit row is the only record an
+    # from here but a refusal carries `changed` for the caller to audit (rule 10). That audit row is the only record an
     # ambiguous write will ever have.
     try:
         put_filters(plextv, snapshot.plex_account_id, changed)
@@ -1660,7 +1661,7 @@ def restore_user_restrictions(
         for fieldname, (_before, after) in changed.items():
             if readback.filters.get(fieldname, "") != after:
                 raise RestoreVerificationError(f"{snapshot.username}: restore mismatch on {fieldname}", changed)
-    except RestoreVerificationError:
+    except (FilterWriteRefused, RestoreVerificationError):
         raise
     except Exception as e:
         raise RestoreVerificationError(

@@ -540,7 +540,7 @@ class ContextBuilder:
             config = self.engine_config(session, store, dry_run=dry_run, collection_ids=collection_ids)
             previous = self._previous_picks(session)
             previous_recipes = self._previous_recipes(previous)
-            delivered_keys = self._delivered_keys(session)
+            delivered_keys = self.delivered_keys(session)
             delivered_details = self._delivered_details(session)
             delivered_seasons = self._delivered_seasons(session)
             # Read once, so every set below describes the same moment.
@@ -951,7 +951,8 @@ class ContextBuilder:
             ),
         }
 
-    def _delivered_keys(self, session: Session) -> dict[tuple[str, str, str], int]:
+    @staticmethod
+    def delivered_keys(session: Session) -> dict[tuple[str, str, str], int]:
         """The delivery ledger as the engine wants it: (user_slug, row_slug, section_key) -> ratingKey.
 
         Delivery uses it to answer "is this collection mine, under a title I no longer render?" by
@@ -981,7 +982,7 @@ class ContextBuilder:
 
     def _delivered_details(self, session: Session) -> dict[tuple[str, str, str], WrittenDetails]:
         """What Shortlist last wrote to each collection's summary and sort title, keyed like
-        `_delivered_keys`. Only collections carrying a record: the rest have nothing to hand back."""
+        `delivered_keys`. Only collections carrying a record: the rest have nothing to hand back."""
         rows = session.query(Delivery).filter(
             (Delivery.summary_written.isnot(None)) | (Delivery.title_sort_written.isnot(None))
         )
@@ -993,7 +994,7 @@ class ContextBuilder:
         }
 
     def _delivered_seasons(self, session: Session) -> dict[tuple[str, str, str], str]:
-        """The season each collection was last built for, keyed like `_delivered_keys`. Only collections
+        """The season each collection was last built for, keyed like `delivered_keys`. Only collections
         carrying a record: one delivered before seasons were recorded is judged by its picks' recipe."""
         rows = session.query(Delivery).filter(Delivery.season.isnot(None))
         return {(row.user_slug, row.collection_slug, row.library_key): row.season for row in rows}

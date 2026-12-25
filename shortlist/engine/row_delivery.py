@@ -4,7 +4,7 @@ the removals."""
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 
 from loguru import logger
@@ -73,10 +73,12 @@ def _timed_lock(ctx: EngineContext, report: UserRunReport) -> Iterator[None]:
         yield
 
 
-def _ledger_entries(ctx: EngineContext, user: UserProfile) -> Iterator[tuple[str, str, int]]:
+def _ledger_entries(
+    delivered_keys: Mapping[tuple[str, str, str], int], user_slug: str
+) -> Iterator[tuple[str, str, int]]:
     """(row slug, section key, ratingKey) for every collection the delivery ledger gives this user."""
-    for (slug, row_slug, section_key), key in ctx.delivered_keys.items():
-        if slug == user.slug:
+    for (slug, row_slug, section_key), key in delivered_keys.items():
+        if slug == user_slug:
             yield row_slug, section_key, key
 
 
@@ -92,7 +94,7 @@ def _ledger_keys(
     skip = claimed_this_run or set()
     return {
         section_key: key
-        for row_slug, section_key, key in _ledger_entries(ctx, user)
+        for row_slug, section_key, key in _ledger_entries(ctx.delivered_keys, user.slug)
         if row_slug == spec.slug and (section_key, key) not in skip
     }
 
@@ -100,15 +102,26 @@ def _ledger_keys(
 def _other_rows_keys(
     ctx: EngineContext, user: UserProfile, spec: RowSpec, *, claimed_this_run: set[tuple[str, int]] | None = None
 ) -> dict[str, frozenset[int]]:
+    """`other_rows_keys` for one user's row in a run."""
+    return other_rows_keys(ctx.delivered_keys, user.slug, spec.slug, claimed_this_run=claimed_this_run)
+
+
+def other_rows_keys(
+    delivered_keys: Mapping[tuple[str, str, str], int],
+    user_slug: str,
+    slug: str,
+    *,
+    claimed_this_run: set[tuple[str, int]] | None = None,
+) -> dict[str, frozenset[int]]:
     """{section key -> ratingKeys} of this user's OTHER rows: the delivery ledger's, and what this run has
     already written for them (`_claimed_this_run`), which the ledger does not hold yet.
 
-    Delivery never writes, rebuilds or deletes one of these: two rows rendering one title in a library look
-    like each other's collection.
+    Delivery never writes, rebuilds or deletes one of these, and no removal, rename or poster reset matches one
+    by title: a title can be worn by another row's collection.
     """
     keys: dict[str, set[int]] = {}
-    for row_slug, section_key, key in _ledger_entries(ctx, user):
-        if row_slug != spec.slug:
+    for row_slug, section_key, key in _ledger_entries(delivered_keys, user_slug):
+        if row_slug != slug:
             keys.setdefault(section_key, set()).add(key)
     for section_key, key in claimed_this_run or ():
         keys.setdefault(section_key, set()).add(key)
@@ -119,7 +132,7 @@ def _names_without_a_record(
     ctx: EngineContext, user: UserProfile, cfg: EngineConfig, spec: RowSpec
 ) -> set[tuple[str, str]]:
     """{(section key, title)} of this user's other rows that the ledger records no collection for in that library."""
-    recorded = {(row_slug, section_key) for row_slug, section_key, _ in _ledger_entries(ctx, user)}
+    recorded = {(row_slug, section_key) for row_slug, section_key, _ in _ledger_entries(ctx.delivered_keys, user.slug)}
     return {
         (section_key, name)
         for other in rows_as_seen_by(cfg, user)
@@ -258,6 +271,8 @@ def remove_row_and_forget(
     if report.diff is None:
         report.diff = CollectionDiff()
     removed_in: list[str] = []
+    # A ratingKey this run has already written for another row is that row's now, whatever the ledger held.
+    claimed = _claimed_this_run(report, other_than=spec.slug)
     try:
         with _timed_lock(ctx, report):
             # Filled in place (`removed_in`), so what was deleted is still read when a later library fails.
@@ -269,8 +284,9 @@ def remove_row_and_forget(
                 dry_run=cfg.dry_run,
                 diff=report.diff,
                 sections=sections,
-                delivered_keys=_ledger_keys(ctx, user, spec),
+                delivered_keys=_ledger_keys(ctx, user, spec, claimed_this_run=claimed),
                 other_rows=rows_as_seen_by(cfg, user),
+                other_rows_keys=_other_rows_keys(ctx, user, spec, claimed_this_run=claimed),
                 removed_in=removed_in,
             )
     finally:

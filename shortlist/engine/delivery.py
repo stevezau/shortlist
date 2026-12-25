@@ -835,6 +835,7 @@ def remove_row(
     sections: list,
     delivered_keys: dict[str, int] | None = None,
     other_rows: list[RowSpec] | None = None,
+    other_rows_keys: dict[str, frozenset[int]] | None = None,
     removed_in: list[str] | None = None,
 ) -> list[str]:
     """Delete a user's collection for a row they've muted or that a cold start skips, in every library.
@@ -868,12 +869,15 @@ def remove_row(
     ratingKeys are rowids that Plex reuses, and no delete path here prunes the ledger, so a stale key
     can name a live object; scoped to this label that object would be one of this user's OTHER rows.
     Restricting the key to the case that has no other handle bounds that to rows whose title genuinely
-    cannot be computed, where doing nothing is the only alternative. `context_builder._delivered_keys`
+    cannot be computed, where doing nothing is the only alternative. `context_builder.delivered_keys`
     additionally drops any ratingKey two rows both claim, so an ambiguous key selects nothing at all.
 
     ``other_rows`` is every per-person row the run knows (this one may be among them). A title another
     of them builds under in a library is that row's collection, never this one's, so it is matched only
     when the ledger names it as this row's too (issue #121) — see `titles_other_rows_build`.
+
+    ``other_rows_keys`` ({section key -> ratingKeys} the ledger gives this person's OTHER rows) are never
+    matched by title: a row whose rename failed on Plex still wears a name the ledger, not config, ties to it.
 
     Returns the section keys a collection was actually deleted in, so the caller can have those ledger
     entries forgotten — a key whose collection is gone must not be re-presented on the next run.
@@ -937,14 +941,16 @@ def remove_row(
             # sibling collection under this same label — the user's live default row — and delete it,
             # logged as an ordinary removal. `removed_in` below is what keeps a key from GOING stale.
             # The claimed-title branch is the one place a titled row consults the key, and only as a
-            # second condition on top of the title — safe because `_delivered_keys` has already dropped
+            # second condition on top of the title — safe because `delivered_keys` has already dropped
             # any key two rows hold, which is exactly the key a same-titled sibling would share.
             if unrenderable:
                 if _rating_key(collection) != ledger_key:
                     continue
                 if (str(section.key), strip_marker(collection.title)) in only_others:
                     continue
-            elif collection.title != title:
+            elif collection.title != title or _rating_key(collection) in (other_rows_keys or {}).get(
+                str(section.key), ()
+            ):
                 continue
             elif (str(section.key), display) in claimed and (
                 ledger_key is None or _rating_key(collection) != ledger_key
@@ -978,6 +984,7 @@ def remove_row_collections(
     in_sections: set[str] | None = None,
     rating_keys: set[int] | None = None,
     claimed_titles: set[tuple[str, str]] | None = None,
+    other_rows_keys: dict[str, frozenset[int]] | None = None,
     gone: list[tuple[str, str]] | None = None,
 ) -> list[str]:
     """Delete Shortlist collections carrying ``label`` — an on-demand reconcile OUTSIDE a run (a
@@ -997,7 +1004,8 @@ def remove_row_collections(
     ``claimed_titles`` (``{(section key, display)}``, from `titles_other_rows_build`) are titles another
     of this person's rows builds under in that library, so ``displays`` never matches them there (issue
     #121): all of a person's rows share this label, and there the title is that other row's. It limits
-    the title match only — ``rating_keys`` is identity, not a title.
+    the title match only — ``rating_keys`` is identity, not a title. ``other_rows_keys`` limits it the same
+    way, by identity: see `remove_row`.
 
     ``in_sections`` (section keys) limits WHERE: used when a row is narrowed rather than removed —
     its ``media`` changed from both to movie, or a library was dropped from ``library_keys`` — so only
@@ -1029,6 +1037,7 @@ def remove_row_collections(
         label=label,
         displays=displays,
         claimed_titles=claimed_titles,
+        other_rows_keys=other_rows_keys,
         rating_keys=rating_keys,
         in_sections=in_sections,
     ):
@@ -1049,6 +1058,7 @@ def _row_collections(
     label: str,
     displays: set[str] | None,
     claimed_titles: set[tuple[str, str]] | None,
+    other_rows_keys: dict[str, frozenset[int]] | None,
     rating_keys: set[int] | None,
     in_sections: set[str] | None = None,
 ) -> Iterator[tuple[LibrarySection, Collection, str]]:
@@ -1060,7 +1070,8 @@ def _row_collections(
         for collection in plex.find_owned_collections(section, label):
             display = strip_marker(collection.title)
             claimed = (str(section.key), display) in (claimed_titles or set())
-            by_title = displays is None or (display in displays and not claimed)
+            theirs = _rating_key(collection) in (other_rows_keys or {}).get(str(section.key), ())
+            by_title = displays is None or (display in displays and not claimed and not theirs)
             # A key pointing at a name that is another row's and not this one's is a reused ratingKey.
             by_key = (
                 bool(rating_keys)
@@ -1079,13 +1090,14 @@ def reset_row_posters(
     dry_run: bool,
     failed: list[str],
     claimed_titles: set[tuple[str, str]] | None = None,
+    other_rows_keys: dict[str, frozenset[int]] | None = None,
     rating_keys: set[int] | None = None,
 ) -> list[str]:
     """Revert a row's collection(s) to Plex's own artwork — used when a row switches back to 'Plex
     default' after having had a custom poster. Cosmetic and privacy-neutral (the hiding label and
     promotion are untouched). Which collections is matched exactly as `remove_row_collections` matches
     them: ``displays`` (None = every collection under ``label``, a shared row's single membership), less
-    ``claimed_titles``, plus ``rating_keys``.
+    ``claimed_titles`` and ``other_rows_keys``, plus ``rating_keys``.
 
     One collection Plex will not reset does not stop the rest: it is logged and appended to the caller's
     ``failed`` as ``"library (error type and status)"``. Returns the library titles reset (or that would be).
@@ -1100,7 +1112,12 @@ def reset_row_posters(
         return []
     reset: list[str] = []
     for section, collection, display in _row_collections(
-        plex, label=label, displays=displays, claimed_titles=claimed_titles, rating_keys=rating_keys
+        plex,
+        label=label,
+        displays=displays,
+        claimed_titles=claimed_titles,
+        other_rows_keys=other_rows_keys,
+        rating_keys=rating_keys,
     ):
         if dry_run:
             logger.info("[dry-run] would reset poster on '{}' in '{}'", display, section.title)

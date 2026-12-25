@@ -330,7 +330,7 @@ def rows_titled_from(
     The clash test for every path that sets a row title. Two rows resolving to one template render to
     one title, and `delivery._find_this_rows_collection` matches a per-person row by title alone (they
     all share the `shortlist_<userslug>` label) — so the second row to deliver finds the first's
-    collection and overwrites its picks, `context_builder._delivered_keys` drops the ratingKey both now
+    collection and overwrites its picks, `context_builder.delivered_keys` drops the ratingKey both now
     claim, and removing either row deletes the collection the other is still using.
 
     Compares the EFFECTIVE template via `row_template`, never the `name` column, because for the

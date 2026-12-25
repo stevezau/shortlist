@@ -1931,3 +1931,76 @@ class TestSeasonalTitlesOutsideARun:
     def test_two_different_seasonal_names_have_different_title_keys(self):
         assert title_clashes.title_key("{season} picks") != title_clashes.title_key("{season} for you")
         assert title_clashes.title_key("{season} picks") != ""
+
+
+class TestACollectionAnotherRowRecordsIsNeverMatchedByTitle:
+    """Row B was renamed "Friday" to "Saturday", the rename failed on Plex, and row A was then added as
+    "Friday". The collection wearing "Friday" is still B's by the delivery ledger, whatever it is titled."""
+
+    MARK = row_marker(100)
+
+    def _setup(self, app_sessions, *, a_key: int | None = None):
+        _add_user(app_sessions, slug="sarah", account_id=100)
+        with app_sessions() as session:
+            session.add(Collection(slug="a", name="Friday", media="movie", name_template="Friday"))
+            session.add(Collection(slug="b", name="Saturday", media="movie", name_template="Saturday"))
+            session.add(Delivery(collection_slug="b", user_slug="sarah", library_key="1", rating_key=22))
+            if a_key is not None:
+                session.add(Delivery(collection_slug="a", user_slug="sarah", library_key="1", rating_key=a_key))
+            session.commit()
+        theirs = _collection("Friday" + self.MARK)
+        theirs.ratingKey = 22
+        owned = [theirs]
+        if a_key is not None:
+            mine = _collection("Friday" + self.MARK)
+            mine.ratingKey = a_key
+            owned.append(mine)
+        movies = _section("Movies", key="1")
+        movies.type = "movie"
+        return _plex([movies], {"shortlist_sarah": owned}), owned
+
+    def test_deleting_or_switching_off_the_new_row_leaves_it(self, app_sessions):
+        plex, _ = self._setup(app_sessions)
+
+        rec.reconcile_row_removal(_state(app_sessions, plex), slug="a", build="per_person", dry_run=False, removed=[])
+
+        plex.delete_owned_collection.assert_not_called()
+
+    def test_the_new_rows_own_recorded_collection_is_still_removed(self, app_sessions):
+        plex, (_theirs, mine) = self._setup(app_sessions, a_key=11)
+
+        rec.reconcile_row_removal(_state(app_sessions, plex), slug="a", build="per_person", dry_run=False, removed=[])
+
+        plex.delete_owned_collection.assert_called_once_with(mine)
+
+    def test_resetting_the_new_rows_poster_leaves_it(self, app_sessions):
+        plex, _ = self._setup(app_sessions)
+
+        rec._reconcile_poster_reset(_state(app_sessions, plex), slug="a", build="per_person", reset=[], failed=[])
+
+        plex.reset_poster.assert_not_called()
+
+    def test_renaming_the_new_row_leaves_it(self, app_sessions):
+        plex, (theirs,) = self._setup(app_sessions)
+
+        events = list(
+            rec.reconcile_row_rename_iter(
+                _state(app_sessions, plex), slug="a", new_template="Sunday", old_template="Friday"
+            )
+        )
+
+        theirs.editTitle.assert_not_called()
+        assert events == [{"done": True, "total": 0, "dry_run": False}]
+
+    def test_renaming_still_reaches_the_new_rows_own_collection(self, app_sessions):
+        plex, (theirs, mine) = self._setup(app_sessions, a_key=11)
+        plex.collections_titled.return_value = []
+
+        list(
+            rec.reconcile_row_rename_iter(
+                _state(app_sessions, plex), slug="a", new_template="Sunday", old_template="Friday"
+            )
+        )
+
+        mine.editTitle.assert_called_once_with("Sunday" + self.MARK)
+        theirs.editTitle.assert_not_called()

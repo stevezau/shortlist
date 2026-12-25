@@ -10,6 +10,7 @@ from unittest.mock import ANY, MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
+from shortlist.engine.clients.plextv import FilterWriteRefused
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Collection, Event, RestrictionSnapshotRow, Server, User
 from tests.shared_app import app_for
@@ -86,6 +87,8 @@ def fake_context(monkeypatch, client: TestClient) -> tuple[MagicMock, MagicMock]
             write_lock=threading.Lock(),
             clock=lambda: 0.0,
             sleep=lambda _s: None,
+            on_write=lambda _write: None,
+            flush_debt=MagicMock(),
         )
 
     monkeypatch.setattr(client.app.state.run_service, "build_context", build_context)
@@ -325,6 +328,46 @@ class TestUninstallSurvivesADepartedUser:
         assert body["filters_restored"] == 1, "sarah's restore must still have gone through"
         assert [f["user"] for f in body["filters_failed"]] == ["mike"]
         plex.delete_owned_collection.assert_called_once_with(ANY)
+
+    def test_a_refused_write_is_neither_audited_nor_flushed_through(self, client: TestClient, monkeypatch):
+        """A 422 stored nothing (the account gained a Plex restriction profile). Queued as unflushed it was the
+        newest write, so the flush picked it, was refused again, and Plex applied nobody's restored filter."""
+        _plex, plextv = fake_context(monkeypatch, client)
+        self._add_second_user(client, departed=False)
+        build = client.app.state.run_service.build_context
+
+        def flushing(*, dry_run: bool):
+            ctx = build(dry_run=dry_run)
+            ctx.config.filter_flush_gap_s = 1.0
+            return ctx
+
+        monkeypatch.setattr(client.app.state.run_service, "build_context", flushing)
+        theirs = {"filterMovies": "label!=Shortlist_sarah", "filterTelevision": ""}
+        live = {"filterMovies": "contentRating!=R|label!=Shortlist_mike", "filterTelevision": ""}
+        plextv.list_users.side_effect = lambda: [
+            SimpleNamespace(id=555000100, filters=dict(live)),
+            SimpleNamespace(id=555000200, filters=dict(theirs)),
+        ]
+        plextv.get_user.side_effect = lambda account_id: SimpleNamespace(
+            filters=dict(theirs if account_id == 555000200 else live)
+        )
+        sent: list[int] = []
+
+        def write(account_id, fields):
+            sent.append(account_id)
+            if account_id == 555000200:
+                raise FilterWriteRefused("HTTP 422")
+            live.update(fields)
+
+        plextv.update_user_filters.side_effect = write
+
+        body = client.post("/api/system/uninstall", json={"confirm": "UNINSTALL"}).json()
+
+        assert [f["user"] for f in body["filters_failed"]] == ["mike"]
+        assert sent == [555000100, 555000200, 555000100], "restore, refusal, then the flush through sarah"
+        with client.app.state.sessions() as session:
+            events = [e.message for e in session.query(Event).filter_by(scope="uninstall.user").all()]
+        assert [e["user"] for e in events] == ["sarah"]
 
     def test_a_write_plextv_accepted_but_we_could_not_verify_is_still_audited(self, client: TestClient, monkeypatch):
         """Rule 10. The read-back disagreeing means the PUT landed and the account's filters have

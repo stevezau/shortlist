@@ -946,6 +946,8 @@ def _collection_xml(
         # this object then goes to `/library/collections/<rk>`, which is why that route must exist.
         key=f"/library/collections/{collection.rating_key}/children",
         type="collection",
+        # Unique per collection and in every real listing (pms_collections_listing.json).
+        guid=f"collection://{collection.rating_key}",
         subtype=collection.subtype,
         title=collection.title,
         titleSort=collection.title_sort,
