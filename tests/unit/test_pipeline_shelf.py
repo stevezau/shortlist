@@ -255,7 +255,7 @@ class TestPlacement:
         }
 
     def test_undelivered_static_library_only_row_keeps_its_placement(self, ctx: EngineContext):
-        """INT-3: a STATIC-titled 'Library only' row that exists but got no picks this run keeps its
+        """A STATIC-titled 'Library only' row that exists but got no picks this run keeps its
         library-only placement — it must NOT fall to the everywhere-visible default and pop onto Home
         for that one run (the promote-phase fallback maps it to its spec by its stable title)."""
 

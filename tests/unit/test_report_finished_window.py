@@ -175,8 +175,7 @@ class TestFinishedNeverExceedsWatchedInAWindow:
     def test_a_weeks_finished_count_is_the_real_number_not_a_zero(self, sessions):
         """The subset assertions above all hold for a counter that returns 0 for everything.
 
-        Proven, not theorised: replacing `finished_by_week.get(week, 0)` with a literal `0` left the
-        whole suite green. `finished <= watched` is only half a test — this is the other half.
+        A counter that always returns 0 passes them, so assert the real count.
         """
         seed(sessions, tmdb_id=1, delivered_ago=20, watched_ago=18, finished_ago=17)
         seed(sessions, tmdb_id=2, delivered_ago=20, watched_ago=18, finished_ago=None)
@@ -477,8 +476,7 @@ class TestASharedRowIsNotLabelledWithAPersonalRowsLibrary:
     def test_the_library_is_cleared_when_a_shared_row_wins_the_outcome(self, sessions):
         """`engagement` renders `namer.label(row, library)`. A shared row is ONE collection and is not
         inside the personal row's library, so carrying the old value over prints a shared TV row under
-        a Movies heading. The clearing was commented but never tested — a mutation that kept the
-        personal library left the suite green.
+        a Movies heading, so the personal row's library must be cleared.
         """
         # A personal row in Movies, watched LATER...
         seed_movie(sessions, delivered_ago=20, watched_ago=1)

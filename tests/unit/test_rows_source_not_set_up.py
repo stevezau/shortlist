@@ -1,4 +1,4 @@
-"""A row whose only source is not set up is kept as it is, and the run names the source (F3841514)."""
+"""A row whose only source is not set up is kept as it is, and the run names the source."""
 
 from dataclasses import replace
 

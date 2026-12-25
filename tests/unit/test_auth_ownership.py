@@ -257,10 +257,9 @@ class TestTheRefusalNamesTheAccountPlexUsed:
 
 
 class TestASeededTokenNamesWhoMayClaimTheInstance:
-    """The gap the review named: on an UNCLAIMED instance the bar used to be "owns *a* Plex server",
-    so anyone running their own PMS could take a session, link their own machine id, and end up
-    owning an instance holding somebody else's live `PLEX_TOKEN`. When a working token IS seeded it
-    names exactly one account, so that becomes the bar instead."""
+    """On an unclaimed instance, owning some Plex server is not enough to claim it: anyone running their
+    own PMS could link their own machine id and end up owning an instance that holds somebody else's live
+    `PLEX_TOKEN`. A working seeded token names exactly one account, so that account is the bar."""
 
     USER = f"{PLEXTV}/api/v2/user"
 

@@ -52,7 +52,7 @@ class TestConnectionCards:
         plex = page.get_by_test_id("connection-plex")
         plex.get_by_role("button", name="Test").click()
         # Spelled out, not "PMS": the abbreviation is ours, and the owner reading this card has no
-        # reason to know it (audit finding, Sep 2026).
+        # reason to know it.
         expect(plex).to_contain_text(
             f"Connected to {FakePlexState.friendly_name} (Plex Media Server {FakePlexState.version})",
             timeout=LOAD,

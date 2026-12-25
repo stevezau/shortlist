@@ -1,4 +1,4 @@
-"""A title only Trakt found is checked against excluded genres with TMDB's genre names (F20a564a)."""
+"""A title only Trakt found is checked against excluded genres with TMDB's genre names."""
 
 from types import SimpleNamespace
 from unittest.mock import MagicMock

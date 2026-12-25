@@ -337,8 +337,8 @@ def test_the_default_rows_menu_offers_the_way_out(page: Page, app: ShortlistApp)
     an empty list means "everything is off", not "resurrect the default"."""
     # A LINK, not a button, in each card's "⋯" menu. "Remove from Plex" and "Delete" used to sit on the card
     # side by side with nothing saying which one loses the row's settings; the menu carries one honest
-    # "Remove or delete…" that opens the editor's danger section, where that difference is already written out
-    # (audit finding, Sep 2026). The delete itself is covered in
+    # "Remove or delete…" that opens the editor's danger section, where that difference is already written out.
+    # The delete itself is covered in
     # tests/integration/test_api_collections.py::TestCollectionsApi::test_the_default_row_can_be_deleted_like_any_other.
     app.api_ok("POST", "/api/collections", json={"name": "A second row", "build": "per_person"})
     rows = app.api("GET", "/api/collections").json()
