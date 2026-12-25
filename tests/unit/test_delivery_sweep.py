@@ -7,13 +7,13 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, call
 
 import pytest
-from loguru import logger
 
 from shortlist.engine import delivery
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.delivery import remove_row, row_marker, sweep_broken_rows
 from shortlist.engine.models import CollectionDiff, EngineConfig, MediaType, RowSpec, UserProfile, UserType
 from tests.conftest import make_profile
+from tests.log_support import captured_logs, captured_messages
 from tests.unit.delivery_support import _labelling_plex_mock, _section, deliver_rows, movies, picks, shows  # noqa: F401
 
 
@@ -157,12 +157,8 @@ class TestSweepBrokenRows:
         plex = self._plex(movies, shows, orphan)
         plex.matches_section.return_value = True
         plex.confirm_unlabelled.return_value = True
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="WARNING", format="{message}")
-        try:
+        with captured_messages() as lines:
             sweep_broken_rows(plex, engine_config, markers={"mike": row_marker(202)})
-        finally:
-            logger.remove(sink)
 
         assert any("[key 720684, subtype movie, 12 items, added 2026-12-13 12:12:22]" in line for line in lines)
 
@@ -376,13 +372,8 @@ class TestAnUnlabelledRowIsNeverLeftBehind:
         plex = self._plex(created)
         plex.stored_label.side_effect = RuntimeError("label write failed")
 
-        records: list = []
-        sink = logger.add(lambda message: records.append(message.record), level="ERROR")
-        try:
-            with pytest.raises(RuntimeError, match="label write failed"):
-                deliver_rows(plex, make_profile(), picks(), engine_config)
-        finally:
-            logger.remove(sink)
+        with captured_logs("ERROR") as records, pytest.raises(RuntimeError, match="label write failed"):
+            deliver_rows(plex, make_profile(), picks(), engine_config)
 
         left = [r for r in records if "could not delete it" in r["message"]]
         assert len(left) == 1, [r["message"] for r in records]

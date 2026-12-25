@@ -14,6 +14,7 @@ from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.delivery import render_row_name, row_marker
 from shortlist.engine.models import LABEL_PREFIX, EngineConfig, MediaType
 from tests.conftest import make_profile
+from tests.log_support import captured_messages
 from tests.plex_doubles import plex_client
 from tests.unit.delivery_support import _labelling_plex_mock, _section, deliver_rows, movies, picks, shows  # noqa: F401
 
@@ -59,14 +60,9 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     @staticmethod
     def _warnings(fn) -> str:
         """loguru sink — this codebase does not log through the stdlib, so `caplog` stays empty."""
-        from loguru import logger
 
-        seen: list[str] = []
-        sink = logger.add(seen.append, level="WARNING")
-        try:
+        with captured_messages() as seen:
             fn()
-        finally:
-            logger.remove(sink)
         return "".join(seen)
 
     @staticmethod
@@ -221,14 +217,9 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         plex.create_collection.return_value = helper
         plex.stored_label.side_effect = BadRequest("(500) internal_server_error; http://pms/x")
         plex.delete_owned_collection.side_effect = BadRequest("(500) internal_server_error; http://pms/y")
-        from loguru import logger
 
-        seen: list[str] = []
-        sink = logger.add(seen.append, level="ERROR")
-        try:
+        with captured_messages("ERROR") as seen:
             self._rename(plex, self._refused_row(profile), "New", profile, movies)
-        finally:
-            logger.remove(sink)
 
         assert "5555" in "".join(seen)
         assert "no one else can see it" not in "".join(seen)

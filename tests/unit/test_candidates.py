@@ -29,6 +29,7 @@ from shortlist.engine.curator.base import parse_web_titles, try_parse_web_titles
 from shortlist.engine.models import MAX_ROW_SIZE, MediaType, Seed
 from shortlist.engine.web_guidance import Guidance
 from tests.conftest import make_candidate
+from tests.log_support import captured_messages
 from tests.unit.candidates_support import (
     DictCache,
     FakeCurator,
@@ -36,17 +37,13 @@ from tests.unit.candidates_support import (
     FakeSnippetSearch,
     NativeCurator,
     TextCurator,
+    _DictCache,
     extracted,
     make_result,
     quiet_tmdb,
     seed,
     web_profile,
 )
-from tests.unit.log_support import captured_messages
-
-# test_web_search_outage.py imports these two from here under these names.
-_DictCache = DictCache
-_NonNativeCurator = TextCurator
 
 
 class _FakeTrakt:

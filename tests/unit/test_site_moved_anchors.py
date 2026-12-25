@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.test_docs_links import DOCS, _anchors
+from tests.unit.docs_support import DOCS, _anchors
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
 

@@ -6,105 +6,21 @@ makes the common night cheap. The danger is the opposite of a slow sync: a cache
 the WRONG set, which no user-visible symptom would announce.
 """
 
+# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
+
 from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
-from loguru import logger
 
 from shortlist.engine.clients.plex_pms import WatchedRead
 from shortlist.engine.models import MediaType, WatchedItem
-from shortlist.server.db.models import User, WatchedTitle, WatchSyncState
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
-from shortlist.server.services.on_server import OnServer
+from shortlist.server.db.models import WatchedTitle, WatchSyncState
 from shortlist.server.services.watch_cache import WatchCache
-from tests.db_helpers import disposing_engine
-
-SECTION = "1"
-
-
-@pytest.fixture
-def sessions(tmp_path: Path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        yield make_session_factory(engine)
-
-
-@pytest.fixture
-def user_id(sessions):
-    with sessions() as session:
-        user = User(username="sarah", slug="sarah", plex_account_id=1, user_type="shared", enabled=True)
-        session.add(user)
-        session.commit()
-        return user.id
-
-
-def profile():
-    return SimpleNamespace(username="sarah", slug="sarah")
-
-
-_SAME_AS_TMDB = object()
-
-
-def watched(title: str, *, tmdb_id: int, days_ago: float = 1, rating_key=_SAME_AS_TMDB) -> WatchedItem:
-    """A watched title. `rating_key=None` really means none — the default mirrors tmdb_id."""
-    return WatchedItem(
-        title=title,
-        media_type=MediaType.MOVIE,
-        watched_at=datetime.now(UTC) - timedelta(days=days_ago),
-        tmdb_id=tmdb_id,
-        rating_key=tmdb_id if rating_key is _SAME_AS_TMDB else rating_key,
-    )
-
-
-def sync(
-    cache,
-    sessions,
-    user_id,
-    items,
-    *,
-    reconcile=False,
-    section=SECTION,
-    covers_window=True,
-    library="",
-    on_server=None,
-    capture=None,
-):
-    """Run one section sync against a reader that returns `items`.
-
-    `capture` collects one entry per read made, so a test can count them.
-
-    `covers_window` is the reader's claim that it saw the whole library. The cache deletes only after a
-    read that makes it; pass False to model a truncated walk.
-
-    A healthy PMS is this with its defaults: an un-watched title is simply absent from the next call. Whether
-    the real `PlexClient.watched_titles` claims coverage only when it has it is covered against real HTTP in
-    `test_clients_watched.py::TestWatchedWindowCoverage`.
-    """
-
-    def read():
-        if capture is not None:
-            capture.append("read")
-        return WatchedRead(items=list(items), covers_window=covers_window)
-
-    with sessions() as session:
-        outcome = cache.sync_section(
-            session,
-            profile(),
-            user_id,
-            section,
-            MediaType.MOVIE,
-            read,
-            library=library,
-            reconcile=reconcile,
-            on_server=on_server,
-        )
-        session.commit()
-    return outcome
+from tests.log_support import captured_messages
+from tests.unit.watch_cache_support import SECTION, profile, server_with, sessions, sync, user_id, watched  # noqa: F401
 
 
 class TestCorrectness:
@@ -981,11 +897,6 @@ class TestAShowWhoseWatchedEpisodesWereDeleted:
         assert asked == [], "a falling count is not a newly marked series"
 
 
-def server_with(*tmdb_ids: int, placeholders: tuple[int, ...] = ()) -> OnServer:
-    """What the server holds: these titles as real items, and these rating keys as Agregarr placeholders."""
-    return OnServer(titles=frozenset(tmdb_ids), placeholders=frozenset(placeholders))
-
-
 class TestADeadLibraryKeepsWatchesOfTitlesGoneFromTheServer:
     """A removed library's rows are swept, but a watch of a title that exists nowhere else as a real item
     stays: it may be an Agregarr placeholder now, and a forgotten watch has it recommended again (#226)."""
@@ -1248,9 +1159,7 @@ class TestAWatchSurvivesTheTitleLeaving:
         sync(cache, sessions, user_id, cached)
         now_watched = [cached[3], *[watched(f"New{n}", tmdb_id=100 + n) for n in range(10)]]
         reads: list = []
-        messages: list[str] = []
-        sink = logger.add(lambda m: messages.append(str(m)), level="WARNING")
-        try:
+        with captured_messages() as messages:
             sync(
                 cache,
                 sessions,
@@ -1260,8 +1169,6 @@ class TestAWatchSurvivesTheTitleLeaving:
                 capture=reads,
                 on_server=server_with(1, 2, 3, 4),
             )
-        finally:
-            logger.remove(sink)
 
         assert len(reads) <= 2
         assert not [m for m in messages if "keeping them" in m]

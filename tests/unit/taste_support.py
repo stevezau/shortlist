@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 from shortlist.engine.context import EngineContext
+from shortlist.engine.history import RatingsPolicy
 from shortlist.engine.models import EngineConfig, MediaType, RowSpec, WatchedItem
 from shortlist.engine.rows import RowPolicy, _rating_key_resolver
 from tests.conftest import MemorySnapshotStore, make_profile
@@ -124,3 +125,6 @@ def _policy(*, sources=("llm_web",), favourite_count=4, older_count=0, **cfg):
 
 def _row(**kw) -> RowSpec:
     return RowSpec(slug="r", name_template="R", size=5, **kw)
+
+
+TRUSTED = RatingsPolicy(threshold=2, trusted=True)

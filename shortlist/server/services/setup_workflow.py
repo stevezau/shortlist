@@ -83,14 +83,17 @@ def _linked(session: Session) -> bool:
 def read_setup_libraries(session: Session, secrets) -> LibraryRead:
     """Ask Plex whether it has a movie or show library. A network call: never make it under the write lock.
 
-    Its titles, keys and failure details stay inside this service.
+    Its titles, keys and failure details stay inside this service. Ends ``session``'s transaction before calling
+    Plex, so its connection is not held for the read: the caller must have nothing staged on it.
     """
     connection = _connection(session)
     if not _linked(session):
         return LibraryRead(connection)
     store = SettingsStore(session, secrets)
     try:
-        plex = PlexClient(str(store.get("plex.url") or ""), str(store.get("plex.token") or ""))
+        url, token = str(store.get("plex.url") or ""), str(store.get("plex.token") or "")
+        session.commit()
+        plex = PlexClient(url, token)
         return LibraryRead(connection, found=bool(plex.sections()))  # movie and show libraries only
     except Exception as e:
         # The class name only: a transport failure's text can contain a tokened URL.

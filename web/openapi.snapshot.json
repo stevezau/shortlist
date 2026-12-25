@@ -1069,6 +1069,60 @@
         "title": "ClearedOut",
         "type": "object"
       },
+      "ClientRegistrationOut": {
+        "additionalProperties": true,
+        "description": "The public client that was registered (RFC 7591).",
+        "properties": {
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_id_issued_at": {
+            "title": "Client Id Issued At",
+            "type": "integer"
+          },
+          "client_name": {
+            "title": "Client Name",
+            "type": "string"
+          },
+          "grant_types": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Grant Types",
+            "type": "array"
+          },
+          "redirect_uris": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Redirect Uris",
+            "type": "array"
+          },
+          "response_types": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Response Types",
+            "type": "array"
+          },
+          "token_endpoint_auth_method": {
+            "title": "Token Endpoint Auth Method",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "client_name",
+          "redirect_uris",
+          "grant_types",
+          "response_types",
+          "token_endpoint_auth_method",
+          "client_id_issued_at"
+        ],
+        "title": "ClientRegistrationOut",
+        "type": "object"
+      },
       "CollectionCountOut": {
         "additionalProperties": true,
         "properties": {
@@ -1127,7 +1181,8 @@
         "additionalProperties": false,
         "properties": {
           "ai_instructions": {
-            "$ref": "#/components/schemas/AiInstructionsIn"
+            "$ref": "#/components/schemas/AiInstructionsIn",
+            "description": "What AI web search should look for on this row."
           },
           "audience": {
             "default": "everyone",
@@ -1140,6 +1195,7 @@
             "type": "string"
           },
           "audience_user_ids": {
+            "description": "The people a subset row is for, as ids from GET /api/users.",
             "items": {
               "type": "integer"
             },
@@ -1172,6 +1228,7 @@
             "type": "string"
           },
           "candidate_sources": {
+            "description": "Where this row's candidates come from. Empty inherits the global candidates.sources.",
             "items": {
               "type": "string"
             },
@@ -1197,6 +1254,7 @@
           },
           "defer_rename": {
             "default": false,
+            "description": "PATCH only: save a new name_template without renaming the row's collections on Plex.",
             "title": "Defer Rename",
             "type": "boolean"
           },
@@ -1209,11 +1267,13 @@
           },
           "dry_run": {
             "default": false,
+            "description": "PATCH only: preview what the edit would do to Plex and write nothing.",
             "title": "Dry Run",
             "type": "boolean"
           },
           "enabled": {
             "default": true,
+            "description": "Whether the row is active.",
             "title": "Enabled",
             "type": "boolean"
           },
@@ -1226,6 +1286,7 @@
           },
           "fallback_name": {
             "default": "",
+            "description": "What to call this row for someone whose name can't be filled in. Empty means the row is not built for them.",
             "maxLength": 255,
             "title": "Fallback Name",
             "type": "string"
@@ -1241,12 +1302,14 @@
                 "type": "null"
               }
             ],
+            "description": "How many long-time favourites the AI web search also draws on; null inherits recommendations.favourite_count.",
             "title": "Favourite Count"
           },
           "hub_anchor": {
             "additionalProperties": {
               "$ref": "#/components/schemas/HubAnchorIn"
             },
+            "description": "Where the row sits on each library's Recommended shelf, keyed by Plex section key. Empty is the top of the shelf.",
             "title": "Hub Anchor",
             "type": "object"
           },
@@ -1261,9 +1324,11 @@
                 "type": "null"
               }
             ],
+            "description": "How long the row waits to rebuild while its person has watched nothing; 0 never waits. Null inherits recommendations.idle_hold_days.",
             "title": "Idle Hold Days"
           },
           "library_keys": {
+            "description": "Plex library keys the row builds in. Empty means every library of its media type.",
             "items": {
               "type": "string"
             },
@@ -1281,6 +1346,7 @@
                 "type": "null"
               }
             ],
+            "description": "Longest title in minutes (a show's episode runtime); null is no limit.",
             "title": "Max Runtime"
           },
           "max_seeds": {
@@ -1294,6 +1360,7 @@
                 "type": "null"
               }
             ],
+            "description": "How many watched titles the row is built from; null inherits recommendations.max_seeds.",
             "title": "Max Seeds"
           },
           "max_year": {
@@ -1307,6 +1374,7 @@
                 "type": "null"
               }
             ],
+            "description": "Latest release year; null is no limit.",
             "title": "Max Year"
           },
           "media": {
@@ -1331,10 +1399,12 @@
                 "type": "null"
               }
             ],
+            "description": "Lowest TMDB rating; null is no limit.",
             "title": "Min Rating"
           },
           "min_watchers": {
             "default": 2,
+            "description": "On a shared row, how many different people must have watched a title before that watch can shape the row.",
             "minimum": 2.0,
             "title": "Min Watchers",
             "type": "integer"
@@ -1350,9 +1420,11 @@
                 "type": "null"
               }
             ],
+            "description": "Earliest release year; null is no limit.",
             "title": "Min Year"
           },
           "name": {
+            "description": "The row's name. It is also the collection title unless name_template is set.",
             "maxLength": 255,
             "minLength": 1,
             "title": "Name",
@@ -1360,6 +1432,7 @@
           },
           "name_template": {
             "default": "",
+            "description": "The collection title; takes {user}, {library_name}, {top_seed} and the season or theme placeholders. Empty uses name.",
             "title": "Name Template",
             "type": "string"
           },
@@ -1374,6 +1447,7 @@
                 "type": "null"
               }
             ],
+            "description": "How many older watches the AI web search also draws on; null inherits recommendations.older_count.",
             "title": "Older Count"
           },
           "pick_order": {
@@ -1392,6 +1466,7 @@
           },
           "pin_top": {
             "default": false,
+            "description": "Legacy: the engine ignores it. Use hub_anchor to place the row.",
             "title": "Pin Top",
             "type": "boolean"
           },
@@ -1420,7 +1495,8 @@
             "type": "string"
           },
           "poster": {
-            "$ref": "#/components/schemas/PosterIn"
+            "$ref": "#/components/schemas/PosterIn",
+            "description": "The row's custom poster."
           },
           "recency": {
             "anyOf": [
@@ -1433,6 +1509,7 @@
                 "type": "null"
               }
             ],
+            "description": "How much release date counts when ranking: -1 leans older, 0 ignores age, 1 leans newer. Null inherits recommendations.recency.",
             "title": "Recency"
           },
           "recent_count": {
@@ -1446,6 +1523,7 @@
                 "type": "null"
               }
             ],
+            "description": "How many recent watches the AI web search draws on; null inherits recommendations.recent_count.",
             "title": "Recent Count"
           },
           "refresh_days": {
@@ -1459,6 +1537,7 @@
                 "type": "null"
               }
             ],
+            "description": "How often the row is rebuilt, in days; 0 freezes it. Null inherits recommendations.refresh_days.",
             "title": "Refresh Days"
           },
           "refresh_share": {
@@ -1499,6 +1578,7 @@
                 "type": "null"
               }
             ],
+            "description": "Fewest people who must want a title for it to auto-send; null inherits requests.auto_min_demand.",
             "title": "Req Auto Min Demand"
           },
           "req_auto_min_rating": {
@@ -1512,6 +1592,7 @@
                 "type": "null"
               }
             ],
+            "description": "Lowest rating for a title to auto-send; null inherits requests.auto_min_rating.",
             "title": "Req Auto Min Rating"
           },
           "req_auto_send": {
@@ -1523,6 +1604,7 @@
                 "type": "null"
               }
             ],
+            "description": "Whether this row's requests are sent without approval; null inherits requests.auto_send.",
             "title": "Req Auto Send"
           },
           "req_auto_user_tag": {
@@ -1534,6 +1616,7 @@
                 "type": "null"
               }
             ],
+            "description": "Tag this row's Sonarr/Radarr requests with the wanting person's slug; null inherits the global requests.auto_user_tag.",
             "title": "Req Auto User Tag"
           },
           "req_language_mode": {
@@ -1546,6 +1629,7 @@
                 "type": "null"
               }
             ],
+            "description": "How this row treats a title's original language when requesting: 'any' (one bar for everything), 'prefer' (other languages need a higher rating to auto-send), or 'only' (never request another language); null inherits the global requests.language_mode.",
             "enum": [
               "any",
               "prefer",
@@ -1565,6 +1649,7 @@
                 "type": "null"
               }
             ],
+            "description": "The most titles this row may request in one run; null allows up to requests.max_per_run.",
             "title": "Req Max Per Row"
           },
           "req_max_year": {
@@ -1578,6 +1663,7 @@
                 "type": "null"
               }
             ],
+            "description": "Latest release year this row requests; null inherits requests.max_year.",
             "title": "Req Max Year"
           },
           "req_min_demand": {
@@ -1590,6 +1676,7 @@
                 "type": "null"
               }
             ],
+            "description": "Fewest people who must want a title before this row requests it; null inherits requests.min_demand.",
             "title": "Req Min Demand"
           },
           "req_min_rating": {
@@ -1603,6 +1690,7 @@
                 "type": "null"
               }
             ],
+            "description": "Lowest rating for a title this row requests; null inherits requests.min_rating.",
             "title": "Req Min Rating"
           },
           "req_min_rating_other": {
@@ -1616,6 +1704,7 @@
                 "type": "null"
               }
             ],
+            "description": "Rating another language must reach for this row to auto-send it. Null uses the global requests.min_rating_other. If that is also unset, the row uses its own req_min_rating plus 1.5.",
             "title": "Req Min Rating Other"
           },
           "req_min_votes": {
@@ -1628,6 +1717,7 @@
                 "type": "null"
               }
             ],
+            "description": "Fewest rating votes for a title this row requests; null inherits requests.min_votes.",
             "title": "Req Min Votes"
           },
           "req_min_year": {
@@ -1641,6 +1731,7 @@
                 "type": "null"
               }
             ],
+            "description": "Earliest release year this row requests; null inherits requests.min_year.",
             "title": "Req Min Year"
           },
           "req_preferred_languages": {
@@ -1656,6 +1747,7 @@
                 "type": "null"
               }
             ],
+            "description": "ISO 639-1 codes this row treats as preferred; null inherits the global requests.preferred_languages. An empty list is a row that cleared its languages.",
             "title": "Req Preferred Languages"
           },
           "req_radarr_quality_profile_id": {
@@ -1668,6 +1760,7 @@
                 "type": "null"
               }
             ],
+            "description": "Radarr quality profile for this row's requests; null inherits the global one.",
             "title": "Req Radarr Quality Profile Id"
           },
           "req_radarr_root_folder": {
@@ -1680,6 +1773,7 @@
                 "type": "null"
               }
             ],
+            "description": "Radarr root folder for this row's requests; null inherits the global one.",
             "title": "Req Radarr Root Folder"
           },
           "req_season_count": {
@@ -1693,6 +1787,7 @@
                 "type": "null"
               }
             ],
+            "description": "How many seasons 'firstSeason'/'lastSeason' take for this row's requests; null inherits the global requests.season_count.",
             "title": "Req Season Count"
           },
           "req_skip_library_keys": {
@@ -1708,6 +1803,7 @@
                 "type": "null"
               }
             ],
+            "description": "Keys of this row's libraries it does not request titles for; null or empty requests for all of them. A library added to Plex later is on by default.",
             "title": "Req Skip Library Keys"
           },
           "req_sonarr_monitor": {
@@ -1720,6 +1816,7 @@
                 "type": "null"
               }
             ],
+            "description": "How much of a show Sonarr monitors for this row's requests (Sonarr's Add Series 'Monitor' choice); null inherits the global requests.sonarr.monitor.",
             "enum": [
               "all",
               "firstSeason",
@@ -1740,6 +1837,7 @@
                 "type": "null"
               }
             ],
+            "description": "Sonarr quality profile for this row's requests; null inherits the global one.",
             "title": "Req Sonarr Quality Profile Id"
           },
           "req_sonarr_root_folder": {
@@ -1752,32 +1850,38 @@
                 "type": "null"
               }
             ],
+            "description": "Sonarr root folder for this row's requests; null inherits the global one.",
             "title": "Req Sonarr Root Folder"
           },
           "request_tag": {
             "default": "",
+            "description": "Tag added to titles requested through this row.",
             "maxLength": 64,
             "title": "Request Tag",
             "type": "string"
           },
           "requests_early_refresh": {
             "default": true,
+            "description": "Requests rows only: rebuild soon after one of its requests arrives on Plex.",
             "title": "Requests Early Refresh",
             "type": "boolean"
           },
           "requests_row": {
             "default": false,
+            "description": "Make this a 'Your requests' row: what each person asked for that is now on Plex and unwatched.",
             "title": "Requests Row",
             "type": "boolean"
           },
           "requests_tag_pattern": {
             "default": "",
+            "description": "Requests rows only: the Radarr/Sonarr tag pattern that credits a person, with {username} or {name} in it.",
             "maxLength": 128,
             "title": "Requests Tag Pattern",
             "type": "string"
           },
           "requests_window_days": {
             "default": 90,
+            "description": "Requests rows only: drop titles that arrived more than this many days ago. 0 keeps them until watched.",
             "maximum": 3650.0,
             "minimum": 0.0,
             "title": "Requests Window Days",
@@ -1785,11 +1889,13 @@
           },
           "rewatch": {
             "default": false,
+            "description": "Lead the row with titles the person has already finished.",
             "title": "Rewatch",
             "type": "boolean"
           },
           "rewatch_cooldown_days": {
             "default": 30,
+            "description": "Rewatch rows only: leave out titles finished within this many days. 0 is no cooldown.",
             "maximum": 365.0,
             "minimum": 0.0,
             "title": "Rewatch Cooldown Days",
@@ -1797,6 +1903,7 @@
           },
           "schedule": {
             "default": "30 3 * * *",
+            "description": "This row's own run schedule, as a 5-field cron. Empty means it never runs on a schedule.",
             "maxLength": 64,
             "title": "Schedule",
             "type": "string"
@@ -1827,6 +1934,7 @@
           },
           "seed_window": {
             "default": 1,
+            "description": "How many recent watches the row cycles between, one per day. 1 is always the most recent.",
             "maximum": 20.0,
             "minimum": 1.0,
             "title": "Seed Window",
@@ -1842,6 +1950,7 @@
           },
           "size": {
             "default": 15,
+            "description": "How many titles the row holds in each library.",
             "maximum": 40.0,
             "minimum": 5.0,
             "title": "Size",
@@ -1849,6 +1958,7 @@
           },
           "sort_order": {
             "default": 0,
+            "description": "The row's place in your Rows order, lowest first.",
             "title": "Sort Order",
             "type": "integer"
           },
@@ -1907,6 +2017,7 @@
           },
           "unstarted_only": {
             "default": false,
+            "description": "Shows only: leave out every series the person has started.",
             "title": "Unstarted Only",
             "type": "boolean"
           },
@@ -1921,10 +2032,12 @@
                 "type": "null"
               }
             ],
+            "description": "The largest share of the row that may be already watched, 0 to 1; null inherits recommendations.watched_pct.",
             "title": "Watched Pct"
           },
           "watchlist_row": {
             "default": false,
+            "description": "Make this a 'From your watchlist' row: each person's own watchlist titles that are in the library and unwatched.",
             "title": "Watchlist Row",
             "type": "boolean"
           }
@@ -2087,17 +2200,6 @@
               }
             ],
             "title": "Last Delivered At"
-          },
-          "last_run_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Run Id"
           },
           "library_keys": {
             "items": {
@@ -2628,7 +2730,7 @@
             "description": "Where the row is in its calendar today; null for a row that follows no season."
           },
           "seasons": {
-            "description": "Seasons this row follows, in calendar order. Empty means not seasonal.",
+            "description": "Seasons this row follows (see GET /api/seasons). Empty means it is not seasonal.",
             "items": {
               "type": "string"
             },
@@ -2758,7 +2860,6 @@
           "id",
           "slug",
           "name",
-          "last_run_id",
           "last_delivered_at",
           "preview_titles",
           "build",
@@ -2936,7 +3037,7 @@
       },
       "ConnectionTestOut": {
         "additionalProperties": true,
-        "description": "`message` is plain English either way: the success line, or a redacted failure.",
+        "description": "`message` is plain English either way: the success line, or a redacted failure the screens show as sent.",
         "properties": {
           "message": {
             "title": "Message",
@@ -3829,6 +3930,20 @@
             ],
             "title": "Run Id"
           },
+          "unchecked": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unchecked"
+          },
           "unhideable": {
             "additionalProperties": {
               "items": {
@@ -3874,7 +3989,8 @@
           "unhideable",
           "unhideable_measured",
           "unhideable_run_id",
-          "unhideable_measured_at"
+          "unhideable_measured_at",
+          "unchecked"
         ],
         "title": "EnforcementOut",
         "type": "object"
@@ -5481,11 +5597,6 @@
             "title": "Owner Account Id",
             "type": "integer"
           },
-          "plex_pass": {
-            "default": false,
-            "title": "Plex Pass",
-            "type": "boolean"
-          },
           "plex_url": {
             "title": "Plex Url",
             "type": "string"
@@ -5493,11 +5604,6 @@
           "server_name": {
             "default": "",
             "title": "Server Name",
-            "type": "string"
-          },
-          "version": {
-            "default": "",
-            "title": "Version",
             "type": "string"
           }
         },
@@ -7640,6 +7746,22 @@
             ],
             "title": "Row Slug"
           },
+          "sent_via": {
+            "anyOf": [
+              {
+                "enum": [
+                  "radarr",
+                  "sonarr",
+                  "overseerr"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent Via"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -7872,6 +7994,11 @@
             "title": "History",
             "type": "array"
           },
+          "muted": {
+            "description": "They muted this row, so no new theme is written for them.",
+            "title": "Muted",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -7919,6 +8046,7 @@
         "required": [
           "user_id",
           "name",
+          "muted",
           "current",
           "next",
           "started_at",
@@ -9210,6 +9338,17 @@
             "title": "Row Title",
             "type": "string"
           },
+          "shareable_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shareable Error"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -9220,6 +9359,7 @@
           "row_title",
           "status",
           "error",
+          "shareable_error",
           "reason",
           "duration_ms",
           "llm_tokens",
@@ -9436,6 +9576,17 @@
             "title": "Rows Considered",
             "type": "object"
           },
+          "shareable_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shareable Error"
+          },
           "slug": {
             "title": "Slug",
             "type": "string"
@@ -9455,6 +9606,7 @@
           "slug",
           "status",
           "error",
+          "shareable_error",
           "reason",
           "duration_ms",
           "llm_tokens",
@@ -10040,6 +10192,10 @@
             "title": "Tags",
             "type": "array"
           },
+          "today": {
+            "title": "Today",
+            "type": "string"
+          },
           "used_by": {
             "items": {
               "$ref": "#/components/schemas/UsedByOut"
@@ -10057,6 +10213,7 @@
           "rule",
           "rule_label",
           "next_dates",
+          "today",
           "lead_days",
           "after_days",
           "preset",
@@ -17396,7 +17553,7 @@
     },
     "/api/runs/{run_id}/cancel": {
       "post": {
-        "description": "Ask the in-flight run to stop. It finishes the person it is on, then stops, and still merges the share\nfilters and promotes every row delivered so far. It sends no requests to Radarr, Sonarr or Overseerr\nfrom then on.\n\nAsking twice succeeds. Answers 409 only when this server is not executing that run.",
+        "description": "Ask the in-flight run to stop. It finishes the person it is on, then stops, and still merges the share\nfilters and promotes every row delivered so far. It sends no requests to Radarr, Sonarr or Overseerr\nfrom then on.\n\nAsking twice succeeds. A queued run is cancelled at once. Answers 409 only when the run is neither queued\nnor executing on this server.",
         "operationId": "cancel_run_api_runs__run_id__cancel_post",
         "parameters": [
           {
@@ -19856,7 +20013,7 @@
     },
     "/api/system/logs": {
       "get": {
-        "description": "The rotating log file, parsed and filtered, so a problem can be diagnosed without `docker logs`.\n\nEvery line is redacted before it leaves the server.",
+        "description": "The rotating log file, parsed and filtered, so a problem can be diagnosed without `docker logs`.\n\nEvery line is redacted before it leaves the server. `context` also keeps that many lines either side of\neach match, taken from INFO and louder.",
         "operationId": "logs_api_system_logs_get",
         "parameters": [
           {
@@ -19889,6 +20046,18 @@
               "maximum": 5000,
               "minimum": 1,
               "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "context",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 20,
+              "minimum": 0,
+              "title": "Context",
               "type": "integer"
             }
           }
@@ -21607,9 +21776,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Register Assistant Oauth Register Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ClientRegistrationOut"
                 }
               }
             },
