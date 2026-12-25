@@ -42,13 +42,12 @@ def _ctx(
     return ctx
 
 
-def _trailer_only_ctx(answer, **kw) -> MagicMock:
+def _trailer_only_ctx(answer) -> MagicMock:
     """Film 10 (key 100) and show 20 (key 200) are held only as trailers."""
     return _ctx(
         section_index={"1": {10: 100}, "2": {20: 200}},
         guids={"1": {100: f"plex://movie/{HEX['film']}"}, "2": {200: f"plex://show/{HEX['show']}"}},
         answer=answer,
-        **kw,
     )
 
 
@@ -157,8 +156,7 @@ class TestReadDiscoverWatched:
             RuntimeError(f"failed: {_LEAKY_URL}"),
         ],
     )
-    def test_a_failed_read_is_empty_and_the_warning_names_no_credential(self, error, capsys):
-
+    def test_a_failed_read_is_empty_and_the_warning_names_no_credential(self, error):
         with captured_messages() as messages:
             ctx = _trailer_only_ctx(error)
             found = read_discover_watched(ctx, [MOVIES, SHOWS])
