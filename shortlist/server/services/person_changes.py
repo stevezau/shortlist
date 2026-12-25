@@ -9,7 +9,8 @@ from loguru import logger
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from shortlist.server.db.models import Event, User
+from shortlist.server.db.models import User
+from shortlist.server.services.audit import add_audit
 from shortlist.server.services.context_builder import ON_SERVER
 
 
@@ -206,7 +207,7 @@ def _log_person_changes(session: Session, mutation: PersonMutation) -> None:
 
     def log(user_id: int, slug: str, field: str, before, after, **extra) -> None:
         message = {"user_id": user_id, "slug": slug, "field": field, "before": before, "after": after, **extra}
-        session.add(Event(scope="users.update", level="info", message=message))
+        add_audit(session, "users.update", "info", **message)
 
     for user_id, slug, account_id in mutation.released:
         log(user_id, slug, "seerr_user_id", account_id, 0, released_for=mutation.slug)

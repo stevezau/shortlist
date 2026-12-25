@@ -24,7 +24,6 @@ from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
     CollectionAudience,
     CollectionUserOverride,
-    Event,
     PickRow,
     RequestCandidate,
     RestrictionSnapshotRow,
@@ -45,6 +44,7 @@ from shortlist.server.db.models import (
 from shortlist.server.prefs import blocked_entries
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import jobs, report_service
+from shortlist.server.services.audit import add_audit
 from shortlist.server.services.delivery_snapshots import utc
 from shortlist.server.services.history_mix import NotFoundError, row_history_mix
 from shortlist.server.settings_store import SettingsStore
@@ -922,18 +922,14 @@ async def remove_departed_user(user_id: int, request: Request) -> dict:
         picks, runs = deleted[PickRow], deleted[RunUser]
         user.removed_at = datetime.now(UTC)
         user.enabled = False
-        session.add(
-            Event(
-                scope="user.removed",
-                level="warning",
-                message={
-                    "user": user.username,
-                    "slug": user.slug,
-                    "picks_deleted": picks,
-                    "runs_deleted": runs,
-                    "at": datetime.now(UTC).isoformat(),
-                },
-            )
+        add_audit(
+            session,
+            "user.removed",
+            "warning",
+            user=user.username,
+            slug=user.slug,
+            picks_deleted=picks,
+            runs_deleted=runs,
         )
         session.commit()
         logger.warning("{} removed by the owner — {} picks and {} run rows dropped", user.username, picks, runs)
