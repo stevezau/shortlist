@@ -25,6 +25,13 @@ export function StepTmdb({ data, update }: StepProps) {
   const tmdbId = useId();
   const urlId = useId();
   const keyId = useId();
+  // Open on arrival when already connected, then the owner's to open and close: tied to the flag, it would
+  // shut while they type and take a failure message with it.
+  const [tautulliOpen, setTautulliOpen] = useState(() => data.history_source === "tautulli");
+  // The badge claims the details on screen work, so editing either one withdraws it.
+  const unverifyTautulli = () => {
+    if (data.history_source === "tautulli") update({ history_source: "plex" });
+  };
 
   // Re-entering this step (Back/Next) remounts it, so seed the fields from what's already saved,
   // once, when settings arrive. Keys come back redacted as "•••••" — that's what shows, and the
@@ -62,9 +69,7 @@ export function StepTmdb({ data, update }: StepProps) {
       });
       return api.testConnection("tautulli");
     },
-    onSuccess: (result) => {
-      if (result.ok) update({ history_source: "tautulli" });
-    },
+    onSuccess: (result) => update({ history_source: result.ok ? "tautulli" : "plex" }),
   });
 
   return (
@@ -144,9 +149,12 @@ export function StepTmdb({ data, update }: StepProps) {
         )}
       </div>
 
-      {/* Optional, so it costs one line until someone opens it. Open by default when already
-          connected, so a returning owner sees what is saved. */}
-      <details className="group rounded-xl border bg-card" open={data.history_source === "tautulli" || undefined}>
+      {/* Optional, so it costs one line until someone opens it. */}
+      <details
+        className="group rounded-xl border bg-card"
+        open={tautulliOpen}
+        onToggle={(event) => setTautulliOpen(event.currentTarget.open)}
+      >
         <summary className="cursor-pointer px-5 py-3 text-sm font-medium text-muted-foreground">
           Use Tautulli for display names (optional)
         </summary>
@@ -159,7 +167,10 @@ export function StepTmdb({ data, update }: StepProps) {
             <Input
               id={urlId}
               value={url}
-              onChange={(event) => setUrl(event.target.value)}
+              onChange={(event) => {
+                setUrl(event.target.value);
+                unverifyTautulli();
+              }}
               placeholder="http://localhost:8181"
               autoComplete="off"
             />
@@ -170,7 +181,10 @@ export function StepTmdb({ data, update }: StepProps) {
               id={keyId}
               type="password"
               value={apiKey}
-              onChange={(event) => setApiKey(event.target.value)}
+              onChange={(event) => {
+                setApiKey(event.target.value);
+                unverifyTautulli();
+              }}
               autoComplete="off"
             />
             <p className="text-sm text-muted-foreground">
