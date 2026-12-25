@@ -72,7 +72,7 @@ class TestSavedErrorsCarryNoCredential:
         report = SimpleNamespace(users=[])
         spec = RowSpec(slug="popular", name_template="Popular", size=5, shared=True)
 
-        user, agg = rows_mod._run_shared(ctx, spec, [], {}, {}, {}, report)
+        user, agg = rows_mod.run_shared(ctx, spec, [], {}, {}, {}, report)
 
         assert agg is None
         assert user.error.startswith("ConnectionError: GET ")

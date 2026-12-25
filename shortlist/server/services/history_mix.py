@@ -9,10 +9,10 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.history import derive_seeds, ratings_policy
 from shortlist.engine.models import MediaType, RowSpec, Seed, UserProfile
-from shortlist.engine.rows import _media_filter, seed_cycle_offset, wide_taste_applies
+from shortlist.engine.rows import media_filter, seed_cycle_offset, wide_taste_applies
 from shortlist.engine.taste import HistoryMix, history_mix
 from shortlist.server.db.models import Collection, CollectionUserOverride, User
-from shortlist.server.services.context_builder import ContextBuilder, _dislike_threshold
+from shortlist.server.services.context_builder import ContextBuilder, dislike_threshold
 from shortlist.server.settings_store import SettingsStore
 
 
@@ -95,8 +95,8 @@ def row_history_mix(
         favourites = older = 0
 
     profile = profile_for(session, user_id)
-    history = _media_filter(profile.history, row.media)
-    threshold = _dislike_threshold(store) if store.get("recommendations.use_plex_ratings") else None
+    history = media_filter(profile.history, row.media)
+    threshold = dislike_threshold(store) if store.get("recommendations.use_plex_ratings") else None
     # Trust is judged over everything they rated, as `rows.py` does for a run.
     ratings = ratings_policy([*profile.history, *profile.played_earlier], threshold)
     window = int(row.seed_window or 1)

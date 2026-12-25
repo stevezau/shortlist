@@ -806,7 +806,7 @@ class RowSpec:
         return bool(self.seasons) and self.season is None
 
     @property
-    def _effective_friends_placement(self) -> str:
+    def effective_friends_placement(self) -> str:
         """Resolved friends placement: explicit override, or inherit from owner placement."""
         return self.placement_friends if self.placement_friends is not None else self.placement
 
@@ -818,7 +818,7 @@ class RowSpec:
     @property
     def show_friends_home(self) -> bool:
         """Each friend sees their OWN row on their Home screen (Plex `promotedToSharedHome`)."""
-        return self._effective_friends_placement in ("both", "home")
+        return self.effective_friends_placement in ("both", "home")
 
     @property
     def show_owner_library(self) -> bool:
@@ -835,7 +835,7 @@ class RowSpec:
         everyone else's), but the OWNER has no share filter to hang an exclude on, so turning this on
         also puts every friend's row on the owner's shelf. Plex limitation, surfaced in the UI.
         """
-        return self._effective_friends_placement in ("both", "library")
+        return self.effective_friends_placement in ("both", "library")
 
     @property
     def show_library(self) -> bool:

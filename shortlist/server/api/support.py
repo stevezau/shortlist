@@ -502,7 +502,7 @@ def health(request: Request) -> dict:
         # ONE handshake for the whole strip. `PlexClient` connects in its constructor, so building a
         # client per probe meant two handshakes here and roughly seven across the bundle — against a
         # server the page may already be reporting as slow. Timed around the CONSTRUCTION, because
-        # that is the round trip; reading `_server.version` afterwards is a cached attribute and
+        # that is the round trip; reading `version` afterwards is a cached attribute and
         # always measured ~0ms, so the strip claimed "0ms" on a PMS that took the full 8s timeout.
         started = datetime.now(UTC)
         plex, plex_error = None, None
@@ -541,8 +541,7 @@ def _probe_plex(client, error: str | None, elapsed_ms: int, address: str) -> tup
         return False, f"unreachable after {elapsed_ms}ms at {address}: {error}"
     if client is None:
         return False, "not connected"
-    version = getattr(client._server, "version", "?")
-    return True, f"{version} · {elapsed_ms}ms"
+    return True, f"{client.version} · {elapsed_ms}ms"
 
 
 def _probe_libraries(client, error: str | None) -> tuple[bool, str]:
