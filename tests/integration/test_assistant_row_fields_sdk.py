@@ -6,9 +6,10 @@ from copy import deepcopy
 
 import pytest
 
+from shortlist.server.assistant.operation_models import AssistantChange
 from shortlist.server.catalogs.templates import ROW_FIELD_DEFINITIONS
 from shortlist.server.db.models import Collection, CollectionAudience
-from tests.integration.test_assistant_mcp_tool_matrix import (
+from tests.integration.assistant_wire_support import (
     _apply,
     _approve_owner_change,
     _wait_for_operation,
@@ -238,7 +239,7 @@ def test_sdk_each_row_field_persists_with_compatible_dependencies_and_null_reset
         assert app.state.matrix_provider_calls == []
 
 
-def test_sdk_row_invalid_dependencies_and_owner_only_controls_are_atomic(tmp_path, monkeypatch):
+def test_sdk_row_invalid_dependencies_and_owner_only_controls_store_no_plan(tmp_path, monkeypatch):
     with _wire_app(tmp_path, monkeypatch) as (wire, app, _state), wire.persistent():
         created = _save(
             wire,
@@ -247,24 +248,27 @@ def test_sdk_row_invalid_dependencies_and_owner_only_controls_are_atomic(tmp_pat
             "row-controls-create",
         )
         row_id = created["result"]["row_id"]
-        before = _call(wire, "shortlist_get_row", {"id": row_id})
-        for values in (
-            {"id": 999},
-            {"slug": "reassign-identity"},
-            {"defer_rename": True},
-            {"dry_run": True},
-            {"poster_upload": "arbitrary-bytes"},
-            {"size": 41},
-            {"min_year": 2025, "max_year": 1990},
-            {"unstarted_only": True},
-            {"rewatch": True, "requests_row": True},
-            {"theme_mode": "explore"},
-            {"req_preferred_languages": ["not-a-language"]},
-            {"candidate_sources": ["unregistered-source"]},
-            {"ai_paused": "true"},
+        with app.state.sessions() as session:
+            stored_before = session.query(AssistantChange).count()
+        for values, refusal in (
+            ({"id": 999}, {"message": "unknown row fields: ['id']"}),
+            ({"slug": "reassign-identity"}, {"message": "unknown row fields: ['slug']"}),
+            ({"defer_rename": True}, {"message": "unknown row fields: ['defer_rename']"}),
+            ({"dry_run": True}, {"message": "unknown row fields: ['dry_run']"}),
+            ({"poster_upload": "arbitrary-bytes"}, {"message": "unknown row fields: ['poster_upload']"}),
+            ({"size": 41}, {"code": "invalid_selection"}),
+            ({"min_year": 2025, "max_year": 1990}, {"code": "invalid_selection"}),
+            ({"unstarted_only": True}, {"code": "invalid_selection"}),
+            ({"rewatch": True, "requests_row": True}, {"code": "invalid_selection"}),
+            ({"theme_mode": "explore"}, {"code": "invalid_selection"}),
+            ({"req_preferred_languages": ["not-a-language"]}, {"code": "invalid_selection"}),
+            ({"candidate_sources": ["unregistered-source"]}, {"code": "invalid_selection"}),
+            ({"ai_paused": "true"}, {"message": "ai_paused must be a boolean"}),
         ):
             wire.expect_error(
-                "shortlist_plan_row", {"action": "update", "row_id": row_id, "values": {"sort_order": 55, **values}}
+                "shortlist_plan_row",
+                {"action": "update", "row_id": row_id, "values": {"sort_order": 55, **values}},
+                **refusal,
             )
-        after = _call(wire, "shortlist_get_row", {"id": row_id})
-        assert after == before
+        with app.state.sessions() as session:
+            assert session.query(AssistantChange).count() == stored_before, "a refused plan was stored"
