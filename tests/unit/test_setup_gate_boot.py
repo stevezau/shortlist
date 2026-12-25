@@ -1,4 +1,5 @@
-"""Boot the real app and drive the auth gates over HTTP, in each of the three claim states.
+"""Boot the real app and drive the auth gates over HTTP, on an instance with no server linked yet:
+empty, or seeded with a secret. The linked (claimed) state is booted in `test_api_auth_setup.py`.
 
 Unit-level auth tests fake `app.state`; these boot `create_app` so the wiring — which state each
 router is in, whether a seeded secret counts, whether the token ever leaves — is exercised for
@@ -9,6 +10,8 @@ from __future__ import annotations
 
 import logging
 import stat
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -23,7 +26,6 @@ from shortlist.server.main import (
     _AccessNoiseFilter,
     _instance_secret,
     _recover_from_previous_process,
-    create_app,
 )
 from shortlist.server.services import jobs
 from shortlist.server.settings_store import SettingsStore
@@ -32,29 +34,14 @@ from tests.shared_app import app_for
 pytestmark = pytest.mark.integration
 
 
-def _client(tmp_path: Path, **env) -> TestClient:
-    app = app_for(tmp_path)
-    with TestClient(app) as client:
-        client._env = env
-        yield_client = client
-    return yield_client
-
-
-def _app(tmp_path: Path, **env):
+@contextmanager
+def _booted(config_dir: Path, **env: str) -> Iterator[TestClient]:
     """A booted app with `env` seeded on first boot (the ENV_SEEDS path)."""
-    import os
-
-    app = create_app(config_dir=tmp_path)
-    # Seeding happens in the lifespan from os.environ; set them for the startup, then clear.
-    for key, value in env.items():
-        os.environ[key] = value
-    try:
-        client = TestClient(app)
-        client.__enter__()
-    finally:
-        for key in env:
-            os.environ.pop(key, None)
-    return client
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        for key, value in env.items():
+            monkeypatch.setenv(key, value)
+        with TestClient(app_for(config_dir)) as client:
+            yield client
 
 
 class TestASeededTautulliKeyClosesTheGate:
@@ -64,44 +51,35 @@ class TestASeededTautulliKeyClosesTheGate:
     """
 
     def test_an_instance_seeded_with_only_a_tautulli_key_demands_a_login(self, tmp_path: Path):
-        client = _app(tmp_path, TAUTULLI_URL="http://taut", TAUTULLI_APIKEY="secret-key")
-        try:
+        with _booted(tmp_path, TAUTULLI_URL="http://taut", TAUTULLI_APIKEY="secret-key") as client:
             session = client.get("/api/auth/session").json()
             assert session["login_required"] is True, "a seeded secret must require a sign-in"
-        finally:
-            client.__exit__(None, None, None)
 
     def test_the_settings_routes_are_owner_only_even_before_a_server_is_linked(self, tmp_path: Path):
-        client = _app(tmp_path, TAUTULLI_URL="http://taut", TAUTULLI_APIKEY="secret-key")
-        try:
+        with _booted(tmp_path, TAUTULLI_URL="http://taut", TAUTULLI_APIKEY="secret-key") as client:
             # No session: the connection-test endpoint that would exfiltrate the key is refused
             # outright — settings is never open, claimed or not.
             r = client.post("/api/settings/test/tautulli", headers={CSRF_HEADER: "1"})
-            assert r.status_code in (401, 403), r.text
-        finally:
-            client.__exit__(None, None, None)
+            assert r.status_code == 401, r.text
 
 
 class TestALostSecretKeyKeepsTheGateClosed:
     def test_an_unreadable_seeded_secret_still_demands_a_login(self, tmp_path: Path):
         """A restore without secret.key leaves credentials nothing can decrypt. That must not be a 500, and
         it must not read as "nothing to protect"."""
-        _app(tmp_path, TAUTULLI_APIKEY="secret-key").__exit__(None, None, None)
+        with _booted(tmp_path, TAUTULLI_APIKEY="secret-key"):
+            pass
         (tmp_path / "secret.key").unlink()
-        client = _app(tmp_path)
-        try:
+        with _booted(tmp_path) as client:
             session = client.get("/api/auth/session")
 
             assert session.status_code == 200, session.text
             assert session.json()["login_required"] is True
-        finally:
-            client.__exit__(None, None, None)
 
 
 class TestATrulyEmptyInstanceOpensTheWizard:
     def test_no_secret_no_server_means_no_login_required(self, tmp_path: Path):
-        client = _app(tmp_path)
-        try:
+        with _booted(tmp_path) as client:
             assert client.get("/api/auth/session").json()["login_required"] is False
             # ...the wizard RENDERS without a session: GET /state is open.
             assert client.get("/api/setup/state").status_code == 200
@@ -109,8 +87,6 @@ class TestATrulyEmptyInstanceOpensTheWizard:
             # settings is never open.
             assert client.put("/api/setup/state", json={"step": 3}, headers={CSRF_HEADER: "1"}).status_code == 401
             assert client.get("/api/settings").status_code == 401
-        finally:
-            client.__exit__(None, None, None)
 
 
 class TestAccessNoiseFilter:
@@ -167,8 +143,7 @@ class TestTheSigningSecretFile:
 class TestANonAsciiApiToken:
     def test_it_is_refused_like_any_wrong_token(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         """`hmac.compare_digest` raises on non-ASCII text, which made this a 500 that skipped the limiter."""
-        client = _app(tmp_path)
-        try:
+        with _booted(tmp_path) as client:
             with client.app.state.sessions() as session:
                 session.add(Server(name="s", url="http://plex", machine_id="m", token_enc="x", owner_account_id=1))
                 SettingsStore(session, client.app.state.secrets).set(auth.API_TOKEN_KEY, "shl_the-real-token")
@@ -180,8 +155,6 @@ class TestANonAsciiApiToken:
 
             assert response.status_code == 401, response.text
             assert len(failures) == 1
-        finally:
-            client.__exit__(None, None, None)
 
 
 class TestTheConsistencyPassAfterACrash:
@@ -191,8 +164,7 @@ class TestTheConsistencyPassAfterACrash:
         def refuse(*args: object, **kwargs: object) -> None:
             raise RuntimeError("database is locked")
 
-        client = _app(tmp_path)
-        try:
+        with _booted(tmp_path) as client:
             monkeypatch.setattr(jobs, "enqueue", refuse)
             lines: list[str] = []
             sink = logger.add(lines.append, format="{level} {message}")
@@ -203,5 +175,3 @@ class TestTheConsistencyPassAfterACrash:
 
             assert any(line.startswith("ERROR") and "was not queued" in line for line in lines), lines
             assert not any("queued a privacy sync" in line for line in lines), lines
-        finally:
-            client.__exit__(None, None, None)

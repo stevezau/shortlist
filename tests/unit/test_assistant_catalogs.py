@@ -115,7 +115,7 @@ def test_internal_range_remains_strict_and_public_range_preserves_extensions() -
 
 
 def test_generated_frontend_row_templates_are_current() -> None:
-    generated = Path("web/src/lib/row-templates.generated.ts")
+    generated = Path(__file__).resolve().parents[2] / "web/src/lib/row-templates.generated.ts"
 
     assert generated.read_text() == render_row_templates_typescript()
 
