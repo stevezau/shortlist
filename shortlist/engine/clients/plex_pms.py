@@ -3024,9 +3024,7 @@ class PlexClient:
         # refuses stamps for every person in every library, so unguarded this is one line per person
         # per library every night. The count and newest are those of the read that logged it.
         rejected.warn(self._warned_future_stamps, str(section_key), f"section {section_key}")
-        return WatchedRead(
-            items=items, covers_window=read_whole_library, dropped_keys=frozenset(dropped_keys)
-        )
+        return WatchedRead(items=items, covers_window=read_whole_library, dropped_keys=frozenset(dropped_keys))
 
     def _dates_from_episodes(
         self,
