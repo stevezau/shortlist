@@ -20,7 +20,7 @@ from shortlist.engine.clients.search import SNIPPET_MAX_CHARS
 from shortlist.engine.history import distinct_recent
 from shortlist.engine.models import UserProfile, title_with_year
 from shortlist.engine.taste import NO_HISTORY_LINE, RECENT_TITLES_MAX, TastePrompt, recent_list_text
-from shortlist.engine.web_guidance import BUILTIN, Guidance, render_owner_text
+from shortlist.engine.web_guidance import BUILTIN, Guidance, Lean, render_owner_text
 
 
 class ThreadLocalTokenCounts:
@@ -250,19 +250,23 @@ def web_system_prompt(backend: str, *, k: int, year: int, guidance: Guidance | N
     return _web_system(_PROMPT_FOR_BACKEND.get(backend, _WEB), k=k, year=year, guidance=guidance)
 
 
-def builtin_guidance(backend: str, *, k: int, year: int) -> str:
+def _builtin_guide(backend: str, lean: Lean) -> str:
+    # Only the native prompt names release years; on the others this finds nothing to swap.
+    return _PROMPT_FOR_BACKEND.get(backend, _WEB).guide.replace(_RELEASE_GUIDE["newer"], _RELEASE_GUIDE[lean])
+
+
+def builtin_guidance(backend: str, *, k: int, year: int, lean: Lean = "newer") -> str:
     """The built-in guidance passage an owner's text would replace, for showing in Settings."""
-    return _PROMPT_FOR_BACKEND.get(backend, _WEB).guide.format(k=k, year=year, last_year=year - 1).strip()
+    return _builtin_guide(backend, lean).format(k=k, year=year, last_year=year - 1).strip()
 
 
-def builtin_template(backend: str) -> str:
+def builtin_template(backend: str, *, lean: Lean = "newer") -> str:
     """The built-in guidance as owner text, for Settings' "Write your own" to start from.
 
     The placeholders stay unfilled (``{k}`` written as ``{count}``), so an owner who edits a word of it keeps
     a prompt whose years still move with the calendar, and ``render_owner_text`` of it is ``builtin_guidance``.
     """
-    guide = _PROMPT_FOR_BACKEND.get(backend, _WEB).guide
-    return guide.format(k="{count}", year="{year}", last_year="{last_year}").strip()
+    return _builtin_guide(backend, lean).format(k="{count}", year="{year}", last_year="{last_year}").strip()
 
 
 def build_web_prompt(
