@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
  *
  * Every mutation reports failure through this, so a refused run, a rejected mute and a failed
  * user toggle all read the same way — and none of them can fail silently and leave the
- * UI asserting a state the server rejected.
+ * UI asserting a state the server rejected. It also serves a failed read that only has room for a line.
  */
 export function MutationAlert({
   error,

@@ -457,11 +457,11 @@ describe("RecommendationsSection", () => {
     );
   });
 
-  it("says so, with a Retry, when the built-in instructions won't load", async () => {
+  it("says so, with a Try again, when the built-in instructions won't load", async () => {
     previewWebPrompt.mockRejectedValue(new Error("boom"));
     renderSection({ "llm_web.instructions": "", "candidates.sources": ["llm_web"] });
     expect(await screen.findByText("Couldn't load Shortlist's default instructions.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
   it("keeps the textarea, focused, when the owner clears it", async () => {

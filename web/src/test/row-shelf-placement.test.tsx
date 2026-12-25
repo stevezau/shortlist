@@ -321,3 +321,20 @@ describe("RowShelfPlacement", () => {
     expect(latest.value).toEqual({ "2": { enabled: false } }); // the ref guard keeps Top from coming back
   });
 });
+
+describe("RowShelfPlacement when a library's collections can't be read", () => {
+  it("says so and reads them again on Try again", async () => {
+    getLibraries.mockResolvedValue([{ key: "2", title: "TV Shows", type: "show" }]);
+    listCollections.mockResolvedValue([]);
+    getLibraryCollections.mockReset();
+    getLibraryCollections
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValue([{ title: "New Series", on_shelf: true }]);
+    renderControl({ "2": { anchor: "New Series", before: false } });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load this library’s collections.");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByRole("option", { name: "New Series" })).toBeInTheDocument();
+  });
+});

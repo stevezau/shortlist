@@ -707,7 +707,7 @@ function AiInstructionsDefault({
             <div role="alert" className="flex flex-wrap items-center gap-3">
               <p className="text-sm text-destructive-text">Couldn&apos;t load Shortlist&apos;s default instructions.</p>
               <Button type="button" variant="outline" size="sm" onClick={() => void builtin.refetch()}>
-                Retry
+                Try again
               </Button>
             </div>
           ) : builtin.isPending ? (
