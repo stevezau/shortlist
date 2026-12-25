@@ -140,6 +140,20 @@ class PeopleAdapter:
                 locks.enter_context(target_lock(row_id, body.person_id))
             yield
 
+    @staticmethod
+    def _override_mutations(session, body: PeopleIntent) -> list:
+        return [
+            prepare_person_row_override_in_session(
+                session,
+                body.person_id,
+                override.row_id,
+                RowOverridePatch.model_validate(
+                    override.model_dump(mode="json", exclude={"row_id", "up_next_theme_id"}, exclude_unset=True)
+                ),
+            )
+            for override in body.row_overrides
+        ]
+
     def _up_next(self, session, body: PeopleIntent):
         selections = []
         for override in body.row_overrides:
@@ -164,17 +178,7 @@ class PeopleAdapter:
 
         body = PeopleIntent.model_validate(intent)
         person_mutation = prepare_person_in_session(session, body.person_id, body.patch)
-        override_mutations = [
-            prepare_person_row_override_in_session(
-                session,
-                body.person_id,
-                override.row_id,
-                RowOverridePatch.model_validate(
-                    override.model_dump(mode="json", exclude={"row_id", "up_next_theme_id"}, exclude_unset=True)
-                ),
-            )
-            for override in body.row_overrides
-        ]
+        override_mutations = self._override_mutations(session, body)
         selections = self._up_next(session, body)
         # Person-wide changes can affect any row they receive. Share-management changes also change
         # whether this person sees other people's rows, so every extant row belongs in the contract.
@@ -256,17 +260,7 @@ class PeopleAdapter:
     def apply(self, session, intent: dict) -> DomainResult:
         body = PeopleIntent.model_validate(intent)
         person_mutation = prepare_person_in_session(session, body.person_id, body.patch)
-        override_mutations = [
-            prepare_person_row_override_in_session(
-                session,
-                body.person_id,
-                override.row_id,
-                RowOverridePatch.model_validate(
-                    override.model_dump(mode="json", exclude={"row_id", "up_next_theme_id"}, exclude_unset=True)
-                ),
-            )
-            for override in body.row_overrides
-        ]
+        override_mutations = self._override_mutations(session, body)
         apply_person_in_session(session, person_mutation)
         for mutation in override_mutations:
             apply_person_row_override_in_session(session, mutation)
