@@ -36,6 +36,9 @@ account's filter is written the moment it is seen; runs and jobs stay separate.
   cancelled it; shared rows are not resumed. The boot `privacy.sync`
   runs to its end before the resume run starts; a failed pass stays queued and the run is resumed anyway. A resumed run is never
   resumed again, or a crash loop would re-curate the whole server each time.
+- An interrupted run without `promotion_finished` in its stats (`EngineContext.on_promoted`) also queues one
+  `run.promote` for the people it delivered to: merge every filter, check it, then promote, as `user.restore` does.
+  Shared rows wait for the next run.
 - `converge_phase` runs after promotion, over the Shortlist collections promotion did not reach. The owner has no share
   filter, so their Home is the one surface an exclude cannot cover: it clears `promotedToOwnHome` on everything except
   the owner's own row and shared rows set to show on Home. It takes a paused person's rows and switched-off shared rows
