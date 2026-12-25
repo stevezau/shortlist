@@ -113,6 +113,14 @@ class TestAuthBoundary:
         assert r.status_code == 403
         assert CSRF_HEADER in r.json()["detail"]
 
+    def test_a_delete_requires_the_csrf_header_too(self, client: TestClient):
+        del client.headers[CSRF_HEADER]
+
+        r = client.delete("/api/system/api-token")
+
+        assert r.status_code == 403
+        assert CSRF_HEADER in r.json()["detail"]
+
     def test_health_is_the_only_unauthenticated_system_route(self, client: TestClient):
         """`/api/system` is the router with uninstall, the debug bundle and the API token on it.
 

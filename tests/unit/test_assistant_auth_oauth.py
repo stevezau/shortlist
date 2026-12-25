@@ -145,6 +145,25 @@ def test_code_is_one_use_and_tokens_are_bound_to_grant_client_resource_and_issue
         assert service.verify_access_token(tokens.access_token, now=NOW) is not None
 
 
+def test_two_redemptions_that_both_loaded_a_code_can_consume_it_only_once(tmp_path) -> None:
+    with _service(tmp_path) as service:
+        grant = find_grant_for_client(service.repository, "public-client")
+        code = authorize(
+            service,
+            owner_account_id=42,
+            grant_id=grant.grant_id,
+            client_id="public-client",
+            redirect_uri=REDIRECT,
+            scopes={Capability.INSTANCE_READ.value},
+            verifier="x" * 64,
+        )
+        first = service.repository.get_authorization_code(code)
+        second = service.repository.get_authorization_code(code)
+
+        assert service.repository.consume_authorization_code(first.id, now=NOW)
+        assert not service.repository.consume_authorization_code(second.id, now=NOW)
+
+
 def test_code_is_refused_for_the_wrong_verifier_redirect_or_resource(tmp_path) -> None:
     with _service(tmp_path) as service:
         grant = find_grant_for_client(service.repository, "public-client")

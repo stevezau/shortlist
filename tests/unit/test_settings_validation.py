@@ -85,6 +85,11 @@ class TestAValueSentBackUnchanged:
         with pytest.raises(HTTPException):
             validate_values({"row.size": 15.0 if stored != 15.0 else "15"}, stored={"row.size": stored})
 
+    @pytest.mark.parametrize(("key", "stored", "sent"), [("row.size", 15, 15.0), ("paused_all", True, 1)])
+    def test_a_value_that_only_compares_equal_to_the_stored_one_is_still_checked(self, key, stored, sent):
+        with pytest.raises(HTTPException):
+            validate_values({key: sent}, stored={key: stored})
+
     def test_a_save_echoing_a_stored_bad_value_goes_through(self, tmp_path, seeded_sessions):
         with seeded_sessions() as session:
             SettingsStore(session, SecretBox(tmp_path)).set("rows.manage_shelf_order", "false")
