@@ -693,8 +693,8 @@ export function visibleSettings(
   if (!rowSources(input, ctx).includes("llm_web")) {
     shown.delete("recent_count");
     shown.delete("history_mix");
+    shown.delete("ai_instructions");
   }
-  if (!rowSources(input, ctx).includes("llm_web")) shown.delete("ai_instructions");
   // The API refuses it on a movies-only row.
   if (input.media === "movie") shown.delete("unstarted_only");
   // `effective_refresh_days` forces nightly and `effective_idle_hold_days` forces no hold here.
