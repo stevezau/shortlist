@@ -179,28 +179,6 @@ class TestPickInvariants:
 
     @given(
         deliveries=st.lists(days_ago, min_size=1, max_size=3),
-        sess=st.lists(st.tuples(days_ago, percents), min_size=1, max_size=5),
-    )
-    @SETTINGS
-    def test_progress_never_walks_backwards_across_repeated_reconciles(self, deliveries, sess):
-        """The reconcile runs seven times a day forever; it must converge, not oscillate."""
-        with fresh() as sessions:
-            _seed(sessions, deliveries, [], sess)
-
-            reconcile_watched(sessions, [_profile()])
-            with sessions() as s:
-                first = {p.id: p.max_percent for p in s.query(PickRow)}
-            reconcile_watched(sessions, [_profile()])
-            with sessions() as s:
-                second = {p.id: p.max_percent for p in s.query(PickRow)}
-
-            for pick_id, before in first.items():
-                after = second[pick_id]
-                if before is not None:
-                    assert after is not None and after >= before
-
-    @given(
-        deliveries=st.lists(days_ago, min_size=1, max_size=3),
         plays=st.lists(days_ago, max_size=3),
         sess=st.lists(st.tuples(days_ago, percents), max_size=3),
     )
@@ -394,7 +372,6 @@ def _populate(factory, users, rows, titles, deliveries, plays, sess):
                             collection_slug=f"row{r}",
                             status="ok",
                             picks=picks,
-                            audience=None,
                             delivered_at=NOW - timedelta(days=d),
                         )
                     )

@@ -5,7 +5,8 @@ from __future__ import annotations
 from shortlist.engine.models import RowSpec
 from shortlist.engine.rows import row_recipe
 from shortlist.engine.web_guidance import BUILTIN, AiInstructions
-from tests.unit.taste_support import _NativeCurator, make_policy
+from tests.unit.candidates_support import NativeCurator
+from tests.unit.taste_support import make_policy
 
 
 class TestNothingChangesWithoutInstructions:
@@ -49,7 +50,7 @@ class TestTheRowsGuidanceReachesItsGather:
     def test_a_rows_instructions_are_what_its_web_search_is_handed(self):
         """The wiring from a row to its gather: `pools_for` -> `_gather_pool` -> `gather_candidates`. Drop
         any link and the row's search silently runs on the built-in prompt."""
-        curator = _NativeCurator()
+        curator = NativeCurator()
         policy = make_policy(sources=["llm_web"], cfg_overrides={"web_search_provider": "native"}, curator=curator)
         spec = RowSpec(slug="r", name_template="R", size=5, ai_instructions=AiInstructions("add", "No kids films."))
         policy.specs = [spec]
@@ -57,7 +58,8 @@ class TestTheRowsGuidanceReachesItsGather:
         policy.pools_for(spec)
 
         assert not policy.effective_guidance(spec).is_builtin
-        assert curator.guidance_seen == [policy.effective_guidance(spec)]
+        assert [call["guidance"] for call in curator.calls] == [policy.effective_guidance(spec)]
+        assert curator.complete_calls == 0, "native search never asks for a plain completion"
 
 
 class TestARowsRecentReleasesReachesTheProvidersSearch:

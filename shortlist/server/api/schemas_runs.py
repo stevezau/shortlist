@@ -341,6 +341,8 @@ class ReportRequestsOut(PassthroughModel):
     sent: int
     pending: int
     watched_after_sent: int  # requests that paid off: asked for, then watched
+    #: Titles sent long enough ago to judge that nobody has watched since.
+    old_unwatched: int
 
 
 class TrendPointOut(PassthroughModel):

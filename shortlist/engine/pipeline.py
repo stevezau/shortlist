@@ -2508,7 +2508,7 @@ def _anchor_of(entry: HubAnchor) -> tuple[str, str]:
 
 
 def _shelf_sequence(
-    rows_here: list,
+    rows_here: list[RowSpec],
     key: str,
     keys_by_slug: dict[str, set[int]],
     section_title: str,
@@ -2734,7 +2734,7 @@ def _apply_placement(ctx: EngineContext, report: RunReport, section, sequence: l
         if not result.skipped and (result.moved or result.repositioned):
             report.hub_orderings.append(result.record(section.title))
     except Exception as e:
-        cause, moves = (e.__cause__, e.repositioned) if isinstance(e, ShelfWriteError) else (e, None)
+        cause, moves = (e.__cause__ or e, e.repositioned) if isinstance(e, ShelfWriteError) else (e, None)
         logger.warning("{}: hub ordering failed ({}) — left Plex's order", section.title, describe_error(cause))
         # A raise can land MID-SEQUENCE: some hubs moved, the rest not. Recorded, because the events
         # feed otherwise says the run touched no shelf at all (plex-safety rule 10).

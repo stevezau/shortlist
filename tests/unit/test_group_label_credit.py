@@ -23,7 +23,6 @@ from shortlist.engine.privacy import (
     verified_row_groups,
 )
 from tests.conftest import make_profile, plextv_user
-from tests.unit.pipeline_support import ctx  # noqa: F401
 from tests.unit.privacy_support import (
     coded_row,
     codes,
@@ -89,7 +88,7 @@ class TestOwnCodeExcludesComeOut:
 class TestAfterAnUninstall:
     """Group excludes hide rows. After an uninstall there are none, and the owner was told their filters are back."""
 
-    def _sync(self, ctx: EngineContext, mock_plextv, *, uninstalled: bool, rows: dict) -> list[int]:  # noqa: F811
+    def _sync(self, ctx: EngineContext, mock_plextv, *, uninstalled: bool, rows: dict) -> list[int]:
         ctx.config.group_labels = True
         ctx.config.uninstalled = uninstalled
         ctx.group_codes = {100: 5}
@@ -102,17 +101,17 @@ class TestAfterAnUninstall:
 
         return [call.args[0] for call in mock_plextv.update_user_filters.call_args_list]
 
-    def test_an_empty_server_is_left_as_the_uninstall_restored_it(self, ctx: EngineContext, mock_plextv):  # noqa: F811
+    def test_an_empty_server_is_left_as_the_uninstall_restored_it(self, ctx: EngineContext, mock_plextv):
         assert self._sync(ctx, mock_plextv, uninstalled=True, rows={}) == []
 
     def test_without_an_uninstall_every_account_still_gets_its_group_excludes(
         self,
-        ctx: EngineContext,  # noqa: F811
+        ctx: EngineContext,
         mock_plextv,
     ):
         assert self._sync(ctx, mock_plextv, uninstalled=False, rows={}) == [100]
 
-    def test_a_row_an_uninstall_left_behind_is_still_hidden(self, ctx: EngineContext, mock_plextv):  # noqa: F811
+    def test_a_row_an_uninstall_left_behind_is_still_hidden(self, ctx: EngineContext, mock_plextv):
         rows = {"ann": OwnedRow(label="Shortlist_ann", rating_keys=[1])}
 
         assert self._sync(ctx, mock_plextv, uninstalled=True, rows=rows) == [100]
@@ -121,7 +120,7 @@ class TestAfterAnUninstall:
         assert enforced_excludes(fields["filterMovies"]) >= {x.casefold() for x in group_excludes(5)}
 
 
-def _credited(ctx: EngineContext, user, rows):  # noqa: F811
+def _credited(ctx: EngineContext, user, rows):
     """What the pipeline's share-filter writers pass as `row_groups` for this account."""
     return verified_row_groups(
         rows,
@@ -131,41 +130,41 @@ def _credited(ctx: EngineContext, user, rows):  # noqa: F811
 
 
 class TestCreditNeedsAServerRecord:
-    def _credit(self, ctx: EngineContext, verified: int | None):  # noqa: F811
+    def _credit(self, ctx: EngineContext, verified: int | None):
         ctx.group_codes = {100: 5}
         user = make_profile("sarah", account_id=100)
         ctx.group_verified = {} if verified is None else {100: verified}
         rows = {"shortlist_ann": [coded_row(9)]}
         return _credited(ctx, user, rows)
 
-    def test_a_record_for_the_current_code_credits(self, ctx: EngineContext):  # noqa: F811
+    def test_a_record_for_the_current_code_credits(self, ctx: EngineContext):
         assert self._credit(ctx, 5) == {"shortlist_ann": [coded_row(9)]}
 
-    def test_no_record_credits_nothing(self, ctx: EngineContext):  # noqa: F811
+    def test_no_record_credits_nothing(self, ctx: EngineContext):
         assert self._credit(ctx, None) == {}
 
-    def test_a_record_for_an_older_code_credits_nothing(self, ctx: EngineContext):  # noqa: F811
+    def test_a_record_for_an_older_code_credits_nothing(self, ctx: EngineContext):
         assert self._credit(ctx, 4) == {}
 
-    def test_an_account_with_no_code_is_credited_on_a_pair_record(self, ctx: EngineContext):  # noqa: F811
+    def test_an_account_with_no_code_is_credited_on_a_pair_record(self, ctx: EngineContext):
         ctx.group_codes = {}
         ctx.group_verified = {100: PAIR_CODE}
         rows = {"shortlist_ann": [coded_row(9)]}
         assert _credited(ctx, make_profile("sarah", account_id=100), rows) == rows
 
-    def test_a_record_for_a_code_does_not_credit_an_account_that_lost_its_code(self, ctx: EngineContext):  # noqa: F811
+    def test_a_record_for_a_code_does_not_credit_an_account_that_lost_its_code(self, ctx: EngineContext):
         ctx.group_codes = {}
         ctx.group_verified = {100: 5}
         rows = {"shortlist_ann": [coded_row(9)]}
         assert _credited(ctx, make_profile("sarah", account_id=100), rows) == {}
 
-    def test_legacy_mode_stays_legacy(self, ctx: EngineContext):  # noqa: F811
+    def test_legacy_mode_stays_legacy(self, ctx: EngineContext):
         ctx.group_codes = {100: 5}
         assert _credited(ctx, make_profile("sarah", account_id=100), None) is None
 
 
 class TestAFirstRowIsCreditedOnlyToVerifiedAccounts:
-    def _first_row(self, ctx: EngineContext, mock_plextv, verified: bool, mike_uncoded: bool = False) -> list[int]:  # noqa: F811
+    def _first_row(self, ctx: EngineContext, mock_plextv, verified: bool, mike_uncoded: bool = False) -> list[int]:
         ctx.config.group_labels = True
         ctx.group_codes = {100: 1, 200: 2, 300: 3}
         sarah = OwnedRow(label="Shortlist_sarah", rating_keys=[501])
@@ -203,13 +202,13 @@ class TestAFirstRowIsCreditedOnlyToVerifiedAccounts:
         )
         return written
 
-    def test_a_verified_account_needs_no_write_for_a_coded_first_row(self, ctx, mock_plextv):  # noqa: F811
+    def test_a_verified_account_needs_no_write_for_a_coded_first_row(self, ctx, mock_plextv):
         assert self._first_row(ctx, mock_plextv, verified=True) == []
 
-    def test_an_unverified_account_gets_the_person_label_early(self, ctx, mock_plextv):  # noqa: F811
+    def test_an_unverified_account_gets_the_person_label_early(self, ctx, mock_plextv):
         assert sorted(self._first_row(ctx, mock_plextv, verified=False)) == [100, 200, 300]
 
-    def test_a_row_delivered_without_group_labels_is_never_credited_with_them(self, ctx, mock_plextv):  # noqa: F811
+    def test_a_row_delivered_without_group_labels_is_never_credited_with_them(self, ctx, mock_plextv):
         """The profile is what delivery labels the row from. When it holds no code (a failed claim) the map's
         code must not be credited: every verified account still gets the person label early."""
         written = self._first_row(ctx, mock_plextv, verified=True, mike_uncoded=True)
@@ -220,7 +219,7 @@ person_rows = st.lists(st.tuples(codes, st.sampled_from(["complete", "partial", 
 
 
 class TestTheSpotCheckWaitsForPlexToApply:
-    def _written(self, ctx: EngineContext, mock_plextv, at: list[float]):  # noqa: F811
+    def _written(self, ctx: EngineContext, mock_plextv, at: list[float]):
         ctx.clock = lambda: at[0]
         report = RunReport(started_at=datetime.now(UTC))
         sarah = make_profile("sarah", account_id=100)
@@ -232,7 +231,7 @@ class TestTheSpotCheckWaitsForPlexToApply:
         owned = {"mike": OwnedRow(label="Shortlist_mike", rating_keys=[2])}
         return report, sarah, remote, owned
 
-    def test_a_flush_does_not_shorten_the_wait_after_the_write(self, ctx, mock_plextv):  # noqa: F811
+    def test_a_flush_does_not_shorten_the_wait_after_the_write(self, ctx, mock_plextv):
         at = [1000.0]
         report, sarah, remote, owned = self._written(ctx, mock_plextv, at)
         at[0] = 1002.0
@@ -243,7 +242,7 @@ class TestTheSpotCheckWaitsForPlexToApply:
 
         ctx.token_for_user.assert_not_called()
 
-    def test_the_account_is_read_once_30s_have_passed_since_the_flush_ended(self, ctx, mock_plextv):  # noqa: F811
+    def test_the_account_is_read_once_30s_have_passed_since_the_flush_ended(self, ctx, mock_plextv):
         at = [1000.0]
         report, sarah, remote, owned = self._written(ctx, mock_plextv, at)
         at[0] = 1020.0

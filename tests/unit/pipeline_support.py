@@ -7,14 +7,16 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-import pytest
-
 import shortlist.engine.picker as picker_mod
+import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine.clients.plextv import FilterWriteRefused
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
+    ArrTarget,
     EngineConfig,
     MediaType,
+    RequestConfig,
+    RequestReport,
     RowSpec,
     RunReport,
     UserProfile,
@@ -22,7 +24,7 @@ from shortlist.engine.models import (
     UserType,
 )
 from shortlist.engine.requests_row import RequestedTitle, RequestLedger
-from tests.conftest import MemorySnapshotStore, fake_media_item, make_watched
+from shortlist.engine.rows import RowPolicy, _rating_key_resolver
 
 
 def _ranked(items: list[dict], affinity: float = 1.0) -> list[tuple[dict, float]]:
@@ -39,12 +41,53 @@ def spy_build_picks(monkeypatch) -> list[list]:
     calls: list[list] = []
     real = picker_mod.build_picks
 
-    def spy(candidates, k):
+    def spy(candidates, k, **kwargs):
         calls.append(list(candidates))
-        return real(candidates, k)
+        return real(candidates, k, **kwargs)
 
     monkeypatch.setattr(picker_mod, "build_picks", spy)
     return calls
+
+
+def _policy(ctx: EngineContext, user: UserProfile) -> RowPolicy:
+    """A `RowPolicy` with no rows and an empty library, for calling one policy method directly."""
+    return RowPolicy(
+        ctx=ctx,
+        user=user,
+        cfg=ctx.config,
+        specs=[],
+        library_index={},
+        report=MagicMock(),
+        resolve=_rating_key_resolver({}),
+    )
+
+
+def _serve_libraries(ctx: EngineContext, *sections: MagicMock) -> None:
+    """Make these the server's libraries; the first of each type is that type's library."""
+    ctx.plex.sections.return_value = list(sections)
+    by_type: dict[MediaType, MagicMock] = {}
+    for section in sections:
+        by_type.setdefault(MediaType(section.type), section)
+    ctx.plex.sections_by_type.return_value = by_type
+
+
+def radarr_requests(**options) -> RequestConfig:
+    """Requests switched on, sending films to a Radarr that nothing answers."""
+    target = ArrTarget(url="http://radarr.test", api_key="k", quality_profile_id=1, root_folder="/m")
+    return RequestConfig(enabled=True, radarr=target, **options)
+
+
+def capture_demand(monkeypatch, report: RequestReport | None = None) -> dict:
+    """Stand in for the request pass. The dict fills with `demand` and the keywords it was called with."""
+    captured: dict = {}
+    answer = report if report is not None else RequestReport()
+
+    def request_missing(cfg, tmdb, demand, **kwargs):
+        captured.update(kwargs, demand=demand)
+        return answer
+
+    monkeypatch.setattr(pipeline_mod.requests_mod, "request_missing", request_missing)
+    return captured
 
 
 def label_collections(ctx: EngineContext) -> None:
@@ -105,57 +148,6 @@ def placement_ctx(place_rows) -> SimpleNamespace:
     """The little of the engine context `_apply_placement` reads, with ``place_rows`` as the shelf write."""
     return SimpleNamespace(
         plex=SimpleNamespace(place_rows=place_rows), config=EngineConfig(dry_run=False), write_lock=threading.Lock()
-    )
-
-
-@pytest.fixture
-def ctx(engine_config: EngineConfig, mock_plextv, mock_tmdb, mock_curator) -> EngineContext:
-    plex = MagicMock()
-    movie_section = MagicMock()
-    movie_section.type = "movie"
-    movie_section.title = "Movies"  # fills {library_name} in the default row title
-    plex.sections.return_value = [movie_section]
-    plex.sections_by_type.return_value = {MediaType.MOVIE: movie_section}
-    movie_section.collections.return_value = []
-    # Library: watched item 900 (ratingKey 999) + candidates 10 and 20.
-    plex.build_library_index.return_value = {900: 999, 10: 1010, 20: 1020}
-    plex.owned_collections.return_value = {}
-    plex.find_owned_collections.return_value = []  # delivery finds by title; promotion enumerates rows
-    # `extra` is the constant `shortlist` label, which now rides along in the SAME write on a
-    # newly created row (one PUT instead of two).
-    plex.stored_label.side_effect = lambda collection, label, *, extra=None, required=(): label.replace(
-        "shortlist", "Shortlist", 1
-    )
-    # (items, missing) — the real client reports what Plex no longer has, because a partial batch
-    # omits dead keys silently and delivery must not claim it delivered them.
-    plex.fetch_items.side_effect = lambda keys: ([fake_media_item(k, f"item{k}") for k in keys], [])
-
-    history = MagicMock()
-    history.fetch.return_value = [make_watched("Fargo", days_ago=i, rating_key=999) for i in range(1, 5)]
-
-    # (item, affinity) pairs — see TmdbClient.suggestions. Affinity is not exercised here, so both sit at
-    # the neutral top-of-list 1.0.
-    mock_tmdb.suggestions.return_value = [
-        ({"id": 10, "title": "Candidate Ten", "genre_ids": [], "vote_average": 8.0}, 1.0),
-        ({"id": 20, "title": "Candidate Twenty", "genre_ids": [], "vote_average": 7.0}, 1.0),
-    ]
-    mock_tmdb.genre_names.return_value = {}
-
-    def put(account_id, fields):
-        for u in mock_plextv.users:
-            if u.id == account_id:
-                u.filters.update(fields)
-
-    mock_plextv.update_user_filters.side_effect = put
-
-    return EngineContext(
-        config=engine_config,
-        plex=plex,
-        plextv=mock_plextv,
-        tmdb=mock_tmdb,
-        history_source=history,
-        curator=mock_curator,
-        snapshots=MemorySnapshotStore(),
     )
 
 

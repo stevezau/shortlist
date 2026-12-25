@@ -52,6 +52,15 @@ def client(client: TestClient) -> TestClient:
     return client
 
 
+def _inbox(client: TestClient) -> list[dict]:
+    """Every visible title: the Waiting tab, then Sent, then Rejected, each in the list's own order."""
+    rows: list[dict] = []
+    for status in ("pending", "sent", "rejected"):
+        page = client.get("/api/requests", params={"status": status, "limit": 200}).json()
+        rows.extend(page["items"])
+    return rows
+
+
 class FakeArr:
     def __init__(self):
         self.movie_calls: list[tuple[int, bool]] = []

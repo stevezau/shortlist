@@ -1,6 +1,5 @@
 """Delivering rows: naming, creation, reuse and duplicate handling."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from dataclasses import replace
@@ -11,20 +10,12 @@ import pytest
 from plexapi.exceptions import BadRequest
 
 from shortlist.engine import delivery
-from shortlist.engine.clients.plex_pms import CollectionRejectedItems, PlexClient
+from shortlist.engine.clients.plex_pms import CollectionRejectedItems
 from shortlist.engine.delivery import render_row_name, row_marker
 from shortlist.engine.models import LABEL_PREFIX, SHARED_LABEL_PREFIX, CollectionDiff, EngineConfig, MediaType, Pick
 from shortlist.engine.privacy import row_group_labels
 from tests.conftest import make_profile
-from tests.unit.delivery_support import (  # noqa: F401
-    _labelling_plex_mock,
-    _section,
-    deliver_rows,
-    delivery_plex,
-    movies,
-    picks,
-    shows,
-)
+from tests.unit.delivery_support import _section, deliver_rows, picks, plex_mock
 
 
 def _named_pick(seed_title: str | None) -> Pick:
@@ -146,9 +137,7 @@ class TestColdStartRowName:
         from shortlist.engine.delivery import strip_marker
         from shortlist.engine.models import RowSpec
 
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
-        plex.sections.return_value = [movies, shows]
-        plex.find_owned_collections.return_value = []
+        plex = plex_mock(movies, shows)
         seeded_movie = Pick(1, 101, "Sicario", rank=1, reason="r", media_type=MediaType.MOVIE, seed_title="Conjuring")
         unseeded_show = Pick(2, 202, "The Bear", rank=2, reason="r", media_type=MediaType.SHOW, seed_title=None)
 
@@ -176,9 +165,7 @@ class TestColdStartRowName:
         from shortlist.engine.delivery import strip_marker
         from shortlist.engine.models import RowSpec
 
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
-        plex.sections.return_value = [movies, shows]
-        plex.find_owned_collections.return_value = []
+        plex = plex_mock(movies, shows)
         seeded_movie = Pick(1, 101, "Sicario", rank=1, reason="r", media_type=MediaType.MOVIE, seed_title="Conjuring")
         unseeded_show = Pick(
             2, 202, "The Bear", rank=1, reason="r", media_type=MediaType.SHOW, lead_seed_title="The Wire"
@@ -268,7 +255,7 @@ class TestAnUnnameableRowTouchesNothing:
         """
         from shortlist.engine.models import RowSpec
 
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         plex.sections.return_value = [movies]
         plex.find_owned_collections.return_value = []
         seeded = Pick(1, 101, "A", rank=1, reason="r", media_type=MediaType.MOVIE, seed_title="Fargo")
@@ -322,7 +309,7 @@ class TestDeliverRows:
         movies = _section("Movies", "movie", "1")
         movies4k = _section("4K Movies", "movie", "3")
         shows = _section("TV Shows", "show", "2")
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         section_index = {"1": {1: 1001, 2: 1002}, "3": {1: 4001, 2: 4002}, "2": {}}
         spec = RowSpec(slug="gems", name_template="Gems", size=5, library_keys=["3"])
 
@@ -340,7 +327,7 @@ class TestDeliverRows:
         plex.fetch_items.assert_called_once_with([4001, 4002])  # 4K ratingKeys, not [1001, 1002]
 
     def test_creates_collection_when_missing(self, engine_config: EngineConfig, movies, shows):
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
 
         diff, stored = deliver_rows(plex, make_profile(), picks(), engine_config)
 
@@ -374,7 +361,7 @@ class TestDeliverRows:
         """A person's FIRST row has no `label!=` exclude in anyone's share filter until the merge phase,
         which waits for every later person's delivery. The browse-hiding
         mode promote() sets is applied as soon as the label lands instead; promote() sets it again."""
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
 
         deliver_rows(plex, make_profile(), picks(), engine_config)
 
@@ -386,7 +373,7 @@ class TestDeliverRows:
     def test_a_row_is_created_even_when_hiding_it_from_browse_fails(self, engine_config, movies, shows):
         """Best-effort: promote() hides it again after the filters merge, so a failed early hide is no
         worse than before — and must not cost the person their row."""
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         plex.hide_from_browse.side_effect = RuntimeError("(500) internal_server_error")
 
         diff, stored = deliver_rows(plex, make_profile(), picks(), engine_config)
@@ -398,14 +385,14 @@ class TestDeliverRows:
     def test_show_picks_go_to_the_tv_library_not_the_movie_one(self, engine_config: EngineConfig, movies, shows):
         """A show delivered into a movie collection is matched by neither filterMovies nor
         filterTelevision, so its label exclude does nothing and the row leaks to every user."""
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
 
         deliver_rows(plex, make_profile(), picks(media_type=MediaType.SHOW), engine_config)
 
         assert plex.create_collection.call_args.args[0] is shows
 
     def test_mixed_picks_are_split_into_one_collection_per_library(self, engine_config: EngineConfig, movies, shows):
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         mixed = picks(2, MediaType.MOVIE) + picks(3, MediaType.SHOW, start=5)
 
         diff, _ = deliver_rows(plex, make_profile(), mixed, engine_config)
@@ -417,9 +404,8 @@ class TestDeliverRows:
         assert plex.fetch_items.call_args_list[1].args[0] == [1005, 1006, 1007]
         assert sorted(diff.added) == ["Movie 1", "Movie 2", "Show 5", "Show 6", "Show 7"]
         # Both collections carry the SAME owner label — that one label is what every other user's
-        # share filter excludes, so a DIFFERENT one per row would leave one of the two visible. (The
-        # constant `shortlist` label is on both too; it excludes nothing and is filtered out here.)
-        owner_labels = [c.args[1] for c in plex.stored_label.call_args_list if c.args[1] != "shortlist"]
+        # share filter excludes, so a DIFFERENT one per row would leave one of the two visible.
+        owner_labels = [c.args[1] for c in plex.stored_label.call_args_list]
         assert owner_labels == ["shortlist_sarah", "shortlist_sarah"]
 
     def test_a_library_with_no_picks_keeps_its_existing_row(self, engine_config: EngineConfig, movies, shows):
@@ -431,7 +417,7 @@ class TestDeliverRows:
         """
         untouched = MagicMock()
         untouched.title = "✨ Picked for You"
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         plex.find_owned_collections.side_effect = lambda section, label: [untouched] if section is shows else []
 
         diff, _ = deliver_rows(plex, make_profile(), picks(media_type=MediaType.MOVIE), engine_config)
@@ -440,7 +426,7 @@ class TestDeliverRows:
         assert diff.deleted == []
 
     def test_updates_existing_collection_found_by_label_not_title(self, engine_config: EngineConfig, movies, shows):
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = MagicMock()
         # A row already in the current format: a dynamic template renamed it, but it still carries
@@ -481,7 +467,7 @@ class TestDeliverRows:
         `BadRequest('Must include items to add when creating new collection')` before any request —
         naming neither the person, the row nor the library. The delivery still fails for them tonight
         and heals tomorrow; this only makes the reason legible (found auditing #119, pre-existing)."""
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         plex.find_owned_collections.return_value = []
         picks = [Pick(1, 1001, "Dune", rank=1, reason="r", media_type=MediaType.MOVIE)]
@@ -503,7 +489,7 @@ class TestDeliverRows:
         picks can legitimately share a title (a remake, or a film and its 4K edition), so dropping
         'Movie 1' because one of them vanished would also erase the copy Plex still holds, and
         `titles_added` would inherit it (plex-safety rule 10, inverted)."""
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = MagicMock()
         existing.title = "Old Name" + row_marker(profile.plex_account_id)
@@ -526,7 +512,7 @@ class TestDeliverRows:
     def test_unchanged_row_makes_no_membership_write(self, engine_config, movies, shows):
         """A row already holding exactly the wanted picks writes NOTHING — no add/remove/sortUpdate.
         It used to fire a sortUpdate every run (a real write on a slow library, for nothing)."""
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = MagicMock()
         existing.title = "✨ Movies Picked for You" + row_marker(profile.plex_account_id)
@@ -554,7 +540,7 @@ class TestDeliverRows:
     ):
         """An in-memory label read of [] makes plexapi's addLabel PUT only what it is handed. Trimmed accounts
         hide the row by its group labels alone, so they must ride in that write and be there afterwards."""
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile(group_code=5)
         existing = MagicMock()
         existing.title = "✨ Movies Picked for You" + row_marker(profile.plex_account_id)
@@ -574,7 +560,7 @@ class TestDeliverRows:
         lacks. The diff must match by ratingKey — not title — or the SAME title reports as removed +
         re-added every run: phantom churn that inflated the run stats (the write already diffed by
         key, so nothing actually changed). Regression for the live run-8 finding (2026-07-20)."""
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = MagicMock()
         existing.title = "✨ Movies Picked for You" + row_marker(profile.plex_account_id)
@@ -608,7 +594,7 @@ class TestDeliverRows:
         removes. The new collection had a new ratingKey, so every tool that keys on it (agregarr's
         custom summary and sort title) lost its settings each time. The row must stay the SAME
         Plex object however much of it changes."""
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = self._existing_with_stale(profile, 20)  # every current item is unwanted
         existing.ratingKey = 4242
@@ -635,7 +621,7 @@ class TestDeliverRows:
         and on a single one, while a sibling accepted the same item a second later. Same library,
         same subtype, every ratingKey resolving — the Plex object itself was broken, and it stayed
         broken run after run, so that person's row was empty and would never have refilled."""
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = self._existing_with_stale(profile, 0)  # empty: nothing to lose by rebuilding
         existing.items.return_value = []
@@ -665,7 +651,7 @@ class TestDeliverRows:
         """plex-safety rule 10, update path. Movie 2 was deleted from Plex after it was picked, so the batch
         read omits it: the row must neither ask Plex to hold it nor report it added, because
         `titles_added` is the sum of `diff.added`."""
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = self._existing_with_stale(profile, 1)
         stale = existing.items.return_value
@@ -683,7 +669,7 @@ class TestDeliverRows:
     def test_a_rebuilt_row_does_not_report_a_title_plex_dropped(self, engine_config, movies, shows):
         """plex-safety rule 10, rebuild path: a row Plex refuses every item for is recreated, and the
         recreated row holds only what Plex still has."""
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = self._existing_with_stale(profile, 0)
         existing.items.return_value = []
@@ -706,7 +692,7 @@ class TestDeliverRows:
         library-index rebuild could hand back an empty membership for a row that really has 30 items,
         and without this guard one bad-read night would delete and recreate every row on the server.
         """
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = self._existing_with_stale(profile, 0)
         existing.items.return_value = []  # the read says empty...
@@ -721,7 +707,7 @@ class TestDeliverRows:
     def test_a_400_on_a_POPULATED_collection_still_fails(self, engine_config, movies, shows):
         """The repair is deliberately narrow. A row that HAS items has something to lose from being
         deleted, and a 400 there is a different fault — so it must surface, not silently rebuild."""
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = self._existing_with_stale(profile, 2)
         existing.childCount = 0  # so the items read is the only thing standing between this row and a delete
@@ -734,7 +720,7 @@ class TestDeliverRows:
 
     def test_a_row_with_an_unreadable_item_count_is_never_deleted(self, engine_config, movies, shows):
         """plexapi gives NaN for a `childCount` it cannot parse. That is not "empty", so it must not delete."""
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = self._existing_with_stale(profile, 0)
         existing.childCount = float("nan")
@@ -747,7 +733,7 @@ class TestDeliverRows:
 
     def test_a_failure_other_than_refused_items_is_never_swallowed(self, engine_config, movies, shows):
         """Only `CollectionRejectedItems` may rebuild a row. An outage on an empty row must surface."""
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = self._existing_with_stale(profile, 0)
         existing.childCount = 0  # empty by both reads, so only the exception type protects it
@@ -759,7 +745,7 @@ class TestDeliverRows:
         plex.delete_owned_collection.assert_not_called()
 
     def test_a_dry_run_update_writes_and_announces_nothing(self, engine_config, movies, shows):
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = self._existing_with_stale(profile, 6)
         plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []
@@ -775,7 +761,7 @@ class TestDeliverRows:
     def test_says_what_it_will_add_and_remove_before_updating_a_row(self, engine_config, movies, shows):
         """Plex removes titles one DELETE at a time, so an in-place update on a big library runs for
         minutes — the run page is told what is about to change BEFORE the writes start, not after."""
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = self._existing_with_stale(profile, 3)
         plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []
@@ -791,7 +777,7 @@ class TestDeliverRows:
         ]
 
     def test_the_announced_add_count_leaves_out_picks_that_have_vanished(self, engine_config, movies, shows):
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = self._existing_with_stale(profile, 1)
         plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []
@@ -806,7 +792,7 @@ class TestDeliverRows:
         self, engine_config, movies, shows
     ):
         """An announcement with nothing to add and nothing to remove would render as a line with no verb."""
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = MagicMock()
         existing.title = "✨ Movies Picked for You" + row_marker(profile.plex_account_id)
@@ -820,7 +806,7 @@ class TestDeliverRows:
         assert events == []
 
     def test_the_announced_new_row_size_leaves_out_picks_that_have_vanished(self, engine_config, movies, shows):
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         plex.fetch_items.return_value = ([MagicMock(ratingKey=1001)], [1002])
         events: list = []
 
@@ -829,7 +815,7 @@ class TestDeliverRows:
         assert events == [{"row": "✨ Movies Picked for You", "library": "Movies", "creating": 1}]
 
     def test_says_it_is_creating_the_row_when_a_broken_one_has_to_be_recreated(self, engine_config, movies, shows):
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = self._existing_with_stale(profile, 0)
         existing.items.return_value = []
@@ -844,7 +830,7 @@ class TestDeliverRows:
         assert events[-1] == {"row": "✨ Movies Picked for You", "library": "Movies", "creating": 2}
 
     def test_says_it_is_creating_a_row_before_creating_it(self, engine_config, movies, shows):
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         plex.fetch_items.return_value = ([MagicMock(ratingKey=1001), MagicMock(ratingKey=1002)], [])
         profile = make_profile()
         events: list = []
@@ -864,7 +850,7 @@ class TestDeliverRows:
         """The caller hides a person's first row the moment its label exists. Waiting for the row's other
         libraries left the first collection listed in everyone's Collections tab while a TV collection was
         created — ~36s on a large library, measured live."""
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         plex.fetch_items.side_effect = lambda keys: ([MagicMock(ratingKey=k) for k in keys], [])
         events: list = []
         create = plex.create_collection.side_effect
@@ -889,7 +875,7 @@ class TestDeliverRows:
 
     def test_a_library_whose_label_never_landed_reports_nothing(self, engine_config, movies, shows):
         """Reporting it anyway would spend the caller's run-once hide on a row that has no label to exclude."""
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         plex.stored_label.side_effect = RuntimeError("label write failed")
         called: list = []
 
@@ -906,7 +892,7 @@ class TestDeliverRows:
         assert called == []
 
     def test_a_dry_run_reports_no_stored_label(self, engine_config, movies, shows):
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         called: list = []
 
         deliver_rows(
@@ -923,7 +909,7 @@ class TestDeliverRows:
 
     def test_says_nothing_when_the_row_is_unchanged(self, engine_config, movies, shows):
         """An unchanged row writes nothing, so announcing a write would be a lie."""
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         unchanged = MagicMock()
         unchanged.title = "✨ Movies Picked for You" + row_marker(profile.plex_account_id)
@@ -939,7 +925,7 @@ class TestDeliverRows:
         assert events == []
 
     def test_a_dry_run_create_announces_nothing(self, engine_config, movies, shows):
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         events: list = []
 
         deliver_rows(plex, make_profile(), picks(), engine_config, dry_run=True, on_write=events.append)
@@ -951,7 +937,7 @@ class TestDeliverRows:
     ):
         # Ordering is deferred to a post-promote pass; delivery must queue each created collection with
         # its ranked rating keys, or that row silently never gets ordered.
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         order_work: list = []
 
         deliver_rows(plex, make_profile(), picks(), engine_config, order_work=order_work)
@@ -962,7 +948,7 @@ class TestDeliverRows:
         assert keys == [1001, 1002]  # the ranked rating keys, in order
 
     def test_records_order_work_on_update(self, engine_config: EngineConfig, movies, shows):
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = MagicMock()
         existing.title = "Old Name" + row_marker(profile.plex_account_id)
@@ -975,13 +961,13 @@ class TestDeliverRows:
         assert (existing, [1001, 1002]) in order_work  # the updated collection is queued too
 
     def test_dry_run_records_no_order_work(self, engine_config: EngineConfig, movies, shows):
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         order_work: list = []
         deliver_rows(plex, make_profile(), picks(), engine_config, dry_run=True, order_work=order_work)
         assert order_work == []
 
     def test_dry_run_makes_zero_writes(self, engine_config: EngineConfig, movies, shows):
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
 
         diff, stored = deliver_rows(plex, make_profile(), picks(), engine_config, dry_run=True)
 
@@ -994,13 +980,7 @@ class TestDeliverRows:
 
     def test_picks_for_a_library_the_server_lacks_are_dropped(self, engine_config: EngineConfig, movies):
         """A movies-only server must not crash on a show pick — it just can't deliver it."""
-        plex = MagicMock(spec=PlexClient)
-        plex.fetch_items.return_value = ([], [])
-        plex.sections.return_value = [movies]
-        plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
-        plex.find_owned_collections.return_value = []
-        plex.matches_section.return_value = True
-        plex.stored_label.return_value = "Shortlist_sarah"
+        plex = plex_mock(movies)
 
         diff, _ = deliver_rows(plex, make_profile(), picks(media_type=MediaType.SHOW), engine_config)
 
@@ -1014,7 +994,7 @@ class TestDeliverRows:
         profile = make_profile()
         mistyped = MagicMock()
         mistyped.title = "✨ Movies Picked for You" + row_marker(profile.plex_account_id)
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         plex.find_owned_collections.side_effect = lambda section, label: [mistyped] if section is movies else []
         plex.matches_section.side_effect = lambda collection, section: collection is not mistyped
 
@@ -1035,7 +1015,7 @@ class TestDeliverRows:
         ids=["by title", "by ledger key", "as the sole row"],
     )
     def test_a_match_of_the_wrong_type_is_dropped(self, movies, shows, title, delivered_key, sole_row):
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         plex.matches_section.return_value = False
         marker = row_marker(1)
         candidate = MagicMock(title=title + marker, ratingKey=555)
@@ -1057,7 +1037,7 @@ class TestDeliverRows:
     def test_a_single_pick_still_gets_a_row_rather_than_deleting_it(self, engine_config: EngineConfig, movies, shows):
         """Deleting an existing row because a library earned only one pick tonight would be a
         destructive answer to a cosmetic problem."""
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile()
         existing = self._existing_with_stale(profile, 1)
         stale = existing.items.return_value
@@ -1076,7 +1056,7 @@ class TestDeliverRows:
         """The requested label is NOT the stored one — Plex title-cases it. Handing the raw form
         back would write `label!=shortlist_sarah` onto every other user's share, and since excludes
         are compared case-insensitively that wrong casing would look present forever."""
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
 
         diff, stored = deliver_rows(plex, make_profile(), [], engine_config)
 
@@ -1085,7 +1065,7 @@ class TestDeliverRows:
         plex.stored_label.assert_not_called()
 
     def test_per_user_template_override(self, engine_config: EngineConfig, movies, shows):
-        plex = delivery_plex(movies, shows)
+        plex = plex_mock(movies, shows)
         profile = make_profile(row_name_template="Sarah's Picks")
 
         deliver_rows(plex, profile, picks(), engine_config)
@@ -1106,13 +1086,7 @@ class TestServerWithTwoLibrariesOfTheSameType:
     """
 
     def _plex(self, *sections: MagicMock) -> MagicMock:
-        plex = MagicMock(spec=PlexClient)
-        plex.fetch_items.return_value = ([], [])
-        plex.sections.return_value = list(sections)
-        plex.find_owned_collections.return_value = []
-        plex.matches_section.return_value = True
-        plex.stored_label.return_value = "Shortlist_sarah"
-        return plex
+        return plex_mock(*sections)
 
     def test_an_unpinned_row_builds_in_every_library_of_its_type(self, engine_config: EngineConfig):
         movies, movies_4k = _section("Movies", "movie", "1"), _section("4K Movies", "movie", "3")
@@ -1134,7 +1108,7 @@ class TestServerWithTwoLibrariesOfTheSameType:
         # items of the library it lives in, so the other library's keys name items that are not there.
         assert [call.args[0] for call in plex.fetch_items.call_args_list] == [[4001, 4002], [1001, 1002]]
         # One label across both, because one `label!=` exclude on everyone else has to hide the pair.
-        owner_labels = [call.args[1] for call in plex.stored_label.call_args_list if call.args[1] != "shortlist"]
+        owner_labels = [call.args[1] for call in plex.stored_label.call_args_list]
         assert owner_labels == ["shortlist_sarah", "shortlist_sarah"]
 
     def test_a_pinned_row_builds_only_in_the_library_it_names(self, engine_config: EngineConfig):
@@ -1203,9 +1177,7 @@ class TestSharedRowDuplicates:
         return collection
 
     def _plex(self, movies, shows, *owned: MagicMock) -> MagicMock:
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
-        plex.sections_by_type.return_value = {MediaType.MOVIE: movies, MediaType.SHOW: shows}
-        plex.matches_section.return_value = True
+        plex = plex_mock(movies, shows)
         plex.find_owned_collections.side_effect = lambda section, label: list(owned) if section is movies else []
         return plex
 

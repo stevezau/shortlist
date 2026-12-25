@@ -1,25 +1,20 @@
 """What delivery's log lines say: the name a person reads and the number of titles the row holds."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.delivery import row_marker
 from shortlist.engine.marker import log_title
-from shortlist.engine.models import EngineConfig, MediaType, RowSpec
+from shortlist.engine.models import EngineConfig, RowSpec
 from tests.conftest import make_profile
 from tests.log_support import captured_messages
-from tests.unit.delivery_support import _labelling_plex_mock, _section, deliver_rows, movies, picks, shows  # noqa: F401
+from tests.unit.delivery_support import deliver_rows, picks, plex_mock
 
 
 def _plex(movies: MagicMock, *, gone: tuple[int, ...] = ()) -> MagicMock:
     """A library where every pick asked for is still there except the ``gone`` ratingKeys."""
-    plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
-    plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
-    plex.find_owned_collections.return_value = []
-    plex.matches_section.return_value = True
+    plex = plex_mock(movies)
     plex.fetch_items.side_effect = lambda keys: (
         [MagicMock(ratingKey=k) for k in keys if k not in gone],
         [k for k in keys if k in gone],

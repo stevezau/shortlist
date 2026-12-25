@@ -28,9 +28,6 @@ from shortlist.engine.models import SHARED_SLUG_PREFIX, RunReport
 from shortlist.engine.requests import QUEUE_REASON_PREFIXES
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import (
-    Collection,
-    CollectionAudience,
-    CollectionUserOverride,
     Delivery,
     Event,
     PickRow,
@@ -1246,49 +1243,6 @@ def _pick_dicts(user_report) -> list[dict]:
     ]
 
 
-def _shared_muted(session: Session, slug: str) -> list[int] | None:
-    """The plex account ids that had this shared row switched off at delivery; None = nobody.
-
-    Stored on the run's record as history. Who gets credit for a watch is read from the delivery snapshots
-    (`delivery_snapshots.record_snapshots`), not from this.
-    """
-    collection = session.query(Collection).filter_by(slug=slug).first()
-    if collection is None:
-        return None
-    muted = sorted(
-        account_id
-        for (account_id,) in session.query(User.plex_account_id)
-        .join(CollectionUserOverride, CollectionUserOverride.user_id == User.id)
-        .filter(
-            CollectionUserOverride.collection_id == collection.id,
-            CollectionUserOverride.muted.is_(True),
-        )
-        .all()
-    )
-    return muted or None
-
-
-def _shared_audience(session: Session, slug: str) -> list[int] | None:
-    """The plex account ids that could see this shared row at delivery; None = everyone.
-
-    Stored on the run's record as history. Who gets credit for a watch is read from the delivery snapshots
-    (`delivery_snapshots.record_snapshots`), not from this. Mutes are not subtracted: `_shared_muted` holds them.
-    """
-    collection = session.query(Collection).filter_by(slug=slug).first()
-    if collection is None:
-        return None
-    if collection.audience != "subset":
-        # Public is public. `None` means no allow-list at all.
-        return None
-    return sorted(
-        account_id
-        for (account_id,) in session.query(User.plex_account_id)
-        .join(CollectionAudience, CollectionAudience.user_id == User.id)
-        .filter(CollectionAudience.collection_id == collection.id)
-        .all()
-    )
-
-
 def _persist_shared_row_report(session: Session, run_id: int, user_report, dry_run: bool) -> None:
     """One shared row's `run_shared_rows` record, and its delivery-ledger entries.
 
@@ -1321,8 +1275,6 @@ def _persist_shared_row_report(session: Session, run_id: int, user_report, dry_r
     row.breakdown = breakdown
     row.trace = user_report.trace
     row.picks = _pick_dicts(user_report)
-    row.audience = _shared_audience(session, slug)
-    row.muted = _shared_muted(session, slug)
     # Stamped HERE, as the row is persisted, which is the moment its contents are on Plex. See the
     # column's own comment for why `Run.started_at` is the wrong clock.
     row.delivered_at = datetime.now(UTC)
@@ -1924,10 +1876,14 @@ def kept_stats(stats: dict | None) -> dict:
     """The queue-time stats keys a run keeps when it finishes, by either road (finalised or errored).
 
     `assistant_*` is the assistant handoff; `scope` lets the early requests-row poll tell what the run covered
-    (#191). One helper for both writers so they cannot drift. `expected_*` stay dropped: the Runs page falls
-    back to `run.users` once a run is done.
+    (#191); `requested` is what "Run again" repeats. One helper for both writers so they cannot drift.
+    `expected_*` stay dropped: the Runs page falls back to `run.users` once a run is done.
     """
-    return {key: value for key, value in (stats or {}).items() if key.startswith("assistant_") or key == "scope"}
+    return {
+        key: value
+        for key, value in (stats or {}).items()
+        if key.startswith("assistant_") or key in ("scope", "requested")
+    }
 
 
 def _finalize_run(

@@ -1,12 +1,10 @@
 """plexapi casts a library key to int; everything that stores or looks one up uses the string form."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from shortlist.engine import pipeline as pipeline_mod
 from shortlist.engine.context import EngineContext
 from tests.conftest import make_profile, plextv_user
-from tests.unit.pipeline_support import ctx  # noqa: F401
 
 
 def test_an_integer_keyed_library_is_indexed_delivered_and_recorded_under_its_string_key(
