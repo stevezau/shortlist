@@ -761,6 +761,33 @@ class TestColdStartOnASeasonalRow:
 
         assert [p.tmdb_id for p in picks] == [30, 20]
 
+    def test_a_release_year_limit_applies_to_their_seasonal_row(self, ctx):
+        dates = {20: "1990-07-20", 30: "2003-11-07", 31: "2022-12-02"}
+        listed = ctx.tmdb.discover_all.side_effect
+        ctx.tmdb.discover_all.side_effect = lambda media_type, params: [
+            {**item, "release_date": dates.get(item["id"], "")} for item in listed(media_type, params)
+        ]
+        ctx.history_source.fetch.return_value = [make_watched("One Film", days_ago=1, rating_key=999)]
+        ctx.config.rows = [seasonal_spec(max_year=2005)]
+
+        report = pipeline_mod.run(ctx, _people())
+
+        assert _picks(report, "sarah", "seasonal") == [20, 30]
+
+    def test_a_cold_seasonal_pick_carries_its_release_year_and_tmdb_rating(self):
+        """What the row's year limit and its "Newest released" and "Highest rated" orders read."""
+        season = SeasonTitles(
+            ids={MediaType.MOVIE: frozenset(), MediaType.SHOW: frozenset({20})},
+            in_library={
+                MediaType.MOVIE: [],
+                MediaType.SHOW: [{"id": 20, "name": "A Show", "vote_average": 8.4, "first_air_date": "1998-10-02"}],
+            },
+        )
+
+        (pick,) = _season_cold_picks(season, MediaType.SHOW, {20: 1020}, theme_name="Heists")
+
+        assert (pick.year, pick.rating) == (1998, 8.4)
+
     def test_a_failed_list_builds_nothing_for_them(self, ctx):
         ctx.tmdb.discover_all.side_effect = RuntimeError("TMDB API error HTTP 503 for /discover/movie")
         ctx.plex.top_rated.side_effect = lambda section, n: [(10, MagicMock(ratingKey=1010, title="Not Christmas"))]

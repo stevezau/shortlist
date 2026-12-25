@@ -1224,12 +1224,14 @@ class TestLimitsReachRewatchAndColdStart:
         asked = {c.args for c in ctx.tmdb.details.call_args_list}
         assert (20, MediaType.MOVIE) in asked
 
-    def _cold(self, ctx: EngineContext, mock_plextv, **spec_kw) -> list[int]:
+    COLD_YEARS: ClassVar = {100: 2021, 101: 1995, 102: 1990, 103: 1985, 104: 1980, 105: 1975}
+
+    def _cold(self, ctx: EngineContext, mock_plextv, years: dict | None = None, **spec_kw) -> list[int]:
         movies = MagicMock(type="movie", key="1", title="Movies")
         _serve_libraries(ctx, movies)
         ctx.delivery_sections = [movies]
         ctx.plex.build_library_index.return_value = {}
-        years = {100: 2021, 101: 1995, 102: 1990, 103: 1985, 104: 1980, 105: 1975}
+        years = years or self.COLD_YEARS
         ctx.plex.top_rated.side_effect = lambda section, n: [
             (tid, fake_media_item(9000 + tid, f"Top{tid}", tmdb_id=tid, year=years[tid])) for tid in list(years)[:n]
         ]
@@ -1240,10 +1242,16 @@ class TestLimitsReachRewatchAndColdStart:
         ctx.run_day = self.RUN_DAY
         mock_plextv.users = [plextv_user(100, "sarah")]
         report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
+        self.row_order = [p.tmdb_id for p in report.users[0].picks]
         return [p.tmdb_id for p in sorted(report.users[0].picks, key=lambda p: p.rank)]
 
     def test_a_newcomer_row_without_limits_gets_the_top_rated_titles(self, ctx, mock_plextv):
         assert self._cold(ctx, mock_plextv) == [100, 101]
+
+    def test_a_newcomer_row_set_to_newest_is_ordered_by_release_year(self, ctx, mock_plextv):
+        oldest_first = {100: 1975, 101: 1995, 102: 2021}
+        self._cold(ctx, mock_plextv, years=oldest_first, pick_order="newest")
+        assert self.row_order == [101, 100]  # the two best rated, newest of the two first
 
     def test_a_newcomer_does_not_get_a_film_past_the_max_year(self, ctx, mock_plextv):
         delivered = self._cold(ctx, mock_plextv, max_year=2000)

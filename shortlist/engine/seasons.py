@@ -77,6 +77,12 @@ def _days_in_month(year: int, month: int) -> int:
     return monthrange(year, month)[1]
 
 
+def release_year(item: dict) -> int | None:
+    """The year a TMDB list item (a film or a show) came out, or None when TMDB has no date for it."""
+    stamp = str(item.get("release_date") or item.get("first_air_date") or "")
+    return int(stamp[:4]) if stamp[:4].isdigit() else None
+
+
 @dataclass(frozen=True)
 class DateRule:
     """A fixed day, nth/last weekday, Easter offset, or entire calendar month.

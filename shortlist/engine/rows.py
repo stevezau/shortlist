@@ -2270,9 +2270,6 @@ class RowPolicy:
     # Shows Plex records as played with no episode watched now (`UserProfile.played_earlier`, #173).
     # Started, so a 0% or unstarted-only row leaves them out; never finished, so nothing else reads them.
     played_earlier: set[int] = field(default_factory=set)
-    # (tmdb_id, media_type) -> release year, as Plex reported it for a cold-start filler. Only read by a
-    # row's year limit; see `_popular_picks`.
-    cold_years: dict[tuple[int, MediaType], int] = field(default_factory=dict)
     # The FINISHED (tmdb_id, media_type) titles derived from that breakdown: read by `pools_for` (a
     # 0% row hard-excludes them) and by the per-row watched cap (>0). Filled by `mark_finished_titles`,
     # on the cold path too.
@@ -3237,7 +3234,7 @@ def _within_limits(policy: RowPolicy, spec: RowSpec, picks: list[Pick]) -> list[
             tmdb_id=p.tmdb_id,
             title=p.title,
             media_type=p.media_type,
-            year=policy.cold_years.get((p.tmdb_id, p.media_type)),
+            year=p.year,
             rating_key=p.rating_key,
         )
         for p in picks
@@ -3284,6 +3281,8 @@ def _season_cold_picks(
                 else "Well rated for the season"
             ),
             media_type=kind,
+            rating=float(item.get("vote_average") or 0.0),
+            year=seasons_mod.release_year(item),
             sources=(
                 ["theme", *(["theme_named"] if (kind, int(item["id"])) in theme_named else [])]
                 if theme_name
@@ -3373,11 +3372,6 @@ def _popular_picks(policy: RowPolicy, section, kind: MediaType, limit: int) -> l
     """One library's highest-rated titles as cold-start picks."""
     # `Any`: plexapi items, which `top_rated` can only declare as `object`.
     top: list[tuple[int, Any]] = policy.ctx.plex.top_rated(section, limit)
-    for tmdb_id, item in top:
-        # Kept beside the picks for a row's year limit: a cold ``Pick`` carries no year, and giving it one
-        # would change how a row ordered by year sorts these.
-        if (year := _plex_year(item)) is not None:
-            policy.cold_years[(tmdb_id, kind)] = year
     return [
         Pick(
             tmdb_id=tmdb_id,
@@ -3387,6 +3381,7 @@ def _popular_picks(policy: RowPolicy, section, kind: MediaType, limit: int) -> l
             reason="Popular on this server",
             media_type=kind,
             sources=["cold_start"],  # no history to work from — say so rather than imply a match
+            year=_plex_year(item),  # no rating: `Pick.rating` is TMDB's score and Plex's is another scale
         )
         for i, (tmdb_id, item) in enumerate(top)
     ]
