@@ -20,9 +20,11 @@ from plexapi.library import LibrarySection
 
 from shortlist.engine.clients.plex_pms import (
     FUTURE_WATCH_TOLERANCE,
+    UNDATED,
     PlexClient,
     SectionNotShared,
     WatchedRead,
+    section_kind,
 )
 from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.models import MediaType, Seed, UserProfile, UserType, WatchedItem, is_human_rating
@@ -243,7 +245,7 @@ class ShareTokenWatchSource:
             return []
         items: list[WatchedItem] = []
         for section in self._plex.sections():
-            media_type = MediaType.MOVIE if section.type == "movie" else MediaType.SHOW
+            media_type = section_kind(section)
             try:
                 read = self._plex.watched_titles(section.key, media_type, token)
                 read = self._without_trailers(user, section, media_type, read)
@@ -441,9 +443,6 @@ def ratings_policy(history: list[WatchedItem], threshold: float | None) -> Ratin
     )
 
 
-_UNDATED = datetime(1970, 1, 1, tzinfo=UTC)
-
-
 @overload
 def as_utc(value: datetime) -> datetime: ...
 @overload
@@ -463,7 +462,7 @@ def _without_future_date(item: WatchedItem, now: datetime) -> WatchedItem:
     """
     if as_utc(item.watched_at) > now + FUTURE_WATCH_TOLERANCE:
         # Keep the original's timezone (or lack of one): the caller's max() can't compare naive with aware.
-        return replace(item, watched_at=_UNDATED.replace(tzinfo=item.watched_at.tzinfo))
+        return replace(item, watched_at=UNDATED.replace(tzinfo=item.watched_at.tzinfo))
     return item
 
 

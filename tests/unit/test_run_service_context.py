@@ -1045,12 +1045,12 @@ class TestBuildRequestSources:
             assert ContextBuilder.build_request_sources(store) is None
 
     def test_the_engine_config_carries_the_sources(self, sessions, tmp_path):
-        """`_engine_config` is the seam a forgotten field hides in: the setting saves and the engine
+        """`engine_config` is the seam a forgotten field hides in: the setting saves and the engine
         never sees it."""
         with _store(sessions, tmp_path, {"requests.radarr.url": "http://r", "requests.radarr.apikey": "k"}) as store:
             builder = ContextBuilder(sessions, SecretBox(tmp_path), EventBus())
             with sessions() as session:
-                cfg = builder._engine_config(session, store)
+                cfg = builder.engine_config(session, store)
             assert cfg.request_sources is not None and cfg.request_sources.radarr.url == "http://r"
 
 
@@ -1982,7 +1982,7 @@ class TestSyncWatched:
     def test_the_prefill_skips_people_this_run_will_not_build_for(self, service, sessions):
         """Every row carries its own cron, so a SCHEDULED run is always scoped to a subset of rows.
 
-        `_run_user` returns "skipped" before reading any history for anyone with no row in scope, so
+        `run_user` returns "skipped" before reading any history for anyone with no row in scope, so
         pre-filling them is a complete per-user PMS read spent on someone the run then skips.
         """
         from shortlist.engine.models import EngineConfig, RowSpec

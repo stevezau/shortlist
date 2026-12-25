@@ -62,6 +62,7 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import plex_reachability, privacy_status
+from shortlist.server.services.audit import add_audit
 from shortlist.server.services.delivery_snapshots import utc
 from shortlist.server.services.redaction import known_identifiers, redact_all
 from shortlist.server.services.run_persistence import live_pick_ids
@@ -175,7 +176,7 @@ def enable(request: Request) -> dict:
     until = datetime.now(UTC) + timedelta(hours=_SUPPORT_HOURS)
     with request.app.state.sessions() as session:
         SettingsStore(session).set(ENABLED_UNTIL_KEY, until.isoformat())
-        session.add(Event(scope="support.enable", level="warning", message={"until": until.isoformat()}))
+        add_audit(session, "support.enable", "warning", until=until.isoformat())
         session.commit()
         return _status_payload(session)
 
@@ -185,7 +186,7 @@ def disable(request: Request) -> dict:
     """Switch support mode off immediately, without waiting for the expiry."""
     with request.app.state.sessions() as session:
         SettingsStore(session).set(ENABLED_UNTIL_KEY, "")
-        session.add(Event(scope="support.disable", level="info", message={"at": datetime.now(UTC).isoformat()}))
+        add_audit(session, "support.disable", "info")
         session.commit()
         return _status_payload(session)
 
@@ -225,7 +226,7 @@ def _audit(session, tool: str, detail: dict[str, Any]) -> None:
     """Record that a diagnostic ran. Support mode is a privileged surface, so "who looked at what,
     when" stays answerable the same way every write path is. Volume is bounded by the mode's own
     expiry, and the events table already has retention."""
-    session.add(Event(scope="support.read", level="info", message={"tool": tool, **detail}))
+    add_audit(session, "support.read", "info", tool=tool, **detail)
     session.commit()
 
 
@@ -503,7 +504,7 @@ def health(request: Request) -> dict:
         # ONE handshake for the whole strip. `PlexClient` connects in its constructor, so building a
         # client per probe meant two handshakes here and roughly seven across the bundle — against a
         # server the page may already be reporting as slow. Timed around the CONSTRUCTION, because
-        # that is the round trip; reading `_server.version` afterwards is a cached attribute and
+        # that is the round trip; reading `version` afterwards is a cached attribute and
         # always measured ~0ms, so the strip claimed "0ms" on a PMS that took the full 8s timeout.
         started = datetime.now(UTC)
         plex, plex_error = None, None
@@ -542,8 +543,7 @@ def _probe_plex(client, error: str | None, elapsed_ms: int, address: str) -> tup
         return False, f"unreachable after {elapsed_ms}ms at {address}: {error}"
     if client is None:
         return False, "not connected"
-    version = getattr(client._server, "version", "?")
-    return True, f"{version} · {elapsed_ms}ms"
+    return True, f"{client.version} · {elapsed_ms}ms"
 
 
 def _probe_libraries(client, error: str | None) -> tuple[bool, str]:

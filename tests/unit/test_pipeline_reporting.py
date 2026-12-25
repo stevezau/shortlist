@@ -111,7 +111,7 @@ class TestErrorTextIsRedacted:
 
     def test_a_persons_failure(self, ctx: EngineContext, mock_plextv, monkeypatch):
         mock_plextv.users = [plextv_user(100, "sarah")]
-        monkeypatch.setattr(pipeline_mod.rows, "_run_user", _boom)
+        monkeypatch.setattr(pipeline_mod.rows, "run_user", _boom)
 
         report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
 

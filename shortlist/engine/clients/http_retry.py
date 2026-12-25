@@ -289,7 +289,7 @@ def jittered(delay: float) -> float:
     thundering herd — and each synchronised wave makes the next failure more likely, not less.
 
     Exported because three loops outside this module do their own backoff: the plex.tv filter write,
-    `plex_pms._retry_idempotent`, and the urllib3 Retry on the PMS session (which takes its own
+    `plex_pms.retry_idempotent`, and the urllib3 Retry on the PMS session (which takes its own
     `backoff_jitter`). They all used bare `delay * 2`.
     """
     return delay * random.uniform(0.8, 1.2)

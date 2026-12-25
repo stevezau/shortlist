@@ -207,7 +207,7 @@ class TestColdStartRowName:
     def test_the_seed_source_rule_has_exactly_one_implementation(self):
         """`seed_source` is the whole cross-module contract, so cover its matrix here.
 
-        `delivery._deliver_one` renders the title Plex is given and `rows._run_user` re-renders it to
+        `delivery._deliver_one` renders the title Plex is given and `rows.run_user` re-renders it to
         stamp `placement_titles`, which is how promote finds the collection delivery just wrote. Two
         copies of this rule that drift by one character mean promote looks up a title that was never
         written. Both now call THIS, so the only thing that can be wrong is the rule itself.
@@ -1306,7 +1306,7 @@ class TestSharedRowDuplicates:
     def test_a_removed_duplicate_is_audited_even_when_the_rows_own_write_then_fails(self, engine_config, movies, shows):
         """The cleanup runs before the row's membership write, and a shared row has no retry wrapper: if
         that write raises, `_deliver_one` never returns its diff. The delete has already happened on Plex,
-        so it has to be in the caller's accumulator — the diff `_run_shared` keeps on its report and writes
+        so it has to be in the caller's accumulator — the diff `run_shared` keeps on its report and writes
         to the `run.shared` events row whatever the outcome (plex-safety rule 10)."""
         live = self._collection("Popular on Home Server" + row_marker(0), 100)
         stale = self._collection("Popular on Home Server", 200)

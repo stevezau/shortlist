@@ -205,7 +205,7 @@ def local_now() -> datetime:
     return datetime.now()
 
 
-def _dislike_threshold(store: SettingsStore) -> float:
+def dislike_threshold(store: SettingsStore) -> float:
     """The 0..10 rating at or below which a title stops seeding.
 
     An `or` fallback would be wrong here and was: 0.0 is a legal, documented, validator-accepted value — it
@@ -528,7 +528,7 @@ class ContextBuilder:
             render_modes = {"text", "ai", "generate"}
             wants_studio = any((c.poster or {}).get("mode") in render_modes for c in session.query(Collection).all())
             poster_artist = make_studio(store, self._sessions, **provider_kwargs) if wants_studio else None
-            config = self._engine_config(session, store, dry_run=dry_run, collection_ids=collection_ids)
+            config = self.engine_config(session, store, dry_run=dry_run, collection_ids=collection_ids)
             previous = self._previous_picks(session)
             previous_recipes = self._previous_recipes(previous)
             delivered_keys = self._delivered_keys(session)
@@ -915,7 +915,7 @@ class ContextBuilder:
         page-sized sample would flip the verdict as the user paged around.
         """
         store = SettingsStore(session)
-        threshold = _dislike_threshold(store)
+        threshold = dislike_threshold(store)
         enabled = bool(store.get("recommendations.use_plex_ratings"))
         ratings = [
             r
@@ -1188,7 +1188,7 @@ class ContextBuilder:
         live). A real run never builds a disabled row, and an unscoped run names none."""
         return frozenset(collection_ids) if dry_run and collection_ids else frozenset()
 
-    def _engine_config(
+    def engine_config(
         self,
         session: Session,
         store: SettingsStore,
@@ -1244,7 +1244,7 @@ class ContextBuilder:
             # engine's one question is "at or below what?", and None answers "never". Two fields
             # would let the config express "off, but with a threshold of 2", which is not a state
             # and would only ever be a bug waiting for someone to read the wrong one.
-            dislike_threshold=(_dislike_threshold(store) if store.get("recommendations.use_plex_ratings") else None),
+            dislike_threshold=(dislike_threshold(store) if store.get("recommendations.use_plex_ratings") else None),
             hide_shared_from_disabled=bool(store.get("privacy.hide_shared_from_disabled")),
             group_labels=store.get("privacy.group_labels") == "auto",
             dry_run=dry_run,

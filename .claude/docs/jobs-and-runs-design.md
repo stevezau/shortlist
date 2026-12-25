@@ -17,7 +17,8 @@ Plex. Where this file and the code disagree, the code wins. Plex write rules are
 6. **One writer.** Writer jobs and engine runs both hold `jobs.plex_writer_lock()`. Checking `_plex_busy` alone
    only stops a job from starting during a run; a writer already mid-flight would keep merging filters.
    Every `JobKind` declares `writes_plex`. `sync.users` is a writer despite its name: it renames collections, and a
-   rename landing mid-converge makes a live collection look orphaned.
+   rename landing mid-converge makes a live collection look orphaned. A route that writes to Plex itself takes the
+   same lock, so a rename never runs beside a run or a writer job: while Plex is busy it is queued instead.
 7. **Failures find the operator.** Anything that exhausts its retries raises a notification.
 8. **An empty result is not evidence of absence.** A PMS mid-rebuild answers 200 with no collections, and plex.tv
    can answer 200 with no users. Anything that deletes or un-hides on "I looked and it wasn't there" needs a floor

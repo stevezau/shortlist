@@ -21,22 +21,17 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from loguru import logger
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from shortlist.engine.clients.plex_pms import FUTURE_WATCH_TOLERANCE
+from shortlist.engine.clients.plex_pms import FUTURE_WATCH_TOLERANCE, UNDATED, is_undated
 from shortlist.engine.models import MediaType, UserProfile, WatchedItem
 from shortlist.server.db.models import WatchedTitle, WatchSyncState, utcnow
 from shortlist.server.services.delivery_snapshots import utc
 from shortlist.server.services.on_server import OnServer
-
-#: What the reader dates a row it can find no watch date for — a show marked watched rather than
-#: played carries no `lastViewedAt`, and when its episodes cannot date it either this is the honest
-#: answer. A real and common value, so it is compared against, never treated as corrupt.
-_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 #: How far BEHIND the newest thing seen the cursor is left.
 #:
@@ -662,7 +657,7 @@ def _upsert(
         and incoming < cached
         and cached <= utcnow() + FUTURE_WATCH_TOLERANCE
         and (
-            incoming <= _EPOCH
+            is_undated(incoming)
             or (
                 media_type is MediaType.SHOW
                 and previous_leaf_count is not None
@@ -682,7 +677,7 @@ def _to_item(row: WatchedTitle) -> WatchedItem:
         media_type=MediaType(row.media_type),
         # The true date, not the scrobble date — same reason `watched_set` orders on it. Everything
         # downstream (recency windows, "because you recently watched X") reads this field.
-        watched_at=utc(row.source_viewed_at) or utc(row.viewed_at) or _EPOCH,
+        watched_at=utc(row.source_viewed_at) or utc(row.viewed_at) or UNDATED,
         tmdb_id=row.tmdb_id,
         year=row.year,
         # The negative fallback key is ours, not Plex's — hand back None rather than a rating key

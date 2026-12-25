@@ -10,8 +10,9 @@ from fastapi.testclient import TestClient
 
 from shortlist.engine.models import MediaType, RowLimits
 from shortlist.engine.themes import ThemeSpec
+from shortlist.server.api import collections as collections_api
 from shortlist.server.db.models import Collection, CollectionAudience, Event, Theme, ThemeHistory, User
-from shortlist.server.services import person_up_next, theme_rotation
+from shortlist.server.services import theme_rotation
 from shortlist.server.services.theme_author import ThemeAuthorError, ThemeDraft, ThemeStats
 from shortlist.server.settings_store import SettingsStore
 
@@ -511,7 +512,7 @@ class TestWritesTakeThePersonsRotationLock:
     def test_up_next_put_holds_the_lock(self, client: TestClient, explore, monkeypatch):
         row, ann = explore["row"], explore["ann"]
         theme_id = make_theme(client, "Fresh")
-        held = self.held_during(monkeypatch, person_up_next, "apply_up_next_in_session", row["id"], ann)
+        held = self.held_during(monkeypatch, collections_api, "apply_up_next_in_session", row["id"], ann)
 
         r = client.put(f"/api/collections/{row['id']}/up-next", json={"user_id": ann, "theme_id": theme_id})
 

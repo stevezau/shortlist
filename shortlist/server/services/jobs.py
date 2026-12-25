@@ -36,7 +36,8 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.delivery import FREED_NAME_HELPER_KEY, row_marker
+from shortlist.engine.delivery import FREED_NAME_HELPER_KEY
+from shortlist.engine.marker import row_marker
 from shortlist.engine.models import LABEL_PREFIX
 from shortlist.server.db.models import Job, WatchStateSnapshot
 from shortlist.server.safe_mode import force_dry_run
@@ -887,12 +888,6 @@ _DRAIN_LOCK = asyncio.Lock()
 #: calls `asyncio.run()` per test does not, and the failure mode is silent (the second writer raises,
 #: the drain swallows it, and the job simply never runs). Keyed by loop, pruned as loops close.
 _WRITER_LOCKS: dict[asyncio.AbstractEventLoop, asyncio.Lock] = {}
-
-
-def plex_writer_busy(state) -> bool:
-    """Is a run or a writer job writing to Plex right now? For work that runs OUTSIDE the lock (a rename from
-    the row editor) and must not create anything a run could mistake for a row while it delivers."""
-    return _plex_busy(state) or any(lock.locked() for lock in list(_WRITER_LOCKS.values()))
 
 
 def plex_writer_lock() -> asyncio.Lock:

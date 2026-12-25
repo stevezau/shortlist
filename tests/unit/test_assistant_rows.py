@@ -233,6 +233,9 @@ def test_current_libraries_are_read_before_the_write_lock_is_taken(tmp_path, mon
             def __init__(self, *args, **kwargs):
                 pass
 
+            def close(self):
+                pass
+
             def sections(self):
                 with closing(sqlite3.connect(database, timeout=0)) as other_writer:
                     other_writer.execute("BEGIN IMMEDIATE")

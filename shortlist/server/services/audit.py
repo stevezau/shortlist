@@ -11,6 +11,7 @@ second copy inside the JSON could only ever drift from it.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
 from loguru import logger
@@ -131,14 +132,15 @@ def audit_restored_restrictions(state, report) -> None:
         write_audit(state, RESTRICTION_RESTORED_SCOPE, "info", account_id=account_id, username=username)
 
 
-def add_audit(session: Session, scope: str, level: Level, **message) -> None:
+def add_audit(session: Session, scope: str, level: Level, *, ts: datetime | None = None, **message) -> None:
     """Add one audit Event to an OPEN session — the caller owns the commit.
 
-    Use this from code that is already inside a transaction it wants the event to share.
+    Use this from code that is already inside a transaction it wants the event to share. ``ts`` is for an
+    event that must carry the same instant as the change it records; left out, it is stamped on insert.
     """
     if level not in LEVELS:
         raise ValueError(f"audit level must be one of {sorted(LEVELS)}, got {level!r}")
-    session.add(Event(scope=scope, level=level, message=dict(message)))
+    session.add(Event(ts=ts, scope=scope, level=level, message=dict(message)))
 
 
 def write_audit(state, scope: str, level: Level, **message) -> None:

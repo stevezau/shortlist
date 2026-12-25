@@ -105,9 +105,9 @@ def test_a_check_carrying_a_foreign_label_is_not_ours():
 
 
 def test_the_sentinel_title_carries_no_person_row_marker():
-    from shortlist.engine.clients.plex_pms import has_shortlist_marker
+    from shortlist.engine.marker import has_marker
 
-    assert not has_shortlist_marker(f"{SENTINEL_TITLE_PREFIX}abc")
+    assert not has_marker(f"{SENTINEL_TITLE_PREFIX}abc")
 
 
 def test_a_marked_collection_carrying_a_person_label_is_not_a_sentinel():

@@ -33,6 +33,6 @@ def retired_rows(client: TestClient) -> list[RowSpec]:
 
 
 def engine_config(client: TestClient, **kwargs) -> EngineConfig:
-    """The `EngineConfig` a run would be given; `kwargs` go to `ContextBuilder._engine_config`."""
+    """The `EngineConfig` a run would be given; `kwargs` go to `ContextBuilder.engine_config`."""
     with client.app.state.sessions() as session:
-        return _builder(client)._engine_config(session, SettingsStore(session, client.app.state.secrets), **kwargs)
+        return _builder(client).engine_config(session, SettingsStore(session, client.app.state.secrets), **kwargs)

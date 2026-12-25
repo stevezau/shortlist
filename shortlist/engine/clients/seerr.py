@@ -27,6 +27,7 @@ from shortlist.engine.clients.arr import json_shape
 from shortlist.engine.clients.keyed_api import KeyedApiClient
 from shortlist.engine.models import MediaType, SeerrTarget
 from shortlist.engine.show_seasons import describe_seasons
+from shortlist.engine.timestamps import parse_iso_utc
 
 #: ``MediaInfo.status``, mapped to the vocabulary the request inbox already speaks (the same four
 #: words ``clients/arr.py`` produces).
@@ -303,8 +304,6 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
         Raises:
             SeerrError: The instance is unreachable or a page has the wrong shape.
         """
-        # Imported here: requests_row imports this module, so a top-level import would close the cycle.
-        from shortlist.engine.requests_row import parse_iso_utc
 
         def older(row: dict) -> bool:
             updated = parse_iso_utc(row.get("updatedAt"))
