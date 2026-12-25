@@ -14,7 +14,7 @@ import {
   shortlistBreakdown,
   webMechanism,
 } from "@/lib/trace";
-import type { Pick, RunUserTraceResponse } from "@/lib/types";
+import type { Pick, RunUserTraceResponse, TraceFate } from "@/lib/types";
 import type { LibraryView } from "@/lib/trace";
 
 function trace(
@@ -319,6 +319,7 @@ describe("plain-English trace helpers", () => {
     );
     expect(fateLabel("not_in_season")).toBe("not a title for the season");
     expect(fateLabel("outside_row_limits")).toBe("outside this row's limits");
+    expect(fateLabel("something_new" as TraceFate)).toBe("");
   });
 
   it("requestResultLabel says what became of each request, and nothing for an unknown result", () => {
