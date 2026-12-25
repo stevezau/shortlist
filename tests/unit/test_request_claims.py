@@ -43,6 +43,19 @@ def test_manual_reservation_blocks_automatic_without_network(request_env):
         assert durable_handled_requests(session) == {(101, "movie")}
 
 
+@pytest.mark.parametrize("status", ["sent", "rejected"])
+def test_automatic_send_is_blocked_for_a_title_decided_after_the_run_started(request_env, status):
+    # The run's handled list was read when it started, so this check is all that stops the send.
+    env = request_env
+    with env.state.sessions() as session:
+        session.get(RequestCandidate, 1).status = status
+        session.commit()
+    with AutomaticRequestGuard(env.state.sessions)("movies", automatic_title(), config()) as record:
+        assert record is None
+    with env.state.sessions() as session:
+        assert session.scalars(select(AssistantRequestDispatch)).all() == []
+
+
 def test_automatic_checkpoint_blocks_manual_and_releases_sqlite_before_vendor(request_env):
     env = request_env
     with AutomaticRequestGuard(env.state.sessions)("movies", automatic_title(), config()) as record:
@@ -290,3 +303,24 @@ def test_a_title_with_several_claims_reports_the_one_the_owner_can_act_on(reques
             )
         session.commit()
         assert request_entry_claim_statuses(session, [entry]) == [(entry, "outcome_unknown")]
+
+
+def test_a_send_of_the_most_ids_the_route_accepts_is_checked_against_claims(request_env):
+    def entry(candidate_id, tmdb_id, media_type="movie"):
+        return {"candidate_id": candidate_id, "title": {"tmdb_id": tmdb_id, "media_type": media_type}}
+
+    with request_env.state.sessions() as session:
+        session.add(
+            AssistantRequestDispatch(
+                origin="automatic",
+                candidate_id=None,
+                destination="http://radarr",
+                status="succeeded",
+                request_body={"title": {"tmdb_id": 5, "media_type": "movie", "title": "A"}},
+            )
+        )
+        session.commit()
+        # A show sharing the claimed film's id is a different title.
+        entries = [entry(n, n) for n in range(1, 1000)] + [entry(1000, 5, "show")]
+
+        assert request_entry_claim_statuses(session, entries) == [(entries[4], "succeeded")]

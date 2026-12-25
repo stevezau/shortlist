@@ -11,7 +11,11 @@ from shortlist.engine.models import MAX_ROW_SIZE, MIN_ROW_SIZE
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, CollectionAudience, CollectionUserOverride, User
 from shortlist.server.settings_store import SettingsStore
 
-_NUMERIC_FIELDS = {"row_size", "recent_count", "favourite_count", "older_count"}
+#: The numbers one person may set for one row. Each inherits when unset; `muted` is the one field that does not.
+OVERRIDE_COUNT_FIELDS = ("row_size", "recent_count", "favourite_count", "older_count")
+MIN_RECENT_COUNT, MAX_RECENT_COUNT = 1, 25
+#: Bounds of both the favourite and the older-title counts.
+MIN_PAST_COUNT, MAX_PAST_COUNT = 0, 10
 
 
 class RowOverridePatch(BaseModel):
@@ -21,9 +25,9 @@ class RowOverridePatch(BaseModel):
 
     muted: bool | None = None
     row_size: int | None = Field(default=None, ge=MIN_ROW_SIZE, le=MAX_ROW_SIZE)
-    recent_count: int | None = Field(default=None, ge=1, le=25)
-    favourite_count: int | None = Field(default=None, ge=0, le=10)
-    older_count: int | None = Field(default=None, ge=0, le=10)
+    recent_count: int | None = Field(default=None, ge=MIN_RECENT_COUNT, le=MAX_RECENT_COUNT)
+    favourite_count: int | None = Field(default=None, ge=MIN_PAST_COUNT, le=MAX_PAST_COUNT)
+    older_count: int | None = Field(default=None, ge=MIN_PAST_COUNT, le=MAX_PAST_COUNT)
 
 
 @dataclass(frozen=True)
@@ -34,6 +38,29 @@ class PersonRowOverrideMutation:
     values: dict[str, object]
     changed: dict[str, dict[str, object]]
     steps: tuple[dict, ...]
+
+
+def stored_override_values(override: CollectionUserOverride | None) -> dict[str, bool | int | None]:
+    """What one person has saved for one row; None means they inherit."""
+    return {
+        "muted": bool(override and override.muted),
+        **{field: getattr(override, field) if override else None for field in OVERRIDE_COUNT_FIELDS},
+    }
+
+
+def base_row_values(row: Collection, store: SettingsStore) -> dict[str, int]:
+    """What a person gets on this row without an override: the row's own numbers, else the server's."""
+    values = {}
+    for field in OVERRIDE_COUNT_FIELDS:
+        if field == "row_size":
+            # The default row has no size of its own: it is the global `row.size`.
+            value = store.get("row.size") if row.slug == DEFAULT_SLUG else row.size
+        else:
+            value = getattr(row, field)
+            if value is None:
+                value = store.get(f"recommendations.{field}")
+        values[field] = int(value)
+    return values
 
 
 def _person_and_row(session: Session, user_id: int, collection_id: int) -> tuple[User, Collection]:
@@ -79,13 +106,7 @@ def prepare_person_row_override_in_session(
         session, user_id, collection_id, allow_legacy_shared=allow_legacy_shared
     )
     existing = session.get(CollectionUserOverride, (collection_id, user_id))
-    before = {
-        "muted": bool(existing and existing.muted),
-        "row_size": existing.row_size if existing else None,
-        "recent_count": existing.recent_count if existing else None,
-        "favourite_count": existing.favourite_count if existing else None,
-        "older_count": existing.older_count if existing else None,
-    }
+    before = stored_override_values(existing)
     values: dict[str, object] = {}
     for field in patch.model_fields_set:
         value = getattr(patch, field)
@@ -93,7 +114,7 @@ def prepare_person_row_override_in_session(
         # null as an unmute; numeric nulls intentionally restore inheritance.
         values[field] = bool(value) if field == "muted" else value
     if legacy_shared and any(
-        (field == "muted" and value is True) or (field in _NUMERIC_FIELDS and value is not None)
+        (field == "muted" and value is True) or (field in OVERRIDE_COUNT_FIELDS and value is not None)
         for field, value in values.items()
     ):
         raise ValueError("legacy shared row overrides can only be cleared in the owner API")
@@ -147,14 +168,7 @@ def read_person_row_override_in_session(
     effective preference and new plans cannot create or strengthen it.
     """
     _user, row = _person_and_row(session, user_id, collection_id)
-    override = session.get(CollectionUserOverride, (collection_id, user_id))
-    stored: dict[str, bool | int | None] = {
-        "muted": bool(override and override.muted),
-        "row_size": override.row_size if override else None,
-        "recent_count": override.recent_count if override else None,
-        "favourite_count": override.favourite_count if override else None,
-        "older_count": override.older_count if override else None,
-    }
+    stored = stored_override_values(session.get(CollectionUserOverride, (collection_id, user_id)))
     if row.build != "per_person":
         return {
             "supported": False,
@@ -164,26 +178,10 @@ def read_person_row_override_in_session(
         }
     if row.audience == "subset" and session.get(CollectionAudience, (collection_id, user_id)) is None:
         raise ValueError("row override requires a row in this person's audience")
-    store = SettingsStore(session, secrets)
-    base_row_size = int(store.get("row.size")) if row.slug == DEFAULT_SLUG else row.size
-    base_recent_count = (
-        row.recent_count if row.recent_count is not None else int(store.get("recommendations.recent_count"))
-    )
-    base_favourite_count = (
-        row.favourite_count if row.favourite_count is not None else int(store.get("recommendations.favourite_count"))
-    )
-    base_older_count = row.older_count if row.older_count is not None else int(store.get("recommendations.older_count"))
+    base = base_row_values(row, SettingsStore(session, secrets))
     effective: dict[str, bool | int] = {
         "muted": bool(stored["muted"]),
-        "row_size": int(stored["row_size"] if stored["row_size"] is not None else base_row_size),
-        "recent_count": int(stored["recent_count"] if stored["recent_count"] is not None else base_recent_count),
-        "favourite_count": int(
-            stored["favourite_count"] if stored["favourite_count"] is not None else base_favourite_count
-        ),
-        "older_count": int(stored["older_count"] if stored["older_count"] is not None else base_older_count),
-        "base_row_size": int(base_row_size),
-        "base_recent_count": int(base_recent_count),
-        "base_favourite_count": int(base_favourite_count),
-        "base_older_count": int(base_older_count),
+        **{field: base[field] if stored[field] is None else int(stored[field]) for field in OVERRIDE_COUNT_FIELDS},
+        **{f"base_{field}": value for field, value in base.items()},
     }
     return {"supported": True, "stored": stored, "effective": effective}

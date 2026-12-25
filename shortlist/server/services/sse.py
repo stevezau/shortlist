@@ -25,8 +25,6 @@ class EventBus:
 
     def __init__(self, max_queue: int = 256):
         self._subscribers: set[asyncio.Queue[str | None]] = set()
-        # Every stream still open, including one `publish` stopped feeding when its queue overflowed.
-        self._open_streams: set[asyncio.Queue[str | None]] = set()
         self._max_queue = max_queue
         self._closed = False
 
@@ -48,21 +46,22 @@ class EventBus:
         if self._closed:
             return
         self._closed = True
-        self._subscribers.clear()
-        for queue in self._open_streams:
-            # Only a stream with nothing queued can be parked in `get()`; the rest see `_closed` once drained.
+        for queue in self._subscribers:
+            # Only a stream with nothing queued can be parked in `get()`; the rest end once drained.
             if queue.empty():
                 queue.put_nowait(None)
+        self._subscribers.clear()
 
     async def stream(self) -> AsyncIterator[str]:
         if self._closed:
             return
         queue: asyncio.Queue[str | None] = asyncio.Queue(maxsize=self._max_queue)
         self._subscribers.add(queue)
-        self._open_streams.add(queue)
         try:
             yield "event: hello\ndata: {}\n\n"
-            while not (self._closed and queue.empty()):
+            # A stream `publish` or `close` stopped feeding sends what it has queued and ends: a browser
+            # reconnects only when its connection ends, so one kept open with keepalives stays silent for ever.
+            while queue in self._subscribers or not queue.empty():
                 try:
                     frame = await asyncio.wait_for(queue.get(), timeout=25)
                 except TimeoutError:
@@ -73,7 +72,6 @@ class EventBus:
                 yield frame
         finally:
             self._subscribers.discard(queue)
-            self._open_streams.discard(queue)
 
 
 def close_on_stop_signals(bus: EventBus, loop: asyncio.AbstractEventLoop) -> list[signal.Signals]:

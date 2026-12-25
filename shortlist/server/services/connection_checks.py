@@ -7,6 +7,11 @@ from collections.abc import Callable
 READ_ONLY_PROBES = frozenset({"plex", "tautulli", "tmdb", "radarr", "sonarr", "overseerr", "mdblist", "trakt"})
 
 
+def app_address(get: Callable[[str], object], prefix: str) -> tuple[str, str]:
+    """The ``(url, api key)`` saved under a ``requests.*`` app prefix; empty strings when unset."""
+    return (get(f"{prefix}.url") or "").strip(), get(f"{prefix}.apikey") or ""
+
+
 def probe_read_only_connection(service: str, get: Callable[[str], object]) -> str:
     """Perform a named API read with values from an owner-controlled settings snapshot.
 
@@ -35,9 +40,7 @@ def probe_read_only_connection(service: str, get: Callable[[str], object]) -> st
         from shortlist.engine.clients.arr import make_arr_client
         from shortlist.engine.models import ArrTarget
 
-        prefix = f"requests.{service}"
-        url = (get(f"{prefix}.url") or "").strip()
-        api_key = get(f"{prefix}.apikey") or ""
+        url, api_key = app_address(get, f"requests.{service}")
         if not url or not api_key:
             raise RuntimeError(f"{service.title()} URL and API key are both required")
         return make_arr_client(
@@ -47,8 +50,7 @@ def probe_read_only_connection(service: str, get: Callable[[str], object]) -> st
         from shortlist.engine.clients.seerr import SeerrClient
         from shortlist.engine.models import SeerrTarget
 
-        url = (get("requests.overseerr.url") or "").strip()
-        api_key = get("requests.overseerr.apikey") or ""
+        url, api_key = app_address(get, "requests.overseerr")
         if not url or not api_key:
             raise RuntimeError("Overseerr URL and API key are both required")
         return SeerrClient(SeerrTarget(url=url, api_key=api_key)).ping()

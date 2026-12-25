@@ -1,4 +1,4 @@
-"""Transaction-owned row writes shared by REST and assistant adapters.
+"""Transaction-owned row writes for the REST and assistant adapters.
 
 These helpers mutate only the supplied SQLAlchemy session.  They never commit,
 open another session, acquire the Plex writer lock, or perform network I/O.
@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from shortlist.engine.placeholders import uses_season
+from shortlist.engine.placeholders import fill_theme, uses_season, uses_theme
 from shortlist.server.assistant.row_effects import (
     poster_reset_step,
     privacy_sync_step,
@@ -40,6 +40,7 @@ from shortlist.server.services.row_editing import (
     anchored_to,
     apply_row_patch,
     known_seasons,
+    merged_template,
     projected_snapshot,
     reject_duplicate_name,
     reject_new_person_title_clash,
@@ -216,10 +217,7 @@ def update_row_in_session(
     transaction.  A narrowing that cannot be resolved from such a snapshot is
     refused rather than guessing which Plex collections may be deleted.
     """
-    from shortlist.server.services.collection_reconcile import row_template, season_title
     from shortlist.server.services.season_catalogue import load_catalogue
-    from shortlist.server.services.theme_store import spec_from_row
-    from shortlist.server.settings_store import SettingsStore
 
     unknown = set(values) - set(CollectionIn.model_fields)
     if unknown:
@@ -240,86 +238,181 @@ def update_row_in_session(
     merged.update(values)
     body = CollectionIn.model_validate(merged)
     sent = set(values)
+    validate_row_update(session, secrets, collection, body, sent, catalogue=catalogue)
+    narrowing = (collection.media, [str(k) for k in (collection.library_keys or [])]) != (
+        body.media,
+        [str(k) for k in body.library_keys],
+    )
+    if narrowing and library_sections is None:
+        raise ValueError("library scope changed but no verified library snapshot was supplied")
+    return _apply_row_update(
+        session, secrets, collection, body, sent, library_sections=library_sections, current=current, apply=apply
+    )
+
+
+def validate_row_update(
+    session: Session,
+    secrets,
+    collection: Collection,
+    body: CollectionIn,
+    sent: set[str],
+    *,
+    catalogue,
+) -> None:
+    """422 for an edit the row cannot take. Reads only.
+
+    The rules of the web app's row PATCH: a rule is judged when the edit touches what it is about, and only a title
+    clash the edit ADDS is refused, so a row that is already in a bad state stays editable for anything else.
+
+    Args:
+        session: Open session.
+        secrets: Secret store, for the settings a default-row title comes from.
+        collection: The row as stored, unmodified.
+        body: The row as it will be: the stored values with the edit laid over them. Its ``seasons`` are
+            replaced by their known spelling when the edit sends them.
+        sent: The fields the edit sends.
+        catalogue: The season catalogue.
+
+    Raises:
+        HTTPException: 422 naming what is wrong.
+    """
+    from shortlist.server.services.collection_reconcile import (
+        row_template,
+        rows_titled_from,
+        season_title,
+        theme_of,
+        title_key,
+    )
+    from shortlist.server.services.theme_store import spec_from_row
+    from shortlist.server.settings_store import SettingsStore
+
     validate_row(body)
     if "seasons" in sent:
         body.seasons = known_seasons(body.seasons, catalogue=catalogue)
     validate_anchor_rows(session, body, editing_slug=collection.slug)
-    before = row_snapshot(session, collection)
     is_default = collection.slug == DEFAULT_SLUG
-    merged_theme_id = body.theme_id
-    if is_default and merged_theme_id is not None:
+    if is_default and "theme_id" in sent and body.theme_id is not None:
         raise HTTPException(
             status_code=422,
             detail="The default row can't be an AI row. Add a new row from the AI template.",
         )
-    theme = validate_theme(
-        session,
-        merged_theme_id,
-        build=body.build,
-        seasons=body.seasons,
-        rewatch=body.rewatch,
-        requests_row=body.requests_row,
-        watchlist_row=body.watchlist_row,
-    )
-    validate_explore(
-        session,
-        {column: getattr(body, column) for column in EXPLORE_COLUMNS},
-        theme_id=merged_theme_id,
-        own_slug=collection.slug,
-        already_avoided=tuple(collection.avoid_rows or ()),
-    )
-    merged_spec = None if theme is None else spec_from_row(theme)
+    if sent & {"theme_id", "build", "seasons", "rewatch", "requests_row", "watchlist_row"}:
+        validate_theme(
+            session,
+            body.theme_id,
+            build=body.build,
+            seasons=body.seasons,
+            rewatch=body.rewatch,
+            requests_row=body.requests_row,
+            watchlist_row=body.watchlist_row,
+        )
+    # The theme the row will follow once this lands: it fills `{theme}` in every title check below.
+    theme = session.get(Theme, body.theme_id) if body.theme_id is not None else None
+    spec = None if theme is None else spec_from_row(theme)
+    if sent & (set(EXPLORE_COLUMNS) | {"theme_id"}):
+        validate_explore(
+            session,
+            {column: getattr(body, column) for column in EXPLORE_COLUMNS},
+            theme_id=body.theme_id,
+            own_slug=collection.slug,
+            # Only what this edit sends: clearing the theme resets the Explore columns the row had.
+            only=sent & set(EXPLORE_COLUMNS),
+            already_avoided=tuple(collection.avoid_rows or ()),
+        )
     if is_default:
-        if body.seasons:
+        # The default row's title is the global template, which every person's row renders: it follows no
+        # season, so it can neither take one nor wear its name.
+        if "seasons" in sent and body.seasons:
             raise HTTPException(
                 status_code=422,
                 detail="The default row can't follow seasons. Add a new row from the Seasonal template.",
             )
-        reject_season_name_without_seasons(body.name, [])
-    else:
+        if "name" in sent:
+            reject_season_name_without_seasons(body.name, [])
+    elif sent & {"name", "name_template", "seasons", "theme_id"}:
         reject_season_name_without_seasons(
-            body.name_template or body.name,
-            body.seasons,
-            row_has_theme=merged_theme_id is not None,
+            merged_template(collection, body, sent), body.seasons, row_has_theme=body.theme_id is not None
         )
-    generic_title_fields = {"name", "name_template", "fallback_name", "build", "media", "library_keys"}
-    if sent & generic_title_fields:
+
+    def check_title(title: str, **kwargs) -> None:
         reject_duplicate_name(
             session,
             secrets,
-            row_template(session, collection.slug, secrets) if is_default else (body.name_template or body.name),
+            title,
             exclude_slug=collection.slug,
-            build=body.build,
-            fallback_name=body.fallback_name,
             media=body.media,
             library_keys=body.library_keys,
-            theme=merged_spec,
+            theme=spec,
+            **kwargs,
         )
-    if "seasons" in sent and not is_default:
-        template = body.name_template or body.name
-        ticked = [slug for slug in body.seasons if slug not in (collection.seasons or [])]
-        for season_slug in ticked if uses_season(template) else []:
-            reject_duplicate_name(
+
+    # A title only has to be unique among rows that could build in one library with it (#121), so moving the
+    # libraries, or flipping a shared row to per-person, can add a clash as a rename can. "No NEW clashes" is
+    # tracked per ROW, not per library: a row that already shared a title and a library with another may move to
+    # a second library they share.
+    old_keys = [str(k) for k in (collection.library_keys or [])]
+    new_keys = [str(k) for k in body.library_keys]
+    if (body.media, sorted(new_keys), body.build) != (collection.media, sorted(old_keys), collection.build):
+        title_now = row_template(session, collection.slug, secrets)
+        already = frozenset(
+            row.slug
+            for row in rows_titled_from(
+                session,
+                title_now,
+                secrets=secrets,
+                exclude_slug=collection.slug,
+                build=collection.build,
+                fallback_name=collection.fallback_name or "",
+                media=collection.media,
+                library_keys=old_keys,
+                theme=theme_of(session, collection),
+            )
+        )
+        check_title(
+            title_now if is_default else merged_template(collection, body, sent),
+            build=body.build,
+            fallback_name=body.fallback_name or "",
+            already_clashing=already,
+        )
+    # Only when a title actually moves: the editor re-sends `name` on every save. The default row's name columns
+    # are not its title (that is the global setting, checked below), but its fallback is a per-row column.
+    if "fallback_name" in sent or (not is_default and sent & {"name", "name_template"}):
+        merged = merged_template(collection, body, sent)
+        fallback = body.fallback_name or ""
+        # A `{theme}` template keys on "" until filled, so compare the titles the row wears before and after,
+        # each with its own theme filled in.
+        before_title = fill_theme(collection.name_template or collection.name, theme_of(session, collection))
+        if title_key(fill_theme(merged, spec)) != title_key(before_title) or title_key(fallback) != title_key(
+            collection.fallback_name or ""
+        ):
+            check_title(merged, build=body.build, fallback_name=fallback)
+    if not is_default:
+        template = merged_template(collection, body, sent)
+        # A season newly ticked gives a `{season}` row a title it never wore (#137), and a theme newly set does
+        # the same to a `{theme}` row.
+        if "seasons" in sent and uses_season(template):
+            for slug in body.seasons:
+                if slug not in (collection.seasons or []):
+                    check_title(season_title(template, catalogue[slug]), build=body.build)
+        if theme is not None and "theme_id" in sent and theme.id != collection.theme_id and uses_theme(template):
+            check_title(template, build=body.build)
+        if sent & TITLE_MOVING_FIELDS:
+            reject_new_person_title_clash(
                 session,
                 secrets,
-                season_title(template, catalogue[season_slug]),
-                exclude_slug=collection.slug,
-                build=body.build,
+                collection,
+                body,
+                sent,
                 media=body.media,
                 library_keys=body.library_keys,
-                theme=merged_spec,
+                theme=spec,
             )
-    if sent & TITLE_MOVING_FIELDS and not is_default:
-        reject_new_person_title_clash(
-            session,
-            secrets,
-            collection,
-            body,
-            sent,
-            media=body.media,
-            library_keys=body.library_keys,
-            theme=merged_spec,
-        )
+    # The default row has no name of its own: renaming it rewrites the global `row.name_template`, so the new
+    # title owes the same clash check as any other rename.
+    if is_default and "name" in sent:
+        new_template = body.name.strip()
+        if new_template and new_template != (SettingsStore(session, secrets).get("row.name_template") or ""):
+            check_title(new_template, build="per_person")
     validate_pairing(rewatch=body.rewatch, unstarted_only=body.unstarted_only, media=body.media)
     validate_ledger_row(
         requests_row=body.requests_row,
@@ -327,68 +420,10 @@ def update_row_in_session(
         build=body.build,
         rewatch=body.rewatch,
         seasons=body.seasons,
-        has_theme=merged_theme_id is not None,
+        has_theme=body.theme_id is not None,
     )
     if sent & {"audience", "audience_user_ids"}:
         validate_audience_ids(session, body)
-    narrowing = (before["media"], before["libraries"]) != (body.media, tuple(str(k) for k in body.library_keys))
-    if narrowing and library_sections is None:
-        raise ValueError("library scope changed but no verified library snapshot was supplied")
-
-    touching_name = before["build"] == "per_person" and not is_default and bool(sent & {"name", "name_template"})
-    template_before = (collection.name_template or collection.name) if touching_name else ""
-    template_after = template_before
-    default_rename_to = ""
-    if "name" in sent and is_default:
-        previous = str(SettingsStore(session, secrets).get("row.name_template") or "")
-        proposed = body.name.strip()
-        if proposed and proposed != previous:
-            default_rename_to = proposed
-            template_before, template_after = previous, proposed
-    after_values = body.model_dump(mode="json")
-    if not apply:
-        projected = projected_snapshot(session, collection, body, sent)
-        if touching_name:
-            template_after = body.name_template or body.name
-        change = row_change(
-            before,
-            projected,
-            template_before=template_before,
-            template_after=template_after,
-            defer_rename=body.defer_rename,
-        )
-
-        steps, diff = _row_effects(change, sent, library_sections, current, after_values)
-        return collection, steps, diff
-    if theme is not None and "theme_id" in sent and theme.id != collection.theme_id:
-        collection.ai_tokens = (collection.ai_tokens or 0) + unattributed_theme_tokens(
-            session,
-            theme,
-            exclude_id=collection.id,
-        )
-    apply_row_patch(
-        session,
-        secrets,
-        collection,
-        body,
-        sent,
-        is_default=is_default,
-        default_rename_to=default_rename_to,
-    )
-    session.flush()
-    after = row_snapshot(session, collection)
-    if touching_name:
-        template_after = collection.name_template or collection.name
-    change = row_change(
-        before,
-        after,
-        template_before=template_before,
-        template_after=template_after,
-        defer_rename=body.defer_rename,
-    )
-
-    steps, diff = _row_effects(change, sent, library_sections, current, after_values)
-    return collection, steps, diff
 
 
 def apply_prevalidated_row_update_in_session(
@@ -402,14 +437,34 @@ def apply_prevalidated_row_update_in_session(
 ) -> tuple[Collection, list[dict], dict]:
     """Apply a REST-validated patch without repeating changed-field collision checks."""
     from shortlist.server.services.season_catalogue import load_catalogue
-    from shortlist.server.settings_store import SettingsStore
 
     collection = session.get(Collection, collection_id)
     if collection is None:
         raise HTTPException(status_code=404, detail="collection not found")
-    before = row_snapshot(session, collection)
     current = serialize_row(session, collection, catalogue=load_catalogue(session))
-    after_values = body.model_dump(mode="json")
+    return _apply_row_update(
+        session, secrets, collection, body, sent, library_sections=library_sections, current=current
+    )
+
+
+def _apply_row_update(
+    session: Session,
+    secrets,
+    collection: Collection,
+    body: CollectionIn,
+    sent: set[str],
+    *,
+    library_sections: list | None,
+    current: dict,
+    apply: bool = True,
+) -> tuple[Collection, list[dict], dict]:
+    """Write a validated edit (or only project it, when ``apply`` is false) and plan what it owes Plex.
+
+    ``body`` may hold the whole row or only the edit: nothing outside ``sent`` is read from it.
+    """
+    from shortlist.server.settings_store import SettingsStore
+
+    before = row_snapshot(session, collection)
     is_default = collection.slug == DEFAULT_SLUG
     touching_name = before["build"] == "per_person" and not is_default and bool(sent & {"name", "name_template"})
     template_before = (collection.name_template or collection.name) if touching_name else ""
@@ -421,24 +476,29 @@ def apply_prevalidated_row_update_in_session(
         if proposed and proposed != previous:
             default_rename_to = proposed
             template_before, template_after = previous, proposed
-    theme = session.get(Theme, body.theme_id) if "theme_id" in sent and body.theme_id is not None else None
-    if theme is not None and theme.id != collection.theme_id:
-        collection.ai_tokens = (collection.ai_tokens or 0) + unattributed_theme_tokens(
-            session, theme, exclude_id=collection.id
+    if apply:
+        theme = session.get(Theme, body.theme_id) if "theme_id" in sent and body.theme_id is not None else None
+        if theme is not None and theme.id != collection.theme_id:
+            collection.ai_tokens = (collection.ai_tokens or 0) + unattributed_theme_tokens(
+                session, theme, exclude_id=collection.id
+            )
+        apply_row_patch(
+            session,
+            secrets,
+            collection,
+            body,
+            sent,
+            is_default=is_default,
+            default_rename_to=default_rename_to,
         )
-    apply_row_patch(
-        session,
-        secrets,
-        collection,
-        body,
-        sent,
-        is_default=is_default,
-        default_rename_to=default_rename_to,
-    )
-    session.flush()
-    after = row_snapshot(session, collection)
-    if touching_name:
-        template_after = collection.name_template or collection.name
+        session.flush()
+        after = row_snapshot(session, collection)
+        if touching_name:
+            template_after = collection.name_template or collection.name
+    else:
+        after = projected_snapshot(session, collection, body, sent)
+        if touching_name:
+            template_after = merged_template(collection, body, sent)
     change = row_change(
         before,
         after,
@@ -446,8 +506,7 @@ def apply_prevalidated_row_update_in_session(
         template_after=template_after,
         defer_rename=body.defer_rename,
     )
-
-    steps, diff = _row_effects(change, sent, library_sections, current, after_values)
+    steps, diff = _row_effects(change, sent, library_sections, current, body.model_dump(mode="json"))
     return collection, steps, diff
 
 
@@ -543,7 +602,9 @@ __all__ = [
     "apply_prevalidated_row_update_in_session",
     "create_row_in_session",
     "delete_row_in_session",
+    "set_ai_paused_in_session",
     "steps_for_row_plan",
     "update_row_in_session",
     "validate_create_row_in_session",
+    "validate_row_update",
 ]

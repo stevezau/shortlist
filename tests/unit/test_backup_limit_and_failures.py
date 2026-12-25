@@ -1,0 +1,224 @@
+"""The backup limit every door obeys, a failed copy told apart from "no database", and what a restore refuses."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from alembic import command
+
+from shortlist.server import sso_store
+from shortlist.server.db.models import Event, Job
+from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
+from shortlist.server.services import backup as backup_mod
+from shortlist.server.services import jobs
+from shortlist.server.services.secrets import SecretBox
+from shortlist.server.settings_store import SettingsStore
+from tests.migration_helpers import alembic_config, upgrade_to
+
+OLD_FILES = 14
+
+
+def _install(config_dir: Path, *, keep: int | None) -> None:
+    run_migrations(config_dir)
+    if keep is not None:
+        _set_keep(config_dir, keep)
+    backups = config_dir / backup_mod.BACKUP_SUBDIR
+    backups.mkdir(exist_ok=True)
+    for i in range(OLD_FILES):
+        old = backups / f"shortlist_202609{i + 1:02d}_000000.db"
+        old.write_bytes(b"x")
+        os.utime(old, (1_000_000 + i, 1_000_000 + i))
+
+
+def _set_keep(config_dir: Path, keep: int) -> None:
+    engine = make_engine(config_dir)
+    with make_session_factory(engine)() as session:
+        SettingsStore(session).set("backup.max_keep", keep)
+    engine.dispose()
+
+
+def _count(config_dir: Path) -> int:
+    return len(list((config_dir / backup_mod.BACKUP_SUBDIR).glob("shortlist_*.db")))
+
+
+def _manual(config_dir: Path) -> None:
+    backup_mod.take_backup(config_dir, label="manual")
+
+
+def _job_with_an_empty_payload(config_dir: Path) -> None:
+    jobs._HANDLERS["backup.take"](SimpleNamespace(config_dir=config_dir), {})
+
+
+def _pre_migration(config_dir: Path) -> None:
+    # A stamp behind head is what makes a migration pending.
+    with closing(sqlite3.connect(config_dir / "shortlist.db")) as con:
+        previous = con.execute("SELECT version_num FROM alembic_version").fetchone()[0]
+    command.downgrade(alembic_config(config_dir), "-1")
+    run_migrations(config_dir)
+    with closing(sqlite3.connect(config_dir / "shortlist.db")) as con:
+        assert con.execute("SELECT version_num FROM alembic_version").fetchone()[0] == previous
+
+
+def _pre_restore(config_dir: Path) -> None:
+    chosen = config_dir / backup_mod.BACKUP_SUBDIR / f"shortlist_202609{OLD_FILES:02d}_000000.db"
+    chosen.write_bytes((config_dir / "shortlist.db").read_bytes())
+    assert backup_mod.restore_backup(config_dir, chosen.name) is True
+
+
+DOORS = [_manual, _job_with_an_empty_payload, _pre_migration, _pre_restore]
+
+
+class TestEveryBackupKeepsTheOwnersNumber:
+    @pytest.mark.parametrize("door", DOORS)
+    def test_a_limit_above_ten_deletes_nothing_below_it(self, tmp_path: Path, door):
+        _install(tmp_path, keep=30)
+
+        door(tmp_path)
+
+        assert _count(tmp_path) == OLD_FILES + 1
+
+    @pytest.mark.parametrize("door", DOORS)
+    def test_a_limit_below_ten_is_applied(self, tmp_path: Path, door):
+        _install(tmp_path, keep=5)
+
+        door(tmp_path)
+
+        assert _count(tmp_path) == 5
+
+    def test_with_nothing_saved_ten_are_kept(self, tmp_path: Path):
+        _install(tmp_path, keep=None)
+
+        _manual(tmp_path)
+
+        assert _count(tmp_path) == backup_mod.DEFAULT_MAX_BACKUPS
+
+    def test_a_limit_that_cannot_be_read_deletes_nothing(self, tmp_path: Path):
+        _install(tmp_path, keep=5)
+        with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con, con:
+            con.execute("UPDATE settings SET value = 'not json' WHERE key = 'backup.max_keep'")
+
+        _manual(tmp_path)
+
+        assert _count(tmp_path) == OLD_FILES + 1
+
+
+class TestALabelCannotLeaveTheBackupsFolder:
+    @pytest.mark.parametrize("label", ["../../../x", "/etc/x", "x" * 400, "", "   ", "..\\..\\x"])
+    def test_the_copy_stays_inside_it(self, tmp_path: Path, label: str):
+        config_dir = tmp_path / "outer" / "config"
+        config_dir.mkdir(parents=True)
+        with closing(sqlite3.connect(config_dir / "shortlist.db")) as con, con:
+            con.execute("CREATE TABLE t (v TEXT)")
+        before = set(tmp_path.rglob("*"))
+
+        made = backup_mod.take_backup(config_dir, label=label)
+
+        backups = config_dir / backup_mod.BACKUP_SUBDIR
+        assert made is not None
+        assert made.parent == backups
+        assert set(tmp_path.rglob("*")) - before == {backups, made}
+
+
+def _broken_database(config_dir: Path) -> None:
+    (config_dir / "shortlist.db").write_bytes(b"this is not sqlite" * 100)
+
+
+class TestAFailedCopyIsNotAnEmptyInstall:
+    def test_write_backup_raises_with_the_cause(self, tmp_path: Path):
+        _broken_database(tmp_path)
+
+        with pytest.raises(backup_mod.BackupFailed) as failed:
+            backup_mod.write_backup(tmp_path)
+
+        assert isinstance(failed.value.__cause__, sqlite3.DatabaseError)
+        assert backup_mod.take_backup(tmp_path) is None
+
+    def test_no_database_is_not_a_failure(self, tmp_path: Path):
+        assert backup_mod.write_backup(tmp_path / "never_booted") is None
+
+    def test_the_job_is_retried_and_then_fails(self, tmp_path: Path, app_sessions):
+        _broken_database(tmp_path)
+        state = SimpleNamespace(sessions=app_sessions, run_service=None, config_dir=tmp_path)
+        retried = jobs.enqueue(app_sessions, "backup.take", max_attempts=2)
+        asyncio.run(jobs.run_pending(state))
+        with app_sessions() as session:
+            assert session.get(Job, retried).status == "queued"
+
+        doomed = jobs.enqueue(app_sessions, "backup.take", max_attempts=1)
+        asyncio.run(jobs.run_pending(state))
+
+        with app_sessions() as session:
+            assert session.get(Job, doomed).status == "failed"
+            assert "could not write the backup" in session.get(Job, doomed).error
+            assert session.query(Event).filter_by(scope="job.failed").count() == 1
+
+    def test_a_later_good_backup_clears_the_failure(self):
+        assert next(k for k in jobs.CATALOG if k.kind == "backup.take").later_success_clears_failure
+
+
+class TestListingSurvivesAVanishingFile:
+    def test_a_file_rotated_away_mid_listing_is_left_out(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        backups = tmp_path / backup_mod.BACKUP_SUBDIR
+        backups.mkdir()
+        for name in ("shortlist_20260901_000000.db", "shortlist_20260902_000000.db"):
+            (backups / name).write_bytes(b"x")
+        real_stat = Path.stat
+
+        def stat(self: Path, **kwargs):
+            if self.name == "shortlist_20260901_000000.db":
+                raise FileNotFoundError(self)
+            return real_stat(self, **kwargs)
+
+        monkeypatch.setattr(Path, "stat", stat)
+
+        assert [b["name"] for b in backup_mod.list_backups(tmp_path)] == ["shortlist_20260902_000000.db"]
+
+
+class TestARestoreOfABackupFromANewerVersion:
+    def test_it_is_refused_and_the_database_is_left_alone(self, tmp_path: Path):
+        run_migrations(tmp_path)
+        newer = backup_mod.take_backup(tmp_path, label="newer")
+        with closing(sqlite3.connect(newer)) as con, con:
+            con.execute("UPDATE alembic_version SET version_num = '9999'")
+        live = (tmp_path / "shortlist.db").read_bytes()
+        assert backup_mod.request_restore(tmp_path, newer.name)
+
+        outcome = backup_mod.apply_pending_restore(tmp_path)
+
+        assert outcome == {"backup": newer.name, "status": "failed"}
+        assert (tmp_path / "shortlist.db").read_bytes() == live
+        assert not (tmp_path / backup_mod.RESTORE_STAGING).exists()
+
+    @pytest.mark.parametrize("revision", ["0001", "0012"], ids=["an_older_one", "a_squashed_one"])
+    def test_an_older_backup_still_restores(self, tmp_path: Path, revision: str):
+        upgrade_to(alembic_config(tmp_path), "0001")
+        with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con, con:
+            con.execute("UPDATE alembic_version SET version_num = ?", (revision,))
+        older = backup_mod.take_backup(tmp_path, label="older")
+
+        assert backup_mod.restore_backup(tmp_path, older.name) is True
+
+
+class TestARestoreDropsTheSingleSignOnConnection:
+    def test_the_connection_the_app_saved_is_gone(self, tmp_path: Path):
+        """Written through `sso_store`, so a renamed key cannot leave the restore deleting nothing."""
+        run_migrations(tmp_path)
+        engine = make_engine(tmp_path)
+        sessions = make_session_factory(engine)
+        with sessions() as session:
+            store = SettingsStore(session, SecretBox(tmp_path))
+            sso_store.connect(store, owner=1, issuer="https://sso.example", subject="s", name="Sam")
+            session.commit()
+        engine.dispose()
+        chosen = backup_mod.take_backup(tmp_path, label="chosen")
+
+        assert backup_mod.restore_backup(tmp_path, chosen.name) is True
+
+        with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
+            assert con.execute("SELECT count(*) FROM settings WHERE key LIKE 'sso.conn%'").fetchone()[0] == 0

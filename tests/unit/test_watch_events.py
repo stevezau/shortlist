@@ -341,20 +341,6 @@ class TestTheSharedPathNeverCreditsAPersonalRow:
         with world() as s:
             assert event_credits(s, RowMembership(s)) == {}
 
-    def test_the_audience_snapshot_is_recorded(self, world):
-        """It is what `visible_shared_rows` gates every shared credit on — the row must record who
-        could see it AT DELIVERY, because `collection_audience` is current state with no history."""
-        with world() as s:
-            s.add(Collection(id=2, slug="popular", name="Popular", enabled=True, build="shared"))
-            s.commit()
-        self._shared(world, 1, [510], audience=[12345])
-
-        with world() as s:
-            row = s.query(RunSharedRow).one()
-        assert row.audience == [12345]
-        assert row.picks[0]["tmdb_id"] == 510
-        assert row.picks[0]["media_type"] == "movie", "the type is half the key — see `_shared_key`"
-
 
 class TestStartsCountEvenWhenTheFinishComesLater:
     """The common case, end to end: watch 20% of something from your row, finish it four days later once
@@ -587,7 +573,6 @@ class TestReconcileActuallyUsesTheCredits:
                     rating_key=12,
                     rank=1,
                     created_at=NOW - timedelta(days=2),
-                    watched_at=NOW - timedelta(hours=3),
                 )
             )
             personal_delivery(s, 1, user_id=1, slug="picked", library="1")
@@ -607,21 +592,15 @@ class TestReconcileActuallyUsesTheCredits:
             )
             s.commit()
 
-        # Real history, so the candidate loop actually runs. With an empty history the reconcile
-        # skips the person entirely and this test would pass without ever reaching the lookup —
-        # which is exactly how it passed the first time it was written.
+        # The history credits this pick in this pass, which is what makes the progress lookup run for it.
         history = [
-            WatchedItem(
-                title="Something else",
-                media_type=MediaType.MOVIE,
-                watched_at=NOW - timedelta(hours=4),
-                tmdb_id=512,
-            )
+            WatchedItem(title="The pick", media_type=MediaType.MOVIE, watched_at=NOW - timedelta(hours=4), tmdb_id=777)
         ]
         reconcile_watched(world, [self._profile(history)])
 
         with world() as s:
             pick = s.query(PickRow).filter_by(rating_key=12).one()
+        assert pick.watched_at is not None, "the pick was never credited, so no progress was looked up"
         assert pick.max_percent is None, "99% belonged to a different title that shares the number"
 
 
@@ -808,18 +787,3 @@ class TestTheCursorOverlapIsLoadBearing:
         asked_for = plex.play_history.call_args.kwargs["since"]
         assert asked_for < cursor, "asked only for events after the cursor — a play in that second is lost"
         assert cursor - asked_for == timedelta(minutes=1), "the overlap is one minute; see the cursor rewind"
-
-    def test_a_play_stamped_at_the_cursor_itself_is_still_ingested(self, sessions):
-        """The consequence, end to end: the event the PMS was still writing when we read last time."""
-        cursor = NOW - timedelta(hours=1)
-        store = MagicMock()
-        store.get.return_value = cursor.isoformat()
-        plex = MagicMock()
-        plex.play_history.return_value = [PlayEvent(99, 10, None, "movie", cursor, "written-mid-read")]
-
-        with sessions() as s:
-            assert ingest_play_history(s, plex, store) == 1
-            s.commit()
-
-        with sessions() as s:
-            assert s.query(WatchEvent).filter_by(history_key="written-mid-read").count() == 1

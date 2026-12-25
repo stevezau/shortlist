@@ -1,14 +1,12 @@
 """Durable background jobs — the queue for maintenance work that must not be lost.
 
-Before this, every maintenance action (disable cleanup, row reconciles, share-filter writes) was a
-fire-and-forget executor call: no record, no retry, nowhere an operator would see it fail. If Plex
-was down — or the container restarted mid-write — the work vanished silently. A user disabled during
-an outage kept their rows on Plex for ever, because no later run revisits a disabled user.
+A maintenance action (disable cleanup, row reconciles, share-filter writes) has to leave a record, be
+retried, and show its failure: a user disabled during a Plex outage would otherwise keep their rows for
+ever, because no later run revisits a disabled user.
 
-**Why a table and not a library.** Every brokerless Python queue was evaluated (2026-07-28) and
-rejected: Celery/RQ/arq/dramatiq/procrastinate all need Redis or Postgres, which is a deployment
-regression for a single-container self-hosted app. Huey is the only brokerless contender and its own
-documentation says it "does not guarantee at-least-once delivery... does not do acknowledgement of
+**Why a table and not a library.** Celery/RQ/arq/dramatiq/procrastinate all need Redis or Postgres,
+which is a deployment regression for a single-container self-hosted app. Huey is the only brokerless
+contender and its own documentation says it "does not guarantee at-least-once delivery... does not do acknowledgement of
 completed tasks" — a task popped when the process dies is LOST, which is the exact failure this
 exists to prevent. It also needs a second OS process. Meanwhile ``scheduler.py`` already states the
 pattern this extends: *"the runs table is the durable queue."*
@@ -26,19 +24,24 @@ from __future__ import annotations
 import asyncio
 import functools
 import inspect
-from collections.abc import Callable
+import weakref
+from collections.abc import Callable, Coroutine, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 from loguru import logger
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.delivery import FREED_NAME_HELPER_KEY, row_marker
 from shortlist.engine.models import LABEL_PREFIX
-from shortlist.server.db.models import Job
+from shortlist.server.db.models import Job, WatchStateSnapshot
+from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.audit import add_audit, audit_restored_restrictions, write_audit
+from shortlist.server.services.delivery_snapshots import utc
 from shortlist.server.settings_store import SettingsStore
 
 # A job still marked `running` this long after it started is presumed dead — its process is gone.
@@ -121,8 +124,8 @@ class JobKind:
 
 # Every registered kind, in the order the Jobs page shows them. `manual` is a deliberate allow-list,
 # NOT `_HANDLERS.keys()`: `user.cleanup` takes a slug and DELETES that person's rows, so it must never
-# be runnable from a generic button. The four scheduled/maintenance kinds above it are all
-# converge-to-desired-state passes that are safe to press at any time.
+# be runnable from a generic button. A `manual` kind is a converge-to-desired-state pass that is safe to
+# press at any time.
 CATALOG: tuple[JobKind, ...] = (
     JobKind(
         kind="sync.users",
@@ -162,6 +165,8 @@ CATALOG: tuple[JobKind, ...] = (
         writes_plex=False,  # "Nothing on Plex changes", as the description says
         schedule_job_id="watch-sync",
         schedule_setting="sync.watch_cron",
+        # Every pass reads everything again, so the next clean one is the retry of a failed one.
+        later_success_clears_failure=True,
     ),
     JobKind(
         kind="sync.check",
@@ -193,8 +198,9 @@ CATALOG: tuple[JobKind, ...] = (
             "Updates the share filter on every Plex account you share with. The filter keeps other "
             "people's rows out of sight: each account is told to ignore the label Shortlist puts on "
             "everybody else's collections."
-            "\n\nIt builds no rows, deletes nothing and does not move rows on the Recommended shelf. "
-            "It can only make your server more private."
+            "\n\nIt builds no rows and does not move rows on the Recommended shelf. It removes rows that Plex "
+            "cannot hide, and takes rows off the Home screen that should not be there. For an account you told "
+            "Shortlist to leave their sharing alone, it takes Shortlist's entries out of that account's filter."
             "\n\nRuns every 30 minutes by default. It reads the list of accounts from Plex each time, "
             "so someone you have just shared with stops seeing other people's rows within half an hour. "
             "A pass that changes nothing is not listed under Recent."
@@ -223,6 +229,8 @@ CATALOG: tuple[JobKind, ...] = (
         writes_plex=False,  # local filesystem only
         schedule_job_id="db-backup",
         schedule_setting="backup.cron",
+        # Each backup is a whole copy, so the next good one is the retry of a failed one.
+        later_success_clears_failure=True,
     ),
     JobKind(
         kind="watch.reconcile",
@@ -248,8 +256,9 @@ CATALOG: tuple[JobKind, ...] = (
         label="Clear out old records",
         description=(
             "Deletes Shortlist's old records so the database doesn't grow without limit: run history "
-            "older than the “Runs kept” limit in Settings → Advanced (three months by default), and "
-            "expired saved lookups from TMDB and your libraries. Nothing on Plex changes."
+            "older than the “Runs kept” limit in Settings → System (three months by default), and "
+            "expired saved lookups from TMDB and your libraries. Finished background jobs are cleared on the "
+            "same limit, keeping the newest of each kind. Nothing on Plex changes."
             "\n\nIt never deletes the figures on your dashboard or the record of which collection "
             "belongs to whom. It also trims the change log to the “Change log kept” limit in the same "
             "place. That limit is Forever by default, so nothing there is deleted until you choose one."
@@ -264,7 +273,7 @@ CATALOG: tuple[JobKind, ...] = (
         schedule_setting="maintenance.prune_cron",
         trigger=(
             "Also runs after every row build. The timer covers servers whose rows have no schedule "
-            "or are paused from the Danger Zone, which have no builds to trigger it."
+            "or are paused in Settings → System → Run speed, which have no builds to trigger it."
         ),
     ),
     JobKind(
@@ -415,14 +424,13 @@ CATALOG: tuple[JobKind, ...] = (
     ),
     JobKind(
         kind="assistant.converge",
-        label="Finish an approved assistant change",
+        label="Apply a change to Plex",
         description=(
-            "Applies the follow-up steps of an approved assistant change in order. "
-            "A retry resumes at the first unfinished step."
+            "Applies what a saved change owes Plex, one step at a time. A retry resumes at the first unfinished step."
         ),
         manual=False,
         writes_plex=True,
-        trigger="Queued when an approved assistant change has follow-up steps.",
+        trigger="Queued when you save a change that needs work on Plex, or approve one an assistant proposed.",
     ),
     JobKind(
         kind="notify.send",
@@ -606,21 +614,42 @@ def drain_in_background(state, reason: str) -> None:
 async def queue_privacy_sync(state, reason: str) -> None:
     """Queue a share-filter pass because `reason` left a filter write owed, and drain it now.
 
-    The one entry point for "something changed and somebody's `label!=` excludes are now wrong".
-    `privacy.sync` is `engine_run(ctx, [])`: it merges every account's filter and creates, promotes
-    and delivers nothing, so it can only ever make the server MORE private (plex-safety rule 1) —
-    which is what makes it safe to fire straight from a mutation handler. It leaves shelf order alone
-    (`manage_shelf_order = False` in the job); the nightly run owns that.
-
-    ONE EXCEPTION, and it is bounded: for an account the owner set `manage_sharing=0` ("leave their Plex sharing
-    alone"), the pass REMOVES our per-person excludes from that one account instead of merging into it
-    (`pipeline._leave_sharing_alone`). That widens what that account sees, by request. It stays handler-safe
-    because it creates and promotes nothing — no row becomes visible that was not already on the server — and it
-    touches nobody else's filter, so every other account still excludes that person's row. Anything else that
-    widens visibility needs its own argument; rule 1 does not cover it.
+    The one entry point for "something changed and somebody's `label!=` excludes are now wrong". The
+    `privacy.sync` handler builds, creates and promotes nothing, which is what makes it safe to fire
+    straight from a mutation handler. Its docstring records the one case where it widens what an account
+    sees.
     """
     enqueue(state.sessions, "privacy.sync", {"reason": reason})
     await drain_now(state, reason)
+
+
+@dataclass
+class _Claims:
+    """The jobs of one database that this process has claimed and not yet closed or put back."""
+
+    held: set[int] = field(default_factory=set)
+    #: Claimed here, then neither closed nor put back because the database would not take the write.
+    #: Nothing is running them, so the sweep reclaims them whatever their age.
+    stranded: set[int] = field(default_factory=set)
+
+
+_CLAIMS: weakref.WeakKeyDictionary[object, _Claims] = weakref.WeakKeyDictionary()
+
+
+def _claims(sessions) -> _Claims:
+    return _CLAIMS.setdefault(sessions, _Claims())
+
+
+def _let_go(sessions, job_id: int) -> None:
+    claims = _claims(sessions)
+    claims.held.discard(job_id)
+    claims.stranded.discard(job_id)
+
+
+def _strand(sessions, job_id: int) -> None:
+    claims = _claims(sessions)
+    claims.stranded.add(job_id)
+    claims.held.discard(job_id)
 
 
 def recover_stale(sessions, *, boot: bool = False) -> int:
@@ -632,34 +661,46 @@ def recover_stale(sessions, *, boot: bool = False) -> int:
     ``boot=True`` skips the age test. At startup NOTHING is running in this process, so every row
     still marked `running` is definitionally abandoned — making a container restart wait out
     ``STALE_AFTER`` before retrying a cleanup would be 30 minutes of doing nothing for no reason.
-    The periodic sweep keeps the age test, because there a `running` row usually IS this process.
+    The periodic sweep never touches a job this process holds, however long it has run.
+
+    A job that was started and has already gone past its limit is failed instead: it is stopping the
+    process, and requeuing it again would loop for ever. One pass beyond the limit is allowed, which
+    the one-attempt assistant jobs need to find out whether their write went through.
+
+    Returns:
+        How many jobs went back on the queue.
     """
     now = datetime.now(UTC)
+    claims = _claims(sessions)
+    # Read before the rows: a job closed while we look was held at this point.
+    held = set() if boot else set(claims.held)
+    exhausted: list[int] = []
+    requeued: list[int] = []
     with sessions() as session:
-        stale = session.query(Job).filter(Job.status == "running").all()
-        requeued = 0
-        for job in stale:
-            started = job.started_at
-            if started is not None and started.tzinfo is None:
-                started = started.replace(tzinfo=UTC)
-            # `started_at is None` means CLAIMED BUT NOT YET STARTED — `_claim` leaves it unset on
-            # purpose and `_execute` stamps it. A writer can sit there for up to WRITER_LOCK_WAIT_S
-            # waiting for the Plex lock, and a reader waits on the semaphore unbounded. Requeuing
-            # those is not recovery, it is duplication: the original coroutine is still alive and
-            # about to run the job, and the requeued copy gets claimed by the next drain, so one
-            # "disable everyone" batch could execute the same cleanup twice.
-            #
-            # At BOOT the same state means the opposite — no coroutine survived the restart — which
-            # is exactly what `boot=True` is for, and why it still reclaims them.
-            if not boot and (started is None or now - started < STALE_AFTER):
-                continue  # genuinely still running (or still waiting to) in this process
+        for job in session.query(Job).filter(Job.status == "running").all():
+            if job.id in held:
+                continue
+            started = utc(job.started_at)
+            # `started_at is None` means claimed but not yet started. Outside boot, only a job this
+            # process has given up on is safe to take from that state.
+            if not boot and job.id not in claims.stranded and (started is None or now - started < STALE_AFTER):
+                continue
+            if started is None:
+                job.attempts = max(0, job.attempts - 1)  # it never ran
+            elif job.attempts > job.max_attempts:
+                exhausted.append(job.id)
+                continue
             job.status = "queued"
             job.started_at = None
-            requeued += 1
+            requeued.append(job.id)
         if requeued:
             session.commit()
-            logger.warning("requeued {} job(s) abandoned by a previous process", requeued)
-        return requeued
+            logger.warning("requeued {} abandoned job(s)", len(requeued))
+    for job_id in requeued:
+        _let_go(sessions, job_id)
+    for job_id in exhausted:
+        _finish(sessions, job_id, error="Shortlist stopped while running this job, too many times to try it again")
+    return len(requeued)
 
 
 def writes_plex(kind: str) -> bool:
@@ -708,35 +749,42 @@ def _claim(
 
     SQLite has no ``SELECT ... FOR UPDATE SKIP LOCKED``, so the select-then-update is wrapped in
     ``BEGIN IMMEDIATE``, which takes the write lock up front and makes the pair atomic against any
-    other claimer — including the concurrent read-only handlers this now dispatches.
+    other claimer. An empty queue is found with a plain read first, which in WAL mode never waits
+    for a writer.
     """
     now = datetime.now(UTC)
     with sessions() as session:
+        query = session.query(Job).filter(Job.status == "queued")
+        if only_kind is not None:
+            query = query.filter(Job.kind == only_kind)
+        if query.first() is None:
+            return None
+        session.rollback()  # end the read, so the write transaction below starts clean
         session.execute(text("BEGIN IMMEDIATE"))
         try:
-            query = session.query(Job).filter(Job.status == "queued")
-            if only_kind is not None:
-                query = query.filter(Job.kind == only_kind)
             for job in query.order_by(Job.created_at, Job.id).all():
                 if not _claimable(job.kind, allow_writers=allow_writers, allow_history=allow_history):
                     continue
                 if job.attempts:
-                    ready_at = job.finished_at or job.created_at
-                    if ready_at is not None and ready_at.tzinfo is None:
-                        ready_at = ready_at.replace(tzinfo=UTC)
+                    ready_at = utc(job.finished_at or job.created_at)
                     schedule = _backoff_for(job.kind)
                     wait = schedule[min(job.attempts - 1, len(schedule) - 1)]
                     if ready_at is not None and now - ready_at < timedelta(seconds=wait):
                         continue  # still backing off after a failure
                 job.status = "running"
-                # `started_at` is stamped when the job actually STARTS (see `_execute`), not here.
+                # `started_at` is stamped when the job actually STARTS (see `_start`), not here.
                 # A writer can be claimed and then stand down without running, and dating it from the
-                # claim made those age toward STALE_AFTER — so the 30-minute sweep requeued jobs that
-                # had never begun, with a spurious "abandoned by a previous process" warning.
+                # claim would age it toward STALE_AFTER.
                 job.attempts += 1
-                kind = job.kind
-                session.commit()
-                return job.id, kind
+                claimed = job.id, job.kind
+                # Before the commit, so no sweep can see the row as running and not held.
+                _claims(sessions).held.add(job.id)
+                try:
+                    session.commit()
+                except Exception:
+                    _claims(sessions).held.discard(claimed[0])
+                    raise
+                return claimed
             session.rollback()
             return None
         except Exception:
@@ -744,12 +792,23 @@ def _claim(
             raise
 
 
+def _start(sessions, job_id: int) -> dict | None:
+    """Stamp a claimed job as running now. Returns its payload, or None when the row is gone."""
+    with sessions() as session:
+        job = session.get(Job, job_id)
+        if job is None:
+            return None
+        payload = dict(job.payload or {})
+        job.started_at = datetime.now(UTC)
+        session.commit()
+        return payload
+
+
 def _release(sessions, job_id: int) -> None:
     """Put a claimed job back on the queue without counting the attempt.
 
-    Used when a run starts between claiming a writer and running it: the job did not fail, it simply
-    lost the race for the writer lock, and burning one of its three attempts for that would retire a
-    perfectly good job after three unlucky nights.
+    For a job that never ran: it lost the race with a run, or the database would not let it start.
+    Burning one of its attempts for that would retire a perfectly good job.
     """
     with sessions() as session:
         job = session.get(Job, job_id)
@@ -758,6 +817,7 @@ def _release(sessions, job_id: int) -> None:
             job.started_at = None
             job.attempts = max(0, job.attempts - 1)
             session.commit()
+    _let_go(sessions, job_id)
 
 
 def _finish(sessions, job_id: int, *, result: dict | None = None, error: str | None = None) -> None:
@@ -766,6 +826,7 @@ def _finish(sessions, job_id: int, *, result: dict | None = None, error: str | N
     with sessions() as session:
         job = session.get(Job, job_id)
         if job is None:
+            _let_go(sessions, job_id)
             return
         job.finished_at = datetime.now(UTC)
         if error is None:
@@ -799,6 +860,7 @@ def _finish(sessions, job_id: int, *, result: dict | None = None, error: str | N
             add_audit(session, "job.failed", "error", job_id=job.id, kind=job.kind, error=error, attempts=job.attempts)
         status = job.status
         session.commit()
+    _let_go(sessions, job_id)
     # After the commit, so the webhook's own job is queued behind a settled row. A retry is not news.
     if status in ("done", "failed"):
         from shortlist.server.services import notify
@@ -885,41 +947,28 @@ async def drain_kind(state, kind: str) -> int:
     """Run the queued jobs of ONE kind, and nothing else.
 
     `drain_now` drains the WHOLE queue, which is right for an operator action — they changed
-    something and everything pending should settle. It is wrong as a reflex to someone pressing play.
-    Seven kinds write to Plex or plex.tv, and the listener's wake fires on every session start and
-    stop, including from `_close_all` during shutdown — after the lifespan has deliberately stopped
-    the scheduler first. That let a playback event begin a share-filter merge on the way out of the
-    process, with the drain never resuming to mark the job finished.
+    something and everything pending should settle. It is wrong as a reflex to someone pressing play:
+    the listener's wake fires on every session start and stop, including from `_close_all` during
+    shutdown, and must not be what starts a job that writes to Plex or plex.tv.
 
     So a playback event may only ever run the read-only pass it actually asked for. Same lock and
     same claim path; only the kind is narrowed.
     """
-    # NOT while a run holds the writer. Only the job HANDLER goes to an executor; `_claim`'s
-    # `BEGIN IMMEDIATE` is synchronous SQLite on the event loop, so against a held writer it stalls
-    # the loop for the full `busy_timeout` — measured at 5.24s, blocking the websocket, every SSE
-    # stream and every request — and then raises `OperationalError` anyway. The job is not lost: the
-    # scheduler tick drains it the moment the run finishes. Skipping costs a delay that was going to
-    # happen regardless; not skipping costs five seconds of the whole app.
-    if _plex_busy(state):
-        return 0
     return await _run_tracked_drain(state, only_kind=kind)
 
 
 async def run_pending(state) -> int:
     """Drain the queue. Returns how many jobs were dispatched.
 
-    Three callers reach this: the scheduler tick, `POST /api/system/jobs`, and the disable path.
-    The drain LOOP is serialized (claiming is fast, and two loops racing would just interleave for
-    no gain); what runs inside it is not. Read-only kinds go out concurrently up to
-    `jobs.max_parallel_readonly`; anything that writes to Plex takes `plex_writer_lock`.
+    One drain runs at a time, and it lasts until every job it claimed has finished. Within it, read-only
+    kinds go out concurrently up to `jobs.max_parallel_readonly`; anything that writes to Plex takes
+    `plex_writer_lock`.
 
-    A caller that finds the loop already running returns immediately rather than queueing behind it
-    in a request path; the running loop then starts one more pass when it finishes, so the caller's job
-    still runs now.
+    A caller that finds a drain running returns immediately rather than queueing behind it in a request
+    path. Its job waits for that drain to finish, however long its jobs take, and then gets one more pass.
 
-    Note this no longer bails on `_plex_busy`: a run blocks WRITERS, not the whole queue. Backing up
-    the database or re-reading the roster while a run is on is harmless, and refusing to was why a
-    server that ran for an hour did no maintenance at all in that time.
+    It does not bail on `_plex_busy`: a run blocks WRITERS, not the whole queue. Backing up the
+    database or re-reading the roster while a run is on is harmless.
     """
     return await _run_tracked_drain(state)
 
@@ -951,28 +1000,62 @@ async def _run_tracked_drain(state, only_kind: str | None = None) -> int:
     return await asyncio.shield(task)
 
 
-async def _execute(state, sessions, job_id: int, kind: str) -> None:
-    """Run one claimed job and close it out. Never raises — a handler's failure is the job's, not
-    the drain's, and one bad job must not stop everything queued behind it."""
-    with sessions() as session:
-        job = session.get(Job, job_id)
-        payload = dict(job.payload or {}) if job is not None else {}
-        if job is not None:
-            job.started_at = datetime.now(UTC)  # it is running NOW, not when it was claimed
-            session.commit()
-    if job is not None:
-        from shortlist.server.services import notify
+#: The queue's own database steps run here, one at a time and off the event loop: each can wait out
+#: SQLite's busy_timeout, which would stall every request and stream. Its own thread, so a handler
+#: occupying the default executor cannot hold up the bookkeeping.
+_QUEUE_THREAD = ThreadPoolExecutor(max_workers=1, thread_name_prefix="job-queue")
 
-        notify.enqueue_job_event(sessions, job_id, "job.started")
+#: Tries at recording a job's outcome. Each already waits out the 5 s busy_timeout.
+_RECORD_TRIES = 3
+
+
+async def _off_loop[T](step: Callable[..., T], *args, **kwargs) -> T:
+    return await asyncio.get_running_loop().run_in_executor(_QUEUE_THREAD, functools.partial(step, *args, **kwargs))
+
+
+async def _record(sessions, job_id: int, **outcome) -> None:
+    """Close a job out, retrying. A failure to record is never the handler's failure."""
+    for attempt in range(1, _RECORD_TRIES + 1):
+        try:
+            await _off_loop(_finish, sessions, job_id, **outcome)
+            return
+        except Exception as e:
+            logger.warning(
+                "job {}: could not record its outcome, try {}/{} ({}: {})",
+                job_id,
+                attempt,
+                _RECORD_TRIES,
+                type(e).__name__,
+                redact(str(e)),
+            )
+    _strand(sessions, job_id)
+
+
+async def _execute(state, sessions, job_id: int, kind: str) -> None:
+    """Run one claimed job and close it out. A handler's failure is the job's, not the drain's.
+
+    Raises:
+        Exception: the job could not be started, so its handler never ran (see `_guarded`).
+    """
+    payload = await _off_loop(_start, sessions, job_id)
+    if payload is None:
+        _let_go(sessions, job_id)
+        return
+    from shortlist.server.services import notify
+
+    await _off_loop(notify.enqueue_job_event, sessions, job_id, "job.started")
     fn = _HANDLERS.get(kind)
     if fn is None:
         # The kind no longer exists (an upgrade dropped it while a job was queued). Nothing can run it.
-        _finish(sessions, job_id, error=f"no handler registered for {kind!r}")
+        await _record(sessions, job_id, error=f"no handler registered for {kind!r}")
         return
-    # A handler that declares `job_id` gets its own row id. Only the watching-account transfer wants
-    # it — a retry must reuse the snapshot the FIRST attempt took, or it records the half-mirrored
-    # state the failed attempt left behind and the real "before" is lost. Passed by signature rather
-    # than to every handler, so the other fifteen are untouched.
+    # Asked again here because a run may have started since the claim, and nothing is awaited between
+    # this and the handler. Writers are re-checked in `_run_writer`, under the lock.
+    if not writes_plex(kind) and not _claimable(kind, allow_writers=False, allow_history=not _plex_busy(state)):
+        await _off_loop(_release, sessions, job_id)
+        return
+    # A handler that declares `job_id` gets its own row id, to tie what it saves to this job across
+    # retries. Passed by signature, so the handlers that don't need it don't take it.
     if "job_id" in inspect.signature(fn).parameters:
         fn = functools.partial(fn, job_id=job_id)
     try:
@@ -985,10 +1068,11 @@ async def _execute(state, sessions, job_id: int, kind: str) -> None:
             result = await fn(state, payload)
         else:
             result = await asyncio.get_running_loop().run_in_executor(None, functools.partial(fn, state, payload))
-        _finish(sessions, job_id, result=result or {})
     except Exception as e:
         # redact: a Plex/plex.tv error can carry a tokened URL (rule 9).
-        _finish(sessions, job_id, error=redact(f"{type(e).__name__}: {e}"))
+        await _record(sessions, job_id, error=redact(f"{type(e).__name__}: {e}"))
+    else:
+        await _record(sessions, job_id, result=result or {})
 
 
 async def _run_writer(state, sessions, job_id: int, kind: str) -> None:
@@ -998,8 +1082,7 @@ async def _run_writer(state, sessions, job_id: int, kind: str) -> None:
     per person and drains them inline, and they have to run serially, not one-per-drain. Waiting
     behind a RUN is not: a run holds the lock for its whole duration, and `_drain` awaits every task
     it dispatched inside a `finally` while holding `_DRAIN_LOCK`, so a parked writer would freeze the
-    entire queue — readers included — for the length of the run. That is the exact behaviour this
-    change set out to remove.
+    entire queue — readers included — for the length of the run.
 
     So the wait is bounded two ways: skip entirely if a run is already in flight, and cap the wait for
     the lock so losing a late race costs a minute rather than an hour. Standing down is not a failure,
@@ -1007,19 +1090,19 @@ async def _run_writer(state, sessions, job_id: int, kind: str) -> None:
     otherwise retire a perfectly healthy job.
     """
     if _plex_busy(state):
-        _release(sessions, job_id)
+        await _off_loop(_release, sessions, job_id)
         return
     lock = plex_writer_lock()
     try:
         await asyncio.wait_for(lock.acquire(), timeout=WRITER_LOCK_WAIT_S)
     except TimeoutError:
         logger.info("job {} ({}) stood down — the Plex writer lock stayed held", job_id, kind)
-        _release(sessions, job_id)
+        await _off_loop(_release, sessions, job_id)
         return
     try:
         # Re-checked with the lock in hand: a run can start between the check above and here.
         if _plex_busy(state):
-            _release(sessions, job_id)
+            await _off_loop(_release, sessions, job_id)
             return
         await _execute(state, sessions, job_id, kind)
     finally:
@@ -1031,48 +1114,46 @@ async def _run_reader(sem: asyncio.Semaphore, state, sessions, job_id: int, kind
         await _execute(state, sessions, job_id, kind)
 
 
+async def _guarded(dispatch: Coroutine, sessions, job_id: int, kind: str) -> None:
+    """One claimed job. Whatever its bookkeeping raises, it is put back and the jobs behind it still run."""
+    try:
+        await dispatch
+    except Exception as e:
+        logger.opt(exception=e).error("job {} ({}) could not be run; putting it back", job_id, kind)
+        try:
+            await _off_loop(_release, sessions, job_id)
+        except Exception as again:
+            logger.warning("job {} ({}) could not be put back ({}); the sweep will", job_id, kind, type(again).__name__)
+            _strand(sessions, job_id)
+
+
 async def _drain(state, sessions, only_kind: str | None = None) -> int:
-    ran = 0
-    dispatched: set[asyncio.Task] = set()
-    # A separate list, because the done-callback below removes finished tasks from `dispatched` —
-    # gathering that set would only ever inspect the SLOW ones, and quietly skip the results of
-    # everything that finished first.
-    started: list[asyncio.Task] = []
+    readers: list[tuple[int, str]] = []
     writers: list[tuple[int, str]] = []
     sem = asyncio.Semaphore(_max_parallel_readonly(state))
     try:
         while True:
             busy = _plex_busy(state)
-            claimed = _claim(sessions, allow_writers=not busy, allow_history=not busy, only_kind=only_kind)
+            claimed = await _off_loop(
+                _claim, sessions, allow_writers=not busy, allow_history=not busy, only_kind=only_kind
+            )
             if claimed is None:
                 break
-            job_id, kind = claimed
-            if writes_plex(kind):
-                # Writers are SERIALISED by the Plex lock anyway, so dispatching them as N concurrent
-                # tasks just puts N-1 of them in a 60s `wait_for` on that lock. Disable forty people
-                # and the tail stands down on timeout and is re-claimed next tick — the same work,
-                # done repeatedly. Queue them for one sequential runner instead: identical ordering,
-                # no contention, and a run can still interleave because the lock is taken per job.
-                writers.append((job_id, kind))
-                ran += 1
-                continue
-            task = asyncio.create_task(_run_reader(sem, state, sessions, job_id, kind))
-            dispatched.add(task)
-            started.append(task)
-            task.add_done_callback(dispatched.discard)
-            ran += 1
+            (writers if writes_plex(claimed[1]) else readers).append(claimed)
     finally:
-        # The writers, in claim order, one at a time.
+        # Dispatched once claiming is over, so a job put straight back is not claimed again by this drain.
+        started = [
+            asyncio.create_task(_guarded(_run_reader(sem, state, sessions, *job), sessions, *job)) for job in readers
+        ]
         if writers:
-
+            # Writers are SERIALISED by the Plex lock anyway, so dispatching them as N concurrent tasks
+            # just puts N-1 of them in a 60s `wait_for` on that lock. One sequential runner instead:
+            # claim order, no contention, and a run can still interleave because the lock is taken per job.
             async def _run_writers_in_order() -> None:
-                for job_id, kind in writers:
-                    await _run_writer(state, sessions, job_id, kind)
+                for job in writers:
+                    await _guarded(_run_writer(state, sessions, *job), sessions, *job)
 
-            task = asyncio.create_task(_run_writers_in_order())
-            dispatched.add(task)
-            started.append(task)
-            task.add_done_callback(dispatched.discard)
+            started.append(asyncio.create_task(_run_writers_in_order()))
         # Await everything dispatched before returning: callers (and tests) treat a completed
         # `run_pending` as "the queue was drained", and a detached task outliving it would make
         # "did that job run?" unanswerable.
@@ -1082,8 +1163,8 @@ async def _drain(state, sessions, only_kind: str | None = None) -> int:
             # ran and did nothing.
             for outcome in await asyncio.gather(*started, return_exceptions=True):
                 if isinstance(outcome, BaseException):
-                    logger.exception("job dispatch failed", exc_info=outcome)
-    return ran
+                    logger.opt(exception=outcome).error("job dispatch failed")
+    return len(readers) + len(writers)
 
 
 # --- handlers ---------------------------------------------------------------------------------
@@ -1091,21 +1172,55 @@ async def _drain(state, sessions, only_kind: str | None = None) -> int:
 # Each one MUST be idempotent: a job interrupted mid-flight is requeued and replayed on the next
 # boot with no way to know how far it got. Every handler here is a converge-to-desired-state
 # operation, never a delta, which is what makes replay safe.
-#
-# ONE dry-run idiom, everywhere (plex-safety rule 8):
-#
-#     requested = payload.get("dry_run", False)
-#     ctx = state.run_service.build_context(dry_run=requested)
-#     dry_run = ctx.config.dry_run or requested
-#
-# and then `dry_run` for every decision, log line, audit field and detail string.
-#
-# Both halves matter. `build_context` ORs `SHORTLIST_DRY_RUN` in, so the value the caller asked for
-# and the value that governs the writes are NOT the same variable — reading the caller's is how the
-# audit trail came to record a preview as a real removal. And the `or requested` is the floor: the
-# chokepoint may force a preview ON, never off, so a context that somehow dropped the flag cannot
-# turn "show me what this would delete" into a deletion. Five handlers wrote five different versions
-# of this; only one was right.
+
+
+def _job_context(state, payload: dict, **kwargs) -> tuple:
+    """The engine context for a job, and the dry_run that governs it (plex-safety rule 8).
+
+    `build_context` ORs `SHORTLIST_DRY_RUN` in, so the returned value, not the payload's, is what every
+    decision, log line, audit field and detail string must use. The payload's is the floor: the context may
+    force a preview on, never off.
+    """
+    requested = bool(payload.get("dry_run", False))
+    ctx = state.run_service.build_context(dry_run=requested, **kwargs)
+    return ctx, bool(ctx.config.dry_run) or requested
+
+
+def _merge_filters(state, ctx, dry_run: bool, kind: str, what: str):
+    """Merge every account's share filter, building nothing, and raise unless all of them took.
+
+    The step a handler takes before it may show anyone a row (plex-safety rule 1). The shelf order is left
+    alone: it belongs to the nightly run, and moving hubs here would also write `shelf.order` events that
+    read as another tool fighting us.
+
+    Returns:
+        The engine's report.
+    """
+    from shortlist.engine.pipeline import run as engine_run
+
+    ctx.config.manage_shelf_order = False
+    report = engine_run(ctx, [])
+    # Both before the check that may raise: an account repaired in a pass that another account blocked is
+    # still repaired, and the retry will find nothing left to report.
+    audit_restored_restrictions(state, report)
+    _audit_runless_pass(state, report, dry_run, kind)
+    _require_filters_merged(report, what)
+    return report
+
+
+@contextmanager
+def _audited_writes(state, scope: str, level: str, changed: Callable[[], dict]) -> Iterator[None]:
+    """Audit a job's Plex writes whether or not it finishes (plex-safety rule 10).
+
+    A walk that fails part way has still changed Plex, and the retry finds that part already done, so it
+    is recorded now or never. ``changed`` is read at the end, when it holds what was done.
+    """
+    try:
+        yield
+    except Exception as e:
+        write_audit(state, scope, "warning", **changed(), error=redact(f"{type(e).__name__}: {e}"))
+        raise
+    write_audit(state, scope, level, **changed())
 
 
 @handler("sync.check")
@@ -1120,9 +1235,7 @@ def _sync_check(state, payload: dict) -> dict:
     from shortlist.engine.pipeline import build_indexes, converge_phase, order_phase
 
     report = RunReport(started_at=datetime.now(UTC))
-    requested = payload.get("dry_run", False)
-    ctx = state.run_service.build_context(dry_run=requested)
-    dry_run = ctx.config.dry_run or requested
+    ctx, dry_run = _job_context(state, payload)
     # Deleting is only ever a DELIBERATE act. This job now has a nightly schedule, so an unattended
     # pass must not be able to destroy a collection on its own — it demotes, and reports what it
     # WOULD remove. The owner sees that in the preview and presses Fix, which arrives here with
@@ -1186,7 +1299,7 @@ def _require_filters_merged(report, what: str) -> None:
     Raising puts both back on the queue's retry-with-backoff, and on exhaustion into the `job.failed`
     audit that reaches the notification bell — which is what their own docstrings already promise.
 
-    A plex.tv 422 for a restricted/managed account is NOT a blocker (`pipeline.py:561` skips it as
+    A plex.tv 422 for a restricted/managed account is NOT a blocker (the privacy pass skips it as
     expected), so this cannot fire nightly over an account Plex will never accept filters for.
     """
     if report.error or report.promotion_blockers:
@@ -1198,15 +1311,14 @@ def _audit_hub_orderings(state, report, dry_run: bool) -> None:
     """Audit each library whose Recommended-shelf order we moved, and each one whose configured
     placement could not be applied at all (an anchor that is on no shelf) — plex-safety rule 10.
 
-    `run_persistence._emit_hub_ordering_events` only fires for a persisted RUN, and the two handlers
-    that now order — `privacy.sync` and `sync.check` — persist no run. Without this the `verified: False`
-    record exists only on the one path that never needed it, and a shelf we lost to another tool would
-    go unrecorded on both paths this was fixed for.
+    `run_persistence._emit_hub_ordering_events` only fires for a persisted RUN, and `sync.check`, the job
+    that orders shelves outside a run, persists none. Without this a shelf lost to another tool would
+    go unrecorded there.
 
     An unplaceable entry gets its OWN scope. `_shelf_contention` reads `shelf.order`/`run.hub_order`
     within a 500-event budget looking for rows moved over and over; one stale anchor writes a record
-    every pass, and `privacy.sync` fires on every who-sees-what change, so sharing the scope would let
-    a setting nobody has fixed crowd out the evidence contention detection actually needs.
+    every pass, so sharing the scope would let a setting nobody has fixed crowd out the evidence
+    contention detection actually needs.
     """
     for entry in report.hub_orderings:
         verified = entry.get("verified")
@@ -1268,11 +1380,11 @@ def _audit_runless_pass(state, report, dry_run: bool, kind: str) -> None:
 def _privacy_sync(state, payload: dict) -> dict:
     """Merge every account's share filter without building anything.
 
-    `engine_run(ctx, [])` with no users sweeps unhidable rows and writes every share filter, but
-    delivers, creates, promotes and DELETES nothing (plex-safety rule 1) — so it can only ever make
-    the server more private. The delete half is enforced, not merely intended: `run()` passes
-    `may_delete=bool(users)` to converge, so a run with nobody in it has no authority to destroy
-    anyone's collection. It used to inherit that authority from the context and quietly had it.
+    `engine_run(ctx, [])` with no users sweeps (deletes) rows Plex cannot hide and leftover helper
+    collections, writes every share filter, and takes off Home what nothing should have promoted. It
+    delivers, creates and promotes nothing (plex-safety rule 1), so it can only ever make the server
+    more private. It never deletes an orphaned collection: `run()` passes `may_delete=bool(users)` to
+    converge, so a run with nobody in it has no authority to.
 
     That is what makes it safe to fire from a mutation (a user disabled, a
     shared row's audience narrowed) rather than waiting for the nightly run.
@@ -1284,32 +1396,12 @@ def _privacy_sync(state, payload: dict) -> dict:
     touches nobody else's filter, so every other account still excludes that person's row. Anything else that
     widens visibility needs its own argument; rule 1 does not cover it.
 
-    It writes NOTHING to Plex beyond the share filters. It used to also move our hubs on the
-    Recommended shelf — added 2026-08-12 so a shelf left in pieces could be repaired by a job rather
-    than only by a run — and that was removed on 2026-09-10. On a server whose owner had set
-    `privacy.sync_cron` to `*/30 * * * *` it ran the whole placement phase 49 times a day (measured on
-    a large production server: 200 hub-order writes in 24h against the nightly run's 5) for a position that only changes
-    when a row is built. `sync.check` still repairs a broken shelf on demand, which is the job that
-    advertises it.
+    It does not order the Recommended shelf. This job runs on a cron and on every who-sees-what change,
+    far more often than rows are built, which is when a position changes. `sync.check` repairs a
+    broken shelf on demand.
     """
-    from shortlist.engine.pipeline import run as engine_run
-
-    requested = payload.get("dry_run", False)
-    ctx = state.run_service.build_context(dry_run=requested)
-    dry_run = ctx.config.dry_run or requested
-    # The shelf ORDER is not this job's business — the nightly run owns it, exactly as
-    # `rows.visibility` already says of itself. This job has BOTH a cron and a mutation trigger, so an
-    # owner who sets `privacy.sync_cron` to `*/30 * * * *` gets the whole placement phase 49 times a
-    # day on top of the run — measured on a large production server 2026-09-10: 200 hub-order records in 24 hours
-    # against the nightly run's 5, each pass re-issuing every move three times. Who can SEE a row is this
-    # job's business and still runs; where it sits on the shelf is not.
-    ctx.config.manage_shelf_order = False
-    report = engine_run(ctx, [])
-    # Before the check that may raise: an account repaired in a pass that another account blocked is
-    # still repaired, and the retry will find nothing left to report.
-    audit_restored_restrictions(state, report)
-    _audit_runless_pass(state, report, dry_run, "privacy.sync")
-    _require_filters_merged(report, "reporting the filters as merged")
+    ctx, dry_run = _job_context(state, payload)
+    report = _merge_filters(state, ctx, dry_run, "privacy.sync", "reporting the filters as merged")
     _audit_hub_orderings(state, report, dry_run)
     swept = sum(len(titles) for key, titles in report.swept_rows.items() if not key.startswith(FREED_NAME_HELPER_KEY))
     helpers_removed = sum(
@@ -1413,28 +1505,22 @@ def _last_privacy_sync_standing(state) -> list[str]:
 async def _sync_users(state, payload: dict) -> dict:
     """Pull the roster from plex.tv + Tautulli — the scheduled reconcile, as a durable job.
 
-    It used to be a bare APScheduler coroutine whose only failure path was `logger.exception`. That
-    made the ONE thing this does that touches Plex invisible when it broke: it is what notices a new
-    account (and writes the filters that stop them seeing everyone's rows) and what notices someone
-    leaving the share. A plex.tv wobble at 04:00 silently meant no roster reconcile for 24 hours.
+    Durable because it is what notices a new account (and writes the filters that stop them seeing
+    everyone's rows) and what notices someone leaving the share: a failure has to be retried and seen.
 
     Idempotent — it upserts from whatever plex.tv currently says.
     """
-    from fastapi import HTTPException
-
-    from shortlist.server.services.user_sync import sync_users_from_state
+    from shortlist.server.services.user_sync import PlexNotConnected, sync_users_from_state
 
     try:
         result = await sync_users_from_state(state)
-    except HTTPException as e:
+    except PlexNotConnected as e:
         # An instance whose wizard is unfinished, or whose token was revoked, has nothing to sync.
         # That is a STATE, not a failure: retrying it three times and then ringing the notification
         # bell — nightly, for ever — is how an owner learns to ignore the bell. `sync_watched` already
-        # treats the same condition this way (`run_service.py:199`); these two must not disagree.
-        if e.status_code == 409:
-            logger.info("user-sync skipped: {}", e.detail)
-            return {"skipped": True, "detail": f"Skipped. {e.detail}"}
-        raise
+        # treats the same condition this way (see `WatchSync.sync_watched`); these two must not disagree.
+        logger.info("user-sync skipped: {}", e)
+        return {"skipped": True, "detail": f"Skipped. {e}"}
     return {
         **result,
         "detail": f"Synced {result['total']} account(s): {result['added']} new, {result['updated']} updated",
@@ -1450,16 +1536,19 @@ async def _sync_history(state, payload: dict) -> dict:
     and their watched set is what the watching-account transfer copies FROM (#88).
 
     Watch history drives every recommendation, so a silent failure here degrades picks server-wide
-    while everything still looks healthy. Reads only — nothing on Plex changes.
+    while everything still looks healthy: `sync_watched` raises on anything but an unconnected Plex, and
+    the queue retries it. Reads only — nothing on Plex changes.
 
-    Bails when a run is in flight rather than waiting. `sync_watched` takes `RunService._lock`, which
-    a run holds for its whole duration — and `_drain` awaits every task it dispatched before
-    returning, holding `_DRAIN_LOCK`. Parking here would therefore freeze the entire queue, readers
-    included, for the length of the run. The run refreshes history itself anyway, so there is nothing
-    to lose: the scheduler's next tick picks this up.
+    Not started while a run is in flight (`_claimable`): `sync_watched` takes `RunService._lock`, which a
+    run holds for its whole duration, and `_drain` awaits every task it dispatched while holding
+    `_DRAIN_LOCK`, so waiting here would freeze the entire queue. The job stays queued and the next
+    drain picks it up.
     """
-    if _plex_busy(state):
-        return {"detail": "Skipped. A run is already reading watch history."}
+    from shortlist.server.services.watch_sync import plex_is_connected
+
+    # A state, not a failure, as in `_sync_users`: `sync_watched` returns quietly on it, which read as done.
+    if not plex_is_connected(state.sessions):
+        return {"skipped": True, "detail": "Skipped. Plex is not connected yet"}
     await state.run_service.sync_watched()
     return {"detail": "Watch history re-read for every enabled user, plus the owner"}
 
@@ -1471,10 +1560,10 @@ def _backup_take(state, payload: dict) -> dict:
     The one job whose failure nobody would notice until they needed the backup — which is the worst
     possible moment to discover a month of `logger.exception` nobody read.
     """
-    from shortlist.server.services.backup import take_backup
+    from shortlist.server.services.backup import write_backup
 
-    kwargs = {"max_keep": int(payload["max_keep"])} if payload.get("max_keep") else {}
-    path = take_backup(state.config_dir, label=payload.get("label") or "scheduled", **kwargs)
+    # A failed copy raises, so the job is retried and then reported as failed.
+    path = write_backup(state.config_dir, label=payload.get("label") or "scheduled")
     if path is None:
         return {"path": "", "detail": "No database to back up yet"}
     return {"path": str(path), "detail": f"Backed up to {path.name}"}
@@ -1533,11 +1622,13 @@ def _themes_rotate(state, payload: dict) -> dict:
     # to Plex every night, or ring the bell when Plex is down.
     targets = rotation_targets(state.sessions)
     if not targets and not top_up_rows(state.sessions):
-        return {"targets": 0}
+        return {"targets": 0, "detail": _themes_detail({}, 0, dry_run=False)}
     now = datetime.now(UTC)
     tools = call_once(lambda: authoring_tools(state))
+    dry_run = bool(payload.get("dry_run", False))
     outcomes = rotate_themes(
         state.sessions,
+        dry_run=dry_run,
         now=now,
         secrets=state.secrets,
         tools=tools,
@@ -1552,19 +1643,40 @@ def _themes_rotate(state, payload: dict) -> dict:
         now=now,
         secrets=state.secrets,
         tools=tools,
-        dry_run=bool(payload.get("dry_run", False)),
+        dry_run=dry_run,
     )
-    return {"targets": len(outcomes), **counts, "topped_up": topped_up}
+    detail = _themes_detail(counts, topped_up, dry_run=dry_run)
+    return {"targets": len(outcomes), **counts, "topped_up": topped_up, "detail": detail}
+
+
+def _themes_detail(counts: dict[str, int], topped_up: int, *, dry_run: bool) -> str:
+    """The Jobs page's line for a theme pass, failures first. ``counts`` is by `theme_rotation.Action`."""
+    written = counts.get("authored_current", 0) + counts.get("authored_next", 0)
+    unchanged = counts.get("kept", 0) + counts.get("skipped_paused", 0)
+    parts = [
+        f"{number} {what}"
+        for number, what in (
+            (counts.get("failed", 0), "theme(s) could not be written (Activity has the reasons)"),
+            (written, "theme(s) written"),
+            (counts.get("promoted", 0), "moved on to their next theme"),
+            (unchanged, "left unchanged (Activity has the reasons)"),
+            (topped_up, "theme(s) topped up"),
+        )
+        if number
+    ]
+    if not parts:
+        return "No theme needed changing"
+    return ("Preview: " if dry_run else "") + ", ".join(parts)
 
 
 @handler("maintenance.prune")
 def _maintenance_prune(state, payload: dict) -> dict:
     """Apply the retention limits to `runs`, `events` and the cache table.
 
-    Its OWN transaction, which is the whole point of it being a job. This used to run inside the
-    run-persist transaction: a bulk delete that failed there — a locked database, a FK the delete
-    order got wrong — rolled back the persist along with it, discarding the record of a run that had
-    already written to Plex. Retention is housekeeping; it must never be able to cost a run.
+    Its OWN transaction, which is the whole point of it being a job: inside the run-persist transaction,
+    a bulk delete that failed (a locked database, a FK the delete order got wrong) would roll back the
+    persist and discard the record of a run that had already written to Plex. Retention is
+    housekeeping; it must never be able to cost a run.
 
     Idempotent by construction: it deletes whatever is currently older than the limit, so replaying
     it after a crash simply finds nothing left to delete.
@@ -1584,6 +1696,7 @@ def _maintenance_prune(state, payload: dict) -> dict:
         runs = prune_runs(session, months if 0 < months <= 24 else 0)
         events = prune_events(session, event_months if 0 < event_months <= 24 else 0)
         cached = prune_expired_cache(session)
+        finished_jobs = prune_jobs(session, months if 0 < months <= 24 else 0)
         # Fixed windows, not owner settings: these rows are working state (codes, tokens, unapplied plans).
         assistant = prune_assistant_state(session, now=datetime.now(UTC))
         session.commit()
@@ -1594,12 +1707,44 @@ def _maintenance_prune(state, payload: dict) -> dict:
         "runs": runs,
         "events": events,
         "cache_rows": cached,
+        "jobs": finished_jobs,
         "assistant": assistant,
         "detail": (
-            f"Pruned {runs} run(s), {events} audit event(s), {cached} expired cache row(s) "
-            f"and {sum(assistant.values())} assistant row(s)"
+            f"Pruned {runs} run(s), {events} audit event(s), {cached} expired cache row(s), "
+            f"{finished_jobs} finished job(s) and {sum(assistant.values())} assistant row(s)"
         ),
     }
+
+
+def prune_jobs(session: Session, retention_months: int) -> int:
+    """Delete finished jobs older than the run history limit, returning how many went. 0 = keep them all.
+
+    Job payloads, details and results name people, and a busy server queues hundreds a day. Kept whatever
+    their age, because something still reads them:
+
+    * queued and running jobs, which are owed work;
+    * the newest job of each kind, and the newest of each kind in each finished state: the Jobs page's last
+      run, the privacy sync's standing warnings, and the bell's alert for a failure nothing has repaired;
+    * an assistant operation's jobs, whose receipt reads a missing one as an unknown outcome;
+    * a job a watch-state snapshot names, which is how an undo's snapshot is told from a copy's.
+    """
+    if retention_months <= 0:
+        return 0
+    finished = Job.status.in_(("done", "failed"))
+    rank = func.row_number().over(partition_by=(Job.kind, Job.status), order_by=(Job.finished_at.desc(), Job.id.desc()))
+    ranked = select(Job.id, rank.label("rank")).where(finished).subquery()
+    return (
+        session.query(Job)
+        .filter(
+            finished,
+            Job.finished_at < datetime.now(UTC) - timedelta(days=retention_months * 30),
+            Job.operation_id.is_(None),
+            Job.id.not_in(select(ranked.c.id).where(ranked.c.rank == 1)),
+            Job.id.not_in(select(func.max(Job.id)).group_by(Job.kind)),
+            Job.id.not_in(select(WatchStateSnapshot.job_id).where(WatchStateSnapshot.job_id.is_not(None))),
+        )
+        .delete(synchronize_session=False)
+    )
 
 
 @handler("user.cleanup")
@@ -1608,18 +1753,37 @@ def _user_cleanup(state, payload: dict) -> dict:
     the bug: if Plex was down at the moment of disabling, nothing ever revisited them, because no
     run touches a disabled user."""
     from shortlist.engine.delivery import remove_row_collections
+    from shortlist.server.db.models import User
     from shortlist.server.services.collection_reconcile import forget_user_deliveries
 
     slug = payload["slug"]
-    # Through the chokepoint, not `force_dry_run()` here: calling the safe-mode helper
-    # here is the one idiom `build_context` exists to make unnecessary — and the only way the
-    # value the handler logs can drift from the value the writes actually used.
-    requested = payload.get("dry_run", False)
-    ctx = state.run_service.build_context(dry_run=requested, plex_only=True)
-    dry_run = ctx.config.dry_run or requested
-    removed = remove_row_collections(
-        ctx.plex, ctx.config, label=f"{LABEL_PREFIX}_{slug}", displays=None, dry_run=dry_run
-    )
+    ctx, dry_run = _job_context(state, payload, plex_only=True)
+    # Read now, not when it was queued: the job may have waited out a run or an outage while the owner
+    # switched them back on. A person Shortlist no longer knows is still cleaned up. A preview writes
+    # nothing, so it still shows what the job would touch.
+    if not dry_run:
+        with state.sessions() as session:
+            user = session.query(User).filter_by(slug=slug).first()
+            if user is not None and user.enabled and user.departed_at is None and user.removed_at is None:
+                return {"removed": [], "dry_run": False, "detail": f"{slug} is switched on again. Nothing removed."}
+    removed: list[str] = []
+    # A destructive Plex write, so it has its own audit row. `dry_run` is recorded because a preview fills
+    # `removed` too.
+    with _audited_writes(
+        state, "user.disable.cleanup", "warning", lambda: {"user": slug, "removed": removed, "dry_run": dry_run}
+    ):
+        # One library at a time, so a failure in a later one still leaves a record of the earlier ones.
+        for section in ctx.plex.sections():
+            removed.extend(
+                remove_row_collections(
+                    ctx.plex,
+                    ctx.config,
+                    label=f"{LABEL_PREFIX}_{slug}",
+                    displays=None,
+                    dry_run=dry_run,
+                    in_sections={str(section.key)},
+                )
+            )
     if not dry_run:
         # Their whole label just came off the server, so every ledger row naming it is now a pointer to
         # nothing. Only after a real removal — a dry run changed nothing and must leave the ledger able
@@ -1627,12 +1791,6 @@ def _user_cleanup(state, payload: dict) -> dict:
         with state.sessions() as session:
             forget_user_deliveries(session, slug)
             session.commit()
-    # Deleting someone's collections is a destructive Plex write, so it emits its own structured
-    # audit row (plex-safety rule 10) — "what changed on whose server at 03:31" must stay answerable
-    # from the events feed, not only from the jobs list. `dry_run` is recorded because
-    # remove_row_collections fills `removed` either way: without it a preview is indistinguishable
-    # in the audit from a real deletion.
-    write_audit(state, "user.disable.cleanup", "warning", user=slug, removed=removed, dry_run=dry_run)
     return {
         "removed": removed,
         "dry_run": dry_run,
@@ -1648,24 +1806,32 @@ def _user_hide(state, payload: dict) -> dict:
     exclude still matches it and unpausing is a re-promote rather than a full LLM rebuild. Only ever
     removes visibility, so it is safe to replay after a crash.
     """
+    from shortlist.server.db.models import User
+
     slug = payload["slug"]
-    # `build_context` ORs in SHORTLIST_DRY_RUN, so `ctx.config.dry_run` can be True despite the False
-    # the payload asks for — and `demote_all` has no dry-run branch of its own (rule 8).
-    requested = payload.get("dry_run", False)
-    ctx = state.run_service.build_context(dry_run=requested, plex_only=True)
-    dry_run = ctx.config.dry_run or requested
+    # `demote_all` has no dry-run branch of its own (rule 8), so this handler honours it.
+    ctx, dry_run = _job_context(state, payload, plex_only=True)
+    # Read now, not when it was queued: a retry can run after the un-pause, and would hide what it restored.
+    # A preview writes nothing, so it still shows what the job would touch.
+    if not dry_run:
+        with state.sessions() as session:
+            user = session.query(User).filter_by(slug=slug).first()
+            if user is not None and user.enabled and not (user.prefs or {}).get("paused"):
+                return {"hidden": [], "dry_run": False, "detail": f"{slug} is no longer paused. Nothing hidden."}
     hidden: list[str] = []
     label = f"{LABEL_PREFIX}_{slug}"
-    for section in ctx.plex.sections():
-        for collection in ctx.plex.find_owned_collections(section, label):
-            if dry_run:
-                if ctx.plex.claims_any_surface(collection):
-                    logger.info("[dry-run] {}: would take off every surface", collection.title)
+    with _audited_writes(
+        state, "user.pause.hide", "info", lambda: {"user": slug, "hidden": len(hidden), "dry_run": dry_run}
+    ):
+        for section in ctx.plex.sections():
+            for collection in ctx.plex.find_owned_collections(section, label):
+                if dry_run:
+                    if ctx.plex.claims_any_surface(collection):
+                        logger.info("[dry-run] {}: would take off every surface", collection.title)
+                        hidden.append(collection.title)
+                    continue
+                if ctx.plex.demote_all(collection):
                     hidden.append(collection.title)
-                continue
-            if ctx.plex.demote_all(collection):
-                hidden.append(collection.title)
-    write_audit(state, "user.pause.hide", "info", user=slug, hidden=len(hidden), dry_run=dry_run)
     verb = "Would hide" if dry_run else "Hid"
     return {"hidden": hidden, "dry_run": dry_run, "detail": f"{verb} {len(hidden)} row(s) for {slug}"}
 
@@ -1690,26 +1856,21 @@ def _user_restore(state, payload: dict) -> dict:
     does NOT raise on failure — it reports by RETURN VALUE — so `_require_filters_merged` checks the
     report and raises. The whole job is then retried, and nothing is promoted meanwhile.
     """
-    from shortlist.engine.models import UserProfile, UserType
     from shortlist.engine.pipeline import any_row_hidden_today, built_seasons, identity_map, promote_user_rows
-    from shortlist.engine.pipeline import run as engine_run
-    from shortlist.server.db.models import Delivery, Run, RunUser, User
+    from shortlist.server.db.models import Delivery, User
+    from shortlist.server.services.pick_history import latest_delivered
+    from shortlist.server.services.user_profiles import user_profile
 
     slug = payload["slug"]
-    requested = payload.get("dry_run", False)
-    ctx = state.run_service.build_context(dry_run=requested)
-    dry_run = ctx.config.dry_run or requested
+    ctx, dry_run = _job_context(state, payload)
     with state.sessions() as session:
         user = session.query(User).filter_by(slug=slug).first()
         if user is None or not user.enabled or (user.prefs or {}).get("paused"):
             # Re-queued after a crash but the world moved on (deleted, disabled, paused again). Doing
             # nothing is right: this handler only ever makes rows visible.
             return {"restored": [], "detail": f"{slug} is no longer an un-paused user. Nothing restored."}
-        profile = UserProfile(
-            username=user.username,
-            plex_account_id=user.plex_account_id,
-            user_type=UserType(user.user_type),
-            slug=user.slug,
+        profile = user_profile(
+            user,
             nickname=user.nickname or user.friendly_name,
             # Their own row-name override, resolved the way `resolve_row_template` does. Without it the
             # GLOBAL template renders here and the per-library titles built below match nothing, so
@@ -1717,22 +1878,18 @@ def _user_restore(state, payload: dict) -> dict:
             # on a surface their row's placement may have switched off.
             row_name_template=(user.prefs or {}).get("row_name_tpl"),
         )
-        # {(library, delivered title) -> row slug} rebuilt from the last run's breakdown — the same map
-        # `_promote_phase` passes. It is the only way to place a `{top_seed}` row: its title is
-        # different every run, so it cannot be re-rendered from the template here.
+        # {(library, delivered title) -> row slug} from what real runs delivered — the same map
+        # `_promote_phase` passes. It is the only way to place a `{top_seed}` row with no ledger key: its
+        # title is different every run, so it cannot be re-rendered from the template here.
         marker = row_marker(user.plex_account_id)
-        latest = session.query(Run).filter(Run.status.in_(("ok", "error"))).order_by(Run.id.desc()).first()
-        run_user = (
-            session.query(RunUser).filter_by(run_id=latest.id, user_id=user.id).first() if latest is not None else None
-        )
         # Keyed by LIBRARY and title, as `promote_user_rows` reads it: two of one person's rows may share
         # a title in different libraries (issue #121). An entry recorded without its library can't be
         # placed safely by title, so it is left to the ledger and the rendered-title fallback.
-        placements = {
-            (str(entry["library_key"]), entry["row_title"] + marker): entry["row_slug"]
-            for entry in ((run_user.breakdown if run_user else None) or [])
-            if entry.get("row_slug") and entry.get("row_title") and entry.get("library_key")
-        }
+        placements: dict[tuple[str, str], str] = {}
+        for entry in latest_delivered(session, user.id):
+            if entry.get("row_slug") and entry.get("row_title") and entry.get("library_key"):
+                # Newest first, so a title one row has handed on goes to the row that wears it now.
+                placements.setdefault((str(entry["library_key"]), entry["row_title"] + marker), entry["row_slug"])
         # The AUTHORITATIVE map: {ratingKey -> row slug} straight from the delivery ledger. Titles
         # above are a fallback for rows delivered before the ledger existed; a `{top_seed}` row has no
         # renderable title at all, so without this it lands on `_promote_one`'s no-spec branch and gets
@@ -1756,40 +1913,87 @@ def _user_restore(state, payload: dict) -> dict:
     # merge is CHECKED, not assumed. `promote_user_rows` has no `filters_ok` guard of its own (only
     # `_promote_phase` does), so an unchecked failure here promotes a private row with nothing
     # hiding it.
-    # The shelf ORDER is not this job's business — the nightly run owns it, as `privacy.sync` and
-    # `rows.visibility` already say of themselves. Left on, un-pausing one person ran the whole
-    # placement phase, moved hubs on Plex, and wrote NO audit event, because this handler never calls
-    # `_audit_hub_orderings` (plex-safety rule 10). Restoring someone's rows is about who can see
-    # them, not where they sit.
-    ctx.config.manage_shelf_order = False
-    report = engine_run(ctx, [])
-    # Before the check that may raise: an account repaired in a pass that another account blocked is
-    # still repaired, and the retry will find nothing left to report.
-    audit_restored_restrictions(state, report)
-    _audit_runless_pass(state, report, dry_run, "user.restore")
-    _require_filters_merged(report, f"promoting {slug}'s rows")
+    _merge_filters(state, ctx, dry_run, "user.restore", f"promoting {slug}'s rows")
     # Left alone, not shown, when a row is hidden today: un-pausing on a row's day off must not put an
     # unidentifiable `{top_seed}` collection back on Home, exactly as `_promote_phase` decides it. The
     # trade is the nightly run's too: after a pause "left alone" means still hidden, until that row's
     # next delivery writes the ledger key that identifies it. Over-showing is the one this cannot risk.
-    restored = promote_user_rows(
-        ctx,
-        profile,
-        placements,
-        placement_keys=keys,
-        skip_unmatched=any_row_hidden_today(ctx.config),
-        built_for=built_seasons(ctx),
-    )
+    restored: set[int] = set()
     # `dry_run` recorded, not assumed False: `promote_user_rows` carries its own safe-mode guard, so
     # under SHORTLIST_DRY_RUN it returns the keys it WOULD have promoted and nothing on Plex moved.
-    # Auditing that as a real restore is the audit trail lying about a visibility change.
-    write_audit(state, "user.unpause.restore", "info", user=slug, restored=len(restored), dry_run=dry_run)
+    with _audited_writes(
+        state, "user.unpause.restore", "info", lambda: {"user": slug, "restored": len(restored), "dry_run": dry_run}
+    ):
+        promote_user_rows(
+            ctx,
+            profile,
+            placements,
+            placement_keys=keys,
+            into=restored,
+            skip_unmatched=any_row_hidden_today(ctx.config),
+            built_for=built_seasons(ctx),
+        )
     verb = "Would put" if dry_run else "Put"
     return {
         "restored": sorted(restored),
         "dry_run": dry_run,
         "detail": f"{verb} {len(restored)} row(s) back for {slug}",
     }
+
+
+#: Removals asked for outright, whatever the row says by the time the job runs.
+_UNCONDITIONAL_REMOVALS = ("collection.cleanup", "collection.delete")
+
+
+def _removals_still_owed(state, payload: dict) -> list[tuple[set[int] | None, set[str] | None]]:
+    """What a queued row removal still asks for, as ``(only_user_ids, in_sections)`` pairs.
+
+    The job may have waited out a run or an outage, and the owner may have undone the change since. A row
+    that is off, deleted or built the other way still owes the whole removal. A row that is on owes it only
+    for the people and libraries it no longer builds for. Skipping is privacy-safe: the rows keep their
+    labels and every account's exclude stays.
+    """
+    from shortlist.server.db.models import Collection, CollectionAudience, CollectionUserOverride, User
+    from shortlist.server.services.library_index import row_sections
+
+    only = set(payload["only_user_ids"]) if payload.get("only_user_ids") is not None else None
+    # Carried by a NARROWED row: only the libraries it walked away from. Absent means every library.
+    sections = set(payload["in_sections"]) if payload.get("in_sections") is not None else None
+    asked = [(only, sections)]
+    if payload.get("scope") in _UNCONDITIONAL_REMOVALS:
+        return asked
+    with state.sessions() as session:
+        row = session.query(Collection).filter_by(slug=payload["slug"]).first()
+        if row is None or not row.enabled or row.build != payload.get("build", "per_person"):
+            return asked
+        if row.build == "shared" and only is not None:
+            return asked  # one collection for everyone: there is no person's copy to remove
+        people = session.query(User.id).filter(
+            User.enabled.is_(True), User.departed_at.is_(None), User.removed_at.is_(None)
+        )
+        if row.audience == "subset":
+            audience = select(CollectionAudience.user_id).where(CollectionAudience.collection_id == row.id)
+            people = people.filter(User.id.in_(audience))
+        muted = select(CollectionUserOverride.user_id).where(
+            CollectionUserOverride.collection_id == row.id, CollectionUserOverride.muted.is_(True)
+        )
+        built_for = {user_id for (user_id,) in people.filter(User.id.not_in(muted))}
+        everyone = {user_id for (user_id,) in session.query(User.id)}
+        shared, media, library_keys = row.build == "shared", row.media, list(row.library_keys or [])
+
+    plex = state.run_service.build_context(dry_run=True, plex_only=True).plex
+    built_in = {str(section.key) for section in row_sections(plex, media=media, library_keys=library_keys)}
+    stranded = (sections if sections is not None else {str(section.key) for section in plex.sections()}) - built_in
+    if shared:
+        return [(None, stranded)] if stranded else []
+    targeted = only if only is not None else everyone
+    dropped = targeted - built_for
+    if not dropped:
+        return [(only, stranded)] if stranded else []
+    owed = [(dropped, sections)]
+    if stranded and targeted & built_for:
+        owed.append((targeted & built_for, stranded))
+    return owed
 
 
 @handler("row.reconcile")
@@ -1804,27 +2008,33 @@ def _row_reconcile(state, payload: dict) -> dict:
     from shortlist.server.services.collection_reconcile import reconcile_row_removal
 
     slug = payload["slug"]
-    build = payload.get("build", "per_person")
-    only_user_ids = set(payload["only_user_ids"]) if payload.get("only_user_ids") is not None else None
+    requested = bool(payload.get("dry_run", False))
+    owed = _removals_still_owed(state, payload)
+    if not owed:
+        return {"removed": [], "dry_run": requested, "detail": f"Row {slug} applies again. Nothing removed."}
     removed: list[str] = []
-    # The EFFECTIVE value, back off the context the removal actually used. This audited a hardcoded
-    # `False` while `build_context` had OR'd SHORTLIST_DRY_RUN in below it — so under safe mode the
-    # audit trail recorded a preview as a real deletion of somebody's row.
-    dry_run = reconcile_row_removal(
+    # The EFFECTIVE value: `build_context` ORs SHORTLIST_DRY_RUN in below the removal, and auditing the
+    # payload's would record a preview as a real deletion. Seeded the same way for a failure before it.
+    dry_run = force_dry_run() or requested
+    with _audited_writes(
         state,
-        slug=slug,
-        build=build,
-        dry_run=payload.get("dry_run", False),
-        removed=removed,
-        only_user_ids=only_user_ids,
-        # Carried in the payload by the DELETE path only: the row is gone by the time a retry runs, so
-        # the template it was titled with cannot be looked up any more. Everywhere else it reads the DB.
-        template=payload.get("template"),
-        # Carried by a NARROWED row: only the libraries it walked away from, so the ones it still
-        # targets survive. Absent means every library, which is right for an outright removal.
-        in_sections=set(payload["in_sections"]) if payload.get("in_sections") is not None else None,
-    )
-    write_audit(state, payload.get("scope", "row.reconcile"), "warning", slug=slug, removed=removed, dry_run=dry_run)
+        payload.get("scope", "row.reconcile"),
+        "warning",
+        lambda: {"slug": slug, "removed": removed, "dry_run": dry_run},
+    ):
+        for only_user_ids, in_sections in owed:
+            dry_run = reconcile_row_removal(
+                state,
+                slug=slug,
+                build=payload.get("build", "per_person"),
+                dry_run=requested,
+                removed=removed,
+                only_user_ids=only_user_ids,
+                # Carried in the payload by the DELETE path only: the row is gone by the time a retry runs,
+                # so the template it was titled with cannot be looked up any more.
+                template=payload.get("template"),
+                in_sections=in_sections,
+            )
     verb = "Would remove" if dry_run else "Removed"
     return {
         "removed": removed,
@@ -1853,16 +2063,12 @@ def _watching_account_transfer(state, payload: dict, job_id: int | None = None) 
     replay, and `WriteOp.scrobbles` carries the shortfall precisely so they do not.
     """
     from shortlist.engine.history import ShareTokenWatchSource
-    from shortlist.engine.models import UserProfile, UserType
     from shortlist.server.db.models import User
+    from shortlist.server.services.user_profiles import user_profile
     from shortlist.server.services.watching_account import transfer_watch_history
 
     to_user_id = int(payload["to_user_id"])
-    requested = bool(payload.get("dry_run", False))
-    ctx = state.run_service.build_context(dry_run=requested, plex_only=True)
-    # `or requested` is the floor, matching every other writer here: the chokepoint may force a dry
-    # run ON, never off, so a context that dropped the flag cannot turn a preview into a real run.
-    dry_run = bool(ctx.config.dry_run) or requested
+    ctx, dry_run = _job_context(state, payload, plex_only=True)
 
     with state.sessions() as session:
         owner = session.query(User).filter(User.user_type == "owner").first()
@@ -1873,12 +2079,7 @@ def _watching_account_transfer(state, payload: dict, job_id: int | None = None) 
         target = session.get(User, to_user_id)
         if source is None or target is None:
             raise LookupError("both the source and the target must be known users")
-        source_profile = UserProfile(
-            username=source.username,
-            plex_account_id=source.plex_account_id,
-            user_type=UserType(source.user_type),
-            slug=source.slug,
-        )
+        source_profile = user_profile(source)
         account_id = target.plex_account_id
 
     # The SOURCE's own token, not the admin's. Reading a shared account with the admin token would
@@ -1910,7 +2111,7 @@ def _watching_account_transfer(state, payload: dict, job_id: int | None = None) 
         add_audit(
             session,
             "watching_account.transfer",
-            "info",
+            "warning" if report.failed or report.verify_mismatched else "info",
             from_user_id=source_id,
             to_user_id=to_user_id,
             **report.as_dict(),
@@ -1918,14 +2119,25 @@ def _watching_account_transfer(state, payload: dict, job_id: int | None = None) 
         session.commit()
         out = report.as_dict()
 
-    verb = "Would copy" if dry_run else "Copied"
-    removed = report.unmarks + report.offsets_cleared
-    out["detail"] = (
-        f"{verb} {report.marks} title(s) onto that account"
-        + (f", removing {removed}" if removed else "")
-        + (" (preview)" if dry_run else "")
-    )
+    out["detail"] = _transfer_detail(report, dry_run)
     return out
+
+
+def _transfer_detail(report, dry_run: bool) -> str:
+    """The Jobs page's line for a history copy: the plan for a preview, what was written for a real one."""
+    if dry_run:
+        removed = report.unmarks + report.offsets_cleared
+        removing = f", removing {removed}" if removed else ""
+        return f"Would copy {report.marks} title(s) onto that account{removing} (preview)"
+    detail = f"Copied {report.applied:,} of {report.planned:,} change(s) onto that account."
+    for number, what in (
+        (report.failed, "failed"),
+        (report.unreachable, "skipped: libraries it can't see"),
+        (report.verify_mismatched, "still different after checking"),
+    ):
+        if number:
+            detail += f" {number:,} {what}."
+    return detail
 
 
 @handler("watching_account.undo")
@@ -1936,11 +2148,9 @@ def _watching_account_undo(state, payload: dict, job_id: int | None = None) -> d
     to replay: the snapshot is stamped `restored_at` on success and a second pass refuses rather than
     planning against a state it no longer describes.
     """
-    from shortlist.server.db.models import WatchStateSnapshot
     from shortlist.server.services.watching_account import undo_transfer
 
     snapshot_id = int(payload["snapshot_id"])
-    requested = bool(payload.get("dry_run", False))
     with state.sessions() as session:
         snapshot = session.get(WatchStateSnapshot, snapshot_id)
         if snapshot is None:
@@ -1951,8 +2161,7 @@ def _watching_account_undo(state, payload: dict, job_id: int | None = None) -> d
         user = session.get(User, user_id)
         account_id = user.plex_account_id if user else 0
 
-    ctx = state.run_service.build_context(dry_run=requested, plex_only=True)
-    dry_run = bool(ctx.config.dry_run) or requested
+    ctx, dry_run = _job_context(state, payload, plex_only=True)
     token = ctx.plextv.home_user_server_token(account_id)
 
     with state.sessions() as session:
@@ -2025,13 +2234,12 @@ def _rows_visibility(state, payload: dict) -> dict:
     durable queue retries the whole pass.
 
     The roster comes from ``enabled_profiles``, NOT a query written here: that is the one place the
-    three exclusions live — the Danger Zone's ``paused_all`` kill switch, an account with a parental
+    three exclusions live — the ``paused_all`` pause-all switch, an account with a parental
     restriction profile (Plex refuses it a label filter, so it can never have a private row), and a
     individually paused person. This is the first scheduled task that writes to people's shelves, so a
     kill switch it did not honour would be a kill switch in name only.
     """
     from shortlist.engine.pipeline import built_seasons, identity_map, promote_shared_row, promote_user_rows
-    from shortlist.engine.pipeline import run as engine_run
     from shortlist.engine.rows import row_shown_today
     from shortlist.server.db.models import Collection, Delivery
     from shortlist.server.services.context_builder import local_now
@@ -2074,10 +2282,10 @@ def _rows_visibility(state, payload: dict) -> dict:
         return {"changed": [], "dry_run": requested, "detail": f"Row '{payload['row']}' is no longer enabled"}
 
     if paused_all:
-        # The Danger Zone kill switch, honoured like every other scheduled task. Nothing is recorded
+        # The pause-all switch, honoured like every other scheduled task. Nothing is recorded
         # anywhere, so the pass is simply recomputed on the next tick — which is the whole reason this
         # handler keeps no state of its own.
-        logger.info("all runs are paused (Settings → Danger Zone) — leaving today's row schedule unapplied")
+        logger.info("all runs are paused (Settings → System → Run speed) — leaving today's row schedule unapplied")
         return {
             "changed": [],
             "dry_run": requested,
@@ -2096,10 +2304,9 @@ def _rows_visibility(state, payload: dict) -> dict:
         parts.append(f"showing {', '.join(shown)}")
     if hidden:
         parts.append(f"hiding {', '.join(hidden)}")
-    summary = f"Today's schedule: {' and '.join(parts)}" if parts else "Applying today's row schedule"
+    summary = f"Today's schedule: {' and '.join(parts)}"
 
-    ctx = state.run_service.build_context(dry_run=requested)
-    dry_run = ctx.config.dry_run or requested
+    ctx, dry_run = _job_context(state, payload)
 
     if dry_run:
         # Audited like every other preview (rule 10): a visibility change nobody can account for is
@@ -2116,23 +2323,9 @@ def _rows_visibility(state, payload: dict) -> dict:
         logger.info("[dry-run] rows.visibility: would converge {}", ", ".join(changed))
         return {"changed": changed, "dry_run": True, "detail": f"Would update {len(changed)} row(s) for today"}
 
-    # Rule 1's ordering, in straight-line code — see the docstring. `engine_run(ctx, [])` merges every
-    # account's filter and creates/promotes nothing; it reports failure by RETURN VALUE, so it is
-    # checked rather than assumed.
-    # The shelf ORDER is not this job's business — the 03:30 run owns it. Left on, `engine_run` would
-    # run `order_phase` here every night, writing the `shelf.order` events that
-    # `notifications._shelf_contention` counts (3 in 24h reads as another tool fighting us, issue
-    # #106). It would also order BEFORE promoting, the inverse of a run, so a row being shown today is
-    # not yet on the shelf when the ordering happens and moves again at 03:30 — a second recorded move
-    # for one turnover. Rows shown at midnight therefore sit in their library's default slot until the
-    # run places them, which is a position, never a visibility.
-    ctx.config.manage_shelf_order = False
-    report = engine_run(ctx, [])
-    # Before the check that may raise: an account repaired in a pass that another account blocked is
-    # still repaired, and the retry will find nothing left to report.
-    audit_restored_restrictions(state, report)
-    _audit_runless_pass(state, report, dry_run, "rows.visibility")
-    _require_filters_merged(report, "applying today's row schedule")
+    # Rule 1's ordering, in straight-line code — see the docstring. Rows shown at midnight sit in their
+    # library's default slot until the run places them, which is a position, never a visibility.
+    _merge_filters(state, ctx, dry_run, "rows.visibility", "applying today's row schedule")
 
     touched: set[int] = set()
     with state.sessions() as session:
@@ -2152,39 +2345,36 @@ def _rows_visibility(state, payload: dict) -> dict:
     # it stays hidden on the day the season opens rather than being shown under last season's title (#137),
     # when the gate admits the row; a hand-over between seasons, shown on both days, is hidden by the run.
     built_for = built_seasons(ctx)
-    for profile in profiles:
-        # All-or-nothing on purpose: raising leaves the whole pass owed, and the durable queue retries
-        # it with backoff. Carrying on would report a converge that only partly happened.
-        promote_user_rows(
-            ctx,
-            profile,
-            {},
-            placement_keys=ledger_by_user.get(profile.slug, {}),
-            into=touched,
-            # A collection this cannot identify is LEFT ALONE. Promotion's no-spec fallback shows the
-            # row, which is right for a run and exactly wrong here: a `{top_seed}` row with no ledger
-            # key would be promoted onto Home on a day its schedule says to hide it.
-            skip_unmatched=True,
-            only_row=row,
-            built_for=built_for,
-        )
-
-    for spec in ctx.config.shared_rows():
-        if row is None or spec.slug == row:
-            promote_shared_row(ctx, spec, into=touched, built_for=built_for)
-
     # `scheduled`, not "changed": this pass applies today's answer to every scheduled row (or to the one row it
     # was queued for) rather than tracking which ones moved, so calling it "changed" would overstate what the
     # event records (rule 10 — the feed has to be readable as what happened).
-    write_audit(
+    with _audited_writes(
         state,
         "rows.visibility",
         "info",
-        scheduled=changed,
-        row=row,
-        collections=len(touched),
-        dry_run=False,
-    )
+        lambda: {"scheduled": changed, "row": row, "collections": len(touched), "dry_run": False},
+    ):
+        for profile in profiles:
+            # All-or-nothing on purpose: raising leaves the whole pass owed, and the durable queue retries
+            # it with backoff. Carrying on would report a converge that only partly happened.
+            promote_user_rows(
+                ctx,
+                profile,
+                {},
+                placement_keys=ledger_by_user.get(profile.slug, {}),
+                into=touched,
+                # A collection this cannot identify is LEFT ALONE. Promotion's no-spec fallback shows the
+                # row, which is right for a run and exactly wrong here: a `{top_seed}` row with no ledger
+                # key would be promoted onto Home on a day its schedule says to hide it.
+                skip_unmatched=True,
+                only_row=row,
+                built_for=built_for,
+            )
+
+        for spec in ctx.config.shared_rows():
+            if row is None or spec.slug == row:
+                promote_shared_row(ctx, spec, into=touched, built_for=built_for)
+
     return {"changed": changed, "collections": len(touched), "dry_run": False, "detail": summary}
 
 
