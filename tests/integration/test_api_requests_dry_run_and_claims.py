@@ -71,7 +71,7 @@ def test_an_unexpected_send_error_is_logged_and_worded(client, monkeypatch, logs
     def boom(*args, **kwargs):
         raise TypeError("bad thing apikey=SECRETKEY")
 
-    monkeypatch.setattr("shortlist.server.api.requests.request_titles_by_row", boom)
+    monkeypatch.setattr("shortlist.server.services.request_send.request_titles_by_row", boom)
 
     body = client.post("/api/requests/send", json={"ids": [1], "dry_run": dry_run}).json()
 
