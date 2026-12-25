@@ -146,6 +146,8 @@ Other install options (`docker run`, Docker Hub, Unraid) are in
 
 - Something broken: open **Have an issue?** in Shortlist. It runs read-only checks and opens a
   pre-filled GitHub issue with no secrets in it.
+- Someone can see a row or watch history that isn't theirs: don't open a public issue.
+  [Report it privately](SECURITY.md).
 - Questions: [GitHub Discussions](https://github.com/stevezau/shortlist/discussions/categories/q-a).
 
 ## Support the project

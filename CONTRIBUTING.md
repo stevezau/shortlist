@@ -53,5 +53,6 @@ A pull request from a fork that needs a reviewer fails `ai-review (dev)`, becaus
 ## Reporting bugs
 
 Use the issue templates, or the **Have an issue?** page in the app, which opens a pre-filled bug
-report with a secrets-free diagnostic. For anything privacy-related (a user saw a row that wasn't
-theirs), please mark it clearly. Privacy bugs are handled first.
+report with a secrets-free diagnostic. Both open a public issue, so don't use them for a privacy leak (someone saw
+a row that wasn't theirs). Report it privately, as [SECURITY.md](SECURITY.md) describes. Privacy bugs are handled
+first.

@@ -10,6 +10,9 @@ heading: Troubleshooting and backups
 below it names the cause: which library refused someone's token, which setting applied, why a row is
 short, whether Plex matches what Shortlist delivered. It changes nothing.
 
+If someone can see a row or watch history that isn't theirs, don't open a public issue.
+[Report it privately](https://github.com/stevezau/shortlist/security/policy).
+
 - The checks are off until you switch them on, and they switch themselves off after 24 hours. They
   read share filters and per-person tokens, so they stay closed when you aren't debugging. Filing a
   bug doesn't need them on. Attaching the diagnostics does.

@@ -5,7 +5,8 @@ Shortlist changes who can see what on other people's Plex servers, so a privacy 
 ## Reporting a vulnerability
 
 Report it privately through GitHub: the **Security** tab of this repository, then **Report a vulnerability**.
-Don't open a public issue. You'll get a reply within a week.
+Don't open a public issue. The **Have an issue?** page in the app and the issue templates both open public ones.
+You'll get a reply within a week.
 
 Worth reporting:
 - A row, its titles or a person's watch history that becomes visible to someone else.
