@@ -312,22 +312,11 @@ def create_owner_grant_router(repository: AssistantAuthRepository | None = None)
         )
         try:
             constraints = body.constraints.to_domain()
+            # create_grant opens an owner-managed grant to every resource itself.
             if body.access_role is not None:
-                constraints = GrantConstraints(
-                    owner_managed=True,
-                    basic_access_v1=body.access_role,
-                    include_future_rows=True,
-                    include_future_people=True,
-                    include_future_libraries=True,
-                )
+                constraints = GrantConstraints(owner_managed=True, basic_access_v1=body.access_role)
             elif body.owner_managed:
-                constraints = GrantConstraints(
-                    owner_managed=True,
-                    include_future_rows=True,
-                    include_future_people=True,
-                    include_future_libraries=True,
-                    max_provider_calls=constraints.max_provider_calls,
-                )
+                constraints = GrantConstraints(owner_managed=True, max_provider_calls=constraints.max_provider_calls)
             grant = current_repository.create_grant(
                 owner_account_id=owner.account_id,
                 client_id=body.client_id,

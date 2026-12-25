@@ -34,7 +34,6 @@ from .oauth import OAuthService, opaque_family_id
 from .repository import OAuthTokenIssuanceDenied
 from .types import Capability, GrantContext
 
-
 _MAX_FORM_BYTES = 16_384
 
 

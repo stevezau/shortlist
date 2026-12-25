@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
 
@@ -77,6 +77,22 @@ class GrantConstraints:
     owner_managed: bool = False
     # Explicit owner-selected role; absence retains the grant's legacy authority.
     basic_access_v1: str | None = None
+
+    def covering_all_resources(self) -> GrantConstraints:
+        """These bounds opened to every row, person and library, now and later, with no work cap.
+
+        Setting groups, destinations, the batch limit and everything else stay: callers differ on them.
+        """
+        return replace(
+            self,
+            row_ids=frozenset(),
+            person_ids=frozenset(),
+            library_keys=frozenset(),
+            include_future_rows=True,
+            include_future_people=True,
+            include_future_libraries=True,
+            max_work_per_operation=None,
+        )
 
     @property
     def requires_access_approval(self) -> bool:
