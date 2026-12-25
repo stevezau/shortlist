@@ -121,7 +121,7 @@ def approve_change(
 ) -> dict:
     service = getattr(request.app.state, "assistant_changes", None)
     if service is None:
-        raise HTTPException(status_code=503, detail="assistant access is disabled")
+        raise HTTPException(status_code=404, detail="assistant access is disabled")
     try:
         return service.approve(change_id, owner_account_id=owner.account_id)
     except ChangeError as error:

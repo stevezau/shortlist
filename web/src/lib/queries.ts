@@ -132,11 +132,12 @@ export const queryKeys = {
   runsActive: ["runs", "active"] as const,
   jobsOfKind: (kind: string) => ["jobs", kind] as const,
   jobsActivityFeed: (filter: string) => ["jobs", "activity", filter] as const,
-  // The built-in wording and the preview both follow Recent releases, so it is part of their keys.
-  webPromptPreviewBuiltin: (backend: string, recency: number | null) =>
-    ["web-prompt-preview", "builtin", backend, recency] as const,
-  webPromptPreview: (backend: string, mode: string, text: string, recency: number | null) =>
-    ["web-prompt-preview", backend, mode, text, recency] as const,
+  // The built-in wording and the preview both follow Recent releases and a row's history counts, so what the
+  // server is asked with is part of their keys.
+  webPromptPreviewBuiltin: (backend: string, recency: number | null, body: object) =>
+    ["web-prompt-preview", "builtin", backend, recency, body] as const,
+  webPromptPreview: (backend: string, mode: string, text: string, recency: number | null, body: object) =>
+    ["web-prompt-preview", backend, mode, text, recency, body] as const,
   assistantStatus: ["assistant", "status"] as const,
   assistantGrants: ["assistant", "grants"] as const,
   assistantGrantsFor: (clientId: string | undefined) => ["assistant", "grants", clientId] as const,
@@ -153,8 +154,8 @@ export const queryKeys = {
 };
 
 /**
- * The built-in web search wording. `recency` is the Recent releases it follows, so it is part of the key;
- * `body` is what the server is asked with, which may leave it to the server's own saved value.
+ * The built-in web search wording. `recency` is the Recent releases it follows, which `body`, what the server
+ * is asked with, may leave to the server's own saved value. Both are part of the key.
  */
 export function useBuiltinWebPrompt(
   backend: string,
@@ -163,7 +164,7 @@ export function useBuiltinWebPrompt(
   enabled: boolean,
 ) {
   return useQuery({
-    queryKey: queryKeys.webPromptPreviewBuiltin(backend, recency),
+    queryKey: queryKeys.webPromptPreviewBuiltin(backend, recency, body),
     queryFn: () => api.previewWebPrompt(body),
     enabled,
   });
@@ -178,7 +179,7 @@ export function useRowWebPrompt(
   enabled: boolean,
 ) {
   return useQuery({
-    queryKey: queryKeys.webPromptPreview(backend, instructions.mode, instructions.text, recency),
+    queryKey: queryKeys.webPromptPreview(backend, instructions.mode, instructions.text, recency, body),
     queryFn: () => api.previewWebPrompt({ ...body, ai_instructions: instructions }),
     enabled,
     // Keeps the last prompt on screen while the next one loads, rather than a skeleton per pause in typing.

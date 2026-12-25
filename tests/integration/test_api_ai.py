@@ -98,3 +98,28 @@ def test_preview_asks_for_the_release_years_the_rows_setting_leans_to(client: Te
 
     assert says in preview["system"]
     assert says in preview["builtin_guidance"]
+
+
+@pytest.mark.parametrize(
+    ("saved_favourites", "body", "wide"),
+    [
+        (0, {}, False),
+        (3, {}, True),
+        (0, {"favourite_count": 2}, True),
+        (0, {"older_count": 1}, True),
+        (3, {"favourite_count": 0, "older_count": 0}, False),
+        # A row about one watched title is never sent the whole history (`wide_taste_applies`).
+        (3, {"max_seeds": 1}, False),
+    ],
+)
+def test_preview_speaks_of_the_viewing_history_exactly_when_a_run_would_send_it(
+    client: TestClient, saved_favourites: int, body: dict, wide: bool
+):
+    with client.app.state.sessions() as session:
+        SettingsStore(session, client.app.state.secrets).set("recommendations.favourite_count", saved_favourites)
+
+    preview = client.post(URL, json=body).json()
+
+    assert preview["wide"] is wide
+    for text in (preview["system"], preview["builtin_guidance"]):
+        assert ("this person's viewing history" in text) is wide

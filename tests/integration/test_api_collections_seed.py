@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -58,6 +60,43 @@ class TestCollectionsSeed:
 
         picked = next(c for c in client.get("/api/collections").json() if c["slug"] == "picked")
         assert picked["last_run_id"] == run_id
+
+    @pytest.mark.parametrize("shared", [False, True])
+    def test_the_list_dates_a_rows_last_delivery_as_its_editor_does(self, client: TestClient, shared):
+        """A shared row writes no picks, so its date comes from its shared delivery records."""
+        from shortlist.server.db.models import PickRow, Run, RunSharedRow
+
+        delivered = datetime(2026, 9, 1, 3, 30, tzinfo=UTC)
+        with client.app.state.sessions() as session:
+            run = Run(trigger="manual", status="ok")
+            session.add(run)
+            session.flush()
+            if shared:
+                session.add(
+                    RunSharedRow(run_id=run.id, collection_slug="picked", status="ok", delivered_at=delivered, picks=[])
+                )
+            else:
+                uid = session.query(User).order_by(User.id).first().id
+                session.add(
+                    PickRow(
+                        run_id=run.id,
+                        user_id=uid,
+                        tmdb_id=9,
+                        media_type="movie",
+                        rating_key=1,
+                        rank=1,
+                        collection_slug="picked",
+                        title="X",
+                        created_at=delivered,
+                    )
+                )
+            session.commit()
+
+        picked = next(c for c in client.get("/api/collections").json() if c["slug"] == "picked")
+        editor = client.get(f"/api/collections/{picked['id']}/effectiveness").json()
+
+        assert picked["last_delivered_at"] == "2026-09-01T03:30:00+00:00"
+        assert editor["last_delivered_at"] == picked["last_delivered_at"]
 
     def test_default_rows_serialized_name_is_the_global_template_not_the_stale_column(self, client: TestClient):
         """The Rows UI must show the ACTUAL default title (the global template it delivers), not the

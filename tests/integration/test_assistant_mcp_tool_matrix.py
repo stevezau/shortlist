@@ -815,7 +815,7 @@ def test_mcp_sdk_durable_monitoring_and_negative_matrix(tmp_path, monkeypatch):
         with app.state.sessions() as session:
             collection_count_before_invalid = session.query(Collection).count()
             historical = Run(
-                trigger="manual", status="ok", dry_run=True, stats={"expected_rows": [{"slug": "matrix-row"}]}
+                trigger="manual", status="ok", dry_run=True, stats={"scope": {"row_slugs": ["matrix-row"]}}
             )
             candidate = RequestCandidate(
                 tmdb_id=990002, media_type="movie", title="Monitoring request", row_slug="matrix-row", status="pending"

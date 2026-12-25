@@ -521,14 +521,13 @@ def _row_effects(change, sent: set[str], library_sections: list | None, current:
     Plex (jobs-and-runs-design.md, "Mutation audit").
     """
 
-    def stranded() -> set[str]:
+    def stranded() -> set[str] | None:
         return stranded_sections(
-            None,
+            library_sections,
             old_media=change.media_before,
             old_keys=list(change.libraries_before),
             new_media=change.media_after,
             new_keys=list(change.libraries_after),
-            sections=library_sections,
         )
 
     steps = steps_for_row_plan(plan_row_changes(change, stranded), slug=change.slug, build=change.build_before)
@@ -549,6 +548,7 @@ def steps_for_row_plan(plan: list[PlannedWork] | tuple[PlannedWork, ...], *, slu
                     build=build,
                     only_user_ids=work.only_user_ids,
                     in_sections=work.in_sections,
+                    left_scope=work.left_scope,
                     scope=work.scope,
                 )
             )

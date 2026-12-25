@@ -164,6 +164,13 @@ class RunDetailOut(RunSummaryOut):
     web_share: WebShareOut | None = None
 
 
+class WarnedRunOut(PassthroughModel):
+    """A run that finished ok with a privacy warning."""
+
+    id: int
+    privacy: RunPrivacyOut
+
+
 class RunsSummaryOut(PassthroughModel):
     """Totals for the Runs page header."""
 
@@ -172,6 +179,8 @@ class RunsSummaryOut(PassthroughModel):
     error: int
     last_finished: str | None
     last_status: str | None
+    warned: int  # `ok` runs with a privacy warning, over the whole history
+    newest_warned: WarnedRunOut | None
 
 
 class TraceRequestOut(PassthroughModel):
@@ -186,8 +195,8 @@ class TraceRequestOut(PassthroughModel):
 class RunUserTraceOut(PassthroughModel):
     """The full pipeline trace for one person in one run.
 
-    It also serves a shared row's trace, which has the same stages without `history`. `username` and
-    `display_name` carry the row's title there.
+    It also serves a shared row's trace, which has `history` and no `gathers`, because a shared row is not
+    searched for. `username` and `display_name` carry the row's title there.
     """
 
     username: str

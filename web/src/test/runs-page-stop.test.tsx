@@ -26,7 +26,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
         },
       ],
       getJobs: async () => [],
-      getRunsSummary: async () => ({ total: 1, ok: 0, error: 0, last_finished: null, last_status: null }),
+      getRunsSummary: async () => ({ total: 1, ok: 0, error: 0, last_finished: null, last_status: null, warned: 0, newest_warned: null }),
       getSchedule: async () => ({ rows: [], jobs: [] }),
       listCollections: async () => [],
       cancelRun,
