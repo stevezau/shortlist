@@ -6,6 +6,7 @@ import { QueryBoundary, EmptyState } from "@/components/query-boundary";
 import { Segmented } from "@/components/segmented";
 import { TitlePoster } from "@/components/title-poster";
 import { WatchRating } from "@/components/user-detail/watch-rating";
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -132,7 +133,7 @@ export function WatchHistory({
               servers, and a segmented row of a dozen wrecks the toolbar. Absent entirely on a server
               where it would only repeat the Movies/Shows buttons — see `libraryOptions`. */}
           {libraries.length > 1 && (
-            <select
+            <Select
               value={library}
               onChange={(e) => reset(() => setLibrary(e.target.value))}
               aria-label="Filter by library"
@@ -141,7 +142,7 @@ export function WatchHistory({
                  measured 470px, which ran 212px off a 320px phone. Capped and truncated instead;
                  the open dropdown is drawn by the browser outside the page box, so full names stay
                  readable while choosing. `min-w-0` is what lets it shrink inside the flex row. */
-              className="h-9 min-w-0 max-w-[11rem] truncate rounded-md border bg-background px-2 text-sm"
+              className="w-auto min-w-0 max-w-[11rem] truncate px-2"
             >
               <option value="">All libraries</option>
               {libraries.map((name) => (
@@ -149,7 +150,7 @@ export function WatchHistory({
                   {name}
                 </option>
               ))}
-            </select>
+            </Select>
           )}
         </div>
       </div>

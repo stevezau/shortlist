@@ -15,9 +15,9 @@
  *     user's `diff`/`breakdown`, the whole trace). Their keys vary by DATA, not by branch, they have
  *     changed repeatedly, and they are thinner on legacy rows — so a model would either invent the
  *     absent keys or go stale, and the UI's own account of them is the more useful one.
- *   - Responses whose routes declare no model, so the schema only says "object": acquisition claims,
- *     assistant status, sign-in, credentials and change review, and the support checks. Nothing
- *     catches these drifting from the server.
+ *   - Acquisition claims, assistant status, sign-in, credentials and change review, and the support
+ *     checks. Their routes declare response models; alias them here once the generated schema carries
+ *     those models, because until then nothing catches these drifting from the server.
  *
  *   `RunUserStageEvent` sits among them but isn't really an exception: it's `RunLogEntry`
  *   (already generated) under its SSE-facing name, not a second declaration of it.
@@ -510,18 +510,11 @@ export type AssistantGrantPreset = Schemas["GrantPreset"];
 
 export type AssistantGrantConstraints = Schemas["GrantConstraintsOut"];
 
-export type AssistantGrant = {
-  access_role?: "view" | "manage" | null;
-  capabilities: string[];
-  created_at?: string;
-  updated_at?: string;
-  revoked_at?: string | null;
-  last_used_at?: string | null;
-  local_credential_count?: number;
-  provider_call_quota?: Schemas["ProviderCallQuotaOut"];
-} & Schemas["GrantOut"];
+/** GET /assistant/grants: each connection with its activity and call accounting. */
+export type AssistantGrant = Schemas["GrantSummaryOut"];
 
-export type AssistantDestination = Schemas["ConfiguredDestination"];
+/** What POST and PATCH /assistant/grants answer with: the authority alone, without the activity fields. */
+export type AssistantGrantSaved = Schemas["GrantOut"];
 
 export interface AssistantStatus {
   enabled: boolean;
@@ -1157,6 +1150,8 @@ export interface SupportTitleRow {
   counts_as_watched: boolean;
   cap_pct: number;
   cap_source: string;
+  /** The deciding row is a rewatch row, which is built from watched titles. */
+  rewatch: boolean;
   delivered: SupportTitleDelivery[];
   /** Delivered to this person, not counted as watched, and their cap is 0% — the reported bug. */
   problem: boolean;

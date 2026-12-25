@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
-import { ApiError } from "@/lib/api";
+import { apiErrorMessage } from "@/lib/api";
 
 export function ErrorState({
   error,
@@ -21,7 +21,7 @@ export function ErrorState({
       role="alert"
       className="flex flex-col items-start gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-4"
     >
-      <p className="text-sm text-foreground">{error instanceof ApiError ? error.message : message}</p>
+      <p className="text-sm text-foreground">{apiErrorMessage(error, message)}</p>
       <Button variant="outline" size="sm" onClick={onRetry}>
         <RefreshCw aria-hidden="true" />
         Try again
