@@ -22,9 +22,9 @@ class _TasteCurator(_NativeCurator):
 
 class TestWhoGetsATasteProfile:
     def test_recent_mode_sends_the_recent_list_not_the_wide_profile(self):
-        taste, favourites, _ = _policy(favourite_count=0).taste_for(_row())
+        taste, favourites, older = _policy(favourite_count=0).taste_for(_row())
         assert taste.wide is False and taste.text.startswith("Recently watched (most recent first):")
-        assert favourites == []
+        assert favourites == [] and older == []
 
     def test_a_single_seed_row_sends_the_recent_list_even_in_wide_mode(self):
         taste, favourites, _ = _policy().taste_for(_row(max_seeds=1))
@@ -62,10 +62,6 @@ class TestWhoGetsATasteProfile:
     def test_it_is_built_once_per_media_and_libraries(self):
         policy = _policy()
         assert policy.taste_for(_row()) is policy.taste_for(_row())
-
-    def test_zero_counts_in_the_config_send_the_recent_list(self):
-        taste, favourites, older = _policy(favourite_count=0, older_count=0).taste_for(_row())
-        assert taste.wide is False and favourites == [] and older == []
 
 
 class TestPoolKey:

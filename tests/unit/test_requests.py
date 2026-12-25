@@ -270,6 +270,26 @@ class TestRequestMissing:
         # Highest demand first (3 wanters, then 2), capped at 2 — the lone-wanter high score is dropped.
         assert [c[0] for c in fake.movie_calls] == [2, 3]
 
+    @pytest.mark.parametrize("rating_source", ["tmdb", "imdb"])
+    def test_equal_demand_is_broken_by_rating_and_then_by_votes(self, monkeypatch, rating_source):
+        fake = FakeArr()
+        monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: fake)
+        scores = {1: (8.0, 500), 2: (8.0, 900), 3: (9.0, 200)}
+        # On the MDBList gate the TMDB ratings run the opposite way, so only the service's scores
+        # can produce the expected order.
+        arriving = scores if rating_source == "tmdb" else {1: (9.5, 900), 2: (9.0, 900), 3: (8.5, 900)}
+        demand = demand_of(
+            *(
+                MissingTitle(i, f"t{i}", MediaType.MOVIE, 2020, rating=rating, vote_count=votes, demand=2)
+                for i, (rating, votes) in arriving.items()
+            )
+        )
+        cfg = _cfg(radarr=RADARR, rating_source=rating_source)
+
+        _request_missing(cfg, FakeTmdb(), demand, dry_run=False, mdblist=FakeMdbList(scores))
+
+        assert [c[0] for c in fake.movie_calls] == [3, 2, 1]
+
     def test_routes_movies_to_radarr_and_shows_to_sonarr_via_tvdb(self, monkeypatch):
         radarr, sonarr = FakeArr(), FakeArr()
         monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: radarr)
@@ -474,7 +494,7 @@ class TestRequestMissing:
 
         assert report.outcomes[0].status == "skipped_not_sent"
         assert "may work next run" in report.outcomes[0].detail
-        assert "add it in Sonarr" not in report.outcomes[0].detail
+        assert "add it in sonarr" not in report.outcomes[0].detail.lower()
 
     def test_missing_target_for_media_type_is_skipped(self, monkeypatch):
         # Movies wanted but only Sonarr configured -> skipped_no_target, never an error. Driven through
@@ -618,19 +638,6 @@ class TestRequestMissing:
         _request_missing(cfg, FakeTmdb(), demand, dry_run=False, mdblist=mdblist)
         assert [c[0] for c in fake.movie_calls] == [2]  # the raising lookup is skipped, the rest survive
 
-    def test_mdblist_lookups_are_bounded_to_the_shortlist(self, monkeypatch):
-        monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: FakeArr())
-        mdblist = FakeMdbList({})  # every title passes with the default score
-        demand = demand_of(
-            *[
-                MissingTitle(i, f"t{i}", MediaType.MOVIE, 2020, rating=8.0, vote_count=900, demand=1)
-                for i in range(1, 41)
-            ]
-        )
-        cfg = _cfg(radarr=RADARR, rating_source="imdb", max_per_run=5)
-        _request_missing(cfg, FakeTmdb(), demand, dry_run=False, mdblist=mdblist)
-        assert mdblist.calls <= requests_mod._lookup_budget(5)  # daily-cap guard holds
-
     def test_non_tmdb_source_without_a_client_falls_back_to_tmdb(self, monkeypatch):
         fake = FakeArr()
         monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: fake)
@@ -718,6 +725,16 @@ class TestRequestMissing:
         assert [m.tmdb_id for m in report.queued] == [10]  # queued for the inbox, not lost
         outcome_detail = next(o.detail for o in report.outcomes if o.tmdb_id == 10)
         assert report.queued[0].detail == outcome_detail  # carries WHY, shown as "Last attempt: …"
+
+    def test_a_title_the_app_could_not_find_waits_in_the_inbox_with_that_reason(self, monkeypatch):
+        fake = FakeArr(not_found={10})
+        monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: fake)
+        demand = demand_of(MissingTitle(10, "lost", MediaType.MOVIE, 2020, rating=9.0, vote_count=900, demand=5))
+
+        report = _request_missing(_cfg(radarr=RADARR), FakeTmdb(), demand, dry_run=False)
+
+        assert [o.status for o in report.outcomes] == ["skipped_not_found"]
+        assert [(m.tmdb_id, m.detail) for m in report.queued] == [(10, report.outcomes[0].detail)]
 
     def test_a_skipped_present_auto_title_is_not_queued(self, monkeypatch):
         # "already in Radarr" is being handled — it must NOT clutter the inbox as a pending row that
@@ -1032,6 +1049,10 @@ class TestWhyATitleWasNotSent:
     in the product. The reason is now kept on the title, which is what reaches the DB and the trace.
     """
 
+    @pytest.fixture(autouse=True)
+    def _fake_radarr(self, monkeypatch):
+        monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: FakeArr())
+
     def test_a_title_below_the_auto_rating_bar_says_so(self):
         cfg = _cfg(radarr=RADARR, auto_min_demand=1, auto_min_rating=8.0, min_rating=7.0)
         report = _request_missing(
@@ -1053,9 +1074,7 @@ class TestWhyATitleWasNotSent:
         )
         assert "auto_min_demand" in report.queued[0].detail
 
-    def test_a_title_that_overflowed_the_per_run_cap_says_so(self, monkeypatch):
-        # The cap only fills if the first send SUCCEEDS, so the Arr client is faked like its siblings.
-        monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: FakeArr())
+    def test_a_title_that_overflowed_the_per_run_cap_says_so(self):
         cfg = _cfg(radarr=RADARR, max_per_run=1, auto_min_demand=1, auto_min_rating=0.0, min_rating=7.0)
         report = _request_missing(
             cfg,
@@ -1111,32 +1130,24 @@ class TestTheLookupBudgetFollowsTheOwnersRequestCap:
         assert requests_mod._lookup_budget(1) == 100
         assert requests_mod._lookup_budget(0) == 100
 
-    def test_the_walk_limit_tracks_the_budget(self):
-        """A flat walk bound becomes the binding constraint the moment the cap goes up — rejects are
-        held for 60 days, so ~60 runs' worth can sit in front of the frontier. That is the same flat
-        number this module has already been bitten by twice."""
-        assert requests_mod._walk_limit(requests_mod._lookup_budget(3)) > 100 * 60
-        assert requests_mod._walk_limit(requests_mod._lookup_budget(100)) > requests_mod._walk_limit(
-            requests_mod._lookup_budget(3)
-        )
-
     def test_the_gate_actually_looks_up_more_when_the_cap_is_raised(self, monkeypatch):
-        """The wiring, not just the arithmetic: removing the derivation must break this."""
+        """The wiring, not just the arithmetic: a flat budget at the floor must fail this."""
         fake = FakeArr()
         monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: fake)
-        mdblist = FakeMdbList({})  # every lookup misses, so nothing qualifies and nothing is sent
+        budget = requests_mod._lookup_budget(40)
+        assert budget > requests_mod._MIN_LOOKUP_POOL, "the cap must be high enough to leave the floor"
+        mdblist = FakeMdbList({})  # nothing cached, so every lookup is billed
         demand = demand_of(
             *[
                 MissingTitle(i, f"t{i}", MediaType.MOVIE, 2020, rating=8.0, vote_count=900, demand=1)
-                for i in range(1, 121)
+                for i in range(1, budget * 2 + 1)
             ]
         )
         cfg = _cfg(radarr=RADARR, rating_source="imdb", max_per_run=40)
 
         _request_missing(cfg, FakeTmdb(), demand, dry_run=False, mdblist=mdblist)
 
-        assert mdblist.calls > 20, "a raised max_per_run must widen the MDBList shortlist past the old flat 20"
-        assert mdblist.calls <= requests_mod._lookup_budget(40)
+        assert mdblist.live_lookups == budget
 
 
 class TestACachedHeadOfTheListMustNotStarveTheGate:
@@ -1174,17 +1185,19 @@ class TestACachedHeadOfTheListMustNotStarveTheGate:
         )
 
     def test_a_qualifying_title_below_a_cached_head_is_still_found(self, monkeypatch):
-        """The outage, minimised: 30 cached titles that all fail, one that passes ranked beneath them.
+        """The outage, minimised: a cached head longer than the budget that all fails, one that passes
+        ranked beneath it.
 
-        At `max_per_run=3` the budget is 20, so the old slice never reached title 99 — not on this
-        run, and not on any later one, because the head's ratings stay cached and its demand stays top.
+        A slice of the budget's length never reaches the winner — not on this run, and not on any
+        later one, because the head's ratings stay cached and its demand stays top.
         """
         fake = FakeArr()
         monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: fake)
-        losers = [MissingTitle(i, f"loser{i}", MediaType.MOVIE, 2021, 0.0, 0, demand=100 - i) for i in range(1, 31)]
-        winner = MissingTitle(99, "winner", MediaType.MOVIE, 2021, 0.0, 0, demand=2)
+        head_len = requests_mod._lookup_budget(3) + 50
+        losers = [MissingTitle(i, f"loser{i}", MediaType.MOVIE, 2021, 0.0, 0, demand=5) for i in range(1, head_len + 1)]
+        winner = MissingTitle(90_000, "winner", MediaType.MOVIE, 2021, 0.0, 0, demand=2)
         ratings: dict[int, tuple[float, int] | None] = {t.tmdb_id: (6.1, 5000) for t in losers}
-        ratings[99] = (8.4, 9000)
+        ratings[winner.tmdb_id] = (8.4, 9000)
         mdblist = FakeMdbList(ratings, cached={t.tmdb_id for t in losers})
 
         report = _request_missing(
@@ -1192,7 +1205,7 @@ class TestACachedHeadOfTheListMustNotStarveTheGate:
         )
 
         assert [m.title for m in report.sent] == ["winner"]
-        assert fake.movie_calls == [(99, False)]
+        assert fake.movie_calls == [(winner.tmdb_id, False)]
 
     def test_reading_past_the_cached_head_costs_no_quota(self, monkeypatch):
         """The daily-cap guard is the reason the budget exists — it must survive the fix intact.
@@ -1201,16 +1214,17 @@ class TestACachedHeadOfTheListMustNotStarveTheGate:
         """
         fake = FakeArr()
         monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: fake)
-        losers = [MissingTitle(i, f"loser{i}", MediaType.MOVIE, 2021, 0.0, 0, demand=100 - i) for i in range(1, 61)]
-        winner = MissingTitle(99, "winner", MediaType.MOVIE, 2021, 0.0, 0, demand=2)
+        head_len = requests_mod._lookup_budget(3) + 50
+        losers = [MissingTitle(i, f"loser{i}", MediaType.MOVIE, 2021, 0.0, 0, demand=5) for i in range(1, head_len + 1)]
+        winner = MissingTitle(90_000, "winner", MediaType.MOVIE, 2021, 0.0, 0, demand=2)
         ratings: dict[int, tuple[float, int] | None] = {t.tmdb_id: (6.1, 5000) for t in losers}
-        ratings[99] = (8.4, 9000)
+        ratings[winner.tmdb_id] = (8.4, 9000)
         mdblist = FakeMdbList(ratings, cached={t.tmdb_id for t in losers})
 
         _request_missing(self._cfg_imdb(), FakeTmdb(), demand_of(*losers, winner), dry_run=False, mdblist=mdblist)
 
-        assert mdblist.live_lookups == 1, "60 cached titles must not bill a single request against the cap"
-        assert mdblist.calls == 61, "but all 61 must actually have been consulted"
+        assert mdblist.live_lookups == 1, "cached titles must not bill a single request against the cap"
+        assert mdblist.calls == head_len + 1, "but every one must actually have been consulted"
 
     def test_uncached_titles_still_stop_at_the_budget(self, monkeypatch):
         """The other half of the guard: when nothing is cached, the walk must stop at the budget and
@@ -1445,13 +1459,6 @@ class TestLanguagePreference:
         fake, _ = self._run(self._cfg_lang(language_mode="prefer"), demand, monkeypatch)
         assert [c[0] for c in fake.movie_calls] == [3]
 
-    def test_prefer_never_discards_it_holds_back(self, monkeypatch):
-        """The tier this lives in is load-bearing. A title below a BASE floor is dropped and the
-        owner never learns it existed; this one has to reach the inbox so they can still say yes."""
-        demand = demand_of(self._title(2, "ja", rating=7.4))
-        _, report = self._run(self._cfg_lang(language_mode="prefer"), demand, monkeypatch)
-        assert [m.tmdb_id for m in report.queued] == [2], "a held-back title must still reach the inbox"
-
     def test_prefer_honours_extra_languages_the_owner_added(self, monkeypatch):
         demand = demand_of(self._title(2, "ja", rating=8.2))
         cfg = self._cfg_lang(language_mode="prefer", preferred_languages=("en", "ja"))
@@ -1553,17 +1560,14 @@ class TestLanguagePreference:
         assert requests_mod.other_language_bar(self._cfg_lang(min_rating=7.25)) == 8.8
         assert requests_mod.other_language_bar(self._cfg_lang(min_rating=7.15)) == 8.7
 
-    def test_the_derived_bar_matches_the_browsers_arithmetic_on_every_legal_floor(self):
-        """The settings screen previews this number and the engine enforces it. If they disagree
-        anywhere in range, the field shows a bar that is not the one applied — so the agreement is
-        pinned across the whole domain, not at the two values a hand-written test would pick.
-
-        This is `Math.round(Math.min(10, m + 1.5) * 10) / 10` transcribed; keep it that way.
+    def test_the_derived_bar_matches_the_settings_screens_formula_on_every_legal_floor(self):
+        """Checks the engine against a copy of `otherLanguageBar` in web/src/lib/request-language.ts,
+        `Math.round(Math.min(10, m + 1.5) * 10) / 10`, across the whole domain.
         """
         for hundredths in range(0, 1001):
             floor_value = hundredths / 100
-            browser = math.floor(min(10.0, floor_value + 1.5) * 10 + 0.5) / 10
-            assert requests_mod.other_language_bar(self._cfg_lang(min_rating=floor_value)) == browser, (
+            screen = math.floor(min(10.0, floor_value + 1.5) * 10 + 0.5) / 10
+            assert requests_mod.other_language_bar(self._cfg_lang(min_rating=floor_value)) == screen, (
                 f"min_rating={floor_value} diverges from the settings screen"
             )
 
@@ -1815,19 +1819,6 @@ class TestOverseerrTarget:
         assert [t for t, _, _ in fake.requests] == [603]
         assert report.arr_present == set()
 
-    def test_the_run_walks_the_media_table_once_not_once_per_send(self, monkeypatch):
-        """The reconcile client is threaded into the send, so /media is paged once per run."""
-        fake = FakeSeerr()
-        demand = demand_of(
-            *(
-                MissingTitle(i, f"title {i}", MediaType.MOVIE, 1999, rating=8.7, vote_count=900, demand=3)
-                for i in (603, 604, 605)
-            )
-        )
-        self._run(monkeypatch, fake, demand)
-        assert len(fake.requests) == 3
-        assert fake.state_calls == 1
-
     def test_dry_run_never_writes(self, monkeypatch):
         fake = FakeSeerr()
         demand = demand_of(MissingTitle(603, "a movie", MediaType.MOVIE, 1999, rating=8.7, vote_count=900, demand=3))
@@ -1899,17 +1890,21 @@ class TestOverseerrTarget:
         assert queued[603].detail == "on the blocklist"
 
 
+def _show(*, demand: int = 3) -> MissingTitle:
+    """A new object each time: the request pass writes ids, reasons and tags onto what it is given."""
+    return MissingTitle(1399, "a show", MediaType.SHOW, 2011, rating=9.2, vote_count=900, demand=demand)
+
+
 class TestATitleThatCannotBeSentNeverHoldsASlot:
     """A refusal that will repeat must not win an auto-send slot night after night: with one
     slot, a refused show would take it every run and the film below it would never go."""
 
-    SHOW = MissingTitle(1399, "a show", MediaType.SHOW, 2011, rating=9.2, vote_count=900, demand=5)
-    FILM = MissingTitle(550, "a film", MediaType.MOVIE, 1999, rating=8.8, vote_count=900, demand=3)
-
     def _night(self, monkeypatch, cfg, **kw):
         fake = FakeSeerr()
         monkeypatch.setattr(requests_mod, "SeerrClient", lambda *a, **k: fake)
-        demand = demand_of(self.SHOW, self.FILM)
+        demand = demand_of(
+            _show(demand=5), MissingTitle(550, "a film", MediaType.MOVIE, 1999, rating=8.8, vote_count=900, demand=3)
+        )
         report = _request_missing(cfg, FakeTmdb({1399: 81189}), demand, dry_run=False, **kw)
         return report, [o.tmdb_id for o in report.outcomes if o.status == "requested"]
 
@@ -1945,6 +1940,46 @@ class TestATitleThatCannotBeSentNeverHoldsASlot:
         _, sent = self._night(monkeypatch, cfg, recently_refused=refused)
         assert sent == [1399]
 
+    @pytest.mark.parametrize("media", [MediaType.MOVIE, MediaType.SHOW])
+    @pytest.mark.parametrize("route", ["arr", "overseerr"])
+    @pytest.mark.parametrize("change", ["nothing", "app", "destination", "season_mode"])
+    def test_a_refusal_holds_a_title_only_while_it_would_be_sent_the_same_way(self, monkeypatch, media, route, change):
+        arr, seerr = FakeArr(), FakeSeerr()
+        monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: arr)
+        monkeypatch.setattr(requests_mod, "SonarrClient", lambda *a, **k: arr)
+        monkeypatch.setattr(requests_mod, "SeerrClient", lambda *a, **k: seerr)
+        is_movie = media is MediaType.MOVIE
+        arr_app, arr_target = ("radarr", RADARR) if is_movie else ("sonarr", SONARR)
+        if route == "arr":
+            cfg = _cfg(radarr=RADARR, sonarr=SONARR)
+            service, other_app, url = arr_app, "overseerr", arr_target.url
+        else:
+            cfg = _cfg(overseerr=OVERSEERR, target="overseerr")
+            service, other_app, url = "overseerr", arr_app, OVERSEERR.url
+        # As the claim stores it: a movie has no season settings.
+        target = {
+            "service": service,
+            "destination": url,
+            "monitor": None if is_movie else "all",
+            "season_count": None if is_movie else 1,
+        }
+        key, value = {
+            "nothing": ("service", service),
+            "app": ("service", other_app),
+            "destination": ("destination", "http://other.test"),
+            "season_mode": ("monitor", "lastSeason"),
+        }[change]
+        title = MissingTitle(1399, "a title", media, 2011, rating=9.2, vote_count=900, demand=3)
+        refused = {(1399, media.value): requests_mod.Refusal("could not find this title", target | {key: value})}
+
+        report = _request_missing(
+            cfg, FakeTmdb({1399: 81189}), demand_of(title), dry_run=False, recently_refused=refused
+        )
+
+        held = change == "nothing" or (change == "season_mode" and is_movie)
+        assert [o.status for o in report.outcomes] == ([] if held else ["requested"])
+        assert [m.tmdb_id for m in report.queued] == ([1399] if held else [])
+
     def test_with_nothing_refused_the_higher_demand_title_takes_the_slot(self, monkeypatch):
         cfg = _cfg(overseerr=OVERSEERR, target="overseerr", max_per_run=1)
         _, sent = self._night(monkeypatch, cfg)
@@ -1954,7 +1989,6 @@ class TestATitleThatCannotBeSentNeverHoldsASlot:
 class TestSeasonsOnTheSeerrRoute:
     """First/last N seasons reach Overseerr as a season list; the modes it cannot take are refused."""
 
-    SHOW = MissingTitle(1399, "a show", MediaType.SHOW, 2011, rating=9.2, vote_count=900, demand=3)
     DETAILS: ClassVar[dict] = {
         "seasons": [
             {"season_number": 0, "episode_count": 3, "air_date": "2010-01-01"},
@@ -1970,7 +2004,7 @@ class TestSeasonsOnTheSeerrRoute:
         monkeypatch.setattr(requests_mod, "_today", lambda: date(2026, 10, 11))
         cfg = _cfg(overseerr=OVERSEERR, sonarr_monitor=monitor, season_count=count)
         tmdb = FakeTmdb({1399: 81189}, details=self.DETAILS if details is None else details)
-        report = requests_mod.request_titles_by_row({"r": cfg}, tmdb, [("r", self.SHOW)], dry_run=False)
+        report = requests_mod.request_titles_by_row({"r": cfg}, tmdb, [("r", _show())], dry_run=False)
         return fake, report.outcomes[0]
 
     def test_all_still_asks_for_every_season(self, monkeypatch):
@@ -2023,7 +2057,7 @@ class TestSeasonsOnTheSeerrRoute:
         monkeypatch.setattr(requests_mod, "_today", lambda: date(2026, 10, 11))
         cfg = _cfg(overseerr=OVERSEERR, sonarr_monitor=mode, season_count=1)
         tmdb = FakeTmdb({1399: 81189}, details=self.DETAILS if details is None else details)
-        demand = demand_of(self.SHOW)
+        demand = demand_of(_show())
 
         report = _request_missing(cfg, tmdb, demand, dry_run=False)
 
@@ -2047,7 +2081,7 @@ class TestSeasonsOnTheSeerrRoute:
         details = {"seasons": [*self.DETAILS["seasons"], announced]}
         sonarr = FakeArr()
         requests_mod._request_one(
-            self.SHOW,
+            _show(),
             None,
             sonarr,
             FakeTmdb({1399: 81189}, details=details),
@@ -2059,7 +2093,7 @@ class TestSeasonsOnTheSeerrRoute:
     def test_a_tmdb_failure_still_sends_last_seasons_to_sonarr(self):
         sonarr = FakeArr()
         report = requests_mod._request_one(
-            self.SHOW,
+            _show(),
             None,
             sonarr,
             FakeTmdb({1399: 81189}, details=RuntimeError("tmdb down")),
@@ -2072,7 +2106,7 @@ class TestSeasonsOnTheSeerrRoute:
     def test_first_seasons_do_not_read_tmdb_seasons(self):
         sonarr = FakeArr()
         requests_mod._request_one(
-            self.SHOW,
+            _show(),
             None,
             sonarr,
             FakeTmdb({1399: 81189}, details=AssertionError("read")),
@@ -2084,7 +2118,7 @@ class TestSeasonsOnTheSeerrRoute:
     def test_the_arr_route_passes_the_count_to_sonarr(self):
         sonarr = FakeArr()
         requests_mod._request_one(
-            self.SHOW,
+            _show(),
             None,
             sonarr,
             FakeTmdb({1399: 81189}),

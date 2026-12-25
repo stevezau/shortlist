@@ -57,7 +57,9 @@ class FakeArr:
         present: set[int] | None = None,
         excluded: set[int] | None = None,
         present_tmdb: set[int] | None = None,
+        not_found: set[int] | None = None,
     ):
+        self.not_found = not_found or set()
         self.movie_calls: list[tuple[int, bool]] = []
         self.series_calls: list[tuple[int, bool]] = []
         self.monitor_calls: list[str] = []  # the Sonarr monitor mode each add was sent with
@@ -96,6 +98,8 @@ class FakeArr:
         self.tag_calls.append(set(extra_tags or set()))
         if self.raise_on == tmdb_id:
             raise ArrError("boom")
+        if tmdb_id in self.not_found:
+            return ("skipped_not_found", "Radarr could not find this title", None)
         if tmdb_id in self.skip_present:
             return ("skipped_present", "already in Radarr", f"movie-{tmdb_id}")
         return ("would_request" if dry_run else "requested", "ok", f"movie-{tmdb_id}")
