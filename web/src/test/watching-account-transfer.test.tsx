@@ -25,7 +25,6 @@ const {
   transferWatchHistory,
   undoWatchTransfer,
   listWatchSnapshots,
-  runJob,
   syncUsers,
 } = vi.hoisted(() => ({
   getUsers: vi.fn(),
@@ -33,7 +32,6 @@ const {
   transferWatchHistory: vi.fn(),
   undoWatchTransfer: vi.fn(),
   listWatchSnapshots: vi.fn(),
-  runJob: vi.fn(),
   syncUsers: vi.fn(),
 }));
 
@@ -48,8 +46,6 @@ vi.mock("@/lib/api", async (importOriginal) => {
       transferWatchHistory: (body: unknown) => transferWatchHistory(body),
       undoWatchTransfer: (body: unknown) => undoWatchTransfer(body),
       listWatchSnapshots: () => listWatchSnapshots(),
-      runJob: (kind: string, payload: unknown, background: boolean) =>
-        runJob(kind, payload, background),
     },
   };
 });
@@ -140,75 +136,34 @@ beforeEach(() => {
       already_a_shortlist_user: false,
     },
   ]);
-  runJob.mockResolvedValue({ id: 1, kind: "sync.history", status: "queued" });
   undoWatchTransfer.mockResolvedValue(result({}));
   listWatchSnapshots.mockResolvedValue([]);
 });
 
 describe("TransferSteps with nothing to copy", () => {
-  it("says the history has not been read yet rather than reporting a copy of nothing", async () => {
+  const nothing = () => result({ dry_run: true, planned: 0, source_empty: true });
 
-    transferWatchHistory.mockResolvedValue(
-      result({ dry_run: true, planned: 0, source_empty: true }),
-    );
+  it("says that account has watched nothing rather than reporting a copy of nothing", async () => {
+    transferWatchHistory.mockResolvedValue(nothing());
 
     renderSteps();
-    await previewOnto(/steve tv/i, /hasn.t read your watch history/i);
+    await previewOnto(/steve tv/i, /has nothing watched on this server/i);
 
-    expect(
-      await screen.findByText(/hasn.t read your watch history yet/i),
-    ).toBeInTheDocument();
-    // The bare count is what made this look like a working feature that found nothing.
+    expect(screen.getByText(/your account has nothing watched on this server/i)).toBeInTheDocument();
     expect(screen.queryByText(/copied/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /read watch history/i })).not.toBeInTheDocument();
   });
 
-  it("offers to read the history here, because the wizard cannot reach the Jobs page", async () => {
-
-    transferWatchHistory.mockResolvedValue(
-      result({ dry_run: true, planned: 0, source_empty: true }),
-    );
+  it("will not let an empty account un-tick what the target has watched", async () => {
+    transferWatchHistory.mockResolvedValue({ ...nothing(), unmarks: 40, removals_preview: ["Jaws"] });
 
     renderSteps();
-    await previewOnto(/steve tv/i, /hasn.t read your watch history/i);
-    await userEvent.click(
-      await screen.findByRole("button", { name: /read watch history/i }),
-    );
+    await previewOnto(/steve tv/i, /has nothing watched on this server/i);
 
-    // Background: a full history read takes minutes on a large library, and holding the request
-    // open only ever ends in a proxy timeout that reads as a failed job.
-    expect(runJob).toHaveBeenCalledWith("sync.history", {}, true);
-    expect(await screen.findByText(/try the copy again/i)).toBeInTheDocument();
-  });
-
-  it("names a way out, because the job reports success even when it read nothing", async () => {
-    // `sync.history` returns a successful detail when a run is already holding the lock, and
-    // `sync_watched` catches everything internally — so a Plex that cannot be reached still lands
-    // as a finished job. Telling someone only to "try again" puts them back in the #88 loop.
-
-    transferWatchHistory.mockResolvedValue(
-      result({ dry_run: true, planned: 0, source_empty: true }),
-    );
-
-    renderSteps();
-    await previewOnto(/steve tv/i, /hasn.t read your watch history/i);
-    await userEvent.click(
-      await screen.findByRole("button", { name: /read watch history/i }),
-    );
-
-    expect(
-      await screen.findByText(/if it is still empty/i),
-    ).toBeInTheDocument();
-  });
-
-  it("says why the history read could not start", async () => {
-    transferWatchHistory.mockResolvedValue(result({ planned: 0, source_empty: true, dry_run: true }));
-    runJob.mockRejectedValue(new ApiError(409, "A run is already going."));
-
-    renderSteps();
-    await previewOnto(/steve tv/i, /hasn.t read your watch history/i);
-    await userEvent.click(screen.getByRole("button", { name: /read watch history/i }));
-
-    expect(await screen.findByText(/couldn.t start the read.*a run is already going\./i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /copy my history across/i })).toBeDisabled();
+    expect(screen.getByText("There is nothing to copy from that account.")).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(screen.queryByText(/tick the box/i)).not.toBeInTheDocument();
   });
 
   it("says why the copy failed", async () => {
@@ -218,7 +173,7 @@ describe("TransferSteps with nothing to copy", () => {
     await userEvent.click(await screen.findByRole("radio", { name: /steve tv/i }));
     await userEvent.click(screen.getByRole("button", { name: /^preview$/i }));
 
-    expect(await screen.findByText(/couldn.t copy the watch history.*plex did not answer\./i)).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/couldn.t copy the watch history.*plex did not answer\./i);
   });
 
   it("still reports a real copy normally", async () => {
@@ -227,9 +182,7 @@ describe("TransferSteps with nothing to copy", () => {
     await transferOnto(/steve tv/i, result({ applied: 12, marks: 12, source_empty: false }));
 
     expect(await screen.findByText(/12/)).toBeInTheDocument();
-    expect(
-      screen.queryByText(/hasn.t read your watch history yet/i),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/has nothing watched on this server/i)).not.toBeInTheDocument();
   });
 });
 
@@ -1141,7 +1094,7 @@ describe("TransferSteps can copy from an account other than the owner", () => {
     await userEvent.click(screen.getByRole("button", { name: /^preview$/i }));
 
     expect(
-      await screen.findByText(/hasn.t read guest.s watch history yet/i),
+      await screen.findByText(/guest has nothing watched on this server/i),
     ).toBeInTheDocument();
   });
 
@@ -1273,43 +1226,6 @@ describe("TransferSteps can copy from an account other than the owner", () => {
   });
 });
 
-/** The repair case. An account the pre-1.x transfer over-marked has no way to know it is affected. */
-describe("TransferSteps explains a large removal count", () => {
-  it("says a big un-tick count is likely repairing old damage", async () => {
-    // Mirroring fixes those accounts, but only if the owner runs it — and a wall of removals with no
-    // explanation reads as damage rather than as the repair it is.
-    transferWatchHistory.mockResolvedValue(
-      result({
-        dry_run: true,
-        marks: 400,
-        unmarks: 900,
-        removals_preview: ["One Piece Ep 401"],
-      }),
-    );
-
-    renderSteps();
-    await userEvent.click(await screen.findByRole("radio", { name: /steve tv/i }));
-    await userEvent.click(screen.getByRole("button", { name: /^preview$/i }));
-
-    // `findAllBy`: the phrase spans a text node that its container also matches.
-    expect(
-      (await screen.findAllByText(/unusually many titles will be un-ticked/i)).length,
-    ).toBeGreaterThan(0);
-  });
-
-  it("does not say it for an ordinary handful of removals", async () => {
-    transferWatchHistory.mockResolvedValue(
-      result({ dry_run: true, marks: 400, unmarks: 3, removals_preview: ["Jaws"] }),
-    );
-
-    renderSteps();
-    await previewOnto(/steve tv/i);
-    expect(
-      screen.queryAllByText(/unusually many titles will be un-ticked/i),
-    ).toHaveLength(0);
-  });
-});
-
 describe("TransferSteps account list", () => {
   const unsynced = { plex_account_id: 301, title: "Kids TV", protected: false, already_a_shortlist_user: false };
   const kids = makeUser({ id: 8, username: "kids-tv", slug: "kids-tv", plex_account_id: 301, user_type: "managed", prefs: {} });
@@ -1378,6 +1294,59 @@ describe("TransferSteps account list", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Sync people from Plex" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t sync people. Try again.");
+  });
+});
+
+describe("TransferSteps target picker", () => {
+  const candidate = (over: Record<string, unknown>) => ({
+    plex_account_id: 300,
+    title: "Steve TV",
+    protected: false,
+    already_a_shortlist_user: false,
+    ...over,
+  });
+
+  it.each([
+    ["already has a row", { already_a_shortlist_user: true }, /already has a row of its own/i],
+    ["is not synced yet", { plex_account_id: 999 }, /hasn.t picked this account up yet/i],
+    ["is PIN-protected", { protected: true }, /pin-protected/i],
+  ])("refuses an account that %s and says why", async (_label, over, reason) => {
+    listHomeUsers.mockResolvedValue([candidate(over)]);
+    renderSteps();
+
+    expect(await screen.findByRole("radio", { name: /steve tv/i })).toBeDisabled();
+    expect(screen.getByText(reason)).toBeInTheDocument();
+  });
+
+  it("offers a synced account with no row and no PIN", async () => {
+    listHomeUsers.mockResolvedValue([candidate({})]);
+    renderSteps();
+
+    await waitFor(() => expect(screen.getByRole("radio", { name: /steve tv/i })).toBeEnabled());
+  });
+});
+
+describe("TransferSteps progress and follow-up", () => {
+  it("spins the button that was pressed", async () => {
+    transferWatchHistory.mockResolvedValue(result({ dry_run: true, marks: 2 }));
+    renderSteps();
+    await previewOnto(/steve tv/i);
+    transferWatchHistory.mockReturnValue(new Promise(() => {}));
+
+    await userEvent.click(screen.getByRole("button", { name: /copy my history across/i }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /copy my history across/i }).querySelector(".animate-spin")).not.toBeNull(),
+    );
+    expect(screen.getByRole("button", { name: /^preview$/i }).querySelector(".animate-spin")).toBeNull();
+  });
+
+  it("says the account has to be turned on to get a row", async () => {
+    renderSteps();
+    await transferOnto(/steve tv/i, result({ applied: 3, marks: 3 }));
+
+    expect(await screen.findByText(/turn it on under users to give it a row/i)).toBeInTheDocument();
+    expect(screen.queryByText(/fills in on the next run/i)).not.toBeInTheDocument();
   });
 });
 
