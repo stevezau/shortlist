@@ -12,6 +12,7 @@ import re
 import shutil
 import time
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar
 from unittest.mock import MagicMock
@@ -42,6 +43,7 @@ from shortlist.server.db.models import (
     WatchedTitle,
     WatchSyncState,
 )
+from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
 from shortlist.server.settings_store import ENV_SEEDS, SettingsStore
 from tests.plex_doubles import plex_client
 from tests.watch_fixtures import live_row
@@ -1271,7 +1273,11 @@ def _plex_stubs(
         home_users=answer(home or []),
         home_user_server_token=answer("switched-token"),
     )
-    listed = sections if isinstance(sections, Exception) else [SimpleNamespace(key=k, title=k) for k in sections]
+    listed = (
+        sections
+        if isinstance(sections, Exception)
+        else [SimpleNamespace(key=k, title=k, type="movie") for k in sections]
+    )
     monkeypatch.setattr(support_api, "_plextv_client", lambda *_a: plextv)
     monkeypatch.setattr(support_api, "_plex_client", lambda _store: _fake(PlexClient, sections=answer(listed)))
 
@@ -1363,7 +1369,7 @@ class TestLivePlexTools:
         monkeypatch.setattr(
             support_api,
             "_plex_client",
-            lambda _store: _fake(PlexClient, sections=lambda: [SimpleNamespace(key="1", title="Movies")]),
+            lambda _store: _fake(PlexClient, sections=lambda: [SimpleNamespace(key="1", title="Movies", type="movie")]),
         )
         with client.app.state.sessions() as session:
             store = SettingsStore(session, client.app.state.secrets)
@@ -2752,7 +2758,7 @@ class TestNeverReadIsNotStatedAsAFault:
         assert (body["problems"], body["unread"]) == ([], ["sarah"]), "an unread library is not a problem"
         assert "have a library we have never read" in text
         assert "not shared with them" in text
-        assert "What errors has it logged?" in text
+        assert "Logged errors" in text
         assert "PROBLEM:" not in text, "it cannot prove a fault, so it must not assert one"
 
     def test_a_person_with_an_unread_library_is_reported_the_same_way(self, client):
@@ -3065,7 +3071,7 @@ class TestReadAsAsksWhatARunAsks:
         monkeypatch.setattr(http_retry, "get", engine_get)
         engine._read_watched_page("2", 2, "tok-en", 0)
 
-        plex = _fake(PlexClient, sections=lambda: [SimpleNamespace(key="2", title="TV")])
+        plex = _fake(PlexClient, sections=lambda: [SimpleNamespace(key="2", title="TV", type="show")])
         monkeypatch.setattr(support, "_plex_client", lambda _store: plex)
         monkeypatch.setattr(httpx, "get", tool_get)
         with client.app.state.sessions() as session:
@@ -3185,10 +3191,10 @@ class TestToolsRunOffTheEventLoop:
 class TestConfigShapesEveryAddressItLists:
     def test_every_seeded_address_is_reported_as_a_shape(self):
         """The config tool prints what `ENV_SEEDS` fills, into text meant for a public issue. A new address
-        seed that is not in `_LOCATION_KEYS` would be printed verbatim."""
+        seed that is not in `FETCHED_URL_KEYS` would be printed verbatim."""
         addresses = {key for key in ENV_SEEDS.values() if key.endswith(".url")}
 
-        assert addresses and addresses <= support_api._LOCATION_KEYS
+        assert addresses and addresses <= set(FETCHED_URL_KEYS)
 
 
 def _health(client, name: str) -> dict:
@@ -3499,3 +3505,121 @@ class TestSurfacesWithNoOwnerOnRecord:
         assert len(body["unlabelled"]) == 1
         assert body["error"] is None
         assert "carry NO label" in body["text"]
+
+
+class TestTheRecentRunsErrorIsRedactedBeforeItIsCut:
+    def test_a_bare_key_crossing_the_200th_character_does_not_leave_half_of_itself(self, client):
+        key = "sk-ant-api03-" + "Zq7" * 20
+        with client.app.state.sessions() as session:
+            user = session.query(User).filter(User.slug == "sarah").one()
+            run = Run(trigger="manual", status="error")
+            session.add(run)
+            session.flush()
+            session.add(RunUser(run_id=run.id, user_id=user.id, status="error", error="x" * 180 + " " + key))
+            session.commit()
+        _enable(client)
+
+        error = client.get("/api/support/runs").json()["runs"][0]["failed"][0]["error"]
+
+        assert "sk-ant" not in error and "Zq7" not in error
+
+
+def _add_run(app, **fields) -> None:
+    with app.state.sessions() as session:
+        session.add(Run(trigger="manual", **fields))
+        session.commit()
+
+
+class TestTheLastRunCellAgreesWithTheBell:
+    def test_a_later_dry_run_does_not_hide_a_failed_real_run(self, client):
+        _add_run(client.app, status="error")
+        _add_run(client.app, status="ok", dry_run=True)
+        _enable(client)
+
+        cell = _health(client, "Last run")
+
+        assert cell["ok"] is False and cell["detail"].startswith("#1 error")
+
+    def test_a_failed_dry_run_is_not_a_failed_run(self, client):
+        _add_run(client.app, status="ok")
+        _add_run(client.app, status="error", dry_run=True)
+        _enable(client)
+
+        cell = _health(client, "Last run")
+
+        assert cell["ok"] is True and cell["detail"].startswith("#1 ok")
+
+    def test_a_run_that_failed_for_some_people_is_not_healthy(self, client):
+        _add_run(client.app, status="ok", stats={"users_error": 2})
+        _enable(client)
+
+        assert _health(client, "Last run")["ok"] is False
+
+
+class TestWhyMissingSaysWhetherItIsInTheRow:
+    def test_a_title_in_their_row_is_flagged_as_present(self, client):
+        _pick(client.app, title="Dune")
+        _on_plex(client.app)
+        _enable(client)
+
+        body = client.get("/api/support/missing", params={"user": "sarah", "title": "Dune"}).json()
+
+        assert body["in_row"] is True
+
+    def test_a_search_matching_one_title_present_and_one_gone_is_not_all_present(self, client):
+        _pick(client.app, title="Dune")
+        _on_plex(client.app)
+        # Delivered after the snapshot, so it is history rather than in a row now.
+        _pick(client.app, title="Dune: Part Two", tmdb_id=2, rank=2)
+        _enable(client)
+
+        body = client.get("/api/support/missing", params={"user": "sarah", "title": "Dune"}).json()
+
+        assert body["in_row"] is False
+
+    def test_a_title_in_no_row_is_not_present(self, client):
+        _enable(client)
+
+        body = client.get("/api/support/missing", params={"user": "sarah", "title": "Paddington"}).json()
+
+        assert body["in_row"] is False
+
+
+class TestSuggestionsCarryThePlexUsername:
+    def test_each_person_has_their_plex_username(self, client):
+        with client.app.state.sessions() as session:
+            session.query(User).filter(User.slug == "sarah").one().username = "Sarah.Test-Name"
+            session.commit()
+        _enable(client)
+
+        people = client.get("/api/support/suggestions").json()["people"]
+
+        assert next(p for p in people if p["slug"] == "sarah")["username"] == "Sarah.Test-Name"
+
+
+class TestReadAsRefusesALibraryOfTheWrongKind:
+    @pytest.mark.parametrize(("endpoint", "section"), [("watched-shows", "1"), ("watched-movies", "2")])
+    def test_a_watched_read_of_the_other_kind_of_library_is_refused(self, client, monkeypatch, endpoint, section):
+        sent = TestLivePlexTools._shared_person_can_be_read(client, monkeypatch)
+        sections = [
+            SimpleNamespace(key="1", title="Movies", type="movie"),
+            SimpleNamespace(key="2", title="TV", type="show"),
+        ]
+        monkeypatch.setattr(support_api, "_plex_client", lambda _store: _fake(PlexClient, sections=lambda: sections))
+
+        r = client.get("/api/support/read-as", params={"user": "sarah", "endpoint": endpoint, "section": section})
+
+        assert r.status_code == 400
+        assert "Pick a library" in r.json()["detail"]
+        assert sent == []
+
+
+class TestTheChecksTheTextNamesExist:
+    """The server text sends people to other checks by name, so each name must be a label on the page."""
+
+    def test_every_quoted_check_name_is_a_label_on_the_issue_page(self):
+        root = Path(__file__).resolve().parents[2]
+        page = (root / "web/src/pages/issue.tsx").read_text()
+        labels = set(re.findall(r'label: "([^"]+)"', page))
+
+        assert {support_api._CHECK_WHY_NOT_IN_ROW, support_api._CHECK_LOGGED_ERRORS} <= labels

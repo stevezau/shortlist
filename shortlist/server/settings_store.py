@@ -445,6 +445,11 @@ class SettingsStore:
         self._session = session
         self._secrets = secret_box
 
+    @property
+    def secret_box(self):
+        """The box this store reads secrets with, for a helper that needs a store of its own."""
+        return self._secrets
+
     @staticmethod
     def _unwrap(row: Setting, key: str) -> Any:
         """The stored value, or `_UNSET` when the row is not the `{"v": ...}` shape every write uses.

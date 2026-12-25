@@ -110,7 +110,7 @@ _ROW_FIELD_DESCRIPTIONS: dict[str, str] = {
     "audience_user_ids": "User IDs used when audience is an explicit subset; ignored when audience is everyone.",
     "library_keys": "Permitted Plex library keys used by the row.",
     "poster": "Poster source and optional text fields. Text posters use the built-in renderer and no AI.",
-    "hub_anchor": "Optional placement after a row or foreign collection, or at the top of a library shelf.",
+    "hub_anchor": "Optional placement after a row or foreign collection, or at the top of a Recommended shelf.",
     "ai_instructions": "Instructions for provider-backed web search: default, add, or own.",
 }
 

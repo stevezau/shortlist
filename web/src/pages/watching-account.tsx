@@ -180,7 +180,7 @@ export function WatchingAccountPage() {
 
       <Step title="Choose how you want to watch">
         <OptionCard
-          title="Take the rows off the library shelf"
+          title="Take the rows off the Recommended shelf"
           // `collectionsQuery.data ?? []` cannot tell "no row is on the shelf" from "nobody has told
           // us yet": both are an empty list, so "Already done" waits for an answer.
           body={
@@ -217,8 +217,8 @@ export function WatchingAccountPage() {
                   onClick={() => shelfOff.mutate(affected)}
                 >
                   {affected.length > 1
-                    ? `Take ${affected.length} rows off the library shelf`
-                    : "Take the row off the library shelf"}
+                    ? `Take ${affected.length} rows off the Recommended shelf`
+                    : "Take the row off the Recommended shelf"}
                 </Button>
               </div>
             )
