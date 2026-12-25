@@ -647,7 +647,7 @@ def user_runs_summary(user_id: int, request: Request) -> dict:
 
 @router.get("/{user_id}/history", response_model=list[WatchItemOut])
 async def user_history(user_id: int, request: Request, limit: int = Query(25, ge=1, le=100)) -> list[dict]:
-    """Recent watch history for this person, from Tautulli or Plex, the same source recommendations use."""
+    """Recent watch history for this person, read live from Plex as them."""
 
     def fetch():
         return request.app.state.run_service.user_history(user_id, limit=limit)

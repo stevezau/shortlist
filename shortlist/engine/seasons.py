@@ -168,7 +168,7 @@ class DateRule:
 
 @dataclass(frozen=True)
 class CollectionRef:
-    """A Plex collection a season reads its films from, by library and TITLE — never ratingKey: Kometa
+    """A Plex collection a season or a theme reads its titles from, by library and TITLE — never ratingKey: Kometa
     deletes its seasonal collections out of season and recreates them under a new key (D5)."""
 
     section_key: str

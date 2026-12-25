@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.models import MediaType, RowLimits, slugify
 from shortlist.engine.placeholders import uses_theme
-from shortlist.engine.themes import ThemeCollection, ThemePick, ThemeSpec, theme_content_hash
+from shortlist.engine.seasons import CollectionRef
+from shortlist.engine.themes import ThemePick, ThemeSpec, theme_content_hash
 from shortlist.server.db.models import Collection, Theme, ThemeHistory, User
 from shortlist.server.services.audit import add_audit
 
@@ -72,7 +73,7 @@ def spec_from_row(row: Theme) -> ThemeSpec:
         genres=tuple(row.genres or []),
         excluded_genres=tuple(row.excluded_genres or []),
         collections=tuple(
-            ThemeCollection(section_key=str(c["section_key"]), title=str(c["title"])) for c in row.collections or []
+            CollectionRef(section_key=str(c["section_key"]), title=str(c["title"])) for c in row.collections or []
         ),
         picks=tuple(
             ThemePick(

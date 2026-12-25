@@ -498,9 +498,9 @@ class TestFailures:
 
 class TestRefineKeeps:
     def test_refine_keeps_owner_picks_and_collections(self):
-        from shortlist.engine.themes import ThemeCollection
+        from shortlist.engine.seasons import CollectionRef
 
-        collection = ThemeCollection("1", "My Favourites")
+        collection = CollectionRef("1", "My Favourites")
         current = ThemeSpec(
             slug="t",
             name="T",
@@ -584,9 +584,9 @@ class TestRound2:
         assert [(p.tmdb_id, p.origin) for p in draft.spec.picks] == [(4, "owner")]
 
     def test_refine_resolving_nothing_new_keeps_a_collection_without_raising(self):
-        from shortlist.engine.themes import ThemeCollection
+        from shortlist.engine.seasons import CollectionRef
 
-        current = self._current(picks=(), collections=(ThemeCollection("1", "Mine"),))
+        current = self._current(picks=(), collections=(CollectionRef("1", "Mine"),))
 
         draft, _ = _run(_answer(titles=[], tags=[], genres=[]), current=current)
 
