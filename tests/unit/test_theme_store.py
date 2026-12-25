@@ -12,12 +12,6 @@ from shortlist.server.services import theme_store
 from shortlist.server.services.theme_models import ThemeIn, ThemeSaveIn
 
 
-@pytest.fixture
-def session(sessions):
-    with sessions() as s:
-        yield s
-
-
 def body(name: str = "Twist endings", *, tokens: int = 0, collection_id: int | None = None) -> ThemeSaveIn:
     draft = ThemeIn(name=name, media=["movie"], genres=["Thriller"], origin="ai")
     return ThemeSaveIn(draft=draft, tokens=tokens, collection_id=collection_id)

@@ -190,6 +190,18 @@ function RunDetailView({ runId }: { runId: number }) {
     (collectionsQuery.data ?? []).map((row) => [row.slug, themedName(row, row.name)]),
   );
 
+  // What "Run again" sends: the run's own request, unless a row or person it named has since gone. A list
+  // still loading cannot say, so the button waits; one that failed to load leaves the request as recorded.
+  const requested = runQuery.data?.stats.requested;
+  const gone = (ids: number[] | null, known: { id: number }[] | undefined) =>
+    known !== undefined && (ids ?? []).some((id) => !known.some((item) => item.id === id));
+  const replayGone =
+    requested !== undefined &&
+    (gone(requested.user_ids, usersQuery.data) || gone(requested.collection_ids, collectionsQuery.data));
+  const replay = replayGone ? undefined : requested;
+  const replayKnown =
+    !(requested?.user_ids && usersQuery.isPending) && !(requested?.collection_ids && collectionsQuery.isPending);
+
   // The activity log: seed from the server's in-memory buffer, then top it up live from the SSE
   // stage stream. Held in a ref+state so appends don't depend on stale closures.
   const logQuery = useQuery({
@@ -348,23 +360,37 @@ function RunDetailView({ runId }: { runId: number }) {
                         </Button>
                       </>
                     )}
-                  {/* Outline, not amber: a past run is a record. This starts the same full run as the Runs page's
-                      button and says so: the run does not record the scope it was asked for. */}
+                  {/* Outline, not amber: a past run is a record. "Run again" sends back exactly what this run was
+                      asked for; without that, the button says it runs everything. */}
                   {run.finished_at && (
                     <Button
                       variant="outline"
                       loading={startRun.isPending}
+                      disabled={!replayKnown}
+                      title={
+                        run.stats.requested
+                          ? undefined
+                          : "This run didn’t record what it covered, so this runs every row for everyone."
+                      }
                       onClick={() =>
-                        startRun.mutate({}, { onSuccess: (created) => void navigate(`/runs/${created.run_id}`) })
+                        startRun.mutate(replay ?? {}, {
+                          onSuccess: (created) => void navigate(`/runs/${created.run_id}`),
+                        })
                       }
                     >
                       {!startRun.isPending && <Play aria-hidden="true" />}
-                      Run all rows now
+                      {!replay ? "Run all rows now" : replay.dry_run ? "Run again (dry run)" : "Run again"}
                     </Button>
                   )}
                 </>
               }
             />
+
+            {run.finished_at && replayGone && (
+              <p className="text-sm text-muted-foreground">
+                A row or person this run covered no longer exists, so it can’t be run again as it was.
+              </p>
+            )}
 
             {/* A refused start says why in plain English (PMS too old, Plex unreachable). */}
             {startRun.isError && (

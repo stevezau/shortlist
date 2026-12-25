@@ -30,11 +30,13 @@ class RowCtxHelpers:
         ctx.config.candidates_pre_rank = 50
         ctx.run_day = run_day  # a real day; 0 is the tests/direct "always refresh" sentinel
 
-    def _prior_movies(self, tmdb_ids):
+    def _prior_movies(self, tmdb_ids, *, recipe: str = "", built_at=None, key_base: int | None = None):
+        """The "picked" row a previous run stored in Movies. Each pick's ratingKey is ``key_base`` plus its
+        TMDB id, or 0 (no item on the server) without one."""
         return [
             Pick(
                 tmdb_id=t,
-                rating_key=0,
+                rating_key=0 if key_base is None else key_base + t,
                 title=f"T{t}",
                 rank=i + 1,
                 reason="kept",
@@ -42,6 +44,8 @@ class RowCtxHelpers:
                 collection_slug="picked",
                 section_key="1",
                 library="Movies",
+                recipe=recipe,
+                built_at=built_at,
             )
             for i, t in enumerate(tmdb_ids)
         ]

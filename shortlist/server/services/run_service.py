@@ -373,7 +373,11 @@ class RunService:
             ],
         }
         stats["scope"] = _scope_of(stats)
-        if assistant_contract is not None:
+        if assistant_contract is None:
+            # What was asked for, null meaning everything, so the run page's "Run again" can send it back
+            # unchanged. `scope` cannot stand in: naming everyone would stop shared rows being built.
+            stats["requested"] = {"user_ids": user_ids, "collection_ids": collection_ids, "dry_run": dry_run}
+        else:
             stats["assistant_contract"] = assistant_contract
         run = Run(trigger=trigger, dry_run=dry_run, status="queued", stats=stats)
         session.add(run)

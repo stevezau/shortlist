@@ -20,35 +20,25 @@ from shortlist.engine.clients.search import ExaClient, KeenableClient, SearxngCl
 from shortlist.engine.history import ShareTokenWatchSource
 from shortlist.engine.models import HoldFilter, MediaType, UserProfile, UserType
 from shortlist.server.db.models import Collection, PickRow, User
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.context_builder import ContextBuilder, make_search_client
 from shortlist.server.services.plex_reachability import PlexUnreachable
 from shortlist.server.services.run_service import RunService
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
 from shortlist.server.settings_store import SettingsStore
-from tests.db_helpers import disposing_engine
 from tests.watch_fixtures import live_row, personal_delivery, watch_context
 
 
 @pytest.fixture
-def sessions(tmp_path: Path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        factory = make_session_factory(engine)
-        yield factory
+def service(seeded_sessions, tmp_path):
+    return RunService(seeded_sessions, EventBus(), SecretBox(tmp_path))
 
 
 @pytest.fixture
-def service(sessions, tmp_path):
-    return RunService(sessions, EventBus(), SecretBox(tmp_path))
-
-
-@pytest.fixture
-def configured(sessions, tmp_path, monkeypatch):
+def configured(seeded_sessions, tmp_path, monkeypatch):
     """Configure plex+tmdb settings and stub the vendor client constructors (the boundary)."""
     box = SecretBox(tmp_path)
-    with sessions() as session:
+    with seeded_sessions() as session:
         store = SettingsStore(session, box)
         store.set("plex.url", "http://pms:32400")
         store.set("plex.token", "tok")
@@ -90,9 +80,9 @@ def _store(sessions: sessionmaker, tmp_path: Path, values: dict[str, object]) ->
 
 
 @pytest.fixture
-def sarah(sessions):
+def sarah(seeded_sessions):
     """Sarah's `users` row. Returns a factory: a sync mutates the profile it is handed, so each pass needs its own."""
-    with sessions() as session:
+    with seeded_sessions() as session:
         session.add(User(username="sarah", slug="sarah", plex_account_id=1, user_type="shared", enabled=True))
         session.commit()
     return lambda: UserProfile(username="sarah", plex_account_id=1, user_type=UserType.SHARED, slug="sarah")
@@ -202,7 +192,7 @@ class TestBuildContext:
         assert ctx.config.dry_run is True
 
     def test_the_leave_alone_flag_reaches_the_engine_and_is_not_confused_with_disabled(
-        self, service, configured, sessions
+        self, service, configured, seeded_sessions
     ):
         """The one link between `users.manage_sharing` and the code that acts on it.
 
@@ -215,7 +205,7 @@ class TestBuildContext:
         left-alone account must not turn up as disabled. Collapsing them is the specific mistake that
         would let disabling someone silently stop hiding everyone else's rows from them.
         """
-        with sessions() as session:
+        with seeded_sessions() as session:
             session.add_all(
                 [
                     User(plex_account_id=101, username="managed_on", slug="managed_on", enabled=True),
@@ -236,14 +226,14 @@ class TestBuildContext:
         assert ctx.unmanaged_account_ids == {102}
         assert ctx.disabled_account_ids == {103}
 
-    def test_the_roster_is_everyone_who_could_own_a_tag(self, service, configured, sessions):
+    def test_the_roster_is_everyone_who_could_own_a_tag(self, service, configured, seeded_sessions):
         """The request ledger resolves tags against `ctx.roster`, not the users it builds for: a tag
         two people share must stay ambiguous whoever is in tonight's run (issue #127). Disabling or
         pausing one of them takes them OUT of the run, not off the tag — an enabled-only roster let
         the other person's private row fill with the disabled person's requests. Only someone who
         has left the server, or whom the owner filed away, is off it."""
         gone = datetime(2026, 9, 1, tzinfo=UTC)
-        with sessions() as session:
+        with seeded_sessions() as session:
             session.add_all(
                 [
                     User(plex_account_id=101, username="sarah", slug="sarah", enabled=True),
@@ -263,7 +253,9 @@ class TestBuildContext:
         assert sorted(p.slug for p in ctx.roster) == ["kid", "off", "sarah"]
         assert next(p for p in ctx.roster if p.slug == "off").requested_by_tag == "fam"
 
-    def test_plex_only_skips_the_clients_a_label_walk_never_touches(self, service, configured, sessions, monkeypatch):
+    def test_plex_only_skips_the_clients_a_label_walk_never_touches(
+        self, service, configured, seeded_sessions, monkeypatch
+    ):
         """The reconciles, the pause/disable handlers and the watch sync only ever walk collections
         under a label — but every one of them opened Trakt, Exa, MDBList, the LLM curator and the
         poster studio first, so a wrong LLM key could fail a read of watch history.
@@ -271,7 +263,7 @@ class TestBuildContext:
         `_refuse_a_different_server` still runs: it is what stops a reconcile enumerating a stranger's
         PMS, finding zero Shortlist collections, and concluding every row is gone.
         """
-        with sessions() as session:
+        with seeded_sessions() as session:
             store = SettingsStore(session, configured)
             store.set("trakt.client_id", "trakt-id")
             store.set("llm_web.search_provider", "exa")
@@ -299,20 +291,20 @@ class TestBuildContext:
         assert studios == []
         assert ctx.config.dry_run is True
 
-    def test_plex_only_carries_the_run_concurrency(self, service, sessions, configured):
+    def test_plex_only_carries_the_run_concurrency(self, service, seeded_sessions, configured):
         """The watch sync builds its context here and reads people `ctx.concurrency` at a time; left
         at the dataclass default of 1, the setting never reached it and 48 people were read serially."""
-        with sessions() as session:
+        with seeded_sessions() as session:
             SettingsStore(session, configured).set("run.concurrency", 6)
 
         ctx = service.build_context(dry_run=True, plex_only=True)
 
         assert ctx.concurrency == 6
 
-    def test_plex_only_still_refuses_a_different_server(self, service, sessions, configured):
+    def test_plex_only_still_refuses_a_different_server(self, service, seeded_sessions, configured):
         from shortlist.server.db.models import Server
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             session.add(Server(machine_id="a-different-machine", url="http://elsewhere:32400"))
             session.commit()
 
@@ -334,17 +326,17 @@ class TestBuildContext:
         assert "reason" not in entries[1], "a stage that needs no explaining carries no reason"
         assert entries[1]["counts"] == {"items": 12}
 
-    def test_tautulli_config_does_not_change_the_watch_source(self, service, sessions, configured):
+    def test_tautulli_config_does_not_change_the_watch_source(self, service, seeded_sessions, configured):
         # Tautulli is no longer a watch SOURCE (only friendly names + a setup probe) — configuring it
         # must not swap in a different history source. The share-token read is used either way.
-        with sessions() as session:
+        with seeded_sessions() as session:
             store = SettingsStore(session, configured)
             store.set("tautulli.url", "http://taut:8181")
             store.set("tautulli.apikey", "tk")
         ctx = service.build_context(dry_run=False)
         assert isinstance(ctx.history_source, ShareTokenWatchSource)
 
-    def test_plex_timeout_setting_flows_to_the_client(self, service, sessions, configured, monkeypatch):
+    def test_plex_timeout_setting_flows_to_the_client(self, service, seeded_sessions, configured, monkeypatch):
         # A big TV library's collection rebuild legitimately takes 15-20s+; the run's PMS client must
         # get the configured per-call timeout (default 45s) so those don't time out and retry.
         captured: dict[str, int] = {}
@@ -358,7 +350,7 @@ class TestBuildContext:
         monkeypatch.setattr(context_builder_mod, "PlexClient", _make_plex)
         service.build_context(dry_run=True)
         assert captured["timeout"] == 45  # default headroom
-        with sessions() as session:
+        with seeded_sessions() as session:
             SettingsStore(session, configured).set("plex.timeout_s", 90)
         service.build_context(dry_run=True)
         assert captured["timeout"] == 90  # an explicit setting overrides it
@@ -367,13 +359,13 @@ class TestBuildContext:
     def test_user_client_callback_keeps_the_closed_context_session_closed(
         self,
         service: RunService,
-        sessions: sessionmaker,
+        seeded_sessions: sessionmaker,
         configured: SecretBox,
         monkeypatch: pytest.MonkeyPatch,
         configured_timeout: int | None,
     ) -> None:
         if configured_timeout is not None:
-            with sessions() as session:
+            with seeded_sessions() as session:
                 SettingsStore(session, configured).set("plex.timeout_s", configured_timeout)
         created: list[tuple[str, str, int]] = []
         client = MagicMock(machine_id="m1")
@@ -384,7 +376,7 @@ class TestBuildContext:
 
         monkeypatch.setattr(context_builder_mod, "PlexClient", make_client)
         context = service.build_context(dry_run=True)
-        pool = sessions.kw["bind"].pool
+        pool = seeded_sessions.kw["bind"].pool
         assert pool.checkedout() == 0
         owner = UserProfile(username="owner", plex_account_id=1, user_type=UserType.OWNER, slug="owner")
 
@@ -445,13 +437,13 @@ class TestBuildContext:
             "api_key": "sk-or-abc",
         }
 
-    def test_a_managed_user_with_no_parental_profile_is_built_for(self, service, sessions, configured):
+    def test_a_managed_user_with_no_parental_profile_is_built_for(self, service, seeded_sessions, configured):
         """Issue #20's other half. `enabled_profiles` dropped every account with `restricted` set —
         which plex.tv reports for EVERY Plex Home user. So a managed user with no age restriction got
         no row, silently, while the Users page offered an enable toggle and the docs promised one.
 
         Plex hides nothing from these accounts; they are ordinary users."""
-        with sessions() as session:
+        with seeded_sessions() as session:
             session.add(
                 User(
                     plex_account_id=1,
@@ -468,7 +460,7 @@ class TestBuildContext:
 
         assert [p.slug for p in profiles] == ["kid"]
 
-    def test_a_managed_user_WITH_a_profile_is_still_skipped(self, service, sessions, configured):
+    def test_a_managed_user_WITH_a_profile_is_still_skipped(self, service, seeded_sessions, configured):
         """Plex refuses the share filters that would make a profiled account's row private, so no row
         is built for one.
 
@@ -477,7 +469,7 @@ class TestBuildContext:
         `privacy.py`, and false for `older_kid`, which listed three collections on a real server (#76).
         The skip is still right; only the reason was wrong, and a test that restates the wrong reason is
         how the next person re-derives it."""
-        with sessions() as session:
+        with seeded_sessions() as session:
             session.add(
                 User(
                     plex_account_id=2,
@@ -494,7 +486,9 @@ class TestBuildContext:
 
         assert profiles == []
 
-    def test_delivered_keys_reach_the_engine_under_the_key_delivery_looks_up(self, service, sessions, configured):
+    def test_delivered_keys_reach_the_engine_under_the_key_delivery_looks_up(
+        self, service, seeded_sessions, configured
+    ):
         """The DB→engine wiring for the delivery ledger, asserted as the literal tuple.
 
         `rows.py` unpacks `(user_slug, row_slug, section_key)` and looks up by `str(section.key)`. Swap
@@ -504,7 +498,7 @@ class TestBuildContext:
         """
         from shortlist.server.db.models import Delivery
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             session.add(User(plex_account_id=1, username="sarah", slug="sarah", enabled=True))
             session.add(Delivery(collection_slug="picked", user_slug="sarah", library_key="1", rating_key=9001))
             session.add(Delivery(collection_slug="gems", user_slug="sarah", library_key="2", rating_key=9002))
@@ -516,14 +510,14 @@ class TestBuildContext:
         assert ctx.delivered_keys[("sarah", "gems", "2")] == 9002
 
     def test_what_was_written_to_a_summary_and_sort_title_reaches_the_engine_under_the_same_key(
-        self, service, sessions, configured
+        self, service, seeded_sessions, configured
     ):
         """Issue #120's DB→engine wiring, as the literal tuple — `rows._written_details` unpacks it the
         way it unpacks `delivered_keys`. A collection with no record is absent: nothing to hand back."""
         from shortlist.engine.models import WrittenDetails
         from shortlist.server.db.models import Delivery
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             session.add(User(plex_account_id=1, username="sarah", slug="sarah", enabled=True))
             session.add(
                 Delivery(
@@ -543,13 +537,13 @@ class TestBuildContext:
         assert ctx.delivered_details == {("sarah", "gems", "2"): WrittenDetails(summary="Hi", title_sort=None)}
 
     def test_the_season_a_collection_was_built_for_reaches_the_engine_under_the_same_key(
-        self, service, sessions, configured
+        self, service, seeded_sessions, configured
     ):
         """#137 C-1's DB→engine wiring. "" (built while not seasonal) is a record; NULL (delivered before
         seasons were recorded) is absent, so promotion falls back to the picks' recipe."""
         from shortlist.server.db.models import Delivery
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             session.add(User(plex_account_id=1, username="sarah", slug="sarah", enabled=True))
             session.add(
                 Delivery(
@@ -573,7 +567,7 @@ class TestBuildContext:
             ("sarah", "plain", "1"): "",
         }
 
-    def test_a_ratingkey_two_rows_claim_is_dropped_rather_than_arbitrated(self, service, sessions, configured):
+    def test_a_ratingkey_two_rows_claim_is_dropped_rather_than_arbitrated(self, service, seeded_sessions, configured):
         """The safety valve that makes a bad ledger self-heal. Two rows naming one collection is
         reachable if a run died between the delete and the persist of a repair that recreates a row — and
         picking a winner would let the loser's build retitle the winner's live collection.
@@ -582,7 +576,7 @@ class TestBuildContext:
         ledger: no worse, and it recovers on the next successful run."""
         from shortlist.server.db.models import Delivery
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             session.add(User(plex_account_id=1, username="sarah", slug="sarah", enabled=True))
             session.add(Delivery(collection_slug="picked", user_slug="sarah", library_key="1", rating_key=9001))
             session.add(Delivery(collection_slug="gems", user_slug="sarah", library_key="1", rating_key=9001))
@@ -595,10 +589,10 @@ class TestBuildContext:
         assert ("sarah", "gems", "1") not in ctx.delivered_keys
         assert ctx.delivered_keys[("sarah", "safe", "2")] == 9002, "an unambiguous key is unaffected"
 
-    def test_previous_picks_carries_the_latest_run_per_row_and_library(self, service, sessions, configured):
+    def test_previous_picks_carries_the_latest_run_per_row_and_library(self, service, seeded_sessions, configured):
         from shortlist.server.db.models import Run
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             session.add(User(plex_account_id=1, username="sarah", slug="sarah", enabled=True))
             old = Run(trigger="manual", status="ok", dry_run=False, stats={})
             new = Run(trigger="manual", status="ok", dry_run=False, stats={})
@@ -646,14 +640,14 @@ class TestBuildContext:
         assert got[0].sources == ["tmdb_similar"]
         assert got[0].affinity == 0.42
 
-    def test_context_carries_group_codes_and_a_45s_apply_wait(self, service, configured, sessions):
+    def test_context_carries_group_codes_and_a_45s_apply_wait(self, service, configured, seeded_sessions):
         """Every users row's code reaches the engine, disabled, paused and removed people included: their rows
         persist on the server, and a missing code would read as a codeless owner. The flush gap is the one the
         engine's `filter_flush` measured."""
         from shortlist.engine.models import APPLY_WAIT_S, FLUSH_GAP_S
         from shortlist.engine.privacy import PAIR_CODE
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             session.add_all(
                 [
                     User(plex_account_id=101, username="on", slug="on", enabled=True, group_code=3),
@@ -680,28 +674,30 @@ class TestBuildContext:
         assert ctx.config.filter_apply_wait_s == APPLY_WAIT_S
         assert ctx.config.filter_flush_gap_s == FLUSH_GAP_S
 
-    def test_a_claim_through_the_context_persists_and_respects_the_taken_set(self, service, configured, sessions):
-        with sessions() as session:
+    def test_a_claim_through_the_context_persists_and_respects_the_taken_set(
+        self, service, configured, seeded_sessions
+    ):
+        with seeded_sessions() as session:
             session.add(User(plex_account_id=101, username="a", slug="a"))
             session.commit()
 
         ctx = service.build_context(dry_run=False)
 
         assert ctx.claim_group_code(101, frozenset({0, 1})) == 2
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert session.query(User).filter_by(plex_account_id=101).one().group_code == 2
 
-    def test_the_group_labels_setting_off_turns_the_feature_off(self, service, configured, sessions, tmp_path):
-        with sessions() as session:
+    def test_the_group_labels_setting_off_turns_the_feature_off(self, service, configured, seeded_sessions, tmp_path):
+        with seeded_sessions() as session:
             SettingsStore(session, SecretBox(tmp_path)).set("privacy.group_labels", "off")
 
         assert service.build_context(dry_run=True).config.group_labels is False
 
-    def test_the_global_idle_hold_reaches_the_engine_config(self, service, sessions, tmp_path, configured):
+    def test_the_global_idle_hold_reaches_the_engine_config(self, service, seeded_sessions, tmp_path, configured):
         """The per-row override has its own round-trip test, and it passes with this line missing —
         so without this the global setting could silently become a no-op while the row override
         kept working, which is the harder half to notice."""
-        with sessions() as session:
+        with seeded_sessions() as session:
             SettingsStore(session, SecretBox(tmp_path)).set("recommendations.idle_hold_days", 21)
 
         assert service.build_context(dry_run=True).config.idle_hold_days == 21
@@ -710,8 +706,8 @@ class TestBuildContext:
 class TestBuildRequests:
     """The adapter turns request.* settings into a RequestConfig — off, whole, and half-configured."""
 
-    def test_off_by_default_returns_none(self, sessions, tmp_path):
-        with _store(sessions, tmp_path, {}) as store:
+    def test_off_by_default_returns_none(self, seeded_sessions, tmp_path):
+        with _store(seeded_sessions, tmp_path, {}) as store:
             assert ContextBuilder.build_requests(store) is None
 
     _SEERR: ClassVar[dict[str, object]] = {
@@ -721,11 +717,11 @@ class TestBuildRequests:
         "requests.overseerr.apikey": "ok",
     }
 
-    def test_the_overseerr_target_replaces_the_arrs_rather_than_joining_them(self, sessions, tmp_path):
+    def test_the_overseerr_target_replaces_the_arrs_rather_than_joining_them(self, seeded_sessions, tmp_path):
         """The two routes are exclusive. Leaving the Arr targets live alongside a *seerr would file
         every title twice — once directly and once through Overseerr's own Radarr."""
         with _store(
-            sessions,
+            seeded_sessions,
             tmp_path,
             self._SEERR
             | {
@@ -741,23 +737,23 @@ class TestBuildRequests:
             assert cfg.overseerr.request_as_user_id == 4
             assert cfg.radarr is None and cfg.sonarr is None
 
-    def test_a_half_connected_arr_raises_no_complaint_when_overseerr_is_the_route(self, sessions, tmp_path):
+    def test_a_half_connected_arr_raises_no_complaint_when_overseerr_is_the_route(self, seeded_sessions, tmp_path):
         """`incomplete_targets` drives an owner-facing warning about an unselected quality profile.
         On this route there is no profile to select, so the warning would name a setting the screen
         no longer even shows."""
         with _store(
-            sessions,
+            seeded_sessions,
             tmp_path,
             self._SEERR | {"requests.radarr.url": "http://radarr:7878", "requests.radarr.apikey": "rk"},
         ) as store:
             assert ContextBuilder.build_requests(store).incomplete_targets == []
 
-    def test_a_half_configured_overseerr_does_not_fall_through_to_a_leftover_radarr(self, sessions, tmp_path):
+    def test_a_half_configured_overseerr_does_not_fall_through_to_a_leftover_radarr(self, seeded_sessions, tmp_path):
         """Branching on "did Overseerr resolve?" rather than on what the owner CHOSE sent every title
         to the Radarr they had just switched away from, fully configured from before. Sending nothing,
         which the run report explains, is better than routing to a different app than they picked."""
         with _store(
-            sessions,
+            seeded_sessions,
             tmp_path,
             {
                 "requests.enabled": True,
@@ -777,9 +773,9 @@ class TestBuildRequests:
             assert cfg.target == "overseerr"
             assert cfg.incomplete_targets == ["Overseerr is the chosen request target but has no address or API key"]
 
-    def test_enabled_with_both_apps_builds_both_targets(self, sessions, tmp_path):
+    def test_enabled_with_both_apps_builds_both_targets(self, seeded_sessions, tmp_path):
         with _store(
-            sessions,
+            seeded_sessions,
             tmp_path,
             {
                 "requests.enabled": True,
@@ -804,7 +800,7 @@ class TestBuildRequests:
             assert cfg.sonarr.api_key == "sk" and cfg.sonarr.quality_profile_id == 7
             assert (cfg.min_rating, cfg.min_votes, cfg.max_per_run) == (7.5, 250, 3)
 
-    def test_auto_user_tag_is_off_unless_the_owner_turns_it_on(self, sessions, tmp_path):
+    def test_auto_user_tag_is_off_unless_the_owner_turns_it_on(self, seeded_sessions, tmp_path):
         """Default off, so an upgrade adds no username tags to anybody's Sonarr/Radarr."""
         base = {
             "requests.enabled": True,
@@ -813,12 +809,12 @@ class TestBuildRequests:
             "requests.sonarr.quality_profile_id": 1,
             "requests.sonarr.root_folder": "/tv",
         }
-        with _store(sessions, tmp_path, base) as store:
+        with _store(seeded_sessions, tmp_path, base) as store:
             assert ContextBuilder.build_requests(store).auto_user_tag is False
-        with _store(sessions, tmp_path, base | {"requests.auto_user_tag": True}) as on:
+        with _store(seeded_sessions, tmp_path, base | {"requests.auto_user_tag": True}) as on:
             assert ContextBuilder.build_requests(on).auto_user_tag is True
 
-    def test_a_retired_row_mode_inherits_rather_than_overriding(self, sessions, tmp_path):
+    def test_a_retired_row_mode_inherits_rather_than_overriding(self, seeded_sessions, tmp_path):
         """The screen serves a retired mode as "inherits", so the run must agree — otherwise the row
         editor says one thing and tonight's request does another."""
         from shortlist.engine.models import row_monitor_or_inherit
@@ -832,7 +828,7 @@ class TestBuildRequests:
             is None
         )
 
-    def test_the_sonarr_monitor_mode_reaches_the_engine_config(self, sessions, tmp_path):
+    def test_the_sonarr_monitor_mode_reaches_the_engine_config(self, seeded_sessions, tmp_path):
         """The owner's choice is only worth anything if it travels; without this, deleting the one
         line that reads it leaves every test green while every show quietly arrives whole again."""
         base = {
@@ -843,18 +839,18 @@ class TestBuildRequests:
             "requests.sonarr.root_folder": "/tv",
         }
         # Unset -> "all", which is what every add did before this setting existed.
-        with _store(sessions, tmp_path, base) as store:
+        with _store(seeded_sessions, tmp_path, base) as store:
             assert ContextBuilder.build_requests(store).sonarr_monitor == "all"
-        with _store(sessions, tmp_path, base | {"requests.sonarr.monitor": "firstSeason"}) as chosen:
+        with _store(seeded_sessions, tmp_path, base | {"requests.sonarr.monitor": "firstSeason"}) as chosen:
             assert ContextBuilder.build_requests(chosen).sonarr_monitor == "firstSeason"
 
-    def test_the_season_count_reaches_the_engine_config_and_a_bad_row_value_inherits(self, sessions, tmp_path):
+    def test_the_season_count_reaches_the_engine_config_and_a_bad_row_value_inherits(self, seeded_sessions, tmp_path):
         from shortlist.server.services.context_builder import row_request_overrides
 
         base = {"requests.enabled": True}
-        with _store(sessions, tmp_path, base) as store:
+        with _store(seeded_sessions, tmp_path, base) as store:
             assert ContextBuilder.build_requests(store).season_count == 1
-        with _store(sessions, tmp_path, base | {"requests.season_count": 3}) as chosen:
+        with _store(seeded_sessions, tmp_path, base | {"requests.season_count": 3}) as chosen:
             assert ContextBuilder.build_requests(chosen).season_count == 3
 
         row = Collection(slug="r", name="R", build="per_person", req_sonarr_monitor="lastSeason", req_season_count=2)
@@ -881,10 +877,10 @@ class TestBuildRequests:
 
         assert row_request_overrides(Collection(slug="r", name="R", build="per_person", req_season_count=5)) is None
 
-    def test_half_configured_app_is_left_as_none(self, sessions, tmp_path):
+    def test_half_configured_app_is_left_as_none(self, seeded_sessions, tmp_path):
         # Radarr has a URL but no key -> its target is None (movies skipped), Sonarr is whole.
         with _store(
-            sessions,
+            seeded_sessions,
             tmp_path,
             {
                 "requests.enabled": True,
@@ -899,10 +895,10 @@ class TestBuildRequests:
             assert cfg.radarr is None  # no key -> not built, rather than erroring mid-run
             assert cfg.sonarr is not None
 
-    def test_incomplete_target_missing_profile_or_folder(self, sessions, tmp_path):
+    def test_incomplete_target_missing_profile_or_folder(self, seeded_sessions, tmp_path):
         # URL+key set but no quality profile or root folder -> treated as not configured, with warning.
         with _store(
-            sessions,
+            seeded_sessions,
             tmp_path,
             {
                 "requests.enabled": True,
@@ -926,9 +922,9 @@ class TestBuildRequestSources:
     """Where a "Your requests" row reads from (issue #127): every app with a URL and key, whatever the
     request FEATURE says — the owner may send nothing through Shortlist and still want the row."""
 
-    def test_request_sources_are_built_whenever_a_url_and_key_exist(self, sessions, tmp_path):
+    def test_request_sources_are_built_whenever_a_url_and_key_exist(self, seeded_sessions, tmp_path):
         with _store(
-            sessions,
+            seeded_sessions,
             tmp_path,
             {
                 "requests.enabled": False,
@@ -949,12 +945,12 @@ class TestBuildRequestSources:
         [(False, "overseerr", 0), (True, "arr", 0), (True, "overseerr", 7)],
     )
     def test_the_request_as_account_is_excluded_only_when_shortlist_sends_via_overseerr(
-        self, sessions, tmp_path, enabled, target, excluded
+        self, seeded_sessions, tmp_path, enabled, target, excluded
     ):
         """The chosen account id outlives turning requests off or changing target; its requests are
         then that person's own and belong in their row."""
         with _store(
-            sessions,
+            seeded_sessions,
             tmp_path,
             {
                 "requests.enabled": enabled,
@@ -966,16 +962,18 @@ class TestBuildRequestSources:
         ) as store:
             assert ContextBuilder.build_request_sources(store).exclude_seerr_user_id == excluded
 
-    def test_no_sources_is_none(self, sessions, tmp_path):
-        with _store(sessions, tmp_path, {}) as store:
+    def test_no_sources_is_none(self, seeded_sessions, tmp_path):
+        with _store(seeded_sessions, tmp_path, {}) as store:
             assert ContextBuilder.build_request_sources(store) is None
 
-    def test_the_engine_config_carries_the_sources(self, sessions, tmp_path):
+    def test_the_engine_config_carries_the_sources(self, seeded_sessions, tmp_path):
         """`engine_config` is the seam a forgotten field hides in: the setting saves and the engine
         never sees it."""
-        with _store(sessions, tmp_path, {"requests.radarr.url": "http://r", "requests.radarr.apikey": "k"}) as store:
-            builder = ContextBuilder(sessions, SecretBox(tmp_path), EventBus())
-            with sessions() as session:
+        with _store(
+            seeded_sessions, tmp_path, {"requests.radarr.url": "http://r", "requests.radarr.apikey": "k"}
+        ) as store:
+            builder = ContextBuilder(seeded_sessions, SecretBox(tmp_path), EventBus())
+            with seeded_sessions() as session:
                 cfg = builder.engine_config(session, store)
             assert cfg.request_sources is not None and cfg.request_sources.radarr.url == "http://r"
 
@@ -987,8 +985,8 @@ class TestRequestTag:
     instead (`rows.py` `_record_demand`), because a row may override it either way and one value baked
     in here would be shared by every row."""
 
-    def test_the_profile_carries_only_the_explicit_tag(self, sessions, tmp_path):
-        with sessions() as session:
+    def test_the_profile_carries_only_the_explicit_tag(self, seeded_sessions, tmp_path):
+        with seeded_sessions() as session:
             session.add_all(
                 [
                     User(username="Guest", slug="guest", plex_account_id=1, user_type="shared", enabled=True),
@@ -1003,8 +1001,8 @@ class TestRequestTag:
                 ]
             )
             session.commit()
-        builder = ContextBuilder(sessions, SecretBox(tmp_path), EventBus())
-        with sessions() as session:
+        builder = ContextBuilder(seeded_sessions, SecretBox(tmp_path), EventBus())
+        with seeded_sessions() as session:
             tags = {p.username: p.request_tag for p in builder.enabled_profiles(session)}
         assert tags["Guest"] == ""  # no explicit tag -> nothing here; the slug is the engine's job
         assert tags["Sarah"] == "vip"  # an explicit tag is used
@@ -1013,14 +1011,14 @@ class TestRequestTag:
 class TestSyncWatched:
     """Daily watch-sync: refresh watched_at from current history without rebuilding rows."""
 
-    def test_marks_a_pick_watched_from_current_history(self, service, sessions, sarah, monkeypatch):
+    def test_marks_a_pick_watched_from_current_history(self, service, seeded_sessions, sarah, monkeypatch):
         import asyncio
         from datetime import timedelta
 
         from shortlist.engine.models import WatchedItem
         from shortlist.server.db.models import DEFAULT_SLUG, Delivery, Run
 
-        with sessions() as s:
+        with seeded_sessions() as s:
             user = s.query(User).one()
             run = Run(trigger="manual", status="ok", started_at=datetime.now(UTC) - timedelta(days=1))
             s.add(run)
@@ -1057,10 +1055,10 @@ class TestSyncWatched:
 
         asyncio.run(service.sync_watched())
 
-        with sessions() as s:
+        with seeded_sessions() as s:
             assert s.query(PickRow).filter_by(tmdb_id=42).one().watched_at is not None
 
-    def test_an_ordinary_sync_drops_a_title_the_person_un_watched(self, service, sessions, sarah, monkeypatch):
+    def test_an_ordinary_sync_drops_a_title_the_person_un_watched(self, service, seeded_sessions, sarah, monkeypatch):
         """Un-watching must show up on the next sync, not up to a week later.
 
         Before #108 the nightly incremental read dropped a title un-watched inside its window.
@@ -1092,17 +1090,17 @@ class TestSyncWatched:
         _serve(monkeypatch, service, ctx, sarah)
 
         asyncio.run(service.sync_watched())
-        with sessions() as s:
+        with seeded_sessions() as s:
             assert {t.title for t in s.query(WatchedTitle)} == {"Heat", "Dune"}
 
         library.pop()  # they un-watched Dune in Plex
         asyncio.run(service.sync_watched())
 
-        with sessions() as s:
+        with seeded_sessions() as s:
             assert {t.title for t in s.query(WatchedTitle)} == {"Heat"}, "an un-watch waited for the weekly pass"
 
     def test_the_first_sync_after_the_upgrade_drops_the_residue_without_a_second_read(
-        self, service, sessions, sarah, monkeypatch
+        self, service, seeded_sessions, sarah, monkeypatch
     ):
         """The two #108 changes interact on the FIRST sync after upgrading, and this is that cell.
 
@@ -1146,18 +1144,18 @@ class TestSyncWatched:
         _serve(monkeypatch, service, ctx, sarah)
 
         asyncio.run(service.sync_watched())
-        with sessions() as s:
+        with seeded_sessions() as s:
             assert s.query(WatchedTitle).count() == 100
 
         asyncio.run(service.sync_watched())
 
-        with sessions() as s:
+        with seeded_sessions() as s:
             assert s.query(WatchedTitle).count() == 88, "the residue was not swept"
             assert s.query(WatchedTitle).filter(WatchedTitle.viewed_leaf_count == 0).count() == 0
         assert len(reads) == 2, f"a 12% shrink triggered a confirming re-read ({len(reads)} reads)"
 
     def test_a_sync_that_would_lose_MOST_of_a_library_confirms_before_deleting(
-        self, service, sessions, sarah, monkeypatch
+        self, service, seeded_sessions, sarah, monkeypatch
     ):
         """The shrink guard, exercised through the real sync rather than `sync_section` directly —
         the layer that now sets `reconcile` on every pass."""
@@ -1186,12 +1184,12 @@ class TestSyncWatched:
         asyncio.run(service.sync_watched())
         asyncio.run(service.sync_watched())
 
-        with sessions() as s:
+        with seeded_sessions() as s:
             assert s.query(WatchedTitle).count() == 10, "a thin answer wiped the library"
         assert len(reads) == 3, "the confirming re-read never happened"
 
     def test_credit_withdrawal_runs_on_EVERY_sync_now_that_every_read_is_complete(
-        self, service, sessions, sarah, monkeypatch
+        self, service, seeded_sessions, sarah, monkeypatch
     ):
         """Whether the sync lets a pass WITHDRAW pick credit — the one consequence around here that
         does not self-heal on the next good read, since it edits `picks.watched_at`.
@@ -1231,14 +1229,14 @@ class TestSyncWatched:
         # it used to pass False here, which is the seven-day lag the reporter saw.
         asyncio.run(service.sync_watched())
         # Third: wind the stamp back past `sync.watch_full_days`, so the sweep falls due again.
-        with sessions() as s:
+        with seeded_sessions() as s:
             SettingsStore(s).set("report.watch_full_at", (datetime.now(UTC) - timedelta(days=30)).isoformat())
             s.commit()
         asyncio.run(service.sync_watched())
 
         assert seen == [True, True, True], f"a pass declined to withdraw un-watched credit: {seen}"
 
-    def test_the_owner_is_synced_even_though_they_have_no_row_of_their_own(self, service, sessions, monkeypatch):
+    def test_the_owner_is_synced_even_though_they_have_no_row_of_their_own(self, service, seeded_sessions, monkeypatch):
         """The owner's watched set has one consumer that has nothing to do with giving them a row.
 
         `user_sync` creates the owner with `enabled=False`, so `enabled_profiles` leaves them out of
@@ -1252,7 +1250,7 @@ class TestSyncWatched:
         from shortlist.engine.models import WatchedItem
         from shortlist.server.db.models import WatchedTitle
 
-        with sessions() as s:
+        with seeded_sessions() as s:
             s.add(User(username="steve", slug="steve", plex_account_id=1, user_type="owner", enabled=False))
             s.commit()
 
@@ -1267,11 +1265,13 @@ class TestSyncWatched:
 
         asyncio.run(service.sync_watched())
 
-        with sessions() as s:
+        with seeded_sessions() as s:
             owner_id = s.query(User).filter_by(slug="steve").one().id
             assert [t.title for t in s.query(WatchedTitle).filter_by(user_id=owner_id)] == ["Dune"]
 
-    def test_the_owner_is_read_AS_the_owner_so_the_admin_token_is_the_one_used(self, service, sessions, monkeypatch):
+    def test_the_owner_is_read_AS_the_owner_so_the_admin_token_is_the_one_used(
+        self, service, seeded_sessions, monkeypatch
+    ):
         """`user_type` is the entire token branch for the profile the sweep adds.
 
         `ShareTokenWatchSource.server_token_for` hands back the admin token only for an OWNER; any other
@@ -1284,7 +1284,7 @@ class TestSyncWatched:
 
         from shortlist.engine.models import WatchedItem
 
-        with sessions() as s:
+        with seeded_sessions() as s:
             s.add(User(username="steve", slug="steve", plex_account_id=1, user_type="owner", enabled=False))
             s.commit()
 
@@ -1304,7 +1304,7 @@ class TestSyncWatched:
 
         assert asked == [(UserType.OWNER, "steve", 1)]
 
-    def test_a_paused_owner_is_left_alone_like_any_other_paused_person(self, service, sessions, monkeypatch):
+    def test_a_paused_owner_is_left_alone_like_any_other_paused_person(self, service, seeded_sessions, monkeypatch):
         """Pausing someone stops Shortlist reading them, and the owner can be paused like anyone
         else. `enabled_profiles` drops a paused user — topping the owner back up afterwards would
         undo that for the one account nobody thought to check."""
@@ -1313,7 +1313,7 @@ class TestSyncWatched:
         from shortlist.engine.models import WatchedItem
         from shortlist.server.db.models import WatchedTitle
 
-        with sessions() as s:
+        with seeded_sessions() as s:
             s.add(
                 User(
                     username="steve",
@@ -1337,10 +1337,10 @@ class TestSyncWatched:
 
         asyncio.run(service.sync_watched())
 
-        with sessions() as s:
+        with seeded_sessions() as s:
             assert s.query(WatchedTitle).count() == 0
 
-    def test_a_second_owner_row_does_not_take_the_whole_sweep_down_with_it(self, service, sessions, monkeypatch):
+    def test_a_second_owner_row_does_not_take_the_whole_sweep_down_with_it(self, service, seeded_sessions, monkeypatch):
         """Looking the owner up is a top-up, not a precondition. `.one_or_none()` raised on a
         duplicate owner row, and `sync_watched` swallows everything at INFO — so one anomalous row
         silently stopped EVERY user's history being read, with the log saying only "skipped"."""
@@ -1349,7 +1349,7 @@ class TestSyncWatched:
         from shortlist.engine.models import WatchedItem
         from shortlist.server.db.models import WatchedTitle
 
-        with sessions() as s:
+        with seeded_sessions() as s:
             s.add_all(
                 [
                     User(username="steve", slug="steve", plex_account_id=1, user_type="owner", enabled=False),
@@ -1370,11 +1370,11 @@ class TestSyncWatched:
 
         asyncio.run(service.sync_watched())
 
-        with sessions() as s:
+        with seeded_sessions() as s:
             sarah = s.query(User).filter_by(slug="sarah").one().id
             assert [t.title for t in s.query(WatchedTitle).filter_by(user_id=sarah)] == ["Dune"]
 
-    def test_an_unreadable_library_falls_back_to_a_complete_read(self, service, sessions, sarah, monkeypatch):
+    def test_an_unreadable_library_falls_back_to_a_complete_read(self, service, seeded_sessions, sarah, monkeypatch):
         """A PARTIAL cache must never be served as if it were complete.
 
         The watched set is what stops an already-seen title being recommended again, so serving a
@@ -1403,7 +1403,7 @@ class TestSyncWatched:
         )
 
     def test_a_fallback_read_that_lost_a_library_does_not_withdraw_that_librarys_credits(
-        self, service, sessions, sarah, monkeypatch
+        self, service, seeded_sessions, sarah, monkeypatch
     ):
         """The reason `history_complete` exists, end to end: a partial read must not erase credit.
 
@@ -1421,7 +1421,7 @@ class TestSyncWatched:
         from shortlist.engine.models import WatchedItem
         from shortlist.server.services.run_persistence import reconcile_watched
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             user = session.query(User).one()
             # Credited, no observed playback, well inside the 30-day window — i.e. withdrawable if
             # the read is believed. It lives in the library that is about to fail.
@@ -1466,16 +1466,18 @@ class TestSyncWatched:
         assert profile.history, "precondition: the fail-soft read comes back NON-empty, so it looks fine"
         assert profile.history_complete is False, "a raw fetch must never assert completeness"
 
-        reconcile_watched(sessions, [profile])
+        reconcile_watched(seeded_sessions, [profile])
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             pick = session.query(PickRow).filter_by(tmdb_id=77).one()
             assert pick.watched_at is not None, (
                 "a partial read withdrew the credit for a pick in the library it could not read"
             )
             assert pick.finished_at is not None
 
-    def test_the_date_repair_is_wired_to_the_history_source_per_SECTION(self, service, sessions, sarah, monkeypatch):
+    def test_the_date_repair_is_wired_to_the_history_source_per_SECTION(
+        self, service, seeded_sessions, sarah, monkeypatch
+    ):
         """Nothing else covers `WatchSync -> ShareTokenWatchSource.episode_dates -> PlexClient`.
 
         Every cache test injects its own repair callable and every client test calls `PlexClient`
@@ -1539,7 +1541,7 @@ class TestSyncWatched:
             f"the repair was not wired per-section for shows only (movies must not be asked): {seen}"
         )
 
-    def test_an_unshared_library_is_skipped_and_keeps_the_cache(self, service, sessions, sarah, monkeypatch):
+    def test_an_unshared_library_is_skipped_and_keeps_the_cache(self, service, seeded_sessions, sarah, monkeypatch):
         """A 403 is "not shared with them", NOT an unreadable section.
 
         `ctx.plex.sections()` is the OWNER's library list walked for every person, so every library
@@ -1586,7 +1588,7 @@ class TestSyncWatched:
         """A server still holding both libraries' titles (ids 1 and 2), so a sweep that runs deletes them."""
         return _watch_ctx(read_section, plex=_plex_holding(1, 2, keys=tuple(sections)))
 
-    def test_a_library_removed_from_the_server_is_forgotten(self, service, sessions, sarah, monkeypatch):
+    def test_a_library_removed_from_the_server_is_forgotten(self, service, seeded_sessions, sarah, monkeypatch):
         """Nothing else sweeps these. `sync_section` only ever replaces sections it READ, so titles
         cached from a library that no longer exists would go on counting as watched for ever —
         suppressing recommendations on behalf of a library nobody can watch."""
@@ -1608,7 +1610,7 @@ class TestSyncWatched:
             ]
 
         service.refresh_watched(self._two_library_ctx(["1", "2"], read_section), profile)
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert {row.title for row in session.query(WatchedTitle).all()} == {"Dune", "Heat"}
 
         # Library 2 deleted from the server: it is simply absent from sections() now. Swept on the
@@ -1617,11 +1619,11 @@ class TestSyncWatched:
         history = service.refresh_watched(self._two_library_ctx(["1"], read_section), profile, sweep_dead=True)
 
         assert [item.title for item in history] == ["Dune"]
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert [row.title for row in session.query(WatchedTitle).all()] == ["Dune"]
             assert [state.section_key for state in session.query(WatchSyncState).all()] == ["1"]
 
-    def test_an_ordinary_sync_does_not_sweep_libraries(self, service, sessions, sarah, monkeypatch):
+    def test_an_ordinary_sync_does_not_sweep_libraries(self, service, seeded_sessions, sarah, monkeypatch):
         """One short `/library/sections` response would otherwise be applied to every user in the
         sync — `PlexClient` caches that list for the life of the client, so a bad answer is pinned
         for the whole run. Restricting the sweep to the weekly pass cuts the exposure ~168x."""
@@ -1647,11 +1649,13 @@ class TestSyncWatched:
         # is complete (issue #108), so the sweep is gated on `sweep_dead`, which only the weekly pass sets.
         service.refresh_watched(self._two_library_ctx(["1"], read_section), profile)
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert {row.title for row in session.query(WatchedTitle).all()} == {"T1", "T2"}
             assert {state.section_key for state in session.query(WatchSyncState).all()} == {"1", "2"}
 
-    def test_a_library_that_is_merely_unshared_keeps_its_cached_history(self, service, sessions, sarah, monkeypatch):
+    def test_a_library_that_is_merely_unshared_keeps_its_cached_history(
+        self, service, seeded_sessions, sarah, monkeypatch
+    ):
         """The distinction the sweep turns on. An unshared library is still ON the server — it 403s
         per-person, on every sync, for every library someone isn't given — and what they watched there
         is still true. Only libraries gone server-wide may be forgotten."""
@@ -1682,7 +1686,7 @@ class TestSyncWatched:
         # The weekly pass: both flags, or the sweep never runs and this passes for the wrong reason.
         service.refresh_watched(self._two_library_ctx(["1", "2"], read_section), profile, sweep_dead=True)
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert {row.title for row in session.query(WatchedTitle).all()} == {"T1", "T2"}
 
     @staticmethod
@@ -1701,7 +1705,7 @@ class TestSyncWatched:
             other.close()
 
     def test_one_librarys_writes_are_committed_before_the_next_librarys(
-        self, service, sessions, sarah, tmp_path, monkeypatch
+        self, service, seeded_sessions, sarah, tmp_path, monkeypatch
     ):
         """One library's writes are COMMITTED before the next library's PMS read begins.
 
@@ -1743,7 +1747,7 @@ class TestSyncWatched:
         assert blocked == [], f"library 1's writes still held the write lock during library 2's read: {blocked}"
         assert {item.title for item in history} == {"T1", "T2"}
 
-    def test_the_prefill_skips_people_this_run_will_not_build_for(self, service, sessions):
+    def test_the_prefill_skips_people_this_run_will_not_build_for(self, service, seeded_sessions):
         """Every row carries its own cron, so a SCHEDULED run is always scoped to a subset of rows.
 
         `run_user` returns "skipped" before reading any history for anyone with no row in scope, so
@@ -1753,7 +1757,7 @@ class TestSyncWatched:
 
         included = UserProfile(username="in", plex_account_id=1, user_type=UserType.SHARED, slug="in")
         excluded = UserProfile(username="out", plex_account_id=2, user_type=UserType.SHARED, slug="out")
-        with sessions() as session:
+        with seeded_sessions() as session:
             session.add_all(
                 [
                     User(username=p.username, slug=p.slug, plex_account_id=p.plex_account_id, enabled=True)
@@ -1907,8 +1911,8 @@ class TestUserWatched:
             )
             session.commit()
 
-    def test_returns_the_whole_set_newest_first_with_sync_state(self, service, sessions):
-        self._seed(sessions)
+    def test_returns_the_whole_set_newest_first_with_sync_state(self, service, seeded_sessions):
+        self._seed(seeded_sessions)
 
         page = service.user_watched(1)
 
@@ -1917,31 +1921,31 @@ class TestUserWatched:
         assert page["synced_titles"] == 4
         assert page["last_full_sync_at"].startswith("2026-08-04T10:00")
 
-    def test_search_is_case_insensitive_and_matches_a_substring(self, service, sessions):
-        self._seed(sessions)
+    def test_search_is_case_insensitive_and_matches_a_substring(self, service, seeded_sessions):
+        self._seed(seeded_sessions)
 
         page = service.user_watched(1, q="tea")
 
         assert sorted(i["title"] for i in page["items"]) == ["Tea Leaves", "Teacup"]
         assert page["total"] == 2
 
-    def test_search_never_reaches_another_persons_rows(self, service, sessions):
+    def test_search_never_reaches_another_persons_rows(self, service, seeded_sessions):
         """Mike has a "Teacup" too. Sarah's search must not see it, and Mike's must not see hers."""
-        self._seed(sessions)
+        self._seed(seeded_sessions)
 
         assert service.user_watched(1, q="teacup")["total"] == 1
         assert service.user_watched(2, q="tea")["total"] == 1
         assert service.user_watched(2, q="bear")["total"] == 0
 
-    def test_media_filter_composes_with_search(self, service, sessions):
-        self._seed(sessions)
+    def test_media_filter_composes_with_search(self, service, seeded_sessions):
+        self._seed(seeded_sessions)
 
         assert [i["title"] for i in service.user_watched(1, q="tea", media_type="movie")["items"]] == ["Tea Leaves"]
         assert [i["title"] for i in service.user_watched(1, q="tea", media_type="show")["items"]] == ["Teacup"]
 
-    def test_total_counts_the_whole_match_not_the_page(self, service, sessions):
+    def test_total_counts_the_whole_match_not_the_page(self, service, seeded_sessions):
         """The "Show more" button reads this — a total that shrank to the page size would hide rows."""
-        self._seed(sessions)
+        self._seed(seeded_sessions)
 
         page = service.user_watched(1, limit=2)
 
@@ -1949,17 +1953,17 @@ class TestUserWatched:
         assert page["total"] == 4
         assert [i["title"] for i in service.user_watched(1, limit=2, offset=2)["items"]] == ["The Bear", "Teacup"]
 
-    def test_a_wildcard_in_the_query_searches_literally(self, service, sessions):
+    def test_a_wildcard_in_the_query_searches_literally(self, service, seeded_sessions):
         """`%` is a SQL wildcard. Unescaped, searching "%" would return the entire history — which
         reads as "your filter matched everything" rather than "nothing is called that"."""
-        self._seed(sessions)
+        self._seed(seeded_sessions)
 
         assert service.user_watched(1, q="%")["total"] == 0
 
-    def test_show_progress_and_watch_count_come_through(self, service, sessions):
+    def test_show_progress_and_watch_count_come_through(self, service, seeded_sessions):
         """The fields that let the page say "3 of 8 episodes" — the answer to "I watched that, why
         was it recommended?" — and that a movie was watched twice."""
-        self._seed(sessions)
+        self._seed(seeded_sessions)
 
         by_title = {i["title"]: i for i in service.user_watched(1)["items"]}
 
@@ -1967,30 +1971,30 @@ class TestUserWatched:
         assert by_title["Dune: Part Two"]["watch_count"] == 2
         assert by_title["Dune: Part Two"]["leaf_count"] is None  # a movie has no episode totals
 
-    def test_sync_state_is_none_when_a_library_has_never_had_a_full_read(self, service, sessions):
+    def test_sync_state_is_none_when_a_library_has_never_had_a_full_read(self, service, seeded_sessions):
         """ "Synced 4h ago" while a whole library is missing is a false claim of completeness."""
         from shortlist.server.db.models import WatchSyncState
 
-        self._seed(sessions)
-        with sessions() as session:
+        self._seed(seeded_sessions)
+        with seeded_sessions() as session:
             session.add(WatchSyncState(user_id=1, section_key="2", last_full_at=None, item_count=0))
             session.commit()
 
         assert service.user_watched(1)["last_full_sync_at"] is None
 
-    def test_unknown_user_is_none(self, service, sessions):
-        self._seed(sessions)
+    def test_unknown_user_is_none(self, service, seeded_sessions):
+        self._seed(seeded_sessions)
 
         assert service.user_watched(999) is None
 
-    def test_a_transferred_row_is_dated_and_ordered_by_its_TRUE_watch_date(self, service, sessions):
+    def test_a_transferred_row_is_dated_and_ordered_by_its_TRUE_watch_date(self, service, seeded_sessions):
         """The panel must not rank a transferred history by the day the scrobbles landed. The two
         dates are inverted so ordering on `viewed_at` gives exactly the wrong answer — without that,
         removing the coalesce would not fail anything (every other seeded row leaves it NULL)."""
         from shortlist.server.db.models import WatchedTitle
 
-        self._seed(sessions)
-        with sessions() as session:
+        self._seed(seeded_sessions)
+        with seeded_sessions() as session:
             session.add(
                 WatchedTitle(
                     user_id=1,
@@ -2116,8 +2120,8 @@ class TestUserWatchedMergesLibraryCopies:
             )
             session.commit()
 
-    def test_a_title_in_two_libraries_is_one_row_naming_both(self, service, sessions):
-        self._seed(sessions)
+    def test_a_title_in_two_libraries_is_one_row_naming_both(self, service, seeded_sessions):
+        self._seed(seeded_sessions)
 
         items = service.user_watched(1)["items"]
 
@@ -2126,20 +2130,20 @@ class TestUserWatchedMergesLibraryCopies:
         assert by_title["The Bear"]["libraries"] == ["4K TV", "TV Shows"]
         assert by_title["Teacup"]["libraries"] == ["TV Shows"]
 
-    def test_total_counts_titles_not_stored_copies(self, service, sessions):
+    def test_total_counts_titles_not_stored_copies(self, service, seeded_sessions):
         """The footer and the "Show 50 more" button read this. Counting copies while the list counts
         titles is how a total starts disagreeing with the rows under it."""
-        self._seed(sessions)
+        self._seed(seeded_sessions)
 
         page = service.user_watched(1)
 
         assert page["total"] == 3
         assert page["synced_titles"] == 0  # no sync state seeded; copies, not titles, when there is
 
-    def test_a_page_is_not_short_when_it_contains_duplicates(self, service, sessions):
+    def test_a_page_is_not_short_when_it_contains_duplicates(self, service, seeded_sessions):
         """The reason grouping happens in SQL rather than over the fetched rows: merging after the
         LIMIT would turn a page of 2 into a page of 1."""
-        self._seed(sessions)
+        self._seed(seeded_sessions)
 
         first = service.user_watched(1, limit=2)
         second = service.user_watched(1, limit=2, offset=2)
@@ -2147,28 +2151,28 @@ class TestUserWatchedMergesLibraryCopies:
         assert [i["title"] for i in first["items"]] == ["The Bear", "Teacup"]
         assert [i["title"] for i in second["items"]] == ["Dune: Part Two"]
 
-    def test_the_merged_row_reports_the_newest_watch_and_the_deepest_progress(self, service, sessions):
-        self._seed(sessions)
+    def test_the_merged_row_reports_the_newest_watch_and_the_deepest_progress(self, service, seeded_sessions):
+        self._seed(seeded_sessions)
 
         bear = next(i for i in service.user_watched(1)["items"] if i["title"] == "The Bear")
 
         assert bear["watched_at"].startswith("2026-08-20")
         assert (bear["viewed_leaf_count"], bear["leaf_count"]) == (28, 28)
 
-    def test_the_artwork_key_comes_from_the_copy_whose_title_is_shown(self, service, sessions):
+    def test_the_artwork_key_comes_from_the_copy_whose_title_is_shown(self, service, seeded_sessions):
         """The poster the watched page draws must be the artwork of the copy it is naming.
 
         The Bear's two copies carry different rating keys, and a title in an HD and a 4K library can
         carry different art in each — so taking the key independently of the title and year would
         show one library's poster over another library's watch date.
         """
-        self._seed(sessions)
+        self._seed(seeded_sessions)
 
         bear = next(i for i in service.user_watched(1)["items"] if i["title"] == "The Bear")
 
         assert bear["rating_key"] == 100  # the 2026-08-20 copy, the same one `watched_at` came from
 
-    def test_progress_is_taken_as_a_pair_from_one_copy(self, service, sessions):
+    def test_progress_is_taken_as_a_pair_from_one_copy(self, service, seeded_sessions):
         """Both numbers come from the SAME copy — the one furthest through.
 
         Deliberately built so independent maxima give a different answer: the copy they got furthest
@@ -2176,8 +2180,8 @@ class TestUserWatchedMergesLibraryCopies:
         a claim neither copy on the server supports and one that disagrees with the finished-show
         rule the engine applies to the same pair.
         """
-        self._seed(sessions)
-        with sessions() as session:
+        self._seed(seeded_sessions)
+        with seeded_sessions() as session:
             session.add_all(
                 [
                     self._copy(
@@ -2209,27 +2213,27 @@ class TestUserWatchedMergesLibraryCopies:
         # `deepest` — only the library list can show whether the member read reached across users.
         assert item["libraries"] == ["Season One Only", "TV Shows"]
 
-    def test_watch_counts_are_summed_across_copies(self, service, sessions):
+    def test_watch_counts_are_summed_across_copies(self, service, seeded_sessions):
         """Two plays of the HD file and one of the 4K file is three plays of the film — the same sum
         `derive_seeds` makes, so the page and the seed weighting agree."""
-        self._seed(sessions)
+        self._seed(seeded_sessions)
 
         dune = next(i for i in service.user_watched(1)["items"] if i["title"] == "Dune: Part Two")
 
         assert dune["watch_count"] == 3
 
-    def test_the_lowest_rating_wins_because_that_is_the_one_the_engine_acts_on(self, service, sessions):
+    def test_the_lowest_rating_wins_because_that_is_the_one_the_engine_acts_on(self, service, seeded_sessions):
         """`disliked_seed_keys` drops a title when ANY of its rows is at or below the threshold. Show
         the 9 and the page would hide the 4 that is the reason it stopped seeding."""
-        self._seed(sessions)
+        self._seed(seeded_sessions)
 
         bear = next(i for i in service.user_watched(1)["items"] if i["title"] == "The Bear")
 
         assert bear["user_rating"] == 4.0
 
-    def test_the_library_filter_selects_titles_but_the_row_still_names_every_library(self, service, sessions):
+    def test_the_library_filter_selects_titles_but_the_row_still_names_every_library(self, service, seeded_sessions):
         """Filtering to 4K TV and seeing "4K TV · TV Shows" is the duplicate you went looking for."""
-        self._seed(sessions)
+        self._seed(seeded_sessions)
 
         page = service.user_watched(1, library="4K TV")
 
@@ -2237,17 +2241,17 @@ class TestUserWatchedMergesLibraryCopies:
         assert page["items"][0]["libraries"] == ["4K TV", "TV Shows"]
         assert page["total"] == 1
 
-    def test_the_library_filter_composes_with_search_and_media_type(self, service, sessions):
-        self._seed(sessions)
+    def test_the_library_filter_composes_with_search_and_media_type(self, service, seeded_sessions):
+        self._seed(seeded_sessions)
 
         assert service.user_watched(1, library="Movies", media_type="movie")["total"] == 1
         assert service.user_watched(1, library="Movies", media_type="show")["total"] == 0
         assert service.user_watched(1, library="TV Shows", q="bear")["total"] == 1
 
-    def test_the_library_list_is_every_library_this_person_watched_in(self, service, sessions):
+    def test_the_library_list_is_every_library_this_person_watched_in(self, service, seeded_sessions):
         """Never narrowed by the filter — picking one would empty the control that picked it — and
         never another person's."""
-        self._seed(sessions)
+        self._seed(seeded_sessions)
 
         def names(page):
             return [entry["name"] for entry in page["libraries"]]
@@ -2256,11 +2260,11 @@ class TestUserWatchedMergesLibraryCopies:
         assert names(service.user_watched(1, library="Movies")) == ["4K Movies", "4K TV", "Movies", "TV Shows"]
         assert names(service.user_watched(2)) == ["Mike Only"]
 
-    def test_each_library_carries_its_media_type(self, service, sessions):
+    def test_each_library_carries_its_media_type(self, service, seeded_sessions):
         """The page decides whether to OFFER a library filter from these: one library per type means
         a library dropdown would repeat the Movies/Shows buttons beside it, so it isn't shown. Without
         the type here that decision cannot be made client-side at all."""
-        self._seed(sessions)
+        self._seed(seeded_sessions)
 
         assert service.user_watched(1)["libraries"] == [
             {"name": "4K Movies", "media_type": "movie"},
@@ -2269,11 +2273,11 @@ class TestUserWatchedMergesLibraryCopies:
             {"name": "TV Shows", "media_type": "show"},
         ]
 
-    def test_a_row_cached_before_0087_merges_without_a_blank_library(self, service, sessions):
+    def test_a_row_cached_before_0087_merges_without_a_blank_library(self, service, seeded_sessions):
         """Its library name is unknown until the next sync. The page must show one name, not one name
         and a stray separator."""
-        self._seed(sessions)
-        with sessions() as session:
+        self._seed(seeded_sessions)
+        with seeded_sessions() as session:
             session.add(self._copy(section_key="6", library="", rating_key=102, tmdb_id=700, title="Teacup"))
             session.commit()
 
@@ -2282,11 +2286,11 @@ class TestUserWatchedMergesLibraryCopies:
         assert next(i for i in page["items"] if i["title"] == "Teacup")["libraries"] == ["TV Shows"]
         assert "" not in [entry["name"] for entry in page["libraries"]]
 
-    def test_titles_with_no_tmdb_id_group_by_title_not_all_together(self, service, sessions):
+    def test_titles_with_no_tmdb_id_group_by_title_not_all_together(self, service, seeded_sessions):
         """SQL's GROUP BY treats every NULL as equal, so grouping on the id alone would collapse every
         title Plex gave no `tmdb://` GUID into a single line."""
-        self._seed(sessions)
-        with sessions() as session:
+        self._seed(seeded_sessions)
+        with seeded_sessions() as session:
             session.add_all(
                 [
                     self._copy(section_key="1", library="TV Shows", rating_key=111, tmdb_id=None, title="No GUID One"),
@@ -2306,7 +2310,7 @@ class TestUserWatchedMergesLibraryCopies:
         # this exact title. Scoping is the only thing keeping his library off her row.
         assert next(i for i in page["items"] if i["title"] == "No GUID One")["libraries"] == ["4K TV", "TV Shows"]
 
-    def test_an_accented_title_with_no_tmdb_id_still_reaches_the_page(self, service, sessions):
+    def test_an_accented_title_with_no_tmdb_id_still_reaches_the_page(self, service, seeded_sessions):
         """SQLite's `lower()` is ASCII-only; Python's is not.
 
         Building the group key in SQL and rebuilding it in Python gave "Élite" one side and "élite"
@@ -2314,8 +2318,8 @@ class TestUserWatchedMergesLibraryCopies:
         counted in `total` and dropped from `items`, with nothing logged. The page silently came back
         short. Both sides now take the key from SQL.
         """
-        self._seed(sessions)
-        with sessions() as session:
+        self._seed(seeded_sessions)
+        with seeded_sessions() as session:
             session.add_all(
                 [
                     self._copy(section_key="1", library="TV Shows", rating_key=121, tmdb_id=None, title="ÉLITE"),
@@ -2332,14 +2336,14 @@ class TestUserWatchedMergesLibraryCopies:
         assert titles.count("ÉLITE") == 1
         assert next(i for i in page["items"] if i["title"] == "ÉLITE")["libraries"] == ["4K TV", "TV Shows"]
 
-    def test_a_tool_written_rating_does_not_displace_the_one_a_person_typed(self, service, sessions):
+    def test_a_tool_written_rating_does_not_displace_the_one_a_person_typed(self, service, seeded_sessions):
         """`disliked_seed_keys` ignores fractional ratings — Kometa writes IMDb scores into the same
         field. Showing the lowest value of ANY kind would render a merged row as "not a rating anyone
         typed" while the engine was blocking the title on the other copy's typed 2."""
         from shortlist.server.db.models import WatchedTitle
 
-        self._seed(sessions)
-        with sessions() as session:
+        self._seed(seeded_sessions)
+        with seeded_sessions() as session:
             session.query(WatchedTitle).filter(WatchedTitle.rating_key == 200).one().user_rating = 4.7
             session.commit()
 
@@ -2347,13 +2351,13 @@ class TestUserWatchedMergesLibraryCopies:
 
         assert bear["user_rating"] == 9.0  # the typed one, not the tool's lower 4.7
 
-    def test_a_fractional_rating_still_shows_when_no_copy_carries_a_typed_one(self, service, sessions):
+    def test_a_fractional_rating_still_shows_when_no_copy_carries_a_typed_one(self, service, seeded_sessions):
         """Otherwise the account-level "another tool is writing your ratings" warning points at a row
         showing no stars at all."""
         from shortlist.server.db.models import WatchedTitle
 
-        self._seed(sessions)
-        with sessions() as session:
+        self._seed(seeded_sessions)
+        with seeded_sessions() as session:
             for key, value in ((100, 6.2), (200, 4.7)):
                 session.query(WatchedTitle).filter(WatchedTitle.rating_key == key).one().user_rating = value
             session.commit()
@@ -2362,20 +2366,20 @@ class TestUserWatchedMergesLibraryCopies:
 
         assert bear["user_rating"] == 4.7
 
-    def test_rated_count_counts_titles_because_that_is_what_the_page_calls_them(self, service, sessions):
+    def test_rated_count_counts_titles_because_that_is_what_the_page_calls_them(self, service, seeded_sessions):
         """It is rendered as "they've rated N titles", one line under a footer that now distinguishes
         titles from library copies. The Bear is rated on both of its copies; counting rows would say
         2, and the population that hits it is exactly the one the distrust warning is about — a tool
         syncing scores across a Movies/4K Movies pair."""
-        self._seed(sessions)
+        self._seed(seeded_sessions)
 
         assert service.user_watched(1)["rated_count"] == 1
 
-    def test_a_movie_and_a_show_sharing_a_tmdb_number_stay_apart(self, service, sessions):
+    def test_a_movie_and_a_show_sharing_a_tmdb_number_stay_apart(self, service, seeded_sessions):
         """TMDB numbers movies and shows in separate namespaces — 1399 is both a film and Game of
         Thrones. Grouping on the id alone would merge two titles nobody would call the same."""
-        self._seed(sessions)
-        with sessions() as session:
+        self._seed(seeded_sessions)
+        with seeded_sessions() as session:
             session.add(
                 self._copy(
                     section_key="3",
@@ -2408,22 +2412,28 @@ class TestPlexRatingsReachTheEngineConfig:
                 store.set(key, value)
         return service.build_context(dry_run=True).config.dislike_threshold
 
-    def test_on_by_default_at_one_star(self, service, sessions, configured):
-        assert self._threshold(service, sessions, configured) == 2.0
+    def test_on_by_default_at_one_star(self, service, seeded_sessions, configured):
+        assert self._threshold(service, seeded_sessions, configured) == 2.0
 
-    def test_the_configured_threshold_flows_through(self, service, sessions, configured):
-        assert self._threshold(service, sessions, configured, **{"recommendations.dislike_threshold": 6.0}) == 6.0
+    def test_the_configured_threshold_flows_through(self, service, seeded_sessions, configured):
+        assert (
+            self._threshold(service, seeded_sessions, configured, **{"recommendations.dislike_threshold": 6.0}) == 6.0
+        )
 
-    def test_a_threshold_of_zero_is_honoured_rather_than_replaced_by_the_default(self, service, sessions, configured):
+    def test_a_threshold_of_zero_is_honoured_rather_than_replaced_by_the_default(
+        self, service, seeded_sessions, configured
+    ):
         """0 is legal, documented and validator-accepted — it means "only a rating of exactly zero
         counts". It is also falsy, so `or 2.0` silently swapped it for the default: the settings
         screen read back 0 while every run used 2, and both screens looked self-consistent."""
-        assert self._threshold(service, sessions, configured, **{"recommendations.dislike_threshold": 0.0}) == 0.0
+        assert (
+            self._threshold(service, seeded_sessions, configured, **{"recommendations.dislike_threshold": 0.0}) == 0.0
+        )
 
-    def test_switching_it_off_leaves_no_threshold_at_all(self, service, sessions, configured):
+    def test_switching_it_off_leaves_no_threshold_at_all(self, service, seeded_sessions, configured):
         threshold = self._threshold(
             service,
-            sessions,
+            seeded_sessions,
             configured,
             **{"recommendations.use_plex_ratings": False, "recommendations.dislike_threshold": 2.0},
         )
@@ -2461,11 +2471,11 @@ class TestRowVisibilitySchedule:
         return next(spec for spec in ctx.config.rows if spec.slug == "picked")
 
     def test_a_row_scheduled_off_today_reaches_the_engine_with_placement_off(
-        self, service, sessions, configured, monkeypatch
+        self, service, seeded_sessions, configured, monkeypatch
     ):
         """`off` is the placement Shortlist already has for "show this row nowhere" — so a scheduled
         row rides an existing, tested promote path instead of a new hiding mechanism."""
-        self._row(sessions, show_days=[1, 3, 5])  # Mon/Wed/Fri
+        self._row(seeded_sessions, show_days=[1, 3, 5])  # Mon/Wed/Fri
 
         spec = self._spec(service, monkeypatch, self.TUESDAY)
 
@@ -2476,9 +2486,9 @@ class TestRowVisibilitySchedule:
         assert spec.show_library is False
 
     def test_a_row_scheduled_on_today_keeps_the_placement_the_owner_chose(
-        self, service, sessions, configured, monkeypatch
+        self, service, seeded_sessions, configured, monkeypatch
     ):
-        self._row(sessions, show_days=[1, 3, 5])
+        self._row(seeded_sessions, show_days=[1, 3, 5])
 
         spec = self._spec(service, monkeypatch, self.MONDAY)
 
@@ -2486,19 +2496,19 @@ class TestRowVisibilitySchedule:
         assert spec.placement_friends == "both"
 
     def test_a_rows_description_and_sort_title_prefix_reach_the_engine(
-        self, service, sessions, configured, monkeypatch
+        self, service, seeded_sessions, configured, monkeypatch
     ):
         """Issue #120. Passed through verbatim — including a prefix's trailing space, which is part of it."""
-        self._row(sessions, description="Picked for {user}", sort_title_prefix="01 ")
+        self._row(seeded_sessions, description="Picked for {user}", sort_title_prefix="01 ")
 
         spec = self._spec(service, monkeypatch, self.MONDAY)
 
         assert (spec.description, spec.sort_title_prefix) == ("Picked for {user}", "01 ")
 
-    def test_a_row_with_no_schedule_is_untouched(self, service, sessions, configured, monkeypatch):
+    def test_a_row_with_no_schedule_is_untouched(self, service, seeded_sessions, configured, monkeypatch):
         """Every row carries [] after the migration. If this ever resolves to anything but the
         owner's own placement, upgrading silently changes what people see."""
-        self._row(sessions, show_days=[])
+        self._row(seeded_sessions, show_days=[])
 
         spec = self._spec(service, monkeypatch, self.TUESDAY)
 
@@ -2506,11 +2516,11 @@ class TestRowVisibilitySchedule:
         assert spec.placement_friends == "both"
 
     def test_an_on_day_leaves_a_row_whose_placement_was_already_narrowed_alone(
-        self, service, sessions, configured, monkeypatch
+        self, service, seeded_sessions, configured, monkeypatch
     ):
         """A library-only row that is ON today must stay library-only — the schedule decides
         WHETHER, never WHERE."""
-        self._row(sessions, show_days=[1], placement="library", placement_friends="library")
+        self._row(seeded_sessions, show_days=[1], placement="library", placement_friends="library")
 
         spec = self._spec(service, monkeypatch, self.MONDAY)
 
@@ -2522,19 +2532,19 @@ class TestRowVisibilitySchedule:
 class TestBuildRequestHolds:
     """The owner's held genres, tags and exceptions reach the engine per media type; none set holds nothing."""
 
-    def test_the_original_keys_are_still_the_movie_picks(self, sessions, tmp_path):
+    def test_the_original_keys_are_still_the_movie_picks(self, seeded_sessions, tmp_path):
         """An upgrade must hold exactly what it held before: those keys predate the show picks."""
         values = {
             "requests.enabled": True,
             "requests.hold_genres": [99, 10402],
             "requests.hold_tags": {"156205": "concert film", "9716": "stand-up comedy"},
         }
-        with _store(sessions, tmp_path, values) as store:
+        with _store(seeded_sessions, tmp_path, values) as store:
             cfg = ContextBuilder.build_requests(store)
         assert cfg.hold_movies == HoldFilter(genres=frozenset({99, 10402}), tags=frozenset({156205, 9716}))
         assert cfg.hold_shows == HoldFilter()
 
-    def test_show_picks_and_both_kinds_of_exception_reach_the_engine(self, sessions, tmp_path):
+    def test_show_picks_and_both_kinds_of_exception_reach_the_engine(self, seeded_sessions, tmp_path):
         values = {
             "requests.enabled": True,
             "requests.hold_except_companies": {"41077": "A24"},
@@ -2544,7 +2554,7 @@ class TestBuildRequestHolds:
             "requests.hold_show_except_companies": {"3268": "HBO"},
             "requests.hold_show_except_min_rating": 8.5,
         }
-        with _store(sessions, tmp_path, values) as store:
+        with _store(seeded_sessions, tmp_path, values) as store:
             cfg = ContextBuilder.build_requests(store)
         assert cfg.hold_movies == HoldFilter(except_companies=frozenset({41077}), except_min_rating=0.5)
         assert cfg.hold_shows == HoldFilter(
@@ -2554,7 +2564,7 @@ class TestBuildRequestHolds:
             except_min_rating=8.5,
         )
 
-    def test_unset_holds_nothing(self, sessions, tmp_path):
-        with _store(sessions, tmp_path, {"requests.enabled": True}) as store:
+    def test_unset_holds_nothing(self, seeded_sessions, tmp_path):
+        with _store(seeded_sessions, tmp_path, {"requests.enabled": True}) as store:
             cfg = ContextBuilder.build_requests(store)
         assert cfg.hold_movies == HoldFilter() and cfg.hold_shows == HoldFilter()

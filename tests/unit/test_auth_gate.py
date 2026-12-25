@@ -140,7 +140,7 @@ class TestTheStoredTokenGoesToNobodyButTheOwner:
     person is a token mailed to an attacker's host. The stored token is the owner's, and only the
     owner may borrow it."""
 
-    def _request_for(self, *, account_id, owner, pending: dict):
+    def _request_for(self, *, owner, pending: dict):
         return SimpleNamespace(
             app=SimpleNamespace(
                 state=SimpleNamespace(
@@ -155,7 +155,7 @@ class TestTheStoredTokenGoesToNobodyButTheOwner:
     def test_an_anonymous_caller_gets_no_token(self):
         from shortlist.server.api.setup import _plex_token
 
-        request = self._request_for(account_id=None, owner=None, pending={})
+        request = self._request_for(owner=None, pending={})
         with pytest.raises(HTTPException) as excinfo:
             _plex_token(request, {"unclaimed": True})
         assert excinfo.value.status_code == 401
@@ -167,7 +167,7 @@ class TestTheStoredTokenGoesToNobodyButTheOwner:
         from shortlist.server.api.setup import _plex_token
 
         # No owner yet, and this caller's pending entry is absent — but the token IS in settings.
-        request = self._request_for(account_id=999, owner=None, pending={})
+        request = self._request_for(owner=None, pending={})
         with pytest.raises(HTTPException) as excinfo:
             _plex_token(request, {"account_id": 999})
         # Refused BEFORE settings is ever read — the stored token is never handed over.
@@ -176,5 +176,5 @@ class TestTheStoredTokenGoesToNobodyButTheOwner:
     def test_a_caller_always_gets_their_own_pending_token(self):
         from shortlist.server.api.setup import _plex_token
 
-        request = self._request_for(account_id=999, owner=None, pending={999: "their-own-token"})
+        request = self._request_for(owner=None, pending={999: "their-own-token"})
         assert _plex_token(request, {"account_id": 999}) == "their-own-token"

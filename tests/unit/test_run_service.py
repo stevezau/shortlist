@@ -268,6 +268,32 @@ class TestARunThatRaisesKeepsItsAudit:
         assert self._scopes(sessions, run_id) == ["run.shared", "run.sweep"]
 
 
+class TestARunRecordsWhatItWasAskedFor:
+    """`stats.requested` is what "Run again" sends back: the request itself, never the slugs it came to."""
+
+    @pytest.mark.parametrize(
+        ("user_ids", "collection_ids", "dry_run"), [(None, None, False), ([1], [2], True), ([], None, False)]
+    )
+    def test_the_request_is_recorded_as_sent(self, service, sessions, user_ids, collection_ids, dry_run):
+        with sessions() as session:
+            run = service.queue_run_in_session(
+                session, trigger="manual", dry_run=dry_run, user_ids=user_ids, collection_ids=collection_ids
+            )
+
+            assert run.stats["requested"] == {
+                "user_ids": user_ids,
+                "collection_ids": collection_ids,
+                "dry_run": dry_run,
+            }
+
+    def test_an_assistant_run_records_none(self, service, sessions):
+        """Its spend limits and shared-row choice live in its approval, which a replay would not carry."""
+        with sessions() as session:
+            run = service.queue_run_in_session(session, trigger="assistant", dry_run=True, assistant_contract={})
+
+            assert "requested" not in run.stats
+
+
 class TestCancelRun:
     def test_a_queued_run_that_was_never_handed_off_is_aborted(self, service, sessions):
         with sessions() as session:
@@ -375,6 +401,8 @@ class TestRunExecution:
             "privacy_left_alone": [],
             # Queued-run scope survives finalising, so the early requests-row poll can tell what the run covered (#191).
             "scope": {"row_slugs": ["picked"], "user_slugs": ["sarah", "mike"]},
+            # What was asked for, so the run page can repeat it.
+            "requested": {"user_ids": None, "collection_ids": None, "dry_run": False},
         }
         with sessions() as session:
             run_users = session.query(RunUser).filter_by(run_id=run.id).all()
