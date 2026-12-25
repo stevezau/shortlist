@@ -352,6 +352,28 @@ class TestTrim:
         assert "Shortlist_mike" in world.filter_of(201)
         assert world.foreign_rows_visible_to(201) == set(), "the labels are back and the server applies them"
 
+    def test_an_undo_that_could_not_be_flushed_is_recorded_as_not_put_back(self, world, monkeypatch):
+        ctx, report = world.ctx(verified=(201,)), _report()
+        flush = filter_flush.flush_filters
+
+        def flush_fails_on_the_undo(flush_ctx, flush_report):
+            if flush_report.filter_trims.get(201, {}).get("undone"):
+                return False
+            return flush(flush_ctx, flush_report)
+
+        monkeypatch.setattr(group_labels.filter_flush, "flush_filters", flush_fails_on_the_undo)
+
+        ok = _run_step(
+            world,
+            ctx,
+            [world.profile(201)],
+            report,
+            after_read=lambda: _strip_group_labels_after_the_read(world, 202),
+        )
+
+        assert ok is False
+        assert "flush" in report.filter_trims[201]["undo_error"]
+
     def test_a_dry_run_writes_nothing_and_creates_no_sentinel(self, world):
         ctx, report = world.ctx(dry_run=True, verified=(201,)), _report()
         before = {a: dict(world.state.users[a].filters) for a in CODES}
@@ -828,6 +850,22 @@ class TestTheCanary:
         assert {a: trim["verified"] for a, trim in report.filter_trims.items()} == {201: True, 202: True}
         assert report.trim_skipped == {"jess": "read_failed"}
         assert not report.unflushed_filter_writes
+
+    def test_an_account_whose_plex_cannot_be_opened_at_all_costs_only_itself(self, world):
+        ctx, report = world.ctx(verified=tuple(CODES)), _report()
+        pms_for_user = ctx.pms_for_user
+
+        def jess_is_down(user):
+            if user.plex_account_id == 203:
+                raise RuntimeError("Plex timed out")
+            return pms_for_user(user)
+
+        ctx.pms_for_user = jess_is_down
+
+        assert _run_step(world, ctx, [world.profile(a) for a in CODES], report)
+
+        assert {a: trim["verified"] for a, trim in report.filter_trims.items()} == {201: True, 202: True}
+        assert report.trim_skipped == {"jess": "read_failed"}
 
     def test_a_clean_canary_lets_the_rest_be_trimmed(self, world):
         ctx, report = world.ctx(verified=tuple(CODES)), _report()

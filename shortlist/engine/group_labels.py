@@ -265,10 +265,18 @@ def _candidates(
         elif _has_allow_list(remote):
             # Its own allow list may hide the privacy check, so the check's absence proves nothing for it.
             report.trim_skipped[user.username] = "allow_list"
-        elif ctx.pms_for_user(user) is None:  # type: ignore[misc]  # the pipeline gates on `pms_for_user` once
-            report.trim_skipped[user.username] = "no_token"
         else:
-            found.append(_Candidate(user, remote, code, expected_verified_code(code)))
+            # Opens Plex as the account, a network call: one that fails costs that account alone.
+            try:
+                pms = ctx.pms_for_user(user)  # type: ignore[misc]  # the pipeline gates on `pms_for_user` once
+            except Exception as exc:
+                logger.warning("{}: could not open Plex as this account ({})", user.username, _why(exc))
+                report.trim_skipped[user.username] = "read_failed"
+                continue
+            if pms is None:
+                report.trim_skipped[user.username] = "no_token"
+            else:
+                found.append(_Candidate(user, remote, code, expected_verified_code(code)))
     return found
 
 
@@ -467,7 +475,12 @@ def _undo_trims(ctx: EngineContext, leaked: list[_Candidate], report: RunReport,
         restored.append(candidate)
     if not restored:
         return
-    filter_flush.flush_filters(ctx, report)
+    if not filter_flush.flush_filters(ctx, report):
+        for candidate in restored:
+            report.filter_trims[candidate.user.plex_account_id]["undo_error"] = (
+                "put back on plex.tv, but the flush failed, so Plex may not have applied it"
+            )
+            logger.error("{}: the trim was put back but could not be flushed to the server", candidate.user.username)
     waiting = _poll_until_applied(
         ctx, restored, lambda pending: [c for c in pending if _exposed(ctx, c.user, owned) != []]
     )
@@ -507,8 +520,8 @@ def _replan_trim(
     try:
         fresh = ctx.plextv.current_user(user.plex_account_id)
         roster = {} if fresh is None else {user.plex_account_id: fresh}
-        # Inside the try: it opens Plex as this account, and a raise from here would end the step with the
-        # accounts already trimmed neither flushed nor checked for a leak.
+        # Inside the try: a raise from here would end the step with the accounts already trimmed neither
+        # flushed nor checked for a leak.
         planned = _plan_trims(_candidates(ctx, [user], roster, report), row_groups, report)
     except Exception as exc:
         logger.warning("{}: could not re-read the account before the trim ({})", user.username, _why(exc))
