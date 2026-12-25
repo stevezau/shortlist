@@ -31,13 +31,12 @@ _SEEDLESS_REASON = {
     "llm_web": "Found by web search",
     "tmdb_discover": "In genres you watch a lot",
     "cold_start": "Popular on this server",
-    "history": "You've watched this before",
 }
 # Explicit precedence for a candidate whose sources include MORE THAN ONE of the above (e.g. found by
 # both llm_web and tmdb_discover) — a plain `.items()` walk would pick whichever happened to be
 # inserted first in the dict literal, silently coupling the reason shown to the user to source order.
 # `season` before the search sources: on a seasonal row, being right for the season is why a title is there.
-_SEEDLESS_SOURCE_PRECEDENCE = ("history", "season", "theme", "llm_web", "tmdb_discover", "cold_start")
+_SEEDLESS_SOURCE_PRECEDENCE = ("season", "theme", "llm_web", "tmdb_discover", "cold_start")
 _SEEDLESS_REASON_DEFAULT = "Similar to what you watch"
 
 
@@ -105,7 +104,9 @@ def theme_reason(candidate: Candidate | None, theme_name: str, ai_reason: str | 
 
 #: Beyond this the line stops being an explanation and becomes a list.
 _MAX_EXTRA_CAUSES = 2
-_REASON_MAX_CHARS = 180
+#: Longest franchise and cast clause added to a reason; a longer one is left off. The sentence before it is
+#: not counted.
+_EXTRA_CAUSES_MAX_CHARS = 180
 
 
 def _extra_causes(candidate: Candidate) -> str:
@@ -129,9 +130,9 @@ def _extra_causes(candidate: Candidate) -> str:
     if not extras:
         return ""
     clause = ("; " if candidate.genres else ": ") + ", and ".join(extras)
-    # A row name is rendered next to this; an unbounded sentence wraps to three lines and buries the
-    # part that mattered. Drop the extras entirely rather than truncate mid-word.
-    return clause if len(clause) <= _REASON_MAX_CHARS else ""
+    # A row name is rendered next to this; a long clause buries the part that mattered. Drop the extras
+    # entirely rather than truncate mid-word.
+    return clause if len(clause) <= _EXTRA_CAUSES_MAX_CHARS else ""
 
 
 def build_picks(
