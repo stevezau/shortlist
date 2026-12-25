@@ -428,13 +428,14 @@ async def curator_models(request: Request, body: CuratorModelsRequest | None = N
 
     Lists the provider being edited. The request may carry the unsaved provider and key or URL from the
     settings form, so the dropdown updates as the form changes. A blank field falls back to the saved
-    setting. A blank or redacted key means the saved key, which is used only for the saved provider and
-    server address. The key builds the client in memory only and is never logged.
+    setting, and a redacted key means use the saved key. The key builds the client in memory only and is
+    never logged.
 
     Best effort: no key yet, an offline Ollama, or a provider without a models endpoint returns an empty
     list, and the UI falls back to a free-text field.
     """
     # Only the exception class is logged, since an SDK can embed the key in error text.
+    # The saved key is used only for the saved provider and server address, whatever the form is editing.
 
     from shortlist.server.services.context_builder import curator_kwargs
 

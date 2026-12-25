@@ -961,11 +961,9 @@ async def rename_collection_stream(
     collection_id: int, body: RenameRequest, request: Request, auth: Annotated[dict, Depends(require_owner)]
 ) -> StreamingResponse:
     """Rename this row's collections on Plex, streaming SSE events as each user's collection is
-    renamed. Returns a text/event-stream: one 'rename' event per user, then a 'done' event.
-
-    While a run or a writer job is changing Plex, the rename is queued to follow it instead, and the stream
-    is one event whose `error` says so.
-    """
+    renamed. Returns a text/event-stream: one 'rename' event per user, then a 'done' event."""
+    # While a run or a writer job is changing Plex, the rename is queued to follow it instead, and the stream
+    # is one event whose `error` says so: the only message the rename page shows without a 'done'.
     state = request.app.state
     writer = None
     queued = False
