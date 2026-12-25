@@ -234,7 +234,7 @@ jobs:
       - run: >-
           pytest -n 4 --splits 3 --group ${{ matrix.shard }}
           --splitting-algorithm least_duration --durations-path tests/.test_durations
-          --cov-fail-under=0 --durations=25
+          --cov=shortlist --cov-report=term-missing --cov-fail-under=0 --durations=25
         env:
           # PEP 669 sys.monitoring instead of sys.settrace for coverage — 3.12+ and coverage>=7.4,
           # both of which this job pins. It changes how coverage observes the interpreter, not what
