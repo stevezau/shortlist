@@ -80,7 +80,7 @@ export function RowContentsFields({
     <InheritableField
       setting="recent_count"
       label={RECENT_COUNT_LABEL}
-      description="How many of their most recent watches AI web search looks up. More means more searches."
+      description="How many of their most recent watches AI web search looks up with Exa, SearXNG or Keenable. More means more searches. No effect with your AI provider's own search."
       inheriting={input.recent_count === null}
       globalValue={recentCountGlobal(settings)}
       onToggle={(on) =>
@@ -134,6 +134,11 @@ export function RowContentsFields({
         backend={settings ? webSearchProvider(settings) : "native"}
         inert={settings === undefined ? null : aiInstructionsInert(settings)}
         recency={input.recency}
+        history={{
+          favourite_count: input.favourite_count,
+          older_count: input.older_count,
+          max_seeds: input.max_seeds,
+        }}
       />
     </div>
   );

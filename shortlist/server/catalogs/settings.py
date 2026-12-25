@@ -167,7 +167,9 @@ _CREDENTIAL_EFFECTS = (
 _PROVIDER_EFFECTS = (
     LOCAL,
     _effect(
-        Effect.PROVIDER_SPEND, EffectTiming.FUTURE_RUN, "Future runs and AI authoring can consume provider credits."
+        Effect.PROVIDER_SPEND,
+        EffectTiming.FUTURE_RUN,
+        "AI web search, AI-written rows and AI poster images can consume provider credits.",
     ),
     _effect(
         Effect.PERSONAL_DATA_DISCLOSURE,
@@ -514,9 +516,9 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "recommendations.genre_avoidance",
-        "Genre avoidance",
-        "How strongly ranking marks down genres a person watches far less than the library offers; zero is off "
-        "and one is full strength.",
+        "Avoid genres they skip",
+        "How much ranking lowers titles in genres a person watches less often than your libraries offer them, "
+        "from 0 (off) to 1.",
         SettingGroup.RECOMMENDATIONS,
         range=NumericRange(minimum=0, maximum=1, unit="weight"),
         effects=(LOCAL, FUTURE_ROW),
@@ -540,7 +542,9 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "recommendations.recent_count",
         "Web-search watch count",
-        "How many recent watches the AI web-search source searches for each row.",
+        "How many recent watches AI web search looks up for each row with Exa, SearXNG or Keenable. With the AI "
+        "provider's own search it has no effect; which rows use AI web search, the model and the schedule set "
+        "its cost.",
         SettingGroup.RECOMMENDATIONS,
         range=NumericRange(minimum=MIN_RECENT_COUNT, maximum=MAX_RECENT_COUNT, unit="watched titles"),
         effects=(*_PROVIDER_EFFECTS, FUTURE_ROW),
@@ -636,7 +640,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "privacy.hide_shared_from_disabled",
-        "Hide shared rows from disabled people",
+        "Disabled people see no rows at all",
         "Whether disabling a person also adds share filter excludes hiding every shared row from that account.",
         SettingGroup.ROW_DEFAULTS,
         effects=(
@@ -1092,13 +1096,8 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         range=NumericRange(minimum=1, maximum=90, unit="days"),
         effects=(
             LOCAL,
-            _effect(
-                Effect.PLEX_WRITE,
-                EffectTiming.RECURRING,
-                "Future reconciliation can remove owned stale state after complete reads.",
-            ),
+            _effect(Effect.LOCAL_STATE, EffectTiming.RECURRING, "Deletes cached watches of removed libraries."),
         ),
-        capabilities=(Capability.MAINTENANCE_EXECUTE,),
     ),
     _setting(
         "backup.max_keep",

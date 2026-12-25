@@ -34,8 +34,9 @@ def _remember_token(client: TestClient) -> None:
 
 
 class TestLinkingASecondServer:
-    def test_another_machine_is_refused_and_nothing_is_stored(self, client: TestClient):
+    def test_another_machine_is_refused_and_nothing_is_stored(self, client: TestClient, answering_pms):
         _remember_token(client)
+        answering_pms("m2")
         before = _stored(client)
 
         r = _link(client, "m2", "http://other:32400")
@@ -45,8 +46,9 @@ class TestLinkingASecondServer:
         assert "empty config folder" in r.json()["detail"]
         assert _stored(client) == before
 
-    def test_the_linked_machine_can_be_linked_again_at_a_new_address(self, client: TestClient):
+    def test_the_linked_machine_can_be_linked_again_at_a_new_address(self, client: TestClient, answering_pms):
         _remember_token(client)
+        answering_pms("m1")
 
         r = _link(client, "m1", "http://moved:32400")
 

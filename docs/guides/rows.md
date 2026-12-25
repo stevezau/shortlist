@@ -187,7 +187,8 @@ each means for the name.
 watches every discovery source searches from. A row can override it in its own kind settings (for
 Picked for You, under **How picks are chosen**; for Watch it again, under **When their finished titles
 run out**). The global setting stops at 5, and a row can go down to 1. **Recent watches for AI web
-search** takes a slice off the front of that list and caps the AI web-search source alone. **History
+search** takes a slice off the front of that list and caps the AI web-search source alone, when it searches
+with Exa, SearXNG or Keenable. With your AI provider's own search it has no effect. **History
 for AI web search** adds long-time favourites and older watches to the recent
 ones (Recent only, A little older, Balanced, Deep or Custom). It defaults to Recent only, and a row,
 or one person on a row, can set their own.

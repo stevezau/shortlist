@@ -90,13 +90,20 @@ class User(Base):
     table, what happens to its rows.
 
     **The one sanctioned exception**, stating it as that rule requires: `DELETE /api/users/{id}`
-    ("Remove", for someone plex.tv no longer lists) deletes the four tables that record what happened and
-    KEEPS both before-state snapshots. It does not delete the users row at all — it sets `removed_at` —
-    precisely so the snapshots keep their anchor, since uninstall skips any share-filter snapshot whose user
-    has gone. The cost of what it does drop is real and deliberate: lifetime dashboard figures change
-    retroactively for the whole server, and past run pages lose a user that `runs.stats` still counts. The
-    app's engine sets `PRAGMA foreign_keys=ON` (`db/session.py`), so both halves of this policy are actually
-    enforced.
+    ("Remove", for someone plex.tv no longer lists). It does not delete the users row — it sets `removed_at`
+    — so the account, slug and group codes that rows and share filters on the server resolve through stay, as
+    do the owner's settings (`manage_sharing`, request tags) and both before-state snapshots' anchor (uninstall
+    skips any share-filter snapshot whose user has gone). `api/users.py` states which side each table is on:
+
+    * `ERASED_BY_USER_ID`: what was recorded about them, the RESTRICT history and the CASCADE caches and
+      settings alike, since with the users row kept no cascade would ever fire.
+    * `KEPT_BY_USER_ID`: the two before-state snapshots, and `collection_audience`, the owner's choice of who
+      a shared row is for.
+
+    Their plays, sessions, run log lines, name in request candidates and personal columns go too. The cost is
+    deliberate: lifetime dashboard figures change retroactively for the whole server, and past run pages lose
+    a user that `runs.stats` still counts. The app's engine sets `PRAGMA foreign_keys=ON` (`db/session.py`), so
+    the RESTRICT half of this policy is actually enforced.
 
     RESTRICT is spelled out rather than left to SQLite's default NO ACTION, which behaves the same here but
     says nothing.
@@ -492,7 +499,8 @@ class PosterAsset(Base):
     Kept in the DB (which lives under /config) rather than on the filesystem so a poster survives a
     container recreate and travels with a config backup. ``key`` namespaces the two kinds:
     ``upload:<collection_id>`` for a user's uploaded image, ``gen:<prompt_hash>`` for a generated one
-    (so an identical prompt across users/runs is generated once, not every night per person)."""
+    (so an identical prompt across users/runs is generated once, not every night per person). ``updated_at`` is
+    the last use of a generated image, which is what retention ages it by."""
 
     __tablename__ = "poster_assets"
 
@@ -570,13 +578,14 @@ class RunUser(Base):
     breakdown: Mapped[list] = mapped_column(JSON, default=list)
     # Full per-user pipeline trace (seeds, per-source queries+returns, web-search/RAG prompts) so the
     # UI can show "exactly what happened for this person". {} on legacy rows and skipped/cold users.
-    trace: Mapped[dict] = mapped_column(JSON, default=dict)
+    # Deferred: about 100 KB, and only the trace views and a dry run's picks read it.
+    trace: Mapped[dict] = mapped_column(JSON, default=dict, deferred=True)
     # What this run decided about each per-person row FOR THIS PERSON:
     # {row_slug: "due" | "not_due" | "muted" | "not_in_audience" | "out_of_season"}. `reason` is one sentence about the
     # PERSON and cannot be attributed to a row, so without this a rows-first view had nowhere to put
-    # a skipped user — and on a run where nothing was due, that is everybody. {} on legacy rows and
-    # on a cold-start skip, which never reaches the decision; the UI must render that as "not
-    # recorded", never as "no rows were considered".
+    # a skipped user — and on a run where nothing was due, that is everybody. A cold start records it too.
+    # {} on legacy rows and for a person the run never decided about (cancelled first, or failed before
+    # the decision); the UI must render that as "not recorded", never as "no rows were considered".
     rows_considered: Mapped[dict] = mapped_column(JSON, default=dict)
     # What each ROW cost this person, and what the shared setup cost:
     # {"setup_ms": int, "rows": {slug: {"duration_ms": int, "blocked_ms": int}},
@@ -629,7 +638,8 @@ class RunSharedRow(Base):
     exa_searches: Mapped[int] = mapped_column(Integer, default=0)
     diff: Mapped[dict] = mapped_column(JSON, default=dict)
     breakdown: Mapped[list] = mapped_column(JSON, default=list)
-    trace: Mapped[dict] = mapped_column(JSON, default=dict)
+    #: Deferred for the same reason as `RunUser.trace`.
+    trace: Mapped[dict] = mapped_column(JSON, default=dict, deferred=True)
     #: The delivered picks, same field set the API renders for a user's picks.
     picks: Mapped[list] = mapped_column(JSON, default=list)
     #: Which plex account ids could SEE this row when it was delivered; NULL = everyone, and also what
@@ -737,6 +747,11 @@ class PickRow(Base):
     # sessions on every read, and NULL where we never saw a live session — which is not 0%: "we did
     # not watch them watch it" and "they bailed immediately" are different facts.
     max_percent: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    @property
+    def source_list(self) -> list[str]:
+        """The source ids in `sources`; empty when none were recorded."""
+        return [source for source in (self.sources or "").split(",") if source]
 
 
 class RestrictionSnapshotRow(Base):

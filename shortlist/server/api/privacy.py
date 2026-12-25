@@ -24,16 +24,22 @@ What this endpoint therefore refuses to claim, at any cost:
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, Request
 
 from shortlist.server.auth import require_owner
-from shortlist.server.db.models import RestrictionSnapshotRow, Server, User, iso_utc
+from shortlist.server.db.models import RestrictionSnapshotRow, User, iso_utc
 from shortlist.server.run_measurements import newest_run_with
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import privacy_status
+from shortlist.server.services.linked_server import linked_server
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/privacy", tags=["privacy"], dependencies=[Depends(require_owner)])
+
+
+AccountState = Literal["hiding", "missing", "unreadable_filter", "left_alone", "refused_by_plex", "owner", "unknown"]
 
 
 class AccountPrivacyOut(PassthroughModel):
@@ -50,11 +56,10 @@ class AccountPrivacyOut(PassthroughModel):
     restriction_profile: str  # "" unless Plex refuses filters for this account
     manage_sharing: bool  # False = the owner asked us to leave this account alone
     #: Which of the seven things is true of this account, decided here so the copy lives in one place
-    #: in the SPA: "hiding" | "missing" | "unreadable_filter" | "left_alone" | "refused_by_plex" | "owner" |
-    #: "unknown". "unreadable_filter" means a label with a raw `&` makes Plex fail on the filter.
+    #: in the SPA. "unreadable_filter" means a label with a raw `&` makes Plex fail on the filter.
     #: "unknown" means the PMS row read failed, so there is nothing to check the filters against —
     #: never render it as clean.
-    state: str
+    state: AccountState
     #: The `shortlist_*` labels in this account's filters that Plex applies, read from plex.tv this second.
     hides: list[str]
     #: Every per-person row that exists on Plex right now, minus this account's own.
@@ -133,7 +138,7 @@ def privacy_status_endpoint(request: Request) -> dict:
     state = request.app.state
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
-        server = session.query(Server).first()
+        server = linked_server(session)
         status = privacy_status.read_sharing_status(session, store, server.machine_id if server else "")
         rows_known = status.rows_error is None
         ids = {u.plex_account_id: u.id for u in session.query(User).all()}

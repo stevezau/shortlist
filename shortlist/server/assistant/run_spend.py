@@ -19,9 +19,10 @@ from shortlist.server.assistant.run_adapter import (
 )
 from shortlist.server.assistant_auth import GrantConstraints
 from shortlist.server.assistant_auth.models import AssistantGrant
-from shortlist.server.db.models import RequestCandidate, Run
+from shortlist.server.db.models import Run
 from shortlist.server.services.request_actions import (
-    ensure_request_entries_available,
+    abandon_claim,
+    claim_acquisition,
     finish_request_dispatch,
     target_snapshot,
 )
@@ -177,7 +178,7 @@ class RunSpendGuard:
     @contextmanager
     def acquisition(self, row_slug, title, cfg):
         """Reserve both the run allowance and shared title claim in the same transaction."""
-        blocked = False
+        claim_id = None
         error = None
         with self.state.sessions() as session:
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
@@ -194,33 +195,8 @@ class RunSpendGuard:
                     raise ChangeError(
                         "missing_permission", "This acquisition target or row was not approved for the run."
                     )
-                body = {
-                    "candidate_id": None,
-                    "row_slug": row_slug,
-                    "title": {
-                        "tmdb_id": title.tmdb_id,
-                        "media_type": title.media_type.value,
-                        "title": title.title,
-                        "year": title.year,
-                        "rating": title.rating,
-                        "vote_count": title.vote_count,
-                        "language": title.language,
-                        "demand": title.demand,
-                        "tags": sorted(title.tags),
-                    },
-                    "target": target,
-                }
-                try:
-                    ensure_request_entries_available(session, [body])
-                except ValueError:
-                    blocked = True
-                candidate = session.scalar(
-                    select(RequestCandidate).where(
-                        RequestCandidate.tmdb_id == title.tmdb_id, RequestCandidate.media_type == title.media_type.value
-                    )
-                )
-                blocked = blocked or (candidate is not None and candidate.status in {"sent", "rejected"})
-                if not blocked:
+
+                def within_allowance():
                     count = session.scalar(
                         select(func.count())
                         .select_from(AssistantRequestDispatch)
@@ -233,19 +209,17 @@ class RunSpendGuard:
                     limit = contract["acquisition_limit"] if configured else contract["intent"]["max_acquisitions"]
                     if count >= limit:
                         raise ChangeError("budget_exceeded", "The run's acquisition budget is exhausted.")
-                    body["candidate_id"] = candidate.id if candidate else None
-                    claim = AssistantRequestDispatch(
-                        operation_id=actor["operation_id"],
-                        origin="assistant_run",
-                        candidate_id=body["candidate_id"],
-                        destination=target["destination"],
-                        request_body=body,
-                        status="external_started",
-                        external_started_at=datetime.now(UTC),
-                    )
-                    session.add(claim)
-                    session.flush()
-                    claim_id = claim.id
+
+                claim = claim_acquisition(
+                    session,
+                    row_slug,
+                    title,
+                    target,
+                    origin="assistant_run",
+                    operation_id=actor["operation_id"],
+                    check=within_allowance,
+                )
+                claim_id = None if claim is None else claim.id
             except (ValueError, PermissionError) as exc:
                 error = exc
                 code = getattr(exc, "code", "missing_permission")
@@ -253,7 +227,7 @@ class RunSpendGuard:
             session.commit()
         if error is not None:
             raise error
-        if blocked:
+        if claim_id is None:
             yield None
             return
         recorded = False
@@ -281,9 +255,7 @@ class RunSpendGuard:
                 self._halted.set()
                 with self.state.sessions() as session:
                     session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-                    claim = session.get(AssistantRequestDispatch, claim_id)
-                    claim.status = "outcome_unknown"
-                    claim.finished_at = datetime.now(UTC)
+                    abandon_claim(session, claim_id)
                     self._stop(session, session.get(Run, self.run_id), "outcome_unknown", unknown=True)
                     session.commit()
 

@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 from loguru import logger
 from sqlalchemy import ColumnElement, String, func, select
-from sqlalchemy.orm import InstrumentedAttribute, defer, joinedload
+from sqlalchemy.orm import InstrumentedAttribute, joinedload, undefer
 
 from shortlist.server.api.schemas_runs import (
     RunCancelledOut,
@@ -22,13 +22,13 @@ from shortlist.server.api.schemas_runs import (
     RunSummaryOut,
     RunUserTraceOut,
 )
+from shortlist.server.api.serializers import run_pick_dict, stored_pick_dict
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
     DEFAULT_SLUG,
     PickRow,
     RequestCandidate,
     Run,
-    RunLogLine,
     RunSharedRow,
     RunUser,
     iso_utc,
@@ -36,6 +36,7 @@ from shortlist.server.db.models import (
 from shortlist.server.schema_base import StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.report_cache import invalidate_report_cache
+from shortlist.server.services.run_persistence import delete_runs
 
 router = APIRouter(prefix="/runs", tags=["runs"], dependencies=[Depends(require_owner)])
 
@@ -83,6 +84,15 @@ def _run_privacy(run: Run) -> dict | None:
         "write_failed": _measured_names(stats, "privacy_write_failed"),
         "left_alone": _measured_names(stats, "privacy_left_alone"),
     }
+
+
+def _has_privacy_warning(privacy: dict | None) -> bool:
+    """Whether an `ok` run's `_run_privacy` flags somebody: what the web's `hasPrivacyWarning` calls
+    "OK with warnings". `left_alone` is the owner's own choice, so it never counts."""
+    if privacy is None:
+        return False
+    flagged = ("can_see_others", "unreadable_filters", "filters_not_enforced", "write_failed", "unchecked")
+    return any(privacy[key] for key in flagged)
 
 
 def _run_summary(run: Run) -> dict:
@@ -156,12 +166,22 @@ def runs_summary(request: Request) -> dict:
         ok = session.query(func.count(Run.id)).filter(Run.status == "ok").scalar() or 0
         error = session.query(func.count(Run.id)).filter(Run.status == "error").scalar() or 0
         last = session.query(Run).filter(Run.status.in_(("ok", "error"))).order_by(Run.id.desc()).first()
+        warned, newest_warned = 0, None
+        # Only the columns `_run_privacy` reads: the whole history is walked here.
+        measured = session.query(Run.id, Run.stats, Run.dry_run).filter(Run.status == "ok").order_by(Run.id.desc())
+        for run in measured:
+            privacy = _run_privacy(run)
+            if _has_privacy_warning(privacy):
+                warned += 1
+                newest_warned = newest_warned or {"id": run.id, "privacy": privacy}
         return {
             "total": total,
             "ok": ok,
             "error": error,
             "last_finished": iso_utc(last.finished_at) if last else None,
             "last_status": last.status if last else None,
+            "warned": warned,
+            "newest_warned": newest_warned,
         }
 
 
@@ -176,17 +196,7 @@ def clear_runs(request: Request, auth: Annotated[dict, Depends(require_owner)]) 
             raise HTTPException(
                 status_code=409, detail="Wait for queued or running runs to finish before clearing history."
             )
-        deleted = session.query(func.count(Run.id)).scalar() or 0
-        # Detach picks from their runs (null run_id) so the dashboard metrics survive, then delete
-        # the run history itself (per-user traces are the storage hog at ~100 KB per user per run).
-        session.query(PickRow).filter(PickRow.run_id.isnot(None)).update(
-            {PickRow.run_id: None}, synchronize_session=False
-        )
-        # Children go first and by name, as in `prune_runs`: `run_users` has no cascade, and the other two
-        # cascade only while `PRAGMA foreign_keys` is on.
-        for child in (RunUser, RunLogLine, RunSharedRow):
-            session.query(child).delete(synchronize_session=False)
-        session.query(Run).delete(synchronize_session=False)
+        deleted = delete_runs(session, None)
         add_audit(session, "runs.cleared", "info", deleted=deleted, actor=actor_of(auth, request))
         session.commit()
     invalidate_report_cache()
@@ -219,10 +229,6 @@ def _web_share(users: list[dict]) -> dict | None:
         "picked": share([sources for slug, sources in delivered if slug == DEFAULT_SLUG]),
         "all": share([sources for _, sources in delivered]),
     }
-
-
-def _sources(row: PickRow) -> list[str]:
-    return [source for source in (row.sources or "").split(",") if source]
 
 
 def _with_provenance(breakdown: list[dict], picks: list[PickRow]) -> list[dict]:
@@ -261,7 +267,7 @@ def _with_provenance(breakdown: list[dict], picks: list[PickRow]) -> list[dict]:
                 continue
             filled = dict(pick)
             if not filled.get("sources"):
-                filled["sources"] = _sources(row)
+                filled["sources"] = row.source_list
             if "affinity" not in filled:
                 filled["affinity"] = row.affinity
             # `year` is legitimately None (a cold-start pick has no TMDB year), so presence of the
@@ -335,45 +341,12 @@ def _request_outcomes(session, tmdb_ids: set[int]) -> dict[str, dict]:
     }
 
 
-def _stored_pick(pick: dict) -> dict:
-    """A pick kept as JSON (a shared row's, or a dry run's) in the run page's shape.
-
-    Normalized on read: nothing in the database enforces `PickOut`'s shape on a JSON column, and a blob
-    missing one key would fail response validation and 500 the whole run page.
-    """
-    return {
-        "rank": pick.get("rank", 0),
-        "title": pick.get("title", ""),
-        "reason": pick.get("reason") or "",
-        # 0 when the run stored none: the SPA reads that as "no artwork to ask for".
-        "rating_key": pick.get("rating_key") or 0,
-        "seed_title": pick.get("seed_title"),
-        "sources": list(pick.get("sources") or []),
-        "affinity": pick.get("affinity", 1.0),
-        "year": pick.get("year"),
-        "rating": pick.get("rating"),
-    }
-
-
 def _run_user_picks(run: Run, run_user: RunUser, picks: list) -> list[dict]:
     """A person's picks for the run page: the picks table, or for a dry run (which writes none) the copy
     kept on the run's trace."""
     if run.dry_run:
-        return [_stored_pick(p) for p in (run_user.trace or {}).get("picks") or []]
-    return [
-        {
-            "rank": p.rank,
-            "title": p.title,
-            "reason": p.reason,
-            "rating_key": p.rating_key or 0,
-            "seed_title": p.seed_title,
-            "sources": _sources(p),
-            "affinity": p.affinity,
-            "year": p.year,
-            "rating": p.rating,
-        }
-        for p in picks
-    ]
+        return [stored_pick_dict(p) for p in (run_user.trace or {}).get("picks") or []]
+    return [run_pick_dict(p) for p in picks]
 
 
 def _has_trace(column: InstrumentedAttribute) -> ColumnElement[bool]:
@@ -397,8 +370,8 @@ def get_run(run_id: int, request: Request) -> dict:
             .filter(RunUser.run_id == run_id)
             .order_by(RunUser.user_id)
         )
-        if not run.dry_run:  # a dry run's picks are read from its trace
-            run_users = run_users.options(defer(RunUser.trace))
+        if run.dry_run:  # its picks are read from the trace, so load every one here rather than one query each
+            run_users = run_users.options(undefer(RunUser.trace))
         picks_by_user: defaultdict[int, list[PickRow]] = defaultdict(list)
         for pick in session.query(PickRow).filter_by(run_id=run_id).order_by(PickRow.rank):
             picks_by_user[pick.user_id].append(pick)
@@ -469,7 +442,6 @@ def get_run(run_id: int, request: Request) -> dict:
         ]
         stored_rows = (
             session.query(RunSharedRow, _has_trace(RunSharedRow.trace))
-            .options(defer(RunSharedRow.trace))
             .filter(RunSharedRow.run_id == run_id)
             .order_by(RunSharedRow.collection_slug)
         )
@@ -485,7 +457,7 @@ def get_run(run_id: int, request: Request) -> dict:
                 "llm_tokens_by_step": row.llm_tokens_by_step or {},
                 "exa_searches": row.exa_searches,
                 "diff": row.diff or {},
-                "picks": [_stored_pick(p) for p in (row.picks or [])],
+                "picks": [stored_pick_dict(p) for p in (row.picks or [])],
                 # A shared row's picks live on the row itself, not in `picks`, so there is nothing to
                 # join provenance from — the breakdown already carries its own per-library picks.
                 "breakdown": row.breakdown or [],
@@ -544,8 +516,9 @@ def get_run_user_trace(run_id: int, user_id: int, request: Request) -> dict:
 def get_run_shared_row_trace(run_id: int, collection_slug: str, request: Request) -> dict:
     """The full pipeline trace for one shared row in one run.
 
-    Same response model as the person trace. A shared row is built from pooled watching, so it has `gathers`
-    and no `history`. The row's title is returned as `username` and `display_name`. The body is `{}` for a
+    Same response model as the person trace. A shared row is a tally of pooled watching: it has `history`
+    (the most watched titles, each with an empty `library`) and a filled `breakdown`, and no `gathers`, since
+    nothing is searched. The row's title is returned as `username` and `display_name`. The body is `{}` for a
     run recorded before shared rows were traced.
     """
     with request.app.state.sessions() as session:

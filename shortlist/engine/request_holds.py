@@ -17,6 +17,20 @@ from shortlist.engine.models import HoldFilter, MediaType, MissingTitle
 # held title classifies as a queue note, never as a failed send.
 HOLD_REASON_PREFIX = "held by your request filter"
 
+
+def held_detail(reason: str) -> str:
+    """The note stored on a queued title that a pick holds."""
+    return f"{HOLD_REASON_PREFIX}: {reason}"
+
+
+def held_by(detail: str) -> str:
+    """The reason inside a stored note, or "" when the note is not a hold. Notes saved before 2026-12-02 join the
+    two with an em dash."""
+    if not detail.startswith(HOLD_REASON_PREFIX):
+        return ""
+    return detail.removeprefix(HOLD_REASON_PREFIX).lstrip(" :\u2014")
+
+
 # TMDB's TV genre list (`/genre/tv/list`). It is not the movie list: shows have one genre for what films
 # split in two (Action & Adventure, Sci-Fi & Fantasy, War & Politics), and Kids, News, Reality, Soap and
 # Talk exist only for shows. A movie genre id on a show's picks would match nothing, ever.

@@ -131,7 +131,7 @@ describe("StepConnect", () => {
   it("renders a probe result's libraries (numeric keys) and links using its fields", async () => {
     // plexapi casts a Plex section's key to an int, and the probe passes it through unstringified —
     // `key: 1`, not `key: "1"`. Nothing rendered a resolved ProbeResult before this test; it's the
-    // regression guard for that shape (types.ts's LibrarySection used to claim `key: string`).
+    // regression guard for that shape (a hand-written type used to claim `key: string`).
     getServers.mockResolvedValue([
       serverWith([{ uri: UNREACHABLE, local: true, relay: false, ok: true }]),
     ]);

@@ -27,9 +27,10 @@ from shortlist.engine.clients.plextv import PlexTvClient, PlexTvUser
 from shortlist.engine.clients.tautulli import TautulliClient
 from shortlist.engine.models import UserType
 from shortlist.server.db.adapters import unique_slug
-from shortlist.server.db.models import Server, User
+from shortlist.server.db.models import User
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.linked_server import linked_server
 from shortlist.server.services.setup_probe import plextv_account
 from shortlist.server.settings_store import SettingsStore
 
@@ -466,7 +467,7 @@ async def sync_users_from_state(state: Any) -> dict:
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
         token = store.get("plex.token")
-        server = session.query(Server).first()
+        server = linked_server(session)
     if not token or server is None:
         raise PlexNotConnected("Plex is not connected yet")
     machine_id = server.machine_id

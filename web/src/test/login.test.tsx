@@ -8,14 +8,15 @@ import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import { LoginPage } from "@/pages/login";
 
-const { getSession, startSsoLogin } = vi.hoisted(() => ({
+const { getSession, getSetupState, startSsoLogin } = vi.hoisted(() => ({
   getSession: vi.fn(),
+  getSetupState: vi.fn(),
   startSsoLogin: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
-  return { ...actual, api: { getSession, startSsoLogin } };
+  return { ...actual, api: { getSession, getSetupState, startSsoLogin } };
 });
 
 const assign = vi.fn();
@@ -88,5 +89,18 @@ describe("LoginPage single sign-on", () => {
 
     await screen.findByRole("button", { name: "Sign in with authentik" });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+describe("LoginPage when the setup state cannot be read", () => {
+  it("says so and tries again, instead of sending a signed-in owner to setup", async () => {
+    getSession.mockResolvedValue({ authenticated: true, login_required: true, sso_name: null });
+    getSetupState.mockRejectedValue(new ApiError(500, "The server said no."));
+    renderPage();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The server said no.");
+    await userEvent.click(screen.getByRole("button", { name: /try again/i }));
+
+    await waitFor(() => expect(getSetupState).toHaveBeenCalledTimes(2));
   });
 });

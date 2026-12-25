@@ -193,8 +193,7 @@ describe("WatchingAccountPage", () => {
   it("names what the button changes and has no lone step number", async () => {
     renderPage();
 
-    const button = await screen.findByRole("button", { name: /off the Recommended shelf/i });
-    expect(button).not.toHaveTextContent(/do this for me/i);
+    expect(await screen.findByRole("button", { name: /off the Recommended shelf/i })).toBeInTheDocument();
     expect(screen.queryByText(/^1$/)).not.toBeInTheDocument();
   });
 

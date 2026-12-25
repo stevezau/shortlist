@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { userState } from "@/lib/user-state";
-import type { User } from "@/lib/types";
+import { makeUser } from "@/test/user-fixtures";
 
-const user = (patch: Partial<User>) =>
-  ({ enabled: true, restricted: false, restriction_profile: "", prefs: {}, ...patch }) as User;
 
 describe("userState", () => {
   it.each([
@@ -19,6 +17,6 @@ describe("userState", () => {
     // The engine still builds rows for a profile on an account plex.tv does not report restricted.
     ["a profile on an unrestricted account", { restriction_profile: "older_kid" }, "on"],
   ])("%s", (_name, patch, state) => {
-    expect(userState(user(patch))).toBe(state);
+    expect(userState(makeUser(patch))).toBe(state);
   });
 });
