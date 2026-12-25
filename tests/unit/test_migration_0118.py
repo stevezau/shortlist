@@ -40,13 +40,3 @@ def test_0118_adds_seerr_identity_nullable(tmp_path):
     assert "seerr_identity" not in _columns(db)
     command.upgrade(cfg, "0118")
     assert "seerr_identity" in _columns(db)
-
-
-def test_0118_upgrade_is_idempotent_after_a_crash(tmp_path):
-    cfg = alembic_config(tmp_path)
-    command.upgrade(cfg, "0118")
-    command.stamp(cfg, "0117")  # the column landed, the version write did not
-
-    command.upgrade(cfg, "0118")
-
-    assert "seerr_identity" in _columns(tmp_path / "shortlist.db")

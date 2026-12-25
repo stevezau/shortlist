@@ -318,12 +318,17 @@ def test_current_snapshot_outlives_run_retention(sessions):
         assert current_pick_ids(session) == before
 
 
-def test_pick_ids_are_validated_against_person_and_title(sessions):
+@pytest.mark.parametrize(
+    ("field", "other"),
+    [("user_id", 2), ("collection_slug", "other"), ("section_key", "2"), ("tmdb_id", 11), ("media_type", "show")],
+)
+def test_pick_ids_are_validated_against_every_identity_field(sessions, field, other):
     deliver(sessions, [10], at=NOW - timedelta(hours=1))
     with sessions() as session:
         row = session.query(RowDeliverySnapshot).one()
         pick = session.query(PickRow).one()
-        pick.user_id = 2
+        assert current_pick_ids(session) == {1: {pick.id}}
+        setattr(pick, field, other)
         session.commit()
         assert row.picks[0]["pick_id"] == pick.id
         assert current_pick_ids(session) == {}

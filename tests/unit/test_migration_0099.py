@@ -36,6 +36,7 @@ class TestExploreOverTime0099:
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
             before = con.execute("SELECT id, slug, name FROM collections").fetchall()
         assert before
+        assert not set(_collection_columns(tmp_path)) & _NEW
 
         run_migrations(tmp_path)
 
