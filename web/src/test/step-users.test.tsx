@@ -155,7 +155,7 @@ describe("StepUsers — reasons and the quiet header", () => {
   it("gives every switched-off person a reason and drops the empty History column", async () => {
     getUsers.mockResolvedValue([
       { ...SARAH, enabled: true },
-      { ...SARAH, id: 5, username: "kid", slug: "kid", restricted: true, enabled: false },
+      { ...SARAH, id: 5, username: "kid", slug: "kid", restricted: true, restriction_profile: "teen", enabled: false },
       { ...SARAH, id: 6, username: "steve", slug: "steve", user_type: "owner", enabled: false },
       { ...SARAH, id: 7, username: "jess", slug: "jess", enabled: false },
     ]);
@@ -166,6 +166,14 @@ describe("StepUsers — reasons and the quiet header", () => {
     expect(screen.getByText(/Off: no row/)).toBeInTheDocument();
     expect(screen.queryByText("History")).not.toBeInTheDocument();
     expect(screen.queryByText("unknown yet")).not.toBeInTheDocument();
+  });
+
+  it("does not blame a restriction profile the account does not have", async () => {
+    getUsers.mockResolvedValue([{ ...SARAH, restricted: true, restriction_profile: "", enabled: false }]);
+    renderStep();
+
+    expect(await screen.findByText("Off: no row.")).toBeInTheDocument();
+    expect(screen.queryByText(/Has a Plex restriction profile/)).not.toBeInTheDocument();
   });
 });
 
