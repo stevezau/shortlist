@@ -3,6 +3,7 @@
 import logging
 import sys
 import traceback
+from contextlib import suppress
 from typing import Literal, get_args
 
 from loguru import logger
@@ -17,6 +18,9 @@ LOG_LEVELS: tuple[LogLevel, ...] = get_args(LogLevel)
 # Remember the file sink between reconfigurations so a live level change (settings PUT) can rebuild
 # the stderr sink without losing — or duplicating — the rotating debug file.
 _log_file: str | None = None
+# The sinks `configure_logging` added. A reconfigure replaces only these: a run captures its own warnings through
+# a sink that has to survive a level change.
+_sink_ids: list[int] = []
 
 # The stdlib→loguru bridge is installed once (not per reconfigure) so a live level change can't
 # stack duplicate root handlers.
@@ -104,10 +108,16 @@ def configure_logging(level: str = "INFO", log_file: str | None = None) -> None:
     global _log_file
     if log_file is not None:
         _log_file = log_file
-    logger.remove()
-    logger.add(sys.stderr, level=normalize_level(level), format=_masked_format, backtrace=False, diagnose=False)
+    # 0 is loguru's own default stderr sink, which would otherwise print every line a second time, unmasked.
+    for sink_id in (0, *_sink_ids):
+        with suppress(ValueError):  # already gone
+            logger.remove(sink_id)
+    _sink_ids.clear()
+    _sink_ids.append(
+        logger.add(sys.stderr, level=normalize_level(level), format=_masked_format, backtrace=False, diagnose=False)
+    )
     if _log_file:
-        logger.add(
+        file_sink = logger.add(
             _log_file,
             level="DEBUG",
             format=_masked_format,
@@ -116,4 +126,5 @@ def configure_logging(level: str = "INFO", log_file: str | None = None) -> None:
             backtrace=False,
             diagnose=False,
         )
+        _sink_ids.append(file_sink)
     _bridge_stdlib_logging()
