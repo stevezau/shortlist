@@ -33,7 +33,8 @@ export function SeasonFilmCount({
     );
   }
   if (preview.isError) {
-    return <SeasonPreviewError compact error={preview.error} onRetry={() => void preview.refetch()} />;
+    const retry = () => void preview.refetch();
+    return <SeasonPreviewError compact titles={titleNoun(row.media, 2)} error={preview.error} onRetry={retry} />;
   }
 
   const { total } = preview.data;

@@ -4,6 +4,7 @@ import { badgeVariants } from "@/components/ui/badge";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { useLibrarySearch } from "@/lib/queries";
 import { MAX_PICKS } from "@/lib/season-draft";
+import { titleNoun, type SeasonRow } from "@/lib/season-verdict";
 import type { SeasonPick } from "@/lib/types";
 
 import { ChosenItem, SearchResultRow, SeasonSearch } from "./season-search";
@@ -22,10 +23,14 @@ const samePick = (a: Pick<SeasonPick, "tmdb_id" | "media_type">, b: Pick<SeasonP
 export function SeasonPicksPicker({
   picks,
   onChange,
+  media = "movie",
 }: {
   picks: SeasonPick[];
   onChange: (picks: SeasonPick[]) => void;
+  /** The row's kind of title, for the words. */
+  media?: SeasonRow["media"];
 }) {
+  const titles = titleNoun(media, 2);
   const headingId = useId();
   const [query, setQuery] = useState("");
   const searchBox = useRef<HTMLInputElement>(null);
@@ -40,7 +45,7 @@ export function SeasonPicksPicker({
           Picked by hand
         </h4>
         <p className="text-sm text-muted-foreground">
-          Hand-picked films are always used.
+          Hand-picked {titles} are always used.
         </p>
       </div>
 
@@ -84,9 +89,9 @@ export function SeasonPicksPicker({
       {full && <p className="text-sm text-muted-foreground">That’s the most a season can pick by hand ({MAX_PICKS}).</p>}
 
       {picks.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No films picked yet.</p>
+        <p className="text-sm text-muted-foreground">No {titles} picked yet.</p>
       ) : (
-        <ul aria-label="Picked films" className="flex flex-wrap gap-1.5">
+        <ul aria-label={`Picked ${titles}`} className="flex flex-wrap gap-1.5">
           {picks.map((pick) => (
             <ChosenItem
               key={`${pick.media_type}/${pick.tmdb_id}`}

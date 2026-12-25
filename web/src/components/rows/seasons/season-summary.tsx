@@ -113,7 +113,7 @@ function SummaryBody({ preview, row }: { preview: UseQueryResult<CountedPreview>
     );
   }
   if (preview.isError) {
-    return <SeasonPreviewError error={preview.error} onRetry={() => void preview.refetch()} />;
+    return <SeasonPreviewError titles={titles} error={preview.error} onRetry={() => void preview.refetch()} />;
   }
 
   const data = preview.data;
