@@ -30,6 +30,7 @@ from shortlist.server.services.row_changes import (
     RENAME,
     VISIBILITY,
     PlannedWork,
+    RowChange,
     plan_row_changes,
 )
 from shortlist.server.services.row_editing import (
@@ -206,20 +207,43 @@ def create_row_in_session(session: Session, secrets, body) -> Collection:
     return collection
 
 
-def update_row_in_session(
-    session: Session,
-    secrets,
-    collection_id: int,
-    values: dict,
-    *,
-    library_sections: list | None = None,
-    apply: bool = True,
-) -> tuple[Collection, list[dict], dict]:
-    """Validate and patch one row, returning its ordered durable steps.
+@dataclass(frozen=True)
+class RowEdit:
+    """A checked edit of one row, ready to be applied or only previewed."""
 
-    ``library_sections`` is an externally read snapshot supplied before this
-    transaction.  A narrowing that cannot be resolved from such a snapshot is
-    refused rather than guessing which Plex collections may be deleted.
+    collection: Collection
+    #: The row as it will be: the stored values with the edit laid over them.
+    body: CollectionIn
+    sent: set[str]
+    #: The row as it reads now, as the API renders it.
+    current: dict
+
+
+@dataclass(frozen=True)
+class AppliedRowEdit:
+    """What a row edit changed, or would change."""
+
+    collection: Collection
+    #: The durable work the edit owes Plex, in the order it must run.
+    steps: list[dict]
+    diff: dict
+    change: RowChange
+
+
+def prepare_row_edit(session: Session, secrets, collection_id: int, values: dict) -> RowEdit:
+    """Lay ``values`` over one row and check the result. Reads only.
+
+    The one door every row edit comes through: the web app's PATCH, its dry run and `/rename`, and the assistant.
+
+    Args:
+        session: Open session.
+        secrets: Secret store, for the settings a default-row title comes from.
+        collection_id: The row to edit.
+        values: The fields the edit sends, by `CollectionIn` name.
+
+    Raises:
+        HTTPException: 404 for an unknown row, 422 naming what is wrong.
+        ValueError: ``values`` is empty or names a field a row does not have.
     """
     from shortlist.server.services.season_catalogue import load_catalogue
 
@@ -244,19 +268,38 @@ def update_row_in_session(
     merged.update(values)
     body = CollectionIn.model_validate(merged)
     sent = set(values)
-    validate_row_update(session, secrets, collection, body, sent, catalogue=catalogue)
+    _check_row_edit(session, secrets, collection, body, sent, catalogue=catalogue)
+    return RowEdit(collection=collection, body=body, sent=sent, current=current)
+
+
+def update_row_in_session(
+    session: Session,
+    secrets,
+    collection_id: int,
+    values: dict,
+    *,
+    library_sections: list | None = None,
+    apply: bool = True,
+) -> tuple[Collection, list[dict], dict]:
+    """Validate and patch one row for the assistant, returning its ordered durable steps.
+
+    ``library_sections`` is an externally read snapshot supplied before this
+    transaction.  A narrowing that cannot be resolved from such a snapshot is
+    refused rather than guessing which Plex collections may be deleted.
+    """
+    edit = prepare_row_edit(session, secrets, collection_id, values)
+    collection, body = edit.collection, edit.body
     narrowing = (collection.media, [str(k) for k in (collection.library_keys or [])]) != (
         body.media,
         [str(k) for k in body.library_keys],
     )
     if narrowing and library_sections is None:
         raise ValueError("library scope changed but no verified library snapshot was supplied")
-    return _apply_row_update(
-        session, secrets, collection, body, sent, library_sections=library_sections, current=current, apply=apply
-    )
+    applied = apply_row_edit(session, secrets, edit, library_sections=library_sections, apply=apply)
+    return applied.collection, applied.steps, applied.diff
 
 
-def validate_row_update(
+def _check_row_edit(
     session: Session,
     secrets,
     collection: Collection,
@@ -267,17 +310,9 @@ def validate_row_update(
 ) -> None:
     """422 for an edit the row cannot take. Reads only.
 
-    The rules of the web app's row PATCH: a rule is judged when the edit touches what it is about, and only a title
-    clash the edit ADDS is refused, so a row that is already in a bad state stays editable for anything else.
-
-    Args:
-        session: Open session.
-        secrets: Secret store, for the settings a default-row title comes from.
-        collection: The row as stored, unmodified.
-        body: The row as it will be: the stored values with the edit laid over them. Its ``seasons`` are
-            replaced by their known spelling when the edit sends them.
-        sent: The fields the edit sends.
-        catalogue: The season catalogue.
+    A rule is judged when the edit touches what it is about, and only a title clash the edit ADDS is refused, so a
+    row that is already in a bad state stays editable for anything else. ``body.seasons`` is replaced by its known
+    spelling when the edit sends it.
 
     Raises:
         HTTPException: 422 naming what is wrong.
@@ -295,7 +330,8 @@ def validate_row_update(
     validate_row(body)
     if "seasons" in sent:
         body.seasons = known_seasons(body.seasons, catalogue=catalogue)
-    validate_anchor_rows(session, body, editing_slug=collection.slug)
+    if "hub_anchor" in sent:
+        validate_anchor_rows(session, body, editing_slug=collection.slug)
     is_default = collection.slug == DEFAULT_SLUG
     if is_default and "theme_id" in sent and body.theme_id is not None:
         raise HTTPException(
@@ -383,15 +419,20 @@ def validate_row_update(
     # Only when a title actually moves: the editor re-sends `name` on every save. The default row's name columns
     # are not its title (that is the global setting, checked below), but its fallback is a per-row column.
     if "fallback_name" in sent or (not is_default and sent & {"name", "name_template"}):
-        merged = merged_template(collection, body, sent)
+        if is_default:
+            worn = row_template(session, collection.slug, secrets)
+            proposed = (body.name.strip() or worn) if "name" in sent else worn
+        else:
+            worn = collection.name_template or collection.name
+            proposed = merged_template(collection, body, sent)
         fallback = body.fallback_name or ""
         # A `{theme}` template keys on "" until filled, so compare the titles the row wears before and after,
         # each with its own theme filled in.
-        before_title = fill_theme(collection.name_template or collection.name, theme_of(session, collection))
-        if title_key(fill_theme(merged, spec)) != title_key(before_title) or title_key(fallback) != title_key(
+        before_title = fill_theme(worn, theme_of(session, collection))
+        if title_key(fill_theme(proposed, spec)) != title_key(before_title) or title_key(fallback) != title_key(
             collection.fallback_name or ""
         ):
-            check_title(merged, build=body.build, fallback_name=fallback)
+            check_title(proposed, build=body.build, fallback_name=fallback)
     if not is_default:
         template = merged_template(collection, body, sent)
         # A season newly ticked gives a `{season}` row a title it never wore (#137), and a theme newly set does
@@ -432,46 +473,19 @@ def validate_row_update(
         validate_audience_ids(session, body)
 
 
-def apply_prevalidated_row_update_in_session(
+def apply_row_edit(
     session: Session,
     secrets,
-    collection_id: int,
-    body,
-    sent: set[str],
+    edit: RowEdit,
     *,
     library_sections: list | None = None,
-    actor: dict | None = None,
-) -> tuple[Collection, list[dict], dict]:
-    """Apply a REST-validated patch without repeating changed-field collision checks."""
-    from shortlist.server.services.season_catalogue import load_catalogue
-
-    collection = session.get(Collection, collection_id)
-    if collection is None:
-        raise HTTPException(status_code=404, detail="collection not found")
-    current = serialize_row(session, collection, catalogue=load_catalogue(session))
-    return _apply_row_update(
-        session, secrets, collection, body, sent, library_sections=library_sections, current=current, actor=actor
-    )
-
-
-def _apply_row_update(
-    session: Session,
-    secrets,
-    collection: Collection,
-    body: CollectionIn,
-    sent: set[str],
-    *,
-    library_sections: list | None,
-    current: dict,
     apply: bool = True,
     actor: dict | None = None,
-) -> tuple[Collection, list[dict], dict]:
-    """Write a validated edit (or only project it, when ``apply`` is false) and plan what it owes Plex.
-
-    ``body`` may hold the whole row or only the edit: nothing outside ``sent`` is read from it.
-    """
+) -> AppliedRowEdit:
+    """Write a checked edit (or only project it, when ``apply`` is false) and plan what it owes Plex."""
     from shortlist.server.settings_store import SettingsStore
 
+    collection, body, sent = edit.collection, edit.body, edit.sent
     before = row_snapshot(session, collection)
     is_default = collection.slug == DEFAULT_SLUG
     touching_name = before["build"] == "per_person" and not is_default and bool(sent & {"name", "name_template"})
@@ -515,17 +529,13 @@ def _apply_row_update(
         template_after=template_after,
         defer_rename=body.defer_rename,
     )
-    steps, diff = _row_effects(change, sent, library_sections, current, body.model_dump(mode="json"))
-    return collection, steps, diff
+    steps, diff = _row_effects(change, sent, library_sections, edit.current, body.model_dump(mode="json"))
+    return AppliedRowEdit(collection=collection, steps=steps, diff=diff, change=change)
 
 
 def _row_effects(change, sent: set[str], library_sections: list | None, current: dict, after_values: dict):
-    """The durable steps and the field diff for one row edit.
-
-    Shared by the preview, the REST-validated apply and the full apply so the three can never plan
-    different effects for one change: a step one path forgets is a visibility change that never reaches
-    Plex (jobs-and-runs-design.md, "Mutation audit").
-    """
+    """The durable steps and the field diff for one row edit, the same for a preview as for a save: a step one
+    of them forgets is a visibility change that never reaches Plex (jobs-and-runs-design.md, "Mutation audit")."""
 
     def stranded() -> set[str] | None:
         return stranded_sections(
@@ -587,6 +597,21 @@ def _forget_anchor_row(session: Session, gone: str) -> tuple[str, ...]:
     return changed
 
 
+def row_delete_steps(slug: str, *, build: str, template: str) -> list[dict]:
+    """The work deleting a row owes Plex, in the order it must run.
+
+    ``template`` is read while the row still exists: afterwards nothing can resolve the titles its collections
+    were built under.
+    """
+    steps = [reconcile_step(slug, build=build, scope="collection.delete", template=template)]
+    if build == "shared":
+        # The shared label is no longer declared, so every account's excludes must be recomputed after the
+        # removal and before any later visibility-increasing work.
+        steps.append(privacy_sync_step(f"row '{slug}' was deleted"))
+    steps.append(schedule_rebuild_step())
+    return steps
+
+
 def delete_row_in_session(session: Session, collection_id: int, *, template: str = "") -> DeletedRow:
     """Delete one row and its local dependants, leaving commit/effects to the caller."""
     collection = session.get(Collection, collection_id)
@@ -610,13 +635,16 @@ def delete_row_in_session(session: Session, collection_id: int, *, template: str
 
 
 __all__ = [
+    "AppliedRowEdit",
     "DeletedRow",
-    "apply_prevalidated_row_update_in_session",
+    "RowEdit",
+    "apply_row_edit",
     "create_row_in_session",
     "delete_row_in_session",
+    "prepare_row_edit",
+    "row_delete_steps",
     "set_ai_paused_in_session",
     "steps_for_row_plan",
     "update_row_in_session",
     "validate_create_row_in_session",
-    "validate_row_update",
 ]
