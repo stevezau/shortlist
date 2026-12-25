@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session, defer
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE
 from shortlist.engine.timestamps import as_utc
-from shortlist.server.api.offload import MAX_SEARCH_CHARS, service_error_detail
+from shortlist.server.api.offload import MAX_SEARCH_CHARS, off_loop, service_error_detail
 from shortlist.server.api.schemas_users import BlockSeedBody, UserPatch, UserPrefs
 from shortlist.server.api.serializers import UserOut, UserPickOut, pick_dict, user_dict
 from shortlist.server.auth import require_owner
@@ -519,14 +519,7 @@ async def search_titles(
     if tmdb is None:
         raise HTTPException(status_code=503, detail="TMDB is not configured. Add an API key in Settings.")
 
-    def lookup():
-        return tmdb.search(query, media_type)
-
-    try:
-        found = await asyncio.get_running_loop().run_in_executor(None, lookup)
-    except Exception as e:
-        logger.warning("TMDB title search failed ({})", type(e).__name__)
-        raise HTTPException(status_code=502, detail=redact(f"{type(e).__name__}: {e}")) from e
+    found = await off_loop(lambda: tmdb.search(query, media_type), "TMDB title search")
     if not found:
         return []
     date = found.get("release_date") or found.get("first_air_date") or ""
@@ -662,12 +655,7 @@ async def user_history(user_id: int, request: Request, limit: int = Query(25, ge
     def fetch():
         return request.app.state.run_service.user_history(user_id, limit=limit)
 
-    try:
-        rows = await asyncio.get_running_loop().run_in_executor(None, fetch)
-    except Exception as e:
-        # A PMS or plex.tv error can carry a tokened URL — redact before it reaches the response (rule 9).
-        logger.warning("user-history fetch failed for user {} ({})", user_id, type(e).__name__)
-        raise HTTPException(status_code=502, detail=redact(f"{type(e).__name__}: {e}")) from e
+    rows = await off_loop(fetch, f"watch history for user {user_id}")
     if rows is None:
         raise HTTPException(status_code=404, detail="user not found")
     return rows
@@ -702,22 +690,19 @@ async def user_history_mix(user_id: int, request: Request, collection_id: int = 
 
     def build() -> dict:
         with state.sessions() as session:
-            return row_history_mix(
-                session,
-                state.secrets,
-                profile_for=state.run_service.profile_with_history,
-                user_id=user_id,
-                collection_id=collection_id,
-            )
+            try:
+                return row_history_mix(
+                    session,
+                    state.secrets,
+                    profile_for=state.run_service.profile_with_history,
+                    user_id=user_id,
+                    collection_id=collection_id,
+                )
+            except NotFoundError as e:
+                # Turned into the 404 in here: `off_loop` would read it as our own bug.
+                raise HTTPException(status_code=404, detail=str(e)) from None
 
-    try:
-        return await asyncio.get_running_loop().run_in_executor(None, build)
-    except NotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e)) from None
-    except Exception as e:
-        # A PMS error can carry a tokened URL — redact before it reaches the response (rule 9).
-        logger.warning("history-mix fetch failed for user {} ({})", user_id, type(e).__name__)
-        raise HTTPException(status_code=502, detail=redact(f"{type(e).__name__}: {e}")) from e
+    return await off_loop(build, f"history mix for user {user_id}")
 
 
 @router.get("/{user_id}/watched", response_model=WatchedPageOut)
