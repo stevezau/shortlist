@@ -50,6 +50,7 @@ import {
   WATCHED_PCT_DEFAULT,
 } from "@/lib/constants";
 import { mixModeLine } from "@/lib/history-mix";
+import { useSettingDefaults } from "@/lib/queries";
 import { hasTrakt, SOURCES } from "@/lib/sources";
 import type { Settings, WebPromptPreview } from "@/lib/types";
 
@@ -285,16 +286,20 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
     label: (count) => `${count} watches`,
     reset: setRecentCount,
   });
-  const mFavourites = mark("recommendations.favourite_count", favouriteCount, {
-    fromDefault: Number,
-    label: (count) => `${count} favourites`,
-    reset: setFavouriteCount,
-  });
-  const mOlder = mark("recommendations.older_count", olderCount, {
-    fromDefault: Number,
-    label: (count) => `${count} older watches`,
-    reset: setOlderCount,
-  });
+  // One control for two settings, so one mark: its reset has to put both halves back together.
+  const olderDefault = Number(useSettingDefaults().data?.["recommendations.older_count"]);
+  const mHistoryMix = mark(
+    "recommendations.favourite_count",
+    { favourites: favouriteCount, older: olderCount },
+    {
+      fromDefault: (raw) => ({ favourites: Number(raw), older: olderDefault }),
+      label: (mix) => `${mix.favourites} favourites, ${mix.older} older watches`,
+      reset: (mix) => {
+        setFavouriteCount(mix.favourites);
+        setOlderCount(mix.older);
+      },
+    },
+  );
   const mLookback = mark("recommendations.older_lookback_years", olderLookback, {
     fromDefault: Number,
     label: (years) => LOOKBACK_LABELS[years] ?? `${years} years`,
@@ -324,17 +329,31 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
     label: (source) => RATING_LABELS[source],
     reset: setRatingSource,
   });
-  useReportModifiedCount("sources", countModified([mSources]));
-  useReportModifiedCount(
-    "refresh",
-    countModified([mRefresh, mWatched, mRecency, mIdle, mMaxSeeds, mRecentCount, mFavourites, mOlder, mLookback, mRatings, mDislike, mMinHistory, mColdStart, mRatingSource]),
-  );
+  // Each count is shown twice, on the section's heading and in the jump list.
+  const sourcesModified = countModified([mSources]);
+  const refreshModified = countModified([
+    mRefresh,
+    mWatched,
+    mRecency,
+    mIdle,
+    mMaxSeeds,
+    mRecentCount,
+    mHistoryMix,
+    mLookback,
+    mRatings,
+    mDislike,
+    mMinHistory,
+    mColdStart,
+    mRatingSource,
+  ]);
+  useReportModifiedCount("sources", sourcesModified);
+  useReportModifiedCount("refresh", refreshModified);
 
   return (
     <>
       <SettingsSection
         id="sources"
-        modifiedCount={countModified([mSources])}
+        modifiedCount={sourcesModified}
         title="Title sources"
         description="Where candidate titles come from. Each row can override these."
       >
@@ -362,7 +381,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
 
       <SettingsSection
         id="refresh"
-        modifiedCount={countModified([mRefresh, mWatched, mRecency, mIdle, mMaxSeeds, mRecentCount, mFavourites, mOlder, mLookback, mRatings, mDislike, mMinHistory, mColdStart, mRatingSource])}
+        modifiedCount={refreshModified}
         title="Refresh & variety" description="When a row changes, and how much of it may be familiar."
       >
         <SettingsPanel>
@@ -447,10 +466,10 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
               <div id="history-mix" className="space-y-2 pt-2">
                 <p className="text-sm font-medium">
                   {HISTORY_MIX_LABEL}
-                  <ModifiedBadge modified={mFavourites ?? mOlder} />
+                  <ModifiedBadge modified={mHistoryMix} />
                 </p>
                 <p className="text-sm text-muted-foreground">{HISTORY_MIX_HELP}</p>
-                <ModifiedDefault modified={mFavourites ?? mOlder} name={HISTORY_MIX_LABEL} />
+                <ModifiedDefault modified={mHistoryMix} name={HISTORY_MIX_LABEL} />
                 <HistoryMixField
                   label=""
                   value={{ favourites: favouriteCount, older: olderCount }}

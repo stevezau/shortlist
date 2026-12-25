@@ -7,15 +7,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RecommendationsSection } from "@/components/settings/recommendations-section";
 import type { Settings } from "@/lib/types";
 
-const { putSettings, previewWebPrompt } = vi.hoisted(() => ({
+const { putSettings, previewWebPrompt, getSettingDefaults } = vi.hoisted(() => ({
+  // Never answers unless a test says otherwise: these render with no defaults loaded.
+  getSettingDefaults: vi.fn((): Promise<Settings> => new Promise(() => {})),
   putSettings: vi.fn((values: Settings) => Promise.resolve(values)),
   previewWebPrompt: vi.fn(),
 }));
 
 vi.mock("@/lib/api", () => ({
   apiErrorMessage: (_error: unknown, fallback: string) => fallback,
-  // Never answers: these tests render with no defaults loaded, as they did before the call was mocked.
-  api: { putSettings, previewWebPrompt, testConnection: vi.fn(), getSettingDefaults: () => new Promise(() => {}) },
+  api: { putSettings, previewWebPrompt, testConnection: vi.fn(), getSettingDefaults },
 }));
 
 function renderSection(settings: Settings, expand = true) {
@@ -496,5 +497,31 @@ describe("RecommendationsSection", () => {
   it("does not fetch the built-in instructions while web search is off", () => {
     renderSection({ "llm_web.instructions": "", "candidates.sources": ["tmdb_similar"] });
     expect(previewWebPrompt).not.toHaveBeenCalled();
+  });
+});
+
+describe("RecommendationsSection history mix reset", () => {
+  beforeEach(() => {
+    putSettings.mockClear();
+    previewWebPrompt.mockResolvedValue({ backend: "native", system: "", builtin_guidance: "", inert: false });
+    getSettingDefaults.mockResolvedValue({
+      "recommendations.favourite_count": 6,
+      "recommendations.older_count": 2,
+    });
+  });
+
+  it("puts both halves back with one press, and counts the control once", async () => {
+    renderSection({ "recommendations.favourite_count": 9, "recommendations.older_count": 5 });
+
+    expect(await screen.findByText("· 1 modified")).toBeInTheDocument();
+    expect(screen.getByText(/default: 6 favourites, 2 older watches/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Reset .* to default$/ }));
+
+    await waitFor(() =>
+      expect(putSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ "recommendations.favourite_count": 6, "recommendations.older_count": 2 }),
+      ),
+    );
+    expect(screen.queryByText("Modified")).not.toBeInTheDocument();
   });
 });
