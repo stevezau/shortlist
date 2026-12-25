@@ -7,7 +7,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { UserRowsSection } from "@/components/user-detail/user-row-card";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
-import type { RowOverridePatch, User, UserRow } from "@/lib/types";
+import type { RowOverridePatch, User } from "@/lib/types";
+import { userRow as row } from "@/test/user-detail-fixtures";
 import { makeUser } from "@/test/user-fixtures";
 
 const { getUserRows, setUserRowOverride, getHistoryMix, blockSeed, unblockSeed, getSettings } = vi.hoisted(() => ({
@@ -39,31 +40,6 @@ vi.mock("@/lib/api", async (importOriginal) => {
 });
 
 const USER: User = makeUser({ id: 7, history_depth: 40 });
-
-function row(patch: Partial<UserRow> = {}): UserRow {
-  return {
-    collection_id: 3,
-    slug: "picked",
-    name: "Picked for You",
-    media: "both",
-    library: "",
-    section_key: "",
-    size: 15,
-    recent_count: 10,
-    favourite_count: 0,
-    older_count: 0,
-    is_default: true,
-    muted: false,
-    override: {
-      row_size: null,
-      recent_count: null,
-      favourite_count: null,
-      older_count: null,
-    },
-    picks: [],
-    ...patch,
-  };
-}
 
 function renderSection() {
   const client = new QueryClient({
