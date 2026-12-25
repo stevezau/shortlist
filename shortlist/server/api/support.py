@@ -42,7 +42,7 @@ from sqlalchemy.orm import defer
 import shortlist
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.plex_pms import watched_page_request
-from shortlist.engine.models import SHARED_LABEL_PREFIX, EngineConfig, RowSpec
+from shortlist.engine.models import EngineConfig, RowSpec, is_shared_label
 from shortlist.engine.rows import effective_idle_hold_days, effective_refresh_days, follows_a_watch
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.api.offload import MAX_SEARCH_CHARS
@@ -2420,13 +2420,11 @@ def surfaces(request: Request) -> dict:
             error = _fail(e)
         _audit(session, "surfaces", {"rows": len(rows)})
 
-    shared_prefix = SHARED_LABEL_PREFIX.lower()
-
     def is_someone_elses(row: dict) -> bool:
         """A per-person row belonging to anyone but the owner. A SHARED row is public and may sit on
         the owner's Home legitimately, so it is not a violation."""
         label = (row.get("label") or "").lower()
-        if owner_label is None or not label or label.startswith(shared_prefix):
+        if owner_label is None or not label or is_shared_label(label):
             return False
         return label != owner_label
 

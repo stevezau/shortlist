@@ -102,7 +102,7 @@ def _watch_ctx(fetch_section, *, fetch=lambda p, **k: [], plex=None):
     """The parts of an EngineContext the watch sync reads. The default server holds the ids the fake watches use."""
     return SimpleNamespace(
         plex=plex or _plex_holding(1, 2, 7, 42),
-        history_source=SimpleNamespace(fetch=fetch, fetch_section=fetch_section),
+        history_source=SimpleNamespace(fetch=fetch, fetch_section=fetch_section, log_unmatched_summary=lambda: None),
         config=SimpleNamespace(),
     )
 
@@ -1541,6 +1541,7 @@ class TestSyncWatched:
                     )
                 ],
                 covers_window=True,
+                dropped_keys=frozenset(),
             )
 
         plex.watched_titles.side_effect = read
@@ -1595,6 +1596,7 @@ class TestSyncWatched:
                 sections=lambda: [SimpleNamespace(key="7", type="show"), SimpleNamespace(key="8", type="movie")]
             ),
             history_source=SimpleNamespace(
+                log_unmatched_summary=lambda: None,
                 fetch_section=fetch_section,
                 episode_dates=lambda p, section, keys: seen.append((p.slug, section.key, set(keys))) or {},
                 fetch=lambda p, **k: [],
@@ -1659,7 +1661,9 @@ class TestSyncWatched:
                     SimpleNamespace(key="12", type="show"),
                 ]
             ),
-            history_source=SimpleNamespace(fetch=complete_read, fetch_section=read_section),
+            history_source=SimpleNamespace(
+                fetch=complete_read, fetch_section=read_section, log_unmatched_summary=lambda: None
+            ),
             config=SimpleNamespace(),
         )
 
@@ -1887,7 +1891,7 @@ class TestSyncWatched:
             UserProfile(username=f"u{i}", plex_account_id=i, user_type=UserType.SHARED, slug=f"u{i}") for i in range(3)
         ]
         fake_ctx = SimpleNamespace(
-            history_source=SimpleNamespace(fetch=lambda p, **k: []),
+            history_source=SimpleNamespace(fetch=lambda p, **k: [], log_unmatched_summary=lambda: None),
             config=SimpleNamespace(),
         )
         monkeypatch.setattr(service, "build_context", lambda **k: fake_ctx)

@@ -45,6 +45,11 @@ def is_group_label(value: str) -> bool:
     return unquote(value).casefold().startswith(f"{GROUP_LABEL_PREFIX}_")
 
 
+def is_shared_label(value: str) -> bool:
+    """A shared row's label, however it was encoded or cased."""
+    return unquote(value).casefold().startswith(SHARED_LABEL_PREFIX.casefold())
+
+
 #: Seconds a share-filter write must trail the previous one for the PMS to be pushed a notice and apply it. A
 #: narrowing written 8, 15, 25 and 40 s after the previous write all applied; the losses were at 4 s, so 30 is
 #: generous and is paid once per pass (`filter_flush`).

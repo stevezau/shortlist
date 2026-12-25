@@ -78,7 +78,7 @@ def _trailer_only_titles(ctx: EngineContext, sections: list) -> dict[tuple[int, 
     candidates: dict[tuple[int, MediaType], str] = {}
     real_copies: set[tuple[int, MediaType]] = set()
     for section in sections:
-        index = ctx.section_index.get(section.key)
+        index = ctx.section_index.get(str(section.key))
         if not index:
             continue
         kind = section_kind(section)

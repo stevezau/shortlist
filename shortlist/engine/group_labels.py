@@ -29,6 +29,7 @@ from shortlist.engine.models import (
     UserProfile,
     UserType,
     is_group_label,
+    is_shared_label,
 )
 from shortlist.engine.privacy import (
     RESTRICTED_FILTER_FIELDS,
@@ -39,7 +40,6 @@ from shortlist.engine.privacy import (
     expected_verified_code,
     group_excludes,
     has_allow_list,
-    is_shared_label,
     merge_label_excludes,
     plan_trim,
     put_filters,

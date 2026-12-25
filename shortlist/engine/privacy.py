@@ -49,6 +49,7 @@ from shortlist.engine.models import (
     UserProfile,
     UserType,
     is_group_label,
+    is_shared_label,
 )
 
 if TYPE_CHECKING:
@@ -363,11 +364,6 @@ def is_ours(value: str, label_prefix: str) -> bool:
     label and every foreign label that merely starts with the word (plex-safety rule 4). Group labels are
     ours too, though their prefix is not `shortlist_`."""
     return unquote(value).lower().startswith(f"{label_prefix}_".lower()) or is_group_label(value)
-
-
-def is_shared_label(value: str) -> bool:
-    """A shared row's label, however it was encoded or cased."""
-    return unquote(value).casefold().startswith(SHARED_LABEL_PREFIX.casefold())
 
 
 def _enforced_exclude_values(conditions: list[FilterCondition]) -> list[str]:

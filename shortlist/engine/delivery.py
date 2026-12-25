@@ -29,7 +29,6 @@ from shortlist.engine.marker import MARKER_LENGTH, has_marker, log_title, marker
 from shortlist.engine.models import (
     LABEL_PREFIX,
     PLEX_SORTS,
-    SHARED_LABEL_PREFIX,
     SHARED_SLUG_PREFIX,
     CollectionDiff,
     EngineConfig,
@@ -39,6 +38,7 @@ from shortlist.engine.models import (
     RowSpec,
     UserProfile,
     WrittenDetails,
+    is_shared_label,
 )
 from shortlist.engine.placeholders import (
     fill_season,
@@ -917,10 +917,10 @@ def deliver_rows(
         # Remap each pick to THIS library's ratingKey — a Plex collection can only hold its own
         # library's items. A pick this library doesn't have is skipped (delivered wherever it does
         # live). With no per-section index (legacy caller), fall back to the pick's existing key.
-        keys = idx.get(section.key)
+        keys = idx.get(str(section.key))
         # When the caller curated PER LIBRARY (section_picks), deliver this library its own list;
         # otherwise fall back to splitting the one pick list by media type (legacy/shared callers).
-        source_picks = section_picks.get(section.key, []) if section_picks is not None else by_type.get(kind, [])
+        source_picks = section_picks.get(str(section.key), []) if section_picks is not None else by_type.get(kind, [])
         this_section = [
             (replace(p, rating_key=keys[p.tmdb_id]) if keys is not None else p)
             for p in source_picks
@@ -2016,7 +2016,7 @@ def _deliver_one(
             collection,
             title=title,
             marker=marker,
-            shared=label.lower().startswith(SHARED_LABEL_PREFIX.lower()),
+            shared=is_shared_label(label),
             wants_smart=plex_sort is not None,
             dry_run=dry_run,
             who=profile.username,

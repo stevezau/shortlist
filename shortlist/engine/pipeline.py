@@ -41,7 +41,6 @@ from shortlist.engine.discover_watched import DiscoverWatched, read_discover_wat
 from shortlist.engine.marker import log_title
 from shortlist.engine.models import (
     LABEL_PREFIX,
-    SHARED_LABEL_PREFIX,
     SHARED_SLUG_PREFIX,
     CollectionDiff,
     EngineConfig,
@@ -55,6 +54,7 @@ from shortlist.engine.models import (
     UserProfile,
     UserRunReport,
     UserType,
+    is_shared_label,
 )
 from shortlist.engine.placeholders import names_a_seed
 from shortlist.engine.privacy import (
@@ -100,17 +100,6 @@ def _group_label_step(step: Callable[..., None], *args: object) -> None:
         step(*args)
     except Exception as e:
         logger.error("group labels: {} failed ({}); the run goes on without it", step.__name__, type(e).__name__)
-
-
-def _distinct_wanted(demand: dict[str, dict]) -> int:
-    """How many titles the owner is actually missing across every row.
-
-    DISTINCT, matching what `RequestReport.wanted` records when the run finishes — not a sum over
-    rows. A title two rows both want is one title the owner does not have, and the allocator already
-    charges it one slot. A sum would count it twice, and the live progress line would disagree with
-    the number the finished run records.
-    """
-    return len({key for row_demand in demand.values() for key in row_demand})
 
 
 def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | None = None) -> RunReport:
@@ -214,10 +203,8 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
         _group_label_step(group_labels.backfill_group_labels, ctx, report)
     # Every watched read of the run is over — the server's pre-fill and any the engine made itself — so
     # the history source's tally of titles dropped for want of a tmdb:// guid is complete. Said here,
-    # before anything that can end the run early. Not on the protocol: only the share-token source reads.
-    summarise_unmatched = getattr(ctx.history_source, "log_unmatched_summary", None)
-    if summarise_unmatched is not None:
-        summarise_unmatched()
+    # before anything that can end the run early.
+    ctx.history_source.log_unmatched_summary()
 
     # The hinge of the whole run: after this line every per-user card is terminal, and everything
     # that follows is server-wide. Without it the activity feed's last line is whichever person
@@ -278,7 +265,8 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
 
     # Sonarr/Radarr requests, dead LAST — after every Plex write is done.
     if requests_on:
-        emit(ctx, "Shortlist", "requesting", {"wanted": _distinct_wanted(demand)})
+        wanted = requests_mod.wanted_count(demand.values(), ctx.handled_requests)
+        emit(ctx, "Shortlist", "requesting", {"wanted": wanted})
     _request_phase(ctx, requests_on, demand, report)
 
     report.finished_at = datetime.now(UTC)
@@ -468,7 +456,7 @@ def build_indexes(
         # Every library of a deliverable type is both a recommendation source (union) and a possible
         # delivery target (its own per-section index) — a row picks which ones under library_keys.
         library_index[kind].update(index)
-        section_index[section.key] = index
+        section_index[str(section.key)] = index
     ctx.section_index = section_index
     return seed_index, library_index
 
@@ -1314,9 +1302,18 @@ def _verify_filters_enforced(
         # Only an account that HAS our exclusions can demonstrate they are being ignored. One with
         # none is either brand new or nothing has been written for it yet, and it would report an
         # exposure that no filter ever claimed to prevent.
-        if not any(shortlist_labels_in(remote.filters.get(f, ""), LABEL_PREFIX) for f in RESTRICTED_FILTER_FIELDS):
-            continue
         if attempts.get(kind, 0) >= _ENFORCEMENT_SPOT_CHECK_ATTEMPTS:
+            continue
+        try:
+            carries_ours = any(
+                shortlist_labels_in(remote.filters.get(f, ""), LABEL_PREFIX) for f in RESTRICTED_FILTER_FIELDS
+            )
+        except FilterParseError as e:
+            # Unreadable is an attempt with no reading: this account's type is not claimed as clean.
+            attempts[kind] = attempts.get(kind, 0) + 1
+            last_failure[kind] = type(e).__name__
+            continue
+        if not carries_ours:
             continue
         attempts[kind] = attempts.get(kind, 0) + 1
         try:
@@ -1448,9 +1445,13 @@ def _privacy_sync_phase(
     # it reported as working again that plex.tv did not keep is withdrawn here (and re-written below).
     for account_id in list(report.restrictions_restored):
         remote = roster.get(account_id)
-        if remote is None or any(
-            voids_owner_restriction(remote.filters.get(f, ""), LABEL_PREFIX) for f in RESTRICTED_FILTER_FIELDS
-        ):
+        try:
+            confirmed = remote is not None and not any(
+                voids_owner_restriction(remote.filters.get(f, ""), LABEL_PREFIX) for f in RESTRICTED_FILTER_FIELDS
+            )
+        except FilterParseError:
+            confirmed = False  # a filter nothing can read proves no restriction is back
+        if not confirmed:
             report.restrictions_restored.pop(account_id)
 
     # Whose row is whose, by ACCOUNT ID. Never by name: people rename themselves, and two display
@@ -1992,9 +1993,9 @@ def promote_user_rows(
     seasonal row's collection built for another season is hidden rather than promoted (#137 C-1). Required,
     with no default: a run that forgot its overlay would hide every row it had just rebuilt for a new season.
 
-    Returns the ratingKeys touched, and writes them into ``into`` as it goes when given one — so a
-    caller that catches a mid-loop PMS failure still knows which collections were already set. Raises
-    on a PMS failure; the caller owns how that is reported.
+    Returns the ratingKeys touched (in a dry run, the ones it would touch), and writes them into ``into`` as it
+    goes when given one — so a caller that catches a mid-loop PMS failure still knows which collections were
+    already set. Raises on a PMS failure; the caller owns how that is reported.
     """
     # Which row produced each of this user's collections, so promotion honours that row's placement
     # (Home / Library). Keyed by the exact title delivery wrote and recorded per library
@@ -2082,13 +2083,6 @@ def promote_user_rows(
     }
     for section in ctx.plex.sections():
         for collection in ctx.plex.find_owned_collections(section, user.label):
-            if ctx.config.dry_run:
-                # The dry-run guard lives HERE, not in the callers (plex-safety rule 8). `_promote_phase`
-                # has its own `continue` further up, so this was invisible until `user.restore` became a
-                # second caller — and `PlexClient.promote` has no dry-run branch of its own, so under
-                # SHORTLIST_DRY_RUN an un-pause previewed the hiding and performed the showing.
-                logger.info("[dry-run] {}: would promote for {}", log_title(collection.title), user.username)
-                continue
             # Identity first: a ratingKey cannot be wrong, a title can be stale or unrenderable.
             spec = by_key.get(int(collection.ratingKey)) or placements.get((str(section.key), collection.title))
             if only_row is not None and (spec is None or spec.slug != only_row):
@@ -2114,7 +2108,12 @@ def promote_user_rows(
             if spec is not None:
                 built = built_for.get((user.slug, spec.slug, str(section.key)))
                 spec = _unless_built_for_another_season(spec, built, collection)
-            _promote_one(ctx, collection, spec, user.user_type)
+            if ctx.config.dry_run:
+                # The dry-run guard lives HERE, not in the callers (plex-safety rule 8): `PlexClient.promote`
+                # has no dry-run branch of its own. The key is still returned, so a preview counts the row.
+                logger.info("[dry-run] {}: would promote for {}", log_title(collection.title), user.username)
+            else:
+                _promote_one(ctx, collection, spec, user.user_type)
             promoted.add(int(collection.ratingKey))
     return promoted
 
@@ -2176,7 +2175,6 @@ def converge_phase(
     allowed |= {spec.label.lower() for spec in ctx.config.rows if spec.shared and spec.show_home and spec.label}
     prefix = f"{LABEL_PREFIX}_".lower()
     paused_labels = {f"{LABEL_PREFIX}_{slug}".lower() for slug in ctx.paused_slugs}
-    shared_prefix = SHARED_LABEL_PREFIX.lower()
     live_shared = {spec.label.lower() for spec in ctx.config.shared_rows() if spec.label}
     # Neither depends on the collection being examined — hoisted out of the loop below rather than
     # rebuilt (rebuilding `known` re-lowercased every slug Shortlist has, per collection scanned).
@@ -2209,7 +2207,7 @@ def converge_phase(
         # off left its collection claiming Friends' Home and the Recommended shelf for ever.
         # Non-owners stop seeing it (their filter excludes any label the config no longer
         # declares shared) but the OWNER has no filter, so it sat on their server unchanged.
-        retired_shared = label.lower().startswith(shared_prefix) and label.lower() not in live_shared
+        retired_shared = is_shared_label(label) and label.lower() not in live_shared
 
         # A PAUSED user's row comes off EVERY surface, not just the owner's Home. Pause means
         # "stop showing it", and a paused person is by definition absent from every run, so
@@ -2246,7 +2244,7 @@ def converge_phase(
         # only says "the roster read succeeded, so the picture is complete"; it does not say
         # this particular pass is entitled to destroy something (`privacy.sync` is not).
         own_slug = label[len(prefix) :].lower()
-        is_orphan = bool(known) and not label.lower().startswith(shared_prefix) and own_slug not in known
+        is_orphan = bool(known) and not is_shared_label(label) and own_slug not in known
 
         if is_orphan and not allowed_to_delete:
             if ctx.plex.claims_any_surface(collection):
@@ -2380,11 +2378,9 @@ def _promote_one(
         # off. Home flags stay per-audience: each only ever shows the row to its own owner.
         if user_type is UserType.OWNER:
             ctx.plex.promote(collection, shared=False, home=True, recommended=False)
-        elif user_type is not None:
-            # SHARED or MANAGED — both are covered by Shared Users' Home, never the owner's.
-            ctx.plex.promote(collection, shared=True, home=False, recommended=False)
         else:
-            ctx.plex.promote(collection, shared=True, recommended=False)
+            # SHARED, MANAGED or a shared row — covered by Shared Users' Home, never the owner's.
+            ctx.plex.promote(collection, shared=True, home=False, recommended=False)
         return
     if user_type in (UserType.SHARED, UserType.MANAGED):
         home = False
