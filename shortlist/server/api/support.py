@@ -24,16 +24,18 @@ from __future__ import annotations
 import platform
 import re
 import textwrap
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Callable, Iterator, Mapping
 from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
+from functools import wraps
 from types import MappingProxyType
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse
 from loguru import logger
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy import text as sa_text
 from sqlalchemy.orm import defer
 
@@ -54,10 +56,12 @@ from shortlist.server.db.models import (
     User,
     WatchedTitle,
     WatchSyncState,
+    iso_utc,
 )
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import plex_reachability, privacy_status
 from shortlist.server.services.redaction import known_identifiers, redact_all, scrub_secrets
+from shortlist.server.services.run_persistence import live_pick_ids
 from shortlist.server.settings_store import SettingsStore
 
 #: How long a single "turn it on" lasts. Long enough to survive a slow chat exchange across
@@ -181,6 +185,37 @@ def disable(request: Request) -> dict:
         session.add(Event(scope="support.disable", level="info", message={"at": datetime.now(UTC).isoformat()}))
         session.commit()
         return _status_payload(session)
+
+
+def _scrub_payload(value: Any) -> Any:
+    """`value` with every string in it scrubbed, however deeply it is nested."""
+    if isinstance(value, str):
+        return _scrub(value)
+    if isinstance(value, dict):
+        # `text` is the copy block, scrubbed line by line as it was built. A second pass over the joined
+        # lines could match across a line break and eat the next line's first word.
+        return {k: v if k == "text" else _scrub_payload(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_scrub_payload(v) for v in value]
+    return value
+
+
+def _diagnostic(path: str) -> Callable:
+    """Register a tool behind both gates, with everything it returns scrubbed.
+
+    Handlers registered this way are plain `def`: they call Plex, plex.tv and the database, which block, so
+    FastAPI has to run them in its thread pool. `require_support_mode` stays async, see there.
+    """
+
+    def register(handler: Callable[..., dict]) -> Callable[..., dict]:
+        @wraps(handler)
+        def scrubbed(*args: Any, **kwargs: Any) -> dict:
+            return _scrub_payload(handler(*args, **kwargs))
+
+        _tool.get(path)(scrubbed)
+        return scrubbed
+
+    return register
 
 
 def _audit(session, tool: str, detail: dict[str, Any]) -> None:
@@ -335,8 +370,11 @@ def _stamp(block: _Block) -> _Block:
 
 
 def _plex_client(store: SettingsStore):
-    """A short-timeout PlexClient, or None when Plex isn't connected. Never raises: a caller here is
-    always a diagnostic that has to report the failure rather than become it."""
+    """A short-timeout PlexClient, or None when Plex isn't connected.
+
+    The constructor connects to the server, so this raises when Plex is unreachable. Call it inside a `try`:
+    a diagnostic has to report that failure rather than become it.
+    """
     from shortlist.engine.clients.plex_pms import PlexClient
 
     url, token = store.get("plex.url"), store.get("plex.token")
@@ -379,17 +417,54 @@ def _counts_as_watched(
     return (1, MediaType.SHOW) in finished
 
 
-def _show_pct(store: SettingsStore) -> float:
-    """The finished-show fraction the engine will use.
+def _title_contains(column: Any, needle: str) -> Any:
+    """Case-insensitive "title contains", with a typed `%` or `_` matching only itself."""
+    return func.py_lower(column).contains(needle.lower(), autoescape=True)
 
-    Read from settings if a key ever appears, else the engine dataclass default. Today there is no
-    such settings key — `EngineConfig.watched_show_pct` is hardcoded — and this indirection is what
-    keeps the tool honest the day that changes.
+
+def _user_picks(session, user_id: int, title: str) -> tuple[list[PickRow], list[PickRow]]:
+    """One person's picks whose title contains `title`, split into what is on Plex now and what is not.
+
+    Returns:
+        The picks in their rows now, and the newest past delivery per title and row for titles that are no
+        longer in any of their rows.
     """
-    from shortlist.engine.models import EngineConfig
+    live = live_pick_ids(session, user_id=user_id).get(user_id, set())
+    matches = session.query(PickRow).filter(PickRow.user_id == user_id, _title_contains(PickRow.title, title))
+    current = matches.filter(PickRow.id.in_(live)).order_by(PickRow.collection_slug, PickRow.rank).all()
+    held = {(p.tmdb_id, p.media_type) for p in current}
+    past: dict[tuple[int, str, str], PickRow] = {}
+    for p in matches.filter(PickRow.id.not_in(live)).order_by(PickRow.id.desc()).limit(_MATCH_CAP):
+        if (p.tmdb_id, p.media_type) not in held:
+            past.setdefault((p.tmdb_id, p.media_type, p.collection_slug), p)
+    return current, list(past.values())
 
-    value = store.get("recommendations.watched_show_pct")
-    return float(value) if isinstance(value, int | float) and value else EngineConfig.watched_show_pct
+
+def _until(pick: PickRow) -> str:
+    """When a pick that has since left its row was last delivered."""
+    return f"run #{pick.run_id}" if pick.run_id else f"{pick.created_at:%d %b}"
+
+
+def _row_verdict(
+    watched: WatchedTitle | None, collection: Collection | None, global_pct: float, show_pct: float
+) -> dict:
+    """Whether one row treats the title as watched, with the cap and rewatch rule it judged by."""
+    cap, cap_from, rewatch = global_pct, "global", False
+    if collection is not None:
+        cap, cap_from = _effective_cap(collection, global_pct)
+        rewatch = bool(collection.rewatch)
+    counts = watched is not None and _counts_as_watched(
+        watched.viewed_leaf_count, watched.leaf_count, watched.media_type, show_pct, cap=cap, rewatch=rewatch
+    )
+    return {"counts_as_watched": counts, "cap_pct": cap, "cap_source": cap_from, "rewatch": rewatch}
+
+
+def _in_row_cell(row: dict) -> str:
+    """The title table's "in row" column: the delivery that decides the verdict, or when it left."""
+    if row["delivered"]:
+        shown = next((d for d in row["delivered"] if d["problem"]), row["delivered"][0])
+        return f"{shown['row']} #{shown['rank']}"
+    return f"until {row['delivered_before']['until']}" if row["delivered_before"] else "no"
 
 
 def _effective_cap(collection: Collection, global_pct: float) -> tuple[float, str]:
@@ -424,8 +499,8 @@ def _check(name: str, fn) -> dict:
         return {"name": name, "ok": False, "detail": detail}
 
 
-@_tool.get("/support/health")
-async def health(request: Request) -> dict:
+@_diagnostic("/support/health")
+def health(request: Request) -> dict:
     """The overview strip: is each moving part working, answered independently."""
     state = request.app.state
     checks: list[dict] = []
@@ -545,23 +620,33 @@ def _probe_last_run(session) -> tuple[bool, str]:
 # --------------------------------------------------------------------------------------------
 
 
-@_tool.get("/support/title")
-async def title_lookup(request: Request, q: str = Query(min_length=1, max_length=200)) -> dict:
+@_diagnostic("/support/title")
+def title_lookup(request: Request, q: str = Query(min_length=1, max_length=200)) -> dict:
     """Where one title stands for every person: watched record, episodes, whether it counts, and delivery."""
     # A run log records how many titles a watch read returned but not which, so this fills that gap.
     needle = q.strip()
     state = request.app.state
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
-        show_pct = _show_pct(store)
+        show_pct = EngineConfig.watched_show_pct
         global_pct = float(store.get("recommendations.watched_pct") or 0.0)
 
         # Capped, and the cap is reported. A one-character query against a deep watched cache would
         # otherwise materialise hundreds of thousands of ORM objects, on the page whose whole premise
         # is that the server may already be struggling.
-        watched = session.query(WatchedTitle).filter(WatchedTitle.title.ilike(f"%{needle}%")).limit(_MATCH_CAP).all()
-        picks = session.query(PickRow).filter(PickRow.title.ilike(f"%{needle}%")).limit(_MATCH_CAP).all()
+        watched = (
+            session.query(WatchedTitle).filter(_title_contains(WatchedTitle.title, needle)).limit(_MATCH_CAP).all()
+        )
+        # Newest first, so the cap drops history before it drops what is on Plex now.
+        picks = (
+            session.query(PickRow)
+            .filter(_title_contains(PickRow.title, needle))
+            .order_by(PickRow.id.desc())
+            .limit(_MATCH_CAP)
+            .all()
+        )
         capped = len(watched) >= _MATCH_CAP or len(picks) >= _MATCH_CAP
+        live = {pick_id for ids in live_pick_ids(session).values() for pick_id in ids}
         users = {u.id: u for u in session.query(User).all()}
         collections = {c.slug: c for c in session.query(Collection).all()}
 
@@ -606,38 +691,47 @@ async def title_lookup(request: Request, q: str = Query(min_length=1, max_length
             # The id is only reported when it IS one — a title fallback is not a TMDB id.
             tmdb_id = identity if isinstance(identity, int) else None
             w = found["watched"]
-            delivered = found["picks"]
-            # Every pick in this group is the same title by construction, so any of them names the
-            # row whose cap applies.
-            cap, cap_from, rewatch = global_pct, "global", False
-            if delivered:
-                collection = collections.get(delivered[0].collection_slug)
-                if collection is not None:
-                    cap, cap_from = _effective_cap(collection, global_pct)
-                    rewatch = bool(collection.rewatch)
-            # The row's OWN cap decides which rule applies — see `_counts_as_watched`.
-            counts = bool(w) and _counts_as_watched(
-                w.viewed_leaf_count, w.leaf_count, w.media_type, show_pct, cap=cap, rewatch=rewatch
+            current = sorted(
+                (p for p in found["picks"] if p.id in live), key=lambda p: (p.collection_slug, p.library, p.rank)
             )
+            # Each row is judged by its OWN cap and rewatch rule, which decide what counts — see
+            # `_counts_as_watched`.
+            delivered: list[dict] = []
+            for p in current:
+                verdict = _row_verdict(w, collections.get(p.collection_slug), global_pct, show_pct)
+                delivered.append(
+                    {
+                        "row": p.collection_slug,
+                        "rank": p.rank,
+                        "library": p.library,
+                        **verdict,
+                        "problem": not verdict["counts_as_watched"] and verdict["cap_pct"] == 0.0,
+                    }
+                )
+            # The row that breaks its rule speaks for the title, else the first one.
+            shown = next((d for d in delivered if d["problem"]), delivered[0] if delivered else None)
+            judged = shown or _row_verdict(w, None, global_pct, show_pct)
+            last = max(found["picks"], key=lambda p: p.id) if found["picks"] and not current else None
             rows.append(
                 {
                     "user": user.slug,
                     # Named per row: with one row per title, the reader has to be able to tell which
                     # title each verdict is about.
-                    "title": (w.title if w else delivered[0].title) or "",
+                    "title": (w.title if w else found["picks"][0].title) or "",
                     "tmdb_id": tmdb_id,
                     "watched_record": bool(w),
                     "media_type": media_type,
                     "viewed_leaf_count": w.viewed_leaf_count if w else None,
                     "leaf_count": w.leaf_count if w else None,
-                    "counts_as_watched": counts,
-                    "cap_pct": cap,
-                    "cap_source": cap_from,
-                    "rewatch": rewatch,
-                    "delivered": [{"row": p.collection_slug, "rank": p.rank, "library": p.library} for p in delivered],
+                    "counts_as_watched": judged["counts_as_watched"],
+                    "cap_pct": judged["cap_pct"],
+                    "cap_source": judged["cap_source"],
+                    "rewatch": judged["rewatch"],
+                    "delivered": delivered,
+                    "delivered_before": {"row": last.collection_slug, "until": _until(last)} if last else None,
                     # The finding, stated by the tool rather than left for the reader to infer from
                     # a table they cannot interpret.
-                    "problem": bool(delivered) and not counts and cap == 0.0,
+                    "problem": bool(shown) and shown["problem"],
                 }
             )
         rows.sort(key=lambda r: (not r["problem"], r["user"].lower(), r["title"].lower()))
@@ -661,7 +755,7 @@ async def title_lookup(request: Request, q: str = Query(min_length=1, max_length
                     f"{r['viewed_leaf_count']}/{r['leaf_count']}" if r["watched_record"] and r["leaf_count"] else "-",
                     "yes" if r["counts_as_watched"] else "no",
                     f"{int(r['cap_pct'] * 100)}%",
-                    (f"{r['delivered'][0]['row']} #{r['delivered'][0]['rank']}" if r["delivered"] else "no"),
+                    _in_row_cell(r),
                 ]
                 for r in rows
             ],
@@ -692,8 +786,8 @@ async def title_lookup(request: Request, q: str = Query(min_length=1, max_length
 # --------------------------------------------------------------------------------------------
 
 
-@_tool.get("/support/person/{slug}")
-async def person(request: Request, slug: str) -> dict:
+@_diagnostic("/support/person/{slug}")
+def person(request: Request, slug: str) -> dict:
     """One person's watch read, library by library. Separates a person who watches nothing from a library that
     refused their token.
     """
@@ -750,10 +844,8 @@ async def person(request: Request, slug: str) -> dict:
                     "section_key": key,
                     "library": names.get(key, ""),
                     "titles_known": int(totals.get(key, 0)),
-                    "last_full_at": st.last_full_at.isoformat() if st and st.last_full_at else None,
-                    "last_incremental_at": (
-                        st.last_incremental_at.isoformat() if st and st.last_incremental_at else None
-                    ),
+                    "last_full_at": iso_utc(st.last_full_at) if st else None,
+                    "last_incremental_at": iso_utc(st.last_incremental_at) if st else None,
                     # No sync row means the library has NEVER been read for this person — the
                     # signature of a refused token, not of someone who watches nothing.
                     "ever_read": st is not None,
@@ -815,8 +907,8 @@ async def person(request: Request, slug: str) -> dict:
 # --------------------------------------------------------------------------------------------
 
 
-@_tool.get("/support/libraries")
-async def libraries(request: Request) -> dict:
+@_diagnostic("/support/libraries")
+def libraries(request: Request) -> dict:
     """Every library with its key, type and TMDB id coverage."""
     # A library whose type is not what people assume, or that holds titles Plex never matched, is invisible in a
     # log.
@@ -864,8 +956,8 @@ async def libraries(request: Request) -> dict:
 # --------------------------------------------------------------------------------------------
 
 
-@_tool.get("/support/rows")
-async def rows(request: Request) -> dict:
+@_diagnostic("/support/rows")
+def rows(request: Request) -> dict:
     """Every row's effective settings, with the source of each winning value (global default or per-row
     override).
     """
@@ -875,8 +967,10 @@ async def rows(request: Request) -> dict:
         global_pct = float(store.get("recommendations.watched_pct") or 0.0)
         global_days = int(store.get("recommendations.refresh_days") or 0)
         global_hold = int(store.get("recommendations.idle_hold_days") or 0)
+        global_template = str(store.get("row.name_template") or "")
         out: list[dict] = []
         for c in session.query(Collection).order_by(Collection.sort_order, Collection.id).all():
+            days, days_from = _effective_cadence(c, global_days, global_template)
             cap, cap_from = _effective_cap(c, global_pct)
             hold, hold_from = _effective_hold(c, global_hold)
             out.append(
@@ -888,8 +982,8 @@ async def rows(request: Request) -> dict:
                     "size": c.size,
                     "watched_pct": cap,
                     "watched_pct_source": cap_from,
-                    "refresh_days": c.refresh_days if c.refresh_days is not None else global_days,
-                    "refresh_days_source": "row" if c.refresh_days is not None else "global",
+                    "refresh_days": days,
+                    "refresh_days_source": days_from,
                     "idle_hold_days": hold,
                     "idle_hold_source": hold_from,
                     "rewatch": bool(c.rewatch),
@@ -925,7 +1019,7 @@ async def rows(request: Request) -> dict:
 
 
 @_tool.get("/support/bundle.txt", response_class=PlainTextResponse)
-async def bundle(request: Request) -> str:
+def bundle(request: Request) -> str:
     """Every tool's block in one file, for when a paste would be truncated.
 
     Discord collapses long messages and Reddit truncates them, so past a certain size the right
@@ -940,7 +1034,7 @@ async def bundle(request: Request) -> str:
     # configured as, what is on Plex, what has been happening. The per-person tools follow, for the
     # people the checks above actually flagged — see `_people_worth_including`.
     #
-    # Each is awaited INSIDE the loop so one failing tool costs its own section and not the file:
+    # Each is called INSIDE the loop so one failing tool costs its own section and not the file:
     # the bundle is most wanted when something is broken, which is exactly when a tool may raise.
     tools = {
         "health": health,
@@ -965,7 +1059,7 @@ async def bundle(request: Request) -> str:
     findings: dict[str, dict] = {}
     for name, tool in tools.items():
         try:
-            result = await tool(request)
+            result = tool(request)
             if isinstance(result, dict):
                 findings[name] = result
                 parts.append(result["text"])
@@ -985,7 +1079,7 @@ async def bundle(request: Request) -> str:
     # can see a row that is not theirs.
     for slug in _people_worth_including(findings):
         try:
-            parts.append((await person(request, slug))["text"])
+            parts.append(person(request, slug)["text"])
         except Exception as e:
             failed = _stamp(_Block(f"person {slug}"))
             failed.line(f"THIS SECTION FAILED: {_fail(e)}")
@@ -1022,8 +1116,8 @@ def _people_worth_including(findings: dict[str, dict]) -> list[str]:
 # --------------------------------------------------------------------------------------------
 
 
-def _effective_cadence(collection, global_days: int, global_template: str) -> int:
-    """How often this row rebuilds as the ENGINE will run it, in days.
+def _effective_cadence(collection, global_days: int, global_template: str) -> tuple[int, str]:
+    """How often this row rebuilds as the ENGINE will run it, in days, and where the answer came from.
 
     Mirrors `RowPolicy.effective_refresh_days`, which FORCES 1 for a row that follows a watch — one
     named after its seed (`{top_seed}`) or one that cycles between several. The stored number is
@@ -1050,8 +1144,10 @@ def _effective_cadence(collection, global_days: int, global_template: str) -> in
         global_template if collection.slug == DEFAULT_SLUG else (collection.name_template or collection.name)
     ) or ""
     if names_a_seed(template) or int(collection.seed_window or 1) > 1:
-        return 1
-    return max(0, collection.refresh_days if collection.refresh_days is not None else global_days)
+        return 1, "forced"
+    if collection.refresh_days is not None:
+        return max(0, collection.refresh_days), "row"
+    return max(0, global_days), "global"
 
 
 def _effective_hold(collection, global_hold: int) -> tuple[int, str]:
@@ -1083,8 +1179,23 @@ def _effective_hold(collection, global_hold: int) -> tuple[int, str]:
     return days, "row" if collection.idle_hold_days is not None else "global"
 
 
-@_tool.get("/support/row-schedule")
-async def row_schedule(request: Request) -> dict:
+def _last_built(session) -> dict[str, datetime]:
+    """When each row's contents were last chosen, for the rows that have ever delivered."""
+    # `built_at`, NOT `created_at`. A carried-forward row is re-persisted under every run, so
+    # `created_at` means "last delivered" — on a nightly server it is always today, which made
+    # every row report `days_since_built: 0, due: false`, the exact answer this exists to
+    # replace. `created_at` stays as the fallback wherever there is no stamp: picks written
+    # before 0086, and — permanently — SHARED rows (`_shared_row` builds its own picks and
+    # stamps nothing) and cold-start rows (that branch returns before the stamp). Those keep
+    # reporting `age 0d`, which for a shared row is honest enough, since `_shared_row` rebuilds
+    # it every run regardless. A wrong-but-familiar number still beats reporting every row on
+    # the server as never built on the night of the upgrade.
+    built_at = func.max(func.coalesce(PickRow.built_at, PickRow.created_at))
+    return dict(session.query(PickRow.collection_slug, built_at).group_by(PickRow.collection_slug).all())
+
+
+@_diagnostic("/support/row-schedule")
+def row_schedule(request: Request) -> dict:
     """When each row last rebuilt, and when it is next due.
 
     A row re-selects its titles on its refresh cadence (8 days by default) and redelivers the same picks on
@@ -1098,27 +1209,11 @@ async def row_schedule(request: Request) -> dict:
         global_days = int(store.get("recommendations.refresh_days") or 0)
         global_hold = int(store.get("recommendations.idle_hold_days") or 0)
         global_template = str(store.get("row.name_template") or "")
-        # `built_at`, NOT `created_at`. A carried-forward row is re-persisted under every run, so
-        # `created_at` means "last delivered" — on a nightly server it is always today, which made
-        # every row here report `days_since_built: 0, due: false`, the exact answer this endpoint
-        # exists to replace. `created_at` stays as the fallback wherever there is no stamp: picks
-        # written before 0086, and — permanently — SHARED rows (`_shared_row` builds its own picks and
-        # stamps nothing) and cold-start rows (that branch returns before the stamp). Those keep
-        # reporting `age 0d`, which for a shared row is honest enough, since `_shared_row` rebuilds it
-        # every run regardless. A wrong-but-familiar number still beats reporting every row on the
-        # server as never built on the night of the upgrade.
-        last_built = dict(
-            session.query(
-                PickRow.collection_slug,
-                func.max(func.coalesce(PickRow.built_at, PickRow.created_at)),
-            )
-            .group_by(PickRow.collection_slug)
-            .all()
-        )
+        last_built = _last_built(session)
         out: list[dict] = []
         for c in session.query(Collection).order_by(Collection.sort_order, Collection.id).all():
             # 0 is "never refresh once built" — a frozen, pinned row, not a broken one.
-            period = _effective_cadence(c, global_days, global_template)
+            period, period_from = _effective_cadence(c, global_days, global_template)
             hold, hold_from = _effective_hold(c, global_hold)
             built = last_built.get(c.slug)
             # CALENDAR days, the unit `_held_for_idle` and `_is_refresh_night` both count in.
@@ -1133,7 +1228,7 @@ async def row_schedule(request: Request) -> dict:
                 {
                     "slug": c.slug,
                     "enabled": c.enabled,
-                    "refresh_days_source": "row" if c.refresh_days is not None else "global",
+                    "refresh_days_source": period_from,
                     "rebuild_every_days": period,
                     # Due says the CADENCE has come round. With a hold set it is necessary, not
                     # sufficient: a due row whose owner has watched nothing waits until they do, or
@@ -1141,7 +1236,7 @@ async def row_schedule(request: Request) -> dict:
                     # answer here rather than only in that user's run trace.
                     "idle_hold_days": hold,
                     "idle_hold_source": hold_from,
-                    "last_built_at": built.isoformat() if built else None,
+                    "last_built_at": iso_utc(built),
                     "days_since_built": days_since,
                     # The actionable bit: a setting change does not reach the row until this is true.
                     "due": bool(period and days_since is not None and days_since >= period),
@@ -1209,31 +1304,19 @@ async def row_schedule(request: Request) -> dict:
 # --------------------------------------------------------------------------------------------
 
 
-@_tool.get("/support/jobs")
-async def jobs(request: Request) -> dict:
+@_diagnostic("/support/jobs")
+def jobs(request: Request) -> dict:
     """The durable queue: what is stuck, what failed, and with what error."""
     with request.app.state.sessions() as session:
-        recent = session.query(Job).order_by(Job.id.desc()).limit(40).all()
-        by_status: dict[str, int] = {}
-        for job in recent:
-            by_status[job.status] = by_status.get(job.status, 0) + 1
-        rows = [
-            {
-                "id": job.id,
-                "kind": job.kind,
-                "status": job.status,
-                "attempts": job.attempts,
-                "detail": job.detail,
-                # Already redacted at write time (rule 9); truncated so one stack trace cannot
-                # swallow the whole paste.
-                "error": (job.error or "")[:200],
-                "created_at": job.created_at.isoformat() if job.created_at else None,
-            }
-            for job in recent
-        ]
+        # Counted over the whole table: a failure falls out of the newest rows within a day, the privacy
+        # sync alone queuing dozens.
+        by_status = dict(session.query(Job.status, func.count(Job.id)).group_by(Job.status).all())
+        newest = session.query(Job).order_by(Job.id.desc())
+        rows = [_job_entry(job) for job in newest.limit(40)]
+        failures = [_job_entry(job) for job in newest.filter(Job.status == "failed").limit(5)]
         _audit(session, "jobs", {"count": len(rows)})
 
-    failed = [r for r in rows if r["status"] == "failed"]
+    failed = by_status.get("failed", 0)
     block = _stamp(_Block("jobs"))
     block.kv("counts", ", ".join(f"{k}={v}" for k, v in sorted(by_status.items())) or "none")
     block.rule()
@@ -1246,13 +1329,30 @@ async def jobs(request: Request) -> dict:
     else:
         # An empty table with only a header reads as a broken tool rather than as good news.
         block.line("No background work has run yet. Nothing queued, nothing failed.")
-    for job in failed[:5]:
-        block.line(f"FAILED #{job['id']} {job['kind']}: {job['error']}")
-    return {"jobs": rows, "counts": by_status, "failed": len(failed), "text": block.render()}
+    for job in failures:
+        # Failed jobs stay until they are pruned, so the time says whether this is still happening.
+        when = (job["finished_at"] or job["created_at"] or "")[:16].replace("T", " ")
+        block.line(f"FAILED #{job['id']} {job['kind']} {when} UTC: {job['error']}")
+    return {"jobs": rows, "failures": failures, "counts": by_status, "failed": failed, "text": block.render()}
 
 
-@_tool.get("/support/clocks")
-async def clocks(request: Request) -> dict:
+def _job_entry(job: Job) -> dict:
+    return {
+        "id": job.id,
+        "kind": job.kind,
+        "status": job.status,
+        "attempts": job.attempts,
+        "detail": job.detail,
+        # Truncated so one stack trace cannot swallow the whole paste, and scrubbed BEFORE the cut: half a
+        # machine id no longer matches the pattern that removes it.
+        "error": _scrub(job.error or "")[:200],
+        "created_at": iso_utc(job.created_at),
+        "finished_at": iso_utc(job.finished_at),
+    }
+
+
+@_diagnostic("/support/clocks")
+def clocks(request: Request) -> dict:
     """Timezones and the next scheduled fire times.
 
     Database timestamps are UTC and log lines are local time. The offset is stated here.
@@ -1290,8 +1390,8 @@ async def clocks(request: Request) -> dict:
     }
 
 
-@_tool.get("/support/database")
-async def database(request: Request) -> dict:
+@_diagnostic("/support/database")
+def database(request: Request) -> dict:
     """Migration head, plus a check that the schema has the expected tables and indexes."""
     # Head alone is not health: a migration that does nothing on a real database still stamps its version, so
     # tables and indexes are counted.
@@ -1332,8 +1432,8 @@ async def database(request: Request) -> dict:
     }
 
 
-@_tool.get("/support/config")
-async def config(request: Request) -> dict:
+@_diagnostic("/support/config")
+def config(request: Request) -> dict:
     """Where each setting's value came from: an environment variable or the database.
 
     Environment variables seed the database on first boot and are ignored afterwards. Secret values are
@@ -1341,31 +1441,26 @@ async def config(request: Request) -> dict:
     """
     import os
 
-    from shortlist.server.settings_store import ENV_SEEDS, PRIVATE_KEYS, SECRET_KEYS
+    from shortlist.server.settings_store import ENV_SEEDS, SECRET_KEYS
 
     state = request.app.state
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
         rows: list[dict] = []
+        # `all_public` never decrypts: a secret comes back as a placeholder when set and "" when cleared.
+        public = store.all_public()
         for env_name, key in sorted(ENV_SEEDS.items()):
-            in_env = env_name in os.environ
-            # Secrets are reported as set/not-set and never read out (rule 9).
-            stored = store.get(key) if key not in SECRET_KEYS else None
-            has_value = bool(stored) if key not in SECRET_KEYS else key in _keys_with_values(session)
+            stored = str(public.get(key) or "")
+            secret = key in SECRET_KEYS
             rows.append(
                 {
                     "env": env_name,
                     "key": key,
-                    "env_set": in_env,
-                    "secret": key in SECRET_KEYS,
-                    "value": (
-                        ""
-                        if key in SECRET_KEYS or key in PRIVATE_KEYS
-                        else _location_shape(str(stored or ""))
-                        if key in _LOCATION_KEYS
-                        else str(stored or "")
-                    ),
-                    "has_value": has_value,
+                    "env_set": env_name in os.environ,
+                    "secret": secret,
+                    # Secrets are reported as set/not-set and never read out (rule 9).
+                    "value": "" if secret else _location_shape(stored) if key in _LOCATION_KEYS else stored,
+                    "has_value": bool(stored),
                 }
             )
         _audit(session, "config", {})
@@ -1389,17 +1484,6 @@ async def config(request: Request) -> dict:
     return {"settings": rows, "text": block.render()}
 
 
-def _keys_with_values(session) -> set[str]:
-    """Setting keys with a non-empty stored value, read WITHOUT decrypting.
-
-    Deliberately raw: `SettingsStore.get` would decrypt a secret to answer "is it set", and this
-    module must never hold a plaintext credential even briefly.
-    """
-    from shortlist.server.db.models import Setting
-
-    return {row.key for row in session.query(Setting).all() if row.value not in (None, "", '""')}
-
-
 # --------------------------------------------------------------------------------------------
 # explainers: why is this here / missing, the funnel, the AI's call
 # --------------------------------------------------------------------------------------------
@@ -1419,7 +1503,8 @@ def _event_summary(event) -> str:
     actor = payload.get("actor") if isinstance(payload.get("actor"), dict) else None
     if actor:
         interesting.append("by=" + "/".join(str(actor[k]) for k in ("via", "account_id") if actor.get(k)))
-    detail = " ".join(interesting) or str(payload)[:48]
+    # Scrubbed before the cut, so a cut identifier cannot slip past the pattern.
+    detail = " ".join(interesting) or _scrub(str(payload))[:48]
     return f"{event.scope} {detail}".rstrip()
 
 
@@ -1442,18 +1527,12 @@ def _latest_trace(session, user_id: int) -> tuple[int | None, dict]:
     return row.run_id, dict(row.trace or {})
 
 
-@_tool.get("/support/pick")
-async def why_here(request: Request, user: str = Query(min_length=1), title: str = Query(min_length=1)) -> dict:
+@_diagnostic("/support/pick")
+def why_here(request: Request, user: str = Query(min_length=1), title: str = Query(min_length=1)) -> dict:
     """Why a delivered title is in someone's row: the seed it came from, the source, its strength."""
     with request.app.state.sessions() as session:
         profile = _user_or_404(session, user)
-        picks = (
-            session.query(PickRow)
-            .filter(PickRow.user_id == profile.id, PickRow.title.ilike(f"%{title.strip()}%"))
-            .order_by(PickRow.created_at.desc())
-            .limit(20)
-            .all()
-        )
+        current, past = _user_picks(session, profile.id, title.strip())
         rows = [
             {
                 "title": p.title,
@@ -1464,78 +1543,133 @@ async def why_here(request: Request, user: str = Query(min_length=1), title: str
                 "sources": p.sources,
                 "affinity": p.affinity,
                 "seed_title": p.seed_title,
-                "delivered_at": p.created_at.isoformat() if p.created_at else None,
+                "delivered_at": iso_utc(p.created_at),
             }
-            for p in picks
+            for p in current[:20]
         ]
+        before = [{"title": p.title, "row": p.collection_slug, "until": _until(p)} for p in past[:20]]
         _audit(session, "pick", {"user": user, "title": title})
 
     block = _stamp(_Block("why is this here"))
     block.kv("person", user)
     block.kv("title", f'"{title}"')
     block.rule()
-    if not rows:
+    for r in rows[:6]:
+        block.line(f"{r['title']}: {r['row']} #{r['rank']} in {r['library']}")
+        block.line(f"  seed: {r['seed_title'] or 'none (discover)'}")
+        block.line(f"  source: {r['sources'] or 'unknown'} · strength {r['affinity']:.2f}")
+        if r["reason"]:
+            block.line(f"  shown as: {r['reason']}")
+    for p in before[:6]:
+        block.line(f"{p['title']}: was in {p['row']} until {p['until']}. Not in their rows now.")
+    if not rows and not before:
         block.line("Not in any of this person's rows. Try the 'why is this missing' check instead.")
-    else:
-        for r in rows[:6]:
-            block.line(f"{r['title']}: {r['row']} #{r['rank']} in {r['library']}")
-            block.line(f"  seed: {r['seed_title'] or 'none (discover)'}")
-            block.line(f"  source: {r['sources'] or 'unknown'} · strength {r['affinity']:.2f}")
-            if r["reason"]:
-                block.line(f"  shown as: {r['reason']}")
-    return {"user": user, "title": title, "picks": rows, "text": block.render()}
+    return {"user": user, "title": title, "picks": rows, "past": before, "text": block.render()}
 
 
-@_tool.get("/support/missing")
-async def why_missing(request: Request, user: str = Query(min_length=1), title: str = Query(min_length=1)) -> dict:
-    """Why a title never appeared.
+def _recorded_candidates(gather: dict) -> Iterator[dict]:
+    """The titles one gather's trace recorded: each source's returns, then the AI's web proposals.
 
-    Walks the last run's trace for this person and reports the first stage that rejected the title: it was
-    never pooled, the library does not hold it, it counted as already watched, a genre filter dropped it, or
-    it lost the ranking cut.
+    A sample, not the pool: the engine keeps a bounded number of seeds per source and titles per seed
+    (`candidates._record_query`).
+    """
+    for source in gather.get("sources", []):
+        for query in source.get("queries", []):
+            for item in query.get("returned", []):
+                yield {**item, "source": source["source"], "media": query["media"]}
+    for proposal in gather.get("web", {}).get("proposals", []):
+        yield {**proposal, "source": "llm_web"}
+
+
+def _sample_is_partial(gather: dict) -> bool:
+    """Whether a source returned more than the trace kept."""
+    for source in gather.get("sources", []):
+        queries = source.get("queries", [])
+        if any(query.get("total", 0) > len(query.get("returned", [])) for query in queries):
+            return True
+        if queries and sum(source.get("searched", {}).values()) > len(queries):
+            return True
+    return False
+
+
+def _missing_verdict(current: list[PickRow], past: list[PickRow], hits: list[dict]) -> str:
+    """What happened to ONE title: in a row now, in one before, or where the last run dropped it."""
+    if current:
+        return f"It IS in their row ({current[0].collection_slug} #{current[0].rank}). Nothing to explain."
+    said = [f"It was in their row ({p.collection_slug}) until {_until(p)}." for p in past[:1]]
+    fates = {str(h.get("fate") or "unknown") for h in hits}
+    if "kept" in fates:
+        said.append("Suggested and shortlisted, but not picked for a row.")
+    elif fates:
+        said.append(f"Suggested, then dropped: {', '.join(sorted(fates))}.")
+    return " ".join(said)
+
+
+@_diagnostic("/support/missing")
+def why_missing(request: Request, user: str = Query(min_length=1), title: str = Query(min_length=1)) -> dict:
+    """Why a title is not in someone's rows.
+
+    Looks at what is in their rows now, what was there before, and what became of it among the titles their
+    last run recorded: not in the library, already watched, a genre filter, or the ranking cut.
     """
     needle = title.strip().lower()
     with request.app.state.sessions() as session:
         profile = _user_or_404(session, user)
         run_id, trace = _latest_trace(session, profile.id)
-        delivered = (
-            session.query(PickRow).filter(PickRow.user_id == profile.id, PickRow.title.ilike(f"%{needle}%")).first()
-        )
-        # `returned` on each gather carries every pooled candidate with the fate selection gave it.
-        hits: list[dict] = []
-        for gather in trace.get("gathers", []) or []:
-            for item in gather.get("returned", []) or []:
-                if needle in str(item.get("title", "")).lower():
-                    hits.append({"pool": gather.get("pool", ""), "source": item.get("source", ""), **item})
+        current, past = _user_picks(session, profile.id, needle)
+        gathers = trace.get("gathers", [])
+        hits = [
+            {"pool": gather.get("pool", ""), **item}
+            for gather in gathers
+            for item in _recorded_candidates(gather)
+            if needle in str(item.get("title", "")).lower()
+        ]
         _audit(session, "missing", {"user": user, "title": title})
+
+    # One verdict per TITLE: a search matches a film and its sequel, and they have different answers.
+    matched: dict[tuple[int, str], tuple[str, list[PickRow], list[PickRow], list[dict]]] = {}
+    for bucket, picks in ((1, current), (2, past)):
+        for p in picks:
+            matched.setdefault((p.tmdb_id, p.media_type), (p.title, [], [], []))[bucket].append(p)
+    for hit in hits:
+        matched.setdefault((hit["tmdb_id"], hit["media"]), (hit["title"], [], [], []))[3].append(hit)
+    verdicts = [(name, _missing_verdict(now, before, found)) for name, now, before, found in matched.values()]
+
+    if len(verdicts) == 1:
+        verdict = verdicts[0][1]
+    elif verdicts:
+        verdict = " ".join(f"{name}: {said}" for name, said in verdicts)
+    elif run_id is None:
+        verdict = "This person has never been built, so nothing was considered for them at all."
+    elif any(_sample_is_partial(gather) for gather in gathers):
+        verdict = (
+            "Not among the suggestions recorded for their last run. Only a sample of what each source "
+            "returned is kept, so it may still have been suggested."
+        )
+    else:
+        verdict = (
+            "Never even suggested: no candidate source proposed this title, so no filter rejected "
+            "it. Widen the sources, or it may not be related to anything they watch."
+        )
 
     block = _stamp(_Block("why is this missing"))
     block.kv("person", user)
     block.kv("title", f'"{title}"')
     block.kv("from run", f"#{run_id}" if run_id else "never built for this person")
     block.rule()
-    verdict: str
-    if delivered is not None:
-        verdict = f"It IS in their row ({delivered.collection_slug} #{delivered.rank}). Nothing to explain."
-    elif run_id is None:
-        verdict = "This person has never been built, so nothing was considered for them at all."
-    elif not hits:
-        verdict = (
-            "Never even suggested: no candidate source proposed this title, so no filter rejected "
-            "it. Widen the sources, or it may not be related to anything they watch."
-        )
+    if len(verdicts) > 1:
+        for name, said in verdicts[:8]:
+            block.line(f"{name}: {said}")
     else:
-        fates = sorted({str(h.get("fate") or "unknown") for h in hits})
-        verdict = f"Suggested, then dropped: {', '.join(fates)}."
-    block.line(verdict)
+        block.line(verdict)
     for hit in hits[:8]:
-        block.line(f"  {hit.get('title', '')} · {hit.get('source', '?')} → {hit.get('fate', 'unknown')}")
+        block.line(f"  {hit.get('title', '')} · {hit['source']} → {hit.get('fate', 'unknown')}")
     return {"user": user, "title": title, "run_id": run_id, "verdict": verdict, "hits": hits, "text": block.render()}
 
 
-@_tool.get("/support/funnel")
-async def funnel(request: Request, user: str = Query(min_length=1)) -> dict:
-    """Counts at each stage from the TMDB pool to the delivered row, showing why a row is short."""
+@_diagnostic("/support/funnel")
+def funnel(request: Request, user: str = Query(min_length=1)) -> dict:
+    """Counts at each stage from the recorded suggestions to the delivered row, showing why a row is short."""
     # A short row has one cause per stage (a thin library, a tight watched cap, a genre filter, the AI declining),
     # and only the counts tell them apart.
     with request.app.state.sessions() as session:
@@ -1549,16 +1683,20 @@ async def funnel(request: Request, user: str = Query(min_length=1)) -> dict:
             else 0
         )
         stages: list[dict] = []
-        for gather in trace.get("gathers", []) or []:
-            disposition = gather.get("disposition", {}) or {}
-            pooled = int(gather.get("pooled", 0) or 0) or sum(int(v) for v in disposition.values())
+        for gather in trace.get("gathers", []):
+            # Once per title: two sources often return the same one.
+            fates = {
+                (item["tmdb_id"], item["media"]): str(item.get("fate") or "unknown")
+                for item in _recorded_candidates(gather)
+            }
             stages.append(
                 {
                     "pool": gather.get("pool", ""),
-                    "pooled": pooled,
+                    "pooled": len(fates),
+                    "partial": _sample_is_partial(gather),
                     # Every fate selection recorded, so a stage that ate the row names itself rather
                     # than being inferred from a drop between two totals.
-                    "disposition": {str(k): int(v) for k, v in disposition.items()},
+                    "disposition": dict(Counter(fates.values())),
                 }
             )
         _audit(session, "funnel", {"user": user})
@@ -1571,14 +1709,15 @@ async def funnel(request: Request, user: str = Query(min_length=1)) -> dict:
     if not stages:
         block.line("No candidate trace recorded for this person's last run.")
     for stage in stages:
-        block.line(f"pool {stage['pool'] or '(default)'}: {stage['pooled']} pooled")
+        sample = " (a sample, sources returned more)" if stage["partial"] else ""
+        block.line(f"pool {stage['pool'] or '(default)'}: {stage['pooled']} titles recorded{sample}")
         for fate, count in sorted(stage["disposition"].items(), key=lambda kv: -kv[1]):
-            block.line(f"    {fate:<22}{count}")
+            block.line(f"    {fate:<30}{count}")
     return {"user": user, "run_id": run_id, "delivered": int(delivered or 0), "stages": stages, "text": block.render()}
 
 
-@_tool.get("/support/ai")
-async def ai_decisions(request: Request, user: str = Query(min_length=1)) -> dict:
+@_diagnostic("/support/ai")
+def ai_decisions(request: Request, user: str = Query(min_length=1)) -> dict:
     """What the AI curator did for this person: tokens spent per step, and any error."""
     with request.app.state.sessions() as session:
         profile = _user_or_404(session, user)
@@ -1595,7 +1734,7 @@ async def ai_decisions(request: Request, user: str = Query(min_length=1)) -> dic
             "by_step": dict(row.llm_tokens_by_step or {}) if row else {},
             "exa_searches": row.exa_searches if row else 0,
             "status": row.status if row else "",
-            "error": (row.error or "")[:300] if row else "",
+            "error": _scrub(row.error or "")[:300] if row else "",
         }
         _audit(session, "ai", {"user": user})
 
@@ -1620,15 +1759,33 @@ async def ai_decisions(request: Request, user: str = Query(min_length=1)) -> dic
 # --------------------------------------------------------------------------------------------
 
 
-@_tool.get("/support/timeline")
-async def timeline(request: Request, user: str = "") -> dict:
+@_diagnostic("/support/timeline")
+def timeline(request: Request, user: str = "") -> dict:
     """Runs, jobs and audited events on one timeline, newest first, with times in both local time and UTC."""
     # `user` is a plain default, not Query(default=""): the bundle endpoint calls these handlers directly, which
     # bypasses FastAPI dependency injection, so a Query default would arrive as a Query object (truthy) and break
     # `in`. FastAPI still parses ?user= for a plain str parameter.
     with request.app.state.sessions() as session:
+        # Filtered in the queries, before each limit: otherwise one person's older history is cut off by
+        # everyone else's newer history.
+        runs = session.query(Run)
+        # `support.read` EXCLUDED. Every check writes one, so within a single support session they
+        # outnumber everything else and the tool that answers "what has been happening" showed
+        # nothing but the fact that someone had been looking. The audit rows still exist in `events`
+        # — they are just not what this question is asking. `support.enable`/`disable` stay: those
+        # are state changes, and rare.
+        events = session.query(Event).filter(Event.scope != "support.read")
+        if user:
+            theirs = session.query(RunUser.run_id).join(User, User.id == RunUser.user_id).filter(User.slug == user)
+            runs = runs.filter(Run.id.in_(theirs))
+            events = events.filter(
+                or_(
+                    func.json_extract(Event.message, "$.user") == user,
+                    func.json_extract(Event.message, "$.slug") == user,
+                )
+            )
         entries: list[dict] = []
-        for run in session.query(Run).order_by(Run.id.desc()).limit(15).all():
+        for run in runs.order_by(Run.id.desc()).limit(15):
             entries.append(
                 {
                     "at": run.started_at,
@@ -1636,41 +1793,32 @@ async def timeline(request: Request, user: str = "") -> dict:
                     "what": f"run #{run.id} {run.status}" + (" (dry-run)" if run.dry_run else ""),
                 }
             )
-        for job in session.query(Job).order_by(Job.id.desc()).limit(15).all():
-            entries.append({"at": job.created_at, "kind": "job", "what": f"{job.kind} {job.status}"})
-        # `support.read` EXCLUDED. Every check writes one, so within a single support session they
-        # outnumber everything else and the tool that answers "what has been happening" showed
-        # nothing but the fact that someone had been looking. The audit rows still exist in `events`
-        # — they are just not what this question is asking. `support.enable`/`disable` stay: those
-        # are state changes, and rare.
-        events = session.query(Event).filter(Event.scope != "support.read").order_by(Event.id.desc()).limit(40).all()
-        for event in events:
-            text = _event_summary(event)
-            if user and user not in text and user not in event.scope:
-                continue
-            entries.append({"at": event.ts, "kind": "event", "what": text})
+        # A background job is about the server, not a person, so a filtered timeline has none.
+        if not user:
+            for job in session.query(Job).order_by(Job.id.desc()).limit(15):
+                entries.append({"at": job.created_at, "kind": "job", "what": f"{job.kind} {job.status}"})
+        for event in events.order_by(Event.id.desc()).limit(40):
+            entries.append({"at": event.ts, "kind": "event", "what": _event_summary(event)})
         _audit(session, "timeline", {"user": user})
 
-    entries = [e for e in entries if e["at"] is not None]
+    # SQLite hands the times back without a zone; they are UTC.
+    entries = [{**e, "at": e["at"].replace(tzinfo=e["at"].tzinfo or UTC)} for e in entries if e["at"] is not None]
     entries.sort(key=lambda e: e["at"], reverse=True)
     entries = entries[:40]
 
     block = _stamp(_Block("timeline"))
     if user:
         block.kv("filtered to", user)
+        block.line("Background jobs cover the whole server, so they are not listed here.")
     block.line("times shown LOCAL (db stores UTC)")
     block.rule()
     for entry in entries:
-        stamp = entry["at"]
-        local = stamp.astimezone() if stamp.tzinfo else stamp.replace(tzinfo=UTC).astimezone()
-        block.line(f"{local:%d %b %H:%M}  {entry['kind']:<6}{entry['what']}")
+        block.line(f"{entry['at'].astimezone():%d %b %H:%M}  {entry['kind']:<6}{entry['what']}")
     return {
         "entries": [
             {
                 "at_utc": e["at"].isoformat(),
-                "at_local": (
-                    e["at"].astimezone() if e["at"].tzinfo else e["at"].replace(tzinfo=UTC).astimezone()
-                ).isoformat(),
+                "at_local": e["at"].astimezone().isoformat(),
                 "kind": e["kind"],
                 "what": e["what"],
             }
@@ -1680,8 +1828,52 @@ async def timeline(request: Request, user: str = "") -> dict:
     }
 
 
-@_tool.get("/support/settings-history")
-async def settings_history(request: Request) -> dict:
+#: Settings `rows.row_recipe` fingerprints, plus the default row's name: a row picks them up on its next
+#: run. A change to any other row setting waits for the row's next rebuild.
+_NEXT_RUN_SETTINGS = frozenset(
+    {
+        "candidates.sources",
+        "llm_web.instructions",
+        "recommendations.cold_start",
+        "recommendations.max_seeds",
+        "recommendations.recency",
+        "recommendations.watched_pct",
+        "row.name_template",
+    }
+)
+
+#: The setting groups that decide what a row holds. The rest (backups, notifications, connections) never
+#: has to "reach" a row.
+_ROW_SETTING_PREFIXES = ("candidates.", "curator.", "exa.search_type", "llm_web.", "recommendations.", "row.")
+
+
+def _changed_keys(message: object) -> set[str]:
+    """The setting keys one settings event changed."""
+    if not isinstance(message, dict):
+        return set()
+    changed = message.get("changed", message)
+    return set(changed) - {"actor"} if isinstance(changed, dict) else set()
+
+
+def _change_pending(keys: set[str], at: datetime, built: list[datetime], last_run: datetime | None) -> bool:
+    """Whether a settings change made at `at` has still to reach some row.
+
+    Args:
+        keys: The settings that changed.
+        at: When they changed.
+        built: When each enabled row's contents were last chosen.
+        last_run: When the newest finished run that really delivered started.
+    """
+    if not built:
+        return False
+    if keys & _NEXT_RUN_SETTINGS and (last_run is None or last_run < at):
+        return True
+    later = {k for k in keys - _NEXT_RUN_SETTINGS if k.startswith(_ROW_SETTING_PREFIXES)}
+    return bool(later) and min(built) < at
+
+
+@_diagnostic("/support/settings-history")
+def settings_history(request: Request) -> dict:
     """Settings changes, newest first. A change made after a row's last rebuild has not reached that row yet."""
     with request.app.state.sessions() as session:
         events = session.query(Event).filter(Event.scope.like("settings%")).order_by(Event.id.desc()).limit(30).all()
@@ -1692,24 +1884,38 @@ async def settings_history(request: Request) -> dict:
         # the one moment the "who" is the entire point.
         rows = [
             {
-                "at": e.ts.isoformat() if e.ts else None,
+                "at": iso_utc(e.ts),
                 "scope": e.scope,
-                "change": str((e.message or {}).get("changed", e.message))[:160]
+                # Scrubbed before the cut, so a cut identifier cannot slip past the pattern.
+                "change": _scrub(str((e.message or {}).get("changed", e.message)))[:160]
                 if isinstance(e.message, dict)
-                else str(e.message)[:160],
+                else _scrub(str(e.message))[:160],
                 "who": (e.message or {}).get("actor") if isinstance(e.message, dict) else None,
             }
             for e in events
         ]
-        last_built = session.query(func.max(PickRow.created_at)).scalar()
+        enabled = {slug for (slug,) in session.query(Collection.slug).filter(Collection.enabled.is_(True))}
+        builds = {slug: at.replace(tzinfo=at.tzinfo or UTC) for slug, at in _last_built(session).items()}
+        built = [at for slug, at in builds.items() if slug in enabled]
+        last_run = (
+            session.query(func.max(Run.started_at))
+            .filter(Run.dry_run.is_(False), Run.status.in_(("ok", "error")))
+            .scalar()
+        )
+        if last_run is not None:
+            last_run = last_run.replace(tzinfo=last_run.tzinfo or UTC)
+        # A flag, not just a sentence in the block: the page needs to render this as a warning, and
+        # asserting on prose breaks the moment the line wraps (it did).
+        pending = any(
+            _change_pending(_changed_keys(e.message), e.ts.replace(tzinfo=e.ts.tzinfo or UTC), built, last_run)
+            for e in events
+            if e.ts is not None
+        )
         _audit(session, "settings-history", {"count": len(rows)})
 
-    # A flag, not just a sentence in the block: the page needs to render this as a warning, and
-    # asserting on prose breaks the moment the line wraps (it did).
-    pending = bool(rows and last_built and rows[0]["at"] and rows[0]["at"] > last_built.isoformat())
-
+    last_build = max(builds.values(), default=None)
     block = _stamp(_Block("settings history"))
-    block.kv("last build", last_built.isoformat()[:19] if last_built else "never")
+    block.kv("last build", iso_utc(last_build) or "never")
     block.rule()
     if not rows:
         block.line("No settings changes recorded. (Only changes made since this version are kept.)")
@@ -1717,10 +1923,10 @@ async def settings_history(request: Request) -> dict:
         block.line(f"{(row['at'] or '')[:16].replace('T', ' ')}  {row['change']}")
     if pending:
         block.rule()
-        block.line("NOTE: the newest change is newer than the last build, so it has not applied yet.")
+        block.line("NOTE: a change listed here has not reached every row yet.")
     return {
         "changes": rows,
-        "last_build_at": last_built.isoformat() if last_built else None,
+        "last_build_at": iso_utc(last_build),
         "change_after_last_build": pending,
         "text": block.render(),
     }
@@ -1736,12 +1942,21 @@ async def settings_history(request: Request) -> dict:
 #: arbitrary-URL fetcher behind owner auth is a port scanner with extra steps — the same mistake as a
 #: raw SQL console, wearing a better disguise. Every entry is a GET, and the `{key}` placeholder is
 #: filled only from a section key the PMS itself just reported.
-_READ_AS_ENDPOINTS: dict[str, tuple[str, dict[str, object]]] = {
-    "libraries": ("/library/sections", {}),
-    "watched-movies": ("/library/sections/{key}/all", {"type": 1, "unwatched": 0, "includeGuids": 1}),
-    "watched-shows": ("/library/sections/{key}/all", {"type": 2, "unwatched": 0, "includeGuids": 1}),
-    "home-rows": ("/hubs", {}),
+_READ_AS_ENDPOINTS: dict[str, tuple[str, dict[str, object], str]] = {
+    "libraries": ("/library/sections", {}, ""),
+    "watched-movies": ("/library/sections/{key}/all", {"type": 1, "includeGuids": 1, "unwatched": 0}, ""),
+    # The same question `PlexClient._read_watched_page` asks (a test holds the two together). The filter is
+    # URL text, not a param: its operator sits in the key, and encoding `!` makes Plex ignore it.
+    "watched-shows": (
+        "/library/sections/{key}/all",
+        {"type": 2, "includeGuids": 1},
+        "push=1&viewedLeafCount!=0&or=1&unwatched=0&pop=1",
+    ),
+    "home-rows": ("/hubs", {}, ""),
 }
+
+#: Titles asked for by a watched read. The block shows 20 lines; Plex reports the total only when paged.
+_READ_AS_PAGE = 20
 
 #: Filesystem locations in a PMS response, which `read-as` echoes verbatim behind a Copy button.
 #:
@@ -1753,7 +1968,7 @@ _MEDIA_PATH_ATTR = re.compile(r"\b(path|file)=\"[^\"]*\"", re.IGNORECASE)
 
 
 def _plextv_client(store: SettingsStore, machine_id: str):
-    """A plex.tv client, or None when Plex isn't linked. Never raises, for the usual reason."""
+    """A plex.tv client, or None when Plex isn't linked. Building it makes no request."""
     from shortlist.engine.clients.plextv import PlexTvClient
 
     token = store.get("plex.token")
@@ -1769,8 +1984,8 @@ def _machine_id(session) -> str:
     return server.machine_id if server else ""
 
 
-@_tool.get("/support/connection")
-async def connection(request: Request) -> dict:
+@_diagnostic("/support/connection")
+def connection(request: Request) -> dict:
     """Per person: whether Shortlist holds a working share token, and which libraries it has read.
 
     A library that refuses someone's token looks the same as a person who watches nothing, since both give
@@ -1860,8 +2075,8 @@ async def connection(request: Request) -> dict:
     return {"users": rows, "problems": [r["user"] for r in bad], "error": token_error, "text": block.render()}
 
 
-@_tool.get("/support/read-as")
-async def read_as(
+@_diagnostic("/support/read-as")
+def read_as(
     request: Request,
     user: str = Query(min_length=1),
     endpoint: str = Query(default="libraries"),
@@ -1876,7 +2091,8 @@ async def read_as(
             status_code=400,
             detail=f"Unknown check {endpoint!r}. Choose one of: {', '.join(sorted(_READ_AS_ENDPOINTS))}",
         )
-    path, params = _READ_AS_ENDPOINTS[endpoint]
+    path, params, raw_filter = _READ_AS_ENDPOINTS[endpoint]
+    paged = "{key}" in path
 
     state = request.app.state
     with state.sessions() as session:
@@ -1921,11 +2137,15 @@ async def read_as(
 
     import httpx
 
+    # Assembled here because httpx REPLACES a URL's query with `params`.
+    query = "&".join(part for part in (str(httpx.QueryParams(params)), raw_filter) if part)
+    headers = {"X-Plex-Token": token, "Accept": "application/xml"}
+    if paged:
+        headers |= {"X-Plex-Container-Start": "0", "X-Plex-Container-Size": str(_READ_AS_PAGE)}
     try:
         response = httpx.get(
-            f"{plex_url.rstrip('/')}{path}",
-            params=params,
-            headers={"X-Plex-Token": token, "Accept": "application/xml"},
+            f"{plex_url.rstrip('/')}{path}" + (f"?{query}" if query else ""),
+            headers=headers,
             timeout=_PROBE_TIMEOUT_S,
         )
         status_code, body = response.status_code, response.text
@@ -1963,8 +2183,8 @@ async def read_as(
     }
 
 
-@_tool.get("/support/sharing")
-async def sharing(request: Request) -> dict:
+@_diagnostic("/support/sharing")
+def sharing(request: Request) -> dict:
     """Every account's live share filters, with Shortlist's own excludes separated from everything else.
 
     Rows are hidden by merging `label!=shortlist_<user>` into each other account's filters. This shows what
@@ -2076,8 +2296,8 @@ async def sharing(request: Request) -> dict:
     }
 
 
-@_tool.get("/support/surfaces")
-async def surfaces(request: Request) -> dict:
+@_diagnostic("/support/surfaces")
+def surfaces(request: Request) -> dict:
     """Where every Shortlist row is showing on the server, compared with where it should be.
 
     Two things are checked. An invariant: a per-person row that is not the owner's must never be on the
@@ -2189,8 +2409,8 @@ async def surfaces(request: Request) -> dict:
     }
 
 
-@_tool.get("/support/drift")
-async def drift(request: Request) -> dict:
+@_diagnostic("/support/drift")
+def drift(request: Request) -> dict:
     """Does Plex match the ledger? The register of a bug class with fifteen recorded instances.
 
     The database records that a row was delivered; the server is where it either exists or does not.
@@ -2273,7 +2493,7 @@ async def drift(request: Request) -> dict:
 
 
 @_tool.get("/support/suggestions")
-async def suggestions(request: Request) -> dict:
+def suggestions(request: Request) -> dict:
     """People and titles to offer as you type, for the checks that take a name.
 
     Reads the database only, with no Plex call, so it still works when the server is unreachable.
@@ -2296,8 +2516,8 @@ async def suggestions(request: Request) -> dict:
     return {"people": people, "titles": titles}
 
 
-@_tool.get("/support/errors")
-async def errors(request: Request) -> dict:
+@_diagnostic("/support/errors")
+def errors(request: Request) -> dict:
     """Recent WARNING and ERROR log lines, redacted, capped in length.
 
     The full redacted log zip is a separate download at `/api/system/logs/download`.
@@ -2347,8 +2567,8 @@ async def errors(request: Request) -> dict:
     }
 
 
-@_tool.get("/support/runs")
-async def recent_runs(request: Request) -> dict:
+@_diagnostic("/support/runs")
+def recent_runs(request: Request) -> dict:
     """The last few runs, and which people failed in each, with the reason."""
     with request.app.state.sessions() as session:
         users = {u.id: u.slug for u in session.query(User).all()}
@@ -2356,7 +2576,7 @@ async def recent_runs(request: Request) -> dict:
         for run in session.query(Run).order_by(Run.id.desc()).limit(5).all():
             per_user = session.query(RunUser).options(defer(RunUser.trace)).filter(RunUser.run_id == run.id).all()
             failed = [
-                {"user": users.get(ru.user_id, str(ru.user_id)), "error": _scrub((ru.error or "")[:200])}
+                {"user": users.get(ru.user_id, str(ru.user_id)), "error": _scrub(ru.error or "")[:200]}
                 for ru in per_user
                 if ru.status not in ("ok", "skipped", "cold_start")
             ]
@@ -2366,8 +2586,8 @@ async def recent_runs(request: Request) -> dict:
                     "status": run.status,
                     "trigger": run.trigger,
                     "dry_run": bool(run.dry_run),
-                    "started_at": run.started_at.isoformat() if run.started_at else None,
-                    "finished_at": run.finished_at.isoformat() if run.finished_at else None,
+                    "started_at": iso_utc(run.started_at),
+                    "finished_at": iso_utc(run.finished_at),
                     "stats": dict(run.stats or {}),
                     "people": len(per_user),
                     "failed": failed,
@@ -2397,7 +2617,7 @@ async def recent_runs(request: Request) -> dict:
 
 
 @_tool.get("/support/report.zip")
-async def report_zip(request: Request) -> Response:
+def report_zip(request: Request) -> Response:
     """The whole report and every redacted log file, as one zip attachment.
 
     The text report is capped so it can be pasted into chat (newest 40 warnings, five runs). Log files are
@@ -2406,40 +2626,28 @@ async def report_zip(request: Request) -> Response:
     import io
     import zipfile
 
-    from fastapi.concurrency import run_in_threadpool
-
     from shortlist.server.services import log_reader
 
-    text = await bundle(request)
+    text = bundle(request)
     config_dir = request.app.state.config_dir
     # `require_support_mode` already read these from the same DB for this request; querying again
     # would be a second source of truth for one value, which is the drift this module exists to end.
     literals = _KNOWN.get()
 
-    def _build() -> bytes:
-        """Decompress, rewrite and recompress the log set OFF the event loop.
-
-        Logs rotate at 10 MB a file, so on a busy install this is tens of megabytes of unzip + regex +
-        rezip. Done inline it stalls the SSE run-progress stream, the UI, and `/api/system/health` —
-        which is Docker's HEALTHCHECK — on the page whose whole premise is that the server may already
-        be struggling.
-        """
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-            archive.writestr("shortlist-report.txt", text)
-            # Nested rather than merged: `build_zip` owns ALL of the redaction — credentials,
-            # addresses and known literals — and the vanished-under-rotation handling. Nothing is
-            # rewritten here: a second copy of the shaping would lack the literal pass `_scrub` has
-            # and could not match a URL-encoded machine id, so it would drift.
-            try:
-                with zipfile.ZipFile(io.BytesIO(log_reader.build_zip(config_dir, literals))) as logs:
-                    for name in logs.namelist():
-                        archive.writestr(name, logs.read(name))
-            except Exception as e:
-                archive.writestr("logs/UNAVAILABLE.txt", f"Logs could not be read: {_fail(e)}")
-        return buffer.getvalue()
-
-    content = await run_in_threadpool(_build)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("shortlist-report.txt", text)
+        # Nested rather than merged: `build_zip` owns ALL of the redaction — credentials,
+        # addresses and known literals — and the vanished-under-rotation handling. Nothing is
+        # rewritten here: a second copy of the shaping would lack the literal pass `_scrub` has
+        # and could not match a URL-encoded machine id, so it would drift.
+        try:
+            with zipfile.ZipFile(io.BytesIO(log_reader.build_zip(config_dir, literals))) as logs:
+                for name in logs.namelist():
+                    archive.writestr(name, logs.read(name))
+        except Exception as e:
+            archive.writestr("logs/UNAVAILABLE.txt", f"Logs could not be read: {_fail(e)}")
+    content = buffer.getvalue()
     with request.app.state.sessions() as session:
         _audit(session, "report.zip", {})
     return Response(

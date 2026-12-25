@@ -13,8 +13,8 @@ from pathlib import Path
 import pytest
 
 API = Path(__file__).resolve().parents[2] / "shortlist" / "server" / "api"
-#: The routers held to the rule. `support` is not: its report awaits each diagnostic tool in turn.
-MODULES = ("notifications", "runs", "schedule", "setup", "sso", "users")
+#: The routers held to the rule.
+MODULES = ("notifications", "runs", "schedule", "setup", "sso", "support", "users")
 #: Calls inside a session block that take SQLite's write lock.
 WRITES = ("commit", "BEGIN IMMEDIATE", "_audit(", "add_audit(", ".set(")
 

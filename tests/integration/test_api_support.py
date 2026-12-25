@@ -13,9 +13,95 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from shortlist.engine.candidates import GatherStats, gather_candidates
+from shortlist.engine.models import Candidate, MediaType, Seed, UserRunReport
+from shortlist.engine.rows import _record_gather, _stamp_disposition
 from shortlist.server.api.support import ENABLED_UNTIL_KEY
-from shortlist.server.db.models import Collection, Event, PickRow, Server, User, WatchedTitle, WatchSyncState
+from shortlist.server.db.models import (
+    Collection,
+    Delivery,
+    Event,
+    Job,
+    PickRow,
+    RowDeliverySnapshot,
+    Run,
+    RunUser,
+    Server,
+    User,
+    WatchedTitle,
+    WatchSyncState,
+)
 from shortlist.server.settings_store import SettingsStore
+from tests.watch_fixtures import live_row
+
+
+def _on_plex(app, slug: str = "sarah") -> None:
+    """Record every pick this person has as delivered and still on Plex, which is what a real delivery
+    records beside the picks. A pick without this is history: the row has moved on."""
+    with app.state.sessions() as session:
+        user = session.query(User).filter(User.slug == slug).one()
+        groups: dict[tuple[str, str], list[PickRow]] = {}
+        for pick in session.query(PickRow).filter(PickRow.user_id == user.id):
+            groups.setdefault((pick.collection_slug, pick.section_key), []).append(pick)
+        for (row, library), picks in groups.items():
+            live_row(session, user.id, row, library)
+            session.add(
+                RowDeliverySnapshot(
+                    source_key=f"test:{slug}:{row}:{library}",
+                    collection_slug=row,
+                    user_slug=slug,
+                    library_key=library,
+                    user_id=user.id,
+                    rating_key=session.get(Delivery, (row, slug, library)).rating_key,
+                    delivered_at=datetime.now(UTC),
+                    picks=[
+                        {"pick_id": p.id, "tmdb_id": p.tmdb_id, "media_type": p.media_type, "title": p.title}
+                        for p in picks
+                    ],
+                )
+            )
+        session.commit()
+
+
+def _engine_traced_run(app, mock_tmdb) -> None:
+    """A finished run for sarah whose trace the ENGINE's own functions wrote, so the support tools are
+    tested against the shape production stores."""
+    items = [
+        {"id": 10, "title": "Dune", "genre_ids": [], "vote_average": 8.0},
+        {"id": 11, "title": "Dune: Part Two", "genre_ids": [], "vote_average": 8.0},
+        {"id": 12, "title": "Arrival", "genre_ids": [], "vote_average": 7.0},
+        {"id": 13, "title": "Sicario", "genre_ids": [], "vote_average": 7.0},
+    ]
+    mock_tmdb.suggestions.side_effect = lambda _tmdb_id, _media: [(item, 1.0) for item in items]
+    stats = GatherStats()
+    gather_candidates(mock_tmdb, [Seed(1, "Seed", MediaType.MOVIE, 1.0)], sources=["tmdb_similar"], stats=stats)
+    # The AI web search records what it proposed beside the sources' returns.
+    stats.trace["web"] = {"proposals": [{"title": "Dune", "tmdb_id": 10, "media": "movie"}]}
+    pooled = {i["id"]: Candidate(tmdb_id=i["id"], title=i["title"], media_type=MediaType.MOVIE) for i in items}
+    _stamp_disposition(
+        stats,
+        dropped=[(pooled[10], "already_watched"), (pooled[11], "not_in_your_libraries")],
+        in_library=[pooled[12], pooled[13]],
+        ranked=[pooled[12]],
+    )
+    report = UserRunReport(username="sarah", slug="sarah")
+    _record_gather(report, stats, pool_label="movie · Movies")
+    with app.state.sessions() as session:
+        user = session.query(User).filter(User.slug == "sarah").one()
+        run = Run(trigger="manual", status="ok")
+        session.add(run)
+        session.flush()
+        session.add(RunUser(run_id=run.id, user_id=user.id, status="ok", trace=report.trace))
+        session.commit()
+
+
+def _pick(app, slug: str = "sarah", **fields) -> None:
+    """One delivered pick; `_on_plex` afterwards says it is still there."""
+    with app.state.sessions() as session:
+        user = session.query(User).filter(User.slug == slug).one()
+        values = {"tmdb_id": 1, "media_type": "movie", "rating_key": 1, "rank": 1, "collection_slug": "picked"}
+        session.add(PickRow(user_id=user.id, **(values | fields)))
+        session.commit()
 
 
 def _enable(client) -> None:
@@ -104,6 +190,8 @@ def _seed_teacup(app, *, viewed: int | None, total: int | None, delivered: bool,
                 )
             )
         session.commit()
+    if delivered:
+        _on_plex(app, slug)
 
 
 class TestTheGate:
@@ -212,7 +300,18 @@ class TestTitleLookup:
         row = body["rows"][0]
         assert row["watched_record"] is False
         assert row["counts_as_watched"] is False
-        assert row["delivered"] == [{"row": "picked", "rank": 2, "library": "TV Shows"}]
+        assert row["delivered"] == [
+            {
+                "row": "picked",
+                "rank": 2,
+                "library": "TV Shows",
+                "counts_as_watched": False,
+                "cap_pct": 0.0,
+                "cap_source": "global",
+                "rewatch": False,
+                "problem": True,
+            }
+        ]
         # The text is what the reporter pastes back, so the finding must survive into it.
         assert "PROBLEM: delivered but not counted as watched: sarah" in body["text"]
 
@@ -386,6 +485,7 @@ class TestTitleLookup:
                 )
             )
             session.commit()
+        _on_plex(client.app)
         _enable(client)
 
         body = client.get("/api/support/title", params={"q": "Doctor Who"}).json()
@@ -916,6 +1016,7 @@ class TestExplainers:
                 )
             )
             session.commit()
+        _on_plex(client.app)
         _enable(client)
 
         body = client.get("/api/support/pick", params={"user": "sarah", "title": "Teacup"}).json()
@@ -945,6 +1046,7 @@ class TestExplainers:
                 )
             )
             session.commit()
+        _on_plex(client.app)
         _enable(client)
 
         assert (
@@ -952,35 +1054,24 @@ class TestExplainers:
             in client.get("/api/support/missing", params={"user": "sarah", "title": "Dune"}).json()["verdict"]
         )
 
-    def test_the_funnel_names_the_stage_that_ate_the_row(self, client):
+    def test_the_funnel_names_the_stage_that_ate_the_row(self, client, mock_tmdb):
         """A short row has one cause per stage and they need different fixes; only the per-stage
         counts tell them apart."""
-        from shortlist.server.db.models import Run, RunUser
-
-        with client.app.state.sessions() as session:
-            user = session.query(User).filter(User.slug == "sarah").one()
-            run = Run(trigger="manual", status="ok")
-            session.add(run)
-            session.flush()
-            session.add(
-                RunUser(
-                    run_id=run.id,
-                    user_id=user.id,
-                    status="ok",
-                    trace={
-                        "gathers": [
-                            {"pool": "default", "pooled": 468, "disposition": {"not_in_library": 427, "kept": 41}}
-                        ]
-                    },
-                )
-            )
-            session.commit()
+        _engine_traced_run(client.app, mock_tmdb)
         _enable(client)
 
         body = client.get("/api/support/funnel", params={"user": "sarah"}).json()
 
-        assert body["stages"][0]["disposition"]["not_in_library"] == 427
-        assert "not_in_library" in body["text"]
+        stage = body["stages"][0]
+        # "Dune" came from two sources and counts once.
+        assert stage["pooled"] == 4
+        assert stage["disposition"] == {
+            "kept": 1,
+            "already_watched": 1,
+            "not_in_your_libraries": 1,
+            "lost_ranking_cutoff": 1,
+        }
+        assert "already_watched" in body["text"]
 
     def test_ai_says_plainly_when_no_curator_is_configured(self, client):
         _enable(client)
@@ -1337,7 +1428,7 @@ class TestEveryToolIsGatedAndFormatted:
         raise. One bad section must cost its own section and not the file."""
         import shortlist.server.api.support as support
 
-        async def boom(_request):
+        def boom(_request):
             raise RuntimeError("kaboom")
 
         monkeypatch.setattr(support, "drift", boom)
@@ -2160,7 +2251,7 @@ class TestTheDownloadCarriesTheLogsToo:
         """A clean report stays short — otherwise the flagged sections stop meaning anything."""
         import shortlist.server.api.support as support
 
-        async def clean(_request):
+        def clean(_request):
             return {"users": [], "problems": [], "error": None, "text": "=== Shortlist support · x ===\n=== end ==="}
 
         monkeypatch.setattr(support, "connection", clean)
@@ -2407,15 +2498,6 @@ class TestTheFindingsFromTheFifthReviewPass:
         assert "THIS SECTION FAILED" not in text, text[-600:]
         assert "person        sarah" in text, "the per-person section must actually render"
 
-    def test_the_zip_is_built_off_the_event_loop(self, client):
-        """LOW. Tens of megabytes of unzip + regex + rezip inline stalled the SSE stream, the UI and
-        Docker's HEALTHCHECK — on the page for a server that is already struggling."""
-        import inspect
-
-        import shortlist.server.api.support as support
-
-        assert "run_in_threadpool" in inspect.getsource(support.report_zip)
-
 
 class TestKnownIdentifiersAreRedactedAsLiterals:
     """Pattern-matching missed this server's machine id three times.
@@ -2517,3 +2599,407 @@ class TestNeverReadIsNotStatedAsAFault:
 
         assert "NEVER READ for this person" in text
         assert "not shared with them" in text
+
+
+class TestOnlyWhatIsOnPlexCountsAsInARow:
+    """Picks are kept for every run, so a pick alone says a title was delivered once, not that it is there."""
+
+    def _dropped(self, app):
+        with app.state.sessions() as session:
+            session.add(Run(id=7, trigger="manual", status="ok"))
+            session.commit()
+        _pick(app, run_id=7, title="Old Favourite")
+
+    def test_why_missing_says_until_when_rather_than_that_it_is_there(self, client):
+        self._dropped(client.app)
+        _enable(client)
+
+        body = client.get("/api/support/missing", params={"user": "sarah", "title": "Old Favourite"}).json()
+
+        assert body["verdict"] == "It was in their row (picked) until run #7."
+
+    def test_why_here_lists_it_as_past_and_in_no_row(self, client):
+        self._dropped(client.app)
+        _enable(client)
+
+        body = client.get("/api/support/pick", params={"user": "sarah", "title": "Old Favourite"}).json()
+
+        assert body["picks"] == []
+        assert body["past"] == [{"title": "Old Favourite", "row": "picked", "until": "run #7"}]
+        assert "Not in their rows now." in body["text"]
+
+    def test_title_lookup_reports_no_delivery_and_no_problem(self, client):
+        self._dropped(client.app)
+        _enable(client)
+
+        row = client.get("/api/support/title", params={"q": "Old Favourite"}).json()["rows"][0]
+
+        assert row["delivered"] == []
+        assert row["delivered_before"] == {"row": "picked", "until": "run #7"}
+        assert row["problem"] is False
+
+
+class TestATitleInTwoRows:
+    def test_each_row_is_judged_by_its_own_cap_and_one_failure_flags_the_title(self, client):
+        with client.app.state.sessions() as session:
+            session.add(Collection(slug="loose", name="Loose", media="both", size=10, watched_pct=1.0))
+            session.commit()
+        _set_row_cap(client.app, 0.0)
+        # The lenient row is delivered first, so reading only the first row would pass the title.
+        _pick(client.app, collection_slug="loose", title="Heat")
+        _pick(client.app, collection_slug="picked", title="Heat")
+        _on_plex(client.app)
+        _enable(client)
+
+        row = client.get("/api/support/title", params={"q": "Heat"}).json()["rows"][0]
+
+        assert [(d["row"], d["cap_pct"], d["problem"]) for d in row["delivered"]] == [
+            ("loose", 1.0, False),
+            ("picked", 0.0, True),
+        ]
+        assert (row["problem"], row["cap_pct"]) == (True, 0.0)
+
+
+class TestWildcardsInATitleSearch:
+    @pytest.mark.parametrize(("needle", "other"), [("A_B", "AxB"), ("100%", "1000")])
+    def test_a_typed_wildcard_matches_only_itself(self, client, needle, other):
+        _pick(client.app, title=f"{needle} film", tmdb_id=1)
+        _pick(client.app, title=f"{other} film", tmdb_id=2)
+        _on_plex(client.app)
+        _enable(client)
+
+        for path, params, key in (
+            ("/api/support/title", {"q": needle}, "rows"),
+            ("/api/support/pick", {"user": "sarah", "title": needle}, "picks"),
+        ):
+            found = client.get(path, params=params).json()[key]
+            assert [r["title"] for r in found] == [f"{needle} film"], path
+        missing = client.get("/api/support/missing", params={"user": "sarah", "title": needle}).json()
+        assert missing["verdict"].startswith("It IS in their row")
+
+
+class TestWhyMissingReadsTheRunsOwnTrace:
+    @pytest.mark.parametrize(
+        ("title", "verdict"),
+        [
+            ("Sicario", "Suggested, then dropped: lost_ranking_cutoff."),
+            ("Arrival", "Suggested and shortlisted, but not picked for a row."),
+            ("Part Two", "Suggested, then dropped: not_in_your_libraries."),
+        ],
+    )
+    def test_each_fate_is_named(self, client, mock_tmdb, title, verdict):
+        _engine_traced_run(client.app, mock_tmdb)
+        _enable(client)
+
+        body = client.get("/api/support/missing", params={"user": "sarah", "title": title}).json()
+
+        assert body["verdict"] == verdict
+
+    def test_a_film_and_its_sequel_get_a_verdict_each(self, client, mock_tmdb):
+        _engine_traced_run(client.app, mock_tmdb)
+        _enable(client)
+
+        body = client.get("/api/support/missing", params={"user": "sarah", "title": "Dune"}).json()
+
+        assert "Dune: Suggested, then dropped: already_watched." in body["verdict"]
+        assert "Dune: Part Two: Suggested, then dropped: not_in_your_libraries." in body["verdict"]
+
+    def test_a_partial_sample_is_not_reported_as_never_suggested(self, client, mock_tmdb, monkeypatch):
+        import shortlist.engine.candidates as candidates
+
+        monkeypatch.setattr(candidates, "_TRACE_RETURNS_SAMPLE", 1)
+        _engine_traced_run(client.app, mock_tmdb)
+        _enable(client)
+
+        body = client.get("/api/support/missing", params={"user": "sarah", "title": "Nowhere"}).json()
+
+        assert body["verdict"].startswith("Not among the suggestions recorded")
+
+
+class TestTimesCarryAnOffset:
+    def test_every_database_time_in_every_tool_says_it_is_utc(self, client):
+        with client.app.state.sessions() as session:
+            user = session.query(User).filter(User.slug == "sarah").one()
+            session.add(WatchSyncState(user_id=user.id, section_key="1", last_full_at=datetime.now(UTC)))
+            session.add(Run(trigger="manual", status="ok", finished_at=datetime.now(UTC)))
+            session.add(Job(kind="privacy_sync", status="failed", error="boom", finished_at=datetime.now(UTC)))
+            session.add(Event(scope="settings.change", level="info", message={"changed": {"row.size": {}}}))
+            session.commit()
+        _pick(client.app, title="Heat")
+        _on_plex(client.app)
+        _enable(client)
+
+        bodies = [
+            client.get(path, params=params).json()
+            for path, params in (
+                ("/api/support/person/sarah", {}),
+                ("/api/support/pick", {"user": "sarah", "title": "Heat"}),
+                ("/api/support/row-schedule", {}),
+                ("/api/support/jobs", {}),
+                ("/api/support/timeline", {}),
+                ("/api/support/settings-history", {}),
+                ("/api/support/runs", {}),
+            )
+        ]
+
+        def strings(value):
+            if isinstance(value, str):
+                yield value
+            elif isinstance(value, dict):
+                for key, inner in value.items():
+                    if key != "text":
+                        yield from strings(inner)
+            elif isinstance(value, list):
+                for inner in value:
+                    yield from strings(inner)
+
+        times = [s for body in bodies for s in strings(body) if re.match(r"\d{4}-\d\d-\d\dT\d\d:", s)]
+        assert len(times) >= 8
+        assert [t for t in times if not re.search(r"(\+\d\d:\d\d|Z)$", t)] == []
+
+
+class TestBothToolsReportTheCadenceTheEngineRuns:
+    def test_a_row_named_after_a_watch_is_nightly_and_forced_in_both(self, client):
+        with client.app.state.sessions() as session:
+            session.add(
+                Collection(slug="because", name="Because you watched {top_seed}", media="both", size=10, refresh_days=8)
+            )
+            session.commit()
+        _enable(client)
+
+        for path, key in (("/api/support/rows", "refresh_days"), ("/api/support/row-schedule", "rebuild_every_days")):
+            row = next(r for r in client.get(path).json()["rows"] if r["slug"] == "because")
+            assert (row[key], row["refresh_days_source"]) == (1, "forced"), path
+
+
+class TestAnOldJobFailureIsNotHidden:
+    def test_a_failure_behind_fifty_newer_jobs_is_counted_and_named(self, client):
+        with client.app.state.sessions() as session:
+            session.add(Job(kind="backup", status="failed", error="disk full"))
+            session.add_all(Job(kind="privacy_sync", status="ok") for _ in range(50))
+            session.commit()
+        _enable(client)
+
+        body = client.get("/api/support/jobs").json()
+
+        assert body["failed"] == 1
+        assert body["counts"] == {"failed": 1, "ok": 50}
+        assert body["failures"][0]["error"] == "disk full"
+        assert "disk full" in body["text"]
+
+
+class TestConfigReportsAClearedSecretAsUnset:
+    @pytest.mark.parametrize(("values", "has_value"), [(["abc123"], True), (["abc123", ""], False), ([], False)])
+    def test_set_cleared_and_never_set(self, client, values, has_value):
+        with client.app.state.sessions() as session:
+            store = SettingsStore(session, client.app.state.secrets)
+            for value in values:
+                store.set("tautulli.apikey", value)
+            session.commit()
+        _enable(client)
+
+        body = client.get("/api/support/config").json()
+
+        row = next(r for r in body["settings"] if r["key"] == "tautulli.apikey")
+        assert (row["has_value"], row["value"]) == (has_value, "")
+
+
+class TestOnePersonsTimeline:
+    def test_it_holds_only_their_runs_and_events_however_old(self, client):
+        with client.app.state.sessions() as session:
+            sarah = session.query(User).filter(User.slug == "sarah").one()
+            mike = session.query(User).filter(User.slug == "mike").one()
+            theirs, others = Run(trigger="manual", status="ok"), Run(trigger="manual", status="ok")
+            session.add_all([theirs, others])
+            session.flush()
+            session.add(RunUser(run_id=theirs.id, user_id=sarah.id, status="ok"))
+            session.add(RunUser(run_id=others.id, user_id=mike.id, status="ok"))
+            session.add(Job(kind="backup", status="ok"))
+            session.add(Event(scope="users.update", level="info", message={"slug": "sarah"}))
+            # Newer than hers, and enough of them to push it past an unfiltered limit.
+            session.add_all(Event(scope="users.update", level="info", message={"slug": "sarah2"}) for _ in range(45))
+            session.commit()
+            theirs_id = theirs.id
+        _enable(client)
+
+        body = client.get("/api/support/timeline", params={"user": "sarah"}).json()
+
+        assert sorted(e["what"] for e in body["entries"]) == [f"run #{theirs_id} ok", "users.update slug=sarah"]
+
+
+class TestSettingsHistoryJudgesAChangeByWhatItAffects:
+    """The pick was REDELIVERED after the change (created_at) but chosen before it (built_at)."""
+
+    def _after_a_change(self, client, key: str, *, ran_since: bool = False) -> dict:
+        now = datetime.now(UTC)
+        _pick(client.app, title="Heat", built_at=now - timedelta(days=5), created_at=now)
+        with client.app.state.sessions() as session:
+            changed = Event(scope="settings.change", level="info", message={"changed": {key: {}}})
+            changed.ts = now - timedelta(days=1)
+            session.add(changed)
+            if ran_since:
+                session.add(Run(trigger="schedule", status="ok", started_at=now - timedelta(hours=1)))
+            session.commit()
+        _enable(client)
+        return client.get("/api/support/settings-history").json()
+
+    def test_a_setting_no_row_uses_is_never_pending(self, client):
+        assert self._after_a_change(client, "backup.max_keep")["change_after_last_build"] is False
+
+    def test_a_recipe_setting_is_pending_until_the_next_run(self, client):
+        assert self._after_a_change(client, "recommendations.watched_pct")["change_after_last_build"] is True
+
+    def test_a_recipe_setting_has_applied_once_a_run_followed_it(self, client):
+        body = self._after_a_change(client, "recommendations.watched_pct", ran_since=True)
+
+        assert body["change_after_last_build"] is False
+
+    def test_another_row_setting_waits_for_a_rebuild_not_a_redelivery(self, client):
+        body = self._after_a_change(client, "recommendations.genre_avoidance", ran_since=True)
+
+        assert body["change_after_last_build"] is True
+        assert "NOTE:" in body["text"]
+
+
+class TestReadAsAsksWhatARunAsks:
+    def test_the_watched_shows_request_matches_the_engines(self, client, monkeypatch):
+        from types import SimpleNamespace
+
+        import httpx
+
+        import shortlist.server.api.support as support
+        from shortlist.engine.clients import http_retry
+        from shortlist.engine.clients.plex_pms import PlexClient
+
+        sent: dict[str, tuple[str, dict]] = {}
+
+        def engine_get(url, **kwargs):
+            sent["engine"] = (url, kwargs["headers"])
+            return httpx.Response(200, text="<MediaContainer/>", request=httpx.Request("GET", url))
+
+        def tool_get(url, **kwargs):
+            sent["tool"] = (url, kwargs["headers"])
+            return httpx.Response(200, text='<MediaContainer totalSize="3"/>')
+
+        engine = PlexClient.__new__(PlexClient)
+        engine._server = SimpleNamespace(url=lambda path, **_k: f"http://pms:32400{path}")
+        engine._timeout = 8
+        monkeypatch.setattr(http_retry, "get", engine_get)
+        engine._read_watched_page("2", 2, "tok-en", 0)
+
+        plex = SimpleNamespace(sections=lambda: [SimpleNamespace(key="2", title="TV")])
+        monkeypatch.setattr(support, "_plex_client", lambda _store: plex)
+        monkeypatch.setattr(httpx, "get", tool_get)
+        with client.app.state.sessions() as session:
+            store = SettingsStore(session, client.app.state.secrets)
+            store.set("plex.url", "http://pms:32400")
+            store.set("plex.token", "tok-en")
+            session.query(User).filter(User.slug == "sarah").one().user_type = "owner"
+            session.commit()
+        _enable(client)
+
+        body = client.get(
+            "/api/support/read-as", params={"user": "sarah", "endpoint": "watched-shows", "section": "2"}
+        ).json()
+
+        assert sent["tool"][0] == sent["engine"][0]
+        assert sent["tool"][1]["X-Plex-Container-Start"] == "0"
+        assert int(sent["tool"][1]["X-Plex-Container-Size"]) > 0
+        assert body["total_size"] == "3"
+
+
+class TestEveryStringIsScrubbed:
+    """Every place an error or event string can reach the JSON, each carrying a token, an address and a
+    machine id, with the machine id placed where a length cut would split it."""
+
+    MACHINE = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0"
+
+    def _secret(self, pad: int = 0) -> str:
+        return f"{'x' * pad} X-Plex-Token=sekret123 http://10.1.2.3:32400 {self.MACHINE}"
+
+    def _check(self, response) -> None:
+        assert response.status_code == 200
+        for leak in ("sekret123", "10.1.2.3", self.MACHINE[:12]):
+            assert leak not in response.text, leak
+
+    def test_stored_errors_and_events(self, client):
+        with client.app.state.sessions() as session:
+            user = session.query(User).filter(User.slug == "sarah").one()
+            run = Run(trigger="manual", status="error")
+            session.add(run)
+            session.flush()
+            # The padding puts the machine id across the 200 and 300 character cuts.
+            session.add(RunUser(run_id=run.id, user_id=user.id, status="error", error=self._secret(130)))
+            session.add(Job(kind="backup", status="failed", detail=self._secret(), error=self._secret(130)))
+            session.add(Event(scope="settings.change", level="info", message={"changed": self._secret(110)}))
+            session.add(
+                Event(scope="x", level="info", message={"user": self._secret(), "actor": {"via": self._secret()}})
+            )
+            session.add(Event(scope="y", level="info", message={"note": self._secret()}))
+            session.commit()
+        _enable(client)
+
+        for path, params in (
+            ("/api/support/jobs", {}),
+            ("/api/support/runs", {}),
+            ("/api/support/ai", {"user": "sarah"}),
+            ("/api/support/timeline", {}),
+            ("/api/support/settings-history", {}),
+        ):
+            self._check(client.get(path, params=params))
+
+    def test_an_error_plex_returns_per_row(self, client, monkeypatch):
+        from types import SimpleNamespace
+
+        import shortlist.server.api.support as support
+
+        surfaces = [{"title": "Row", "library": "Movies", "error": self._secret()}]
+        monkeypatch.setattr(
+            support, "_plex_client", lambda _s: SimpleNamespace(owned_row_surfaces=lambda **_k: surfaces)
+        )
+        _enable(client)
+
+        self._check(client.get("/api/support/surfaces"))
+
+
+class TestToolsRunOffTheEventLoop:
+    """Plex, plex.tv and the log zip block. On the event loop they stall every request, the live progress
+    stream and Docker's health check."""
+
+    def test_no_tool_is_a_coroutine(self):
+        import inspect
+
+        import shortlist.server.api.support as support
+
+        assert [r.path for r in support._tool.routes if inspect.iscoroutinefunction(r.endpoint)] == []
+
+    @pytest.mark.parametrize("path", ["/api/support/health", "/api/support/libraries", "/api/support/report.zip"])
+    def test_plex_is_called_from_a_worker_thread_that_still_redacts(self, client, monkeypatch, path):
+        import asyncio
+        import io
+        import zipfile
+
+        import shortlist.server.api.support as support
+
+        on_loop: list[bool] = []
+
+        def plex(_store):
+            try:
+                asyncio.get_running_loop()
+                on_loop.append(True)
+            except RuntimeError:
+                on_loop.append(False)
+            # `pms` is the linked server's host, which no pattern matches: only the known literals do.
+            raise RuntimeError("cannot reach pms today")
+
+        monkeypatch.setattr(support, "_plex_client", plex)
+        _enable(client)
+
+        response = client.get(path)
+
+        assert on_loop and not any(on_loop)
+        if path.endswith(".zip"):
+            text = zipfile.ZipFile(io.BytesIO(response.content)).read("shortlist-report.txt").decode()
+        else:
+            text = response.text
+        assert "cannot reach <host> today" in text
