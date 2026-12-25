@@ -12,20 +12,22 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
-from typing import Protocol, overload
+from datetime import datetime
+from typing import Protocol
 
 from loguru import logger
 from plexapi.library import LibrarySection
 
 from shortlist.engine.clients.plex_pms import (
     FUTURE_WATCH_TOLERANCE,
+    UNDATED,
     PlexClient,
     SectionNotShared,
     WatchedRead,
 )
 from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.models import MediaType, Seed, UserProfile, UserType, WatchedItem, is_human_rating
+from shortlist.engine.timestamps import as_utc
 
 # Seed weight halves every ~6 weeks since the watch: a title seen today weighs ~2x one from 6 weeks
 # ago, ~4x one from 3 months ago. Long enough that a season finished last month still seeds strongly,
@@ -441,20 +443,6 @@ def ratings_policy(history: list[WatchedItem], threshold: float | None) -> Ratin
     )
 
 
-_UNDATED = datetime(1970, 1, 1, tzinfo=UTC)
-
-
-@overload
-def as_utc(value: datetime) -> datetime: ...
-@overload
-def as_utc(value: None) -> None: ...
-def as_utc(value: datetime | None) -> datetime | None:
-    """``value`` with UTC named where it carries no zone; an aware value and None pass through unchanged."""
-    if value is None or value.tzinfo is not None:
-        return value
-    return value.replace(tzinfo=UTC)
-
-
 def _without_future_date(item: WatchedItem, now: datetime) -> WatchedItem:
     """The item, redated to the epoch when it is dated more than a day after `now`.
 
@@ -463,7 +451,7 @@ def _without_future_date(item: WatchedItem, now: datetime) -> WatchedItem:
     """
     if as_utc(item.watched_at) > now + FUTURE_WATCH_TOLERANCE:
         # Keep the original's timezone (or lack of one): the caller's max() can't compare naive with aware.
-        return replace(item, watched_at=_UNDATED.replace(tzinfo=item.watched_at.tzinfo))
+        return replace(item, watched_at=UNDATED.replace(tzinfo=item.watched_at.tzinfo))
     return item
 
 

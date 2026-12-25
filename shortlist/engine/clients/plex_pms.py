@@ -214,12 +214,12 @@ def _tag_name(title: str) -> str:
 
 #: What `_watched_item` dates a row that carries no `lastViewedAt`. A show marked watched rather than
 #: played has none, so this is a real and common value, not a corrupt one — see `_dates_from_episodes`.
-_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+UNDATED = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 def is_undated(when: datetime) -> bool:
     """Whether a watch date is the stand-in `_watched_item` gives a row with no usable `lastViewedAt`."""
-    return when <= _EPOCH
+    return when <= UNDATED
 
 
 #: How far past this host's clock a `lastViewedAt` may sit and still be believed — room for a PMS
@@ -3430,7 +3430,7 @@ class PlexClient:
         if tmdb_id is None:
             return None
         last_viewed = _watch_stamp(el.get("lastViewedAt"), rejected)
-        watched_at = datetime.fromtimestamp(last_viewed, tz=UTC) if last_viewed else _EPOCH
+        watched_at = datetime.fromtimestamp(last_viewed, tz=UTC) if last_viewed else UNDATED
         year = el.get("year")
         # `userRating` belongs to the TOKEN this page was read with, not to the server — live-probed
         # 2026-08-06 across 50 accounts on a real server: a title reading 6.2 as the owner came back

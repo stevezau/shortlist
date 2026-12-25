@@ -20,6 +20,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.assistant_auth.models import (
     AssistantConsentFlow,
     AssistantGrant,
@@ -30,7 +31,6 @@ from shortlist.server.assistant_auth.models import (
 from shortlist.server.auth import API_TOKEN_KEY
 from shortlist.server.db.models import Setting
 from shortlist.server.db.session import ALEMBIC_DIR, script_revisions
-from shortlist.server.services.delivery_snapshots import utc
 
 DEFAULT_MAX_BACKUPS = 10
 #: The largest `backup.max_keep` honoured, the same range the scheduler accepts.
@@ -483,7 +483,7 @@ def apply_pending_restore(config_dir: Path, now: datetime | None = None) -> dict
     if not name or requested_at is None:
         logger.error("ignoring an unreadable restore request in {} — the database was not changed", RESTORE_PENDING)
         return {"backup": name, "status": "failed"}
-    if (now or datetime.now(UTC)) - utc(requested_at) > RESTORE_EXPIRES_AFTER:
+    if (now or datetime.now(UTC)) - as_utc(requested_at) > RESTORE_EXPIRES_AFTER:
         logger.warning("not restoring {}: it was asked for over a day ago and never applied", name)
         return {"backup": name, "status": "expired"}
     try:

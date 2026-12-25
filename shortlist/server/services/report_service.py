@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine import placeholders
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import (
     DEFAULT_SLUG,
     Collection,
@@ -33,7 +34,6 @@ from shortlist.server.db.models import (
     WatchSession,
     iso_utc,
 )
-from shortlist.server.services.delivery_snapshots import utc as _as_utc
 from shortlist.server.services.report_cache import current_generation, get_cached_report, store_report
 from shortlist.server.services.run_persistence import HIT_WINDOW_DAYS
 from shortlist.server.services.watch_stream import STREAM_CONNECTED_KEY, STREAM_DOWN_SINCE_KEY
@@ -97,11 +97,6 @@ def _delta(current: int | float | None, previous: int | float | None) -> float |
     if current is None or previous is None:
         return None
     return round(current - previous, 1)
-
-
-def _as_utc_or_none(value: datetime | None) -> datetime | None:
-    """`_as_utc` that tolerates the empty table — `func.min` over no rows returns None."""
-    return None if value is None else _as_utc(value)
 
 
 def _earliest(*values: datetime | None) -> datetime | None:
@@ -380,7 +375,7 @@ def _viewing_share(session: Session, since: datetime | None) -> dict:
     """
     enabled = [uid for (uid,) in session.query(User.id).filter(User.enabled.is_(True))]
     first = {
-        uid: _as_utc(at)
+        uid: as_utc(at)
         for uid, at in session.query(PickRow.user_id, func.min(PickRow.created_at))
         .filter(PickRow.user_id.in_(enabled))
         .group_by(PickRow.user_id)
@@ -401,7 +396,7 @@ def _viewing_share(session: Session, since: datetime | None) -> dict:
         when,
         WatchedTitle.viewed_leaf_count,
     ).filter(WatchedTitle.user_id.in_(list(start_for)), when >= earliest):
-        if _as_utc(viewed) < start_for[uid]:
+        if as_utc(viewed) < start_for[uid]:
             continue
         if media == "show" and episodes == 0:
             # Played earlier, episodes since deleted (#173): Plex keeps the show's old date, and an
@@ -560,7 +555,7 @@ def _requests_summary(session: Session, since: datetime | None) -> dict:
     """
 
     def sent_time(row) -> datetime | None:
-        return _as_utc(row.sent_at or row.updated_at) if (row.sent_at or row.updated_at) else None
+        return as_utc(row.sent_at or row.updated_at) if (row.sent_at or row.updated_at) else None
 
     sent_rows = [
         row
@@ -586,12 +581,12 @@ def _requests_summary(session: Session, since: datetime | None) -> dict:
             key = (tid, mt)
             # The LATEST across both, matching the `func.max` each side already applies. A title on
             # both a personal and a shared row is one thing that person watched.
-            if key not in watched_at_by_title or _as_utc(watched) > _as_utc(watched_at_by_title[key]):
+            if key not in watched_at_by_title or as_utc(watched) > as_utc(watched_at_by_title[key]):
                 watched_at_by_title[key] = watched
     paid_off = sum(
         1
         for key, sent_at in sent.items()
-        if (watched := watched_at_by_title.get(key)) is not None and _as_utc(watched) >= sent_at
+        if (watched := watched_at_by_title.get(key)) is not None and as_utc(watched) >= sent_at
     )
     return {
         "sent": len(sent),
@@ -649,7 +644,7 @@ def _playback_state(session: Session) -> tuple[set[tuple[int, int, str]], dict[t
             if ended_at is None:
                 live.add(slot)
             if seen_at is not None:
-                when = _as_utc(seen_at)
+                when = as_utc(seen_at)
                 if slot not in last_seen or when > last_seen[slot]:
                     last_seen[slot] = when
     return live, last_seen
@@ -665,7 +660,7 @@ def _touched_at(
     session far newer than its (deliberately pinned) credit.
     """
     moments = [m for m in (entry.get("watched_at"), last_seen.get(key)) if m is not None]
-    return max(_as_utc(m) for m in moments) if moments else None
+    return max(as_utc(m) for m in moments) if moments else None
 
 
 def resolve_outcomes(session: Session, since: datetime | None) -> dict[tuple[int, int, str], dict]:
@@ -723,7 +718,7 @@ def resolve_outcomes(session: Session, since: datetime | None) -> dict[tuple[int
         if watched and (entry["watched_at"] is None or watched < entry["watched_at"]):
             entry["watched_at"] = watched
             entry["row"], entry["library"] = slug, library
-            row_from[key] = (_as_utc(created), slug)
+            row_from[key] = (as_utc(created), slug)
         elif (
             watched
             and watched == entry["watched_at"]
@@ -735,10 +730,10 @@ def resolve_outcomes(session: Session, since: datetime | None) -> dict[tuple[int
             #
             # Earliest delivery wins: the row that first put the title in front of them is the one
             # that earned the watch. Slug breaks a same-instant tie so the answer is total.
-            and (_as_utc(created), slug) < row_from.get(key, (_as_utc(created), slug))
+            and (as_utc(created), slug) < row_from.get(key, (as_utc(created), slug))
         ):
             entry["row"], entry["library"] = slug, library
-            row_from[key] = (_as_utc(created), slug)
+            row_from[key] = (as_utc(created), slug)
         if finished and (entry["finished_at"] is None or finished > entry["finished_at"]):
             entry["finished_at"] = finished
         if percent is not None and (entry["percent"] is None or percent > entry["percent"]):
@@ -808,7 +803,7 @@ def resolve_outcomes(session: Session, since: datetime | None) -> dict[tuple[int
         if entry["watched_at"] is None and entry["finished_at"] is None:
             continue
         observed = entry["watched_at"] or entry["first_delivered"]
-        if since is not None and observed is not None and _as_utc(observed) < since:
+        if since is not None and observed is not None and as_utc(observed) < since:
             continue
         # Named, not inlined. Both spellings this replaced encoded a rule nobody chose: the first
         # made a MISSING timestamp mean "too early to judge, for ever", and the fix for THAT made it
@@ -1060,9 +1055,7 @@ def effectiveness(session: Session, window: str) -> dict:
     # delta is computed from this same flag, and a run that picked nothing for nobody still means the
     # app was installed. Anchoring on picks alone would suppress a runs comparison that is perfectly
     # fair on a server whose first night produced no picks.
-    started_running = _earliest(
-        _as_utc_or_none(first_pick_at), _as_utc_or_none(session.query(func.min(Run.started_at)).scalar())
-    )
+    started_running = _earliest(as_utc(first_pick_at), as_utc(session.query(func.min(Run.started_at)).scalar()))
     comparable = _period_is_comparable(started_running, prev_since)
     per_user_raw = _counts(session, PickRow.user_id, _TITLE, since, SharedRowWatch.user_id, _SHARED_TITLE)
     # A row that targets >1 library is one Plex collection PER library, so it's tracked per
@@ -1224,7 +1217,7 @@ def effectiveness(session: Session, window: str) -> dict:
             ).filter(SharedRowWatch.tmdb_id.in_(ids), *_shared_watched_in(since)),
         ):
             per_title = latest_watch.setdefault((tmdb_id, media_type), {})
-            at = _as_utc(at)
+            at = as_utc(at)
             per_title[user_id] = max(per_title.get(user_id, at), at)
     top_art = _title_art(
         session, set(wanted), {key: set(who) for key, who in latest_watch.items() if key in set(wanted)}

@@ -22,11 +22,11 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from shortlist.engine.placeholders import names_a_seed
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Event, Job, PickRow, Run, RunSharedRow, User
 from shortlist.server.run_measurements import newest_run_with
 from shortlist.server.schedule_defaults import SCHEDULE_FAILED_SCOPE, SCHEDULE_MISSED_SCOPE
 from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE
-from shortlist.server.services.delivery_snapshots import utc
 from shortlist.server.services.watch_stream import STREAM_DOWN_ALERT_MINUTES, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import SettingsStore
 from shortlist.server.text import join_names
@@ -140,7 +140,7 @@ def _playback_listener_down(store: SettingsStore) -> dict | None:
     if not down_since:
         return None
     try:
-        started = utc(datetime.fromisoformat(str(down_since)))
+        started = as_utc(datetime.fromisoformat(str(down_since)))
     except ValueError:
         return None
     minutes = (datetime.now(UTC) - started).total_seconds() / 60
@@ -878,7 +878,7 @@ def _star_on_github(session: Session, dismissed: set[str] | None = None) -> dict
         .join(Run, RunSharedRow.run_id == Run.id)
         .filter(Run.dry_run.is_(False))
     ).scalar()
-    delivered = [utc(moment) for moment in (first_pick, first_shared) if moment is not None]
+    delivered = [as_utc(moment) for moment in (first_pick, first_shared) if moment is not None]
     if not delivered or datetime.now(UTC) - min(delivered) < STAR_AFTER:
         return None
     return {
@@ -918,7 +918,9 @@ def _failed_jobs(session: Session) -> dict | None:
             failed = [
                 job
                 for job in failed
-                if not (job.kind == kind and job.finished_at is not None and utc(job.finished_at) < utc(last_success))
+                if not (
+                    job.kind == kind and job.finished_at is not None and as_utc(job.finished_at) < as_utc(last_success)
+                )
             ]
     if not failed:
         return None

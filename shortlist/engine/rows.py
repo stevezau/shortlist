@@ -70,6 +70,7 @@ from shortlist.engine.placeholders import fill_season, fill_theme, names_a_seed
 from shortlist.engine.requests_row import build_requests_picks
 from shortlist.engine.taste import HistoryMix, TastePrompt, history_mix, recent_taste
 from shortlist.engine.themes import theme_content_hash
+from shortlist.engine.timestamps import as_utc
 from shortlist.engine.watchlist_row import build_watchlist_picks
 from shortlist.engine.web_guidance import BUILTIN, Guidance, resolve_guidance
 
@@ -493,7 +494,7 @@ def _finished_titles(policy: RowPolicy) -> dict[tuple[int, MediaType], _Finished
             continue
         rating = item.user_rating if use_ratings and item.is_human_rating else None
         disliked = rating is not None and ratings.threshold is not None and rating <= ratings.threshold
-        watched_at = _utc(item.watched_at) or _UNDATED_BEFORE
+        watched_at = as_utc(item.watched_at) or _UNDATED_BEFORE
         seen = out.get((tid, item.media_type))
         if seen is None:
             out[(tid, item.media_type)] = _Finished(item.title, item.year, watched_at, rating, disliked)
@@ -673,24 +674,10 @@ def _is_refresh_night(row_slug: str, owner_slug: str, run_day: int, refresh_days
     return run_day % refresh_days == phase
 
 
-def _utc(value: datetime | None) -> datetime | None:
-    """Read a naive datetime as UTC, which is what it is.
-
-    SQLite hands a ``DateTime(timezone=True)`` column back NAIVE, so ``built_at`` arrives naive from
-    a real server while ``run_at`` is aware — and mixing the two raises ``TypeError``, which fails
-    the whole user's run rather than just the hold. The sibling `utc` in
-    ``server/services/delivery_snapshots.py`` exists for the same reason; this is the engine's copy,
-    because the engine may not import from the server.
-    """
-    if value is None:
-        return None
-    return value if value.tzinfo else value.replace(tzinfo=UTC)
-
-
 def _run_now(ctx: EngineContext) -> datetime:
     """The moment this run's rows judge age and dates against: its start, or the clock on a direct
     engine call that set none."""
-    return _utc(ctx.run_at) or datetime.now(UTC)
+    return as_utc(ctx.run_at) or datetime.now(UTC)
 
 
 def _held_for_idle(
@@ -738,16 +725,16 @@ def _held_for_idle(
     """
     if hold_days <= 0 or run_at is None or not prior:
         return False
-    built = max((_utc(p.built_at) for p in prior if p.built_at is not None), default=None)
+    built = max((as_utc(p.built_at) for p in prior if p.built_at is not None), default=None)
     if built is None:
         return False
     # CALENDAR days, the unit `_is_refresh_night` counts in (`date.toordinal()`). An exact 24-hour
     # multiple would make the two halves of one decision disagree about what a day is: a run starting
     # even two minutes earlier in UTC than the one that stamped the row would not expire the ceiling
     # that night, and a local-time cron springing forward does that to every row at once, once a year.
-    if (_utc(run_at).date() - built.date()).days >= hold_days:
+    if (as_utc(run_at).date() - built.date()).days >= hold_days:
         return False
-    watched = _utc(last_watch)
+    watched = as_utc(last_watch)
     return watched is None or watched <= built
 
 
@@ -1829,10 +1816,10 @@ def _record_history_trace(
         key = (item.title, item.media_type)
         if item.watched_at and (key not in last_watched or item.watched_at > last_watched[key]):
             last_watched[key] = item.watched_at
-    run_moment = _utc(run_at)
+    run_moment = as_utc(run_at)
 
     def days_ago(seed: Seed) -> int | None:
-        last = _utc(last_watched.get((seed.title, seed.media_type)))
+        last = as_utc(last_watched.get((seed.title, seed.media_type)))
         if run_moment is None or last is None or last.year <= 1970:
             return None
         return max(0, (run_moment - last).days)

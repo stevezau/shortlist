@@ -38,10 +38,10 @@ from sqlalchemy.orm import Session
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.delivery import FREED_NAME_HELPER_KEY, row_marker
 from shortlist.engine.models import LABEL_PREFIX
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import Job, WatchStateSnapshot
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.audit import add_audit, audit_restored_restrictions, write_audit
-from shortlist.server.services.delivery_snapshots import utc
 from shortlist.server.settings_store import SettingsStore
 
 # A job still marked `running` this long after it started is presumed dead — its process is gone.
@@ -680,7 +680,7 @@ def recover_stale(sessions, *, boot: bool = False) -> int:
         for job in session.query(Job).filter(Job.status == "running").all():
             if job.id in held:
                 continue
-            started = utc(job.started_at)
+            started = as_utc(job.started_at)
             # `started_at is None` means claimed but not yet started. Outside boot, only a job this
             # process has given up on is safe to take from that state.
             if not boot and job.id not in claims.stranded and (started is None or now - started < STALE_AFTER):
@@ -766,7 +766,7 @@ def _claim(
                 if not _claimable(job.kind, allow_writers=allow_writers, allow_history=allow_history):
                     continue
                 if job.attempts:
-                    ready_at = utc(job.finished_at or job.created_at)
+                    ready_at = as_utc(job.finished_at or job.created_at)
                     schedule = _backoff_for(job.kind)
                     wait = schedule[min(job.attempts - 1, len(schedule) - 1)]
                     if ready_at is not None and now - ready_at < timedelta(seconds=wait):
