@@ -319,5 +319,15 @@ class TestTheErrorCountSaysWhatTheNewestErrorWas:
 
         assert "A theme change failed for the row “Explore” (robin)." in body
 
+    def test_a_theme_failure_calls_the_person_what_the_users_page_does(self, session):
+        row = Collection(slug="explore", name="Explore", enabled=True)
+        person = User(plex_account_id=9, username="robin", friendly_name="Robin B", slug="robin", enabled=True)
+        session.add_all([row, person])
+        session.commit()
+
+        body = self._body(session, "theme.rotate", {"collection_id": row.id, "user_id": person.id})
+
+        assert "(Robin B)" in body
+
     def test_an_error_with_no_sentence_still_points_at_the_log(self, session):
         assert self._body(session, "requests.send", {}) == "Open the log to see them."

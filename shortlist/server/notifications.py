@@ -641,7 +641,7 @@ def _error_in_words(session: Session, event: Event) -> str | None:
     if event.scope == "theme.topped_up":
         return f"Adding titles to a theme failed{where}."
     person = session.get(User, message.get("user_id") or 0)
-    who = f" ({person.nickname or person.username})" if person else ""
+    who = f" ({person.display_name})" if person else ""
     return f"A theme change failed{where}{who}."
 
 
