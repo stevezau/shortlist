@@ -223,9 +223,10 @@ jobs:
       # shard failing on its own partial coverage.
       # least_duration bin-packs by recorded cost; the default contiguous-chunk algorithm piles most
       # of the work into one shard.
-      # tests/.test_durations only affects BALANCE — a stale entry makes a shard uneven, never skips a
-      # test. Refresh it after adding, splitting or speeding up slow tests:
-      # pytest -n 4 --no-cov --store-durations --durations-path tests/.test_durations
+      # tests/.test_durations only affects BALANCE and never skips a test: pytest-split ignores the entry of a
+      # removed test and gives a test with none the average. Refresh it after adding, splitting or speeding up slow
+      # tests (without --clean-durations the new times are merged over the old file, keeping removed tests):
+      # pytest -n 4 --no-cov --store-durations --clean-durations --durations-path tests/.test_durations
       # --durations=25 costs nothing and makes every run self-diagnosing: when this job creeps up
       # again, the log already says which tests did it. Local wall-clock is too noisy to judge this
       # job by; read the CI timings.
@@ -427,7 +428,8 @@ jobs:
           python -c "from playwright.sync_api import sync_playwright as s; p = s().start(); p.chromium.launch().close(); p.stop()" \
             || { playwright install-deps chromium && playwright install chromium; }
       # Its own durations file: tests/.test_durations covers the unit suite, which is collected under
-      # `-m 'not e2e'` and so has no entry for any of these.
+      # `-m 'not e2e'` and so has no entry for any of these. Refresh it with:
+      # pytest -m e2e --no-cov --store-durations --clean-durations --durations-path tests/.test_durations_e2e
       - run: >-
           pytest -m e2e --no-cov --reruns 2 --reruns-delay 5
           --splits 2 --group ${{ matrix.shard }}
