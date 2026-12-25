@@ -1663,8 +1663,9 @@ def _run_promote(state, payload: dict) -> dict:
             except Exception as e:
                 logger.warning("{}: could not show their rows: {}", person[0].slug, redact(str(e)))
                 failed.append(person[0].slug)
-    if failed:
-        raise RuntimeError(f"could not show the rows of {', '.join(failed)}")
+        # Inside the audit, so the entry carries the failure.
+        if failed:
+            raise RuntimeError(f"could not show the rows of {', '.join(failed)}")
     verb = "Would show" if dry_run else "Showed"
     return {"restored": sorted(restored), "dry_run": dry_run, "detail": f"{verb} {len(restored)} row(s)"}
 

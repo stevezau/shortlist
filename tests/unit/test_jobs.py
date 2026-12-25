@@ -956,6 +956,25 @@ class TestRestoreAfterUnpause:
 
         assert promoted == []
 
+    def test_a_person_whose_rows_would_not_show_is_recorded_on_the_audit_entry(self, app_sessions):
+        from shortlist.server.db.models import Event
+
+        self._add_user(app_sessions)
+        state = self._state(app_sessions, promoted=[], merged=[])
+
+        def refuse(_collection, **_):
+            raise RuntimeError("Plex said no")
+
+        state.run_service.build_context(dry_run=False).plex.promote = refuse
+
+        with pytest.raises(RuntimeError, match="sarah"):
+            jobs._HANDLERS["run.promote"](state, {"slugs": ["sarah"]})
+
+        with app_sessions() as session:
+            [event] = session.query(Event).filter_by(scope="run.promote_after_restart").all()
+        assert "sarah" in event.message["error"]
+        assert event.level == "warning"
+
     def test_a_failed_filter_merge_promotes_nothing_at_all(self, app_sessions):
         """The whole point of doing the merge in this handler: if it cannot be proven private, the row
         stays down and the JOB fails, so the queue retries the pair together."""
