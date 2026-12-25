@@ -16,18 +16,20 @@ from typing import NamedTuple
 from shortlist.engine.history import RatingsPolicy, distinct_recent
 from shortlist.engine.models import MediaType, Seed, WatchedItem, title_with_year
 
-_HIGH_RATING = 8.0  # 4 stars of 5
+HIGH_RATING = 8.0  # 4 stars of 5; a title rated this high is one they loved
 _FAVOURITE_PLAYS = 2  # a movie played this often counts as a favourite
 _FAVOURITE_EPISODES = 20  # a show watched this deep counts as a favourite even if unfinished
 _DROPPED_BELOW_EPISODES = 3  # a show left unfinished before this many episodes was tried and dropped
 _RENDERED_FAVOURITES = 6  # the fewest favourites a wide profile lists, whatever number are searched
 _WEEK_S = 7 * 86400
 _TITLE_MAX = 80
+#: Most titles in a prompt's plain list of recent watches.
+RECENT_TITLES_MAX = 20
 
 _INTRO = (
     "What this person has watched. Watching a title does not mean they liked it; their own ratings, where given, do."
 )
-_NO_HISTORY = "- (no history yet — recommend broadly popular titles)"
+NO_HISTORY_LINE = "- (no history yet — recommend broadly popular titles)"
 
 
 class TastePrompt(NamedTuple):
@@ -53,14 +55,7 @@ class TasteProfile:
 
     def search_candidates(self) -> list[WatchedItem]:
         """Titles worth a web search of their own: loved ones first, then the long-time favourites."""
-        seen: set[tuple[str, MediaType]] = set()
-        out: list[WatchedItem] = []
-        for item in [*self.rated_high, *self.favourites]:
-            key = (item.title, item.media_type)
-            if key not in seen:
-                seen.add(key)
-                out.append(item)
-        return out
+        return [*self.rated_high, *self.favourites]
 
     def older_candidates(self) -> list[WatchedItem]:
         """Titles worth a web search of their own from further back in their history."""
@@ -85,7 +80,7 @@ class TasteProfile:
         if rated:
             sections.append(_section("Their own Plex ratings:", rated))
         if not sections:
-            sections.append(_NO_HISTORY)
+            sections.append(NO_HISTORY_LINE)
         return "\n\n".join([_INTRO, *sections])
 
 
@@ -130,7 +125,7 @@ def build_taste(
             # Plex rates each library's copy separately: a dislike on any copy rules the title out, as it
             # does for seeds, even when the merged copy is unrated or rated high.
             continue
-        elif counts_ratings and item.is_human_rating and item.user_rating >= _HIGH_RATING:
+        elif counts_ratings and item.is_human_rating and item.user_rating >= HIGH_RATING:
             high.append(item)
         else:
             rest.append(item)
@@ -173,7 +168,7 @@ def recent_list_text(items: list[WatchedItem]) -> str:
 
 
 def recent_taste(
-    history: list[WatchedItem], *, blocked: set[int], ratings: RatingsPolicy | None, limit: int = 20
+    history: list[WatchedItem], *, blocked: set[int], ratings: RatingsPolicy | None, limit: int = RECENT_TITLES_MAX
 ) -> TastePrompt:
     """The newest distinct titles, as `taste_summary` lists them, minus what this person has ruled out.
 
