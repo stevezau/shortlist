@@ -978,6 +978,7 @@ async def rename_collection_stream(
             if queued:
                 step = row_rename_step(
                     slug,
+                    build=build,
                     new_template=new_template,
                     old_template=body.old_template.strip(),
                     scope="collection.rename",

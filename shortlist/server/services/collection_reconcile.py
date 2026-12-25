@@ -1399,6 +1399,7 @@ async def run_row_rename_from_plex(
     state,
     *,
     slug: str,
+    build: str,
     new_template: str,
     old_template: str,
     scope: str,
@@ -1427,6 +1428,7 @@ async def run_row_rename_from_plex(
             new_template=new_template,
             old_template=old_template,
             old_display_names=old_display_names,
+            build=build,
         ):
             if event.get("error"):
                 failures.append(f"{event.get('user', '?')}: {event['error']}")

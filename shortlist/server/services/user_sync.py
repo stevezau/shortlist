@@ -109,6 +109,7 @@ async def rename_after_nickname(state: Any, was_called: dict[str, str]) -> str |
         result = await run_row_rename_from_plex(
             state,
             slug=slug,
+            build="per_person",
             new_template=template,
             old_template=template,
             scope="user.nickname",
