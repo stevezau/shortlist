@@ -25,6 +25,7 @@ import os
 import platform
 import secrets as pysecrets
 from datetime import UTC, datetime
+from functools import partial
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -519,6 +520,8 @@ def _uninstall_message(result: dict, *, dry_run: bool) -> str:
         )
 
     parts = []
+    if not result["filters_flushed"]:
+        parts.append("plex.tv has the restored share filters, but Plex Media Server may not have applied them yet.")
     if failed:
         parts.append(f"{failed} share filter{'' if failed == 1 else 's'} could not be restored. See the event log.")
     if unreachable:
@@ -534,7 +537,7 @@ def _uninstall_message(result: dict, *, dry_run: bool) -> str:
         return " ".join(["Preview only, nothing was changed.", *parts])
     if not parts:
         return "Your server is as we found it."
-    if failed or unreachable:
+    if failed or unreachable or not result["filters_flushed"]:
         return " ".join(["Finished, with some accounts left over:", *parts])
     return " ".join(["Your server is as we found it, apart from this:", *parts])
 
@@ -596,9 +599,11 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
         emit(f"Switched off {rows_disabled} row{'' if rows_disabled == 1 else 's'} and cleared their schedules")
 
     def do_uninstall() -> tuple[dict, list[dict], Exception | None]:
+        from shortlist.engine import filter_flush
         from shortlist.engine.delivery import has_marker, marker_account
-        from shortlist.engine.models import SHARED_LABEL_PREFIX, FilterSnapshot
+        from shortlist.engine.models import SHARED_LABEL_PREFIX, FilterSnapshot, RunReport, UserProfile, UserType
         from shortlist.engine.privacy import (
+            RESTRICTED_FILTER_FIELDS,
             RestoreVerificationError,
             resolve_restore_targets,
             restore_user_restrictions,
@@ -610,8 +615,10 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
         unreachable_out: list[dict] = []
         failed: list[dict] = []
         accounts_listed = 0
+        flushed = True
         deleted: list[str] = []
         deleted_detail: list[dict] = []
+        unconfirmed: list[dict] = []
 
         def report() -> dict:
             # Built from whatever has actually happened so far, so a run that dies partway still
@@ -623,6 +630,8 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
                 "filters_failed": failed,
                 "collections_deleted": deleted,
                 "collections_detail": deleted_detail,
+                # A delete that raised may still have reached Plex. Audit only, like `accounts_listed`.
+                "collections_unconfirmed": unconfirmed,
                 "rows_disabled": rows_disabled,
                 "dry_run": body.dry_run,
                 # How many of our snapshotted accounts plex.tv's roster carried. Stripped from the
@@ -631,6 +640,8 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
                 # line has to tell "the roster listed nobody" apart from "nobody needed a write",
                 # which produce the same number of restores.
                 "accounts_listed": accounts_listed,
+                # False when Plex may not have applied the restored filters; the message says so.
+                "filters_flushed": flushed,
             }
 
         # Built here, inside the guard, rather than at the top: Phase 1 has ALREADY switched every
@@ -641,6 +652,19 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
             ctx = state.run_service.build_context(dry_run=body.dry_run)
         except Exception as e:
             return report(), per_user_events, e
+
+        def delete(delete_it, collection, library: str, person: str) -> None:
+            # Listed as deleted only once Plex answered: `delete_owned_collection` hides the row first, and a
+            # timeout may or may not have landed.
+            entry = {"library": library, "person": person, "title": collection.title}
+            if not body.dry_run:
+                try:
+                    delete_it()
+                except Exception:
+                    unconfirmed.append(entry)
+                    raise
+            deleted.append(collection.title)
+            deleted_detail.append(entry)
 
         # PHASE 2: delete the rows BEFORE restoring the filters that hide them.
         #
@@ -675,19 +699,20 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
                     else:
                         slug = label[len("shortlist_") :]
                         person = names_by_slug.get(slug, slug)
-                    deleted.append(collection.title)
-                    deleted_detail.append({"library": section.title, "person": person, "title": collection.title})
                     if not body.dry_run:
                         emit(f"Deleting collection “{collection.title}” from Plex…")
-                        ctx.plex.delete_owned_collection(collection, "shortlist")
+                    delete(
+                        partial(ctx.plex.delete_owned_collection, collection, "shortlist"),
+                        collection,
+                        section.title,
+                        person,
+                    )
             # Privacy-check collections an interrupted run left behind carry no `shortlist_` label, so the walk
             # above never matched them. `delete_privacy_sentinel` accepts nothing else.
             for sentinel in ctx.plex.privacy_sentinels():
-                deleted.append(sentinel.title)
-                deleted_detail.append({"library": "Privacy check", "person": "Shortlist", "title": sentinel.title})
                 if not body.dry_run:
                     emit(f"Deleting privacy check collection “{sentinel.title}” from Plex…")
-                    ctx.plex.delete_privacy_sentinel(sentinel)
+                delete(partial(ctx.plex.delete_privacy_sentinel, sentinel), sentinel, "Privacy check", "Shortlist")
             if not body.dry_run:
                 # Read again before any filter is touched: a row still on the server needs the excludes hiding it.
                 ctx.plex.invalidate_collections_cache()
@@ -758,6 +783,17 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
                 }
             )
 
+        written = RunReport(started_at=datetime.now(UTC), dry_run=body.dry_run)
+
+        def to_flush(snapshot: FilterSnapshot, remote) -> None:
+            # Both fields the flush can re-send, changed or not: the re-send is what makes Plex read them all again.
+            user = UserProfile(snapshot.username, snapshot.plex_account_id, UserType.SHARED)
+            fields = {
+                name: (remote.filters.get(name, ""), snapshot.filters.get(name, ""))
+                for name in RESTRICTED_FILTER_FIELDS
+            }
+            filter_flush.record_filter_write(ctx, written, user, fields)
+
         total = len(targets)
         if total:
             emit(
@@ -783,6 +819,7 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
             try:
                 if restore_user_restrictions(ctx.plextv, snapshot, remote, dry_run=body.dry_run):
                     restored += 1
+                    to_flush(snapshot, remote)
                     per_user_events.append(
                         {"user": snapshot.username, "restored_to": snapshot.filters, "dry_run": body.dry_run}
                     )
@@ -798,6 +835,7 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
                 # (rule 10). Only RestoreVerificationError means the write may have reached plex.tv;
                 # a failure before the PUT changed nothing and has nothing to record.
                 if isinstance(e, RestoreVerificationError):
+                    to_flush(snapshot, remote)
                     per_user_events.append(
                         {
                             "user": snapshot.username,
@@ -808,6 +846,12 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
                         }
                     )
                 emit(f"    ✗ {snapshot.username} could not be restored: {detail}")
+
+        # Plex drops the notice for a filter write made seconds after another one (plex-safety rule 3), and no
+        # later run follows an uninstall to catch up.
+        if written.unflushed_filter_writes and not body.dry_run:
+            emit("Waiting a moment, then making Plex apply the restored share filters…")
+        flushed = filter_flush.flush_filters(ctx, written)
 
         return report(), per_user_events, None
 
@@ -847,10 +891,11 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
         ) from fatal
     logger.warning("UNINSTALL {}: {}", "preview" if body.dry_run else "executed", result)
     message = _uninstall_message(result, dry_run=body.dry_run)
-    # `accounts_listed` is diagnostics for the message above, not part of the contract. Response
+    # The `internal` keys are for the message above and the audit event, not part of the contract. Response
     # models here are `extra="allow"` on purpose (an undeclared key must never be silently dropped),
     # which means an internal key would ship as a public field unless it is taken out by hand.
-    return {**{k: v for k, v in result.items() if k != "accounts_listed"}, "message": message}
+    internal = ("accounts_listed", "collections_unconfirmed", "filters_flushed")
+    return {**{k: v for k, v in result.items() if k not in internal}, "message": message}
 
 
 # -- Backups -----------------------------------------------------------------------------------

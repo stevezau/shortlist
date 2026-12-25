@@ -84,7 +84,12 @@ def fake_context(monkeypatch, client: TestClient) -> tuple[MagicMock, MagicMock]
 
     def build_context(*, dry_run: bool):
         return SimpleNamespace(
-            plex=plex, plextv=plextv, config=SimpleNamespace(dry_run=dry_run), write_lock=threading.Lock()
+            plex=plex,
+            plextv=plextv,
+            config=SimpleNamespace(dry_run=dry_run, filter_flush_gap_s=0.0),
+            write_lock=threading.Lock(),
+            clock=lambda: 0.0,
+            sleep=lambda _s: None,
         )
 
     monkeypatch.setattr(client.app.state.run_service, "build_context", build_context)
@@ -577,4 +582,6 @@ class TestUninstallSurvivesADepartedUser:
             summary = session.query(Event).filter_by(scope="system.uninstall").all()
         assert summary, "a partial uninstall must still leave an audit row"
         assert summary[0].message["rows_disabled"], "the rows Phase 1 switched off are part of what changed"
+        assert summary[0].message["collections_deleted"] == []
+        assert [c["title"] for c in summary[0].message["collections_unconfirmed"]] == ["✨ Picked for You"]
         assert "PMS refused the delete" in summary[0].message["stopped_by"]

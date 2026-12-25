@@ -905,7 +905,15 @@ class TestSseEventPayloadsAreDocumented:
         # an empty roster is refused outright rather than read as "everyone left" (issue #96).
         plextv.list_users.return_value = [plextv_user(account_id, "sarah")]
         monkeypatch.setattr(
-            client.app.state.run_service, "build_context", lambda **kw: SimpleNamespace(plex=plex, plextv=plextv)
+            client.app.state.run_service,
+            "build_context",
+            lambda **kw: SimpleNamespace(
+                plex=plex,
+                plextv=plextv,
+                config=SimpleNamespace(dry_run=False, filter_flush_gap_s=0.0),
+                clock=lambda: 0.0,
+                sleep=lambda _s: None,
+            ),
         )
         published: list[tuple[str, dict]] = []
         real_publish = client.app.state.bus.publish

@@ -156,3 +156,67 @@ class TestARowStillOnTheServer:
         with client.app.state.sessions() as session:
             summary = session.query(Event).filter_by(scope="system.uninstall").one()
         assert "still on Plex" in summary.message["stopped_by"]
+
+
+class TestADeleteThatFails:
+    def test_only_the_rows_plex_deleted_are_recorded_as_deleted(self, client, server):
+        library, plextv = server
+        first = library.add("First" + row_marker(SARAH_ID), "Shortlist_sarah")
+        second = library.add("Second" + row_marker(SARAH_ID), "Shortlist_sarah")
+        second.delete.side_effect = TimeoutError("read timed out")
+
+        assert uninstall(client).status_code == 500
+
+        plextv.update_user_filters.assert_not_called()
+        with client.app.state.sessions() as session:
+            summary = session.query(Event).filter_by(scope="system.uninstall").one().message
+        assert summary["collections_deleted"] == [first.title]
+        assert [entry["title"] for entry in summary["collections_unconfirmed"]] == [second.title]
+
+
+class TestTheRestoredFiltersAreFlushed:
+    def test_the_last_restored_filter_is_sent_again_so_plex_applies_every_write(self, client, server, monkeypatch):
+        _library, plextv = server
+        build = client.app.state.run_service.build_context
+
+        def with_a_gap(*, dry_run: bool):
+            ctx = build(dry_run=dry_run)
+            ctx.config.filter_flush_gap_s = 30.0
+            return ctx
+
+        monkeypatch.setattr(client.app.state.run_service, "build_context", with_a_gap)
+
+        response = uninstall(client)
+
+        sent = [call.args for call in plextv.update_user_filters.call_args_list]
+        assert sent == [
+            (SARAH_ID, {"filterMovies": "contentRating!=R"}),
+            (SARAH_ID, {"filterMovies": "contentRating!=R", "filterTelevision": ""}),
+        ]
+        assert response.json()["message"] == "Your server is as we found it."
+
+    def test_the_owner_is_told_when_the_flush_could_not_be_sent(self, client, server, monkeypatch):
+        _library, plextv = server
+        build = client.app.state.run_service.build_context
+
+        def with_a_gap(*, dry_run: bool):
+            ctx = build(dry_run=dry_run)
+            ctx.config.filter_flush_gap_s = 30.0
+            return ctx
+
+        monkeypatch.setattr(client.app.state.run_service, "build_context", with_a_gap)
+        restore = plextv.update_user_filters.side_effect
+        writes: list[int] = []
+
+        def refuse_the_second(account_id: int, fields: dict[str, str]) -> None:
+            writes.append(account_id)
+            if len(writes) > 1:
+                raise ConnectionError("plex.tv is gone")
+            restore(account_id, fields)
+
+        plextv.update_user_filters.side_effect = refuse_the_second
+
+        message = uninstall(client).json()["message"]
+
+        assert "may not have applied them yet" in message
+        assert "as we found it" not in message
