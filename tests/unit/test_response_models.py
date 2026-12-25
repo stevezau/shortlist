@@ -12,6 +12,9 @@ quietly dropping a field the SPA reads.
 
 from __future__ import annotations
 
+from types import UnionType
+from typing import Annotated, Union, get_args, get_origin
+
 import pytest
 from fastapi.routing import APIRoute
 from pydantic import BaseModel
@@ -95,6 +98,80 @@ class TestEveryResponseModelIsAPassthrough:
         assert offenders == [], (
             "these response models DROP undeclared keys from the payload — inherit "
             f"{PassthroughModel.__name__} (see shortlist/server/schema_base.py): " + ", ".join(offenders)
+        )
+
+
+def _says_what_it_returns(annotation) -> bool:
+    """A Pydantic model or a plain value, alone, in a list or optional. A `dict` or `Any` says only "object"."""
+    if isinstance(annotation, type):
+        return issubclass(annotation, (BaseModel, int, float, str))
+    origin = get_origin(annotation)
+    if origin in (list, Union, UnionType):
+        return all(_says_what_it_returns(arg) for arg in get_args(annotation) if arg is not type(None))
+    return origin is Annotated and _says_what_it_returns(get_args(annotation)[0])
+
+
+#: Endpoints that publish no response model, each for a reason. Anything else returns JSON the web types are
+#: generated from.
+UNMODELLED_ROUTES = {
+    "stream": "the server-sent events stream",
+    "rename_collection_stream": "a server-sent events stream",
+    "pick_poster": "an image",
+    "get_poster_image": "an image",
+    "preview_poster": "an image",
+    "logs_download": "a file download",
+    "report_zip": "a file download",
+    "callback": "a redirect",
+    "open_consent": "a redirect",
+    "token": "OAuth fixes the shape (RFC 6749)",
+    "revoke": "OAuth fixes the shape (RFC 7009)",
+    "register": "OAuth fixes the shape (RFC 7591)",
+    "authorization_metadata": "OAuth fixes the shape (RFC 8414)",
+    "authorization_metadata_for_issuer": "OAuth fixes the shape (RFC 8414)",
+    "resource_metadata": "OAuth fixes the shape (RFC 9728)",
+    "resource_metadata_for_path": "OAuth fixes the shape (RFC 9728)",
+    # The support checks: each is one report of its own shape, which the web reads as a generic `SupportResult`.
+    **dict.fromkeys(
+        [
+            "ai_decisions",
+            "clocks",
+            "config",
+            "connection",
+            "database",
+            "drift",
+            "errors",
+            "funnel",
+            "jobs",
+            "read_as",
+            "recent_runs",
+            "row_schedule",
+            "settings_history",
+            "sharing",
+            "surfaces",
+            "timeline",
+            "why_here",
+            "why_missing",
+        ],
+        "a support report",
+    ),
+}
+
+
+class TestEveryJsonRouteDocumentsItsResponse:
+    def test_no_route_publishes_an_open_object_or_nothing(self, app):
+        unmodelled = {
+            route.name
+            for route in _walk_routes(app.routes)
+            if isinstance(route, APIRoute)
+            and route.status_code != 204
+            and not _says_what_it_returns(route.response_model)
+        }
+
+        assert sorted(unmodelled - UNMODELLED_ROUTES.keys()) == [], (
+            "give these a PassthroughModel response model, or list them in UNMODELLED_ROUTES with a reason"
+        )
+        assert sorted(UNMODELLED_ROUTES.keys() - unmodelled) == [], (
+            "these are modelled or gone: drop them from the list"
         )
 
 

@@ -359,9 +359,9 @@ def _recover_from_previous_process(sessions: sessionmaker[Session], stale: list[
     from shortlist.server.services.jobs import recover_stale
     from shortlist.server.services.request_actions import recover_abandoned_request_dispatches
 
-    recover_abandoned_request_dispatches(sessions)
-    recover_assistant_run_calls(sessions)
     recover_stale(sessions, boot=True)
+    recover_abandoned_request_dispatches(sessions)  # after `recover_stale`: it reads which jobs are still open
+    recover_assistant_run_calls(sessions)
 
     # A run the previous process died inside can leave rows delivered but not yet promoted, and a first row can
     # show in the Collections tab until its exclude lands. This pass settles share filters at boot (before any

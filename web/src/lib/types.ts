@@ -368,7 +368,11 @@ export type RunDetail = {
 export type RunCreated = Schemas["RunCreatedOut"];
 
 /** GET /api/runs/summary — totals for the Runs page header. */
-export type RunsSummary = Schemas["RunsSummaryOut"];
+export type RunsSummary = {
+  // Named here until the generated schema carries them.
+  warned: number;
+  newest_warned: { id: number; privacy: Schemas["RunPrivacyOut"] } | null;
+} & Schemas["RunsSummaryOut"];
 
 /** GET /api/users/{id}/runs — one of this user's recent run results. */
 export type UserRunSummary = { diff: RunDiff } & Schemas["UserRunOut"];
@@ -401,10 +405,13 @@ export type RunUserTraceResponse = {
 // --- Requests inbox (Sonarr/Radarr) ---
 
 /** GET /api/requests — one wanted-but-missing title in the Sonarr/Radarr approval inbox. */
-export type RequestCandidate = Schemas["RequestCandidateOut"];
+export type RequestCandidate = {
+  // Named here until the generated schema carries it.
+  held_by: string;
+} & Schemas["RequestCandidateOut"];
 
 /** GET /api/requests: one page of one tab, plus the counts the filter controls need. */
-export type RequestPage = Schemas["RequestPageOut"];
+export type RequestPage = { items: RequestCandidate[] } & Schemas["RequestPageOut"];
 
 /** GET /api/requests and /api/requests/ids query parameters, as the server names them. */
 export type RequestListParams = NonNullable<
@@ -615,10 +622,13 @@ export type SyncFinishedEvent = Schemas["SyncFinishedEvent"];
 export type UserPickOutcome = Schemas["UserPickOutcomeOut"];
 
 /** GET /api/privacy/status — every account's share filter as plex.tv reports it right now. */
-export type PrivacyStatus = Schemas["PrivacyStatusOut"];
+export type PrivacyStatus = { accounts: AccountPrivacy[] } & Schemas["PrivacyStatusOut"];
 
 /** One account on that screen. `state` is decided server-side so the copy lives in one place. */
-export type AccountPrivacy = Schemas["AccountPrivacyOut"];
+export type AccountPrivacy = {
+  // Narrowed here until the generated schema carries the list.
+  state: "hiding" | "missing" | "unreadable_filter" | "left_alone" | "refused_by_plex" | "owner" | "unknown";
+} & Schemas["AccountPrivacyOut"];
 
 /** GET /api/events/log — one audit row. `message` is the writer's own diff; its keys depend on `scope`. */
 export type AuditEvent = Schemas["EventOut"];

@@ -51,7 +51,7 @@ import {
   useStartRun,
 } from "@/lib/queries";
 import { latestFinishedRun, nextRowRun } from "@/lib/dashboard-status";
-import { hasPrivacyWarning, privacyWarnings } from "@/lib/run-privacy";
+import { privacyWarnings } from "@/lib/run-privacy";
 import { historyHint, runHealth } from "@/lib/run-status";
 import { isStopping } from "@/lib/run-stopping";
 import { useSSE } from "@/lib/sse";
@@ -268,8 +268,7 @@ function RunsStats({ summary, runs }: { summary: RunsSummary; runs: Run[] }) {
   const schedule = useSchedule();
   const last = latestFinishedRun(runs);
   const health = last ? runHealth(last) : null;
-  const warned = runs.filter(hasPrivacyWarning);
-  const firstWarned = warned[0];
+  const newestWarned = summary.newest_warned;
   const next = nextRowRun(schedule.data);
   const failed = summary.error > 0;
   return (
@@ -300,15 +299,15 @@ function RunsStats({ summary, runs }: { summary: RunsSummary; runs: Run[] }) {
           label="Runs recorded"
           tone={failed ? "error" : "neutral"}
           value={summary.total}
-          sub={historyHint(summary, runs)}
+          sub={historyHint(summary)}
         />
         <StatusCell
           label="With warnings"
-          tone={warned.length > 0 ? "warn" : "ok"}
-          value={warned.length}
+          tone={summary.warned > 0 ? "warn" : "ok"}
+          value={summary.warned}
           sub={
-            firstWarned
-              ? `Run #${firstWarned.id} · ${privacyWarnings(firstWarned.privacy).join(", ")}`
+            newestWarned
+              ? `Run #${newestWarned.id} · ${privacyWarnings(newestWarned.privacy).join(", ")}`
               : undefined
           }
         />

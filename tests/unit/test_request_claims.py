@@ -11,7 +11,7 @@ from sqlalchemy import select, text
 
 from shortlist.engine.models import ArrTarget, MediaType, MissingTitle, RequestConfig, SeerrTarget
 from shortlist.server.assistant.operation_models import AssistantRequestDispatch
-from shortlist.server.db.models import RequestCandidate
+from shortlist.server.db.models import Job, RequestCandidate
 from shortlist.server.services.request_actions import (
     AutomaticRequestGuard,
     durable_handled_requests,
@@ -132,11 +132,13 @@ def test_startup_settles_only_orphaned_synchronous_work_and_is_idempotent(reques
                 ),
                 AssistantRequestDispatch(
                     origin="assistant",
+                    operation_id="waiting",
                     candidate_id=1,
                     destination="http://radarr.test",
                     request_body=entry,
                     status="reserved",
                 ),
+                Job(kind="assistant.request_send", operation_id="waiting", payload={}, status="queued"),
             ]
         )
         session.commit()
@@ -148,6 +150,43 @@ def test_startup_settles_only_orphaned_synchronous_work_and_is_idempotent(reques
             "automatic": "outcome_unknown",
             "assistant": "reserved",
         }
+
+
+@pytest.mark.parametrize(
+    ("job_status", "claim_status", "settled"),
+    [
+        ("running", "reserved", "reserved"),
+        ("failed", "reserved", "refused"),
+        ("done", "reserved", "refused"),
+        ("failed", "external_started", "outcome_unknown"),
+        (None, "reserved", "refused"),
+    ],
+)
+def test_startup_settles_an_assistant_claim_only_when_no_job_will_come_back_for_it(
+    request_env, job_status, claim_status, settled
+):
+    from shortlist.server.services.request_actions import recover_abandoned_request_dispatches
+
+    env = request_env
+    with env.state.sessions() as session:
+        entry = request_send_entry(session, session.get(RequestCandidate, 1), config())
+        session.add(
+            AssistantRequestDispatch(
+                operation_id="send",
+                candidate_id=1,
+                destination="http://radarr.test",
+                request_body=entry,
+                status=claim_status,
+            )
+        )
+        if job_status:
+            session.add(Job(kind="assistant.request_send", operation_id="send", payload={}, status=job_status))
+        session.commit()
+
+    recover_abandoned_request_dispatches(env.state.sessions)
+
+    with env.state.sessions() as session:
+        assert session.scalars(select(AssistantRequestDispatch)).one().status == settled
 
 
 class TestAFailureBeforeSendingNeverBlocksTheTitle:
