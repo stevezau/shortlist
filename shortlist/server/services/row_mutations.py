@@ -266,6 +266,8 @@ def update_row_in_session(
         {column: getattr(body, column) for column in EXPLORE_COLUMNS},
         theme_id=merged_theme_id,
         own_slug=collection.slug,
+        # Only what this edit sends: clearing the theme resets the Explore columns the row had.
+        only=sent & set(EXPLORE_COLUMNS),
         already_avoided=tuple(collection.avoid_rows or ()),
     )
     merged_spec = None if theme is None else spec_from_row(theme)
@@ -284,10 +286,15 @@ def update_row_in_session(
         )
     generic_title_fields = {"name", "name_template", "fallback_name", "build", "media", "library_keys"}
     if sent & generic_title_fields:
+        if is_default:
+            # The title the default row will wear after this edit: a sent name renames it, a blank one does not.
+            title = (body.name.strip() if "name" in sent else "") or row_template(session, collection.slug, secrets)
+        else:
+            title = body.name_template or body.name
         reject_duplicate_name(
             session,
             secrets,
-            row_template(session, collection.slug, secrets) if is_default else (body.name_template or body.name),
+            title,
             exclude_slug=collection.slug,
             build=body.build,
             fallback_name=body.fallback_name,
@@ -543,6 +550,7 @@ __all__ = [
     "apply_prevalidated_row_update_in_session",
     "create_row_in_session",
     "delete_row_in_session",
+    "set_ai_paused_in_session",
     "steps_for_row_plan",
     "update_row_in_session",
     "validate_create_row_in_session",
