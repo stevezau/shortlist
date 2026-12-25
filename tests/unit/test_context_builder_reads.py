@@ -19,7 +19,7 @@ from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.services.plex_reachability import PlexUnreachable
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import DEFAULTS, SettingsStore
 from tests.db_helpers import disposing_engine
 
 SYNCED_AT = datetime(2026, 8, 4, 10, 0, tzinfo=UTC)
@@ -229,3 +229,11 @@ class TestWatchedPageTimestamps:
 
         assert page["items"][0]["watched_at"] == "2026-08-04T10:00:00+00:00"
         assert page["last_full_sync_at"] == "2026-08-04T10:00:00+00:00"
+
+
+class TestAStoredBlankTakesTheStoresDefault:
+    def test_concurrency_falls_back_to_the_same_number_as_an_unset_setting(self, builder, sessions, box, timeouts):
+        with sessions() as session:
+            SettingsStore(session, box).set("run.concurrency", None)
+
+        assert builder.build_plex_only(dry_run=True).concurrency == DEFAULTS["run.concurrency"]

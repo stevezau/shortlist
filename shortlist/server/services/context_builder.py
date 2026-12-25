@@ -160,7 +160,7 @@ def make_search_client(
     Returns:
         A configured provider, or None when the backend is ``native`` or its own setup is missing.
     """
-    mode = get("llm_web.search_provider") or "native"
+    mode = get("llm_web.search_provider") or DEFAULTS["llm_web.search_provider"]
     kwargs = {"provider_controls": provider_controls} if provider_controls is not None else {}
     if mode == "exa":
         key = get("exa.apikey")
@@ -199,13 +199,13 @@ def local_now() -> datetime:
 def _dislike_threshold(store: SettingsStore) -> float:
     """The 0..10 rating at or below which a title stops seeding.
 
-    `or 2.0` would be wrong here and was: 0.0 is a legal, documented, validator-accepted value — it
+    An `or` fallback would be wrong here and was: 0.0 is a legal, documented, validator-accepted value — it
     means "only a rating of exactly zero counts as dislike" — and it is falsy, so the owner's stored
     0 was silently replaced by the default. The settings screen read back 0 while every run used 2,
     which is the worst kind of disagreement: both screens are self-consistent and neither is right.
     """
     raw = store.get("recommendations.dislike_threshold")
-    return 2.0 if raw is None else float(raw)
+    return float(DEFAULTS["recommendations.dislike_threshold"] if raw is None else raw)
 
 
 def _refuse_a_different_server(session, machine_id: str) -> None:
@@ -534,7 +534,7 @@ class ContextBuilder:
             # filters, and any we already added taken back out. Independent of `enabled` above — the
             # two answer different questions (does this person get a row / may we edit their sharing).
             unmanaged_account_ids = {u.plex_account_id for u in users if not u.manage_sharing}
-            concurrency = int(store.get("run.concurrency") or 1)
+            concurrency = int(store.get("run.concurrency") or DEFAULTS["run.concurrency"])
             # Every user Shortlist knows, enabled or not: the engine answers "whose row is this?"
             # by account id, because a name can change and two names can slugify alike.
             known_slugs = {u.plex_account_id: u.slug for u in users}
@@ -641,8 +641,8 @@ class ContextBuilder:
         inert on every default install — the engine no-opped while the row editor said "Highest IMDb
         score first", which is the worst of both (nothing happens, and the UI says otherwise)."""
         wants = {
-            store.get("requests.rating_source") or "tmdb",
-            store.get("recommendations.rating_source") or "tmdb",
+            store.get("requests.rating_source") or DEFAULTS["requests.rating_source"],
+            store.get("recommendations.rating_source") or DEFAULTS["recommendations.rating_source"],
         }
         if wants == {"tmdb"}:
             return None
@@ -695,7 +695,7 @@ class ContextBuilder:
                 pick_history=DbPickHistory(self._sessions),
                 # The watch sync reads people this many at a time. Only `engine_run` and the watch
                 # sync consult it, and every plex-only caller of `engine_run` passes no users.
-                concurrency=int(store.get("run.concurrency") or 1),
+                concurrency=int(store.get("run.concurrency") or DEFAULTS["run.concurrency"]),
             )
 
     def build_requests_only(self) -> tuple[RequestConfig | None, TmdbClient]:
@@ -1204,22 +1204,17 @@ class ContextBuilder:
         return EngineConfig(
             row_size=int(store.get("row.size")),
             row_name_template=store.get("row.name_template"),
-            # Fallback matches the seeded default and the UI's, so a never-saved setting behaves
-            # the same everywhere (gather_candidates still floors an explicit [] at tmdb_similar).
-            candidate_sources=list(store.get("candidates.sources") or ["tmdb_similar", "tmdb_discover"]),
+            # An empty list is saveable and the settings page says it means the default sources, so it takes
+            # them too (the engine alone would search TMDB similar only).
+            candidate_sources=list(store.get("candidates.sources") or DEFAULTS["candidates.sources"]),
             blocked_shared_seeds={
                 tid for tid in (store.get("recommendations.blocked_shared_seeds") or []) if isinstance(tid, int)
             },
-            web_search_provider=store.get("llm_web.search_provider") or "native",
+            web_search_provider=store.get("llm_web.search_provider") or DEFAULTS["llm_web.search_provider"],
             web_instructions=str(store.get("llm_web.instructions") or ""),
             manage_shelf_order=bool(store.get("rows.manage_shelf_order")),
-            # The `or` fallbacks below are safe only because the validators exclude the falsy
-            # value: `min_history` is bounded 1-100, `recent_count` 1-25, `max_seeds` 5-100
-            # (api/settings.py). Where 0 IS a legal value — the two fractions, and `refresh_days`,
-            # where it means "frozen, never rebuilt" — the fallback is that same 0, so the owner's
-            # zero survives. Correct by coincidence of the bounds rather than by construction —
-            # lower any of those floors to 0 and several settings start silently reading as their
-            # default instead of as the zero the owner chose.
+            # A fallback below of 0 or 0.0 keeps a deliberate zero. Every other fallback is the store's own
+            # default, taken for a stored blank; the validators (settings_validation.py) refuse 0 for those.
             watched_pct=float(store.get("recommendations.watched_pct") or 0.0),
             refresh_days=int(store.get("recommendations.refresh_days") or 0),
             idle_hold_days=int(store.get("recommendations.idle_hold_days") or 0),
@@ -1231,15 +1226,15 @@ class ContextBuilder:
             # would silently turn it into the product default. `store.get` already returns the
             # DEFAULTS value when the key is unset, so the zero survives.
             orphan_confirm_delay_s=float(store.get("plex.orphan_confirm_delay_s")),
-            recent_count=int(store.get("recommendations.recent_count") or 10),
+            recent_count=int(store.get("recommendations.recent_count") or DEFAULTS["recommendations.recent_count"]),
             # No `or` fallback: 0 is the default and a legal choice.
             favourite_count=int(store.get("recommendations.favourite_count")),
             older_count=int(store.get("recommendations.older_count")),
             older_lookback_years=int(store.get("recommendations.older_lookback_years")),
-            max_seeds=int(store.get("recommendations.max_seeds") or 30),
-            rating_source=store.get("recommendations.rating_source") or "tmdb",
-            min_history=int(store.get("recommendations.min_history") or 10),
-            cold_start=store.get("recommendations.cold_start") or "popular",
+            max_seeds=int(store.get("recommendations.max_seeds") or DEFAULTS["recommendations.max_seeds"]),
+            rating_source=store.get("recommendations.rating_source") or DEFAULTS["recommendations.rating_source"],
+            min_history=int(store.get("recommendations.min_history") or DEFAULTS["recommendations.min_history"]),
+            cold_start=store.get("recommendations.cold_start") or DEFAULTS["recommendations.cold_start"],
             # The switch collapses into the threshold rather than travelling beside it: the
             # engine's one question is "at or below what?", and None answers "never". Two fields
             # would let the config express "off, but with a threshold of 2", which is not a state
@@ -1667,7 +1662,7 @@ class ContextBuilder:
             radarr=None if via_seerr else target("requests.radarr"),
             sonarr=None if via_seerr else target("requests.sonarr"),
             incomplete_targets=incomplete,
-            rating_source=store.get("requests.rating_source") or "tmdb",
+            rating_source=store.get("requests.rating_source") or DEFAULTS["requests.rating_source"],
             mdblist_api_key=store.get("requests.mdblist.apikey") or "",
             min_rating=float(store.get("requests.min_rating")),
             min_votes=int(store.get("requests.min_votes")),
@@ -1679,11 +1674,11 @@ class ContextBuilder:
             auto_min_demand=int(store.get("requests.auto_min_demand")),
             auto_min_rating=float(store.get("requests.auto_min_rating")),
             auto_user_tag=bool(store.get("requests.auto_user_tag")),
-            sonarr_monitor=store.get("requests.sonarr.monitor") or "all",
-            season_count=int(store.get("requests.season_count") or 1),
+            sonarr_monitor=store.get("requests.sonarr.monitor") or DEFAULTS["requests.sonarr.monitor"],
+            season_count=int(store.get("requests.season_count") or DEFAULTS["requests.season_count"]),
             hold_movies=_hold_filter(store, "requests.hold_"),
             hold_shows=_hold_filter(store, "requests.hold_show_"),
-            language_mode=store.get("requests.language_mode") or "any",
+            language_mode=store.get("requests.language_mode") or DEFAULTS["requests.language_mode"],
             preferred_languages=normalise_languages(store.get("requests.preferred_languages")),
             # Read WITHOUT `or`: None means "follow min_rating + the gap" and 0.0 is a real bar, so
             # `x or default` would turn an owner's deliberate 0.0 into the derived 8.5.
