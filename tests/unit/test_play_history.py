@@ -206,7 +206,11 @@ class TestActiveSessions:
     def test_a_session_with_no_user_resolves_to_no_account_rather_than_raising(self, client):
         """The listener drops these rather than guessing. A session it cannot attribute is worse than
         no session — it would credit somebody's row for a play that was not theirs."""
-        with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response(SESSIONS)):
+        nobody = (
+            '<MediaContainer size="1"><Video sessionKey="999" ratingKey="123456" type="movie" duration="5400000" '
+            'viewOffset="60000"><Player state="playing" /></Video></MediaContainer>'
+        )
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response(nobody)):
             sessions = client.active_sessions()
 
         assert sessions["999"]["account_id"] is None
