@@ -50,7 +50,7 @@ const {
   ),
 }));
 
-/** GET /api/requests/row-sources, reduced to what the Requests column reads: who is linked to
+/** GET /api/requests/row-sources, reduced to what a person's request status reads: who is linked to
  *  Overseerr and which sources are connected at all. */
 function sources(
   people: { user_id: number; linked: boolean; ready: number }[],
@@ -139,11 +139,23 @@ function row(id: number, patch: Partial<Collection> = {}): Collection {
   } as Collection;
 }
 
+// Every mock starts each test from here, so no test runs on what an earlier one left behind.
 beforeEach(() => {
+  getUsers.mockReset();
+  getRequestRowSources.mockReset();
+  getRequestRowSources.mockResolvedValue(sources([]));
   getPrivacyStatus.mockReset();
   getPrivacyStatus.mockResolvedValue(privacy([]));
   listCollections.mockReset();
   listCollections.mockResolvedValue([]);
+  patchUser.mockReset();
+  removeUser.mockReset();
+  // Created with an answer, which a reset puts back.
+  syncUsers.mockReset();
+  setAllUsersEnabled.mockReset();
+  toastSuccess.mockReset();
+  toastError.mockReset();
+  toastDismiss.mockReset();
 });
 
 function renderPage(client?: QueryClient) {
@@ -160,16 +172,6 @@ function renderPage(client?: QueryClient) {
 }
 
 describe("UsersPage", () => {
-  beforeEach(() => {
-    getUsers.mockReset();
-    patchUser.mockReset();
-    setAllUsersEnabled.mockClear();
-    // Most tests here are not about the hit-rate column; a long-running install is the state that
-    // leaves every other assertion unchanged.
-    getRequestRowSources.mockReset();
-    getRequestRowSources.mockResolvedValue(sources([]));
-  });
-
   it("finds people by display or Plex name and filters their current status", async () => {
     getUsers.mockResolvedValue([SARAH, { ...MIKE, display_name: "Michael", prefs: { paused: true } }]);
     renderPage();
@@ -431,11 +433,6 @@ describe("UsersPage", () => {
 });
 
 describe("UsersPage — pulling the roster again", () => {
-  beforeEach(() => {
-    getUsers.mockReset();
-    syncUsers.mockClear();
-  });
-
   it("re-syncs from plex.tv on demand — the only path to it once setup is done", async () => {
     // Without this the wizard was the sole trigger, so an install that had finished setup could
     // never pick up a newly-invited user OR the owner's own row (issue #1 shipped inert).
@@ -503,9 +500,7 @@ describe("UsersPage — pulling the roster again", () => {
   });
 });
 
-describe("UsersPage — the Type column", () => {
-  beforeEach(() => getUsers.mockReset());
-
+describe("UsersPage — account type and watch history in the Person cell", () => {
   it("names every account's type, instead of an em dash for the common case", async () => {
     // "owner" for one person and "—" for everyone else read as "unknown"; the answer for most
     // people is simply "Shared", which is the ordinary case.
@@ -522,7 +517,7 @@ describe("UsersPage — the Type column", () => {
     expect(screen.getByText("Owner")).toBeInTheDocument();
   });
 
-  it("puts 'Little history' beside the watch history it explains, not under Type", async () => {
+  it("puts 'Little history' beside the watch history it explains, not beside the account type", async () => {
     getUsers.mockResolvedValue([
       { ...SARAH, cold_start: true, history_depth: 0 },
     ]);
@@ -530,8 +525,10 @@ describe("UsersPage — the Type column", () => {
     renderPage();
 
     const badge = await screen.findByText("Little history");
-    // Its cell is the watch-history one, so it reads as "0 titles · Little history".
-    expect(badge.closest("td")).toHaveTextContent(/0 titles/);
+    // The type and the history share one cell, so the line matters: it reads "0 titles watched  Little history".
+    const historyLine = screen.getByText("0 titles watched").parentElement!;
+    expect(historyLine).toContainElement(badge);
+    expect(historyLine).not.toHaveTextContent("Shared");
     // A requests-only person with thin history is a cold start too, and their Your requests row is
     // delivered regardless — so the tooltip must not say they get "no row at all".
     expect(badge).toHaveAttribute(
@@ -542,13 +539,7 @@ describe("UsersPage — the Type column", () => {
   });
 });
 
-describe("UsersPage — the Requests column", () => {
-  beforeEach(() => {
-    getUsers.mockReset();
-    patchUser.mockReset();
-    getRequestRowSources.mockReset();
-  });
-
+describe("UsersPage — request status in the Person cell", () => {
   const KID: User = {
     ...SARAH,
     id: 5,
@@ -574,19 +565,33 @@ describe("UsersPage — the Requests column", () => {
     getRequestRowSources.mockResolvedValue(
       sources([
         { user_id: SARAH.id, linked: true, ready: 2 },
-        { user_id: MIKE.id, linked: false, ready: 0 },
+        { user_id: MIKE.id, linked: false, ready: 3 },
       ]),
     );
 
     renderPage();
 
     const linked = await screen.findByText("Linked");
+    expect(linked).toHaveAttribute("title", "Requests linked to their Overseerr account");
     expect(linked.closest("td")).toHaveTextContent("2 ready");
     const none = screen.getByText("Not linked");
     expect(none.closest("td")).toHaveTextContent(
       "Choose their Overseerr account",
     );
+    expect(none.closest("td")).toHaveTextContent("3 ready");
     expect(none.closest("a")).toHaveAttribute("href", `/users/${MIKE.id}?tab=settings`);
+  });
+
+  it("says when the link was chosen by hand", async () => {
+    getUsers.mockResolvedValue([{ ...SARAH, seerr_user_id: 12 }]);
+    getRequestRowSources.mockResolvedValue(sources([{ user_id: SARAH.id, linked: true, ready: 0 }]));
+
+    renderPage();
+
+    expect(await screen.findByText("Linked")).toHaveAttribute(
+      "title",
+      "Requests linked to the Overseerr account you chose by hand",
+    );
   });
 
   it("does not tell a managed profile to sign in — it can't", async () => {
@@ -602,6 +607,7 @@ describe("UsersPage — the Requests column", () => {
       "Choose their local Overseerr account",
     );
     expect(badge.closest("td")).not.toHaveTextContent(/sign in/i);
+    expect(badge.closest("a")).toHaveAttribute("href", `/users/${KID.id}?tab=settings`);
   });
 
   it("shows a person's own request tag beside their Overseerr state", async () => {
@@ -745,11 +751,6 @@ describe("UsersPage — the Requests column", () => {
 });
 
 describe("UsersPage — Plex Home accounts", () => {
-  beforeEach(() => {
-    getUsers.mockReset();
-    patchUser.mockReset();
-  });
-
   /** plex.tv reports `restricted: true` for EVERY Plex Home managed account — with a parental preset
    *  or without. Only `restriction_profile` says which, and the two must not look the same. */
   const managed = (restriction_profile: string): User => ({
@@ -814,10 +815,12 @@ describe("UsersPage — Plex Home accounts", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: /remove/i }),
     );
-    const confirm = await screen.findByRole("button", { name: /^remove$/i });
-    await userEvent.click(confirm);
+    const dialog = await screen.findByRole("dialog", { name: "Remove sarah?" });
+    expect(dialog).toHaveTextContent("Deletes their pick and run history");
+    await userEvent.click(within(dialog).getByRole("button", { name: /^remove$/i }));
 
     await waitFor(() => expect(removeUser).toHaveBeenCalledWith(SARAH.id));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("sarah removed. 60 picks and 4 runs deleted."));
   });
 
   it("flags an account that can see other people's rows", async () => {
@@ -845,7 +848,8 @@ describe("UsersPage — Plex Home accounts", () => {
 
     await screen.findByText("Younger Kid");
     expect(await screen.findByText("Won’t accept share filters")).toBeInTheDocument();
-    expect(screen.queryByText(/can see \d+ row/i)).toBeNull();
+    expect(screen.queryByText(/sees \d+ rows? not theirs/i)).toBeNull();
+    expect(screen.queryByRole("link", { name: /rows? that (isn|aren).t theirs/ })).toBeNull();
   });
 
   it("names the actual restriction profile rather than a bare 'Restricted'", async () => {
@@ -923,10 +927,6 @@ describe("UsersPage — Plex Home accounts", () => {
  *  only route back was remembering the URL.
  */
 describe("UsersPage — reaching the watching account", () => {
-  beforeEach(() => {
-    getUsers.mockReset();
-  });
-
   it("offers it in the header when an owner is registered", async () => {
     getUsers.mockResolvedValue([
       { ...SARAH, id: 1, username: "owner", slug: "owner", user_type: "owner" },
@@ -958,12 +958,6 @@ describe("UsersPage — reaching the watching account", () => {
 /** The Users card (design refresh, app-users): one state vocabulary, a Privacy column read from the
  *  same live reading as the Privacy page, a Rows column, and bulk actions behind a selection mode. */
 describe("UsersPage — one state vocabulary and the privacy column", () => {
-  beforeEach(() => {
-    getUsers.mockReset();
-    getRequestRowSources.mockReset();
-    getRequestRowSources.mockResolvedValue(sources([]));
-  });
-
   const KID: User = {
     ...SARAH,
     id: 9,
@@ -1123,17 +1117,6 @@ describe("UsersPage — one state vocabulary and the privacy column", () => {
 });
 
 describe("UsersPage — two changes at once, and failures", () => {
-  beforeEach(() => {
-    getUsers.mockReset();
-    patchUser.mockReset();
-    setAllUsersEnabled.mockClear();
-    toastSuccess.mockClear();
-    toastError.mockClear();
-    toastDismiss.mockClear();
-    getRequestRowSources.mockReset();
-    getRequestRowSources.mockResolvedValue(sources([]));
-  });
-
   const toggle = (name: string) => screen.findByRole("switch", { name: `Shortlist row for ${name}` });
 
   /** Both PATCHes stay in flight until the test settles them. */

@@ -350,7 +350,7 @@ function RequestsCell({
   );
 }
 
-/** Why the Requests column is blank after a failed read. A failed REFETCH still has the last answer,
+/** Why a person's request status is blank after a failed read. A failed REFETCH still has the last answer,
  *  which says which sources are configured — so an install with only Radarr/Sonarr is not told that
  *  an Overseerr it never connected is down. With no answer at all, nothing can be blamed by name. */
 function unreadableSources(data: RowSources | undefined): string {
