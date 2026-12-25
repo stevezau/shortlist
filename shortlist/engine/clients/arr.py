@@ -20,7 +20,7 @@ from loguru import logger
 
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.keyed_api import KeyedApiClient, NotSentError, RefusedError
-from shortlist.engine.models import SONARR_MONITOR_MODES, ArrTarget
+from shortlist.engine.models import SONARR_MONITOR_MODES, ArrTarget, RequestStatus
 from shortlist.engine.show_seasons import aired_sonarr_seasons, describe_seasons, pick_season_numbers
 
 
@@ -303,7 +303,7 @@ class RadarrClient(_ArrClient):
 
     def add_movie(
         self, tmdb_id: int, *, dry_run: bool, extra_tags: set[str] | None = None
-    ) -> tuple[str, str, str | None]:
+    ) -> tuple[RequestStatus, str, str | None]:
         """Request one movie by TMDB id. Returns (status, detail, slug).
 
         ``extra_tags`` are per-user/per-row labels layered onto the target's global tag. ``slug`` is
@@ -402,7 +402,7 @@ class SonarrClient(_ArrClient):
         monitor: str = "all",
         season_count: int = 1,
         tmdb_seasons: dict[int, bool] | None = None,
-    ) -> tuple[str, str, str | None]:
+    ) -> tuple[RequestStatus, str, str | None]:
         """Request one series by TVDB id. Returns (status, detail, slug).
 
         ``extra_tags`` are per-user/per-row labels layered onto the target's global tag. ``slug`` is

@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { SharingUntouchedBadge } from "@/components/user-badges";
+import { SharingUntouchedBadge, UserBadges } from "@/components/user-badges";
 import type { User } from "@/lib/types";
 
 function user(overrides: Partial<User> = {}): User {
@@ -21,5 +21,18 @@ describe("SharingUntouchedBadge", () => {
     // exactly the kind that gets forgotten and reported as a leak months later.
     render(<SharingUntouchedBadge user={user({ manage_sharing: false })} />);
     expect(screen.getByText("Sharing untouched")).toBeInTheDocument();
+  });
+});
+
+describe("the Restriction Profile badge", () => {
+  it.each([
+    ["a restricted account", true, true],
+    ["a profiled account Plex does not call restricted", false, false],
+  ])("says %s gets no row only when it does not", (_case, restricted, noRow) => {
+    render(<UserBadges user={user({ restriction_profile: "teen", restricted })} />);
+
+    const title = screen.getByText("Restriction: Teen").closest("[title]")!.getAttribute("title")!;
+    expect(title).toContain("Restriction Profile (Teen)");
+    expect(title.includes("gets no row")).toBe(noRow);
   });
 });

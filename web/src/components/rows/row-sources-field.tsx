@@ -9,7 +9,7 @@ import { useSettings } from "@/lib/queries";
 import { SOURCES, sourceBlockedReason } from "@/lib/sources";
 import type { Settings } from "@/lib/types";
 
-const GLOBAL_SOURCES_HREF = "/settings/defaults#sources";
+export const GLOBAL_SOURCES_HREF = "/settings/defaults#sources";
 const LINK_CLASS = "underline underline-offset-2 hover:text-foreground";
 
 /** The sources a row actually gathers from: its own override, else the server's set. Exported so

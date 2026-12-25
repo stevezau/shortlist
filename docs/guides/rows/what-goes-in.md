@@ -169,7 +169,7 @@ offer them.
 
 - **Longest it can run (minutes)** (1 to 600) leaves out films longer than this. For a show it is the
   length of one episode.
-- **Released between** takes a first year and a last year (1870 to 2100). Fill in one end or both. The
+- **Released between** takes a first year and a last year (1850 to 2200). Fill in one end or both. The
   first year can't be later than the last. A show's year is the year it first aired, so a long-running
   series that began before your cutoff counts by its start year.
 - **Lowest rating (out of 10)** (0 to 10, decimals allowed) leaves out titles rated below this, using

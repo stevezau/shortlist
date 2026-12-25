@@ -124,6 +124,27 @@ describe("RunsPage", () => {
     expect(screen.queryByText(/^Running$/)).toBeNull();
   });
 
+  // A scheduled run starts while the page lists only finished ones, so nothing is polling.
+  it.each([
+    ["says a run has started", "run.progress", { run_id: 3, status: "running" }],
+    ["comes back after being lost", "hello", {}],
+  ])("lists a new run when the stream %s", async (_case, name, data) => {
+    getRuns.mockResolvedValue([]);
+    renderPage();
+    await screen.findByText(/No run history/i);
+    FakeEventSource.instances.at(-1)?.emit("hello", {});
+
+    getRuns.mockResolvedValue([
+      {
+        id: 3, trigger: "schedule", status: "running", started_at: "2026-07-15T04:18:00Z",
+        finished_at: null, dry_run: false, stats: {},
+      },
+    ]);
+    FakeEventSource.instances.at(-1)?.emit(name, data);
+
+    expect(await screen.findByText(/^Running$/)).toBeTruthy();
+  });
+
   it("counts skipped people in neutral text, and says how long until the next run", async () => {
     // A skipped person is not a problem, so a healthy no-op run must not read like a warning; and
     // "Next run" answers with a time until, not the "just now" of a time ago clamped at zero.

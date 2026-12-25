@@ -58,7 +58,7 @@ describe("UserDetailBody — which tab the URL selects", () => {
     expect(within(section).getByRole("textbox", { name: "Search a title to block" })).toBeVisible();
     expect(within(section).getByRole("button", { name: "Search" })).toBeVisible();
     expect(screen.getByLabelText("Nickname (optional)")).toBeVisible();
-    expect(screen.getByLabelText("Manage Plex sharing settings for sarah")).toBeVisible();
+    expect(screen.getByLabelText("Manage their Plex sharing settings")).toBeVisible();
   });
 
   it("honours ?tab=watched, which is where the dashboard links land", async () => {

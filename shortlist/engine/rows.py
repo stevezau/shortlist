@@ -31,6 +31,7 @@ from shortlist.engine.clients.http_retry import describe_error, redact
 from shortlist.engine.clients.mdblist import MdbListRateLimitError, MdbListUnavailableError
 from shortlist.engine.clients.plex_pms import UNDATED, is_undated, retry_idempotent
 from shortlist.engine.clients.poster import PosterArtist
+from shortlist.engine.clients.tmdb import release_year
 from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.delivery import (
     RowDeliveryRetry,
@@ -2443,7 +2444,7 @@ class RowPolicy:
         """
         # Played-earlier shows (#173) included: a rating is the person's own whatever became of the
         # episodes, and the user page judges trust over every cached rating, so the two must agree.
-        return ratings_policy([*self.user.history, *self.user.played_earlier], self.cfg.dislike_threshold)
+        return ratings_policy(self.user.rated_history, self.cfg.dislike_threshold)
 
     @property
     def disliked(self) -> set[tuple[int, MediaType]]:
@@ -2455,7 +2456,7 @@ class RowPolicy:
 
         Must run before any pool is built — `pool_exclusions` reads all three.
         """
-        for item in [*self.user.history, *self.user.played_earlier]:
+        for item in self.user.rated_history:
             tid = item.tmdb_id if item.tmdb_id is not None else self.resolve(item)
             if tid is None:
                 continue
@@ -3370,7 +3371,7 @@ def _season_cold_picks(
             ),
             media_type=kind,
             rating=float(item.get("vote_average") or 0.0),
-            year=seasons_mod.release_year(item),
+            year=release_year(item),
             sources=(
                 ["theme", *(["theme_named"] if (kind, int(item["id"])) in theme_named else [])]
                 if theme_name

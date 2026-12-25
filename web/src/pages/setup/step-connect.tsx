@@ -61,7 +61,7 @@ export function StepConnect({ data, update }: StepProps) {
   const connected = session.data?.authenticated ?? false;
 
   const servers = useQuery({
-    queryKey: ["setup", "servers"],
+    queryKey: queryKeys.setupServers,
     queryFn: api.getServers,
     enabled: connected && !data.linked,
     staleTime: 30_000,
@@ -207,7 +207,7 @@ export function StepConnect({ data, update }: StepProps) {
                   queryKey: queryKeys.session,
                 });
                 void queryClient.invalidateQueries({
-                  queryKey: ["setup", "servers"],
+                  queryKey: queryKeys.setupServers,
                 });
               }}
             />
@@ -368,7 +368,7 @@ export function StepConnect({ data, update }: StepProps) {
                   queryKey: queryKeys.session,
                 });
                 void queryClient.invalidateQueries({
-                  queryKey: ["setup", "servers"],
+                  queryKey: queryKeys.setupServers,
                 });
                 runCheck(plexUrl);
               }}

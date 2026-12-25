@@ -65,7 +65,7 @@ export function PeopleBrowser({ users, children, empty }: {
           <p className="text-xs text-muted-foreground">Clear the search to see everyone.</p>
           <Button type="button" variant="outline" size="sm" onClick={clearSearch}>Clear search</Button>
         </div>
-      ) : empty ?? <p className="text-sm text-muted-foreground">No users yet. Run “Sync users” on the Users page first.</p>}
+      ) : empty ?? <p className="text-sm text-muted-foreground">No users yet. Press Add people on the Users page.</p>}
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
         <p role="status" aria-live="polite">
           {matches.length > 0 ? `${page * size + 1}-${Math.min((page + 1) * size, matches.length)} of ${matches.length}` : "0"}
