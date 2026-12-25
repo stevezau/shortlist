@@ -361,7 +361,7 @@ function ArrStatusBadge({ view }: { view: ArrView }) {
           Can&rsquo;t reach {view.app}
         </Badge>
         <Why
-          text={`Shortlist couldn't reach ${view.app}. Check it is running and that its URL and API key are right in Settings → Requests.`}
+          text={`Shortlist couldn't reach ${view.app}. Check it is running and that its URL and API key are right in Settings › Connections.`}
         />
       </span>
     );
@@ -566,12 +566,11 @@ export function PendingRow({
         {/* Deliberately does NOT promise the row disappears next run: the tidy-up matches shows by
             the TMDB id Sonarr v4 reports, and Sonarr v3 doesn't report one at all (`_apply_arr_state`,
             `arr_present`), so on v3 a show sitting in Sonarr stays in this list. */}
-        {/* Only for a real status — "checking" and "couldn't reach it" are not evidence the title
-            is already there, and this sentence tells you not to send it. */}
+        {/* Only for a real status: "checking" and "couldn't reach it" are not evidence the title is
+            already there. */}
         {arrView.kind === "status" ? (
           <p className="order-4 text-xs text-muted-foreground sm:col-span-2">
-            Already in {app}. It was added there after it landed here, so
-            you don&rsquo;t need to send it again.
+            Already in {app}.
           </p>
         ) : null}
         {/* A weak claim, on purpose: nothing here proves the Arr refuses a hand-made
