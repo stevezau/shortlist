@@ -82,6 +82,21 @@ class TestRequestsRow:
         ctx.plex.find_owned_collections.return_value = [existing, sibling]
         return existing, sibling
 
+    def test_a_row_held_back_by_another_rows_name_is_not_recorded_and_says_why(self, ctx: EngineContext, mock_plextv):
+        """The other row's collection still wears this row's name, so nothing is written for it."""
+        existing, _sibling = self._seed_server(ctx)
+        ctx.plex.find_owned_collections.return_value = [existing]
+        ctx.delivered_keys = {("sarah", "picked", "1"): existing.ratingKey}
+        ctx.config = replace(ctx.config, rows=[_requests_spec()], rows_defined=True)
+        ctx.request_ledger = _ledger(10, 20)
+
+        report = _run_one(ctx, mock_plextv, make_profile("sarah", account_id=100))
+
+        assert report.picks == []
+        assert report.counts.picks == 0
+        assert report.breakdown == []
+        assert "another of their rows still has its name there" in report.reason
+
     def test_an_empty_requests_row_is_removed_when_the_read_was_complete(self, ctx: EngineContext, mock_plextv):
         existing, _sibling = self._seed_server(ctx)
         ctx.config = replace(ctx.config, rows=[_requests_spec()], rows_defined=True)
