@@ -107,7 +107,7 @@ def _distinct_wanted(demand: dict[str, dict]) -> int:
     return len({key for row_demand in demand.values() for key in row_demand})
 
 
-def run(ctx: EngineContext, users: list[UserProfile]) -> RunReport:
+def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | None = None) -> RunReport:
     """Run the pipeline for every enabled user. Users are independent — one failure never
     stops the run (per-user try/except; plex-safety rule 6 resume-safety).
 
@@ -116,8 +116,16 @@ def run(ctx: EngineContext, users: list[UserProfile]) -> RunReport:
     collection is never PROMOTED before the exclusions that hide it exist. Unpromoted is not
     invisible (the Collections tab), which is why a person's first row is excluded as soon as it is
     written — see `_deliver_phase` and plex-safety rule 1.
+
+    Args:
+        ctx: The engine context.
+        users: Who to build rows for.
+        report: Filled in as the run goes, and returned. A caller that passes its own still holds what was
+            recorded (deleted rows, filter writes) when the run raises, so it can audit it (rule 10).
     """
-    report = RunReport(started_at=datetime.now(UTC), dry_run=ctx.config.dry_run)
+    if report is None:
+        report = RunReport(started_at=datetime.now(UTC))
+    report.dry_run = ctx.config.dry_run
     # The header a log reader needs BEFORE anything else: a run that dies in the index build, or is
     # scoped to nobody, otherwise leaves no trace of having started at all — only per-user stage
     # lines, of which there would be none. "Did 03:30 fire, and over what?" is answered here.
