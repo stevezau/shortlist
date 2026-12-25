@@ -83,7 +83,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.sweep",
-    source: "run_persistence.py:audit_sweep",
+    source: "services/write_audit.py:_write_audit",
     event: event(
       "run.sweep",
       {
@@ -103,7 +103,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.orphan_delete",
-    source: "run_persistence.py:audit_orphan_deletes",
+    source: "services/write_audit.py:_write_audit",
     event: event(
       "run.orphan_delete",
       {
@@ -129,7 +129,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.privacy_sync",
-    source: "run_persistence.py:audit_filter_writes",
+    source: "services/write_audit.py:_write_audit",
     event: event("run.privacy_sync", {
       run_id: 12,
       dry_run: false,
@@ -146,7 +146,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.demote",
-    source: "run_persistence.py:audit_demotions",
+    source: "services/write_audit.py:_write_audit",
     event: event("run.demote", {
       run_id: 12,
       dry_run: false,
@@ -167,7 +167,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.hub_order",
-    source: "run_persistence.py:audit_hub_orderings",
+    source: "services/write_audit.py:audit_hub_orderings",
     event: event("run.hub_order", {
       run_id: 12,
       dry_run: false,
@@ -185,7 +185,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.hub_unplaced",
-    source: "run_persistence.py:audit_hub_orderings",
+    source: "services/write_audit.py:audit_hub_orderings",
     event: event(
       "run.hub_unplaced",
       {
@@ -207,7 +207,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.hub_unplaced",
-    source: "run_persistence.py:audit_hub_orderings (nothing built in the library yet)",
+    source: "services/write_audit.py:audit_hub_orderings (nothing built in the library yet)",
     event: event("run.hub_unplaced", {
       run_id: 12,
       dry_run: false,

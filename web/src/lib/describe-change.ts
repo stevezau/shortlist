@@ -227,7 +227,7 @@ function shareFilterSentence(message: Message, dry: boolean): string {
   return parts.length ? `Share filter merged: ${parts.join(", ")}` : "Share filter rewritten with the same rules";
 }
 
-/** `run.group_labels` (run_persistence.py `audit_group_labels`): one label write on a batch of rows, or a code clash. */
+/** `run.group_labels` (services/write_audit.py `audit_group_labels`): one label write on a batch of rows, or a code clash. */
 function groupLabelsChange(message: Message, dry: boolean): ChangeDescription {
   const action = str(message.action);
   const library = str(message.section_key) ? `Library ${str(message.section_key)}` : "";
@@ -278,7 +278,7 @@ function privacyCheckChange(message: Message, dry: boolean): ChangeDescription {
   return { who: "Privacy check", what: "Share filters", change: capitalise(parts.join("; ") || "Nothing to check") };
 }
 
-/** `run.hub_order` / `shelf.order` (run_persistence.py `audit_hub_orderings`). */
+/** `run.hub_order` / `shelf.order` (services/write_audit.py `audit_hub_orderings`). */
 function shelfOrder(message: Message, dry: boolean): ChangeDescription {
   const moved = strings(message.moved).length;
   const rows = plural(moved, "row");
@@ -461,7 +461,7 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
       return { who: str(diff.collection_title) || rowName(slug), what: "Shared row", change };
     }
     case "run.sweep": {
-      // run_persistence.py `audit_sweep` — `deleted` is {user slug: [titles]}; helper keys are not rows.
+      // services/write_audit.py `_write_audit` — `deleted` is {user slug: [titles]}; helper keys are not rows.
       const deleted = record(m.deleted);
       const people = Object.keys(deleted).filter((key) => !key.startsWith(HELPER_PREFIX));
       const helpers = Object.keys(deleted)
@@ -480,7 +480,7 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
       };
     }
     case "run.orphan_delete": {
-      // run_persistence.py `audit_orphan_deletes` — collections whose label names nobody Shortlist knows.
+      // services/write_audit.py `_write_audit` — collections whose label names nobody Shortlist knows.
       const deleted = records(m.deleted);
       return {
         who: "Rows nobody owns",
@@ -489,7 +489,7 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
       };
     }
     case "run.demote": {
-      // run_persistence.py `audit_demotions` — each entry names its row by label, `shortlist_<slug>`.
+      // services/write_audit.py `_write_audit` — each entry names its row by label, `shortlist_<slug>`.
       const demoted = records(m.demoted);
       const people = unique(
         demoted.map((d) => str(d.label)).map((label) => (label.startsWith(LABEL_PREFIX) ? label.slice(LABEL_PREFIX.length) : label)),
@@ -507,7 +507,7 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
     case "run.privacy_check":
       return privacyCheckChange(m, dry);
     case "run.privacy_sync":
-      // run_persistence.py `audit_filter_writes` — one per account whose filter was written; before/after per field.
+      // services/write_audit.py `_write_audit` — one per account whose filter was written; before/after per field.
       // Trims and their undos arrive on the same scope from `audit_group_labels`, with a `step`.
       return { who: str(m.username), what: "Share filter", change: shareFilterSentence(m, dry) };
     case "run.hub_order":
