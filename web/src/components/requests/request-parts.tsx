@@ -38,6 +38,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Link } from "react-router";
 
 import { Select } from "@/components/ui/select";
+import { clickedControl } from "@/lib/click-target";
 import { formatDate, people } from "@/lib/format";
 import { type TitleLink, titleLinks } from "@/lib/title-links";
 import { languageName } from "@/lib/request-language";
@@ -520,8 +521,7 @@ export function PendingRow({
     // and expander added to this card later would each have to remember to opt out.
     <div
       onClick={(e) => {
-        if ((e.target as HTMLElement).closest("a,button,input,select,textarea,summary,details"))
-          return;
+        if (clickedControl(e)) return;
         if (!disabled) onToggle(item.id);
       }}
       className={cn(

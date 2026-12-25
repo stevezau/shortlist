@@ -95,6 +95,131 @@
         "title": "AccountPrivacyOut",
         "type": "object"
       },
+      "AcquisitionClaimOut": {
+        "additionalProperties": true,
+        "description": "One send of unknown outcome, waiting for the owner to check the destination.",
+        "properties": {
+          "candidate_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Id"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "destination": {
+            "title": "Destination",
+            "type": "string"
+          },
+          "external_started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "media_type": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Media Type",
+            "type": "string"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "review_token": {
+            "title": "Review Token",
+            "type": "string"
+          },
+          "status": {
+            "const": "outcome_unknown",
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_id": {
+            "title": "Tmdb Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "candidate_id",
+          "origin",
+          "title",
+          "tmdb_id",
+          "media_type",
+          "destination",
+          "status",
+          "created_at",
+          "external_started_at",
+          "finished_at",
+          "review_token"
+        ],
+        "title": "AcquisitionClaimOut",
+        "type": "object"
+      },
+      "AcquisitionClaimsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AcquisitionClaimOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Offset"
+          }
+        },
+        "required": [
+          "items",
+          "next_offset"
+        ],
+        "title": "AcquisitionClaimsOut",
+        "type": "object"
+      },
       "AcquisitionReleaseIn": {
         "additionalProperties": false,
         "description": "One owner-confirmed decision on an exact terminal acquisition record.",
@@ -270,6 +395,65 @@
         "title": "ApiTokenStatusOut",
         "type": "object"
       },
+      "ApprovedChangeOut": {
+        "additionalProperties": true,
+        "properties": {
+          "authorization": {
+            "$ref": "#/components/schemas/ChangeAuthorizationOut"
+          },
+          "change_id": {
+            "title": "Change Id",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
+          },
+          "required_capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Required Capabilities",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "summary": {
+            "additionalProperties": true,
+            "title": "Summary",
+            "type": "object"
+          }
+        },
+        "required": [
+          "change_id",
+          "kind",
+          "revision",
+          "expires_at",
+          "summary",
+          "required_capabilities",
+          "authorization",
+          "operation_id"
+        ],
+        "title": "ApprovedChangeOut",
+        "type": "object"
+      },
       "ArrOptionsOut": {
         "additionalProperties": true,
         "properties": {
@@ -348,6 +532,83 @@
           "sonarr"
         ],
         "title": "ArrStatusOut",
+        "type": "object"
+      },
+      "AssistantStatusOut": {
+        "additionalProperties": true,
+        "properties": {
+          "configuration_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Configuration Error"
+          },
+          "configuration_hint": {
+            "title": "Configuration Hint",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "issuer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issuer"
+          },
+          "presets": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/Capability"
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/GrantPreset"
+            },
+            "title": "Presets",
+            "type": "object"
+          },
+          "resource": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource"
+          },
+          "setting_groups": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Setting Groups",
+            "type": "array"
+          }
+        },
+        "required": [
+          "enabled",
+          "resource",
+          "issuer",
+          "configuration_error",
+          "configuration_hint",
+          "presets",
+          "setting_groups"
+        ],
+        "title": "AssistantStatusOut",
         "type": "object"
       },
       "BackupCreatedOut": {
@@ -615,6 +876,103 @@
         ],
         "title": "Capability",
         "type": "string"
+      },
+      "ChangeAuthorizationOut": {
+        "additionalProperties": true,
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "can_apply": {
+            "title": "Can Apply",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "can_apply",
+          "approved"
+        ],
+        "title": "ChangeAuthorizationOut",
+        "type": "object"
+      },
+      "ChangeReviewOut": {
+        "additionalProperties": true,
+        "description": "The stored plan the owner is asked to approve.",
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "change_id": {
+            "title": "Change Id",
+            "type": "string"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "effects": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Effects",
+            "type": "array"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "grant_id": {
+            "title": "Grant Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "operation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operation Id"
+          },
+          "requirements": {
+            "additionalProperties": true,
+            "title": "Requirements",
+            "type": "object"
+          },
+          "summary": {
+            "additionalProperties": true,
+            "title": "Summary",
+            "type": "object"
+          }
+        },
+        "required": [
+          "change_id",
+          "grant_id",
+          "client_id",
+          "kind",
+          "summary",
+          "requirements",
+          "effects",
+          "content_hash",
+          "expires_at",
+          "approved",
+          "operation_id"
+        ],
+        "title": "ChangeReviewOut",
+        "type": "object"
       },
       "CleanupOut": {
         "additionalProperties": true,
@@ -2569,6 +2927,25 @@
         "title": "ConnectionTestOut",
         "type": "object"
       },
+      "ConsentClientOut": {
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ConsentClientOut",
+        "type": "object"
+      },
       "ConsentDecisionIn": {
         "additionalProperties": false,
         "description": "One exact browser consent decision protected by an independent CSRF token.",
@@ -2617,6 +2994,79 @@
           "redirect_to"
         ],
         "title": "ConsentDecisionOut",
+        "type": "object"
+      },
+      "ConsentFlowOut": {
+        "additionalProperties": true,
+        "properties": {
+          "client": {
+            "$ref": "#/components/schemas/ConsentClientOut"
+          },
+          "csrf_token": {
+            "title": "Csrf Token",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "flow_id": {
+            "title": "Flow Id",
+            "type": "string"
+          },
+          "read_only_scopes": {
+            "items": {
+              "$ref": "#/components/schemas/Capability"
+            },
+            "title": "Read Only Scopes",
+            "type": "array"
+          },
+          "redirect": {
+            "$ref": "#/components/schemas/ConsentRedirectOut"
+          },
+          "requested_scopes": {
+            "items": {
+              "$ref": "#/components/schemas/Capability"
+            },
+            "title": "Requested Scopes",
+            "type": "array"
+          },
+          "resource": {
+            "title": "Resource",
+            "type": "string"
+          }
+        },
+        "required": [
+          "flow_id",
+          "csrf_token",
+          "client",
+          "redirect",
+          "requested_scopes",
+          "read_only_scopes",
+          "resource",
+          "expires_at"
+        ],
+        "title": "ConsentFlowOut",
+        "type": "object"
+      },
+      "ConsentRedirectOut": {
+        "additionalProperties": true,
+        "description": "Where approving sends the access.",
+        "properties": {
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "loopback": {
+            "title": "Loopback",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "host",
+          "loopback"
+        ],
+        "title": "ConsentRedirectOut",
         "type": "object"
       },
       "ConstraintsIn": {
@@ -2839,6 +3289,26 @@
           "rows_enabled"
         ],
         "title": "CoverageOut",
+        "type": "object"
+      },
+      "CredentialOut": {
+        "additionalProperties": true,
+        "description": "A local credential, shown once.",
+        "properties": {
+          "credential": {
+            "title": "Credential",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "credential",
+          "expires_at"
+        ],
+        "title": "CredentialOut",
         "type": "object"
       },
       "CuratorModelsOut": {
@@ -5130,6 +5600,14 @@
         "title": "MediaCounts",
         "type": "object"
       },
+      "MediaType": {
+        "enum": [
+          "movie",
+          "show"
+        ],
+        "title": "MediaType",
+        "type": "string"
+      },
       "NotificationOut": {
         "additionalProperties": true,
         "description": "One alert as the bell in the UI shows it. Plain text, no HTML.",
@@ -6814,6 +7292,26 @@
         "title": "ReleaseNotesOut",
         "type": "object"
       },
+      "ReleasedClaimOut": {
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "const": "released",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "title": "ReleasedClaimOut",
+        "type": "object"
+      },
       "RemovedOut": {
         "additionalProperties": true,
         "description": "What `DELETE /users/{id}` dropped. `user_id` is still valid: the person is archived, not deleted.",
@@ -6969,6 +7467,26 @@
           "ids"
         ],
         "title": "RequestAction",
+        "type": "object"
+      },
+      "RequestAgainOut": {
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "const": "pending",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "title": "RequestAgainOut",
         "type": "object"
       },
       "RequestCandidateOut": {
@@ -10290,6 +10808,645 @@
         "title": "StatusOut",
         "type": "object"
       },
+      "SupportHealthCheckOut": {
+        "additionalProperties": true,
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "ok",
+          "detail"
+        ],
+        "title": "SupportHealthCheckOut",
+        "type": "object"
+      },
+      "SupportHealthOut": {
+        "additionalProperties": true,
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/SupportHealthCheckOut"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "checks",
+          "text"
+        ],
+        "title": "SupportHealthOut",
+        "type": "object"
+      },
+      "SupportLibrariesOut": {
+        "additionalProperties": true,
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "libraries": {
+            "items": {
+              "$ref": "#/components/schemas/SupportLibraryOut"
+            },
+            "title": "Libraries",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "libraries",
+          "error",
+          "text"
+        ],
+        "title": "SupportLibrariesOut",
+        "type": "object"
+      },
+      "SupportLibraryOut": {
+        "additionalProperties": true,
+        "properties": {
+          "items": {
+            "title": "Items",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "type",
+          "items"
+        ],
+        "title": "SupportLibraryOut",
+        "type": "object"
+      },
+      "SupportPastDeliveryOut": {
+        "additionalProperties": true,
+        "properties": {
+          "row": {
+            "title": "Row",
+            "type": "string"
+          },
+          "until": {
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "until"
+        ],
+        "title": "SupportPastDeliveryOut",
+        "type": "object"
+      },
+      "SupportPersonLibraryOut": {
+        "additionalProperties": true,
+        "properties": {
+          "ever_read": {
+            "title": "Ever Read",
+            "type": "boolean"
+          },
+          "last_full_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Full At"
+          },
+          "last_incremental_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Incremental At"
+          },
+          "library": {
+            "title": "Library",
+            "type": "string"
+          },
+          "section_key": {
+            "title": "Section Key",
+            "type": "string"
+          },
+          "titles_known": {
+            "title": "Titles Known",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "section_key",
+          "library",
+          "titles_known",
+          "last_full_at",
+          "last_incremental_at",
+          "ever_read"
+        ],
+        "title": "SupportPersonLibraryOut",
+        "type": "object"
+      },
+      "SupportPersonOut": {
+        "additionalProperties": true,
+        "properties": {
+          "cold_start": {
+            "title": "Cold Start",
+            "type": "boolean"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "libraries": {
+            "items": {
+              "$ref": "#/components/schemas/SupportPersonLibraryOut"
+            },
+            "title": "Libraries",
+            "type": "array"
+          },
+          "muted_rows": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Muted Rows",
+            "type": "array"
+          },
+          "never_read": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Never Read",
+            "type": "array"
+          },
+          "restricted": {
+            "title": "Restricted",
+            "type": "boolean"
+          },
+          "restriction_profile": {
+            "title": "Restriction Profile",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "user_type": {
+            "title": "User Type",
+            "type": "string"
+          },
+          "watched_movies": {
+            "title": "Watched Movies",
+            "type": "integer"
+          },
+          "watched_shows": {
+            "title": "Watched Shows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "slug",
+          "display_name",
+          "user_type",
+          "enabled",
+          "cold_start",
+          "restricted",
+          "restriction_profile",
+          "watched_movies",
+          "watched_shows",
+          "libraries",
+          "never_read",
+          "error",
+          "muted_rows",
+          "text"
+        ],
+        "title": "SupportPersonOut",
+        "type": "object"
+      },
+      "SupportRowSettingOut": {
+        "additionalProperties": true,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "idle_hold_days": {
+            "title": "Idle Hold Days",
+            "type": "integer"
+          },
+          "idle_hold_source": {
+            "title": "Idle Hold Source",
+            "type": "string"
+          },
+          "media": {
+            "title": "Media",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "refresh_days": {
+            "title": "Refresh Days",
+            "type": "integer"
+          },
+          "refresh_days_source": {
+            "title": "Refresh Days Source",
+            "type": "string"
+          },
+          "rewatch": {
+            "title": "Rewatch",
+            "type": "boolean"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "unstarted_only": {
+            "title": "Unstarted Only",
+            "type": "boolean"
+          },
+          "watched_pct": {
+            "title": "Watched Pct",
+            "type": "number"
+          },
+          "watched_pct_source": {
+            "title": "Watched Pct Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "name",
+          "enabled",
+          "media",
+          "size",
+          "watched_pct",
+          "watched_pct_source",
+          "refresh_days",
+          "refresh_days_source",
+          "idle_hold_days",
+          "idle_hold_source",
+          "rewatch",
+          "unstarted_only"
+        ],
+        "title": "SupportRowSettingOut",
+        "type": "object"
+      },
+      "SupportRowSettingsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "global_watched_pct": {
+            "title": "Global Watched Pct",
+            "type": "number"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/SupportRowSettingOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rows",
+          "global_watched_pct",
+          "text"
+        ],
+        "title": "SupportRowSettingsOut",
+        "type": "object"
+      },
+      "SupportSuggestedPersonOut": {
+        "additionalProperties": true,
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "display_name",
+          "enabled"
+        ],
+        "title": "SupportSuggestedPersonOut",
+        "type": "object"
+      },
+      "SupportSuggestionsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/SupportSuggestedPersonOut"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "titles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Titles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "people",
+          "titles"
+        ],
+        "title": "SupportSuggestionsOut",
+        "type": "object"
+      },
+      "SupportTitleDeliveryOut": {
+        "additionalProperties": true,
+        "description": "One row the title is in right now, judged by that row's own cap.",
+        "properties": {
+          "cap_pct": {
+            "title": "Cap Pct",
+            "type": "number"
+          },
+          "cap_source": {
+            "title": "Cap Source",
+            "type": "string"
+          },
+          "counts_as_watched": {
+            "title": "Counts As Watched",
+            "type": "boolean"
+          },
+          "library": {
+            "title": "Library",
+            "type": "string"
+          },
+          "problem": {
+            "title": "Problem",
+            "type": "boolean"
+          },
+          "rank": {
+            "title": "Rank",
+            "type": "integer"
+          },
+          "rewatch": {
+            "title": "Rewatch",
+            "type": "boolean"
+          },
+          "row": {
+            "title": "Row",
+            "type": "string"
+          },
+          "watched_since_delivery": {
+            "title": "Watched Since Delivery",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "row",
+          "rank",
+          "library",
+          "counts_as_watched",
+          "cap_pct",
+          "cap_source",
+          "rewatch",
+          "watched_since_delivery",
+          "problem"
+        ],
+        "title": "SupportTitleDeliveryOut",
+        "type": "object"
+      },
+      "SupportTitleLookupOut": {
+        "additionalProperties": true,
+        "properties": {
+          "capped": {
+            "title": "Capped",
+            "type": "boolean"
+          },
+          "flagged": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Flagged",
+            "type": "array"
+          },
+          "flagged_detail": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Flagged Detail",
+            "type": "array"
+          },
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/SupportTitleRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "rows",
+          "flagged",
+          "flagged_detail",
+          "capped",
+          "text"
+        ],
+        "title": "SupportTitleLookupOut",
+        "type": "object"
+      },
+      "SupportTitleRowOut": {
+        "additionalProperties": true,
+        "description": "One person and one title: the watched record, the verdict and where it was delivered.",
+        "properties": {
+          "cap_pct": {
+            "title": "Cap Pct",
+            "type": "number"
+          },
+          "cap_source": {
+            "title": "Cap Source",
+            "type": "string"
+          },
+          "counts_as_watched": {
+            "title": "Counts As Watched",
+            "type": "boolean"
+          },
+          "delivered": {
+            "items": {
+              "$ref": "#/components/schemas/SupportTitleDeliveryOut"
+            },
+            "title": "Delivered",
+            "type": "array"
+          },
+          "delivered_before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SupportPastDeliveryOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "leaf_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leaf Count"
+          },
+          "media_type": {
+            "title": "Media Type",
+            "type": "string"
+          },
+          "problem": {
+            "title": "Problem",
+            "type": "boolean"
+          },
+          "rewatch": {
+            "title": "Rewatch",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tmdb Id"
+          },
+          "user": {
+            "title": "User",
+            "type": "string"
+          },
+          "viewed_leaf_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Viewed Leaf Count"
+          },
+          "watched_record": {
+            "title": "Watched Record",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "user",
+          "title",
+          "tmdb_id",
+          "watched_record",
+          "media_type",
+          "viewed_leaf_count",
+          "leaf_count",
+          "counts_as_watched",
+          "cap_pct",
+          "cap_source",
+          "rewatch",
+          "delivered",
+          "delivered_before",
+          "problem"
+        ],
+        "title": "SupportTitleRowOut",
+        "type": "object"
+      },
       "SyncFinishedEvent": {
         "additionalProperties": true,
         "description": "Event `sync.finished`: a Tools page sync ended.\n\n`count` belongs to the watched sync. `added`, `updated` and `total` belong to the users sync.",
@@ -13064,7 +14221,7 @@
       },
       "WebPromptPreviewIn": {
         "additionalProperties": false,
-        "description": "What to preview: a row's instructions and/or unsaved server-wide text; either may be omitted.",
+        "description": "What to preview: a row's instructions and Recent releases, and/or unsaved server-wide text; any may be\nomitted.",
         "properties": {
           "ai_instructions": {
             "anyOf": [
@@ -13075,6 +14232,19 @@
                 "type": "null"
               }
             ]
+          },
+          "recency": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": -1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recency"
           },
           "server_text": {
             "anyOf": [
@@ -13377,9 +14547,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Review Change Api Assistant Changes  Change Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ChangeReviewOut"
                 }
               }
             },
@@ -13421,9 +14589,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Approve Change Api Assistant Changes  Change Id  Approve Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ApprovedChangeOut"
                 }
               }
             },
@@ -13454,9 +14620,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Status Api Assistant Status Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/AssistantStatusOut"
                 }
               }
             },
@@ -15221,9 +16385,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Acquisition Claims Api Requests Acquisition Claims Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/AcquisitionClaimsOut"
                 }
               }
             },
@@ -15276,9 +16438,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Release Acquisition Claim Api Requests Acquisition Claims  Claim Id  Release Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ReleasedClaimOut"
                 }
               }
             },
@@ -15882,9 +17042,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Request Again Api Requests  Candidate Id  Request Again Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/RequestAgainOut"
                 }
               }
             },
@@ -17502,9 +18660,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Health Api Support Health Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SupportHealthOut"
                 }
               }
             },
@@ -17550,9 +18706,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Libraries Api Support Libraries Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SupportLibrariesOut"
                 }
               }
             },
@@ -17642,9 +18796,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Person Api Support Person  Slug  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SupportPersonOut"
                 }
               }
             },
@@ -17843,9 +18995,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Rows Api Support Rows Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SupportRowSettingsOut"
                 }
               }
             },
@@ -17961,9 +19111,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Suggestions Api Support Suggestions Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SupportSuggestionsOut"
                 }
               }
             },
@@ -18068,9 +19216,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Title Lookup Api Support Title Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/SupportTitleLookupOut"
                 }
               }
             },
@@ -19024,13 +20170,8 @@
             "name": "media_type",
             "required": false,
             "schema": {
-              "default": "movie",
-              "enum": [
-                "movie",
-                "show"
-              ],
-              "title": "Media Type",
-              "type": "string"
+              "$ref": "#/components/schemas/MediaType",
+              "default": "movie"
             }
           }
         ],
@@ -20142,9 +21283,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Issue Credential Assistant Grants  Grant Id  Credentials Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/CredentialOut"
                 }
               }
             },
@@ -20245,9 +21384,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Begin Consent Assistant Oauth Authorize Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/ConsentFlowOut"
                 }
               }
             },
