@@ -362,6 +362,7 @@ DELETE /api/runs
   - `unchecked`: has a Restriction Profile the run could not check.
   - `write_failed`: the share-filter write failed.
   - `left_alone`: you chose not to manage this account's sharing, so it sees every row.
+- `GET /api/runs/summary` returns `{total, ok, error, last_finished, last_status, warned, newest_warned}`. `warned` counts the `ok` runs that list an account under any of those names but `left_alone`, and `newest_warned` is the latest of them as `{id, privacy}`, or `null`.
 
   `privacy` is null when the run did not measure it, and always for a dry run. Every list except `can_see_others` is null when the run did not record it and `[]` when it found nothing. A finding never changes `status`.
 - `GET /api/runs/{id}`: each user carries `status`, `error`, `reason` (why a `skipped` user built nothing), `has_trace`, and `cost`.
@@ -418,6 +419,7 @@ GET  /api/requests/row-sources?pattern=
   - Every filter applies before paging. `wanted_by` repeats one `wanters` username per value and keeps a title any of them wanted. `media_type` is `movie` or `show`. `min_rating` and `min_votes` set floors. `language` is an ISO 639-1 code, and an empty value means titles with no language recorded. `q` (max 200) matches a title, a username or a display name. Omitted means no filter.
   - `total` counts the titles every filter matches. `counts` gives `{pending, sent, rejected}` with every filter except `status`. `languages` (`[{code, count}]`), `people` (`[{username, count}]`) and `media` (`{movie, show}`) count the chosen tab with every filter except their own, so choosing one value still shows the others.
   - Titles cleared from the Sent log are left out of everything.
+  - `held_by` on an item is the request filter's reason for not sending it automatically (such as `genre Music`), and `""` when the filter doesn't hold it.
   - **Breaking change.** The response was a JSON list of up to 500 titles with every status mixed. Now it is one page of one tab:
 
     ```

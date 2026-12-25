@@ -459,8 +459,6 @@ function RowMoreMenu({
   );
 }
 
-/** The opening words of a hold's reason, as `request_holds.HOLD_REASON_PREFIX` writes them. */
-const HELD_PREFIX = "held by your request filter";
 
 export function PendingRow({
   item,
@@ -587,10 +585,10 @@ export function PendingRow({
         ) : null}
         {/* The owner's "don't request these automatically" picks held it (`request_holds`). Sending it from
             here is the way through, so the note says so rather than reading like an error. */}
-        {item.detail?.startsWith(HELD_PREFIX) ? (
+        {item.held_by ? (
           <p className="order-4 text-xs text-warning sm:col-span-2">
-            Held by your request filter ({item.detail.slice(HELD_PREFIX.length).replace(/^\s*[\u2014:]\s*/, "")}), so it
-            won&rsquo;t be sent automatically. Send it yourself if you want it.
+            Held by your request filter ({item.held_by}), so it won&rsquo;t be sent automatically. Send it yourself if
+            you want it.
           </p>
         ) : null}
         {/* Decide this title on its own. The toolbar above still handles batches — these exist for

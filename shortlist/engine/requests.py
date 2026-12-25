@@ -48,7 +48,7 @@ from shortlist.engine.models import (
     TitleKey,
 )
 from shortlist.engine.request_alloc import allocate
-from shortlist.engine.request_holds import HOLD_REASON_PREFIX, hold_reason
+from shortlist.engine.request_holds import HOLD_REASON_PREFIX, held_detail, hold_reason
 from shortlist.engine.show_seasons import tmdb_request_seasons, tmdb_season_airing
 
 AcquisitionGuard = Callable[
@@ -499,7 +499,7 @@ def _auto_eligible(
             else:
                 reason = "on an Arr exclusion list"
         elif hold := (holds or {}).get(m.key):
-            reason = f"held by your request filter: {hold}"
+            reason = held_detail(hold)
         elif m.demand < cfg.auto_min_demand:
             reason = f"demand below auto_min_demand ({cfg.auto_min_demand})"
         elif m.rating < cfg.auto_min_rating:

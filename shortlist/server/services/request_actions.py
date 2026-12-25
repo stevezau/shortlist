@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
-from sqlalchemy import or_, select, text
+from sqlalchemy import ColumnElement, or_, select, text
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import without_url_credentials
@@ -16,7 +16,7 @@ from shortlist.engine.models import MediaType, MissingTitle, RequestConfig
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.requests import STANDING_REFUSALS, Refusal, SendSetup
 from shortlist.engine.timestamps import as_utc
-from shortlist.server.db.models import Collection, RequestCandidate, User
+from shortlist.server.db.models import Collection, Job, RequestCandidate, User
 from shortlist.server.services.audit import add_audit
 
 MAX_ASSISTANT_REQUESTS = 25
@@ -48,6 +48,7 @@ __all__ = [
     "reserve_request_dispatches",
     "restore_candidates",
     "service_destination",
+    "settle_unfinished_claims",
     "start_manual_request_dispatch",
     "target_snapshot",
 ]
@@ -98,6 +99,10 @@ def changed_by_action(action: str, rows: list[RequestCandidate]) -> list[Request
         return _rejectable(rows)
     if action == "restore":
         return _restorable(rows)
+    if action == "delete":
+        return _deletable(rows)
+    if action == "clear":
+        return _clearable(rows)
     if action == "archive":
         return _deletable(rows) + _clearable(rows)
     raise ValueError(f"unknown request action {action!r}")
@@ -581,24 +586,47 @@ def finish_candidate_in_session(session: Session, candidate_id: int, outcome) ->
         row.sent_at = datetime.now(UTC)
 
 
-def recover_abandoned_request_dispatches(sessions) -> int:
-    """Run once during startup, before workers: an old process cannot still finish these calls."""
+def settle_unfinished_claims(session: Session, *conditions: ColumnElement[bool], detail: str) -> int:
+    """Close the matching claims that have no final outcome, so they stop blocking their titles. Returns how many.
+
+    A claim never started was not sent. One that started may have been, so only the owner can clear it.
+    """
     from shortlist.server.assistant.operation_models import AssistantRequestDispatch
 
-    changed = 0
+    claims = session.scalars(
+        select(AssistantRequestDispatch).where(
+            AssistantRequestDispatch.status.in_(("reserved", "external_started")), *conditions
+        )
+    ).all()
+    for claim in claims:
+        claim.status = "outcome_unknown" if claim.status == "external_started" else "refused"
+        claim.finished_at = datetime.now(UTC)
+        claim.result = {"detail": detail}
+    return len(claims)
+
+
+def recover_abandoned_request_dispatches(sessions) -> int:
+    """Run once during startup, before workers: an old process cannot still finish these calls.
+
+    A claim whose send job is still queued or running is left alone, because that job comes back to it.
+    Run this after the stale jobs were requeued or failed, so their state is final.
+    """
+    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+
     with sessions() as session:
         session.execute(text("BEGIN IMMEDIATE"))
-        claims = session.scalars(
-            select(AssistantRequestDispatch).where(
-                AssistantRequestDispatch.origin.in_(("manual", "automatic")),
-                AssistantRequestDispatch.status.in_(("reserved", "external_started")),
-            )
+        open_jobs = select(Job.operation_id).where(
+            Job.kind == "assistant.request_send",
+            Job.status.in_(("queued", "running")),
+            Job.operation_id.is_not(None),
         )
-        for claim in claims:
-            claim.status = "outcome_unknown" if claim.status == "external_started" else "refused"
-            claim.finished_at = datetime.now(UTC)
-            claim.result = {"detail": "The previous server stopped before a final acquisition outcome was recorded."}
-            changed += 1
+        operation = AssistantRequestDispatch.operation_id
+        changed = settle_unfinished_claims(
+            session,
+            # `NOT IN` is neither true nor false for a NULL, and manual and automatic claims have no operation.
+            or_(operation.is_(None), operation.not_in(open_jobs)),
+            detail="The previous server stopped before a final acquisition outcome was recorded.",
+        )
         session.commit()
     return changed
 
