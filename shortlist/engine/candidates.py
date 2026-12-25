@@ -20,7 +20,7 @@ import json
 import math
 import re
 import threading
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Hashable
 from concurrent.futures import Future
 from dataclasses import dataclass, field
@@ -868,7 +868,7 @@ GENRE_SHRINK_K = 10.0
 GENRE_LOG_CLAMP = 2.0
 
 
-def genre_avoidance_profile(user_counts: dict[str, int], pool_counts: dict[str, int]) -> dict[str, float]:
+def genre_avoidance_profile(user_counts: dict[str, float], pool_counts: dict[str, int]) -> dict[str, float]:
     """Per-genre shrunk log2(userShare / poolShare), clamped. Negative means avoided.
 
     This is Hardie's Log Ratio, and the reason it needs shrinking is that Shortlist's histories are
@@ -881,6 +881,8 @@ def genre_avoidance_profile(user_counts: dict[str, int], pool_counts: dict[str, 
     candidate pool is built from their own seeds, so comparing their taste against it compares them
     with an echo of themselves — and an avoided genre is under-represented in both halves, which is
     exactly the signal being measured cancelling itself out.
+
+    The sum of `user_counts` is read as that evidence, so it must be the number of watches behind them.
 
     Returns both signs; only the negative half is used for scoring (see `candidate_genre_penalty`).
     Liking something is already expressed by the seeds that produced the candidate.
@@ -1075,16 +1077,26 @@ def stamp_genre_penalties(
     if not library_genre_counts or not seeds or not candidates:
         return
     genre_maps: dict[MediaType, dict[int, str]] = {}
-    user_counts: Counter[str] = Counter()
+    weighted: dict[str, float] = defaultdict(float)
+    watches = 0
     for seed in seeds:
         if seed.media_type not in genre_maps:
             genre_maps[seed.media_type] = tmdb.genre_names(seed.media_type)
         names = genre_maps[seed.media_type]
-        # Each watched title counts once. `Seed.weight` is a recency decay in (0, 1], not a watch count.
-        for gid in _seed_genre_ids(tmdb, seed):
-            if gid in names:
-                user_counts[names[gid]] += 1
-    profile = genre_avoidance_profile(dict(user_counts), dict(library_genre_counts))
+        genres = [names[gid] for gid in _seed_genre_ids(tmdb, seed) if gid in names]
+        if not genres:
+            continue
+        watches += 1
+        # `Seed.weight` is recency alone, so a genre watched lately has the larger share.
+        for genre in genres:
+            weighted[genre] += seed.weight
+    total = sum(weighted.values())
+    if not total:
+        return
+    # The shrinkage reads the sum of the counts as its evidence: scaled to the number of watches, so neither how
+    # old they are nor how many genres each carries changes how far the shares are trusted.
+    user_counts = {genre: weight * watches / total for genre, weight in weighted.items()}
+    profile = genre_avoidance_profile(user_counts, dict(library_genre_counts))
     if not profile:
         return
     for candidate in candidates:
