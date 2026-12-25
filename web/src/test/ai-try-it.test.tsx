@@ -32,14 +32,14 @@ const mike = makeUser({ id: 4, slug: "mike", username: "mike", display_name: "Mi
 function runResult(patch: Record<string, unknown> = {}) {
   return {
     id: 77,
-    status: "success",
+    status: "ok",
     finished_at: "2026-10-04T03:00:00Z",
     users: [
       {
         slug: "sarah",
         username: "sarah",
         display_name: "Sarah",
-        status: "done",
+        status: "ok",
         error: null,
         reason: null,
         picks: [
@@ -173,11 +173,11 @@ describe("AiTryIt", () => {
   });
 
   it("says when the run could not be started, and tries again", async () => {
-    api.startRun.mockRejectedValueOnce(new ApiError(409, "A run is already going."));
+    api.startRun.mockRejectedValueOnce(new ApiError(0, "Couldn't reach the Shortlist server. Check that it is running."));
     renderIt();
     await userEvent.click(screen.getByRole("button", { name: /^Try it/ }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("A run is already going.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't reach the Shortlist server.");
     await userEvent.click(screen.getByRole("button", { name: /try again/i }));
 
     expect(await screen.findByText("Se7en")).toBeInTheDocument();
