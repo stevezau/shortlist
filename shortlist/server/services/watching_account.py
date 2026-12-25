@@ -31,7 +31,7 @@ target's Continue Watching sort the way the source's does.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 
 from loguru import logger
@@ -101,27 +101,7 @@ class TransferReport:
     errors: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict:
-        return {
-            "planned": self.planned,
-            "applied": self.applied,
-            "unreachable": self.unreachable,
-            "failed": self.failed,
-            "marks": self.marks,
-            "unmarks": self.unmarks,
-            "offsets_set": self.offsets_set,
-            "offsets_cleared": self.offsets_cleared,
-            "removals_preview": self.removals_preview,
-            "verify_mismatched": self.verify_mismatched,
-            "verify_checked": self.verify_checked,
-            "shows_cleared": self.shows_cleared,
-            "target_unreadable": self.target_unreadable,
-            "events_copied": self.events_copied,
-            "titles_cached": self.titles_cached,
-            "snapshot_id": self.snapshot_id,
-            "dry_run": self.dry_run,
-            "source_empty": self.source_empty,
-            "errors": self.errors,
-        }
+        return asdict(self)
 
 
 def candidate_home_users(plextv, session: Session) -> list[dict]:
