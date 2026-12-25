@@ -82,7 +82,7 @@ const STORED: Required<Omit<CollectionInput, Reshaped>> = {
   season_lead_days: 21,
   season_after_days: 2,
   pin_top: true,
-  hub_anchor: { "1": { top: true } } as unknown as Collection["hub_anchor"],
+  hub_anchor: { "1": { top: true } } as unknown as CollectionInput["hub_anchor"],
   theme_id: 5,
   theme_mode: "explore",
   explore_brief: "Slow burns",
@@ -95,7 +95,7 @@ const STORED: Required<Omit<CollectionInput, Reshaped>> = {
 describe("toInput", () => {
   const poster = { mode: "generate", title: "Picks", subtitle: "For you", style: "noir", has_image: true } as const;
   const instructions = { mode: "own", text: "Favour classics.", extra: "not a request field" } as const;
-  const sent = toInput(fullCollection({ ...STORED, poster, ai_instructions: instructions }));
+  const sent = toInput(fullCollection({ ...(STORED as Partial<Collection>), poster, ai_instructions: instructions }));
 
   it("has a case for every field the editor sends", () => {
     const covered = [...Object.keys(STORED), "defer_rename", "poster", "ai_instructions"];
