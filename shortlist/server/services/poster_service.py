@@ -23,6 +23,7 @@ import io
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import timedelta
 
 from loguru import logger
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -45,6 +46,11 @@ _OPENAI_SIZE = "1024x1536"
 _GOOGLE_ASPECT = "2:3"
 _POSTER_W, _POSTER_H = 1000, 1500  # 2:3 portrait for the built-in text renderer
 _TEXT_RENDERER_VERSION = 2  # 2: a word wider than the poster is broken
+# Days a cached render survives unused. Text redraws for free; an AI image costs money to draw again, so it is
+# kept for over a year, long enough for a yearly season's poster to come round.
+TEXT_POSTER_KEEP_DAYS = 30
+AI_POSTER_KEEP_DAYS = 400
+_TEXT_KEY_PREFIX = "gen:text:"
 
 
 def image_model(store: SettingsStore, provider: str) -> str:
@@ -126,6 +132,17 @@ class PosterStudio:
         self._ai = ai
         self._drawing: dict[str, threading.Lock] = {}
         self._drawing_guard = threading.Lock()
+        #: AI images this studio paid the provider to draw, and asked for and did not get.
+        self.images_generated = 0
+        self.images_failed = 0
+        self._count_guard = threading.Lock()
+
+    def _count(self, *, drawn: bool) -> None:
+        with self._count_guard:
+            if drawn:
+                self.images_generated += 1
+            else:
+                self.images_failed += 1
 
     def render(self, *, title: str, subtitle: str, style: str, engine: str) -> bytes | None:
         seed = poster_seed(engine if engine == "ai" else "text", title, subtitle, style)
@@ -144,7 +161,12 @@ class PosterStudio:
         if engine == "ai":
             if self._ai is None:
                 return None
-            image = self._ai.render(title=title, subtitle=subtitle, style=style, engine="ai")
+            try:
+                image = self._ai.render(title=title, subtitle=subtitle, style=style, engine="ai")
+            except Exception:
+                self._count(drawn=False)
+                raise
+            self._count(drawn=bool(image))
         else:
             image = render_text_poster(title, subtitle, style)
         if image:
@@ -385,7 +407,10 @@ def poster_seed(engine: str, title: str, subtitle: str, style: str) -> str:
 
 
 def _gen_key(seed: str) -> str:
-    return "gen:" + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:40]
+    # Text renders are told apart by key so retention can give them a shorter window. An AI key is unchanged,
+    # so no paid image is drawn again.
+    prefix = _TEXT_KEY_PREFIX if seed.startswith("text") else "gen:"
+    return prefix + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:40]
 
 
 def _upload_key(collection_id: int) -> str:
@@ -426,9 +451,37 @@ def has_upload(session: Session, collection_id: int) -> bool:
 
 
 def load_generated(session: Session, seed: str) -> bytes | None:
-    """The cached rendered image for a (engine, text, style) ``seed`` (prior render), or None."""
+    """The cached rendered image for a (engine, text, style) ``seed`` (prior render), or None.
+
+    A hit is recorded as a use and COMMITTED on ``session``, so retention never takes an image still in use.
+    """
     asset = session.get(PosterAsset, _gen_key(seed))
-    return asset.image if asset is not None else None
+    if asset is None:
+        return None
+    image = asset.image
+    asset.updated_at = utcnow()
+    session.commit()
+    return image
+
+
+def prune_generated(session: Session) -> int:
+    """Delete cached renders unused past their window, returning how many went (caller commits).
+
+    Uploads are never deleted: the owner's file is not something a later render can bring back.
+    """
+    now = utcnow()
+    is_text = PosterAsset.key.startswith(_TEXT_KEY_PREFIX)
+    pruned = 0
+    for kind, days in (
+        (is_text, TEXT_POSTER_KEEP_DAYS),
+        (PosterAsset.key.startswith("gen:") & ~is_text, AI_POSTER_KEEP_DAYS),
+    ):
+        pruned += (
+            session.query(PosterAsset)
+            .filter(kind, PosterAsset.updated_at < now - timedelta(days=days))
+            .delete(synchronize_session=False)
+        )
+    return pruned
 
 
 def clear_assets(session: Session, collection_id: int) -> None:

@@ -217,6 +217,8 @@ Two other records have their own rules:
   copied to your watching account is kept.
 - **Picks** are never removed by age. They are deleted when you remove someone who has left your server,
   or clear a deleted row's history on the Dashboard.
+- **Cached posters** go once nothing has used them for 30 days (text) or 400 days (AI). Uploaded images are never
+  removed.
 
 The nightly **Clear out old records** job applies these limits. Current row membership and watch tracking
 are unaffected.

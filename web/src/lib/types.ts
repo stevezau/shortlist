@@ -691,6 +691,9 @@ export interface RunStats {
   llm_output_tokens?: number;
   /** That total split by where it went: { curate, llm_web, llm_library }. */
   llm_tokens_by_step?: Record<string, number>;
+  /** AI poster images drawn this run, and asked for and not got. */
+  ai_posters_made?: number;
+  ai_posters_failed?: number;
   /** External web searches run this run, whichever backend ran them (Exa or SearXNG). Counted per
    *  REQUEST rather than per token — that is what Exa bills and what SearXNG rate-limits — so it is
    *  shown separately. The key keeps its original `exa_` name so historic runs stay readable. */

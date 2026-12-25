@@ -1920,6 +1920,8 @@ def _finalize_run(
         # recorded before it was measured — the UI then shows the total alone.
         "llm_output_tokens": sum(u.llm_output_tokens for u in report.users),
         "llm_tokens_by_step": tokens_by_step,
+        "ai_posters_made": report.ai_posters_made,
+        "ai_posters_failed": report.ai_posters_failed,
         "exa_searches": sum(u.exa_searches for u in report.users),
         # Cache hits served from the shared web-search cache (`WEB_SEARCH_CACHE_TTL_S`). Reported so the UI can read
         # "1 searched · N from cache" — without it a fully-cached run shows a bare exa_searches:1

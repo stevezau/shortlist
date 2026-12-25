@@ -311,6 +311,7 @@ def _rebuild_under_name(
     dead = set(vanished)
     diff = CollectionDiff(
         added=[p.title for p in row.picks if p.rating_key not in dead],
+        added_keys=[p.rating_key for p in row.picks if p.rating_key not in dead],
         removed=list(removed or []),
         collection_title=row.display,
         created=True,
@@ -1010,6 +1011,7 @@ def deliver_rows(
             time.monotonic() - _one_start,
         )
         combined.added += one.added
+        combined.added_keys += one.added_keys
         combined.removed += one.removed
         combined.kept += one.kept
         combined.deleted += one.deleted
@@ -1036,6 +1038,7 @@ def deliver_rows(
                 "library_key": str(section.key),
                 "library_title": getattr(section, "title", str(section.key)),
                 "added": list(one.added),
+                "added_keys": list(one.added_keys),
                 "removed": list(one.removed),
                 "kept": list(one.kept),
                 "deleted": list(one.deleted),
@@ -1905,7 +1908,12 @@ def _switch_who_sorts(row: _RowWrite, old) -> tuple[CollectionDiff, str, object 
     """
     plex, section, profile, picks, display = row.plex, row.section, row.profile, row.picks, row.display
     sorter = "Plex" if row.plex_sort is not None else "Shortlist"
-    diff = CollectionDiff(added=[p.title for p in picks], collection_title=display, created=True)
+    diff = CollectionDiff(
+        added=[p.title for p in picks],
+        added_keys=[p.rating_key for p in picks],
+        collection_title=display,
+        created=True,
+    )
     if row.dry_run:
         logger.info(
             "[dry-run] {}: would rebuild '{}' in '{}' so {} sorts it", profile.username, display, section.title, sorter
@@ -1954,7 +1962,12 @@ def _create_row(row: _RowWrite) -> tuple[CollectionDiff, str, object | None]:
     """Create this row's collection in a library that has none of its own, labelled and in pick order."""
     plex, section, profile, picks = row.plex, row.section, row.profile, row.picks
     wanted_titles = [p.title for p in picks]
-    diff = CollectionDiff(added=wanted_titles, collection_title=row.display, created=True)
+    diff = CollectionDiff(
+        added=wanted_titles,
+        added_keys=[p.rating_key for p in picks],
+        collection_title=row.display,
+        created=True,
+    )
     if row.dry_run:
         logger.info(
             "[dry-run] {}: would create '{}' in '{}' with {} items",
@@ -1976,6 +1989,7 @@ def _create_row(row: _RowWrite) -> tuple[CollectionDiff, str, object | None]:
         # delivered a title the row does not contain (plex-safety rule 10).
         dead = set(vanished)
         diff.added = [p.title for p in picks if p.rating_key not in dead]
+        diff.added_keys = [p.rating_key for p in picks if p.rating_key not in dead]
     return diff, stored, collection
 
 
@@ -2131,6 +2145,7 @@ def _deliver_one(
     title_by_key = {p.rating_key: p.title for p in picks}
     diff = CollectionDiff(
         added=[title_by_key.get(k, str(k)) for k in wanted_keys if k not in current_keys],
+        added_keys=[k for k in wanted_keys if k not in current_keys],
         removed=[i.title for i in existing_items if i.ratingKey not in wanted_set],
         kept=[title_by_key.get(k, str(k)) for k in wanted_keys if k in current_keys],
         collection_title=display,  # the human title: the marker is Plex's business, not the owner's
@@ -2225,6 +2240,7 @@ def _deliver_one(
         # edition under one name — which is the same "the audit disagrees with the row" fault this
         # block exists to prevent, in the other direction (release review 2026-08-18).
         diff.added = [title_by_key.get(k, str(k)) for k in to_add_keys if k not in dead]
+        diff.added_keys = [k for k in to_add_keys if k not in dead]
         wanted_keys = [k for k in wanted_keys if k not in dead]
         logger.warning(
             "{}: {} pick(s) vanished from Plex before delivery of '{}': {}",
@@ -2288,6 +2304,7 @@ def _deliver_one(
         if vanished:
             dead = set(vanished)
             diff.added = [p.title for p in picks if p.rating_key not in dead]
+            diff.added_keys = [p.rating_key for p in picks if p.rating_key not in dead]
         return diff, stored, collection
     if order_work is not None and plex_sort is None:
         order_work.append((collection, wanted_keys))

@@ -1796,6 +1796,8 @@ class CollectionDiff:
     """What delivery changed (or would change, in dry-run) on the user's collections."""
 
     added: list[str] = field(default_factory=list)
+    # The ratingKeys of `added`, in the same order: two titles can share a name, and only the key says which.
+    added_keys: list[int] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
     kept: list[str] = field(default_factory=list)
     deleted: list[str] = field(default_factory=list)  # rows destroyed this run (swept, or rebuilt)
@@ -1971,6 +1973,9 @@ class RunReport:
     converge_demotions: list[dict] = field(default_factory=list)
     orphan_deletions: list[dict] = field(default_factory=list)
     # Reads and writes the converge pass could not finish: rows it may have left on a surface they should not hold.
+    # AI poster images drawn this run, and asked for and not got. Filled by the server, whose studio draws them.
+    ai_posters_made: int = 0
+    ai_posters_failed: int = 0
     converge_failures: int = 0
     # Share filters we changed, keyed by plex account id. Editing someone's Plex share permissions
     # is the most sensitive write Shortlist makes, and most of the accounts we write to are not in

@@ -31,7 +31,7 @@ def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[RunServ
             session.add(User(plex_account_id=2, username="mike", slug="mike", enabled=True))
             session.commit()
         service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kwargs: SimpleNamespace(config=EngineConfig()))
+        monkeypatch.setattr(service, "build_context", lambda **kwargs: SimpleNamespace(config=EngineConfig(), poster_artist=None))
         monkeypatch.setattr(service._watch, "prefill_history", lambda *args: None)
         yield service
 
@@ -106,7 +106,7 @@ def test_a_run_reads_its_people_and_context_while_it_holds_the_writer_lock(servi
 
     def build_context(**kwargs):
         held.append(locks[0].locked())
-        return SimpleNamespace(config=EngineConfig())
+        return SimpleNamespace(config=EngineConfig(), poster_artist=None)
 
     def engine_run(ctx, profiles) -> RunReport:
         now = datetime.now(UTC)

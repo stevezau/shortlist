@@ -372,3 +372,17 @@ describe("the Privacy tile", () => {
     expect(screen.getByText(/Couldn’t save share filters for Robin/)).toBeInTheDocument();
   });
 });
+
+describe("the AI poster count", () => {
+  it("shows what was drawn and what failed beside the tokens", () => {
+    renderFailedRun({ status: "ok", error: null, stats: { users_ok: 1, ai_posters_made: 3, ai_posters_failed: 1 } });
+
+    expect(screen.getByText("AI posters").closest("p")?.textContent).toBe("AI posters 3 (1 failed)");
+  });
+
+  it("is left out of a run that asked for none", () => {
+    renderFailedRun({ status: "ok", error: null, stats: { users_ok: 1, ai_posters_made: 0, ai_posters_failed: 0 } });
+
+    expect(screen.queryByText("AI posters")).toBeNull();
+  });
+});
