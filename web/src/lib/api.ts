@@ -34,6 +34,7 @@ import type {
   ApiTokenCreated,
   ApiTokenStatus,
   AssistantConsentFlow,
+  AssistantChangeApproved,
   AssistantChangeReview,
   AssistantCredentialCreated,
   AssistantGrant,
@@ -392,7 +393,7 @@ export const api = {
   getAssistantChange: (changeId: string): Promise<AssistantChangeReview> =>
     request(`/api/assistant/changes/${encodeURIComponent(changeId)}`),
 
-  approveAssistantChange: (changeId: string): Promise<Record<string, unknown>> =>
+  approveAssistantChange: (changeId: string): Promise<AssistantChangeApproved> =>
     request(`/api/assistant/changes/${encodeURIComponent(changeId)}/approve`, {
       method: "POST",
     }),

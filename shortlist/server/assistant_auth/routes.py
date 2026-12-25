@@ -15,21 +15,35 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from shortlist.server.auth import BrowserOwnerDep
-from shortlist.server.rate_limit import SlidingWindow
-from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
-
-from .authlib_adapter import ASGIAuthorizationServer, PreparedOAuthRequest
-from .destinations import (
+from shortlist.server.assistant_auth.authlib_adapter import ASGIAuthorizationServer, PreparedOAuthRequest
+from shortlist.server.assistant_auth.destinations import (
     ConfiguredDestination,
     DestinationSelection,
     DestinationSelectionConflict,
     configured_destinations,
 )
-from .oauth import OAuthService
-from .policy import AuthorizationDenied, basic_role_capabilities, owner_managed_capabilities
-from .repository import AssistantAuthRepository, GrantRemovalConflict, GrantUpdateConflict, GrantUpdateNotFound
-from .types import ASSISTANT_CAPABILITIES, Capability, GrantConstraints, GrantPreset, GrantSummary
+from shortlist.server.assistant_auth.oauth import OAuthService
+from shortlist.server.assistant_auth.policy import (
+    AuthorizationDenied,
+    basic_role_capabilities,
+    owner_managed_capabilities,
+)
+from shortlist.server.assistant_auth.repository import (
+    AssistantAuthRepository,
+    GrantRemovalConflict,
+    GrantUpdateConflict,
+    GrantUpdateNotFound,
+)
+from shortlist.server.assistant_auth.types import (
+    ASSISTANT_CAPABILITIES,
+    Capability,
+    GrantConstraints,
+    GrantPreset,
+    GrantSummary,
+)
+from shortlist.server.auth import BrowserOwnerDep
+from shortlist.server.rate_limit import SlidingWindow
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 
 # How long a new connection lasts when the owner does not say.
 _CONNECTION_DAYS = 90

@@ -23,7 +23,14 @@ from shortlist.engine.models import FLUSH_GAP_S, EngineConfig, RunReport, UserPr
 from shortlist.engine.pipeline import _exclude_first_rows, _trim_phase
 from shortlist.engine.pipeline import run as engine_run
 from shortlist.engine.privacy import PAIR_CODE, enforced_excludes, group_excludes, row_group_labels, row_groups_of
-from tests.fakes.fake_plex import FakeCollection, FakePlexState, make_fake_plex, make_fake_plextv, seed_state
+from tests.fakes.fake_plex import (
+    FakeCollection,
+    FakePlexState,
+    make_fake_plex,
+    make_fake_plextv,
+    redirect_plextv,
+    seed_state,
+)
 from tests.fakes.file_stores import FileSnapshotStore
 from tests.uvicorn_thread import UvicornThread
 
@@ -106,7 +113,7 @@ def _fake_servers():
     state = seed_state()
     servers = [UvicornThread(make_fake_plex(state)).start(), UvicornThread(make_fake_plextv(state)).start()]
     patches = pytest.MonkeyPatch()
-    patches.setattr("shortlist.engine.clients.plextv.PLEXTV", servers[1].url)
+    redirect_plextv(patches, servers[1].url)
     # The waits between two trims (45 s for the canary) are faked here, so a list read before them would still count
     # as fresh.
     patches.setattr("shortlist.engine.clients.plextv.CURRENT_USERS_REUSE_S", 0.0)

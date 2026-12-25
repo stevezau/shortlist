@@ -201,3 +201,16 @@ describe("the verdict for a title the person was never given", () => {
     expect(issuePage).toContain(`label: "${named}"`);
   });
 });
+
+describe("Why a title is not in a row", () => {
+  it("is not a fault when the title is in their row after all", () => {
+    expect(verdictFor("missing", { verdict: "It IS in their row.", in_row: true })).toEqual({
+      bad: false,
+      text: "It IS in their row.",
+    });
+  });
+
+  it("is a fault when it is not in their rows", () => {
+    expect(verdictFor("missing", { verdict: "Never even suggested.", in_row: false })?.bad).toBe(true);
+  });
+});

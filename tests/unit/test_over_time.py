@@ -70,61 +70,61 @@ class TestOverTime:
 
 class TestExcludedTitles:
     def test_cooldown_reads_history_since_today_minus_days(self):
-        history = FakeHistory(first_shown={(MediaType.MOVIE, 1)})
+        history = FakeHistory(first_shown={(1, MediaType.MOVIE)})
         result = _excluded(OverTime(repeat_cooldown_days=30), history=history)
 
-        assert result == {(MediaType.MOVIE, 1)}
+        assert result == {(1, MediaType.MOVIE)}
         assert history.first_shown_calls == [("sarah", "twists", TODAY - timedelta(days=30))]
 
     def test_avoid_rows_prefers_this_runs_picks_over_history(self):
-        history = FakeHistory(latest={"other": {(MediaType.MOVIE, 9)}})
-        built = {("sarah", "other"): {(MediaType.MOVIE, 2)}}
+        history = FakeHistory(latest={"other": {(9, MediaType.MOVIE)}})
+        built = {("sarah", "other"): {(2, MediaType.MOVIE)}}
         result = _excluded(OverTime(avoid_rows=("other",)), history=history, built_this_run=built)
 
-        assert result == {(MediaType.MOVIE, 2)}
+        assert result == {(2, MediaType.MOVIE)}
         assert history.latest_calls == []
 
     def test_avoid_rows_falls_back_to_the_latest_real_run(self):
-        history = FakeHistory(latest={"other": {(MediaType.SHOW, 9)}})
+        history = FakeHistory(latest={"other": {(9, MediaType.SHOW)}})
         result = _excluded(OverTime(avoid_rows=("other",)), history=history)
 
-        assert result == {(MediaType.SHOW, 9)}
+        assert result == {(9, MediaType.SHOW)}
         assert history.latest_calls == [("sarah", "other")]
 
     def test_avoid_rows_naming_this_row_is_ignored(self):
-        history = FakeHistory(latest={"twists": {(MediaType.MOVIE, 1)}})
-        built = {("sarah", "twists"): {(MediaType.MOVIE, 2)}}
+        history = FakeHistory(latest={"twists": {(1, MediaType.MOVIE)}})
+        built = {("sarah", "twists"): {(2, MediaType.MOVIE)}}
 
         assert _excluded(OverTime(avoid_rows=("twists",)), history=history, built_this_run=built) == set()
         assert history.latest_calls == []
 
     def test_another_persons_picks_are_not_read(self):
-        built = {("mike", "other"): {(MediaType.MOVIE, 2)}}
+        built = {("mike", "other"): {(2, MediaType.MOVIE)}}
 
         assert _excluded(OverTime(avoid_rows=("other",)), built_this_run=built) == set()
 
     def test_no_history_leaves_only_this_runs_titles(self):
-        built = {("sarah", "other"): {(MediaType.MOVIE, 2)}}
+        built = {("sarah", "other"): {(2, MediaType.MOVIE)}}
         result = _excluded(OverTime(repeat_cooldown_days=30, avoid_rows=("other",)), built_this_run=built)
 
-        assert result == {(MediaType.MOVIE, 2)}
+        assert result == {(2, MediaType.MOVIE)}
 
     def test_cooldown_spares_kept_picks_in_excluded_titles(self):
-        history = FakeHistory(first_shown={(MediaType.MOVIE, 1), (MediaType.MOVIE, 2)})
-        result = _excluded(OverTime(repeat_cooldown_days=7), history=history, spare={(MediaType.MOVIE, 1)})
+        history = FakeHistory(first_shown={(1, MediaType.MOVIE), (2, MediaType.MOVIE)})
+        result = _excluded(OverTime(repeat_cooldown_days=7), history=history, spare={(1, MediaType.MOVIE)})
 
-        assert result == {(MediaType.MOVIE, 2)}
+        assert result == {(2, MediaType.MOVIE)}
 
     def test_a_kept_title_in_the_cooldown_window_survives_and_an_unkept_one_is_dropped(self):
-        history = FakeHistory(first_shown={(MediaType.MOVIE, 1), (MediaType.MOVIE, 2)})
-        excluded = _excluded(OverTime(repeat_cooldown_days=7), history=history, spare={(MediaType.MOVIE, 1)})
+        history = FakeHistory(first_shown={(1, MediaType.MOVIE), (2, MediaType.MOVIE)})
+        excluded = _excluded(OverTime(repeat_cooldown_days=7), history=history, spare={(1, MediaType.MOVIE)})
         result = apply_exclusions([_candidate(1), _candidate(2), _candidate(3)], excluded)
 
         assert [c.tmdb_id for c in result.kept] == [1, 3]
         assert result.dropped == 1
 
     def test_no_cooldown_means_the_history_is_not_asked(self):
-        history = FakeHistory(first_shown={(MediaType.MOVIE, 1)})
+        history = FakeHistory(first_shown={(1, MediaType.MOVIE)})
 
         assert _excluded(OverTime(), history=history) == set()
         assert history.first_shown_calls == []
@@ -133,7 +133,7 @@ class TestExcludedTitles:
 class TestApplyExclusions:
     def test_drops_matching_keys_and_counts_them(self):
         candidates = [_candidate(1), _candidate(2), _candidate(3)]
-        result = apply_exclusions(candidates, {(MediaType.MOVIE, 2)})
+        result = apply_exclusions(candidates, {(2, MediaType.MOVIE)})
 
         assert [c.tmdb_id for c in result.kept] == [1, 3]
         assert result.dropped == 1
@@ -142,11 +142,11 @@ class TestApplyExclusions:
     def test_the_same_id_in_another_media_type_is_not_dropped(self):
         candidates = [_candidate(1, MediaType.SHOW)]
 
-        assert apply_exclusions(candidates, {(MediaType.MOVIE, 1)}).kept == candidates
+        assert apply_exclusions(candidates, {(1, MediaType.MOVIE)}).kept == candidates
 
     def test_exclusions_skipped_when_they_would_empty_the_row(self):
         candidates = [_candidate(1), _candidate(2)]
-        result = apply_exclusions(candidates, {(MediaType.MOVIE, 1), (MediaType.MOVIE, 2)})
+        result = apply_exclusions(candidates, {(1, MediaType.MOVIE), (2, MediaType.MOVIE)})
 
         assert result.skipped is True
         assert result.kept is candidates
@@ -160,14 +160,14 @@ class TestApplyExclusions:
         assert result.skipped is False
 
     def test_an_empty_candidate_list_is_not_reported_as_skipped(self):
-        assert apply_exclusions([], {(MediaType.MOVIE, 1)}).skipped is False
+        assert apply_exclusions([], {(1, MediaType.MOVIE)}).skipped is False
 
     @given(
         ids=st.lists(st.integers(0, 20), unique=True),
         excluded_ids=st.sets(st.integers(0, 20)),
     )
     def test_exactly_the_excluded_titles_are_dropped_unless_that_would_empty_the_list(self, ids, excluded_ids):
-        result = apply_exclusions([_candidate(i) for i in ids], {(MediaType.MOVIE, i) for i in excluded_ids})
+        result = apply_exclusions([_candidate(i) for i in ids], {(i, MediaType.MOVIE) for i in excluded_ids})
 
         wanted = [i for i in ids if i not in excluded_ids]
         everything_excluded = bool(ids) and not wanted

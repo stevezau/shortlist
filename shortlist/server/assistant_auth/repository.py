@@ -11,11 +11,13 @@ from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine.timestamps import as_utc
-from shortlist.server.services.audit import add_audit
-
-from .credentials import CredentialHasher, IssuedSecret, credential_is_active
-from .destinations import DestinationSelection, configured_destinations, validate_selected_destinations
-from .models import (
+from shortlist.server.assistant_auth.credentials import CredentialHasher, IssuedSecret, credential_is_active
+from shortlist.server.assistant_auth.destinations import (
+    DestinationSelection,
+    configured_destinations,
+    validate_selected_destinations,
+)
+from shortlist.server.assistant_auth.models import (
     AssistantConsentFlow,
     AssistantGrant,
     AssistantLocalCredential,
@@ -24,9 +26,14 @@ from .models import (
     AssistantOAuthRevokedFamily,
     AssistantOAuthToken,
 )
-from .policy import AuthorizationDenied, basic_role_capabilities, capabilities_for_preset, owner_managed_capabilities
-from .retention import evict_oldest_unused_oauth_clients, prune_unused_oauth_clients
-from .types import (
+from shortlist.server.assistant_auth.policy import (
+    AuthorizationDenied,
+    basic_role_capabilities,
+    capabilities_for_preset,
+    owner_managed_capabilities,
+)
+from shortlist.server.assistant_auth.retention import evict_oldest_unused_oauth_clients, prune_unused_oauth_clients
+from shortlist.server.assistant_auth.types import (
     ASSISTANT_CAPABILITIES,
     Capability,
     GrantConstraints,
@@ -36,6 +43,7 @@ from .types import (
     StoredGrantIdentity,
     VerifiedOAuthToken,
 )
+from shortlist.server.services.audit import add_audit
 
 
 class OAuthTokenIssuanceDenied(ValueError):
