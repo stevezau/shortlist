@@ -3912,9 +3912,10 @@ def _deliver_row(
 
     Delivery is upsert-idempotent (re-reads current membership, re-applies only the delta), so a PMS
     timeout retries JUST this write, NOT the expensive gather+curate that produced ``picks``. Each
-    attempt re-acquires the write-lock and the backoff sleep happens OUTSIDE it, so a stalled user
-    never holds the lock while waiting. Retrying the whole person instead would re-run the LLM and the
-    full gather on a single Plex hiccup.
+    attempt re-acquires the write-lock and THIS ladder's backoff happens outside it. Some client writes
+    inside an attempt (membership, sort, smart rule, labels, posters) also retry, and back off with the
+    lock held. Retrying the whole person instead would re-run the LLM and the full gather on a single
+    Plex hiccup.
     """
     ctx, user, cfg, user_report = policy.ctx, policy.user, policy.cfg, policy.report
     # A delivery RETRY re-runs deliver_rows for the whole row, which appends one breakdown entry
