@@ -114,18 +114,14 @@ describe("ConnectionsSection", () => {
       expect(within(card).getByText(/Clear the name to stop sending a header/i)).toBeInTheDocument();
     });
 
-    describe("the way on to Notifications", () => {
+    describe("the line saying what the webhook sends", () => {
       const address = { "notify.webhook.url": "•••••" };
-      const nextStep = () =>
-        within(screen.getByTestId("connection-notify")).queryByRole("link", {
-          name: /Notifications/i,
-        });
+      const card = () => within(screen.getByTestId("connection-notify"));
 
-      it("says nothing is sent yet while the switch is off", () => {
+      it("says nothing is sent yet while the switch is off, with no link to the section it is in", () => {
         renderSection({ ...address, "notify.webhook.enabled": false });
-        const link = nextStep();
-        expect(link?.getAttribute("href")).toBe("#notifications");
-        expect(within(screen.getByTestId("connection-notify")).getByText(/Not sending yet/i)).toBeInTheDocument();
+        expect(card().getByText("Not sending yet. Turn on Send alerts.")).toBeInTheDocument();
+        expect(card().queryByRole("link", { name: /Notifications/i })).toBeNull();
       });
 
       it("counts what it sends once it is on", () => {
@@ -134,20 +130,19 @@ describe("ConnectionsSection", () => {
           "notify.webhook.enabled": true,
           "notify.webhook.events": ["run.failed", "privacy.exposure"],
         });
-        expect(nextStep()?.getAttribute("href")).toBe("#notifications");
-        expect(within(screen.getByTestId("connection-notify")).getByText(/Sends 2 kinds of alert/i)).toBeInTheDocument();
+        expect(card().getByText("Sends 2 kinds of alert, chosen below.")).toBeInTheDocument();
       });
 
       it("says when it is on with nothing ticked", () => {
         renderSection({ ...address, "notify.webhook.enabled": true, "notify.webhook.events": [] });
-        expect(within(screen.getByTestId("connection-notify")).getByText(/nothing is ticked/i)).toBeInTheDocument();
+        expect(card().getByText("On, but nothing is ticked. Choose what to send below.")).toBeInTheDocument();
       });
 
       it("appears as soon as an address is saved, not before", () => {
         const { refresh } = renderSection({});
-        expect(nextStep()).toBeNull();
+        expect(card().queryByText(/Not sending yet/)).toBeNull();
         refresh({ ...address });
-        expect(nextStep()).not.toBeNull();
+        expect(card().getByText(/Not sending yet/)).toBeInTheDocument();
       });
     });
 
