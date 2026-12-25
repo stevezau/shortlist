@@ -241,10 +241,10 @@ class TestAPartialReadServesTheCache:
         watch_sync.refresh_watched(ctx, profile)
         read = pms.watched_titles
 
-        def watched_titles(section_key, media_type, token, *, since=None):
+        def watched_titles(section_key, media_type, token):
             if str(section_key) == "1":
                 raise TimeoutError("library 1 is down")
-            return read(section_key, media_type, token, since=since)
+            return read(section_key, media_type, token)
 
         pms.watched_titles = watched_titles
         profile.take_history(watch_sync.refresh_watched(ctx, profile))

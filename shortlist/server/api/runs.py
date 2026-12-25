@@ -613,7 +613,8 @@ async def trigger_run(body: RunRequest, request: Request) -> dict:
 @router.post("/{run_id}/cancel", response_model=RunCancelledOut)
 async def cancel_run(run_id: int, request: Request) -> dict:
     """Ask the in-flight run to stop. It finishes the person it is on, then stops, and still merges the share
-    filters and promotes every row delivered so far.
+    filters and promotes every row delivered so far. It sends no requests to Radarr, Sonarr or Overseerr
+    from then on.
 
     Asking twice succeeds. Answers 409 only when this server is not executing that run.
     """

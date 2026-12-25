@@ -67,6 +67,9 @@ survives a restart. The kinds are the `@handler` functions in `shortlist/server/
 For every state change, ask: does the Plex or plex.tv write actually happen, and when? The recurring defect here is
 a screen or summary claiming something it never verified.
 
+The kinds below name the Plex pass a change owes. A change saved through the API queues them as steps of one
+`assistant.converge` job, so the Jobs page lists `user.hide`, `user.restore` and `row.reconcile` only as old history.
+
 | Change | What reaches Plex |
 | --- | --- |
 | Shared row's audience changes, either way | `privacy.sync`. One collection, so only a filter write can hide it |

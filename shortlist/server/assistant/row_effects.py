@@ -51,6 +51,8 @@ class _VisibilityPayload(_StrictModel):
 
 class _RenamePayload(_StrictModel):
     slug: str = Field(min_length=1, max_length=255)
+    # Defaulted only for a job queued by a release that did not record it.
+    build: Literal["per_person", "shared"] = "per_person"
     new_template: str = Field(max_length=512)
     old_template: str = Field(max_length=512)
     scope: str = Field(min_length=1, max_length=120)
@@ -188,10 +190,12 @@ def visibility_step(slug: str | None = None, *, dry_run: bool = False) -> dict:
     return _step("rows.visibility", {"row": slug, "dry_run": dry_run})
 
 
-def row_rename_step(slug: str, *, new_template: str, old_template: str, scope: str) -> dict:
+def row_rename_step(
+    slug: str, *, build: Literal["per_person", "shared"], new_template: str, old_template: str, scope: str
+) -> dict:
     return _step(
         "row.rename",
-        {"slug": slug, "new_template": new_template, "old_template": old_template, "scope": scope},
+        {"slug": slug, "build": build, "new_template": new_template, "old_template": old_template, "scope": scope},
     )
 
 

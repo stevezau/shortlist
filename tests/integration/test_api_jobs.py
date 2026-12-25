@@ -958,3 +958,35 @@ class TestRoutineJobsCanBeExcluded:
         from shortlist.server.services import jobs as jobs_service
 
         assert jobs_service.routine_kinds() == ("watch.reconcile",)
+
+
+class TestStepsAreNotListedAsJobs:
+    def test_a_step_only_kind_is_listed_only_while_its_history_remains(self, client: TestClient):
+        from shortlist.server.db.models import Job
+
+        def listed() -> set[str]:
+            return {entry["kind"] for entry in client.get("/api/system/jobs/catalog").json()}
+
+        assert not {"user.hide", "user.restore", "row.reconcile"} & listed()
+        assert "user.cleanup" in listed()
+
+        with client.app.state.sessions() as session:
+            session.add(Job(kind="user.hide", status="failed"))
+            session.commit()
+
+        assert "user.hide" in listed()
+
+
+class TestInFlightJobs:
+    def test_active_is_queued_and_running_across_the_whole_table(self, client: TestClient):
+        from shortlist.server.db.models import Job
+
+        with client.app.state.sessions() as session:
+            session.query(Job).delete()
+            for status in ("queued", "running", "done", "failed"):
+                session.add(Job(kind="sync.users", status=status))
+            session.commit()
+
+        found = client.get("/api/system/jobs?status=active").json()
+
+        assert sorted(job["status"] for job in found) == ["queued", "running"]

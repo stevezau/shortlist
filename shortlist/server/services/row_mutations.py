@@ -558,6 +558,7 @@ def steps_for_row_plan(plan: list[PlannedWork] | tuple[PlannedWork, ...], *, slu
             steps.append(
                 row_rename_step(
                     slug,
+                    build=build,
                     new_template=work.new_template,
                     old_template=work.old_template,
                     scope=work.scope,

@@ -2,7 +2,7 @@
 title: The web interface
 description: What every page in the Shortlist web interface does, and what each number on the dashboard means.
 heading: The web interface
-updated: 2026-10-10
+updated: 2026-12-26
 ---
 
 The sidebar has Dashboard, Rows, Users, Privacy, Runs, Requests, Activity and Settings. The activity
@@ -205,7 +205,8 @@ record their delivered titles and resume matching new watches. Existing watched-
 
 Set how long each history is kept in Settings → System:
 
-- **Runs kept** (three months by default) covers the browsable run detail.
+- **Runs kept** (three months by default) covers the browsable run detail and finished jobs in
+  **Job history**. The newest job of each kind is always kept.
 - **Change log kept** covers the record of what Shortlist changed on Plex and in these settings. It
   defaults to **Forever**.
 

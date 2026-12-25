@@ -19,8 +19,6 @@ from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.delivery import section_kind
 from shortlist.engine.models import MediaType
 from shortlist.engine.seasons import (
-    MAX_AFTER_DAYS,
-    MAX_LEAD_DAYS,
     PRESET_TAG_NAMES,
     PRESETS,
     CollectionRef,
@@ -29,6 +27,7 @@ from shortlist.engine.seasons import (
     Season,
 )
 from shortlist.server.api.offload import MAX_SEARCH_CHARS, MIN_SEARCH_CHARS, off_loop, plex_reader, tmdb_or_503
+from shortlist.server.api.schemas_seasons import DateRuleIO, SeasonIn, SeasonSourcesIO
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import SeasonDef
 from shortlist.server.schema_base import PassthroughModel
@@ -40,7 +39,6 @@ from shortlist.server.services.season_rules import (
     rows_by_season,
     season_view,
 )
-from shortlist.server.services.theme_models import CollectionIO, TagIO
 
 router = APIRouter(prefix="/seasons", tags=["seasons"], dependencies=[Depends(require_owner)])
 
@@ -49,57 +47,6 @@ _LIBRARY_SEARCH_LIMIT = 10
 #: Pages of one TMDB list the editor reads at once. A run reads with the client's default: only an owner
 #: waiting on a page is worth the burst.
 _PREVIEW_PAGE_WORKERS = 6
-
-
-# Request and response share these, so they pass undeclared keys through (`schema_base.PassthroughModel`); the
-# bodies that SAVE a season refuse an unknown top-level field instead (`SeasonIn`).
-class DateRuleIO(PassthroughModel):
-    """When a season falls. `weekday` is Monday=0. `nth` is 1 to 4, or -1 for the last."""
-
-    # See seasons.DateRule.
-
-    kind: Literal["fixed", "nth", "easter", "month"]
-    month: int = 1
-    day: int = 1
-    nth: int = 1
-    weekday: int = 0
-    offset: int = 0
-
-
-class PickIO(PassthroughModel):
-    """A title the owner picked by hand."""
-
-    tmdb_id: int
-    media_type: Literal["movie", "show"]
-    title: str
-    year: int | None = None
-
-
-class SeasonSourcesIO(PassthroughModel):
-    """Where a season's films come from. Only titles in the libraries are ever used."""
-
-    tags: list[TagIO] = Field(default_factory=list, max_length=20)
-    #: A whole TMDB film genre, read at the discover vote floor.
-    genre: int | None = None
-    #: Genres a tag or collection film may not carry (a hand pick is never left out).
-    excluded_genres: list[int] = Field(default_factory=list, max_length=5)
-    collections: list[CollectionIO] = Field(default_factory=list, max_length=10)
-    picks: list[PickIO] = Field(default_factory=list, max_length=200)
-
-
-class SeasonIn(SeasonSourcesIO):
-    """A custom season, to create or replace."""
-
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    name: str = Field(min_length=1, max_length=40)
-    emoji: str = Field(min_length=1, max_length=8)
-    rule: DateRuleIO
-    lead_days: int = Field(7, ge=0, le=MAX_LEAD_DAYS)
-    after_days: int = Field(0, ge=0, le=MAX_AFTER_DAYS)
-    #: The ready-made season this was added from (`GET /presets`), so it stops being offered. Set on create
-    #: only: an edit keeps where the season came from.
-    preset: str | None = None
 
 
 class UsedByOut(PassthroughModel):

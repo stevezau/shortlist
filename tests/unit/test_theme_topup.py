@@ -46,9 +46,8 @@ class _Author:
         return ThemeDraft(
             spec=spec,
             brief=kwargs["brief"],
-            stats=ThemeStats(named=1, resolved=1, in_library=1, after_rules=1, unwatched_median=None),
+            stats=ThemeStats(named=1, resolved=1, in_library=1, after_rules=1),
             tokens=self.tokens,
-            ai_reasons={},
             titles={(MediaType.MOVIE, i): f"Film {i}" for i in self.new},
         )
 
@@ -297,6 +296,21 @@ class TestAThemeIsToppedUpOnce:
         top_up(sessions, _Author(new=[1, 2, 3]))
 
         assert [p["tmdb_id"] for p in stored(sessions, theme_id).picks] == [1, 2, 3]
+
+    def test_new_titles_are_trimmed_to_the_room_a_long_theme_has_left(self, sessions):
+        _, theme_id, (uid,) = seed(sessions)
+        with sessions() as s:
+            s.get(Theme, theme_id).picks = [
+                {"tmdb_id": i, "media": "movie", "origin": "owner", "title": f"Film {i}"} for i in range(1, 200)
+            ]
+            s.commit()
+        ran(sessions, uid, [1, 500])
+
+        assert top_up(sessions, _Author(new=[900, 901, 902])) == 1
+
+        theme = stored(sessions, theme_id)
+        assert len(theme.picks) == 200 and theme.picks[-1]["tmdb_id"] == 900
+        assert theme.stats["topped_up"] == 1
 
 
 class TestOnlyTagAndGenreMatchesCountAsRunningOut:

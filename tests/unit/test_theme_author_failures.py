@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import pytest
+from fastapi import HTTPException
 
 from shortlist.engine.models import MediaType, RowLimits
 from shortlist.engine.themes import ThemePick, ThemeSpec
 from shortlist.server.services.theme_author import ThemeAuthorError
-from shortlist.server.services.theme_models import ThemeIn, spec_view
+from shortlist.server.services.theme_models import ThemeIn, refuse_unusable, spec_view
 from tests.unit.test_theme_author import _answer, _Curator, _run, _Tmdb
 
 
@@ -74,3 +75,30 @@ class TestARefinementAndTheOwnersPicks:
 
         assert [p.tmdb_id for p in draft.spec.picks] == [1, *range(1000, 1199)]
         ThemeIn.model_validate(spec_view(draft.spec, brief="b", origin="ai", titles={}, tag_names={}))
+
+
+class TestGenresAreForFilmsOnly:
+    def test_a_shows_only_theme_is_stored_without_genres(self):
+        titles = [{"media": "show", "title": "Severance", "year": 2022, "reason": "Odd office."}]
+
+        draft, curator = _run(_answer(titles=titles, genres=["Thriller"]), media=MediaType.SHOW)
+
+        assert draft.spec.media == (MediaType.SHOW,)
+        assert draft.spec.genres == ()
+        assert "genres only match films" in curator.calls[0][0]
+
+    def test_genres_alone_do_not_make_a_shows_only_theme(self):
+        with pytest.raises(ThemeAuthorError):
+            _run(_answer(titles=[], tags=[], genres=["Thriller"]), media=MediaType.SHOW)
+
+    @pytest.mark.parametrize("media", [["show"], ["movie", "show"]])
+    def test_a_save_counts_genres_only_when_the_theme_covers_films(self, media: list[str]):
+        draft = ThemeIn(name="T", media=media, genres=["thriller"])
+
+        if "movie" in media:
+            refuse_unusable(draft)
+            return
+        with pytest.raises(HTTPException) as error:
+            refuse_unusable(draft)
+        assert error.value.status_code == 422
+        assert "Genres only match films" in error.value.detail

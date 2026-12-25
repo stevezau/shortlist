@@ -823,7 +823,8 @@ class RunService:
         run isn't currently executing here (already finished, never ran, or a stale id).
 
         Cooperative: the engine stops before the next user, so a user already being built finishes and
-        the privacy merge + promote still run for everyone delivered — the server stays consistent.
+        the privacy merge + promote still run for everyone delivered — the server stays consistent. No
+        requests are sent after the stop.
         """
         event = self._cancels.get(run_id)
         if event is None:
