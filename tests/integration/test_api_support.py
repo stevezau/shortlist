@@ -39,7 +39,7 @@ from shortlist.server.db.models import (
     WatchedTitle,
     WatchSyncState,
 )
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import ENV_SEEDS, SettingsStore
 from tests.watch_fixtures import live_row
 
 
@@ -3084,3 +3084,12 @@ class TestToolsRunOffTheEventLoop:
         else:
             text = response.text
         assert "cannot reach <host> today" in text
+
+
+class TestConfigShapesEveryAddressItLists:
+    def test_every_seeded_address_is_reported_as_a_shape(self):
+        """The config tool prints what `ENV_SEEDS` fills, into text meant for a public issue. A new address
+        seed that is not in `_LOCATION_KEYS` would be printed verbatim."""
+        addresses = {key for key in ENV_SEEDS.values() if key.endswith(".url")}
+
+        assert addresses and addresses <= support_api._LOCATION_KEYS

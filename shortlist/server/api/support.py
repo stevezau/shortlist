@@ -254,18 +254,8 @@ def _scrub(s: str) -> str:
 #: destined for a public issue tracker, and a bare `http://192.168.1.10:32400` hands over someone's
 #: LAN topology — while a `plex.direct` hostname embeds their server's machine id. The scheme and port
 #: are the only parts with diagnostic value ("is it https", "is it the standard port").
-_LOCATION_KEYS = {
-    "plex.url",
-    "tautulli.url",
-    # Only the URL. `requests.target` ("arr"/"overseerr") and `request_as_user_id` are not network
-    # locations, and shaping them would hide the one non-sensitive fact worth having in a bug report
-    # — which route this install is on — behind a "<set>".
-    "requests.overseerr.url",
-    "requests.radarr.url",
-    "requests.sonarr.url",
-    "curator.ollama_url",
-    "curator.openai_base_url",
-}
+#: The config tool lists only what an environment variable can fill (`ENV_SEEDS`), so only those need shaping.
+_LOCATION_KEYS = {"plex.url", "tautulli.url"}
 
 
 def _location_shape(value: str) -> str:
@@ -910,9 +900,9 @@ def person(request: Request, slug: str) -> dict:
 
 @_diagnostic("/support/libraries")
 def libraries(request: Request) -> dict:
-    """Every library with its key, type and TMDB id coverage."""
-    # A library whose type is not what people assume, or that holds titles Plex never matched, is invisible in a
-    # log.
+    """Every library with its key, type and number of titles."""
+    # A library whose type is not what people assume, or that holds far fewer titles than expected, is invisible
+    # in a log.
     state = request.app.state
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
@@ -1435,7 +1425,7 @@ def database(request: Request) -> dict:
 
 @_diagnostic("/support/config")
 def config(request: Request) -> dict:
-    """Where each setting's value came from: an environment variable or the database.
+    """Where each setting an environment variable can fill on first start came from: the variable or the database.
 
     Environment variables seed the database on first boot and are ignored afterwards. Secret values are
     never shown, only whether one is set.
