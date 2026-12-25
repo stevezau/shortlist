@@ -129,6 +129,7 @@ def test_the_image_publishes_only_on_the_owners_push_after_every_check():
         "test-web",
         "e2e",
         "docker-smoke",
+        "dev-tip",
     ]
     assert " ".join(docker["if"].split()) == (
         "!cancelled()"

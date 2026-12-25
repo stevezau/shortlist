@@ -90,7 +90,7 @@ jobs:
             echo "web=$(touches '^web/')"
             echo "e2e=$(touches '^(shortlist|web)/|^tests/(e2e|fakes)/|^tests/[^/]+$|^(pyproject\.toml|requirements\.lock)$')"
             # What the Dockerfile copies into the image.
-            echo "docker=$(touches '^(Dockerfile|\.dockerignore|docker/|shortlist/|web/)|^(pyproject\.toml|requirements\.lock|README\.md|LICENSE)$')"
+            echo "docker=$(touches '^(Dockerfile|\.dockerignore|docker/|shortlist/|web/)|^scripts/ci_boot_image\.sh$|^(pyproject\.toml|requirements\.lock|README\.md|LICENSE)$')"
             echo "website=$(touches '^docs/|^scripts/check_docs_site\.py$')"
           } >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
@@ -533,24 +533,7 @@ jobs:
           cache-from: type=gha,scope=smoke
           cache-to: type=gha,mode=max,scope=smoke
       - name: Boot the image and wait for it to report healthy
-        run: |
-          set -euo pipefail
-          # A named volume, not a bind mount: /config must be writable by the dropped-to UID, and
-          # a bind mount would be root-owned and mask exactly the permission bug this job exists
-          # to catch. 99/100 is the Unraid template's default: not the entrypoint's fallback of 1000, and group 100
-          # already exists in the base image.
-          docker run -d --name smoke -e PUID=99 -e PGID=100 -p 5959:5959 \
-            -v shortlist-smoke:/config shortlist:smoke
-          for _ in $(seq 1 60); do
-            state=$(docker inspect smoke --format '{{.State.Health.Status}}' 2>/dev/null || echo gone)
-            [ "$state" = healthy ] && echo "healthy" && exit 0
-            [ "$state" = gone ] && break
-            sleep 2
-          done
-          echo "::error::the image never reported healthy"
-          docker inspect smoke --format 'state={{.State.Status}} exit={{.State.ExitCode}}' || true
-          docker logs smoke 2>&1 | tail -50
-          exit 1
+        run: bash scripts/ci_boot_image.sh shortlist:smoke smoke
       # A skipped drop still reports healthy, with the app running as root and writing /config as root.
       - name: The server runs as the PUID and PGID it was given
         run: |
@@ -611,6 +594,28 @@ jobs:
       - if: always()
         run: docker rm -f smoke >/dev/null 2>&1 || true
 
+  # Whether this run's commit may still publish. Its own job, after the tests, because `docker` needs the answer to
+  # pick its concurrency group before any of its steps run. It runs on every push because `docker` refuses to publish
+  # when a job it needs was skipped.
+  dev-tip:
+    needs: [already-green, lint, test-python, coverage, test-web, e2e, docker-smoke]
+    if: "!cancelled() && github.event_name == 'push'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      current: ${{ steps.tip.outputs.current }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          bash scripts/ci_is_dev_tip.sh "${{ github.repository }}" "${{ github.sha }}" "${{ github.ref }}"
+          >> "$GITHUB_OUTPUT"
+
   docker:
     # Publish gate: build + push the image ONLY after lint, test-python (3.12 only — see that
     # job's comment for why there's no version matrix), web tests, e2e, and the image
@@ -620,7 +625,10 @@ jobs:
     # never on master. The ref test is load-bearing, not belt-and-braces: every
     # `type=raw`/`type=semver` rule below is gated on dev-or-tag, so any other ref would reach
     # build-push-action with `push: true` and an EMPTY tag list.
-    # dev push -> :dev; tag push -> :latest + :<version> + :dev.
+    # dev push -> :dev; tag push -> :latest + :<version>.
+    #
+    # :dev never moves backwards: a tag build does not push it (the dev push of the same tree already has), and a
+    # dev run publishes only while its commit is still dev's tip (`dev-tip`).
     #
     # A skipped need blocks publishing unless already-green says this commit passed before; any
     # failed or cancelled need always blocks it. `!cancelled()` replaces the implicit success() so
@@ -629,7 +637,7 @@ jobs:
     # Only the owner's pushes publish. `dev` takes pull requests without a bypass, so a token with write
     # access (the Claude app's, which sits in .git/config during an @claude run) could merge one; that merge
     # must not deploy. `owner-pushes-only` below fails loudly when it happens.
-    needs: [already-green, lint, test-python, coverage, test-web, e2e, docker-smoke]
+    needs: [already-green, lint, test-python, coverage, test-web, e2e, docker-smoke, dev-tip]
     if: >-
       !cancelled()
       && github.event_name == 'push'
@@ -643,8 +651,10 @@ jobs:
     # Publishes must not overlap: two in-flight builds pushing the same tag can
     # interleave a partial manifest. This is the ONLY thing that needs serialising,
     # which is why the workflow-level group no longer queues pushes.
+    # A run a newer push has overtaken gets a group of its own: GitHub keeps one pending job per group, so it would
+    # otherwise take the newer run's place in the queue and then publish nothing itself.
     concurrency:
-      group: publish-${{ github.ref }}
+      group: publish-${{ github.ref }}${{ needs.dev-tip.outputs.current == 'false' && '-superseded' || '' }}
       cancel-in-progress: false
     permissions:
       contents: read
@@ -653,6 +663,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      # Asked again here: "Re-run failed jobs" on an old run keeps the `dev-tip` job's earlier answer.
+      - id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          bash scripts/ci_is_dev_tip.sh "${{ github.repository }}" "${{ github.sha }}" "${{ github.ref }}"
+          >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
@@ -679,16 +696,32 @@ jobs:
             ghcr.io/${{ github.repository }}
             docker.io/stevezzau/shortlist
           tags: |
-            # `dev` on a dev push AND on a release tag. Tags are cut from master after a
-            # dev -> master promotion PR, at which point the two branches are identical, so
-            # :dev must move too — otherwise the newest code sits on :latest but not on the
-            # tag pre-release testers are actually pulling.
-            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/tags/v') }}
+            # Dev pushes only. A release tag's tree was already published as :dev by its dev push, and a
+            # second build of it would report the tag as its branch and could land over a newer dev image.
+            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/dev' }}
             type=semver,pattern={{version}}
             # :latest follows stable tags only: a prerelease such as v1.11.0-rc1 (any tag with a
             # hyphen) must not take it from the release people are running.
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+      # Boot what is about to be pushed. docker-smoke's image is a separate build, and is skipped for a commit
+      # that already passed, while the base images and apt packages can have changed since. The amd64 layers built
+      # here are reused by the push below. No cache-to: see docker-smoke's note on sharing a cache between
+      # platform sets. arm64 is not booted.
+      - if: steps.tip.outputs.current == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: shortlist:boot
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            GIT_BRANCH=${{ github.ref_name }}
+          cache-from: type=gha,scope=publish
+      - if: steps.tip.outputs.current == 'true'
+        run: bash scripts/ci_boot_image.sh shortlist:boot publish-boot
+      - if: steps.tip.outputs.current == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           platforms: linux/amd64,linux/arm64
