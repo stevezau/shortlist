@@ -18,8 +18,8 @@ function show(run: RunDetail) { render(<MemoryRouter><RunProgress run={run} entr
 describe("Live run progress", () => {
   it("shows every processed person, including distinct failures and skips, without disclosure", () => {
     show(fixture());
-    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "3");
-    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "4");
+    // Three of four people, as a percentage.
+    expect(screen.getByRole("progressbar", { name: "People done" })).toHaveAttribute("aria-valuenow", "75");
     expect(screen.getByRole("link", { name: /Alex/ })).toBeVisible();
     expect(screen.getByRole("link", { name: /Sam · failed/ })).toBeVisible();
     expect(screen.getByRole("link", { name: /Jess · skipped/ })).toBeVisible();
