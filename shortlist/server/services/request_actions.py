@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import or_, select, text
 from sqlalchemy.orm import Session
 
 from shortlist.engine.models import MediaType, MissingTitle, RequestConfig
@@ -17,20 +20,32 @@ MAX_ASSISTANT_REQUESTS = 25
 
 __all__ = [
     "MAX_ASSISTANT_REQUESTS",
+    "UNSETTLED_CLAIM_STATUSES",
     "AutomaticRequestGuard",
     "acquisition_review_token",
     "apply_request_action_in_session",
     "build_request_send_payload",
+    "candidate_resources",
+    "clear_candidates",
+    "delete_candidates",
     "durable_handled_requests",
+    "ensure_request_claims_available",
+    "ensure_request_entries_available",
     "finish_candidate_in_session",
     "finish_request_dispatch",
     "missing_title",
     "normalize_candidate_ids",
     "recently_refused_requests",
     "recover_abandoned_request_dispatches",
+    "reject_candidates",
     "request_candidates_in_session",
+    "request_entry_claim_statuses",
+    "request_send_entry",
     "reserve_request_dispatches",
+    "restore_candidates",
+    "service_destination",
     "start_manual_request_dispatch",
+    "target_snapshot",
 ]
 
 
@@ -52,29 +67,51 @@ def request_candidates_in_session(session: Session, ids: list[int] | tuple[int, 
     return [by_id[candidate_id] for candidate_id in wanted]
 
 
+# The inbox's status rules. Each takes rows already loaded, skips the ones its action does not own and returns
+# how many it changed.
+
+
+def reject_candidates(rows: list[RequestCandidate]) -> int:
+    """Only a waiting title can be rejected: rejecting a sent one would lose the record that it was requested."""
+    waiting = [row for row in rows if row.status == "pending"]
+    for row in waiting:
+        row.status = "rejected"
+    return len(waiting)
+
+
+def restore_candidates(rows: list[RequestCandidate]) -> int:
+    rejected = [row for row in rows if row.status == "rejected"]
+    for row in rejected:
+        row.status = "pending"
+    return len(rejected)
+
+
+def delete_candidates(session: Session, rows: list[RequestCandidate]) -> int:
+    """Sent rows are kept: the record stops a title that is still downloading from being requested again."""
+    unsent = [row for row in rows if row.status != "sent"]
+    for row in unsent:
+        session.delete(row)
+    return len(unsent)
+
+
+def clear_candidates(rows: list[RequestCandidate]) -> int:
+    """Hide sent titles from the send log."""
+    shown = [row for row in rows if row.status == "sent" and not row.hidden]
+    for row in shown:
+        row.hidden = True
+    return len(shown)
+
+
 def apply_request_action_in_session(session: Session, action: str, ids: list[int]) -> dict:
     """Apply a local inbox decision without committing."""
     rows = request_candidates_in_session(session, ids)
-    changed = 0
     if action == "reject":
-        for row in rows:
-            if row.status != "rejected":
-                row.status = "rejected"
-                changed += 1
+        changed = reject_candidates(rows)
     elif action == "restore":
-        for row in rows:
-            if row.status == "rejected":
-                row.status = "pending"
-                changed += 1
+        changed = restore_candidates(rows)
     elif action == "archive":
-        for row in rows:
-            if row.status == "sent":
-                if not row.hidden:
-                    row.hidden = True
-                    changed += 1
-            else:
-                session.delete(row)
-                changed += 1
+        # Clear first: a deleted row must not be read again.
+        changed = clear_candidates(rows) + delete_candidates(session, rows)
     else:
         raise ValueError(f"unknown request action {action!r}")
     session.add(Event(scope=f"requests.{action}", level="info", message={"ids": list(ids), "count": changed}))
@@ -100,7 +137,7 @@ def target_snapshot(cfg: RequestConfig, media_type: str) -> dict:
         "quality_profile_id": target.quality_profile_id if target else None,
         "root_folder": target.root_folder if target else None,
         "tag": target.tag if target else "",
-        "monitor": cfg.sonarr_monitor if media_type == "show" else None,
+        "monitor": None,  # a film keeps this key; `_show_scope` sets it for a show
         **_show_scope(cfg, media_type),
     }
 
@@ -165,8 +202,10 @@ def ensure_request_claims_available(session: Session, rows: list[RequestCandidat
     ensure_request_entries_available(session, entries)
 
 
+#: Claims of a send that is in flight or whose outcome nobody has confirmed.
+UNSETTLED_CLAIM_STATUSES = ("outcome_unknown", "reserved", "external_started")
 # The statuses that block a fresh send. When one title has several claims, the one the owner can act on comes first.
-_CLAIM_STATUS_PRIORITY = ("outcome_unknown", "reserved", "external_started", "succeeded")
+_CLAIM_STATUS_PRIORITY = (*UNSETTLED_CLAIM_STATUSES, "succeeded")
 
 
 def request_entry_claim_statuses(session: Session, entries: list[dict]) -> list[tuple[dict, str]]:
@@ -179,15 +218,16 @@ def request_entry_claim_statuses(session: Session, entries: list[dict]) -> list[
 
     if not entries:
         return []
+    # Flat IN lists, not one OR branch per title: SQLite refuses an expression more than 1,000 deep. The query
+    # may return another media type's claim on the same TMDB id; the pass below compares the pair.
+    conditions = [
+        AssistantRequestDispatch.request_body["title"]["tmdb_id"]
+        .as_integer()
+        .in_([entry["title"]["tmdb_id"] for entry in entries])
+    ]
     ids = [entry["candidate_id"] for entry in entries if entry.get("candidate_id") is not None]
-    conditions = [AssistantRequestDispatch.candidate_id.in_(ids)] if ids else []
-    conditions.extend(
-        and_(
-            AssistantRequestDispatch.request_body["title"]["tmdb_id"].as_integer() == entry["title"]["tmdb_id"],
-            AssistantRequestDispatch.request_body["title"]["media_type"].as_string() == entry["title"]["media_type"],
-        )
-        for entry in entries
-    )
+    if ids:
+        conditions.append(AssistantRequestDispatch.candidate_id.in_(ids))
     claims = session.execute(
         select(
             AssistantRequestDispatch.candidate_id,
@@ -241,7 +281,7 @@ def build_request_send_payload(session: Session, ids: list[int], base: RequestCo
         cfg = _effective_config(session, base, row.row_slug)
         target = target_snapshot(cfg, row.media_type)
         if not target["configured"]:
-            raise ValueError(f"request candidate {row.id} has no configured {target['destination']} destination")
+            raise ValueError(f"request candidate {row.id} has no configured {target['service']} destination")
         destinations.add(target["destination"])
         entries.append(request_send_entry(session, row, base))
     payload = {"entries": entries, "count": len(entries), "destinations": sorted(destinations)}
@@ -329,7 +369,7 @@ def start_manual_request_dispatch(session: Session, dispatch_id: int) -> dict | 
 
 
 def finish_request_dispatch(session: Session, dispatch_id: int, outcome) -> None:
-    """Finish a manual claim conservatively; uncertain errors never permit another send."""
+    """Finish a manual or automatic claim conservatively; uncertain errors never permit another send."""
     from shortlist.server.assistant.operation_models import AssistantRequestDispatch
 
     claim = session.get(AssistantRequestDispatch, dispatch_id)
@@ -358,10 +398,6 @@ class AutomaticRequestGuard:
         self.sessions = sessions
 
     def __call__(self, row_slug: str, title: MissingTitle, cfg: RequestConfig):
-        from contextlib import contextmanager
-
-        from sqlalchemy import text
-
         from shortlist.server.assistant.operation_models import AssistantRequestDispatch
 
         @contextmanager
@@ -444,9 +480,7 @@ def durable_handled_requests(session: Session) -> set[tuple[int, str]]:
     from shortlist.server.assistant.operation_models import AssistantRequestDispatch
 
     bodies = session.scalars(
-        select(AssistantRequestDispatch.request_body).where(
-            AssistantRequestDispatch.status.in_(("reserved", "external_started", "outcome_unknown", "succeeded"))
-        )
+        select(AssistantRequestDispatch.request_body).where(AssistantRequestDispatch.status.in_(_CLAIM_STATUS_PRIORITY))
     )
     return {(body["title"]["tmdb_id"], body["title"]["media_type"]) for body in bodies}
 
@@ -512,8 +546,6 @@ def finish_candidate_in_session(session: Session, candidate_id: int, outcome) ->
 
 def recover_abandoned_request_dispatches(sessions) -> int:
     """Run once during startup, before workers: an old process cannot still finish these calls."""
-    from sqlalchemy import text
-
     from shortlist.server.assistant.operation_models import AssistantRequestDispatch
 
     changed = 0
@@ -536,9 +568,6 @@ def recover_abandoned_request_dispatches(sessions) -> int:
 
 def acquisition_review_token(claim) -> str:
     """Bind the browser decision to exact title, destination, status and outcome facts."""
-    import hashlib
-    import json
-
     facts = {
         "id": claim.id,
         "origin": claim.origin,
