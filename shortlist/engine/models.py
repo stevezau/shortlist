@@ -181,6 +181,8 @@ class WatchedItem:
     # the share-token read returns the rating belonging to the token it was read with, never the
     # owner's. Kept as Plex sends it, fractions included: `is_human_rating` is what sets a tool's score aside.
     user_rating: float | None = None
+    #: The library this watch was read from. Blank from a source that does not say.
+    section_key: str = ""
 
     @property
     def is_human_rating(self) -> bool:
@@ -1626,7 +1628,7 @@ class EngineConfig:
     # Per-person blocks deliberately do NOT apply here: a shared row is public, and letting one
     # person's "don't seed this" quietly reshape what everyone else sees would make an individual
     # preference into a server-wide edit nobody else can see or undo.
-    blocked_shared_seeds: set[int] = field(default_factory=set)
+    blocked_shared_seeds: set[BlockedSeed] = field(default_factory=set)
     # A title someone rated at or below this in Plex (0..10, so 2 = one star, which is also where
     # thumbs-down lands) stops seeding THEIR rows. None = ignore Plex ratings entirely.
     #

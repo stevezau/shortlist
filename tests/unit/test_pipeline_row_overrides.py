@@ -976,6 +976,21 @@ class TestSharedRowsAndRunControl:
         assert "Fargo" not in titles, "a blocked title reached a row everyone can see"
         assert "Heat" in titles, "blocking one title must not empty the row"
 
+    def test_a_typed_shared_block_leaves_the_other_media_type_with_that_number(self, ctx: EngineContext, mock_plextv):
+        ctx.plex.build_library_index.return_value = {4242: 999, 77: 777}
+        ctx.config.rows = [RowSpec(slug="popular", name_template="Popular", size=5, shared=True, min_watchers=2)]
+        ctx.config.blocked_shared_seeds = {(4242, MediaType.SHOW)}
+        mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
+        ctx.history_source.fetch.return_value = [
+            make_watched("Fargo", days_ago=1, rating_key=999, tmdb_id=4242),
+            make_watched("Heat", days_ago=2, rating_key=777, tmdb_id=77),
+        ]
+
+        report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)])
+
+        titles = {p.title for u in report.users for p in u.picks if p.collection_slug == "popular"}
+        assert "Fargo" in titles, "a blocked show took the movie with its number out too"
+
     def test_one_persons_block_does_not_reshape_the_shared_row(self, ctx: EngineContext, mock_plextv):
         ctx.plex.build_library_index.return_value = {4242: 999}
         ctx.config.rows = [RowSpec(slug="popular", name_template="Popular", size=5, shared=True, min_watchers=2)]

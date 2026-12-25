@@ -85,7 +85,7 @@ from shortlist.server.db.models import (
     iso_utc,
     utcnow,
 )
-from shortlist.server.prefs import blocked_keys
+from shortlist.server.prefs import blocked_keys, blocked_list_keys
 from shortlist.server.services.delivery_snapshots import current_pick_ids
 from shortlist.server.services.group_codes import claim_group_code
 from shortlist.server.services.pick_history import DbPickHistory
@@ -1219,9 +1219,7 @@ class ContextBuilder:
             # An empty list is saveable and the settings page says it means the default sources, so it takes
             # them too (the engine alone would search TMDB similar only).
             candidate_sources=list(store.get("candidates.sources") or DEFAULTS["candidates.sources"]),
-            blocked_shared_seeds={
-                tid for tid in (store.get("recommendations.blocked_shared_seeds") or []) if isinstance(tid, int)
-            },
+            blocked_shared_seeds=blocked_list_keys(store.get("recommendations.blocked_shared_seeds")),
             web_search_provider=store.get("llm_web.search_provider") or DEFAULTS["llm_web.search_provider"],
             web_instructions=str(store.get("llm_web.instructions") or ""),
             manage_shelf_order=bool(store.get("rows.manage_shelf_order")),
