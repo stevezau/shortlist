@@ -10,7 +10,6 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from loguru import logger
 
 from shortlist.server import auth
 from shortlist.server.api import sso
@@ -20,6 +19,7 @@ from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
 from tests.fakes.fake_oidc import CLIENT_ID, CLIENT_SECRET, FakeOidc
 from tests.integration.conftest import OWNER_ID
+from tests.log_support import captured_messages
 from tests.shared_app import app_for
 
 FLOW_COOKIE = "shortlist_sso"
@@ -690,10 +690,8 @@ class TestEndingAConnection:
 
 class TestNothingSecretGetsOut:
     def test_no_secret_code_token_or_subject_is_logged_or_answered(self, client: TestClient, provider: FakeOidc):
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="TRACE", format="{level} {message} {exception}")
         answers: list[str] = []
-        try:
+        with captured_messages("TRACE", format="{level} {message} {exception}") as lines:
             answers.append(str(_configure(client, provider)))
             _connected(client, provider)
             answers.append(client.get(SETTINGS).text)
@@ -704,8 +702,6 @@ class TestNothingSecretGetsOut:
                 provider.claims, provider.alg, provider.send_id_token = {}, "RS256", True
             provider.subject = "another-person"
             answers.append(str(_login(client).headers))
-        finally:
-            logger.remove(sink)
 
         # The test client logs its own requests; the app's uvicorn access log is covered below.
         logged = "".join(line for line in lines if "http://testserver/" not in line)
@@ -718,12 +714,8 @@ class TestNothingSecretGetsOut:
         _connected(client, provider)
         client.cookies.clear()
         provider.metadata = {"issuer": "https://someone-else.example.com"}
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="WARNING", format="{message}")
-        try:
+        with captured_messages() as lines:
             assert client.post(LOGIN).status_code == 502
-        finally:
-            logger.remove(sink)
 
         assert "Your provider names a different address" in "".join(lines)
 

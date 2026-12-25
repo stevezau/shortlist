@@ -7,7 +7,6 @@ import asyncio
 
 import pytest
 from fastapi import HTTPException
-from loguru import logger
 from sqlalchemy import select
 
 from shortlist.engine.models import RequestConfig
@@ -17,14 +16,13 @@ from shortlist.server.db.models import Event, RequestCandidate
 from shortlist.server.services import request_actions
 from tests.integration import test_api_privacy_status as privacy
 from tests.integration.test_requests_api import _RADARR, FakeArr, _fake_requests_ctx, client  # noqa: F401
+from tests.log_support import captured_messages
 
 
 @pytest.fixture
 def logs():
-    lines: list[str] = []
-    sink = logger.add(lines.append, format="{level} {message}")
-    yield lines
-    logger.remove(sink)
+    with captured_messages("DEBUG", format="{level} {message}") as lines:
+        yield lines
 
 
 def _connect(monkeypatch, client, arr) -> None:

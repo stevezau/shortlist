@@ -17,7 +17,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from loguru import logger
 
 from shortlist.engine.clients.plex_pms import SectionNotShared, WatchedRead
 from shortlist.engine.history import ShareTokenWatchSource
@@ -28,6 +27,7 @@ from shortlist.server.services.sse import EventBus
 from shortlist.server.services.watch_cache import WatchCache
 from shortlist.server.services.watch_sync import WatchSync, _for_each_profile
 from tests.db_helpers import disposing_engine
+from tests.log_support import captured_messages
 
 SECTIONS = [
     SimpleNamespace(key="1", type="movie", title="Movies"),
@@ -326,12 +326,8 @@ class TestParallelSync:
 
         monkeypatch.setattr(watch_sync, "refresh_watched", refresh)
         reconciled: list[list] = []
-        lines: list[str] = []
-        sink = logger.add(lambda message: lines.append(str(message).strip()), level="WARNING", format="{message}")
-        try:
+        with captured_messages() as lines:
             _sync(watch_sync, _ctx(pms, concurrency=4), profiles, reconcile=reconciled.append)
-        finally:
-            logger.remove(sink)
 
         assert _cached(sessions) == {p.plex_account_id: _expected(p.plex_account_id) for p in profiles[1:]}
         assert profiles[0].history == []

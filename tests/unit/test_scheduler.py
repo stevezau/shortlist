@@ -32,6 +32,7 @@ from shortlist.server.scheduler import (
 from shortlist.server.services import jobs
 from shortlist.server.services.backup import _saved_backup_limit
 from shortlist.server.settings_store import SettingsStore
+from tests.log_support import captured_messages
 
 _SCHEDULED = [entry for entry in jobs.CATALOG if entry.schedule_job_id]
 
@@ -415,7 +416,6 @@ class TestSchedulerLateness:
     def test_a_failed_audit_write_does_not_raise_out_of_the_listener(self, app: SimpleNamespace) -> None:
         """APScheduler swallows listener errors itself, so the listener is called directly to prove its own guard."""
         from apscheduler.events import EVENT_JOB_MISSED, JobExecutionEvent
-        from loguru import logger
 
         scheduler = build_scheduler(app)
         [listener] = [callback for callback, mask in scheduler._listeners if mask == EVENT_JOB_MISSED]
@@ -424,12 +424,8 @@ class TestSchedulerLateness:
             raise RuntimeError("database is locked")
 
         app.state.sessions = locked
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="WARNING", format="{message}")
-        try:
+        with captured_messages() as lines:
             listener(JobExecutionEvent(EVENT_JOB_MISSED, "db-backup", "default", datetime(2026, 1, 1, 3, tzinfo=UTC)))
-        finally:
-            logger.remove(sink)
 
         assert any("db-backup" in line for line in lines), lines
 
@@ -957,15 +953,9 @@ class TestRequestLandingsJob:
         tick = AsyncMock(side_effect=RuntimeError("overseerr down"))
         monkeypatch.setattr(request_landings, "tick", tick)
 
-        from loguru import logger
-
-        messages: list[str] = []
-        sink = logger.add(lambda m: messages.append(m.record["message"]), level="ERROR")
         job = build_scheduler(app).get_job(REQUEST_LANDINGS_JOB_ID)
-        try:
+        with captured_messages("ERROR") as messages:
             asyncio.run(job.func())
-        finally:
-            logger.remove(sink)
 
         assert tick.await_count == 1
         assert any("request-landings poll failed" in m for m in messages)

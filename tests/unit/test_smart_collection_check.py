@@ -8,7 +8,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from loguru import logger
 
 from shortlist.engine.clients.plex_pms import (
     MIN_EPISODES_FOR_SLOW_RULE,
@@ -16,6 +15,7 @@ from shortlist.engine.clients.plex_pms import (
     SlowSmartCollection,
     is_unnarrowed_episode_unwatched,
 )
+from tests.log_support import captured_messages
 from tests.plex_doubles import plex_client
 
 FIXTURE = json.loads((Path(__file__).parents[1] / "fixtures" / "pms_smart_collection_rules.json").read_text())
@@ -113,12 +113,8 @@ class TestSlowSmartCollections:
     def test_the_skipped_library_warning_masks_the_token_in_the_error(self):
         error = RuntimeError("GET http://pms/library/sections/1/all?X-Plex-Token=abc123SECRET failed")
         client = _client({FakeSection("1", "Broken", error): []})
-        lines: list[str] = []
-        handler = logger.add(lines.append, level="WARNING", format="{message}")
-        try:
+        with captured_messages() as lines:
             client.slow_smart_collections()
-        finally:
-            logger.remove(handler)
 
         assert lines and "X-Plex-Token=REDACTED" in lines[0]
         assert "abc123SECRET" not in "".join(lines)

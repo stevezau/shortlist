@@ -12,7 +12,6 @@ from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 import pytest
-from loguru import logger
 
 from shortlist.engine import filter_flush, group_labels, pipeline
 from shortlist.engine.clients.plex_pms import SENTINEL_TITLE_PREFIX, PlexClient
@@ -32,6 +31,7 @@ from tests.fakes.fake_plex import (
     seed_state,
 )
 from tests.fakes.file_stores import FileSnapshotStore
+from tests.log_support import captured_messages
 from tests.uvicorn_thread import UvicornThread
 
 FIELDS = ("filterMovies", "filterTelevision")
@@ -378,10 +378,7 @@ class TestTrim:
 
     def test_a_leak_after_the_trim_is_merged_back_and_flushed_logged_as_error_and_blocks_promotion(self, world):
         ctx, report = world.ctx(verified=(201,)), _report()
-        errors: list[str] = []
-        sink = logger.add(lambda m: errors.append(m.record["message"]), level="ERROR")
-
-        try:
+        with captured_messages("ERROR") as errors:
             # mike's row loses its group labels on the server after we read them: the trim then exposes it.
             ok = _run_step(
                 world,
@@ -390,8 +387,6 @@ class TestTrim:
                 report,
                 after_read=lambda: _strip_group_labels_after_the_read(world, 202),
             )
-        finally:
-            logger.remove(sink)
 
         assert ok is False
         assert any("visible after the trim" in message for message in errors)
@@ -768,10 +763,7 @@ class TestALeakResetsTheVerification:
             real(account_id, fields)
 
         monkeypatch.setattr(ctx.plextv, "update_user_filters", flaky)
-        errors: list[str] = []
-        sink = logger.add(lambda m: errors.append(m.record["message"]), level="ERROR")
-
-        try:
+        with captured_messages("ERROR") as errors:
             ok = _run_step(
                 world,
                 ctx,
@@ -779,8 +771,6 @@ class TestALeakResetsTheVerification:
                 report,
                 after_read=lambda: _strip_group_labels_after_the_read(world, 201),
             )
-        finally:
-            logger.remove(sink)
 
         assert ok is False
         assert "Shortlist_sarah" in world.filter_of(203), "the account after the failed one was still put back"
@@ -1017,13 +1007,8 @@ class TestAFailureInTheTrimPhaseNeverCrashesTheRun:
     def test_an_exception_while_verifying_is_logged_and_the_check_collections_are_removed(self, world, monkeypatch):
         ctx, report = world.ctx(), _report()
         monkeypatch.setattr(PlexClient, "visible_collection_keys", lambda self: (_ for _ in ()).throw(OSError("down")))
-        errors: list[str] = []
-        sink = logger.add(lambda m: errors.append(m.record["message"]), level="ERROR")
-
-        try:
+        with captured_messages("ERROR") as errors:
             ok = _trim_phase(ctx, [world.profile(201)], report)
-        finally:
-            logger.remove(sink)
 
         assert ok is True, "a trim that never ran changed nothing"
         assert errors
@@ -1286,12 +1271,8 @@ class TestARowThatAppearsDuringDeliveryIsSweptBeforeTheMerge:
 
         monkeypatch.setattr(pipeline, "sweep_broken_rows", sweep)
         before = {a: world.filter_of(a) for a in CODES}
-        messages: list[str] = []
-        sink = logger.add(lambda m: messages.append(str(m)), level="WARNING")
-        try:
+        with captured_messages() as messages:
             report = engine_run(ctx, [])
-        finally:
-            logger.remove(sink)
 
         assert len(calls) == 2
         assert report.error is None

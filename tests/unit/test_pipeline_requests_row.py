@@ -26,6 +26,7 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.requests_row import RequestedTitle, RequestLedger
 from tests.conftest import fake_media_item, make_profile, plextv_user
+from tests.log_support import captured_messages
 from tests.unit.pipeline_support import ctx  # noqa: F401
 
 
@@ -139,14 +140,9 @@ class TestRequestsRow:
 
     @staticmethod
     def _no_picks_lines(run) -> list[str]:
-        from loguru import logger as loguru_logger
 
-        lines: list[str] = []
-        sink = loguru_logger.add(lambda message: lines.append(str(message)), level="WARNING")
-        try:
+        with captured_messages() as lines:
             run()
-        finally:
-            loguru_logger.remove(sink)
         return [line for line in lines if "no picks produced" in line]
 
     def test_the_no_picks_line_says_what_was_removed_when_the_run_removed_a_row(self, ctx: EngineContext, mock_plextv):

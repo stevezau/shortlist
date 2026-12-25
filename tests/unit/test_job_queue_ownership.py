@@ -9,12 +9,12 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
-from loguru import logger
 from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
 
 from shortlist.server.db.models import Event, Job
 from shortlist.server.services import jobs
+from tests.log_support import captured_messages
 
 
 @pytest.fixture(autouse=True)
@@ -32,10 +32,8 @@ def state(app_sessions):
 
 @pytest.fixture
 def log_lines() -> Iterator[list[str]]:
-    lines: list[str] = []
-    sink = logger.add(lines.append, format="{message}\n{exception}")
-    yield lines
-    logger.remove(sink)
+    with captured_messages("DEBUG", format="{message}\n{exception}") as lines:
+        yield lines
 
 
 def _locked() -> OperationalError:

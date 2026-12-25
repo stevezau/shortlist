@@ -39,6 +39,7 @@ from shortlist.engine.requests_row import (
     seerr_identity,
 )
 from tests.conftest import MemorySnapshotStore, fake_media_item, make_profile, make_watched, plextv_user
+from tests.log_support import captured_logs
 from tests.unit.ledger_rows_support import ledger_person, ledger_policy, library_section
 
 FIX = Path(__file__).resolve().parents[1] / "fixtures"
@@ -812,13 +813,8 @@ class TestTheSourcesAreReadAtOnce:
             return {}
 
         radarr.tags.side_effect = tags_that_warn
-        records = []
-        sink_id = logger.add(lambda m: records.append(m.record), level="WARNING")
-        try:
-            with logger.contextualize(shortlist_run_log=42):
-                collect_requests(RequestSources(radarr=ARR), _people(), radarr=radarr)
-        finally:
-            logger.remove(sink_id)
+        with captured_logs("WARNING") as records, logger.contextualize(shortlist_run_log=42):
+            collect_requests(RequestSources(radarr=ARR), _people(), radarr=radarr)
 
         assert [r["extra"].get("shortlist_run_log") for r in records if r["message"] == "retrying"] == [42]
 

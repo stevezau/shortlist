@@ -18,9 +18,9 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
-from loguru import logger
 
 from shortlist.engine.clients.plex_pms import PlexClient
+from tests.log_support import captured_messages
 
 FIXTURE = (Path(__file__).resolve().parents[1] / "fixtures" / "pms_play_history.xml.txt").read_text()
 SESSIONS = (Path(__file__).resolve().parents[1] / "fixtures" / "pms_active_sessions.xml.txt").read_text()
@@ -158,13 +158,11 @@ class TestPaging:
 
     @pytest.mark.parametrize(("limit", "warned"), [(150, True), (1000, False)])
     def test_a_walk_cut_at_the_limit_says_so(self, client, limit, warned):
-        messages: list[str] = []
-        sink = logger.add(messages.append, level="WARNING")
-        try:
-            with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=_capped_server(450, cap=100)):
-                client.play_history(limit=limit)
-        finally:
-            logger.remove(sink)
+        with (
+            captured_messages() as messages,
+            patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=_capped_server(450, cap=100)),
+        ):
+            client.play_history(limit=limit)
 
         assert any(f"limit of {limit} rows" in message for message in messages) is warned
 
@@ -265,7 +263,6 @@ class TestAFuturePlayIsNotAPlay:
         assert PlexClient._play_event(el) is None
 
     def test_future_plays_are_dropped_and_warned_once(self, client):
-        from shortlist.engine.clients import plex_pms
 
         now = int(datetime.now(UTC).timestamp())
         ahead = now + 3750 * 86400
@@ -275,14 +272,12 @@ class TestAFuturePlayIsNotAPlay:
             f'<Video accountID="1" ratingKey="4" type="movie" viewedAt="{now - 60}"/>'
         )
         body = f'<MediaContainer size="3">{rows}</MediaContainer>'
-        lines: list[str] = []
-        sink = plex_pms.logger.add(lines.append, level="WARNING", format="{message}")
-        try:
-            with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response(body)):
-                events = client.play_history()
-                client.play_history()
-        finally:
-            plex_pms.logger.remove(sink)
+        with (
+            captured_messages() as lines,
+            patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response(body)),
+        ):
+            events = client.play_history()
+            client.play_history()
 
         assert [e.rating_key for e in events] == [4]
         assert len(lines) == 1

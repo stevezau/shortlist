@@ -19,7 +19,6 @@ from types import SimpleNamespace
 import httpx
 import pytest
 import respx
-from loguru import logger
 from starlette.testclient import TestClient
 
 from shortlist.engine.clients.plextv import PLEXTV
@@ -34,6 +33,7 @@ from shortlist.server.main import (
 from shortlist.server.rate_limit import SlidingWindow
 from shortlist.server.services import jobs
 from shortlist.server.settings_store import SettingsStore
+from tests.log_support import captured_messages
 from tests.shared_app import app_for
 
 
@@ -204,12 +204,8 @@ class TestTheConsistencyPassAfterACrash:
 
         with _booted(tmp_path) as client:
             monkeypatch.setattr(jobs, "enqueue", refuse)
-            lines: list[str] = []
-            sink = logger.add(lines.append, format="{level} {message}")
-            try:
+            with captured_messages("DEBUG", format="{level} {message}") as lines:
                 _recover_from_previous_process(client.app.state.sessions, [SimpleNamespace(id=1)], restored=True)
-            finally:
-                logger.remove(sink)
 
             assert any(line.startswith("ERROR") and "was not queued" in line for line in lines), lines
             assert not any("queued a privacy sync" in line for line in lines), lines

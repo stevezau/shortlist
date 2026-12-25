@@ -12,6 +12,7 @@ import pytest
 from shortlist.engine.clients import plex_pms
 from shortlist.engine.clients.plex_pms import PlexClient, is_smart, smart_row_sort
 from shortlist.engine.models import PLEX_SORTS, RowSpec, plex_sort
+from tests.log_support import captured_messages
 from tests.plex_doubles import plex_client
 from tests.unit.clients_support import FIXTURES
 
@@ -39,27 +40,17 @@ class TestPlexSort:
         assert plex_sort(_spec(sorted_by="plex", pick_order=order)) is None
 
     def test_an_order_plex_cannot_apply_is_logged_with_the_row_and_the_order(self):
-        from loguru import logger
 
-        lines: list[str] = []
-        sink = logger.add(lambda m: lines.append(str(m)), level="WARNING")
-        try:
+        with captured_messages() as lines:
             plex_sort(_spec(sorted_by="plex", pick_order="best"))
-        finally:
-            logger.remove(sink)
 
         assert any("gems" in line and "best" in line for line in lines), lines
 
     @pytest.mark.parametrize("order", ["best", "rating"])
     def test_a_shortlist_row_logs_nothing_about_its_order(self, order):
-        from loguru import logger
 
-        lines: list[str] = []
-        sink = logger.add(lambda m: lines.append(str(m)), level="WARNING")
-        try:
+        with captured_messages() as lines:
             plex_sort(_spec(pick_order=order))
-        finally:
-            logger.remove(sink)
 
         assert lines == []
 

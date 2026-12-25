@@ -8,10 +8,10 @@ from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 import requests
-from loguru import logger
 
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine.context import EngineContext
+from tests.log_support import captured_messages
 from tests.unit.pipeline_support import ctx  # noqa: F401
 
 
@@ -63,12 +63,8 @@ def test_a_server_that_stopped_answering_ends_the_pass(ctx: EngineContext):
     for row in rows:
         row.visibility.side_effect = requests.exceptions.ReadTimeout("read timed out")
 
-    lines: list[str] = []
-    sink = logger.add(lines.append, format="{message}")
-    try:
+    with captured_messages("DEBUG") as lines:
         _converge(ctx, [_section(*rows)])
-    finally:
-        logger.remove(sink)
 
     assert sum(row.visibility.called for row in rows) == pipeline_mod.PMS_GONE_AFTER
     assert any("stopped answering" in line for line in lines), lines
@@ -85,12 +81,8 @@ def test_an_unknown_owners_row_is_demoted_under_the_write_lock_and_previewed_in_
     assert held == [True]
 
     ctx.config.dry_run = True
-    lines: list[str] = []
-    sink = logger.add(lines.append, format="{message}")
-    try:
+    with captured_messages("DEBUG") as lines:
         report = _converge(ctx, [_section(stray)], may_delete=False)
-    finally:
-        logger.remove(sink)
 
     assert held == [True], "a dry run writes nothing"
     assert any("[dry-run]" in line and "row-1" in line for line in lines), lines

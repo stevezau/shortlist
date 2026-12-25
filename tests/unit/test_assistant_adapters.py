@@ -7,7 +7,6 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
-from loguru import logger
 from pydantic import ValidationError
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
@@ -42,6 +41,7 @@ from shortlist.server.services.settings_mutations import apply_settings_in_sessi
 from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
 from shortlist.server.services.setup_workflow import SetupReadiness
 from tests.db_helpers import create_schema, disposing_engine
+from tests.log_support import captured_messages
 from tests.unit.assistant_fixtures import (
     candidate,
     setup_env,  # noqa: F401
@@ -465,13 +465,8 @@ def test_a_failed_setup_check_is_logged_by_type_only(setup_env, monkeypatch, ste
         raise RuntimeError("PRIVATE_DETAIL")
 
     monkeypatch.setattr(f"shortlist.server.assistant.maintenance_adapter.{target}", broken)
-    lines = []
-    sink = logger.add(lines.append, level="WARNING")
-    try:
-        with setup_env.sessions() as session, pytest.raises(ChangeError):
-            getattr(MaintenanceAdapter(SimpleNamespace(secrets=None)), step)(session, {"task": "setup.complete"})
-    finally:
-        logger.remove(sink)
+    with captured_messages() as lines, setup_env.sessions() as session, pytest.raises(ChangeError):
+        getattr(MaintenanceAdapter(SimpleNamespace(secrets=None)), step)(session, {"task": "setup.complete"})
 
     assert any("RuntimeError" in line for line in lines)
     assert not any("PRIVATE_DETAIL" in line for line in lines)

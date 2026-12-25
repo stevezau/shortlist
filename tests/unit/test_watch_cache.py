@@ -14,7 +14,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from loguru import logger
 
 from shortlist.engine.clients.plex_pms import WatchedRead
 from shortlist.engine.models import MediaType, WatchedItem
@@ -23,6 +22,7 @@ from shortlist.server.db.session import make_engine, make_session_factory, run_m
 from shortlist.server.services.on_server import OnServer
 from shortlist.server.services.watch_cache import WatchCache
 from tests.db_helpers import disposing_engine
+from tests.log_support import captured_messages
 
 SECTION = "1"
 
@@ -1248,9 +1248,7 @@ class TestAWatchSurvivesTheTitleLeaving:
         sync(cache, sessions, user_id, cached)
         now_watched = [cached[3], *[watched(f"New{n}", tmdb_id=100 + n) for n in range(10)]]
         reads: list = []
-        messages: list[str] = []
-        sink = logger.add(lambda m: messages.append(str(m)), level="WARNING")
-        try:
+        with captured_messages() as messages:
             sync(
                 cache,
                 sessions,
@@ -1260,8 +1258,6 @@ class TestAWatchSurvivesTheTitleLeaving:
                 capture=reads,
                 on_server=server_with(1, 2, 3, 4),
             )
-        finally:
-            logger.remove(sink)
 
         assert len(reads) <= 2
         assert not [m for m in messages if "keeping them" in m]

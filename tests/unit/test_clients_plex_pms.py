@@ -28,6 +28,7 @@ from shortlist.engine.clients.plex_pms import (
 from shortlist.engine.marker import log_title, row_marker
 from shortlist.engine.models import MediaType, OwnedRow
 from tests.conftest import fake_media_item
+from tests.log_support import captured_logs, captured_messages
 from tests.unit.clients_support import FIXTURES
 
 _DEMOTE_THEN_DELETE = [
@@ -657,19 +658,10 @@ class TestPlexClient:
         item = self._item
         collection = MagicMock()
         collection.removeItems.side_effect = [BadRequest("(500) internal_server_error; http://pms/1"), None]
-        tagged: list[object] = []
-        handler = logger.add(
-            lambda message: tagged.append(message.record["extra"].get("probe_run")),
-            level="WARNING",
-            filter=lambda record: "one at a time" in record["message"],
-        )
-        try:
-            with logger.contextualize(probe_run=7):
-                mock_plex.set_items(collection, [item(1), item(2)], [], [1])
-        finally:
-            logger.remove(handler)
+        with captured_logs("WARNING") as records, logger.contextualize(probe_run=7):
+            mock_plex.set_items(collection, [item(1), item(2)], [], [1])
 
-        assert tagged == [7]
+        assert [r["extra"].get("probe_run") for r in records if "one at a time" in r["message"]] == [7]
 
     def test_stored_label_writes_both_labels_in_one_call(self, mock_plex: PlexClient):
         """Two labels, ONE PUT. Verified against the live PMS 2026-09-06 before this was written:
@@ -869,7 +861,6 @@ class TestPlexClient:
     def test_a_collection_says_how_many_of_its_items_it_could_not_use(self, mock_plex: PlexClient):
         """The season editor counts what a collection gives the season, so a member skipped for having no TMDB
         id, or for being an episode, must not vanish without a word."""
-        from loguru import logger
 
         show = SimpleNamespace(type="show", title="Doctor Who", year=2005, guids=[SimpleNamespace(id="tmdb://57243")])
         episode = SimpleNamespace(type="episode", title="Ep", year=2005, guids=[SimpleNamespace(id="tmdb://1")])
@@ -878,12 +869,8 @@ class TestPlexClient:
         mock_plex._sections_cache = [
             SimpleNamespace(key="2", type="show", title="TV Shows", collections=lambda: [collection])
         ]
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="INFO", format="{message}")
-        try:
+        with captured_messages("INFO") as lines:
             members = mock_plex.collection_members("2", "Christmas Specials")
-        finally:
-            logger.remove(sink)
 
         assert [m.tmdb_id for m in members] == [57243]
         assert any("Christmas Specials" in line and "2 of its 3" in line for line in lines), lines
@@ -1017,12 +1004,8 @@ class TestTimingHTTPAdapter:
 
         monkeypatch.setattr(HTTPAdapter, "send", lambda self, request, **kw: SimpleNamespace(status_code=200))
         adapter = plex_pms._TimingHTTPAdapter()
-        lines: list[str] = []
-        sink = plex_pms.logger.add(lines.append, level="DEBUG", format="{message}")
-        try:
+        with captured_messages("DEBUG") as lines:
             resp = adapter.send(self._real_request("DELETE"))
-        finally:
-            plex_pms.logger.remove(sink)
 
         assert resp.status_code == 200
         joined = "\n".join(lines)
@@ -1039,12 +1022,8 @@ class TestTimingHTTPAdapter:
         ticks = iter([100.0, 100.0 + plex_pms._SLOW_PMS_S + 2.0])  # elapsed > the slow threshold
         monkeypatch.setattr(plex_pms.time, "monotonic", lambda: next(ticks))
         adapter = plex_pms._TimingHTTPAdapter()
-        lines: list[str] = []
-        sink = plex_pms.logger.add(lines.append, level="DEBUG", format="{level}|{message}")
-        try:
+        with captured_messages("DEBUG", format="{level}|{message}") as lines:
             adapter.send(self._real_request("PUT"))
-        finally:
-            plex_pms.logger.remove(sink)
 
         joined = "\n".join(lines)
         assert "WARNING|" in joined and "SLOW" in joined
@@ -1063,13 +1042,8 @@ class TestTimingHTTPAdapter:
 
         monkeypatch.setattr(HTTPAdapter, "send", boom)
         adapter = plex_pms._TimingHTTPAdapter()
-        lines: list[str] = []
-        sink = plex_pms.logger.add(lines.append, level="DEBUG", format="{message}")
-        try:
-            with pytest.raises(requests.exceptions.ConnectionError):
-                adapter.send(self._real_request("GET"))
-        finally:
-            plex_pms.logger.remove(sink)
+        with captured_messages("DEBUG") as lines, pytest.raises(requests.exceptions.ConnectionError):
+            adapter.send(self._real_request("GET"))
 
         joined = "\n".join(lines)
         assert "ERR" in joined  # the failed attempt is still timed and logged
