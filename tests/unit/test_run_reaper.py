@@ -24,8 +24,6 @@ from starlette.testclient import TestClient
 from shortlist.server.db.models import Run
 from tests.shared_app import app_for
 
-pytestmark = pytest.mark.integration
-
 
 @pytest.fixture
 def boot() -> Iterator[Callable[[Path], TestClient]]:
@@ -255,6 +253,39 @@ class TestAScheduledRunCutShortIsFinishedOnce:
         boot(tmp_path)
 
         assert started == []
+
+    def test_a_run_the_owner_cancelled_is_not_finished(
+        self, tmp_path: Path, started, boot: Callable[[Path], TestClient]
+    ):
+        first = boot(tmp_path)
+        self._seed(first)
+        with first.app.state.sessions() as session:
+            run = session.query(Run).one()
+            run.stats = {**run.stats, "cancel_requested": True}
+            session.commit()
+
+        boot(tmp_path)
+
+        assert started == []
+
+    @pytest.mark.parametrize(
+        ("shared", "rebuilt"), [(("night_a",), ["night_b"]), (("night_a", "night_b"), [])], ids=["mixed", "shared-only"]
+    )
+    def test_shared_rows_are_not_resumed(
+        self, tmp_path: Path, started, boot: Callable[[Path], TestClient], shared, rebuilt
+    ):
+        from shortlist.server.db.models import Collection
+
+        first = boot(tmp_path)
+        ids = self._seed(first)
+        with first.app.state.sessions() as session:
+            for slug in shared:
+                session.get(Collection, ids["rows"][slug]).build = "shared"
+            session.commit()
+
+        boot(tmp_path)
+
+        assert [call["collection_ids"] for call in started] == ([[ids["rows"][s] for s in rebuilt]] if rebuilt else [])
 
     def test_rows_turned_off_since_are_not_rebuilt(self, tmp_path: Path, started, boot: Callable[[Path], TestClient]):
         from shortlist.server.db.models import Collection

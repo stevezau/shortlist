@@ -1,7 +1,5 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
@@ -11,6 +9,7 @@ import {
   rowsOnTheSharedShelf,
 } from "@/pages/watching-account";
 import { fullCollection } from "@/test/collection-builders";
+import { renderWithProviders } from "@/test/render-app";
 import { makeUser } from "@/test/user-fixtures";
 
 const { getUsers, listCollections, updateCollection, dismissNotification } =
@@ -46,16 +45,7 @@ function row(over: Partial<Collection>): Collection {
 }
 
 function renderPage() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <WatchingAccountPage />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  return renderWithProviders(<WatchingAccountPage />);
 }
 
 beforeEach(() => {
@@ -311,16 +301,7 @@ describe("WatchingAccountPage when the collections query has not answered", () =
  *  back for, so pressing "Watching account" has to land on the tool rather than the explainer. */
 describe("WatchingAccountPage opened with ?setup=1", () => {
   function renderAt(path: string) {
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    return render(
-      <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={[path]}>
-          <WatchingAccountPage />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
+    return renderWithProviders(<WatchingAccountPage />, { at: path });
   }
 
   it("opens straight on the transfer step", async () => {

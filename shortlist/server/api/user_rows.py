@@ -23,7 +23,9 @@ from shortlist.server.services.person_row_overrides import (
     RowOverrideNotFound,
     RowOverridePatch,
     apply_person_row_override_in_session,
+    base_row_values,
     prepare_person_row_override_in_session,
+    stored_override_values,
 )
 from shortlist.server.services.run_persistence import live_pick_ids
 from shortlist.server.settings_store import SettingsStore
@@ -103,25 +105,13 @@ async def user_rows(user_id: int, request: Request) -> list[dict]:
                 picks_by_row_lib.setdefault(key, []).append(pick_dict(pick))
 
         overrides = {o.collection_id: o for o in session.query(CollectionUserOverride).filter_by(user_id=user.id).all()}
-        # The default 'picked' row's size follows the global setting, not its own stored column
-        # (that's what the engine uses), so report that as its base size.
         store = SettingsStore(session, request.app.state.secrets)
-        global_size = int(store.get("row.size"))
-        # recent_count has no row-vs-global special case for the default row (unlike size): the row's
-        # own column falls through to the global default the same way for every row, so report that
-        # resolved base — it's what "Use the row's default" means for this person's override.
-        global_recent_count = int(store.get("recommendations.recent_count"))
-        global_favourite_count = int(store.get("recommendations.favourite_count"))
-        global_older_count = int(store.get("recommendations.older_count"))
 
         out = []
         for collection in _applicable_rows(session, user):
-            override = overrides.get(collection.id)
-            row_recent_count = collection.recent_count if collection.recent_count is not None else global_recent_count
-            row_favourite_count = (
-                collection.favourite_count if collection.favourite_count is not None else global_favourite_count
-            )
-            row_older_count = collection.older_count if collection.older_count is not None else global_older_count
+            stored = stored_override_values(overrides.get(collection.id))
+            muted = stored.pop("muted")
+            base = base_row_values(collection, store)
             slug = collection.slug
             # Collect all library keys this row delivered to, preserving order from the picks.
             lib_keys = list(dict.fromkeys(k for (s, k) in picks_by_row_lib if s == slug))
@@ -138,18 +128,13 @@ async def user_rows(user_id: int, request: Request) -> list[dict]:
                         "media": collection.media,
                         "library": library_name,
                         "section_key": section_key,
-                        "size": global_size if slug == DEFAULT_SLUG else collection.size,
-                        "recent_count": row_recent_count,
-                        "favourite_count": row_favourite_count,
-                        "older_count": row_older_count,
+                        "size": base["row_size"],
+                        "recent_count": base["recent_count"],
+                        "favourite_count": base["favourite_count"],
+                        "older_count": base["older_count"],
                         "is_default": slug == DEFAULT_SLUG,
-                        "muted": bool(override and override.muted),
-                        "override": {
-                            "row_size": override.row_size if override else None,
-                            "recent_count": override.recent_count if override else None,
-                            "favourite_count": override.favourite_count if override else None,
-                            "older_count": override.older_count if override else None,
-                        },
+                        "muted": muted,
+                        "override": stored,
                         "picks": picks,
                     }
                 )
@@ -180,14 +165,7 @@ async def set_user_row_override(user_id: int, collection_id: int, patch: RowOver
         if mutation.steps:
             queue_convergence_in_session(session, mutation.steps, domain="people")
         session.commit()
-        result = {
-            "collection_id": collection_id,
-            "muted": bool(override and override.muted),
-            "row_size": override.row_size if override else None,
-            "recent_count": override.recent_count if override else None,
-            "favourite_count": override.favourite_count if override else None,
-            "older_count": override.older_count if override else None,
-        }
+        result = {"collection_id": collection_id, **stored_override_values(override)}
     if mutation.steps:
         await jobs.drain_now(state, "person row override changed")
     return result

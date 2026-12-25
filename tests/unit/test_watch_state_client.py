@@ -126,7 +126,7 @@ class TestReadingWatchState:
     @respx.mock
     def test_both_container_headers_are_sent(self, mock_plex: PlexClient):
         """Size alone is IGNORED by this PMS, which then returns the entire library — the same trap
-        `_history_page` documents. Start must go with it."""
+        `play_history` documents. Start must go with it."""
         mock_plex._server.url.return_value = MOVIES_URL
         route_for(MOVIES_URL, container(MOVIE_WATCHED), container())
 
@@ -353,9 +353,13 @@ class TestTheRecordedResponses:
 
     @staticmethod
     def _fixture(name: str) -> str:
+        """The recorded page as a whole answer: `totalSize` is cut to the rows kept in the file, so the
+        reader does not go on asking for the thousands that were trimmed out of it."""
+        import re
         from pathlib import Path
 
-        return (Path(__file__).resolve().parents[1] / "fixtures" / f"{name}.xml.txt").read_text()
+        text = (Path(__file__).resolve().parents[1] / "fixtures" / f"{name}.xml.txt").read_text()
+        return re.sub(r'totalSize="\d+"', f'totalSize="{text.count("<Video")}"', text)
 
     @respx.mock
     def test_a_real_episode_read_carries_the_show_key_on_every_row(self, mock_plex: PlexClient):
@@ -368,6 +372,7 @@ class TestTheRecordedResponses:
         state = mock_plex.read_watch_state([("2", MediaType.SHOW)], "TOKEN")
 
         assert state.items
+        assert state.is_complete
         assert all(item.show_rating_key for item in state.items.values())
         assert all(item.media_type == "episode" for item in state.items.values())
 

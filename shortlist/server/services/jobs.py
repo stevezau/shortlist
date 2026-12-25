@@ -271,7 +271,8 @@ CATALOG: tuple[JobKind, ...] = (
             "playback sessions recorded for every account) older than six months, or the “Runs kept” limit "
             "if that is longer. Finished background jobs are cleared on the “Runs kept” limit, keeping the "
             "newest of each kind. Cached posters nothing has used lately are dropped too (30 days for text "
-            "posters, 400 for AI ones); images you uploaded are kept. Nothing on Plex changes."
+            "posters, 400 for AI ones); images you uploaded are kept. AI row themes people moved on from are "
+            "deleted too, keeping each person's last six. Nothing on Plex changes."
             "\n\nIt never deletes the figures on your dashboard or the record of which collection "
             "belongs to whom. It also trims the change log to the “Change log kept” limit in the same "
             "place. That limit is Forever by default, so nothing there is deleted until you choose one."
@@ -463,6 +464,10 @@ BY_KIND: dict[str, JobKind] = {k.kind: k for k in CATALOG}
 
 # Kinds the UI may trigger by hand.
 KINDS = tuple(k.kind for k in CATALOG if k.manual)
+
+
+class JobPostponed(Exception):
+    """A handler could not do its work yet. The job goes back on the queue without spending an attempt."""
 
 
 def handler(kind: str) -> Callable[[Handler], Handler]:
@@ -1101,6 +1106,9 @@ async def _execute(state, sessions, job_id: int, kind: str) -> None:
             result = await fn(state, payload)
         else:
             result = await asyncio.get_running_loop().run_in_executor(None, functools.partial(fn, state, payload))
+    except JobPostponed as why:
+        logger.info("job {} ({}) not run: {}", job_id, kind, why)
+        await _off_loop(_release, sessions, job_id)
     except Exception as e:
         # redact: a Plex/plex.tv error can carry a tokened URL (rule 9).
         await _record(sessions, job_id, error=redact(f"{type(e).__name__}: {e}"))
@@ -1229,14 +1237,18 @@ def _merge_filters(state, ctx, dry_run: bool, kind: str, what: str):
     Returns:
         The engine's report.
     """
+    from shortlist.engine.models import RunReport
     from shortlist.engine.pipeline import run as engine_run
 
     ctx.config.manage_shelf_order = False
-    report = engine_run(ctx, [])
-    # Both before the check that may raise: an account repaired in a pass that another account blocked is
-    # still repaired, and the retry will find nothing left to report.
-    audit_restored_restrictions(state, report)
-    _audit_runless_pass(state, report, dry_run, kind)
+    report = RunReport(started_at=datetime.now(UTC))
+    # Audited however the pass ends, and before the check that may raise: a row swept or an account repaired in
+    # a pass that then failed is still swept or repaired, and the retry will find nothing left to report.
+    try:
+        report = engine_run(ctx, [], report=report)
+    finally:
+        audit_restored_restrictions(state, report)
+        _audit_runless_pass(state, report, dry_run, kind)
     _require_filters_merged(report, what)
     return report
 
@@ -1292,7 +1304,7 @@ def _sync_check(state, payload: dict) -> dict:
     # users names the libraries rows live in without reading a single item inside them.
     build_indexes(ctx, [], ctx.plex.sections())
     order_phase(ctx, report)
-    _audit_hub_orderings(state, report, dry_run)
+    _audit_hub_orderings(state, report, dry_run, job="sync.check")
     # Deletions are reported SEPARATELY and named first. Folding them into `fixed` would hide the one
     # irreversible thing this does behind a number, in the very preview an operator reads to decide
     # whether to run it for real.
@@ -1304,16 +1316,28 @@ def _sync_check(state, payload: dict) -> dict:
             if confirmed and not dry_run
             else f"; {len(removed)} orphaned collection(s) to remove"
         )
+    detail += _shelf_detail(report, dry_run)
+    return {"fixed": report.converged, "orphans": removed, "detail": detail}
+
+
+def _shelf_detail(report, dry_run: bool) -> str:
+    """What a job's detail line says about the Recommended shelf; "" when the pass had nothing to record."""
+
+    def libraries(entries: list[dict]) -> str:
+        return ", ".join(dict.fromkeys(entry.library for entry in entries))
+
+    detail = ""
     moved_in = [e for e in report.hub_orderings if e.placed]
     if moved_in:
-        libraries = ", ".join(entry.library for entry in moved_in)
-        detail += f"; {'would reposition' if dry_run else 'repositioned'} rows on the shelf in {libraries}"
+        detail += f"; {'would reposition' if dry_run else 'repositioned'} rows on the shelf in {libraries(moved_in)}"
     # Placements we could NOT honour (`place_rows`'s `refused`). Said out loud rather than folded into
     # the line above, which would report a burial as a reposition.
     unplaced = [e for e in report.hub_orderings if not e.placed]
-    if unplaced:
-        detail += f"; could NOT place rows in {', '.join(e.library for e in unplaced)}"
-    return {"fixed": report.converged, "orphans": removed, "detail": detail}
+    if refused := [e for e in unplaced if not e.nothing_built]:
+        detail += f"; could NOT place rows in {libraries(refused)}"
+    if empty := [e for e in unplaced if e.nothing_built]:
+        detail += f"; no row built yet to place in {libraries(empty)}"
+    return detail
 
 
 def _require_filters_merged(report, what: str) -> None:
@@ -1340,40 +1364,13 @@ def _require_filters_merged(report, what: str) -> None:
         raise RuntimeError(f"share filters were not merged, so {what} is unsafe: {why}")
 
 
-def _audit_hub_orderings(state, report, dry_run: bool) -> None:
-    """Audit each library whose Recommended-shelf order we moved, and each one whose configured
-    placement could not be applied at all (an anchor that is on no shelf) — plex-safety rule 10.
+def _audit_hub_orderings(state, report, dry_run: bool, *, job: str) -> None:
+    """Record a job's Recommended-shelf work. `sync.check` orders shelves outside a run, so persists none."""
+    from shortlist.server.services.run_persistence import audit_hub_orderings
 
-    `run_persistence._emit_hub_ordering_events` only fires for a persisted RUN, and `sync.check`, the job
-    that orders shelves outside a run, persists none. Without this a shelf lost to another tool would
-    go unrecorded there.
-
-    An unplaceable entry gets its OWN scope. `_shelf_contention` reads `shelf.order`/`run.hub_order`
-    within a 500-event budget looking for rows moved over and over; one stale anchor writes a record
-    every pass, so sharing the scope would let a setting nobody has fixed crowd out the evidence
-    contention detection actually needs.
-    """
-    for entry in report.hub_orderings:
-        unplaced = not entry.placed
-        write_audit(
-            state,
-            "shelf.unplaced" if unplaced else "shelf.order",
-            # A dry run asked Plex for nothing, so it is a preview either way, never a warning.
-            "info" if dry_run else ("warning" if unplaced or entry.verified is False else "info"),
-            library=entry.library,
-            anchor=entry.anchor,
-            moved=entry.moved,
-            # How many hubs the pass repositioned in TOTAL. A bottom-build writes to the backbone as
-            # well as to our rows, and `moved` names only ours — so without this the feed understates
-            # what reached Plex (plex-safety rule 10).
-            repositioned=entry.repositioned,
-            verified=entry.verified,
-            reason=entry.reason,
-            # The row that could not be placed, when the record is about one. Kept apart from
-            # `anchor`, which everywhere else names what we anchored TO (rule 10).
-            row=entry.row,
-            dry_run=dry_run,
-        )
+    with state.sessions() as session:
+        audit_hub_orderings(session, report, dry_run=dry_run, job=job)
+        session.commit()
 
 
 def _audit_runless_pass(state, report, dry_run: bool, kind: str) -> None:
@@ -1389,24 +1386,10 @@ def _audit_runless_pass(state, report, dry_run: bool, kind: str) -> None:
     survives a raise later in the job — the deletes and writes that landed are on Plex, and the retry finds
     nothing left to do.
     """
-    from shortlist.server.services.run_persistence import (
-        audit_converge_failures,
-        audit_demotions,
-        audit_filter_writes,
-        audit_group_labels,
-        audit_orphan_deletes,
-        audit_sweep,
-        persist_group_verifications,
-    )
+    from shortlist.server.services.run_persistence import audit_server_writes
 
     with state.sessions() as session:
-        audit_sweep(session, report, dry_run=dry_run, job=kind)
-        audit_filter_writes(session, report, dry_run=dry_run, job=kind)
-        audit_group_labels(session, report, dry_run=dry_run, job=kind)
-        persist_group_verifications(session, report, dry_run=dry_run)
-        audit_demotions(session, report, dry_run=dry_run, job=kind)
-        audit_orphan_deletes(session, report, dry_run=dry_run, job=kind)
-        audit_converge_failures(session, report, dry_run=dry_run, job=kind)
+        audit_server_writes(session, report, dry_run=dry_run, job=kind)
         session.commit()
 
 
@@ -1436,7 +1419,7 @@ def _privacy_sync(state, payload: dict) -> dict:
     """
     ctx, dry_run = _job_context(state, payload)
     report = _merge_filters(state, ctx, dry_run, "privacy.sync", "reporting the filters as merged")
-    _audit_hub_orderings(state, report, dry_run)
+    _audit_hub_orderings(state, report, dry_run, job="privacy.sync")
     swept = sum(len(titles) for key, titles in report.swept_rows.items() if not key.startswith(FREED_NAME_HELPER_KEY))
     helpers_removed = sum(
         len(titles) for key, titles in report.swept_rows.items() if key.startswith(FREED_NAME_HELPER_KEY)
@@ -1466,25 +1449,18 @@ def _privacy_sync(state, payload: dict) -> dict:
         names = ", ".join(sorted(report.restrictions_restored.values()))
         detail += f"; switched the Plex restriction you set back on for {names}"
     if report.unreadable_filters:
-        names = ", ".join(sorted(report.unreadable_filters))
+        names = ", ".join(sorted(f["username"] for f in report.unreadable_filters.values()))
         detail += f"; could NOT hide rows from {names}. Plex can't read their share filter (a label with '&')"
     # Kept, though this job no longer orders: `report.hub_orderings` is empty when
     # `manage_shelf_order` is off, so this adds nothing to the detail line — and it is the one place
     # that would say so if that ever changed back. The audit event is written either way
     # (`_audit_hub_orderings`, rule 10).
-    moved_in = [e for e in report.hub_orderings if e.placed]
-    if moved_in:
-        libraries = ", ".join(entry.library for entry in moved_in)
-        detail += f"; {'would reposition' if dry_run else 'repositioned'} rows on the shelf in {libraries}"
-    # Placements we could NOT honour (`place_rows`'s `refused`). Said out loud rather than folded into
-    # the line above, which would report a burial as a reposition.
-    unplaced = [e for e in report.hub_orderings if not e.placed]
-    if unplaced:
-        detail += f"; could NOT place rows in {', '.join(e.library for e in unplaced)}"
+    detail += _shelf_detail(report, dry_run)
     if report.converged:
         detail += f"; took {len(report.converged)} row(s) off Home that nothing should have promoted"
     if report.filters_not_enforced or report.unhideable_rows:
-        seeing = sorted({*report.filters_not_enforced, *report.unhideable_rows})
+        exposed = {**report.filters_not_enforced, **report.unhideable_rows}
+        seeing = sorted(f["username"] for f in exposed.values())
         detail += f"; {', '.join(seeing)} can still see other people's rows"
     # Quiet = started by the schedule, and nothing changed or went wrong. Only a quiet pass is kept out of
     # the header's Recent list: at every 30 minutes it would otherwise own it. Anything someone started —
@@ -1495,9 +1471,9 @@ def _privacy_sync(state, payload: dict) -> dict:
     # that fails for one pass drops a warning and the next brings it back: two extra Recent entries, never
     # a hidden warning.
     standing = sorted(
-        {f"unreadable: {name}" for name in report.unreadable_filters}
-        | {f"not enforced: {name}" for name in report.filters_not_enforced}
-        | {f"can see others' rows: {name}" for name in report.unhideable_rows}
+        {f"unreadable: {f['username']}" for f in report.unreadable_filters.values()}
+        | {f"not enforced: {f['username']}" for f in report.filters_not_enforced.values()}
+        | {f"can see others' rows: {f['username']}" for f in report.unhideable_rows.values()}
     )
     quiet = bool(payload.get("scheduled")) and not (
         reason
@@ -1582,10 +1558,17 @@ async def _sync_history(state, payload: dict) -> dict:
     from shortlist.server.services.watch_sync import plex_is_connected
 
     # A state, not a failure, as in `_sync_users`: `sync_watched` returns quietly on it, which read as done.
-    if not plex_is_connected(state.sessions):
+    counts = await state.run_service.sync_watched() if plex_is_connected(state.sessions) else None
+    if counts is None:
         return {"skipped": True, "detail": "Skipped. Plex is not connected yet"}
-    await state.run_service.sync_watched()
-    return {"detail": "Watch history re-read for every enabled user, plus the owner"}
+    if not counts.total:
+        return {"detail": "Nobody's watch history to re-read"}
+    detail = f"Watch history re-read for {counts.read} of {counts.total} people"
+    if counts.partly:
+        detail += f"; {counts.partly} only partly, because a library could not be read"
+    if counts.unread:
+        detail += f"; could not read {counts.unread}"
+    return {"detail": detail}
 
 
 @handler("backup.take")
@@ -1721,6 +1704,7 @@ def _maintenance_prune(state, payload: dict) -> dict:
     from shortlist.server.services.poster_service import prune_generated
     from shortlist.server.services.report_cache import invalidate_report_cache
     from shortlist.server.services.run_persistence import prune_events, prune_expired_cache, prune_runs
+    from shortlist.server.services.theme_store import prune_rotated_themes
 
     with state.sessions() as session:
         store = SettingsStore(session)
@@ -1733,6 +1717,7 @@ def _maintenance_prune(state, payload: dict) -> dict:
         runs = prune_runs(session, months if 0 < months <= 24 else 0)
         events = prune_events(session, event_months if 0 < event_months <= 24 else 0)
         cached = prune_expired_cache(session)
+        themes = prune_rotated_themes(session)
         finished_jobs = prune_jobs(session, months if 0 < months <= 24 else 0)
         posters = prune_generated(session)
         # Fixed windows, not owner settings: these rows are working state (codes, tokens, unapplied plans).
@@ -1745,11 +1730,13 @@ def _maintenance_prune(state, payload: dict) -> dict:
         "runs": runs,
         "events": events,
         "cache_rows": cached,
+        "themes": themes,
         "jobs": finished_jobs,
         "posters": posters,
         "assistant": assistant,
         "detail": (
             f"Pruned {runs} run(s), {events} audit event(s), {cached} expired cache row(s), "
+            f"{themes} old AI theme(s), "
             f"{finished_jobs} finished job(s), {posters} unused cached poster(s) and "
             f"{sum(assistant.values())} assistant row(s)"
         ),
@@ -2123,7 +2110,7 @@ def _watching_account_transfer(state, payload: dict, job_id: int | None = None) 
     from shortlist.engine.history import ShareTokenWatchSource
     from shortlist.server.db.models import User
     from shortlist.server.services.user_profiles import user_profile
-    from shortlist.server.services.watching_account import transfer_watch_history
+    from shortlist.server.services.watching_account import PlexStoppedAnswering, transfer_watch_history
 
     to_user_id = int(payload["to_user_id"])
     ctx, dry_run = _job_context(state, payload, plex_only=True)
@@ -2177,6 +2164,14 @@ def _watching_account_transfer(state, payload: dict, job_id: int | None = None) 
         session.commit()
         out = report.as_dict()
 
+    if report.unanswered:
+        # Raised only now, so the audit row and the copied play events are kept. The retry plans from a
+        # fresh read of both accounts and writes only what is still missing.
+        raise PlexStoppedAnswering(
+            f"Plex did not answer for {report.unanswered:,} change(s). What was written stays, and the rest is "
+            "tried again. If it keeps failing, run the copy again once Plex is back."
+        )
+
     out["detail"] = _transfer_detail(report, dry_run)
     return out
 
@@ -2206,7 +2201,8 @@ def _watching_account_undo(state, payload: dict, job_id: int | None = None) -> d
     to replay: the snapshot is stamped `restored_at` on success and a second pass refuses rather than
     planning against a state it no longer describes.
     """
-    from shortlist.server.services.watching_account import undo_transfer
+    from shortlist.server.db.models import User
+    from shortlist.server.services.watching_account import TransferReport, undo_refusal, undo_transfer
 
     snapshot_id = int(payload["snapshot_id"])
     with state.sessions() as session:
@@ -2214,24 +2210,31 @@ def _watching_account_undo(state, payload: dict, job_id: int | None = None) -> d
         if snapshot is None:
             raise LookupError("No snapshot with that id. Nothing to restore.")
         user_id = snapshot.user_id
-        from shortlist.server.db.models import User
-
         user = session.get(User, user_id)
         account_id = user.plex_account_id if user else 0
+        # Before plex.tv is asked for the account's token: it cannot mint one for someone who left, and
+        # that error is retried although no retry can succeed.
+        refusal = undo_refusal(user)
 
-    ctx, dry_run = _job_context(state, payload, plex_only=True)
-    token = ctx.plextv.home_user_server_token(account_id)
+    if refusal:
+        dry_run = force_dry_run() or bool(payload.get("dry_run"))
+    else:
+        ctx, dry_run = _job_context(state, payload, plex_only=True)
+        token = ctx.plextv.home_user_server_token(account_id)
 
     with state.sessions() as session:
-        report = undo_transfer(
-            session,
-            sessions=state.sessions,
-            job_id=job_id,
-            snapshot_id=snapshot_id,
-            plex=ctx.plex,
-            target_token=token,
-            dry_run=dry_run,
-        )
+        if refusal:
+            report = TransferReport(dry_run=dry_run, errors=[refusal])
+        else:
+            report = undo_transfer(
+                session,
+                sessions=state.sessions,
+                job_id=job_id,
+                snapshot_id=snapshot_id,
+                plex=ctx.plex,
+                target_token=token,
+                dry_run=dry_run,
+            )
         add_audit(
             session,
             "watching_account.undo",

@@ -106,7 +106,8 @@ from shortlist.server.services.row_mutations import (
 )
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.services.theme_author import PREVIEW_MAX_DETAILS, ThemeAuthorError
-from shortlist.server.services.theme_store import PAUSED, spec_from_row
+from shortlist.server.services.theme_store import PAUSED, THEMES_REMEMBERED, spec_from_row
+from shortlist.server.services.year_range import refuse_reversed_years
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/collections", tags=["collections"], dependencies=[Depends(require_owner)])
@@ -187,6 +188,11 @@ class AiInstructionsOut(PassthroughModel):
     text: str
 
 
+def _row_field_text(field: str) -> str:
+    """The description `CollectionIn` gives this field, so a row reads the same going in and coming out."""
+    return CollectionIn.model_fields[field].description or ""
+
+
 class CollectionOut(PassthroughModel):
     """A curated row definition."""
 
@@ -237,7 +243,7 @@ class CollectionOut(PassthroughModel):
     min_rating: float | None
     cold_start: str | None = Field(
         json_schema_extra={"enum": [*sorted(COLD_STARTS), None]},
-        description="What this row does for someone with too little watch history; null inherits the global setting.",
+        description=_row_field_text("cold_start"),
     )
     seed_window: int
     req_min_rating: float | None
@@ -256,69 +262,38 @@ class CollectionOut(PassthroughModel):
     # Required, not defaulted (see `closed_set_out`): every one of these comes from `serialize_row`,
     # and a default would let a handler that stopped sending it INVENT the key instead of failing.
     req_sonarr_monitor: str | None = Field(
-        description=(
-            "How much of a show Sonarr monitors for this row's requests "
-            "(Sonarr's Add Series 'Monitor' choice); null inherits the global requests.sonarr.monitor."
-        ),
+        description=_row_field_text("req_sonarr_monitor"),
         json_schema_extra={"enum": [*SONARR_MONITOR_MODES, None]},
     )
     req_season_count: int | None = Field(
-        description=(
-            "How many seasons 'firstSeason'/'lastSeason' take for this row's requests; "
-            "null inherits the global requests.season_count."
-        ),
+        description=_row_field_text("req_season_count"),
         ge=MIN_SEASON_COUNT,
         le=MAX_SEASON_COUNT,
     )
     req_language_mode: str | None = Field(
-        description=(
-            "How this row treats a title's original language when requesting: 'any' (one bar for "
-            "everything), 'prefer' (other languages need a higher rating to auto-send), or 'only' "
-            "(never request another language); null inherits the global requests.language_mode."
-        ),
+        description=_row_field_text("req_language_mode"),
         json_schema_extra={"enum": [*LANGUAGE_MODES, None]},
     )
-    req_preferred_languages: list[str] | None = Field(
-        description=(
-            "ISO 639-1 codes this row treats as preferred; null inherits the global "
-            "requests.preferred_languages. An empty list is a row that cleared its languages."
-        )
-    )
-    req_skip_library_keys: list[str] | None = Field(
-        description=(
-            "Keys of this row's libraries it does not request titles for; null or empty requests for "
-            "all of them. A library added to Plex later is on by default."
-        )
-    )
-    req_min_rating_other: float | None = Field(
-        description=(
-            "Rating another language must reach for this row to auto-send it. Null uses the global "
-            "requests.min_rating_other. If that is also unset, the row uses its own req_min_rating "
-            "plus 1.5."
-        )
-    )
+    req_preferred_languages: list[str] | None = Field(description=_row_field_text("req_preferred_languages"))
+    req_skip_library_keys: list[str] | None = Field(description=_row_field_text("req_skip_library_keys"))
+    req_min_rating_other: float | None = Field(description=_row_field_text("req_min_rating_other"))
     req_auto_user_tag: bool | None = Field(
-        description=(
-            "Tag this row's Sonarr/Radarr requests with the wanting person's slug; "
-            "null inherits the global requests.auto_user_tag."
-        ),
+        description=_row_field_text("req_auto_user_tag"),
     )
     pick_order: str = closed_set_out(ORDERS, "How the delivered collection is ordered.")
     sorted_by: str = closed_set_out(SORTERS, "Who sorts the delivered row: Shortlist or Plex.")
     placement: str = closed_set_out(PLACEMENTS, "Where the owner's own collection appears.")
     placement_friends: str = closed_set_out(PLACEMENTS, "Where each friend's own collection appears.")
-    show_days: list[int] = Field(
-        description="Days this row appears, as ISO weekdays (1=Monday .. 7=Sunday). Empty means every day."
-    )
+    show_days: list[int] = Field(description=_row_field_text("show_days"))
     shown_today: bool = Field(
         description=(
             "Whether this row is on its surfaces today, judged on the server's clock. That is the "
             "clock the midnight schedule and Plex follow, not your browser's."
         )
     )
-    seasons: list[str] = Field(description="Seasons this row follows, in calendar order. Empty means not seasonal.")
-    season_lead_days: int = Field(description="How many days before each season's day the row starts showing.")
-    season_after_days: int = Field(description="How many days after each season's day the row stays up.")
+    seasons: list[str] = Field(description=_row_field_text("seasons"))
+    season_lead_days: int = Field(description=_row_field_text("season_lead_days"))
+    season_after_days: int = Field(description=_row_field_text("season_after_days"))
     season_status: SeasonStatusOut | None = Field(
         description="Where the row is in its calendar today; null for a row that follows no season."
     )
@@ -692,8 +667,7 @@ async def update_collection(
                 template_before, template_after = previous, new_template
         merged_min_year = body.min_year if "min_year" in sent else collection.min_year
         merged_max_year = body.max_year if "max_year" in sent else collection.max_year
-        if merged_min_year is not None and merged_max_year is not None and merged_min_year > merged_max_year:
-            raise HTTPException(status_code=422, detail="The earliest year can't be later than the latest year.")
+        refuse_reversed_years(merged_min_year, merged_max_year)
         # Checked against the MERGED row, never the request body — see `validate_pairing`.
         validate_pairing(
             rewatch=body.rewatch if "rewatch" in sent else bool(collection.rewatch),
@@ -1197,9 +1171,6 @@ class RegenerateRequest(StrictRequestModel):
     user_id: int
 
 
-_HISTORY_SHOWN = 6
-
-
 def _ai_row(session, collection_id: int) -> Collection:
     """The row, or 404 when it is not an AI row: only those have a theme to rotate."""
     collection = _require_collection(session, collection_id)
@@ -1221,7 +1192,7 @@ def _theme_ref(row, themes: dict[int, Theme]) -> dict:
 def _shown_history(session, collection_id: int, user_ids: list[int]) -> dict[int, list]:
     """Each person's newest history entries of every state, newest first: all the rotation view shows.
 
-    One query, cut in SQL: history grows by a row per person per theme period and is never pruned.
+    One query, cut in SQL: history grows by a row per person per theme period.
     """
     newest_first = (ThemeHistory.started_at.desc(), ThemeHistory.id.desc())
     ranked = (
@@ -1237,7 +1208,7 @@ def _shown_history(session, collection_id: int, user_ids: list[int]) -> dict[int
     query = (
         select(ThemeHistory)
         .join(ranked, ranked.c.id == ThemeHistory.id)
-        .where(ranked.c.age <= _HISTORY_SHOWN)
+        .where(ranked.c.age <= THEMES_REMEMBERED)
         .order_by(*newest_first)
     )
     by_person: dict[int, list] = {}

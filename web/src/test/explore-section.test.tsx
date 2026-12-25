@@ -9,6 +9,7 @@ import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import { blankInput } from "@/lib/collections";
 import type { Collection, CollectionInput, ThemePreview, ThemeRotation } from "@/lib/types";
+import { fullCollection } from "@/test/collection-builders";
 
 const api = vi.hoisted(() => ({
   getThemeRotation: vi.fn(),
@@ -49,7 +50,7 @@ function rotation(patch: Partial<ThemeRotation["targets"][number]> = {}): ThemeR
 }
 
 function savedRow(patch: Partial<Collection> = {}): Collection {
-  return { id: 9, theme_id: 1, theme_mode: "explore", ai_paused: false, ...patch } as unknown as Collection;
+  return fullCollection({ id: 9, theme_id: 1, theme_mode: "explore", ...patch });
 }
 
 function preview(): ThemePreview {

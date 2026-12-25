@@ -32,7 +32,8 @@ account's filter is written the moment it is seen; runs and jobs stay separate.
 - Rows are delivered unpromoted, filters are merged, then rows are promoted. A run killed part way leaves its new rows
   off every Home, but a person's first row can be seen in the Collections tab until an exclude for it lands.
 - On boot, an interrupted run is marked aborted and one `privacy.sync` is queued to write those excludes. A scheduled
-  run also gets one `resume` run, for only the people it never reached (`missed_by_restart`). The boot `privacy.sync`
+  run also gets one `resume` run, for only the people it never reached (`missed_by_restart`), unless the owner had
+  cancelled it; shared rows are not resumed. The boot `privacy.sync`
   runs to its end before the resume run starts; a failed pass stays queued and the run is resumed anyway. A resumed run is never
   resumed again, or a crash loop would re-curate the whole server each time.
 - `converge_phase` runs after promotion, over the Shortlist collections promotion did not reach. The owner has no share

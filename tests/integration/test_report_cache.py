@@ -14,8 +14,6 @@ from shortlist.server.services import jobs, report_cache, report_service, run_pe
 from shortlist.server.services.watch_stream import STREAM_CONNECTED_KEY, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import SettingsStore
 
-pytestmark = pytest.mark.integration
-
 
 @pytest.fixture
 def computes(monkeypatch) -> list[str]:

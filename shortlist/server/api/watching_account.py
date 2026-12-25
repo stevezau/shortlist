@@ -18,13 +18,12 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import or_
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.models import UserType
 from shortlist.server.api.offload import off_loop
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import Job, User, WatchStateSnapshot, iso_utc
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
-from shortlist.server.services.watching_account import TransferReport, candidate_home_users
+from shortlist.server.services.watching_account import TransferReport, candidate_home_users, target_refusal
 
 router = APIRouter(prefix="/watching-account", tags=["watching-account"], dependencies=[Depends(require_owner)])
 
@@ -212,14 +211,9 @@ async def transfer(body: TransferIn, request: Request) -> dict | JSONResponse:
             raise HTTPException(status_code=404, detail="that watching account is not a known user")
         if target.id == source_id:
             raise HTTPException(status_code=400, detail="cannot transfer a watch history onto the same account")
-        if UserType(target.user_type) is not UserType.MANAGED:
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    "A watching account must be one of your own Plex Home users. "
-                    f"{target.username!r} is a {target.user_type} account"
-                ),
-            )
+        refusal = target_refusal(session, target)
+        if refusal:
+            raise HTTPException(status_code=400, detail=refusal)
 
     return await _via_job(
         state,
@@ -266,7 +260,8 @@ async def _via_job(state, kind: str, payload: dict) -> dict | JSONResponse:
     failure (and from a proxy's own 503); a preview has nobody left to read the plan once this request ends.
 
     Errors surface as the job's `error`, which is already redacted (rule 9) — a plex.tv failure can
-    carry a tokened URL, and this is the response body.
+    carry a tokened URL, and this is the response body. The exception class the queue files it under is
+    dropped: it is for the Jobs page and the log, not for the person reading the message.
     """
     from shortlist.server.services.jobs import run_now
 
@@ -275,7 +270,8 @@ async def _via_job(state, kind: str, payload: dict) -> dict | JSONResponse:
     # attempts are exhausted. Both must surface the error: reporting a mid-retry failure as
     # "queued, it'll finish" told the caller nothing was wrong while the cause sat in `job.error`.
     if job.error:
-        raise HTTPException(status_code=502, detail=redact(job.error))
+        _, _, message = job.error.partition(": ")
+        raise HTTPException(status_code=502, detail=redact(message or job.error))
     if job.status != "done":
         # Genuinely just waiting — queued behind a run holding the Plex lock. The work is
         # committed and the worker will finish it; the caller simply has no report yet.

@@ -55,7 +55,7 @@ def test_real_parser_listener_and_shared_credit_use_canonical_owner(sessions, pl
     with sessions() as session:
         session.add_all(
             [
-                Server(machine_id="linked-machine", url="http://pms:32400", token_enc="unused", owner_account_id=99),
+                Server(machine_id="linked-machine", url="http://pms:32400", owner_account_id=99),
                 User(id=7, plex_account_id=99, username="owner", slug="owner", user_type="owner", enabled=False),
                 Collection(slug="shared", name="Shared", build="shared", enabled=True),
                 Delivery(collection_slug="shared", user_slug="shared_shared", library_key="1", rating_key=700),
@@ -138,7 +138,6 @@ def test_listener_refuses_unproven_owner_but_still_resolves_other_users(
                 Server(
                     machine_id=stored_machine,
                     url="http://pms:32400",
-                    token_enc="unused",
                     owner_account_id=owner_account_id,
                 )
             )
@@ -172,7 +171,7 @@ def _history_rows(sessions, *, personal=True):
     with sessions() as session:
         session.add_all(
             [
-                Server(machine_id="linked-machine", url="http://pms:32400", token_enc="unused", owner_account_id=99),
+                Server(machine_id="linked-machine", url="http://pms:32400", owner_account_id=99),
                 User(id=7, plex_account_id=99, username="owner", slug="owner", enabled=personal),
                 Collection(slug="shared", name="Shared", build="shared", enabled=True),
                 Delivery(collection_slug="shared", user_slug="shared_shared", library_key="1", rating_key=700),

@@ -21,9 +21,6 @@ from shortlist.server.settings_store import REDACTED_PLACEHOLDER, SettingsStore
 from tests.conftest import plextv_user
 from tests.integration.api_events_support import assert_declared
 
-pytestmark = pytest.mark.integration
-
-
 _HUB_IDS = iter(range(500, 999))
 
 
@@ -974,10 +971,7 @@ class TestARestoreIsAppliedByTheRestartItAsksFor:
                             Server(
                                 machine_id="m1",
                                 url="http://pms:32400",
-                                token_enc="x",
                                 owner_account_id=555000001,
-                                plex_pass=True,
-                                capabilities={},
                             )
                         )
                         session.commit()

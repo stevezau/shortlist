@@ -6,8 +6,6 @@ import json
 import threading
 from copy import deepcopy
 
-import pytest
-
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES
 from shortlist.server.db.models import Collection, Event, RequestCandidate, Run, RunSharedRow, RunUser
@@ -18,8 +16,6 @@ from tests.integration.assistant_wire_support import (
     _wire_app,
 )
 
-pytestmark = pytest.mark.integration
-
 
 def test_sdk_cancellation_stops_an_actually_running_engine_and_releases_the_writer(tmp_path, monkeypatch):
     from shortlist.server.services import run_service
@@ -29,11 +25,11 @@ def test_sdk_cancellation_stops_an_actually_running_engine_and_releases_the_writ
     original_engine_run = run_service.engine_run
     observed = []
 
-    def gated_engine(ctx, profiles):
+    def gated_engine(ctx, profiles, **kwargs):
         entered.set()
         assert release.wait(30), "test did not release the real engine"
         observed.append(ctx.cancelled())
-        return original_engine_run(ctx, profiles)
+        return original_engine_run(ctx, profiles, **kwargs)
 
     monkeypatch.setattr(run_service, "engine_run", gated_engine)
     with _wire_app(tmp_path, monkeypatch) as (wire, app, state):
