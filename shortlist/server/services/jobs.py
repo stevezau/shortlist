@@ -1511,6 +1511,7 @@ def _promotion_of(state, slug: str) -> tuple[UserProfile, dict, dict] | None:
     """
     from shortlist.engine.pipeline import identity_map
     from shortlist.server.db.models import Delivery, User
+    from shortlist.server.services.context_builder import ContextBuilder
     from shortlist.server.services.pick_history import latest_delivered
     from shortlist.server.services.user_profiles import user_profile
 
@@ -1528,6 +1529,8 @@ def _promotion_of(state, slug: str) -> tuple[UserProfile, dict, dict] | None:
             # every one of this person's collections falls to `_promote_one`'s no-spec branch and lands
             # on a surface their row's placement may have switched off.
             row_name_template=(user.prefs or {}).get("row_name_tpl"),
+            # A muted row's collections stay on Plex until its removal job has run.
+            row_overrides=ContextBuilder.row_overrides(session).get(user.id, {}),
         )
         # {(library, delivered title) -> row slug} from what real runs delivered — the same map
         # `_promote_phase` passes. It is the only way to place a `{top_seed}` row with no ledger key: its
@@ -1565,11 +1568,11 @@ def _promotion_of(state, slug: str) -> tuple[UserProfile, dict, dict] | None:
 def _promote_delivered(ctx, person: tuple[UserProfile, dict, dict], into: set[int]) -> None:
     """Promote one person's delivered rows (`_promotion_of`). The caller has merged every share filter.
 
-    A row hidden today is left alone, not shown: an unidentifiable `{top_seed}` collection might be that
-    row, exactly as `_promote_phase` decides it. It stays hidden until its next delivery writes the ledger
-    key that identifies it. Over-showing is the one this cannot risk.
+    A collection no row can be matched to is left alone, not shown: it may belong to a row that was switched
+    off and is waiting for its removal job, or to a `{top_seed}` row hidden today. It stays as it is until its
+    next delivery writes the ledger key that identifies it. Over-showing is the one this cannot risk.
     """
-    from shortlist.engine.pipeline import any_row_hidden_today, built_seasons, promote_user_rows
+    from shortlist.engine.pipeline import built_seasons, promote_user_rows
 
     profile, placements, keys = person
     promote_user_rows(
@@ -1578,7 +1581,7 @@ def _promote_delivered(ctx, person: tuple[UserProfile, dict, dict], into: set[in
         placements,
         placement_keys=keys,
         into=into,
-        skip_unmatched=any_row_hidden_today(ctx.config),
+        skip_unmatched=True,
         built_for=built_seasons(ctx),
     )
 
