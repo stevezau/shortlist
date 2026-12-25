@@ -42,8 +42,11 @@
       "description-and-sort-order": "/guides/rows/placement/#description-and-sort-order",
       "seasonal-rows": "/guides/rows/seasonal/",
       "your-requests-rows": "/guides/requests/#your-requests-rows",
-      "requests-on-a-row": "/guides/requests/#requests-on-a-row",
+      "requests-on-a-row": "/guides/requests/#different-settings-per-row",
       "development-preview-editor-navigation": "/guides/rows/#editing-a-row",
+    },
+    "/guides/requests/": {
+      "requests-on-a-row": "/guides/requests/#different-settings-per-row",
     },
     "/guides/interface/": {
       "keeping-the-list-current": "/guides/people-and-sharing/#keeping-the-list-current",

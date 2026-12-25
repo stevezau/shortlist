@@ -345,10 +345,6 @@ that wanted it.
 
 Shared rows never request titles.
 
-## Requests on a row
-
-The per-row request settings are described in [Different settings per row](#different-settings-per-row).
-
 ## Your requests rows
 
 Choose **Your requests** as a row's kind, or start from the _Your requests_ template. Each person gets

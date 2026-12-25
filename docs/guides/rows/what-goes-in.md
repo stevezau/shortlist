@@ -81,7 +81,7 @@ under **When their finished titles run out**: **Recent watches to match**, **Sou
 **Recent releases**, plus **Take turns between their last [N] watches** while the watch count is 1 or
 2. **Already-watched titles** and **Only series they haven't started** don't apply to this kind and
 don't show. A fill-up title can still be requested if your library doesn't have it. See
-[Requests on a row](../requests.md#requests-on-a-row).
+[Different settings per row](../requests.md#different-settings-per-row).
 
 ## A row in more than one library
 

@@ -965,7 +965,7 @@ under **When their finished titles run out**: **Recent watches to match**, **Sou
 **Recent releases**, plus **Take turns between their last [N] watches** while the watch count is 1 or
 2. **Already-watched titles** and **Only series they haven't started** don't apply to this kind and
 don't show. A fill-up title can still be requested if your library doesn't have it. See
-[Requests on a row](https://shortlistapp.dev/guides/requests/#requests-on-a-row).
+[Different settings per row](https://shortlistapp.dev/guides/requests/#different-settings-per-row).
 
 ## A row in more than one library
 
@@ -2263,10 +2263,6 @@ that wanted it.
 ### Shared rows
 
 Shared rows never request titles.
-
-## Requests on a row
-
-The per-row request settings are described in [Different settings per row](#different-settings-per-row).
 
 ## Your requests rows
 
