@@ -36,7 +36,6 @@ from shortlist.engine.models import (
     VerificationCleared,
     WriteEvent,
 )
-from shortlist.engine.requests import QUEUE_REASON_PREFIXES
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.assistant_models import AssistantOperation
 from shortlist.server.db.models import (
@@ -161,18 +160,6 @@ def _why_json(why) -> list[dict]:
     return [{"user": w.user, "row": w.row, "seed": w.seed, "source": w.source, "row_slug": w.row_slug} for w in why]
 
 
-def _is_failure_detail(detail: str | None) -> bool:
-    """Whether a detail describes a send that was ATTEMPTED and failed, rather than a threshold reason
-    for one that was never attempted.
-
-    The queue reasons are settings-derived and finite (`engine/requests.py`); anything else came from
-    an exception while actually talking to Radarr/Sonarr, and is the fact worth keeping.
-    """
-    if not detail:
-        return False
-    return not detail.startswith(QUEUE_REASON_PREFIXES)
-
-
 def _refresh_pending(row: RequestCandidate, m) -> None:
     """Update a still-pending inbox row with what this run now knows about the title."""
     row.title = m.title
@@ -199,8 +186,8 @@ def _refresh_pending(row: RequestCandidate, m) -> None:
     # `m.detail or row.detail` would overwrite yesterday's REAL failure ("Sonarr returned HTTP 503")
     # with today's threshold note — erasing the only record that Sonarr was broken. A failure detail
     # is the more important fact, so it survives until a send actually succeeds.
-    if m.detail and (not _is_failure_detail(row.detail) or _is_failure_detail(m.detail)):
-        row.detail = m.detail
+    if m.detail and (m.send_failed or not row.send_failed):
+        row.detail, row.send_failed = m.detail, m.send_failed
     row.excluded = m.excluded  # refresh the exclusion flag each run (a removed exclusion clears it)
 
 
@@ -223,6 +210,7 @@ def _candidate_row(m, run_id: int, *, status: str) -> RequestCandidate:
         why=_why_json(m.why),
         status=status,
         detail=m.detail,  # why it is not here yet: a threshold, or a real send failure
+        send_failed=m.send_failed,
         excluded=m.excluded,  # on a Sonarr/Radarr exclusion list — flagged in the inbox
         arr_slug=m.arr_slug,  # set for auto-sent titles, so the inbox deep-links to the arr page
         row_slug=_row_slug(m),
@@ -1906,7 +1894,7 @@ def persist_request_queue(session: Session, run_id: int, report) -> int:
             new_row = _candidate_row(m, run_id, status="sent")
             new_row.sent_at = datetime.now(UTC)
             if outcome is not None:
-                new_row.detail = outcome.detail
+                new_row.detail, new_row.send_failed = outcome.detail, outcome.send_failed
             existing[key] = new_row  # same barrier as the queued pass above
             session.add(new_row)
         else:
@@ -1916,7 +1904,7 @@ def persist_request_queue(session: Session, run_id: int, report) -> int:
                 row.sent_at = datetime.now(UTC)
             row.status = "sent"
             if outcome is not None:
-                row.detail = outcome.detail
+                row.detail, row.send_failed = outcome.detail, outcome.send_failed
             if m.arr_slug:  # keep an existing slug if this pass somehow didn't resolve one
                 row.arr_slug = m.arr_slug
             waiting.discard(key)

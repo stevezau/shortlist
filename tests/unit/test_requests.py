@@ -1915,7 +1915,7 @@ class TestOverseerrTarget:
         [held] = report.queued
         assert held.tmdb_id == 604
         assert held.detail.startswith("the run was stopped")
-        assert held.detail.startswith(requests_mod.QUEUE_REASON_PREFIXES)
+        assert not held.send_failed
 
     def test_a_resolved_target_settles_the_route_on_its_own(self):
         """The inverse state is nonsense, so it is made unreachable rather than merely avoided: an

@@ -1077,6 +1077,8 @@ class RequestCandidate(Base):
     why: Mapped[list] = mapped_column(JSON, default=list)
     status: Mapped[str] = mapped_column(String(16), default="pending", index=True)  # pending | sent | rejected
     detail: Mapped[str] = mapped_column(String(512), default="")  # send outcome, or why it's queued
+    # `detail` is a send that was attempted and failed, not a note on why nothing was sent: a note never replaces it.
+    send_failed: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"))
     # The arr's titleSlug, captured when the title is sent, so the inbox deep-links straight to its
     # Sonarr/Radarr page (Sonarr has only `/series/<slug>`, no id URL). None for titles queued/sent
     # before this was recorded — the inbox falls back to the arr's home page for those — and always

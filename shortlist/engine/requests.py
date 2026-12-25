@@ -49,7 +49,7 @@ from shortlist.engine.models import (
     TitleKey,
 )
 from shortlist.engine.request_alloc import allocate
-from shortlist.engine.request_holds import HOLD_REASON_PREFIX, held_detail, hold_reason
+from shortlist.engine.request_holds import held_detail, hold_reason
 from shortlist.engine.show_seasons import tmdb_request_seasons, tmdb_season_airing
 
 AcquisitionGuard = Callable[
@@ -215,43 +215,6 @@ def accumulate(
             for reason in reasons:
                 if reason not in existing.why:
                     existing.why.append(reason)
-
-
-# The leading words of every reason a QUALIFYING title can be held back from auto-send. Exported
-# because `run_persistence._is_failure_detail` classifies a stored `detail` by them: anything not
-# starting with one of these is a send that was attempted and failed, and a real failure must outlive
-# a note about why nothing was sent. Reword a reason below and this moves with it —
-# restating the strings in the classifier is what would let them drift apart silently.
-QUEUE_REASON_PREFIXES = (
-    "auto-send is off",
-    "this row's own limit",
-    "on an Arr exclusion list",
-    "on the blocklist",  # the same fact, on the *seerr route
-    HOLD_REASON_PREFIX,
-    "Radarr isn't fully set up",
-    "Sonarr isn't fully set up",
-    "Overseerr isn't connected",
-    "no TheTVDB id",
-    "not possible through Overseerr",
-    "refused when last sent",
-    # Held back at the send, before anything went to the app.
-    "couldn't reach TMDB to look up",
-    "Couldn't read this show's season list",
-    "Overseerr can't take",
-    "TMDB lists no seasons",
-    "Nothing was sent",
-    "the run was stopped",
-    "wanted by fewer than",
-    "rated below",
-    "rating below",
-    "over your per-run limit",
-    # Reworded since, but still the opening of notes already stored in the database.
-    "demand below",
-    "max_per_run",
-)
-# "rating below" covers the other-language reason ("rating below the bar for other languages (8.5)"), and
-# the notes stored before the rating reason was reworded. It is a threshold note, not a failure, and must
-# classify as one.
 
 
 # Sonarr's "how much of a show" modes that an Overseerr request, which takes only a season list, cannot express.
@@ -490,7 +453,7 @@ def _auto_eligible(
         elif m.excluded:
             # Named for the route: the Arrs call it an import-exclusion list and a *seerr calls it a
             # blocklist, and a reason line that names the wrong one sends the owner to the wrong app
-            # to undo it. Both spellings are in QUEUE_REASON_PREFIXES.
+            # to undo it.
             reason = "on the blocklist" if cfg.target == "overseerr" else "on an Arr exclusion list"
         elif hold := (holds or {}).get(m.key):
             reason = held_detail(hold)
@@ -754,22 +717,22 @@ def _queue_failed(claims: list[tuple[str, MissingTitle]], report: RequestReport)
     Otherwise it is in neither ``sent`` nor ``queued`` and retries unseen every run. The other skips
     (already in the app, no TVDB id) are settled facts and would only be noise.
     """
-    fail_detail = {o.key: o.detail for o in report.outcomes if o.status in ("error", *_REQUEUED_SKIPS)}
-    # Every queued copy of a key takes the failure text: `_dedupe_queued` keeps one of them and does not
-    # merge `detail`, and a threshold note left on the keeper would read as "not a failed send".
+    failed = {o.key: o for o in report.outcomes if o.status in ("error", *_REQUEUED_SKIPS)}
+    # Every queued copy of a key takes the failure: `_dedupe_queued` keeps one of them and does not merge
+    # `detail`, so a threshold note left on the keeper would hide it.
     queued_by_key: dict[TitleKey, list[MissingTitle]] = {}
     for queued in report.queued:
         queued_by_key.setdefault(queued.key, []).append(queued)
     for _, m in claims:
         key = m.key
-        if key not in fail_detail:
+        if key not in failed:
             continue
         copies = queued_by_key.get(key)
         if copies is None:
             copies = [m]
             report.queued.append(m)
         for copy in copies:
-            copy.detail = fail_detail[key]
+            copy.detail, copy.send_failed = failed[key].detail, failed[key].send_failed
 
 
 def _merge_across_rows(gated: list[tuple[str, RequestConfig, list[MissingTitle]]]) -> None:
@@ -898,7 +861,9 @@ class RequestBatch:
     clocks: dict[str, list[float]] = field(default_factory=dict)
 
 
-def _outcome(title: MissingTitle, status: RequestStatus, detail: str, slug: str | None = None) -> RequestOutcome:
+def _outcome(
+    title: MissingTitle, status: RequestStatus, detail: str, slug: str | None = None, *, send_failed: bool = False
+) -> RequestOutcome:
     """What happened to one title's send."""
     return RequestOutcome(
         tmdb_id=title.tmdb_id,
@@ -907,6 +872,7 @@ def _outcome(title: MissingTitle, status: RequestStatus, detail: str, slug: str 
         status=status,
         detail=detail,
         arr_slug=slug,
+        send_failed=send_failed,
     )
 
 
@@ -1486,8 +1452,11 @@ def _request_one_seerr(
     except SeerrError as e:
         # A request failing is a footnote, never a run failure — the *seerr is optional plumbing.
         logger.warning("request for {!r} failed: {}", title.title, e)
-        status = {SeerrNotSentError: "skipped_not_sent", SeerrRefusedError: "skipped_refused"}.get(type(e), "error")
-        detail, slug = str(e), None
+        statuses: dict[type[SeerrError], RequestStatus] = {
+            SeerrNotSentError: "skipped_not_sent",
+            SeerrRefusedError: "skipped_refused",
+        }
+        return _outcome(title, statuses.get(type(e), "error"), str(e), send_failed=True)
     return _outcome(title, status, detail, slug)
 
 
@@ -1547,7 +1516,7 @@ def _request_one(
         return _outcome(title, status, detail, slug)
     except ArrNotSentError as e:
         logger.warning("request for {!r} failed before anything was sent: {}", title.title, e)
-        return _outcome(title, "skipped_not_sent", str(e))
+        return _outcome(title, "skipped_not_sent", str(e), send_failed=True)
     except ArrRefusedError as e:
         logger.warning("request for {!r} was refused: {}", title.title, e)
         return _outcome(title, "skipped_refused", str(e))
