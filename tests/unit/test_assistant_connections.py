@@ -3,7 +3,6 @@
 # ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 
 from dataclasses import replace
-from types import SimpleNamespace
 
 import pytest
 
@@ -12,6 +11,7 @@ from shortlist.server.assistant_auth import AuthorizationDenied, Capability
 from shortlist.server.assistant_auth.models import AssistantGrant
 from shortlist.server.db.models import CacheRow, Setting
 from shortlist.server.services.connection_checks import READ_ONLY_PROBES
+from shortlist.server.settings_store import SettingsStore
 from tests.unit.assistant_connections_support import connections, principal  # noqa: F401
 
 
@@ -95,10 +95,12 @@ def test_check_enforces_destination_and_never_returns_provider_error(connections
         session.add(Setting(key="tmdb.apikey", value={"v": "private-key"}))
         session.commit()
     connections.state.secrets = None
-    monkeypatch.setattr(
-        "shortlist.server.assistant.connections.SettingsStore",
-        lambda *args: SimpleNamespace(get=lambda key: "private-key"),
-    )
+
+    class Store(SettingsStore):
+        def get(self, key):
+            return "private-key"
+
+    monkeypatch.setattr("shortlist.server.assistant.connections.SettingsStore", Store)
     with pytest.raises(AuthorizationDenied):
         connections.check(principal, "tmdb")
     permitted = replace(
@@ -142,13 +144,10 @@ def test_probe_starts_real_snapshot_before_decryption_and_rechecks_revocation(co
     statements.clear()
     calls = []
 
-    class Store:
-        def __init__(self, session, _secrets):
-            self.session = session
-
+    class Store(SettingsStore):
         def get(self, key):
             assert statements[0].strip().upper() == "BEGIN"
-            assert self.session.connection().connection.driver_connection.in_transaction
+            assert self._session.connection().connection.driver_connection.in_transaction
             calls.append("decrypted")
             return "private-key"
 
