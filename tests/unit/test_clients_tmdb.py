@@ -8,6 +8,7 @@ import httpx
 import pytest
 import respx
 
+from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.tautulli import TautulliClient
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.clients.trakt import TraktClient, TraktError
@@ -53,7 +54,7 @@ class TestTmdbClient:
         route = respx.get("https://api.themoviedb.org/3/discover/movie").mock(
             return_value=httpx.Response(200, json={"results": [{"id": 7}, {"id": 8}]})
         )
-        results = TmdbClient("k").discover(MediaType.MOVIE, [18, 28], min_votes=200)
+        results = TmdbClient("k").discover(MediaType.MOVIE, [18, 28])
         assert [r["id"] for r in results] == [7, 8]
         # The genre/sort/vote filters must reach TMDB (they're the whole point of discover).
         params = route.calls.last.request.url.params
@@ -510,6 +511,68 @@ class TestTmdbClient:
         assert sorted(requested) == list(range(1, 35))
         if workers == 1:
             assert requested == list(range(1, 35)), "one at a time, in order"
+
+
+class TestMediaTypeAsAPlainString:
+    """`MediaType` is a StrEnum and the API layer hands plain strings on, so "movie" must mean the movie index."""
+
+    @respx.mock
+    def test_a_plain_movie_string_searches_the_movie_index(self):
+        movie = respx.get("https://api.themoviedb.org/3/search/movie").mock(
+            return_value=httpx.Response(200, json={"results": [{"id": 438631, "title": "Dune"}]})
+        )
+        assert TmdbClient("k").search("Dune", "movie")["id"] == 438631
+        assert movie.call_count == 1
+
+    def test_an_unknown_media_type_raises_rather_than_reading_the_tv_index(self):
+        with pytest.raises(KeyError):
+            TmdbClient("k").search("Dune", "film")
+
+
+class TestOneDetailReadPerTitle:
+    @respx.mock
+    def test_details_poster_and_synopsis_share_one_request(self):
+        route = respx.get("https://api.themoviedb.org/3/movie/603").mock(
+            return_value=httpx.Response(200, json={"id": 603, "poster_path": "/matrix.jpg", "overview": "Neo."})
+        )
+        client = TmdbClient("k", cache=_MemoryCache())
+
+        client.details(603, MediaType.MOVIE)
+
+        assert client.poster_path(603, MediaType.MOVIE) == "/matrix.jpg"
+        assert client.overview(603, MediaType.MOVIE) == "Neo."
+        assert route.call_count == 1
+
+
+class TestAnUnusableReplyNamesTheService:
+    """A dropped connection or a proxy's page raises the client's own error, in words the owner can act on."""
+
+    CLIENTS = (
+        pytest.param(lambda: TmdbClient("k").ping(), "TMDB", id="tmdb"),
+        pytest.param(lambda: TautulliClient("http://taut.test", "k").ping(), "Tautulli", id="tautulli"),
+        pytest.param(lambda: TraktClient("cid").ping(), "Trakt", id="trakt"),
+    )
+
+    @respx.mock
+    @pytest.mark.parametrize("call,app", CLIENTS)
+    def test_a_proxy_page(self, call, app):
+        respx.get().mock(return_value=httpx.Response(200, text="<html>sign in</html>"))
+        with pytest.raises(RuntimeError, match=f"{app} returned a non-JSON body"):
+            call()
+
+    @respx.mock
+    @pytest.mark.parametrize("call,app", CLIENTS)
+    def test_nothing_answering(self, call, app, monkeypatch):
+        monkeypatch.setattr(http_retry.time, "sleep", lambda _seconds: None)
+        respx.get().mock(side_effect=httpx.ConnectError("down"))
+        with pytest.raises(RuntimeError, match=rf"{app} unreachable \(ConnectError\)"):
+            call()
+
+    @respx.mock
+    def test_a_tautulli_reply_of_the_wrong_shape(self):
+        respx.get().mock(return_value=httpx.Response(200, json={"status": "ok"}))
+        with pytest.raises(RuntimeError, match="Tautulli sent an unexpected reply"):
+            TautulliClient("http://taut.test", "k").friendly_names()
 
 
 class TestRemovedOmdbClient:

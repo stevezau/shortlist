@@ -242,6 +242,24 @@ def _send(
     raise AssertionError("unreachable: the loop always returns or raises")  # pragma: no cover
 
 
+def get_reply(url: str, *, app: str, error: type[Exception], **kwargs) -> httpx.Response:
+    """``get``, with a connection that failed raised as the client's own ``error``. The caller judges the status."""
+    try:
+        return get(url, **kwargs)
+    except httpx.HTTPError as e:
+        # The type only: str(error) can embed the request URL, api_key and all (plex-safety rule 9).
+        raise error(f"{app} unreachable ({type(e).__name__})") from e
+
+
+def json_body(response: httpx.Response, *, app: str, error: type[Exception]) -> object:
+    """The reply parsed as JSON. A proxy's or sign-in page raises the client's own ``error``, saying so."""
+    try:
+        return response.json()
+    except ValueError as e:
+        # "Expecting value: line 1" sends people to the wrong place entirely.
+        raise error(f"{app} returned a non-JSON body. Check the URL and any proxy") from e
+
+
 def jittered(delay: float) -> float:
     """A delay spread by ±20%, for any retry loop that does its own backoff.
 

@@ -10,6 +10,10 @@ from __future__ import annotations
 from shortlist.engine.clients import http_retry
 
 
+class TautulliError(RuntimeError):
+    """A Tautulli call failed (connection, status, or an unusable reply). Never carries the API key."""
+
+
 class TautulliClient:
     def __init__(
         self,
@@ -24,23 +28,25 @@ class TautulliClient:
         self._api_key = api_key
         self._timeout = timeout
 
-    def _cmd(self, cmd: str, **params) -> dict | list:
-        # Returns the response `data`, whose shape is per-command: get_users → list of user dicts.
-        # Some Tautulli commands (get_history) nest ANOTHER `{data: [...], recordsFiltered: ...}`
-        # envelope under this `data` — callers must know their command's shape.
-        r = http_retry.get(
+    def _cmd(self, cmd: str) -> object:
+        r = http_retry.get_reply(
             f"{self._base_url}/api/v2",
-            params={"apikey": self._api_key, "cmd": cmd, **params},
+            app="Tautulli",
+            error=TautulliError,
+            params={"apikey": self._api_key, "cmd": cmd},
             timeout=self._timeout,
         )
         if r.status_code != 200:
             # Never raise_for_status(): its message embeds the full URL, apikey included
             # (plex-safety rule 9 — secrets never in exception messages).
-            raise RuntimeError(f"Tautulli API error HTTP {r.status_code} for cmd={cmd}")
-        payload = r.json()["response"]
+            raise TautulliError(f"Tautulli API error HTTP {r.status_code} for cmd={cmd}")
+        body = http_retry.json_body(r, app="Tautulli", error=TautulliError)
+        payload = body.get("response") if isinstance(body, dict) else None
+        if not isinstance(payload, dict):
+            raise TautulliError("Tautulli sent an unexpected reply. Check the URL and any proxy")
         if payload.get("result") != "success":
-            raise RuntimeError(f"Tautulli {cmd} failed: {payload.get('message')}")
-        return payload["data"]
+            raise TautulliError(f"Tautulli {cmd} failed: {payload.get('message')}")
+        return payload.get("data")
 
     def ping(self) -> bool:
         self._cmd("status")
@@ -53,11 +59,9 @@ class TautulliClient:
         better default row title than the Plex username — but only a DEFAULT: Shortlist's own
         nickname always wins.
         """
-        # get_users returns the user list AS the response `data` — unlike get_history, whose `data`
-        # is a {data: [...], recordsFiltered: ...} envelope. `_cmd` already unwraps `data`, so this
-        # is the list. `.get("data")` on it raises AttributeError, which sync_users swallows: nobody
-        # would get a friendly name.
-        rows = self._cmd("get_users")
+        rows = self._cmd("get_users")  # the user list is the response `data` itself
+        if not isinstance(rows, list):
+            raise TautulliError("Tautulli sent an unexpected reply to get_users")
         names: dict[int, str] = {}
         for row in rows:
             try:

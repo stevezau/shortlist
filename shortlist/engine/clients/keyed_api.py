@@ -43,12 +43,14 @@ class KeyedApiClient[Target: (ArrTarget, SeerrTarget)]:
 
     def _send_get(self, path: str, params: dict[str, object]) -> httpx.Response:
         """GET ``path`` with the transient-failure retry. The caller judges the status and the body."""
-        try:
-            response = http_retry.get(
-                f"{self._base}{path}", headers=self._headers(), params=params or None, timeout=self._timeout
-            )
-        except httpx.HTTPError as e:
-            raise self._unreachable(e) from e
+        response = http_retry.get_reply(
+            f"{self._base}{path}",
+            app=self.app_name,
+            error=self.error,
+            headers=self._headers(),
+            params=params or None,
+            timeout=self._timeout,
+        )
         return self._authenticated(response)
 
     def _send_post(self, path: str, body: dict, headers: dict[str, str]) -> httpx.Response:
@@ -61,12 +63,9 @@ class KeyedApiClient[Target: (ArrTarget, SeerrTarget)]:
                 "POST", f"{self._base}{path}", headers=headers, json=body, timeout=self._timeout
             )
         except httpx.HTTPError as e:
-            raise self._unreachable(e) from e
+            # The type only: str(error) can embed the request URL, and no target detail belongs in events.
+            raise self.error(f"{self.app_name} unreachable ({type(e).__name__})") from e
         return self._authenticated(response)
-
-    def _unreachable(self, error: httpx.HTTPError) -> RuntimeError:
-        # The type only: str(error) can embed the request URL, and no target detail belongs in events.
-        return self.error(f"{self.app_name} unreachable ({type(error).__name__})")
 
     def _authenticated(self, response: httpx.Response) -> httpx.Response:
         if response.status_code == 401:

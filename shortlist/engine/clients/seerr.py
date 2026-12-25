@@ -166,12 +166,7 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
             raise SeerrError(_FORBIDDEN.format(app=self.app_name, permission=permission), status=403)
         if r.status_code != 200:
             raise SeerrError(f"{self.app_name} GET {path} returned HTTP {r.status_code}", status=r.status_code)
-        try:
-            return r.json()
-        except ValueError as e:
-            # A 200 carrying HTML is a reverse proxy or SSO interstitial, not the app. Say which,
-            # because "expecting value: line 1" sends people to the wrong place entirely.
-            raise SeerrError(f"{self.app_name} returned a non-JSON body. Check the URL and any proxy") from e
+        return http_retry.json_body(r, app=self.app_name, error=SeerrError)
 
     def _post(self, path: str, body: dict, *, as_user: int = 0) -> None:
         """File a request, and return only when the reply confirms it was filed.
@@ -192,10 +187,7 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
             raise SeerrError(f"{self.app_name} refused the request: {http_retry.error_text(r)}")
         if r.status_code >= 300:
             raise SeerrError(f"{self.app_name} refused the request (HTTP {r.status_code}): {http_retry.error_text(r)}")
-        try:
-            reply = r.json()
-        except ValueError as e:
-            raise SeerrError(f"{self.app_name} returned a non-JSON body. Check the URL and any proxy") from e
+        reply = http_retry.json_body(r, app=self.app_name, error=SeerrError)
         if not isinstance(reply, dict) or int_or_none(reply.get("id")) is None:
             # Seerr answers 202 with only a message when there is nothing left to request.
             raise SeerrError(
