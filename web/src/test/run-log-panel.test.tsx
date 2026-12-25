@@ -114,3 +114,56 @@ describe("RunLogPanel — Follow", () => {
     expect(screen.queryByRole("button", { name: "Jump to latest" })).not.toBeInTheDocument();
   });
 });
+
+describe("RunLogPanel — who a line is about", () => {
+  const lines = [
+    entry({ seq: 0, user: "sarah_p" }),
+    entry({ seq: 1, user: "mike" }),
+    entry({ seq: 2, user: "popular-tonight" }),
+  ];
+  const names = new Map([
+    ["sarah_p", "Sarah Park"],
+    ["mike", "Zed Mike"],
+  ]);
+
+  function renderNamed() {
+    render(
+      <RunLogPanel
+        runId={5}
+        entries={lines}
+        running={false}
+        people={["mike", "popular-tonight", "sarah_p"]}
+        names={names}
+      />,
+    );
+    return within(screen.getByRole("log", { name: /Run activity log/i }));
+  }
+
+  it("shows names in the subject column and the person filter, keeping unknown subjects as sent", () => {
+    const log = renderNamed();
+
+    expect(log.getByText("Sarah Park")).toBeInTheDocument();
+    expect(log.getByText("popular-tonight")).toBeInTheDocument();
+    expect(log.queryByText("sarah_p")).not.toBeInTheDocument();
+    const filter = screen.getByRole("combobox", { name: "Filter by person" });
+    expect(within(filter).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Everyone",
+      "popular-tonight",
+      "Sarah Park",
+      "Zed Mike",
+    ]);
+  });
+
+  it("finds a person's lines by their name, and filters by them", async () => {
+    const log = renderNamed();
+
+    await userEvent.type(screen.getByRole("textbox", { name: "Search the activity log" }), "park");
+    expect(log.getByText("Sarah Park")).toBeInTheDocument();
+    expect(log.queryByText("Zed Mike")).not.toBeInTheDocument();
+
+    await userEvent.clear(screen.getByRole("textbox", { name: "Search the activity log" }));
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Filter by person" }), "mike");
+    expect(log.getByText("Zed Mike")).toBeInTheDocument();
+    expect(log.queryByText("Sarah Park")).not.toBeInTheDocument();
+  });
+});
