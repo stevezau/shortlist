@@ -12,12 +12,18 @@ All notable changes to this project are documented here. This project follows
 
 ### Changed
 
-- A Plex sign-in has to be finished in the browser that started it. ([#300](https://github.com/stevezau/shortlist/pull/300))
-- You stay signed in while you keep using Shortlist. The 14 days restart when you open it, and you sign in again about every three months. ([#289](https://github.com/stevezau/shortlist/issues/289))
+- You stay signed in while you keep using Shortlist. A sign-in used to end 14 days after you made it. Now opening Shortlist restarts the 14 days, until 90 days after you signed in, when you sign in again. ([#289](https://github.com/stevezau/shortlist/issues/289))
 
 ### Fixed
 
-- Signing in with a Plex account that doesn't own the server now shows why straight away, and how to switch accounts. ([#299](https://github.com/stevezau/shortlist/pull/299))
+- Signing in with a Plex account that doesn't own the server now shows why straight away, and how to switch accounts.
+- A share filter you edit in Plex Web while a run is in progress is no longer overwritten with its old value.
+- Unraid's Community Apps no longer reports "Template could not be read" for Shortlist.
+
+### Security
+
+- A Plex sign-in now signs in only the browser that started it, so nobody else can collect your session when you approve it. Signing in from the login page works as before. A script that starts a Plex sign-in must now send `x-shortlist-csrf: 1` and keep the cookie it gets back.
+- The image ships updated versions of Pillow, pyasn1, joserfc, certifi and opentelemetry-api, which had known vulnerabilities.
 
 ## [1.18.1] - 2026-12-14
 
