@@ -1,14 +1,12 @@
 """Durable background jobs — the queue for maintenance work that must not be lost.
 
-Before this, every maintenance action (disable cleanup, row reconciles, share-filter writes) was a
-fire-and-forget executor call: no record, no retry, nowhere an operator would see it fail. If Plex
-was down — or the container restarted mid-write — the work vanished silently. A user disabled during
-an outage kept their rows on Plex for ever, because no later run revisits a disabled user.
+A maintenance action (disable cleanup, row reconciles, share-filter writes) has to leave a record, be
+retried, and show its failure: a user disabled during a Plex outage would otherwise keep their rows for
+ever, because no later run revisits a disabled user.
 
-**Why a table and not a library.** Every brokerless Python queue was evaluated (2026-07-28) and
-rejected: Celery/RQ/arq/dramatiq/procrastinate all need Redis or Postgres, which is a deployment
-regression for a single-container self-hosted app. Huey is the only brokerless contender and its own
-documentation says it "does not guarantee at-least-once delivery... does not do acknowledgement of
+**Why a table and not a library.** Celery/RQ/arq/dramatiq/procrastinate all need Redis or Postgres,
+which is a deployment regression for a single-container self-hosted app. Huey is the only brokerless
+contender and its own documentation says it "does not guarantee at-least-once delivery... does not do acknowledgement of
 completed tasks" — a task popped when the process dies is LOST, which is the exact failure this
 exists to prevent. It also needs a second OS process. Meanwhile ``scheduler.py`` already states the
 pattern this extends: *"the runs table is the durable queue."*
@@ -121,8 +119,8 @@ class JobKind:
 
 # Every registered kind, in the order the Jobs page shows them. `manual` is a deliberate allow-list,
 # NOT `_HANDLERS.keys()`: `user.cleanup` takes a slug and DELETES that person's rows, so it must never
-# be runnable from a generic button. The four scheduled/maintenance kinds above it are all
-# converge-to-desired-state passes that are safe to press at any time.
+# be runnable from a generic button. A `manual` kind is a converge-to-desired-state pass that is safe to
+# press at any time.
 CATALOG: tuple[JobKind, ...] = (
     JobKind(
         kind="sync.users",
@@ -193,8 +191,8 @@ CATALOG: tuple[JobKind, ...] = (
             "Updates the share filter on every Plex account you share with. The filter keeps other "
             "people's rows out of sight: each account is told to ignore the label Shortlist puts on "
             "everybody else's collections."
-            "\n\nIt builds no rows, deletes nothing and does not move rows on the Recommended shelf. "
-            "It can only make your server more private."
+            "\n\nIt builds no rows and does not move rows on the Recommended shelf. It removes rows that Plex "
+            "cannot hide, and takes rows off the Home screen that should not be there."
             "\n\nRuns every 30 minutes by default. It reads the list of accounts from Plex each time, "
             "so someone you have just shared with stops seeing other people's rows within half an hour. "
             "A pass that changes nothing is not listed under Recent."
@@ -250,7 +248,7 @@ CATALOG: tuple[JobKind, ...] = (
         label="Clear out old records",
         description=(
             "Deletes Shortlist's old records so the database doesn't grow without limit: run history "
-            "older than the “Runs kept” limit in Settings → Advanced (three months by default), and "
+            "older than the “Runs kept” limit in Settings → System (three months by default), and "
             "expired saved lookups from TMDB and your libraries. Nothing on Plex changes."
             "\n\nIt never deletes the figures on your dashboard or the record of which collection "
             "belongs to whom. It also trims the change log to the “Change log kept” limit in the same "
@@ -266,7 +264,7 @@ CATALOG: tuple[JobKind, ...] = (
         schedule_setting="maintenance.prune_cron",
         trigger=(
             "Also runs after every row build. The timer covers servers whose rows have no schedule "
-            "or are paused from the Danger Zone, which have no builds to trigger it."
+            "or are paused in Settings → System → Run speed, which have no builds to trigger it."
         ),
     ),
     JobKind(
@@ -608,18 +606,10 @@ def drain_in_background(state, reason: str) -> None:
 async def queue_privacy_sync(state, reason: str) -> None:
     """Queue a share-filter pass because `reason` left a filter write owed, and drain it now.
 
-    The one entry point for "something changed and somebody's `label!=` excludes are now wrong".
-    `privacy.sync` is `engine_run(ctx, [])`: it merges every account's filter and creates, promotes
-    and delivers nothing, so it can only ever make the server MORE private (plex-safety rule 1) —
-    which is what makes it safe to fire straight from a mutation handler. It leaves shelf order alone
-    (`manage_shelf_order = False` in the job); the nightly run owns that.
-
-    ONE EXCEPTION, and it is bounded: for an account the owner set `manage_sharing=0` ("leave their Plex sharing
-    alone"), the pass REMOVES our per-person excludes from that one account instead of merging into it
-    (`pipeline._leave_sharing_alone`). That widens what that account sees, by request. It stays handler-safe
-    because it creates and promotes nothing — no row becomes visible that was not already on the server — and it
-    touches nobody else's filter, so every other account still excludes that person's row. Anything else that
-    widens visibility needs its own argument; rule 1 does not cover it.
+    The one entry point for "something changed and somebody's `label!=` excludes are now wrong". The
+    `privacy.sync` handler builds, creates and promotes nothing, which is what makes it safe to fire
+    straight from a mutation handler. Its docstring records the one case where it widens what an account
+    sees.
     """
     enqueue(state.sessions, "privacy.sync", {"reason": reason})
     await drain_now(state, reason)
@@ -910,7 +900,6 @@ async def drain_kind(state, kind: str) -> int:
 async def run_pending(state) -> int:
     """Drain the queue. Returns how many jobs were dispatched.
 
-    Three callers reach this: the scheduler tick, `POST /api/system/jobs`, and the disable path.
     The drain LOOP is serialized (claiming is fast, and two loops racing would just interleave for
     no gain); what runs inside it is not. Read-only kinds go out concurrently up to
     `jobs.max_parallel_readonly`; anything that writes to Plex takes `plex_writer_lock`.
@@ -919,9 +908,8 @@ async def run_pending(state) -> int:
     in a request path; the running loop then starts one more pass when it finishes, so the caller's job
     still runs now.
 
-    Note this no longer bails on `_plex_busy`: a run blocks WRITERS, not the whole queue. Backing up
-    the database or re-reading the roster while a run is on is harmless, and refusing to was why a
-    server that ran for an hour did no maintenance at all in that time.
+    It does not bail on `_plex_busy`: a run blocks WRITERS, not the whole queue. Backing up the
+    database or re-reading the roster while a run is on is harmless.
     """
     return await _run_tracked_drain(state)
 
@@ -1103,11 +1091,10 @@ async def _drain(state, sessions, only_kind: str | None = None) -> int:
 # and then `dry_run` for every decision, log line, audit field and detail string.
 #
 # Both halves matter. `build_context` ORs `SHORTLIST_DRY_RUN` in, so the value the caller asked for
-# and the value that governs the writes are NOT the same variable — reading the caller's is how the
-# audit trail came to record a preview as a real removal. And the `or requested` is the floor: the
-# chokepoint may force a preview ON, never off, so a context that somehow dropped the flag cannot
-# turn "show me what this would delete" into a deletion. Five handlers wrote five different versions
-# of this; only one was right.
+# and the value that governs the writes are NOT the same variable — auditing the caller's would record
+# a preview as a real removal. And the `or requested` is the floor: the chokepoint may force a preview
+# ON, never off, so a context that somehow dropped the flag cannot turn "show me what this would
+# delete" into a deletion.
 
 
 @handler("sync.check")
@@ -1188,7 +1175,7 @@ def _require_filters_merged(report, what: str) -> None:
     Raising puts both back on the queue's retry-with-backoff, and on exhaustion into the `job.failed`
     audit that reaches the notification bell — which is what their own docstrings already promise.
 
-    A plex.tv 422 for a restricted/managed account is NOT a blocker (`pipeline.py:561` skips it as
+    A plex.tv 422 for a restricted/managed account is NOT a blocker (the privacy pass skips it as
     expected), so this cannot fire nightly over an account Plex will never accept filters for.
     """
     if report.error or report.promotion_blockers:
@@ -1200,15 +1187,14 @@ def _audit_hub_orderings(state, report, dry_run: bool) -> None:
     """Audit each library whose Recommended-shelf order we moved, and each one whose configured
     placement could not be applied at all (an anchor that is on no shelf) — plex-safety rule 10.
 
-    `run_persistence._emit_hub_ordering_events` only fires for a persisted RUN, and the two handlers
-    that now order — `privacy.sync` and `sync.check` — persist no run. Without this the `verified: False`
-    record exists only on the one path that never needed it, and a shelf we lost to another tool would
-    go unrecorded on both paths this was fixed for.
+    `run_persistence._emit_hub_ordering_events` only fires for a persisted RUN, and `sync.check`, the job
+    that orders shelves outside a run, persists none. Without this a shelf lost to another tool would
+    go unrecorded there.
 
     An unplaceable entry gets its OWN scope. `_shelf_contention` reads `shelf.order`/`run.hub_order`
     within a 500-event budget looking for rows moved over and over; one stale anchor writes a record
-    every pass, and `privacy.sync` fires on every who-sees-what change, so sharing the scope would let
-    a setting nobody has fixed crowd out the evidence contention detection actually needs.
+    every pass, so sharing the scope would let a setting nobody has fixed crowd out the evidence
+    contention detection actually needs.
     """
     for entry in report.hub_orderings:
         verified = entry.get("verified")
@@ -1270,11 +1256,11 @@ def _audit_runless_pass(state, report, dry_run: bool, kind: str) -> None:
 def _privacy_sync(state, payload: dict) -> dict:
     """Merge every account's share filter without building anything.
 
-    `engine_run(ctx, [])` with no users sweeps unhidable rows and writes every share filter, but
-    delivers, creates, promotes and DELETES nothing (plex-safety rule 1) — so it can only ever make
-    the server more private. The delete half is enforced, not merely intended: `run()` passes
-    `may_delete=bool(users)` to converge, so a run with nobody in it has no authority to destroy
-    anyone's collection. It used to inherit that authority from the context and quietly had it.
+    `engine_run(ctx, [])` with no users sweeps (deletes) rows Plex cannot hide and leftover helper
+    collections, writes every share filter, and takes off Home what nothing should have promoted. It
+    delivers, creates and promotes nothing (plex-safety rule 1), so it can only ever make the server
+    more private. It never deletes an orphaned collection: `run()` passes `may_delete=bool(users)` to
+    converge, so a run with nobody in it has no authority to.
 
     That is what makes it safe to fire from a mutation (a user disabled, a
     shared row's audience narrowed) rather than waiting for the nightly run.
@@ -1286,25 +1272,16 @@ def _privacy_sync(state, payload: dict) -> dict:
     touches nobody else's filter, so every other account still excludes that person's row. Anything else that
     widens visibility needs its own argument; rule 1 does not cover it.
 
-    It writes NOTHING to Plex beyond the share filters. It used to also move our hubs on the
-    Recommended shelf — added 2026-08-12 so a shelf left in pieces could be repaired by a job rather
-    than only by a run — and that was removed on 2026-09-10. On a server whose owner had set
-    `privacy.sync_cron` to `*/30 * * * *` it ran the whole placement phase 49 times a day (measured on
-    a large production server: 200 hub-order writes in 24h against the nightly run's 5) for a position that only changes
-    when a row is built. `sync.check` still repairs a broken shelf on demand, which is the job that
-    advertises it.
+    It does not order the Recommended shelf. This job runs on a cron and on every who-sees-what change,
+    far more often than rows are built, which is when a position changes. `sync.check` repairs a
+    broken shelf on demand.
     """
     from shortlist.engine.pipeline import run as engine_run
 
     requested = payload.get("dry_run", False)
     ctx = state.run_service.build_context(dry_run=requested)
     dry_run = ctx.config.dry_run or requested
-    # The shelf ORDER is not this job's business — the nightly run owns it, exactly as
-    # `rows.visibility` already says of itself. This job has BOTH a cron and a mutation trigger, so an
-    # owner who sets `privacy.sync_cron` to `*/30 * * * *` gets the whole placement phase 49 times a
-    # day on top of the run — measured on a large production server 2026-09-10: 200 hub-order records in 24 hours
-    # against the nightly run's 5, each pass re-issuing every move three times. Who can SEE a row is this
-    # job's business and still runs; where it sits on the shelf is not.
+    # The shelf order belongs to the nightly run (see the docstring).
     ctx.config.manage_shelf_order = False
     report = engine_run(ctx, [])
     # Before the check that may raise: an account repaired in a pass that another account blocked is
@@ -1415,10 +1392,8 @@ def _last_privacy_sync_standing(state) -> list[str]:
 async def _sync_users(state, payload: dict) -> dict:
     """Pull the roster from plex.tv + Tautulli — the scheduled reconcile, as a durable job.
 
-    It used to be a bare APScheduler coroutine whose only failure path was `logger.exception`. That
-    made the ONE thing this does that touches Plex invisible when it broke: it is what notices a new
-    account (and writes the filters that stop them seeing everyone's rows) and what notices someone
-    leaving the share. A plex.tv wobble at 04:00 silently meant no roster reconcile for 24 hours.
+    Durable because it is what notices a new account (and writes the filters that stop them seeing
+    everyone's rows) and what notices someone leaving the share: a failure has to be retried and seen.
 
     Idempotent — it upserts from whatever plex.tv currently says.
     """
@@ -1432,7 +1407,7 @@ async def _sync_users(state, payload: dict) -> dict:
         # An instance whose wizard is unfinished, or whose token was revoked, has nothing to sync.
         # That is a STATE, not a failure: retrying it three times and then ringing the notification
         # bell — nightly, for ever — is how an owner learns to ignore the bell. `sync_watched` already
-        # treats the same condition this way (`run_service.py:199`); these two must not disagree.
+        # treats the same condition this way (see `WatchSync.sync_watched`); these two must not disagree.
         if e.status_code == 409:
             logger.info("user-sync skipped: {}", e.detail)
             return {"skipped": True, "detail": f"Skipped. {e.detail}"}
@@ -1565,10 +1540,10 @@ def _themes_rotate(state, payload: dict) -> dict:
 def _maintenance_prune(state, payload: dict) -> dict:
     """Apply the retention limits to `runs`, `events` and the cache table.
 
-    Its OWN transaction, which is the whole point of it being a job. This used to run inside the
-    run-persist transaction: a bulk delete that failed there — a locked database, a FK the delete
-    order got wrong — rolled back the persist along with it, discarding the record of a run that had
-    already written to Plex. Retention is housekeeping; it must never be able to cost a run.
+    Its OWN transaction, which is the whole point of it being a job: inside the run-persist transaction,
+    a bulk delete that failed (a locked database, a FK the delete order got wrong) would roll back the
+    persist and discard the record of a run that had already written to Plex. Retention is
+    housekeeping; it must never be able to cost a run.
 
     Idempotent by construction: it deletes whatever is currently older than the limit, so replaying
     it after a crash simply finds nothing left to delete.
@@ -2029,7 +2004,7 @@ def _rows_visibility(state, payload: dict) -> dict:
     durable queue retries the whole pass.
 
     The roster comes from ``enabled_profiles``, NOT a query written here: that is the one place the
-    three exclusions live — the Danger Zone's ``paused_all`` kill switch, an account with a parental
+    three exclusions live — the ``paused_all`` pause-all switch, an account with a parental
     restriction profile (Plex refuses it a label filter, so it can never have a private row), and a
     individually paused person. This is the first scheduled task that writes to people's shelves, so a
     kill switch it did not honour would be a kill switch in name only.
@@ -2078,10 +2053,10 @@ def _rows_visibility(state, payload: dict) -> dict:
         return {"changed": [], "dry_run": requested, "detail": f"Row '{payload['row']}' is no longer enabled"}
 
     if paused_all:
-        # The Danger Zone kill switch, honoured like every other scheduled task. Nothing is recorded
+        # The pause-all switch, honoured like every other scheduled task. Nothing is recorded
         # anywhere, so the pass is simply recomputed on the next tick — which is the whole reason this
         # handler keeps no state of its own.
-        logger.info("all runs are paused (Settings → Danger Zone) — leaving today's row schedule unapplied")
+        logger.info("all runs are paused (Settings → System → Run speed) — leaving today's row schedule unapplied")
         return {
             "changed": [],
             "dry_run": requested,
@@ -2100,7 +2075,7 @@ def _rows_visibility(state, payload: dict) -> dict:
         parts.append(f"showing {', '.join(shown)}")
     if hidden:
         parts.append(f"hiding {', '.join(hidden)}")
-    summary = f"Today's schedule: {' and '.join(parts)}" if parts else "Applying today's row schedule"
+    summary = f"Today's schedule: {' and '.join(parts)}"
 
     ctx = state.run_service.build_context(dry_run=requested)
     dry_run = ctx.config.dry_run or requested
