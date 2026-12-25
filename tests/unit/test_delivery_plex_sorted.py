@@ -60,6 +60,24 @@ def _with_existing(plex: MagicMock, row: MagicMock, library) -> None:
     plex.find_owned_collections.side_effect = lambda section, label: [row] if section is library else []
 
 
+def _row_write(plex, section, profile, *, plex_sort: str | None = None):
+    return delivery._RowWrite(
+        plex=plex,
+        section=section,
+        profile=profile,
+        picks=picks(),
+        title="Gems" + row_marker(profile.plex_account_id),
+        label="shortlist_sarah",
+        display="Gems",
+        poster=None,
+        artist=None,
+        order_work=[],
+        on_write=None,
+        plex_sort=plex_sort,
+        dry_run=False,
+    )
+
+
 def _log_lines(run, level: str = "INFO") -> list[str]:
     from loguru import logger
 
@@ -300,22 +318,9 @@ class TestSwitchingWhoSorts:
         plex, profile = _plex(movies, shows), make_profile()
         old = _existing(profile, smart=True)
 
-        rebuilt = delivery._rebuild_under_name(
-            plex,
-            movies,
-            profile,
-            picks(),
-            old,
-            title="Gems" + row_marker(profile.plex_account_id),
-            label="shortlist_sarah",
-            display="Gems",
-            label_prefix="shortlist",
-            poster=None,
-            artist=None,
-            order_work=[],
-            on_write=None,
-            plex_sort=RATING,
-        )
+        row = _row_write(plex, movies, profile, plex_sort=RATING)
+
+        rebuilt = delivery._rebuild_under_name(row, old)
 
         assert rebuilt is not None
         plex.create_smart_collection.assert_called_once()
@@ -618,13 +623,6 @@ class TestAClaimedCollectionIsNeverRebuilt:
 class TestAPlexErrorNeverReachesTheLog:
     SECRET = "(500) server error; http://pms/library/collections?X-Plex-Token=abc123"
 
-    def _rebuild_args(self, plex, movies, profile, old, **kw):
-        return dict(
-            plex=plex, section=movies, profile=profile, picks=picks(), old=old,
-            title="Gems" + row_marker(profile.plex_account_id), label="shortlist_sarah", display="Gems",
-            label_prefix="shortlist", poster=None, artist=None, order_work=[], on_write=None, **kw,
-        )  # fmt: skip
-
     def test_a_failed_rebuild_logs_its_type_and_status_only(self, movies, shows):
         plex, profile = _plex(movies, shows), make_profile()
         plex.create_smart_collection.side_effect = RuntimeError(self.SECRET)
@@ -633,7 +631,7 @@ class TestAPlexErrorNeverReachesTheLog:
 
         lines = _log_lines(
             lambda: delivery._rebuild_under_name(
-                **self._rebuild_args(plex, movies, profile, _existing(profile, smart=True), on_failure=reasons.append)
+                _row_write(plex, movies, profile), _existing(profile, smart=True), on_failure=reasons.append
             ),
             level="DEBUG",
         )
