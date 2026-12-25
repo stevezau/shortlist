@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from loguru import logger
-from pydantic import BaseModel, Field
+from pydantic import Field
 from sqlalchemy import func, select
 from starlette.responses import JSONResponse, StreamingResponse
 
@@ -893,7 +893,7 @@ async def delete_collection(collection_id: int, request: Request, dry_run: bool 
     jobs.drain_in_background(state, f"row '{slug}' was deleted")
 
 
-class RenameRequest(BaseModel):
+class RenameRequest(StrictRequestModel):
     name_template: str = ""
     # The title this row rendered as BEFORE the rename. It is the only thing that tells this row's
     # collection apart from the person's other rows (they all share one label), so without it the
@@ -1077,7 +1077,7 @@ def _event_stream(events) -> StreamingResponse:
     )
 
 
-class CleanupRequest(BaseModel):
+class CleanupRequest(StrictRequestModel):
     dry_run: bool = False  # preview which collections would be removed (rule 8)
 
 

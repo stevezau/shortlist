@@ -23,6 +23,8 @@ Assistant connections use the separately authenticated MCP endpoint. See the
 
 Changes made with a browser session need the `x-shortlist-csrf: 1` header.
 
+A request body with a field the endpoint does not declare is refused with 422, so a misspelt `dry_run` never runs the real action. The season and theme editors' bodies and assistant client registration ignore extra fields.
+
 ## Sign-in and setup
 
 ```
@@ -150,7 +152,7 @@ DELETE        /api/collections/{id}?dry_run=true
 
 `dry_run` previews what an edit would do to Plex. It matters most on PATCH: narrowing a row's media or libraries deletes its collections in the libraries it no longer covers. The response carries the projected plan plus `preview_incomplete`, which separates "this edit removes nothing" from "the libraries couldn't be read, so it is unknown". POST rejects `dry_run` with 422.
 
-A top-level field the row body does not declare is refused with 422. Fields inside `poster` and `hub_anchor` are not checked this way. PATCH validates the merged row, so a refused combination can't be reached one field at a time.
+A field the row body does not declare is refused with 422, inside `poster` and `hub_anchor` too. PATCH validates the merged row, so a refused combination can't be reached one field at a time.
 
 ### Row fields
 

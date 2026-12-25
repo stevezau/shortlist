@@ -9,7 +9,6 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from loguru import logger
-from pydantic import BaseModel
 
 from shortlist.engine.clients.arr import ArrError
 from shortlist.engine.clients.http_retry import redact
@@ -18,7 +17,7 @@ from shortlist.engine.clients.seerr import SeerrError
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import Server
 from shortlist.server.net_guard import BlockedUrl, check_url
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.connection_checks import READ_ONLY_PROBES, probe_read_only_connection
@@ -41,11 +40,11 @@ from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, REDACTED_PLA
 router = APIRouter(prefix="/settings", tags=["settings"], dependencies=[Depends(require_owner)])
 
 
-class SettingsUpdate(BaseModel):
+class SettingsUpdate(StrictRequestModel):
     values: dict[str, object]
 
 
-class CuratorModelsRequest(BaseModel):
+class CuratorModelsRequest(StrictRequestModel):
     """Optional live overrides from the settings form, so the model picker can list the provider being edited
     before it is saved.
 

@@ -13,7 +13,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from loguru import logger
-from pydantic import BaseModel, Field, field_validator
+from pydantic import Field, field_validator
 from sqlalchemy import String, and_, cast, func, or_
 from sqlalchemy.orm import Session, defer
 
@@ -46,7 +46,7 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.prefs import blocked_entries
 from shortlist.server.run_measurements import newest_run_with
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs, report_service
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.context_builder import ON_SERVER
@@ -56,14 +56,14 @@ from shortlist.server.settings_store import SettingsStore
 router = APIRouter(prefix="/users", tags=["users"], dependencies=[Depends(require_owner)])
 
 
-class BlockSeedBody(BaseModel):
+class BlockSeedBody(StrictRequestModel):
     tmdb_id: int
     title: str = ""
     media_type: str = ""  # movie | show; blank on a client that predates it
     year: int | None = None
 
 
-class UserPrefs(BaseModel):
+class UserPrefs(StrictRequestModel):
     # There is no per-person `row_size` or `max_rating` here: a row's own size always wins and a
     # rating cap filtered nothing. Per-person row size lives on the row override
     # (PUT /users/{id}/rows/{collection_id}), which the UI actually exposes.
@@ -94,7 +94,7 @@ class UserPrefs(BaseModel):
         return value
 
 
-class UserPatch(BaseModel):
+class UserPatch(StrictRequestModel):
     enabled: bool | None = None
     # False = never touch this account's Plex sharing settings again, and take back out the excludes
     # already added. The account can then see other people's rows, so the UI says so at the point of
@@ -112,7 +112,7 @@ class UserPatch(BaseModel):
     prefs: UserPrefs | None = None
 
 
-class BulkEnabled(BaseModel):
+class BulkEnabled(StrictRequestModel):
     enabled: bool
 
 

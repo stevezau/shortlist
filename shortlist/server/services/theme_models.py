@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from shortlist.engine.models import MediaType, RowLimits
 from shortlist.engine.themes import GENRE_IDS_BY_NAME, ThemeSpec, theme_content_hash
 from shortlist.server.db.models import Theme
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 
 
 class TagIO(PassthroughModel):
@@ -73,7 +73,7 @@ class ThemeIn(BaseModel):
     rules: RulesIO = Field(default_factory=RulesIO)
 
 
-class ThemeSaveIn(BaseModel):
+class ThemeSaveIn(StrictRequestModel):
     """A save: the theme, what the AI call that wrote it cost, and the row it was written for."""
 
     draft: ThemeIn

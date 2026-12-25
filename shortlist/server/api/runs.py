@@ -9,7 +9,6 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 from loguru import logger
-from pydantic import BaseModel
 from sqlalchemy import ColumnElement, String, func, select
 from sqlalchemy.orm import InstrumentedAttribute, defer, joinedload
 
@@ -34,13 +33,14 @@ from shortlist.server.db.models import (
     RunUser,
     iso_utc,
 )
+from shortlist.server.schema_base import StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.report_cache import invalidate_report_cache
 
 router = APIRouter(prefix="/runs", tags=["runs"], dependencies=[Depends(require_owner)])
 
 
-class RunRequest(BaseModel):
+class RunRequest(StrictRequestModel):
     user_ids: list[int] | None = None
     # Scope the run to specific rows (None = every row). Privacy is unaffected: build_only only narrows
     # the delivery loop; the sweep, share-filter merge, and promotion still see every row (plex-safety).

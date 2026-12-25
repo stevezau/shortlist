@@ -30,7 +30,7 @@ from shortlist.server.api.offload import MIN_SEARCH_CHARS, off_loop, tmdb_or_503
 from shortlist.server.auth import BrowserOwnerDep, require_owner
 from shortlist.server.db.models import Collection, RequestCandidate, User, iso_utc
 from shortlist.server.safe_mode import force_dry_run
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.context_builder import row_request_overrides
 
@@ -77,7 +77,7 @@ class RequestCandidateOut(PassthroughModel):
     row_slug: str | None = None
 
 
-class RequestAction(BaseModel):
+class RequestAction(StrictRequestModel):
     #: Bounded because every handler feeds this straight into `.in_()`. SQLite's compiled parameter
     #: ceiling (SQLITE_MAX_VARIABLE_NUMBER, 999 on older builds) turns an over-long list into an
     #: OperationalError — a 500 with a SQL string in it — rather than a refusal the caller can read.
@@ -639,7 +639,7 @@ _HOLD_PREVIEW_WORKERS = 8
 _MAX_COMPANY_SEARCH = 100
 
 
-class HoldPreviewIn(BaseModel):
+class HoldPreviewIn(StrictRequestModel):
     """One media type's genres, tags and exceptions the owner is considering, before they are saved."""
 
     # Defaults to movies: the preview, like the picks, was movies-only before shows had their own.
