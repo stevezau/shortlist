@@ -180,14 +180,18 @@ export function AiHandEdit({
         }))}
         onChange={(picks) =>
           update({
-            picks: picks.map((pick) => ({
-              tmdb_id: pick.tmdb_id,
-              media: pick.media_type,
-              origin: "owner",
-              reason: null,
-              title: pick.title,
-              year: pick.year ?? null,
-            })),
+            // The picker hands back the whole list. A title already on it keeps who chose it and why.
+            picks: picks.map(
+              (pick) =>
+                draft.picks.find((old) => old.tmdb_id === pick.tmdb_id && old.media === pick.media_type) ?? {
+                  tmdb_id: pick.tmdb_id,
+                  media: pick.media_type,
+                  origin: "owner",
+                  reason: null,
+                  title: pick.title,
+                  year: pick.year ?? null,
+                },
+            ),
           })
         }
       />
