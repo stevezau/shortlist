@@ -27,15 +27,11 @@ from loguru import logger
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from shortlist.engine.clients.plex_pms import FUTURE_WATCH_TOLERANCE, UNDATED
+from shortlist.engine.clients.plex_pms import FUTURE_WATCH_TOLERANCE, UNDATED, is_undated
 from shortlist.engine.models import MediaType, UserProfile, WatchedItem
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import WatchedTitle, WatchSyncState, utcnow
 from shortlist.server.services.on_server import OnServer
-
-#: What the reader dates a row it can find no watch date for — a show marked watched rather than
-#: played carries no `lastViewedAt`, and when its episodes cannot date it either this is the honest
-#: answer. A real and common value, so it is compared against, never treated as corrupt.
 
 #: How far BEHIND the newest thing seen the cursor is left.
 #:
@@ -661,7 +657,7 @@ def _upsert(
         and incoming < cached
         and cached <= utcnow() + FUTURE_WATCH_TOLERANCE
         and (
-            incoming <= UNDATED
+            is_undated(incoming)
             or (
                 media_type is MediaType.SHOW
                 and previous_leaf_count is not None

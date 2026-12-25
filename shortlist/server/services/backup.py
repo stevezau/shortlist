@@ -33,7 +33,7 @@ from shortlist.server.db.models import Setting
 from shortlist.server.db.session import ALEMBIC_DIR, script_revisions
 
 DEFAULT_MAX_BACKUPS = 10
-#: The largest `backup.max_keep` honoured, the same range the scheduler accepts.
+#: The largest `backup.max_keep` honoured, the same range the settings validator accepts.
 MAX_BACKUPS_CEILING = 100
 BACKUP_SUBDIR = "backups"
 #: A backup is written under its final name plus this, and renamed only once complete. The listing and
@@ -291,7 +291,7 @@ def _has_an_unknown_revision(path: Path) -> bool:
     return bool(stamps - known)
 
 
-def restore_backup(config_dir: Path, backup_name: str, *, max_keep: int | None = None) -> bool:
+def restore_backup(config_dir: Path, backup_name: str) -> bool:
     """Restore a backup by copying it over the current DB. Returns True on success.
 
     Nothing may have the database open: not a pooled connection, not a session. A connection left open
@@ -302,8 +302,6 @@ def restore_backup(config_dir: Path, backup_name: str, *, max_keep: int | None =
     Args:
         config_dir: the /config directory.
         backup_name: a file in /config/backups.
-        max_keep: the backup limit for the rotation the pre-restore copy triggers. None means the
-            owner's `backup.max_keep`.
     """
     try:
         backup_name = safe_backup_name(backup_name)
@@ -351,7 +349,7 @@ def restore_backup(config_dir: Path, backup_name: str, *, max_keep: int | None =
     # permission problem, or a locked database — and the next two steps unlink the WAL and replace
     # the live database, which is exactly when there is nothing left to go back to. Refusing loses
     # the restore; continuing loses the server's current state with no copy of it anywhere.
-    if take_backup(config_dir, label="pre-restore", max_keep=max_keep) is None:
+    if take_backup(config_dir, label="pre-restore") is None:
         staged.unlink(missing_ok=True)
         logger.error(
             "refusing to restore {}: could not take a pre-restore backup first, so the current "
@@ -418,7 +416,7 @@ RESTORE_STAGING = "shortlist.db.restoring"
 RESTORE_EXPIRES_AFTER = timedelta(hours=24)
 
 
-def request_restore(config_dir: Path, backup_name: str, *, max_keep: int | None = None) -> bool:
+def request_restore(config_dir: Path, backup_name: str) -> bool:
     """Queue a restore of this backup for the next boot. False when there is no such backup.
 
     The running app keeps the database it has open until the restart; `apply_pending_restore` swaps
@@ -434,8 +432,6 @@ def request_restore(config_dir: Path, backup_name: str, *, max_keep: int | None 
         logger.error("backup not found: {}", backup_name)
         return False
     queued = {"backup": backup_name, "requested_at": datetime.now(UTC).isoformat()}
-    if max_keep is not None:
-        queued["max_keep"] = max_keep
     (config_dir / RESTORE_PENDING).write_text(json.dumps(queued))
     logger.warning("restore of {} queued — it is applied when Shortlist next starts", backup_name)
     return True
@@ -476,9 +472,8 @@ def apply_pending_restore(config_dir: Path, now: datetime | None = None) -> dict
         queued = json.loads(marker.read_text())
         name = str(queued["backup"])
         requested_at = datetime.fromisoformat(str(queued["requested_at"]))
-        max_keep = int(queued["max_keep"]) if queued.get("max_keep") else None
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        name, requested_at, max_keep = "", None, None
+        name, requested_at = "", None
     marker.unlink(missing_ok=True)
     if not name or requested_at is None:
         logger.error("ignoring an unreadable restore request in {} — the database was not changed", RESTORE_PENDING)
@@ -487,7 +482,7 @@ def apply_pending_restore(config_dir: Path, now: datetime | None = None) -> dict
         logger.warning("not restoring {}: it was asked for over a day ago and never applied", name)
         return {"backup": name, "status": "expired"}
     try:
-        restored = restore_backup(config_dir, name, max_keep=max_keep)
+        restored = restore_backup(config_dir, name)
     except Exception:
         logger.exception("restoring {} failed — the database was not changed", name)
         restored = False

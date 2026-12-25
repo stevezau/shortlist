@@ -24,6 +24,7 @@ from shortlist.engine.clients.plex_pms import (
     PlexClient,
     SectionNotShared,
     WatchedRead,
+    section_kind,
 )
 from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.models import MediaType, Seed, UserProfile, UserType, WatchedItem, is_human_rating
@@ -245,7 +246,7 @@ class ShareTokenWatchSource:
             return []
         items: list[WatchedItem] = []
         for section in self._plex.sections():
-            media_type = MediaType.MOVIE if section.type == "movie" else MediaType.SHOW
+            media_type = section_kind(section)
             try:
                 read = self._plex.watched_titles(section.key, media_type, token)
                 read = self._without_trailers(user, section, media_type, read)

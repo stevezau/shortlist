@@ -43,8 +43,7 @@ from urllib3.util.retry import Retry
 
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.guids import parse_tmdb_guid
-from shortlist.engine.clients.title_marker import has_marker as has_shortlist_marker
-from shortlist.engine.clients.title_marker import log_title, marker_account
+from shortlist.engine.marker import has_marker, log_title, marker_account
 from shortlist.engine.models import (
     GROUP_LABEL_PREFIX,
     LABEL_PREFIX,
@@ -182,7 +181,7 @@ def is_sentinel_title(title: str) -> bool:
 
 def _is_ours_by_title(title: str) -> bool:
     """Whether a title alone says Shortlist made the collection: a row's marker or a privacy check's name."""
-    return has_shortlist_marker(title) or is_sentinel_title(title)
+    return has_marker(title) or is_sentinel_title(title)
 
 
 def _label_names(collection: Collection) -> list[str]:
@@ -415,7 +414,6 @@ def _nearest_foreign_above(order: list[str], ours: AbstractSet[str]) -> dict[str
 #: anchored row would silently land under that row's collection.
 ANCHOR_KINDS = ("anchor", "anchor_before")
 TOP = "top"
-POSITION_KINDS = (*ANCHOR_KINDS, TOP)
 
 
 def can_anchor(hub) -> bool:
@@ -608,7 +606,7 @@ def _library_titles(items: list, section: LibrarySection) -> list[LibraryTitle]:
     A TV collection may hold seasons or episodes (Kometa builds them), whose ``tmdb://`` guid is an EPISODE
     id — read as a show id it would name an unrelated series, so only items of the library's own type count.
     """
-    media_type = _section_media_type(section)
+    media_type = section_kind(section)
     titles = []
     for item in items:
         if item.type != section.type:
@@ -625,7 +623,8 @@ def parse_pms_version(version: str) -> tuple[int, ...]:
     return tuple(int(n) for n in numbers if n.isdigit())
 
 
-def _section_media_type(section: LibrarySection) -> MediaType:
+def section_kind(section: LibrarySection) -> MediaType:
+    """Whether a video library holds films or shows."""
     return MediaType.SHOW if getattr(section, "type", None) == "show" else MediaType.MOVIE
 
 
@@ -721,6 +720,16 @@ def plex_status(error: BaseException) -> int | None:
     """
     match = re.match(r"\((\d{3})\)", str(error))
     return int(match.group(1)) if match else None
+
+
+def failure_summary(error: BaseException) -> str:
+    """An exception for a log line: its type and HTTP status, never its message.
+
+    plexapi builds its error text from the request URL and the response body, and a URL can carry
+    `X-Plex-Token` (rule 9).
+    """
+    status = getattr(getattr(error, "response", None), "status_code", None) or plex_status(error)
+    return f"{type(error).__name__}, HTTP {status}" if status else type(error).__name__
 
 
 def _is_transient_pms_error(error: BaseException) -> bool:
@@ -1072,7 +1081,7 @@ class PlexClient:
         """
         by_type: dict[MediaType, LibrarySection] = {}
         for section in sorted(self.sections(), key=lambda s: int(s.key)):
-            kind = _section_media_type(section)
+            kind = section_kind(section)
             by_type.setdefault(kind, section)
         return by_type
 
@@ -1095,7 +1104,7 @@ class PlexClient:
         """
         # A title with both a real copy and an Agregarr trailer resolves to the real copy, whichever Plex
         # lists last; a trailer-only title keeps the trailer, so it stays pickable (#151).
-        trailers = self.placeholder_keys(section.key, _section_media_type(section)) or frozenset()
+        trailers = self.placeholder_keys(section.key, section_kind(section)) or frozenset()
         index: dict[int, int] = {}
         for item in section.all():
             if genre_counts is not None:
@@ -1242,7 +1251,7 @@ class PlexClient:
         stamp = int(updated.timestamp()) if hasattr(updated, "timestamp") else updated
         signature = f"{total}:{stamp}"
         key = getattr(section, "key", None)
-        if key is not None and (trailers := self.placeholder_keys(key, _section_media_type(section))):
+        if key is not None and (trailers := self.placeholder_keys(key, section_kind(section))):
             signature += ":ph" + hashlib.sha256(",".join(map(str, sorted(trailers))).encode()).hexdigest()[:12]
         return signature
 
@@ -1289,7 +1298,7 @@ class PlexClient:
                         title=collection.title,
                         count=int(collection.childCount or 0),
                         smart=bool(collection.smart),
-                        media_type=_section_media_type(section),
+                        media_type=section_kind(section),
                     )
                 )
         return found
@@ -1522,7 +1531,7 @@ class PlexClient:
         for section in self.sections():
             for collection in self._section_collections(section):
                 label = next(iter(owner_labels(_label_names(collection), label_prefix)), None)
-                marked = has_shortlist_marker(collection.title)
+                marked = has_marker(collection.title)
                 if label is None and not marked:
                     continue
                 row = {
@@ -1687,15 +1696,17 @@ class PlexClient:
             # enough that the self-test for this change needed four attempts to create one
             # collection, so an un-retried label write would bin rows for no reason.
             retry_idempotent(lambda: collection.addLabel(wanted), label=log_title(collection.title))
-        except Exception:
+        except Exception as error:
             # Gate on WHICH labels failed, never on how many were sent: a row that already carries
             # everything critical and needs only the cosmetic one sends `wanted == [extra]`, and
             # raising then would DELETE a row over a label that is decorative.
             if not critical:
                 logger.warning(
-                    "{}: could not add the '{}' label — the row is fine, but a co-managing tool may keep reordering it",
+                    "{}: could not add the '{}' label ({}) — the row is fine, but a co-managing tool may keep "
+                    "reordering it",
                     log_title(collection.title),
                     extra,
+                    failure_summary(error),
                 )
             elif len(wanted) == len(critical):
                 raise
@@ -1703,9 +1714,10 @@ class PlexClient:
                 # Fall back to the critical labels alone, so a batched failure is no worse than the
                 # separate writes this replaced.
                 logger.warning(
-                    "{}: could not write labels {} together — retrying with {} alone",
+                    "{}: could not write labels {} together ({}) — retrying with {} alone",
                     log_title(collection.title),
                     wanted,
+                    failure_summary(error),
                     critical,
                 )
                 retry_idempotent(lambda: collection.addLabel(critical), label=log_title(collection.title))
@@ -1959,7 +1971,7 @@ class PlexClient:
         owned = [
             c
             for c in self._section_collections(section)
-            if has_shortlist_marker(c.title) or owner_labels(_label_names(c), label_prefix)
+            if has_marker(c.title) or owner_labels(_label_names(c), label_prefix)
         ]
         key_by_title = {c.title: c.ratingKey for c in owned}
         owned_keys = {c.ratingKey for c in owned}
@@ -2292,7 +2304,7 @@ class PlexClient:
         leaks to every user, and a label-only check would refuse to clean it up. The marker (a
         64-char zero-width suffix no other tool produces) still identifies it as ours."""
         labelled = bool(owner_labels(_label_names(collection), label_prefix))
-        if not labelled and not has_shortlist_marker(collection.title):
+        if not labelled and not has_marker(collection.title):
             raise PermissionError(
                 f"refusing to delete {collection.title!r}: no {label_prefix}_* label, so it is not ours"
             )
@@ -2477,7 +2489,7 @@ class PlexClient:
         a 429). A timeout or 5xx raises: the play may have been counted.
         """
         if dry_run:
-            logger.info("DRY RUN: would mark ratingKey={} played for the target account", rating_key)
+            logger.info("[dry-run] would mark ratingKey={} played for the target account", rating_key)
             return True
         return self._user_write("/:/scrobble", {"key": str(rating_key)}, rating_key, token, repeatable=False)
 
@@ -2494,7 +2506,7 @@ class PlexClient:
         (measured: 293 of them).
         """
         if dry_run:
-            logger.info("DRY RUN: would mark ratingKey={} UNWATCHED for the target account", rating_key)
+            logger.info("[dry-run] would mark ratingKey={} UNWATCHED for the target account", rating_key)
             return True
         return self._user_write("/:/unscrobble", {"key": str(rating_key)}, rating_key, token)
 
@@ -2510,7 +2522,7 @@ class PlexClient:
         the only call that clears an offset (and zeroes the view count with it). Measured, twice.
         """
         if dry_run:
-            logger.info("DRY RUN: would set ratingKey={} to offset {}ms for the target account", rating_key, offset_ms)
+            logger.info("[dry-run] would set ratingKey={} to offset {}ms for the target account", rating_key, offset_ms)
             return True
         return self._user_write(
             "/:/progress",

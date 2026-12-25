@@ -41,6 +41,7 @@ from loguru import logger
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from shortlist.engine.delivery import section_kind
 from shortlist.engine.models import MediaType, UserType
 from shortlist.engine.timestamps import as_utc
 from shortlist.engine.watch_replica import (
@@ -213,9 +214,7 @@ def _check_pair(session: Session, from_user_id: int, to_user_id: int) -> tuple[U
 
 def _section_pairs(plex) -> list[tuple[str, MediaType]]:
     """`(section_key, media_type)` for every library that can hold a watch."""
-    return [
-        (str(s.key), MediaType.MOVIE if s.type == "movie" else MediaType.SHOW) for s in plex.sections(("movie", "show"))
-    ]
+    return [(str(s.key), section_kind(s)) for s in plex.sections(("movie", "show"))]
 
 
 def take_snapshot(sessions, user_id: int, state: WatchState, job_id: int | None) -> int:
