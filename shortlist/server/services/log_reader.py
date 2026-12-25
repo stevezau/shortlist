@@ -61,8 +61,22 @@ def log_files(config_dir: Path) -> list[Path]:
     logs = config_dir / "logs"
     if not logs.is_dir():
         return []
-    files = sorted((p for p in logs.glob("*.log") if p.is_file()), key=lambda p: p.stat().st_mtime)
-    return files
+    dated = []
+    for path in logs.glob("*.log"):
+        try:
+            if path.is_file():
+                dated.append((path.stat().st_mtime, path))
+        except OSError:  # rotation or retention took it between the listing and here
+            continue
+    return [path for _, path in sorted(dated)]
+
+
+def _size(path: Path) -> int:
+    """The file's size in bytes, or 0 when rotation has taken it."""
+    try:
+        return path.stat().st_size
+    except OSError:
+        return 0
 
 
 def tail_text(path: Path, *, max_bytes: int = 4_000_000) -> str:
@@ -70,16 +84,17 @@ def tail_text(path: Path, *, max_bytes: int = 4_000_000) -> str:
 
     The file rotates at 10 MB, so reading it whole to show the last few hundred lines would mean
     holding 10 MB in memory per request. Seeking from the end keeps this flat regardless of size.
+    A file that rotation takes mid-read reads as empty.
     """
     try:
         size = path.stat().st_size
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            if size > max_bytes:
+                handle.seek(size - max_bytes)
+                handle.readline()  # discard the partial line the seek landed inside
+            return handle.read()
     except OSError:
         return ""
-    with path.open("r", encoding="utf-8", errors="replace") as handle:
-        if size > max_bytes:
-            handle.seek(size - max_bytes)
-            handle.readline()  # discard the partial line the seek landed inside
-        return handle.read()
 
 
 def parse(text: str) -> list[LogLine]:
@@ -111,9 +126,9 @@ def parse(text: str) -> list[LogLine]:
 
 def _at_least(level: str) -> set[str]:
     """Every level at or above ``level`` — "filter by level" conventionally means "and louder"."""
-    if level not in LOG_LEVELS:
-        return set(LOG_LEVELS)
-    return set(LOG_LEVELS[LOG_LEVELS.index(level) :])
+    start = LOG_LEVELS.index(level) if level in LOG_LEVELS else 0
+    # CRITICAL is logged but is not a level the owner can pick (LOG_LEVELS), and nothing is louder.
+    return {*LOG_LEVELS[start:], "CRITICAL"}
 
 
 def read_lines(config_dir: Path, *, level: str = "DEBUG", query: str = "", limit: int = 1000) -> dict:
@@ -151,7 +166,7 @@ def read_lines(config_dir: Path, *, level: str = "DEBUG", query: str = "", limit
     # The window is bytes, not lines: a run's DEBUG chatter can fill 1 MB with no INFO line in it,
     # and the Log tab then read "nothing logged yet" on a server that had just finished a run. An
     # empty quiet view pays for the wider read once instead of lying.
-    if not matched and not needle and files[-1].stat().st_size > 1_000_000:
+    if not matched and not needle and _size(files[-1]) > 1_000_000:
         matched = scan(4_000_000)
     kept = matched[-limit:] if limit > 0 else matched
     return {

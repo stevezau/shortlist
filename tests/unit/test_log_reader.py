@@ -263,3 +263,36 @@ class TestTailAndZip:
 
         assert "/home/dave" not in body, body
         assert "OSError" in body, "the failure must still be reported"
+
+
+class TestCriticalLines:
+    @pytest.mark.parametrize("level", ["DEBUG", "INFO", "WARNING", "ERROR", "not-a-level"])
+    def test_critical_is_louder_than_every_level_the_owner_can_pick(self, tmp_path: Path, level: str):
+        write_log(tmp_path, LINE.format(level="CRITICAL", message="a row was left without its label"))
+
+        assert [x["level"] for x in log_reader.read_lines(tmp_path, level=level)["lines"]] == ["CRITICAL"]
+
+
+class TestAFileRotatedAwayMidRead:
+    def test_the_listing_skips_a_file_that_is_gone_by_the_time_it_is_dated(self, tmp_path: Path, monkeypatch):
+        kept = write_log(tmp_path, LINE.format(level="INFO", message="still here"))
+        gone = kept.parent / "shortlist.2026-07-20.log"
+        monkeypatch.setattr(Path, "glob", lambda self, pattern: iter([gone, kept]))
+        monkeypatch.setattr(Path, "is_file", lambda self: True)
+
+        assert log_reader.log_files(tmp_path) == [kept]
+
+    def test_a_tail_of_a_file_gone_before_it_is_opened_is_empty(self, tmp_path: Path, monkeypatch):
+        path = write_log(tmp_path, LINE.format(level="INFO", message="x"))
+
+        def vanished(self: Path, *args: object, **kwargs: object) -> None:
+            raise FileNotFoundError(self)
+
+        monkeypatch.setattr(Path, "open", vanished)
+
+        assert log_reader.tail_text(path) == ""
+
+    def test_reading_a_log_that_has_just_rotated_is_empty_not_an_error(self, tmp_path: Path, monkeypatch):
+        monkeypatch.setattr(log_reader, "log_files", lambda config_dir: [tmp_path / "shortlist.log"])
+
+        assert log_reader.read_lines(tmp_path, level="INFO")["lines"] == []
