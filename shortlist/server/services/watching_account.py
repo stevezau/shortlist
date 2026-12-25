@@ -48,6 +48,7 @@ from shortlist.engine.watch_replica import (
     summarise,
 )
 from shortlist.server.db.models import User, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
+from shortlist.server.services.audit import add_audit
 from shortlist.server.services.delivery_snapshots import utc
 
 #: How many titles the dry run names before it stops listing. A removal list is for a human to sanity
@@ -175,23 +176,30 @@ def take_snapshot(sessions, user_id: int, state: WatchState, job_id: int | None)
     a part-watched episode as finished, would produce a third state that existed on neither account.
     """
     with sessions() as session:
-        if job_id is not None:
-            existing = (
-                session.query(WatchStateSnapshot)
-                .filter(
-                    WatchStateSnapshot.job_id == job_id,
-                    WatchStateSnapshot.user_id == user_id,
-                    WatchStateSnapshot.restored_at.is_(None),
-                )
-                .first()
-            )
-            if existing is not None:
-                logger.info("watch replication: reusing snapshot {} from an earlier attempt", existing.id)
-                return existing.id
+        existing = _pending_snapshot_id(session, user_id, job_id)
+        if existing is not None:
+            logger.info("watch replication: reusing snapshot {} from an earlier attempt", existing)
+            return existing
         row = _snapshot_row(user_id, state, job_id)
         session.add(row)
         session.commit()
         return row.id
+
+
+def _pending_snapshot_id(session: Session, user_id: int, job_id: int | None) -> int | None:
+    """The un-restored snapshot an earlier attempt of this job took of this account, if any."""
+    if job_id is None:
+        return None
+    existing = (
+        session.query(WatchStateSnapshot.id)
+        .filter(
+            WatchStateSnapshot.job_id == job_id,
+            WatchStateSnapshot.user_id == user_id,
+            WatchStateSnapshot.restored_at.is_(None),
+        )
+        .first()
+    )
+    return existing[0] if existing else None
 
 
 def _snapshot_row(user_id: int, state: WatchState, job_id: int | None) -> WatchStateSnapshot:
@@ -248,7 +256,10 @@ def transfer_watch_history(
             newest one.
 
     Returns:
-        A `TransferReport`.
+        A `TransferReport`. No database row is written until the last Plex call is done, so the
+        caller's commit never waits on the network with SQLite's write lock held. If a step after the
+        Plex writes raises, the session is rolled back, an audit row of what was written is committed
+        on its own, and the error is re-raised.
 
     Raises:
         LookupError: Either user is unknown.
@@ -293,6 +304,9 @@ def transfer_watch_history(
         # Before the first write, never after — a crash between the two is exactly what the snapshot
         # is for, and one taken afterwards would record our own changes as the user's own state.
         report.snapshot_id = take_snapshot(sessions, to_user_id, target_state, job_id)
+    elif not dry_run:
+        # A retry that finds nothing left to write still has to name the first attempt's snapshot.
+        report.snapshot_id = _pending_snapshot_id(session, to_user_id, job_id)
 
     # The KEYS we could not write, not a count of them. The verify pass has to exclude exactly those
     # from its mismatch tally, and subtracting one population's size from another's only happened to
@@ -322,12 +336,17 @@ def transfer_watch_history(
     _clear_emptied_shows(plex, plan, source_state, target_token, report, dry_run=dry_run)
 
     if not dry_run:
-        report.events_copied = _copy_play_events(session, source_user, target_user, plex, source_state)
-        # Flushed so `stamp_true_dates` can read the events this transfer just wrote — it queries the
-        # table rather than the in-memory list, precisely so `WatchSync` can re-run it later.
-        session.flush()
-        report.titles_cached = stamp_true_dates(session, to_user_id)
-        _verify(plex, sections, source_state, target_token, report, could_not_write)
+        try:
+            # Both Plex reads (the re-read, then the play log) come before the first row is added.
+            _verify(plex, sections, source_state, target_token, report, could_not_write)
+            report.events_copied = _copy_play_events(session, source_user, target_user, plex, source_state)
+            # Flushed so `stamp_true_dates` can read the events this transfer just wrote — it queries the
+            # table rather than the in-memory list, precisely so `WatchSync` can re-run it later.
+            session.flush()
+            report.titles_cached = stamp_true_dates(session, to_user_id)
+        except Exception as e:
+            _audit_interrupted_transfer(session, sessions, report, from_user_id, to_user_id, e)
+            raise
 
     logger.info(
         "watch replication {} -> {}: {} planned ({} marks, {} un-marks, {} offsets), "
@@ -344,6 +363,29 @@ def transfer_watch_history(
         dry_run,
     )
     return report
+
+
+def _audit_interrupted_transfer(
+    session: Session, sessions, report: TransferReport, from_user_id: int, to_user_id: int, error: Exception
+) -> None:
+    """Record what a failed transfer had already written to Plex (rule 10).
+
+    Rolled back first: a second connection would otherwise wait on this session's own write lock. The
+    retry plans from a fresh read and finds those writes done, so no later audit row would name them.
+    """
+    session.rollback()
+    report.events_copied = report.titles_cached = 0
+    with sessions() as audit:
+        add_audit(
+            audit,
+            "watching_account.transfer",
+            "error",
+            from_user_id=from_user_id,
+            to_user_id=to_user_id,
+            error=type(error).__name__,
+            **report.as_dict(),
+        )
+        audit.commit()
 
 
 def _clear_emptied_shows(
