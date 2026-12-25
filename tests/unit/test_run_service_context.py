@@ -28,7 +28,7 @@ from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
 from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import disposing_engine
-from tests.watch_fixtures import live_row, personal_delivery
+from tests.watch_fixtures import live_row, personal_delivery, watch_context
 
 
 @pytest.fixture
@@ -100,10 +100,9 @@ def sarah(sessions):
 
 def _watch_ctx(fetch_section, *, fetch=lambda p, **k: [], plex=None):
     """The parts of an EngineContext the watch sync reads. The default server holds the ids the fake watches use."""
-    return SimpleNamespace(
-        plex=plex or _plex_holding(1, 2, 7, 42),
-        history_source=SimpleNamespace(fetch=fetch, fetch_section=fetch_section, log_unmatched_summary=lambda: None),
-        config=SimpleNamespace(),
+    return watch_context(
+        plex or _plex_holding(1, 2, 7, 42),
+        SimpleNamespace(fetch=fetch, fetch_section=fetch_section, log_unmatched_summary=lambda: None),
     )
 
 
@@ -1870,13 +1869,6 @@ class TestSyncWatched:
         service._watch.prefill_history(ctx, [included, excluded])
 
         assert read == ["in"]
-        assert service._watch.has_a_row_in_scope(ctx, included) is True
-        assert service._watch.has_a_row_in_scope(ctx, excluded) is False
-
-    def test_the_prefill_scope_check_fails_open(self, service):
-        """A context that cannot answer must be treated as in-scope — the worst case is then exactly
-        the behaviour before the narrowing, never a person silently missing their history."""
-        assert service._watch.has_a_row_in_scope(SimpleNamespace(), object()) is True
 
     def test_streams_per_user_progress_and_a_finished_event(self, service, monkeypatch):
         """The Tools page bar is driven by these events — a sync that emits nothing shows no bar."""
@@ -1890,9 +1882,9 @@ class TestSyncWatched:
         profiles = [
             UserProfile(username=f"u{i}", plex_account_id=i, user_type=UserType.SHARED, slug=f"u{i}") for i in range(3)
         ]
-        fake_ctx = SimpleNamespace(
-            history_source=SimpleNamespace(fetch=lambda p, **k: [], log_unmatched_summary=lambda: None),
-            config=SimpleNamespace(),
+        fake_ctx = watch_context(
+            SimpleNamespace(sections=lambda: []),
+            SimpleNamespace(fetch=lambda p, **k: [], log_unmatched_summary=lambda: None),
         )
         monkeypatch.setattr(service, "build_context", lambda **k: fake_ctx)
         monkeypatch.setattr(service, "enabled_profiles", lambda session, user_ids=None: profiles)

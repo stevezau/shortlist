@@ -805,7 +805,7 @@ def reconcile_watched(
             if user is None:
                 continue
             # Only when this pass actually READ their history: a scoped run (see
-            # `WatchSync.has_a_row_in_scope`) leaves every out-of-scope profile empty, and writing that
+            # `builds_anything_for`) leaves every out-of-scope profile empty, and writing that
             # would show "0 titles watched" for most people. An empty history with no prior value still
             # writes 0, which is the truth for someone who has none.
             if profile.history or "history_depth" not in (user.prefs or {}):

@@ -210,7 +210,7 @@ def tmdb_by_rating_key(
     70%**, and 3,122 of the 4,539 in the current delivery.
 
     So matching a watch event to a row on `rating_key` is blind to two thirds of what is actually on
-    people's shelves. Measured before this existed: 6,303 real play events produced 6 credits.
+    people's shelves.
 
     A title keeps its TMDB id across every delivery, and its FIRST delivery carries the real rating
     key — so this map is built once from the rows that have both, and answers for all the rest.

@@ -1415,7 +1415,7 @@ class TestRowSonarrMonitor0084:
 class TestSharedPickMediaTypeBackfill0081:
     """0081 puts `media_type` back on shared-row picks written before `_pick_dicts` carried it.
 
-    Without it `_shared_key` refuses the entry — correctly, since TMDB ids are namespaced per type —
+    Without it `RowMembership` cannot key the entry — correctly, since TMDB ids are namespaced per type —
     so every watch off a shared row before that fix credits nothing. Measured on a real server: 28
     plays by five people, resolving to 9 credits the dashboard could not see.
     """
@@ -1472,7 +1472,7 @@ class TestSharedPickMediaTypeBackfill0081:
     def test_a_rating_key_that_disagrees_on_the_title_is_left_alone(self, tmp_path: Path):
         """Joined on rating_key AND tmdb_id. Plex reuses `metadata_items.id`, so a rating key alone
         can point at a title that is no longer the one in the blob — and retyping from that would
-        credit the wrong thing, which is the exact failure `_shared_key` refuses to risk."""
+        credit the wrong thing, which keying on both is there to prevent."""
         out = self._run_0081(
             tmp_path,
             [{"tmdb_id": 136315, "rating_key": 500, "title": "The Bear"}],

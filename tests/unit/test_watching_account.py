@@ -132,8 +132,8 @@ class TestTransferredRowsSurviveTheSync:
         assert row.source_viewed_at.replace(tzinfo=UTC) == OLD
 
     def test_a_full_sync_does_not_erase_a_transfer_plex_knows_nothing_about(self, session):
-        """The DEFAULT transfer does not scrobble, so the PMS has never heard of these rows and the
-        full read returns nothing for them. A blind replace deletes the whole transfer, and the only
+        """Versions before 1.8 could copy without scrobbling, so the PMS has never heard of those rows
+        and the full read returns nothing for them. A blind replace deletes the whole transfer, and the only
         symptom is the new account's picks quietly reverting to cold-start."""
         watched(session, 2, "Dune", key=100, viewed_at=OLD, source=OLD)
         watched(session, 2, "Arrival", key=101, viewed_at=NEWER, source=NEWER)  # never scrobbled: one date in both

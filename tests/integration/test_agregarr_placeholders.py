@@ -12,7 +12,6 @@ read. The label filter's behaviour is recorded in `tests/fixtures/pms_label_filt
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -27,6 +26,7 @@ from shortlist.server.services.watch_sync import WatchSync
 from tests.db_helpers import disposing_engine
 from tests.fakes.fake_plex import FakeHistoryEntry, FakeMovie, FakePlexState, make_fake_plex, seed_state
 from tests.uvicorn_thread import UvicornThread
+from tests.watch_fixtures import watch_context
 
 pytestmark = pytest.mark.integration
 
@@ -284,12 +284,7 @@ class TestAWatchSurvivesTheFilmLeaving:
     def _sync(self, server: UvicornThread, state: FakePlexState, sessions) -> set[tuple[int, MediaType]]:
         # A client lives for one sync in production, and memoises the placeholders it reads.
         plex = PlexClient(server.url, state.owner_token)
-        ctx = SimpleNamespace(
-            plex=plex,
-            history_source=_source(plex, state),
-            config=SimpleNamespace(),
-            concurrency=1,
-        )
+        ctx = watch_context(plex, _source(plex, state))
         profile = UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED, slug="sarah")
         watched = WatchSync(sessions, EventBus()).refresh_watched(ctx, profile)
         return {(w.tmdb_id, w.media_type) for w in watched}

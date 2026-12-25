@@ -15,7 +15,6 @@ import pytest
 import shortlist.server.services.run_service as run_service_mod
 from shortlist.engine.models import (
     CollectionDiff,
-    EngineConfig,
     FilterSnapshot,
     MediaType,
     Pick,
@@ -34,7 +33,7 @@ from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
 from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import disposing_engine
-from tests.watch_fixtures import personal_delivery
+from tests.watch_fixtures import personal_delivery, watch_context
 
 
 def _fake_ctx() -> SimpleNamespace:
@@ -44,7 +43,7 @@ def _fake_ctx() -> SimpleNamespace:
     `on_user_done`) — a bare SimpleNamespace() silently diverged from the real shape and turned a
     new assignment into an AttributeError swallowed by the run's error handling.
     """
-    return SimpleNamespace(config=EngineConfig(), poster_artist=None)
+    return watch_context(poster_artist=None)
 
 
 @pytest.fixture
@@ -1266,12 +1265,9 @@ class TestTheWatchSyncSaysItsUnmatchedWatchedSummaryOnce:
             order.append(f"read {profile.slug}")
             return []
 
-        ctx = SimpleNamespace(
-            plex=SimpleNamespace(sections=lambda: [SimpleNamespace(key="1", type="movie", title="Movies")]),
-            history_source=SimpleNamespace(
-                fetch=read, fetch_section=read, log_unmatched_summary=lambda: order.append("summary")
-            ),
-            config=SimpleNamespace(),
+        ctx = watch_context(
+            SimpleNamespace(sections=lambda: [SimpleNamespace(key="1", type="movie", title="Movies")]),
+            SimpleNamespace(fetch=read, fetch_section=read, log_unmatched_summary=lambda: order.append("summary")),
         )
         monkeypatch.setattr(service, "build_context", lambda **k: ctx)
         profiles = [
