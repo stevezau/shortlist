@@ -79,7 +79,7 @@ The kinds below name the Plex pass a change owes. A change saved through the API
 | Per-person row's audience shrinks | `row.reconcile` for the people dropped |
 | Row's days or seasons change, and every midnight | `rows.visibility`, which merges filters, then hides or promotes |
 | Row switched between per-person and shared | `row.reconcile` and `privacy.sync` |
-| Row's media or libraries narrowed | `stranded_sections` finds the libraries it left; only those are swept. An unreadable Plex removes nothing |
+| Row's media or libraries narrowed | `stranded_sections` finds the libraries it left; only those are swept. An unreadable Plex removes nothing and queues `row.reconcile` with the scope the row left |
 | Row name template changed | Renamed in place, keyed on the previous template |
 | Person disabled | `user.cleanup` for each, then one `privacy.sync` |
 | Person paused / unpaused | `user.hide` / `user.restore` |
