@@ -670,6 +670,8 @@ export type AuditEvent = Schemas["EventOut"];
  *  web search ran) and by AGE (legacy runs predate the token totals), so a model would either
  *  invent the absent ones or go stale. */
 export interface RunStats {
+  /** What the run was asked to cover, null meaning everything. Absent on older and assistant runs. */
+  requested?: { user_ids: number[] | null; collection_ids: number[] | null; dry_run: boolean };
   users_ok: number;
   users_error: number;
   /** Built nothing, but nothing went wrong (no row was due for them). Absent on legacy runs. */
