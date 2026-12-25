@@ -48,8 +48,8 @@ ITEMS = {"g": {"contentRating": {"G"}}, "recommended": {"label": {"recommended"}
 
 
 class TestTheGroupingARealServerUses:
-    """`test_privacy_filter_semantics` keeps two groupings alive because its recording could not tell
-    them apart. This recording can, and the own-row write depends on the answer."""
+    """The #116 recording could not tell strict left-to-right from `|` binding tighter. This recording can,
+    and the own-row write depends on the answer."""
 
     def _visible_count(self, model, raw: str) -> int:
         # 401 G-rated movies and 11 labelled `recommended` on the recording server.

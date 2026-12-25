@@ -1360,3 +1360,139 @@ class TestLeavingAnAccountsSharingAlone:
         with pytest.raises(FilterParseError):
             privacy.clear_our_excludes(mock_plextv, kid, managed_account("this is not a filter"))
         mock_plextv.update_user_filters.assert_not_called()
+
+
+class TestASharedRowExcludeIsStaleByTheConfigNotByTheListing:
+    """A declared shared row missing from the collections listing is not a row the account may now see."""
+
+    LABEL = "shortlist__shared_family"
+
+    def _sync(self, mock_plextv, *, audience, account_id=201, hide_all_shared=False):
+        filters = {"filterMovies": f"label!=Shortlist_mike,{self.LABEL}"}
+        remote = plextv_user(account_id, "sarah", filters=filters)
+        mock_plextv.users = [remote]
+        written = sync_user_restrictions(
+            mock_plextv,
+            make_profile("sarah", account_id=account_id),
+            remote,
+            {"mike": "Shortlist_mike"},  # another row was listed; the shared one was not
+            MemorySnapshotStore(),
+            own_label=None,
+            shared_labels={self.LABEL: audience},
+            hide_all_shared=hide_all_shared,
+            collections_known=True,
+        )
+        return (written or {}).get("filterMovies", ("", filters["filterMovies"]))[1]
+
+    def test_it_stays_for_an_account_outside_the_audience(self, mock_plextv):
+        assert self.LABEL in self._sync(mock_plextv, audience={999})
+
+    def test_it_stays_for_an_opted_out_account_even_on_a_public_row(self, mock_plextv):
+        assert self.LABEL in self._sync(mock_plextv, audience=None, hide_all_shared=True)
+
+    @pytest.mark.parametrize("audience", [None, {201}])
+    def test_it_goes_for_an_account_that_may_see_the_row(self, mock_plextv, audience):
+        assert self.LABEL not in self._sync(mock_plextv, audience=audience)
+
+
+class TestPrunesReadAPercentEncodedCopyOfOurLabels:
+    """Another tool can re-save a filter with our underscores encoded; every prune still knows the label."""
+
+    ENCODED = "shortlist%5F%5Fshared%5Fpopular"
+    PARTLY = "shortlist__shared_top%5Fpicks"
+
+    def _sync(self, mock_plextv, movies, *, stored=None, shared_labels=None, own_label="Shortlist_sarah"):
+        remote = plextv_user(201, "sarah", filters={"filterMovies": movies})
+        mock_plextv.users = [remote]
+        written = sync_user_restrictions(
+            mock_plextv,
+            make_profile("sarah", account_id=201),
+            remote,
+            stored or {"sarah": "Shortlist_sarah", "mike": "Shortlist_mike"},
+            MemorySnapshotStore(),
+            own_label=own_label,
+            shared_labels=shared_labels or {},
+            collections_known=True,
+        )
+        return (written or {}).get("filterMovies", ("", movies))[1]
+
+    @pytest.mark.parametrize(
+        ("live", "encoded"),
+        [("shortlist__shared_popular", ENCODED), ("shortlist__shared_top_picks", PARTLY)],
+    )
+    def test_a_live_shared_row_no_longer_in_the_config_keeps_its_exclude(self, mock_plextv, live, encoded):
+        stored = {"mike": "Shortlist_mike", "shared": live}
+        after = self._sync(mock_plextv, f"label!=Shortlist_mike,{encoded}", stored=stored)
+        assert encoded in after
+
+    def test_an_encoded_dead_shared_label_is_removed(self, mock_plextv):
+        after = self._sync(mock_plextv, f"label!=Shortlist_mike,{self.ENCODED}")
+        assert after == "label!=Shortlist_mike"
+
+    def test_an_encoded_exclude_for_a_public_shared_row_is_removed(self, mock_plextv):
+        after = self._sync(
+            mock_plextv,
+            f"label!=Shortlist_mike,{self.ENCODED}",
+            stored={"mike": "Shortlist_mike", "shared": "shortlist__shared_popular"},
+            shared_labels={"shortlist__shared_popular": None},
+        )
+        assert after == "label!=Shortlist_mike"
+
+    def test_an_encoded_own_label_is_removed_and_another_persons_stays(self, mock_plextv):
+        after = self._sync(mock_plextv, "label!=Shortlist%5Fsarah,Shortlist%5Fmike")
+        assert after == "label!=Shortlist%5Fmike"
+
+
+class TestTheFirstSnapshotHoldsNothingOfOurs:
+    """A recreated config folder meets filters that already carry our labels; uninstall restores the snapshot."""
+
+    def _snapshot(self, mock_plextv, movies):
+        remote = plextv_user(201, "sarah", filters={"filterMovies": movies, "filterMusic": "label!=shortlist_old"})
+        mock_plextv.users = [remote]
+        snapshots = MemorySnapshotStore()
+        sync_user_restrictions(
+            mock_plextv,
+            make_profile("sarah", account_id=201),
+            remote,
+            {"mike": "Shortlist_mike", "anna": "Shortlist_anna"},
+            snapshots,
+        )
+        return snapshots.get(201).filters
+
+    @pytest.mark.parametrize(
+        ("movies", "original"),
+        [
+            ("contentRating!=R&label!=Shortlist_mike,shortlist__shared_x,shortlistgroup_0_1", "contentRating!=R"),
+            ("label=Kids,shortlist_sarah&label!=Shortlist_mike", "label=Kids"),
+            ("contentRating=G|label=shortlist_sarah&label!=Shortlist_mike", "contentRating=G"),
+            ("label!=Shortlist_mike,horror", "label!=horror"),
+        ],
+    )
+    def test_our_excludes_and_allow_label_are_not_recorded_as_the_owners(self, mock_plextv, movies, original):
+        assert self._snapshot(mock_plextv, movies)["filterMovies"] == original
+
+    def test_a_field_we_never_write_is_recorded_as_it_was(self, mock_plextv):
+        assert self._snapshot(mock_plextv, "")["filterMusic"] == "label!=shortlist_old"
+
+
+class TestAnAmpersandLabelInAnAmpersandFilterIsOneAccountsProblem:
+    RAW = "label=Kids & Family&label!=Shortlist_a"
+
+    def test_that_field_is_reported_and_the_other_is_still_written(self, mock_plextv):
+        remote = plextv_user(201, "sarah", filters={"filterMovies": self.RAW, "filterTelevision": ""})
+        mock_plextv.users = [remote]
+        refused: dict[str, str] = {}
+        snapshots = MemorySnapshotStore()
+
+        written = sync_user_restrictions(
+            mock_plextv,
+            make_profile("sarah", account_id=201),
+            remote,
+            {"mike": "Shortlist_mike"},
+            snapshots,
+            refused=refused,
+        )
+
+        assert list(refused) == ["filterMovies"]
+        assert written == {"filterTelevision": ("", "label!=Shortlist_mike")}
+        assert snapshots.get(201).filters["filterMovies"] == self.RAW
