@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import os
 import shutil
 import socket
 import sqlite3
@@ -29,6 +30,13 @@ from shortlist.engine.models import (
     UserType,
     WatchedItem,
 )
+from shortlist.server.settings_store import ENV_SEEDS
+
+# The developer's shell must not configure the app under test: startup seeds ENV_SEEDS into each test's
+# database (copying real credentials into it), and SHORTLIST_DRY_RUN turns every run into a dry run.
+# Removed once, before any app is built; a test that needs one sets it with monkeypatch.
+for _name in [*ENV_SEEDS, "APP_BASE_PATH", *(n for n in os.environ if n.startswith("SHORTLIST_"))]:
+    os.environ.pop(_name, None)
 
 pytest_plugins = ["tests.scratch", "tests.resources"]
 
