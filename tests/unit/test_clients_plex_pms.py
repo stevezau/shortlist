@@ -1257,7 +1257,12 @@ def _overloaded() -> BadRequest:
 
 def _doomed(*, section_id: int = 1) -> MagicMock:
     return MagicMock(
-        title="Picked for You", labels=[SimpleNamespace(tag="shortlist_sarah")], librarySectionID=section_id
+        title="Picked for You",
+        labels=[SimpleNamespace(tag="shortlist_sarah")],
+        librarySectionID=section_id,
+        key="/library/collections/1500",
+        type="collection",
+        guid="collection://ours",
     )
 
 
@@ -1271,10 +1276,12 @@ class TestRemovalWritesAreRetried:
     def test_a_delete_that_landed_and_then_failed_counts_as_done(self, mock_plex: PlexClient):
         doomed = _doomed()
         doomed.delete.side_effect = [_overloaded(), NotFound("gone")]
+        mock_plex._server.fetchItem.return_value = doomed
 
         mock_plex.delete_owned_collection(doomed)
 
         assert doomed.delete.call_count == 2
+        mock_plex._server.fetchItem.assert_called_once_with("/library/collections/1500")
         # Demoted once: after a delete lands there is no visibility left to read.
         doomed.visibility.return_value.updateVisibility.assert_called_once_with(
             recommended=False, home=False, shared=False
@@ -1301,6 +1308,90 @@ class TestRemovalWritesAreRetried:
 
         assert hub.updateVisibility.call_count == 2
         assert hub.updateVisibility.call_args_list[0] == hub.updateVisibility.call_args_list[1]
+
+
+class TestADeleteIsReadAgainBeforeItIsSentAgain:
+    """Plex reuses a freed ratingKey. If the first DELETE landed, sending it again by key alone deletes whatever
+    was given that key since."""
+
+    @pytest.fixture(autouse=True)
+    def _no_backoff(self, monkeypatch):
+        monkeypatch.setattr("shortlist.engine.clients.plex_pms.time.sleep", lambda _s: None)
+
+    def _timed_out_once(self, mock_plex: PlexClient, holder) -> MagicMock:
+        doomed = _doomed()
+        doomed.delete.side_effect = [_overloaded(), None]
+        mock_plex._server.fetchItem.side_effect = [holder(doomed)]
+        return doomed
+
+    @pytest.mark.parametrize(
+        "new_holder",
+        [
+            {"title": "Kometa Trending", "labels": [SimpleNamespace(tag="Overlay")]},
+            {"title": "Friday", "labels": [SimpleNamespace(tag="shortlist_sarah")]},
+            {"type": "movie"},
+        ],
+        ids=["a-foreign-collection", "another-row-of-ours", "not-a-collection"],
+    )
+    def test_a_key_now_holding_something_else_is_left_alone(self, mock_plex: PlexClient, new_holder):
+        def reused(doomed):
+            other = _doomed()
+            other.configure_mock(guid="collection://theirs", **new_holder)
+            return other
+
+        doomed = self._timed_out_once(mock_plex, reused)
+
+        with captured_messages("WARNING") as warnings:
+            mock_plex.delete_owned_collection(doomed)
+
+        doomed.delete.assert_called_once_with()
+        assert any("something else" in message for message in warnings)
+
+    def test_without_a_guid_the_ownership_test_still_has_to_pass(self, mock_plex: PlexClient):
+        foreign = MagicMock(title="Kometa Trending", labels=[], type="collection", guid=None)
+        doomed = self._timed_out_once(mock_plex, lambda _doomed_one: foreign)
+
+        mock_plex.delete_owned_collection(doomed)
+
+        doomed.delete.assert_called_once_with()
+
+    def test_the_same_collection_is_sent_again(self, mock_plex: PlexClient):
+        doomed = self._timed_out_once(mock_plex, lambda same: same)
+
+        mock_plex.delete_owned_collection(doomed)
+
+        assert doomed.delete.call_count == 2
+
+    def test_a_key_that_reads_as_gone_counts_as_deleted(self, mock_plex: PlexClient):
+        doomed = self._timed_out_once(mock_plex, lambda _doomed_one: NotFound("gone"))
+
+        mock_plex.delete_owned_collection(doomed)
+
+        doomed.delete.assert_called_once_with()
+
+    def test_nothing_is_deleted_while_the_key_cannot_be_read(self, mock_plex: PlexClient):
+        doomed = _doomed()
+        doomed.delete.side_effect = [_overloaded()]
+        mock_plex._server.fetchItem.side_effect = _overloaded()
+
+        with pytest.raises(BadRequest):
+            mock_plex.delete_owned_collection(doomed)
+
+        doomed.delete.assert_called_once_with()
+
+    def test_a_privacy_check_key_now_holding_something_else_is_left_alone(self, mock_plex: PlexClient):
+        sentinel = _doomed()
+        sentinel.configure_mock(
+            title=sentinel_title(),
+            labels=[SimpleNamespace(tag="shortlistgroup_0_0"), SimpleNamespace(tag="shortlistgroup_0_1")],
+        )
+        sentinel.delete.side_effect = [_overloaded(), None]
+        foreign = MagicMock(title="Kometa Trending", labels=[], type="collection", guid=None)
+        mock_plex._server.fetchItem.side_effect = [foreign]
+
+        mock_plex.delete_privacy_sentinel(sentinel)
+
+        sentinel.delete.assert_called_once_with()
 
 
 class TestADeleteRefreshesItsOwnLibrary:

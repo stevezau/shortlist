@@ -1873,7 +1873,7 @@ class PlexClient:
         """
         if not self._is_sentinel(collection):
             raise PermissionError(f"refusing to delete {collection.title!r}: not a privacy-check collection")
-        self._delete(collection)
+        self._delete(collection, self._is_sentinel)
 
     def promote(
         self,
@@ -2376,29 +2376,50 @@ class PlexClient:
         landed after an interrupted run: with no label, no ``label!=`` share filter can hide it, so it
         leaks to every user, and a label-only check would refuse to clean it up. The marker (a
         64-char zero-width suffix no other tool produces) still identifies it as ours."""
-        labelled = bool(owner_labels(_label_names(collection)))
-        if not labelled and not has_marker(collection.title):
+        if not self._is_owned(collection):
             raise PermissionError(
                 f"refusing to delete {collection.title!r}: no {LABEL_PREFIX}_* label, so it is not ours"
             )
-        self._delete(collection)
+        self._delete(collection, self._is_owned)
 
-    def _delete(self, collection: Collection) -> None:
-        """Take a collection off every surface, then delete it. The caller has proven it is ours.
+    @staticmethod
+    def _is_owned(collection: Collection) -> bool:
+        """Ours by a `shortlist_` person label or by the title marker."""
+        return bool(owner_labels(_label_names(collection))) or has_marker(collection.title)
+
+    def _delete(self, collection: Collection, still_ours: Callable[[Collection], bool]) -> None:
+        """Take a collection off every surface, then delete it. The caller has proven it is ours with `still_ours`.
 
         The two writes are retried separately: after a delete lands there is no visibility left to read, and
         a delete that timed out after applying answers NotFound on the retry.
+
+        Plex reuses a freed ratingKey, so a DELETE that landed must not be sent again by key alone: before each
+        re-send the key is read again, and only the same collection, still passing `still_ours`, is deleted. A read
+        that fails sends nothing.
         """
         label = log_title(collection.title)
         # Read before the delete: plexapi reloads an object to fill a missing attribute, which a deleted one 404s.
         section_key = getattr(collection, "librarySectionID", None)
+        guid = getattr(collection, "guid", None)
+        sent = False
+
+        def delete() -> None:
+            nonlocal sent
+            if sent:
+                holder = self._server.fetchItem(collection.key)  # NotFound: already deleted
+                reused = guid and holder.guid and holder.guid != guid
+                if holder.type != "collection" or reused or not still_ours(holder):
+                    logger.warning("{}: ratingKey now holds something else, so ours is gone; not deleting it", label)
+                    return
+            sent = True
+            collection.delete()
 
         def hide() -> None:
             collection.visibility().updateVisibility(recommended=False, home=False, shared=False)
 
         try:
             retry_idempotent(hide, label=label)
-            retry_idempotent(collection.delete, label=label, already_done=NotFound)
+            retry_idempotent(delete, label=label, already_done=NotFound)
         finally:
             # An int, or the whole cache goes: not knowing the library must not leave the dead collection listed.
             self.invalidate_collections_cache(section_key if isinstance(section_key, int) else None)
