@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api";
@@ -441,5 +441,50 @@ describe("RowRenamePage — the {top_seed} note", () => {
     await screen.findByText(/Nobody enabled has this row yet/);
     await waitFor(() => expect(getSettings).toHaveBeenCalled());
     expect(screen.queryByText(/names one title/)).not.toBeInTheDocument();
+  });
+});
+
+describe("RowRenamePage — an old history entry", () => {
+  beforeEach(() => {
+    Element.prototype.scrollTo = vi.fn(); // jsdom has no layout, so no scrolling
+    listCollections.mockResolvedValue([{ id: 7, slug: "comedy", name: "Old Name", name_template: "Old Name" }]);
+    updateCollection.mockResolvedValue({});
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  function History() {
+    const navigate = useNavigate();
+    return (
+      <>
+        <button onClick={() => navigate("/elsewhere")}>Leave</button>
+        <button onClick={() => navigate(-1)}>Back</button>
+      </>
+    );
+  }
+
+  it("shows the form on a later visit, and renames nothing without a click", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(streamOf([{ done: true, renamed: 1 }]));
+    vi.stubGlobal("fetch", fetchMock);
+    updateCollection.mockClear();
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={[{ pathname: "/rows/7/rename", state: { proposedName: "New Name" } }]}>
+          <History />
+          <Routes>
+            <Route path="/rows/:id/rename" element={<RowRenamePage />} />
+            <Route path="/elsewhere" element={<p>Elsewhere</p>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    await userEvent.click(screen.getByRole("button", { name: "Leave" }));
+    await screen.findByText("Elsewhere");
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+
+    expect(await screen.findByRole("button", { name: "Rename on Plex" })).toBeInTheDocument();
+    expect(updateCollection).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
