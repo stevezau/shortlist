@@ -241,7 +241,7 @@ def test_load_theme_exempts_picks_from_min_votes_but_not_from_other_rules():
 def test_load_theme_makes_no_details_calls_when_rules_are_inactive():
     tmdb = _Tmdb([_item(1)])
     calls: list[int] = []
-    tmdb.details = lambda tmdb_id, media_type: calls.append(tmdb_id) or {}  # type: ignore[method-assign]
+    tmdb.details = lambda tmdb_id, media_type: calls.append(tmdb_id) or {}
 
     titles = load_theme(tmdb, _Plex(), _spec(), {MediaType.MOVIE: {1: 1}})
 
@@ -304,7 +304,7 @@ def _counting(tmdb: _Tmdb, fail: bool = False) -> list[int]:
             raise RuntimeError("tmdb down")
         return original(tmdb_id, media)
 
-    tmdb.details = details  # type: ignore[method-assign]
+    tmdb.details = details
     return calls
 
 

@@ -11,8 +11,6 @@ from sqlalchemy import event, inspect
 
 from shortlist.server.db.models import Event, PickRow, Run, RunLogLine, RunSharedRow, RunUser, User
 
-pytestmark = pytest.mark.integration
-
 
 def _run(client: TestClient, *, dry_run: bool = False) -> tuple[int, int]:
     """A finished run with nothing in it, and the id of a seeded person."""

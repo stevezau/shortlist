@@ -261,9 +261,7 @@ class LinkRequest(StrictRequestModel):
     plex_url: str
     machine_id: str
     server_name: str = ""
-    version: str = ""
     owner_account_id: int
-    plex_pass: bool = False
 
 
 class LinkedOut(PassthroughModel):
@@ -339,23 +337,10 @@ def _save_link(db, secrets, body: LinkRequest, token: str) -> None:
     store.set_in_transaction("plex.url", body.plex_url)
     store.set_in_transaction("plex.token", token)
     if server is None:
-        server = Server(
-            machine_id=body.machine_id,
-            url=body.plex_url,
-            token_enc=secrets.encrypt(token),
-            name=body.server_name,
-            version=body.version,
-            owner_account_id=body.owner_account_id,
-            plex_pass=body.plex_pass,
-            capabilities={},
-        )
-        db.add(server)
+        db.add(Server(machine_id=body.machine_id, url=body.plex_url, owner_account_id=body.owner_account_id))
     else:
         server.url = body.plex_url
-        server.token_enc = secrets.encrypt(token)
-        server.version = body.version
         server.owner_account_id = body.owner_account_id
-        server.plex_pass = body.plex_pass
     db.commit()
 
 

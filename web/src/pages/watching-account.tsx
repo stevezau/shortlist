@@ -843,7 +843,7 @@ export function TransferSteps() {
                 {transfer.data.unmarks > 0 &&
                   `, including ${transfer.data.unmarks} un-ticked`}
                 . Switch to that account in your Plex app and watch there from
-                now on. Shortlist has it switched off, so turn it on under Users to give it a row.
+                now on. If Shortlist has it switched off, turn it on under Users to give it a row.
               </span>
             </p>
             {/* Re-read afterwards rather than trusting the writes: Plex accepting a write is not
@@ -854,15 +854,14 @@ export function TransferSteps() {
               <p className="text-xs text-muted-foreground">
                 That account is back to how it was before the copy.
               </p>
+            ) : transfer.data.failed > 0 ? (
+              /* The server puts its own sentence for this first. It replaces the verify line: a write that
+                 raised is also a mismatch, and saying both would count it twice. */
+              <p className="text-xs text-destructive-text">{transfer.data.errors[0]}</p>
             ) : transfer.data.verify_mismatched > 0 ? (
               <p className="text-xs text-destructive-text">
                 {transfer.data.verify_mismatched} didn&rsquo;t take effect when
                 Shortlist checked afterwards. Run it again to write what&rsquo;s still missing.
-              </p>
-            ) : transfer.data.failed > 0 ? (
-              <p className="text-xs text-destructive-text">
-                {plural(transfer.data.failed, "change")} failed to write.
-                Run it again to write what&rsquo;s still missing.
               </p>
             ) : (
               <p className="text-xs text-muted-foreground">

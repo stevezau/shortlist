@@ -22,8 +22,6 @@ from tests.fakes.fake_oidc import CLIENT_ID, CLIENT_SECRET, FakeOidc
 from tests.integration.conftest import OWNER_ID
 from tests.shared_app import app_for
 
-pytestmark = pytest.mark.integration
-
 FLOW_COOKIE = "shortlist_sso"
 SETTINGS = "/api/auth/sso/settings"
 CONNECT = "/api/auth/sso/connect"
@@ -758,10 +756,7 @@ def subpath_client(tmp_path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestCl
                 Server(
                     machine_id="m1",
                     url="http://pms:32400",
-                    token_enc="x",
                     owner_account_id=OWNER_ID,
-                    plex_pass=True,
-                    capabilities={},
                 )
             )
             session.commit()

@@ -29,8 +29,6 @@ from tests.integration.assistant_wire_support import McpWire, _idle_watch_stream
 from tests.integration.conftest import _wait_for_idle_jobs
 from tests.uvicorn_thread import UvicornThread
 
-pytestmark = pytest.mark.integration
-
 
 @dataclass
 class FreshInstallation:
@@ -106,7 +104,6 @@ def fresh_installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
                     "machine_id": probe.json()["machine_id"],
                     "server_name": probe.json()["server_name"],
                     "owner_account_id": login.json()["account_id"],
-                    "plex_pass": probe.json()["checks"]["plex_pass"]["ok"],
                 },
             )
             assert linked.status_code == 200

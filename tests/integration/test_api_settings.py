@@ -13,8 +13,6 @@ from shortlist.engine.curator.base import CuratorError
 from shortlist.server.db.models import User
 from shortlist.server.settings_store import REDACTED_PLACEHOLDER, SettingsStore
 
-pytestmark = pytest.mark.integration
-
 
 def _web_search_fails(self, profile, seeds, k, **_kwargs):
     raise CuratorError("BadRequestError")

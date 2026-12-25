@@ -5,8 +5,6 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-pytestmark = pytest.mark.integration
-
 
 def _create(client: TestClient, name: str, **body) -> dict:
     created = client.post("/api/collections", json={"name": name, **body})

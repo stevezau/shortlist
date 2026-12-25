@@ -30,7 +30,7 @@ interface RequestFlowInput {
   seerrApproves: "all" | "none" | "partial" | null;
   /**
    * The run's hard cap on titles sent without asking. Everything qualifying beyond it waits in the
-   * inbox with reason "max_per_run (N) already filled" — so a summary promising "nothing waits
+   * inbox with reason "over your per-run limit of N" — so a summary promising "nothing waits
    * here" is false for any run that surfaces more than N titles, which at the default of 5 is most
    * of them.
    */
@@ -110,7 +110,7 @@ export function describeRequestFlow(input: RequestFlowInput): RequestFlow {
     // stops deciding altogether and Overseerr becomes the only gate.
     // "…up to N per run", never "nothing waits here". `max_per_run` queues the overflow whatever the
     // bars say — measured against the real engine, a run surfacing 12 qualifying titles at the
-    // default cap of 5 left SEVEN waiting, each with reason "max_per_run (5) already filled", under
+    // default cap of 5 left SEVEN waiting, each with reason "over your per-run limit of 5", under
     // a sentence promising the inbox would be empty.
     return {
       summary: `Your bars match your guardrails, so every qualifying title ${landsIn}, up to ${maxPerRun} per run. The rest wait here for your yes.`,

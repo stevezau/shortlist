@@ -137,7 +137,7 @@ def _authorized_run(run_env, *, approved=False, owner_managed=False):
     if approved:
         capabilities.remove("history.providers")
     with run_env.sessions() as session:
-        session.add(Server(id=1, machine_id="test", url="http://test.invalid", token_enc="test", owner_account_id=42))
+        session.add(Server(id=1, machine_id="test", url="http://test.invalid", owner_account_id=42))
         session.add(
             AssistantGrant(
                 id="grant-run",

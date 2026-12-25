@@ -468,7 +468,7 @@ def _register_request_landings(scheduler: AsyncIOScheduler, app) -> None:
 
 
 def _register_jobs_worker(scheduler: AsyncIOScheduler, app) -> None:
-    """Drain the durable job queue on a short interval, and sweep abandoned jobs on a long one.
+    """Drain the durable job queue on a short interval, and sweep abandoned jobs and runs on a long one.
 
     APScheduler is the TRIGGER only — durability lives in the `jobs` table, exactly as it already
     does for `runs`. That is why no second process or broker is needed: the worker is a coroutine on
@@ -490,6 +490,10 @@ def _register_jobs_worker(scheduler: AsyncIOScheduler, app) -> None:
             jobs.recover_stale(app.state.sessions)
         except Exception:
             logger.exception("job sweep failed")
+        try:
+            app.state.run_service.close_unrecorded_runs()
+        except Exception:
+            logger.exception("run sweep failed")
 
     # 60s, not 10s: every path that queues a job also drains it inline, so this tick only catches
     # work queued while something else held the lock, or retries after a backoff. Ten seconds bought

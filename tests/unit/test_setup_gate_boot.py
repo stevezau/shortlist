@@ -36,8 +36,6 @@ from shortlist.server.services import jobs
 from shortlist.server.settings_store import SettingsStore
 from tests.shared_app import app_for
 
-pytestmark = pytest.mark.integration
-
 
 @contextmanager
 def _booted(config_dir: Path, **env: str) -> Iterator[TestClient]:
@@ -185,7 +183,7 @@ class TestANonAsciiApiToken:
         """`hmac.compare_digest` raises on non-ASCII text, which made this a 500 that skipped the limiter."""
         with _booted(tmp_path) as client:
             with client.app.state.sessions() as session:
-                session.add(Server(name="s", url="http://plex", machine_id="m", token_enc="x", owner_account_id=1))
+                session.add(Server(url="http://plex", machine_id="m", owner_account_id=1))
                 SettingsStore(session, client.app.state.secrets).set(auth.API_TOKEN_KEY, "shl_the-real-token")
                 session.commit()
             failures = SlidingWindow(auth._TOKEN_MAX_FAILS, auth._TOKEN_WINDOW_S)

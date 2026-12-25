@@ -33,7 +33,7 @@ from shortlist.server.services.row_mutations import (
     update_row_in_session,
     validate_create_row_in_session,
 )
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import DEFAULTS, SettingsStore
 
 _SECTIONS = "assistant_library_sections"
 # Fields that only change how a row is named, described, drawn or ordered. Every other field is taken to change what
@@ -401,7 +401,7 @@ class RowAdapter:
             media = draft.final_values.get("media", "both")
             services = (
                 ("overseerr",)
-                if (store.get("requests.target") or "arr") == "overseerr"
+                if (store.get("requests.target") or DEFAULTS["requests.target"]) == "overseerr"
                 else tuple(
                     service for service, kind in (("radarr", "movie"), ("sonarr", "show")) if media in (kind, "both")
                 )

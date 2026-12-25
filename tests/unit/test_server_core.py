@@ -262,7 +262,6 @@ class TestCloseOnStopSignals:
         assert signal.getsignal(signal.SIGTERM) is previous
 
 
-@pytest.mark.integration
 def test_the_lifespan_shutdown_closes_the_event_bus_when_no_signal_was_sent(tmp_path: Path):
     """Tests and in-process servers shut down with no signal; the streams must end there too."""
     with TestClient(app_for(tmp_path)) as client:

@@ -314,9 +314,7 @@ class TestBuildContext:
         from shortlist.server.db.models import Server
 
         with sessions() as session:
-            session.add(
-                Server(machine_id="a-different-machine", name="elsewhere", url="http://elsewhere:32400", token_enc="x")
-            )
+            session.add(Server(machine_id="a-different-machine", url="http://elsewhere:32400"))
             session.commit()
 
         with pytest.raises(RuntimeError, match="different server"):

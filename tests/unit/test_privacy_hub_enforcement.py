@@ -220,7 +220,7 @@ class TestTheSpotCheckGivesUp:
             [_Acct("s-leaking", outcome="leak"), *(_Acct(f"m{i}", kind="managed", outcome="raise") for i in range(5))]
         )
 
-        assert report.filters_not_enforced == {"s-leaking": GUEST_ROWS}
+        assert list(report.filters_not_enforced.values()) == [{"username": "s-leaking", "found": GUEST_ROWS}]
         assert report.filters_enforcement_measured is True, "a finding must always reach the run's stats"
 
     def test_an_account_without_our_excludes_does_not_consume_the_budget(self):
