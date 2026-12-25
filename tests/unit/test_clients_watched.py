@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -79,8 +78,6 @@ class TestWatchedTitles:
         """A missing `lastViewedAt` is stamped 1970, so it looks older than any cutoff. Ending the
         walk on it would drop every title BEHIND it and return a truncated history that looks exactly
         like a quiet night — the cache would then advance its cursor past titles it never read."""
-        from datetime import UTC, datetime
-
         self._mock_url(mock_plex)
         # DESCENDING on purpose, so the order guard is satisfied and this test isolates the gap. With
         # ascending data the order guard rescues the read and the test would pass either way.
@@ -107,8 +104,6 @@ class TestWatchedTitles:
         sort earns the same suspicion: if it stops being honoured, a truncated read would look like a
         quiet night for up to a week (until the next full read).
         """
-        from datetime import UTC, datetime
-
         self._mock_url(mock_plex)
         # Ascending — the opposite of what the sort promises.
         respx.get(self._URL).mock(
@@ -122,17 +117,14 @@ class TestWatchedTitles:
             "1", MediaType.MOVIE, token="SARAH-TOK", since=datetime(2026, 7, 20, tzinfo=UTC)
         ).items
 
-        # "Older" is before the cutoff and legitimately dropped; the point is the walk did not STOP
-        # there and still returned the two newer titles behind it.
-        assert {i.title for i in items} >= {"Newer", "Newest"}, [i.title for i in items]
+        # The cutoff is dropped along with the sort it relies on, so even "Older" comes back.
+        assert {i.title for i in items} == {"Older", "Newer", "Newest"}, [i.title for i in items]
 
     @respx.mock
     def test_an_incremental_read_works_for_SHOWS_not_just_movies(self, mock_plex: PlexClient):
         """`media_type` is a branch variable with two shapes — `<Video>` vs `<Directory>`, type=1 vs
         type=2 — and every other incremental test covers only movies. Shows are also where
         `lastViewedAt` is most likely to be absent or populated differently."""
-        from datetime import UTC, datetime
-
         self._mock_url(mock_plex)
         shows = (
             '<Directory ratingKey="10" title="Recent Show" year="2020" viewedLeafCount="3" '
@@ -161,8 +153,6 @@ class TestWatchedTitles:
         read looks like it worked and quietly returns everything. Sorting IS honoured, so that is what
         we rely on; sending the dead filter anyway would be cargo cult.
         """
-        from datetime import UTC, datetime
-
         self._mock_url(mock_plex)
         # 1785000000 = 2026-07-25, i.e. INSIDE the cutoff below, so it survives the early stop.
         respx.get(self._URL).mock(return_value=httpx.Response(200, text=self._watched_xml((42, "Heat", 1785000000))))
@@ -181,8 +171,6 @@ class TestWatchedTitles:
     def test_an_incremental_read_stops_at_the_first_title_older_than_the_cutoff(self, mock_plex: PlexClient):
         """This early stop IS the optimisation. Without it the incremental path reads every watched
         title and throws most away — all of the cost, none of the benefit."""
-        from datetime import UTC, datetime
-
         self._mock_url(mock_plex)
         # Newest-first, as the sort guarantees. Only the first two are inside the cutoff.
         respx.get(self._URL).mock(
@@ -212,8 +200,6 @@ class TestWatchedTitles:
         exact shape — the ordering, the mark-as-watched with no viewCount, the multiple `<Guid>`
         children — so a future refactor cannot quietly stop understanding it.
         """
-        from datetime import UTC, datetime
-
         self._mock_url(mock_plex)
         recorded = (FIXTURES / "pms_watched_incremental.xml.txt").read_text()
         respx.get(self._URL).mock(return_value=httpx.Response(200, text=recorded))
@@ -455,8 +441,6 @@ class TestWatchedWindowCoverage:
         return f"<MediaContainer {attrs}>{videos}</MediaContainer>"
 
     def _read(self, mock_plex: PlexClient, body: str, *, since_ago: int = 100000):
-        from datetime import UTC, datetime
-
         self._mock_url(mock_plex)
         respx.get(self._URL).mock(return_value=httpx.Response(200, text=body))
         since = datetime.fromtimestamp(self._NOW - since_ago, tz=UTC)
@@ -565,8 +549,6 @@ class TestWatchedWindowCoverage:
         walk simply never reached it. That is the failure the flag prevents, and it is invisible to
         any test that mocks the reader.
         """
-        from datetime import UTC, datetime, timedelta
-
         from shortlist.server.db.models import User, WatchedTitle
         from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
         from shortlist.server.services.watch_cache import WatchCache
@@ -634,8 +616,6 @@ class TestWatchedWindowCoverage:
         to erase every title behind it and stamp the sync a success. Now the delete waits for proof,
         and an unproven read tops up instead.
         """
-        from datetime import UTC, datetime, timedelta
-
         from shortlist.server.db.models import User, WatchedTitle, WatchSyncState
         from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
         from shortlist.server.services.watch_cache import WatchCache
@@ -837,6 +817,11 @@ class TestWatchedWindowCoverage:
 
         A MOVIE library still uses `unwatched=0` alone — a film has no episodes beneath it, so there
         is no second record to go missing.
+
+        Asserts the RAW query, not `url.params`: Plex's filter operator lives in the key, httpx
+        percent-encodes keys, and `url.params` decodes them again, so it cannot tell
+        `viewedLeafCount%21=0` from `viewedLeafCount!=0`. A server that did not decode it would ignore
+        the filter and return the whole library (4,880 rows against 491), silently.
         """
         self._mock_url(mock_plex)
         respx.get(self._URL).mock(return_value=httpx.Response(200, text=self._page([], size=0, total=0)))
@@ -849,29 +834,6 @@ class TestWatchedWindowCoverage:
         assert "push=1&viewedLeafCount!=0&or=1&unwatched=0&pop=1" in show_query
         assert movie_params["unwatched"] == "0" and "viewedLeafCount!" not in movie_params
         assert "or" not in movie_params
-
-    @respx.mock
-    def test_the_show_filter_reaches_the_wire_UNENCODED(self, mock_plex):
-        """Plex's filter OPERATOR lives in the key, and httpx percent-encodes keys.
-
-        `params={"viewedLeafCount!": 0}` goes out as `viewedLeafCount%21=0`. A real server
-        decodes that and answers identically (measured, 491 either way), but plexapi's own `joinArgs`
-        encodes only the VALUE for exactly this reason, and a server that did not decode it would
-        ignore the filter and return the WHOLE library — 4,880 rows against 491, per person, per
-        library, per sync, silently.
-
-        Asserts the RAW query, not `url.params`: that view percent-DECODES, so it reports
-        `viewedLeafCount%21=0` as `{"viewedLeafCount!": "0"}` and cannot tell the two apart. Every
-        other test here, and the fake, are blind to this for the same reason.
-        """
-        self._mock_url(mock_plex)
-        respx.get(self._URL).mock(return_value=httpx.Response(200, text=self._page([], size=0, total=0)))
-
-        mock_plex.watched_titles("2", MediaType.SHOW, "TOK")
-
-        raw = respx.calls.last.request.url.query.decode()
-        assert "viewedLeafCount!=0" in raw, f"the filter was mangled on the wire: {raw}"
-        assert "%21" not in raw
 
     @respx.mock
     def test_a_server_that_IGNORES_the_filter_still_gives_the_right_answer(self, mock_plex):
@@ -1334,16 +1296,17 @@ class TestScrobbleAs:
         # Without the identifier the PMS ignores the scrobble entirely.
         assert request.url.params["identifier"] == "com.plexapp.plugins.library"
 
+    @pytest.mark.parametrize("status", [401, 403, 404])
     @respx.mock
-    def test_an_invisible_title_is_skipped_not_raised(self, mock_plex: PlexClient):
+    def test_an_invisible_title_is_skipped_not_raised(self, mock_plex: PlexClient, status: int):
         mock_plex._server.url.return_value = self._URL
-        respx.get(self._URL).mock(return_value=httpx.Response(404, text=""))
+        respx.get(self._URL).mock(return_value=httpx.Response(status, text=""))
 
         assert mock_plex.scrobble_as(4242, "TARGET-TOKEN") is False
 
     @respx.mock
     def test_a_real_server_error_still_raises(self, mock_plex: PlexClient):
-        """403/404 mean "not visible to them"; a 500 means the PMS is unwell and the caller should
+        """401/403/404 mean "not visible to them"; a 500 means the PMS is unwell and the caller should
         hear about it rather than silently record thousands of skips."""
         mock_plex._server.url.return_value = self._URL
         respx.get(self._URL).mock(return_value=httpx.Response(500, text=""))
@@ -1352,7 +1315,7 @@ class TestScrobbleAs:
             mock_plex.scrobble_as(4242, "TARGET-TOKEN")
 
     def test_dry_run_writes_nothing_at_all(self, mock_plex: PlexClient, monkeypatch):
-        """Rule 8. No respx route registered, so any HTTP call would fail the test outright."""
+        """Rule 8. The patched `http_retry.get` fails the test on any call."""
         from shortlist.engine.clients import plex_pms
 
         def explode(*_a, **_k):
@@ -1364,19 +1327,18 @@ class TestScrobbleAs:
 
 
 class TestTheRecordedShowLibraryResponse:
-    """Replays `tests/fixtures/pms_watched_shows.xml.txt` through the real parser.
+    """Replays `tests/fixtures/pms_watched_shows.xml.txt` through the real parser (rule 11).
 
-    A fixture nothing reads is documentation, not a fixture (rule 11). This one exists because the
-    already-watched rule turns entirely on what `?type=2&unwatched=0` returns, and that was assumed
-    rather than measured until a live probe on 2026-08-05.
+    Only the viewed/total episode pairs were measured (2026-08-05); the `lastViewedAt` dates are
+    invented. Shortlist no longer sends the query this answered for shows: these tests cover the row
+    shapes, and `test_the_show_read_asks_for_watched_episodes_OR_a_played_show` covers the query.
     """
 
     _URL = "http://pms:32400/library/sections/2/all"
 
     @staticmethod
     def _fixture() -> str:
-
-        return (Path(__file__).resolve().parents[1] / "fixtures" / "pms_watched_shows.xml.txt").read_text()
+        return (FIXTURES / "pms_watched_shows.xml.txt").read_text()
 
     @respx.mock
     def test_a_real_show_library_read_returns_barely_started_series(self, mock_plex: PlexClient):
@@ -1418,11 +1380,9 @@ class TestTheRecordedShowLibraryResponse:
         played. `?type=2&unwatched=0` filters on that stamp, so such a show never comes back from it
         at all; the episode-level read is what recovers it.
 
-        This test previously asserted the opposite, after a probe "disproved" the shape by asking
-        `?type=2&unwatched=0` which of its rows lacked the stamp — the one query that excludes them.
+        Row 5006 is here to prove the parser tolerates the missing stamp; the recorded query would not
+        have returned such a row.
         """
-        from datetime import UTC, datetime
-
         mock_plex._server.url.return_value = self._URL
         respx.get(self._URL).mock(return_value=httpx.Response(200, text=self._fixture()))
 
@@ -1445,8 +1405,7 @@ class TestTheRecordedUserRatingResponse:
 
     @staticmethod
     def _fixture() -> str:
-
-        return (Path(__file__).resolve().parents[1] / "fixtures" / "pms_watched_user_rating.xml.txt").read_text()
+        return (FIXTURES / "pms_watched_user_rating.xml.txt").read_text()
 
     def _items(self, mock_plex: PlexClient) -> list:
         mock_plex._server.url.return_value = self._URL
