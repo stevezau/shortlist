@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  jobLabel,
   changeFailed,
   changeMode,
   changeRunId,
@@ -687,6 +688,17 @@ describe("describeChange — resuming a person", () => {
     expect(describeChange(event("user.unpause.restore", { user: "jess", restored: 0, dry_run: false })).change).toBe(
       "No rows to put back",
     );
+  });
+});
+
+describe("jobLabel", () => {
+  it.each([
+    ["sync.check", "Check and fix rows on Plex"],
+    ["privacy.sync", "Privacy sync"],
+    ["user.restore", "Put an un-paused person's rows back"],
+    ["rows.visibility", "Show and hide rows for today"],
+  ])("calls %s what the Jobs tab calls it", (kind, label) => {
+    expect(jobLabel(kind)).toBe(label);
   });
 });
 

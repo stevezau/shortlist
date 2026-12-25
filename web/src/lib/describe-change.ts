@@ -608,6 +608,8 @@ const JOB_LABELS: Record<string, string> = {
   "privacy.sync": "Privacy sync",
   "sync.check": "Check and fix rows on Plex",
   "sync.users": "Sync people from Plex",
+  "user.restore": "Put an un-paused person's rows back",
+  "rows.visibility": "Show and hide rows for today",
 };
 
 export function jobLabel(kind: string): string {
