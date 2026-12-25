@@ -317,13 +317,13 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
   return (
     <div id="connections" className="scroll-mt-32 space-y-6 md:scroll-mt-8">
 
-        <ConnectionGroup
-          id="connections-essential"
-          title="Essential"
-          description="Required."
-          count={setUpCount([summaries.plex, summaries.tmdb])}
-        >
-<ConnectionCard
+      <ConnectionGroup
+        id="connections-essential"
+        title="Essential"
+        description="Required."
+        count={setUpCount([summaries.plex, summaries.tmdb])}
+      >
+        <ConnectionCard
           service="plex"
           title="Plex"
           need="required"
@@ -348,7 +348,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-<ConnectionCard
+        <ConnectionCard
           service="tmdb"
           title="TMDB"
           need="required"
@@ -365,14 +365,14 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-        </ConnectionGroup>
-        <ConnectionGroup
-          id="connections-discovery"
-          title="Discovery & watch history"
-          description="Optional. Adds title sources or nicer names."
-          count={setUpCount([searchBuiltInOnly ? "" : summaries.search, summaries.tautulli, summaries.trakt, summaries.mdblist])}
-        >
-<ConnectionCard
+      </ConnectionGroup>
+      <ConnectionGroup
+        id="connections-discovery"
+        title="Discovery & watch history"
+        description="Optional. Adds title sources or nicer names."
+        count={setUpCount([searchBuiltInOnly ? "" : summaries.search, summaries.tautulli, summaries.trakt, summaries.mdblist])}
+      >
+        <ConnectionCard
           service={testableSearchService(settings)}
           testId="connection-llm"
           title="AI web search"
@@ -486,7 +486,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-<ConnectionCard
+        <ConnectionCard
           service="tautulli"
           title="Tautulli"
           purpose="Supplies display names, so rows say “Sarah” instead of an email address."
@@ -503,7 +503,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             { key: "tautulli.apikey", label: "API key", kind: "password" },
           ]}
         />
-<ConnectionCard
+        <ConnectionCard
           service="trakt"
           title="Trakt"
           // Trakt made API keys VIP-only, so people followed our instructions, found no way to
@@ -522,7 +522,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-<ConnectionCard
+        <ConnectionCard
           service="mdblist"
           title="MDBList"
           // Two consumers, not one: `requests.rating_source` gates what gets requested, and
@@ -544,14 +544,14 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-        </ConnectionGroup>
-        <ConnectionGroup
-          id="connections-requests"
-          title="Requests"
-          description="Receives requests for picks not in your library (turn on in Requests)."
-          count={setUpCount([summaries.overseerr, summaries.radarr, summaries.sonarr])}
-        >
-<ConnectionCard
+      </ConnectionGroup>
+      <ConnectionGroup
+        id="connections-requests"
+        title="Requests"
+        description="Receives requests for picks not in your library (turn on in Requests)."
+        count={setUpCount([summaries.overseerr, summaries.radarr, summaries.sonarr])}
+      >
+        <ConnectionCard
           service="overseerr"
           title="Overseerr / Jellyseerr"
           purpose="Use instead of Radarr and Sonarr: Shortlist files a request and Overseerr applies its own quality and approval rules. Works with Jellyseerr and Seerr too."
@@ -573,7 +573,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-<ConnectionCard
+        <ConnectionCard
           service="radarr"
           title="Radarr"
           purpose="Downloads films missing from your server."
@@ -595,7 +595,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-<ConnectionCard
+        <ConnectionCard
           service="sonarr"
           title="Sonarr"
           purpose="Downloads shows missing from your server."
@@ -617,13 +617,13 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-        </ConnectionGroup>
-        <ConnectionGroup
-          id="notifications"
-          title="Notifications"
-          description="Sends run results to a webhook."
-        >
-<ConnectionCard
+      </ConnectionGroup>
+      <ConnectionGroup
+        id="notifications"
+        title="Notifications"
+        description="Sends run results to a webhook."
+      >
+        <ConnectionCard
           service="notify"
           title="Webhook"
           purpose="Sends alerts to any webhook receiver (Discord, Slack, ntfy, Gotify, n8n)."
@@ -660,9 +660,9 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
           ]}
         />
-          {/* The switch and the events sit with the webhook they send to: one Webhook, one place. */}
-          <NotificationsSection settings={settings} alerts={alerts} />
-        </ConnectionGroup>
+        {/* The switch and the events sit with the webhook they send to: one Webhook, one place. */}
+        <NotificationsSection settings={settings} alerts={alerts} />
+      </ConnectionGroup>
       {/* Required by the TMDB API terms of use whenever their data is displayed. */}
       <p className="text-xs text-muted-foreground">
         This product uses the TMDB API but is not endorsed or certified by TMDB.
