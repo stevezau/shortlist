@@ -950,8 +950,9 @@ async def send_requests(body: RequestAction, request: Request, auth: Annotated[d
     A dry run previews the outcomes without asking and leaves every row pending. A real send marks a row
     sent only when the app accepted it. Known skips leave the row available to try again. Uncertain outcomes
     keep a claim on the row until the owner checks the destination and releases it.
+
+    Safe mode (``SHORTLIST_DRY_RUN``) makes every send a dry run, and ``sent`` is then 0.
     """
-    # Safe mode makes every send a dry run, and `sent` is then 0.
     state = request.app.state
     svc = state.run_service
     actor = actor_of(auth, request)
