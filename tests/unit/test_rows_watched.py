@@ -56,7 +56,7 @@ class TestWatchedCap:
     """The percentage cap: at most `floor(k*pct)` of a row may be already-finished; the rest is
     backfilled from fresh candidates."""
 
-    def test_zero_pct_would_not_be_called_but_cap_of_one_keeps_only_one_watched(self):
+    def test_a_cap_of_one_keeps_one_watched_pick_and_backfills_the_rest(self):
         # 5 picks, first 3 already finished. Cap at 20% of 5 = 1 watched; the other two are dropped
         # and backfilled from fresh candidates 90, 91.
         watched = {(1, MediaType.MOVIE), (2, MediaType.MOVIE), (3, MediaType.MOVIE)}
