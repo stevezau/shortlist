@@ -4,7 +4,8 @@
 # exempted below are where the core hands work to it.
 #
 # A router never imports another router: an edit to one would break the other. What two share goes in
-# `api/offload.py`, `api/serializers.py`, an `api/schemas_*.py` or `services/`.
+# `api/offload.py`, `api/serializers.py` or `services/`. So does a request body the
+# assistant reads too: nothing outside `api/` but `main.py` imports from it.
 extend = "../../pyproject.toml"
 # Resolve first-party imports from the repo root, as the root config does.
 src = ["../.."]
