@@ -3606,6 +3606,10 @@ def _warm_section_picks(
         )
         history_keys = {(c.tmdb_id, c.media_type) for c in history}
         sub = [*history, *(c for c in sub if (c.tmdb_id, c.media_type) not in history_keys)]
+    # Once, before anything picks from the pool, so a build, a refresh and a top-up all refuse the same titles.
+    named_titles = _named_titles(spec)
+    too_loose = [c for c in sub if _too_loose(c, named_titles)]
+    sub = [c for c in sub if not _too_loose(c, named_titles)]
     # str(section.key): previous_picks is keyed by the PickRow.section_key STRING column, so the
     # live section key (which may not be a str) must be coerced or carry-forward silently misses.
     prior_valid = _reusable_prior(
@@ -3752,8 +3756,6 @@ def _warm_section_picks(
         # bootstrap spread of 7/6/2 across three seeds returned as 15/0/0 on the first refresh,
         # and stayed there — the collapsed row is what carries forward to the next one.
         sec_picks = _rank_against_pool(kept + newcomers[: max(0, k - len(kept))], sub)
-        if len(sec_picks) < k:
-            sec_picks = _pad_picks(sec_picks, fresh_pool, k, **theme_reasons)
         spares, reselect = fresh_pool, True
         # `_seed_moved` above asked whether the POOL still leads with the seed this row is named
         # after; the name renders from the best-matching DELIVERED pick. Re-ranking can put a
@@ -3773,16 +3775,15 @@ def _warm_section_picks(
             # type, so the other's pool is empty) — the row editor steers away from that,
             # but a hand-set budget or an API edit can still land there.
             logger.info(
-                "{}: row '{}' has no candidates for section '{}' — nothing to build there",
+                "{}: row '{}' has no candidates for section '{}' ({} too loosely related) — nothing to build there",
                 user.username,
                 spec.slug,
                 getattr(section, "title", section.key),
+                len(too_loose),
             )
             return None
         fresh_pool = _without_excluded(policy, spec, sub, spare=set())
         sec_picks = picker.build_picks(fresh_pool, k, **theme_reasons)
-        if len(sec_picks) < k:
-            sec_picks = _pad_picks(sec_picks, fresh_pool, k, **theme_reasons)
         spares, reselect = fresh_pool, True
 
     if spec.rewatch:
@@ -3899,7 +3900,7 @@ def _warm_section_picks(
             )
             for p in ordered
         ]
-    _log_row_provenance(user, spec, section, ordered, sub, k)
+    _log_row_provenance(user, spec, section, ordered, sub, too_loose, k)
     return ordered
 
 
@@ -4804,6 +4805,19 @@ def _shared_row(
 # produced The Sandman, Servant and Torchwood, each captioned "Because you watched The Pitt".
 # Sources with no ranking of their own sit at the neutral 1.0 and so are never filtered out here.
 MIN_FILLER_AFFINITY = 0.35
+#: The sources that measure how close a title is to the watch it came from. A title another source also vouches
+#: for (discover, Trakt, web search, a season, a theme) stays, whatever that measure says.
+_MEASURED_SOURCES = frozenset({"tmdb_similar"})
+
+
+def _too_loose(candidate: Candidate, named: frozenset[TitleKey]) -> bool:
+    """Whether a title is too loosely related to the person's watches to go in a row. ``named`` are the titles
+    an AI row's theme names, which are never refused."""
+    return (
+        candidate.affinity < MIN_FILLER_AFFINITY
+        and candidate.sources <= _MEASURED_SOURCES
+        and (candidate.media_type, candidate.tmdb_id) not in named
+    )
 
 
 def _log_row_provenance(
@@ -4812,6 +4826,7 @@ def _log_row_provenance(
     section,
     picks: list[Pick],
     pool: list[Candidate],
+    too_loose: list[Candidate],
     wanted: int,
 ) -> None:
     """Explain a finished row in the log: what went in, and what was rejected as too loose.
@@ -4835,16 +4850,18 @@ def _log_row_provenance(
             pick.affinity,
         )
     if len(picks) < wanted:
-        # The row is deliberately short: `_pad_picks` refused to fill it from the tail. Say so, or
-        # it reads as a bug — a short row is the fix working, not the pipeline failing.
-        too_loose = [c for c in pool if c.affinity < MIN_FILLER_AFFINITY]
+        # The row is deliberately short: the floor kept the tail out. Say so, or it reads as a bug — a short
+        # row is the floor working, not the pipeline failing. A title carried from an earlier night can be
+        # below the floor and still in the row, so it is not named as rejected.
+        delivered = {(p.tmdb_id, p.media_type) for p in picks}
+        rejected = [c for c in too_loose if (c.tmdb_id, c.media_type) not in delivered]
         logger.info(
             "{}: row is {} short of {} — {} candidate(s) were too loosely related to deliver{}",
             label,
             wanted - len(picks),
             wanted,
-            len(too_loose),
-            f" (closest rejected: {max(too_loose, key=lambda c: c.affinity).title})" if too_loose else "",
+            len(rejected),
+            f" (closest rejected: {max(rejected, key=lambda c: c.affinity).title})" if rejected else "",
         )
 
 
@@ -4857,21 +4874,10 @@ def _pad_picks(
     theme_reasons: dict[TitleKey, str] | None = None,
     theme_named: frozenset[TitleKey] = frozenset(),
 ) -> list[Pick]:
-    """Top up a short row from the ranked pool (never invents titles).
-
-    Only from candidates whose source actually vouched for them: padding is where a weak association
-    turns into a delivered row, so the row is allowed to come up short instead.
-    """
+    """Top up a short row from the ranked pool (never invents titles)."""
     have = {(p.tmdb_id, p.media_type) for p in picks}  # movie 1399 and TV 1399 are different titles
-    worth_it = [c for c in ranked if c.affinity >= MIN_FILLER_AFFINITY]
-    if len(worth_it) < len(ranked):
-        logger.debug(
-            "padding: {} of {} candidates were too loosely related to deliver",
-            len(ranked) - len(worth_it),
-            len(ranked),
-        )
     fillers = picker.build_picks(
-        [c for c in worth_it if (c.tmdb_id, c.media_type) not in have],
+        [c for c in ranked if (c.tmdb_id, c.media_type) not in have],
         k - len(picks),
         theme_name=theme_name,
         theme_reasons=theme_reasons,

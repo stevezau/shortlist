@@ -184,7 +184,7 @@ class TestRowRefreshAndNaming(RowCtxHelpers):
             make_watched("Chernobyl", days_ago=5, rating_key=998),
         ]
         look_alikes = [{"id": i, "title": f"T{i}", "genre_ids": [18], "vote_average": 8.0} for i in range(13, 20)]
-        ctx.tmdb.suggestions.side_effect = lambda tid, mt: [(item, 0.2) for item in look_alikes] if similar else []
+        ctx.tmdb.suggestions.side_effect = lambda tid, mt: [(item, 0.8) for item in look_alikes] if similar else []
         ctx.tmdb.genre_ids_for.side_effect = lambda tid, mt: [18]
         vote = 9.0 if discover_leads else 5.0
         ctx.tmdb.discover.side_effect = lambda mt, gids, **kw: [
@@ -348,7 +348,7 @@ class TestRowRefreshAndNaming(RowCtxHelpers):
         assert not {30, 31, 32, 33, 34} & ids, f"the unseeded row was carried forward under Fargo's name, got {ids}"
         assert seeds == {"Fargo"}
 
-    def _three_seed_named_row_ctx(self, ctx, *, twelve_affinity: float = 0.2, chernobyl_finds_twelve: bool = False):
+    def _three_seed_named_row_ctx(self, ctx, *, twelve_affinity: float = 0.8, chernobyl_finds_twelve: bool = False):
         """A `{top_seed}` row built from up to three watches in one Movies library — that server's per-row budget.
 
         Fargo (900) is the newest watch; its look-alikes 20-22 are middling matches. Heat (902) has one
@@ -369,9 +369,9 @@ class TestRowRefreshAndNaming(RowCtxHelpers):
             return {"id": tmdb_id, "title": f"T{tmdb_id}", "genre_ids": [18], "vote_average": vote}
 
         similar = {
-            900: [(item(i, 8.0), 0.25) for i in (20, 21, 22)],
+            900: [(item(i, 8.0), 1.0) for i in (20, 21, 22)],
             902: [(item(12, 9.0), twelve_affinity)],
-            901: [(item(i, 5.0), 0.25) for i in (25, 26, 27)],
+            901: [(item(i, 5.0), 1.0) for i in (25, 26, 27)],
         }
         if chernobyl_finds_twelve:
             similar[901].append((item(12, 9.0), twelve_affinity))
@@ -406,7 +406,7 @@ class TestRowRefreshAndNaming(RowCtxHelpers):
     ):
         """The same refresh when a watch still in the seed set (Chernobyl) ALSO finds 12: the kept pick
         answers to Chernobyl, as a newcomer of the same title would — not to Heat, and not to nothing."""
-        self._three_seed_named_row_ctx(ctx, twelve_affinity=0.1, chernobyl_finds_twelve=True)
+        self._three_seed_named_row_ctx(ctx, twelve_affinity=0.4, chernobyl_finds_twelve=True)
         fargo, heat, chernobyl = ("Fargo", 1, 999), ("Heat", 2, 997), ("Chernobyl", 3, 998)
         _, first_picks, _ = self._night(ctx, mock_plextv, fargo, heat, chernobyl)
         assert {p.tmdb_id: p.seed_title for p in first_picks}.get(12) == "Heat", "the scenario needs 12 from Heat"

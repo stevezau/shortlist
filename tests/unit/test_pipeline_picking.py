@@ -10,16 +10,18 @@ from typing import ClassVar
 from unittest.mock import MagicMock
 
 import pytest
+from loguru import logger
 
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
+    Candidate,
     MediaType,
     Pick,
     RowSpec,
     UserProfile,
 )
-from shortlist.engine.rows import RowPolicy, _rating_key_resolver
+from shortlist.engine.rows import RowPolicy, _rating_key_resolver, _too_loose
 from tests.conftest import fake_media_item, make_profile, make_watched, plextv_user
 from tests.unit.pipeline_support import (
     _ranked,
@@ -1571,6 +1573,75 @@ class TestTheTraceVerdictCoversEveryRowSharingASearch:
         assert {p.tmdb_id for p in user.picks} == set(ids)
         proposals = [p for g in user.trace["gathers"] for p in g.get("web", {}).get("proposals", [])]
         assert {p["tmdb_id"]: p["fate"] for p in proposals} == {i: "kept" for i in ids}
+
+
+class TestTheLooseTitleFloor:
+    """A row comes up short before it takes a title TMDB only loosely relates to their watches, on every path
+    that picks: a first build, a refresh night and a top-up."""
+
+    AFFINITIES: ClassVar[dict[int, float]] = {10: 0.9, 11: 0.8, 12: 0.28, 13: 0.26}
+
+    def _run(self, ctx, mock_plextv, *, prior: list[Pick] | None = None, row: RowSpec | None = None):
+        _serve_libraries(ctx, MagicMock(type="movie", key="1", title="Movies"))
+        ctx.plex.build_library_index.return_value = {900: 999, **{i: 1000 + i for i in self.AFFINITIES}}
+        ctx.tmdb.suggestions.side_effect = lambda tid, mt: [
+            ({"id": i, "title": f"T{i}", "genre_ids": [], "vote_average": 7.0}, affinity)
+            for i, affinity in self.AFFINITIES.items()
+        ]
+        ctx.config.rows = [row or RowSpec(slug="picked", name_template="Picked", size=10, media="movie")]
+        ctx.config.min_history = 1
+        ctx.run_day = date(2026, 6, 15).toordinal()
+        if prior is not None:
+            ctx.previous_picks = {("sarah", "picked", "1"): prior}
+        mock_plextv.users = [plextv_user(100, "sarah")]
+        return pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)]).users[0]
+
+    def test_a_first_build_comes_up_short_and_names_a_title_it_left_out(self, ctx, mock_plextv):
+        lines: list[str] = []
+        sink = logger.add(lines.append, level="INFO", format="{message}")
+        try:
+            user = self._run(ctx, mock_plextv)
+        finally:
+            logger.remove(sink)
+
+        assert {p.tmdb_id for p in user.picks} == {10, 11}
+        assert "closest rejected: T12" in "".join(lines)
+
+    def test_a_refresh_night_refuses_the_same_titles(self, ctx, mock_plextv):
+        prior = [
+            Pick(
+                tmdb_id=10,
+                rating_key=1010,
+                title="T10",
+                rank=1,
+                reason="kept",
+                media_type=MediaType.MOVIE,
+                collection_slug="picked",
+                section_key="1",
+                library="Movies",
+            )
+        ]
+        row = RowSpec(slug="picked", name_template="Picked", size=10, media="movie", refresh_days=1)
+
+        user = self._run(ctx, mock_plextv, prior=prior, row=row)
+
+        assert user.trace["selection"][0]["decision"] == "refreshed"
+        assert {p.tmdb_id for p in user.picks} == {10, 11}
+
+    @pytest.mark.parametrize(
+        ("sources", "named", "refused"),
+        [
+            ({"tmdb_similar"}, False, True),
+            ({"tmdb_similar", "tmdb_discover"}, False, False),
+            ({"tmdb_similar", "season"}, False, False),
+            ({"tmdb_similar"}, True, False),
+        ],
+        ids=["measured_only", "also_discovered", "also_in_the_season", "named_by_a_theme"],
+    )
+    def test_only_a_title_nothing_else_vouches_for_is_refused(self, sources, named, refused):
+        candidate = Candidate(tmdb_id=1, title="T", media_type=MediaType.MOVIE, affinity=0.2, sources=sources)
+
+        assert _too_loose(candidate, frozenset({(MediaType.MOVIE, 1)}) if named else frozenset()) is refused
 
 
 class TestARankingFault:

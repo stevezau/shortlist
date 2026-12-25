@@ -758,34 +758,6 @@ class TestAffinityBeatsRating:
         assert score(llm_pick) > 0
 
 
-class TestPaddingFloor:
-    """A row is allowed to come up short. Filling it from the tail is how "Because you watched The
-    Pitt" ended up over four titles that had nothing to do with it."""
-
-    @staticmethod
-    def _pool(affinities: list[float]) -> list[Candidate]:
-        return [
-            Candidate(
-                tmdb_id=i,
-                title=f"T{i}",
-                media_type=MediaType.SHOW,
-                rating=8.0,
-                affinity=a,
-                sources={"tmdb_similar"},
-                rating_key=1000 + i,
-                seeds=[Seed(tmdb_id=250307, title="The Pitt", media_type=MediaType.SHOW, weight=1.0)],
-            )
-            for i, a in enumerate(affinities)
-        ]
-
-    def test_a_short_row_beats_a_padded_one(self):
-        from shortlist.engine.rows import _pad_picks
-
-        padded = _pad_picks([], self._pool([0.9, 0.8, 0.2, 0.1]), k=4)
-
-        assert [p.title for p in padded] == ["T0", "T1"], "the tail must not be delivered"
-
-
 class TestRowProvenanceLogging:
     """The log has to answer "why is this here?" on its own — the reported case was diagnosed by
     querying TMDB by hand because nothing in the log said where a pick came from."""
@@ -828,6 +800,7 @@ class TestRowProvenanceLogging:
                 SimpleNamespace(title="TV Shows"),
                 self._picks(),
                 [],
+                [],
                 1,
             )
         )
@@ -840,7 +813,8 @@ class TestRowProvenanceLogging:
         """A deliberately-short row must not read as a failure."""
         from shortlist.engine.rows import _log_row_provenance
 
-        pool = [
+        too_loose = [
+            Candidate(tmdb_id=1, title="Chicago Med", media_type=MediaType.SHOW, affinity=0.3),
             Candidate(tmdb_id=9, title="Torchwood", media_type=MediaType.SHOW, affinity=0.28),
             Candidate(tmdb_id=8, title="The Sandman", media_type=MediaType.SHOW, affinity=0.26),
         ]
@@ -851,14 +825,15 @@ class TestRowProvenanceLogging:
                 RowSpec(slug="picked", name_template="", size=5),
                 SimpleNamespace(title="TV Shows"),
                 self._picks(),
-                pool,
+                [],
+                too_loose,
                 5,
             ),
             level="INFO",
         )
 
-        assert "too loosely related" in logged
-        assert "Torchwood" in logged, "naming the closest rejection makes the cut auditable"
+        assert "2 candidate(s) were too loosely related" in logged, "a title in the row was not rejected"
+        assert "closest rejected: Torchwood" in logged, "naming the closest rejection makes the cut auditable"
 
 
 class TestPoolKeyMatchesPoolExclusions:
