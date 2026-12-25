@@ -11,8 +11,9 @@ import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import type { Settings } from "@/lib/types";
 
-const { putSettings, testConnection, getCuratorModels } = vi.hoisted(() => ({
+const { putSettings, resetSettings, testConnection, getCuratorModels } = vi.hoisted(() => ({
   putSettings: vi.fn((values: Settings) => Promise.resolve(values)),
+  resetSettings: vi.fn((_keys: string[]) => Promise.resolve({} as Settings)),
   testConnection: vi.fn((_service: string) => Promise.resolve({ ok: true, message: "ok" })),
   getCuratorModels: vi.fn((_params: object) =>
     Promise.resolve({ provider: "anthropic", models: [] as string[] }),
@@ -25,12 +26,9 @@ vi.mock("@/lib/api", async (importOriginal) => {
     ...actual,
     api: {
       putSettings: (values: Settings) => putSettings(values),
+      resetSettings: (keys: string[]) => resetSettings(keys),
       testConnection: (service: string) => testConnection(service),
       getCuratorModels: (params: object) => getCuratorModels(params),
-      getSettingDefaults: () =>
-        Promise.resolve({
-          "curator.provider": "none",
-        }),
     },
   };
 });
@@ -100,6 +98,7 @@ function renderCuratorCard(settings: Settings) {
 describe("ConnectionCard", () => {
   beforeEach(() => {
     putSettings.mockClear();
+    resetSettings.mockClear();
     testConnection.mockClear();
     getCuratorModels.mockClear();
   });
@@ -148,7 +147,6 @@ describe("ConnectionCard", () => {
           title="Trakt"
           requires="Needs paid Trakt VIP"
           purpose="Trakt is a site where people log what they watch."
-          next="Switch the Trakt source on once the key is saved."
           glyph={<span>logo</span>}
           settings={{}}
           summary=""
@@ -163,7 +161,7 @@ describe("ConnectionCard", () => {
     expect(screen.getByText("Optional")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Set up" }));
     expect(screen.getByText("Needs paid Trakt VIP")).toBeInTheDocument();
-    // ...and the three parts are separate elements, not one run-on string.
+    // ...and it is a separate element from the description, not one run-on string.
     expect(
       screen.getByText(/Trakt is a site where people log/),
     ).not.toHaveTextContent("Needs paid Trakt VIP");
@@ -403,29 +401,19 @@ describe("ConnectionCard", () => {
     expect(getCuratorModels).not.toHaveBeenCalled();
   });
 
-  it("clears a configured connection", async () => {
-    renderCard({ "tmdb.apikey": "•••••" }, [
-      { key: "tmdb.apikey", label: "API key", kind: "password" },
-    ]);
-    await userEvent.click(screen.getByRole("button", { name: /Edit/i }));
-    await userEvent.click(screen.getByRole("button", { name: /Clear/i }));
-
-    expect(putSettings.mock.calls[0]?.[0]).toEqual({ "tmdb.apikey": "" });
-  });
-
   it("removes a connection from the idle card, behind a two-tap confirm", async () => {
-    // The gap the owner hit: Clear was only reachable inside Edit. The idle card now offers Remove
-    // directly — but only after confirming, so a single click can't wipe a live connection.
+    // Offered on the idle card, not inside Edit, and only after confirming, so a single click can't wipe a live connection.
     renderCard({ "tmdb.apikey": "•••••" }, [
       { key: "tmdb.apikey", label: "API key", kind: "password" },
     ]);
     await userEvent.click(
       screen.getByRole("button", { name: /Remove TMDB connection/i }),
     );
-    // First tap only reveals the confirm — nothing saved yet.
-    expect(putSettings).not.toHaveBeenCalled();
+    // First tap only reveals the confirm — nothing removed yet.
+    expect(resetSettings).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: /^Remove$/i }));
-    expect(putSettings.mock.calls[0]?.[0]).toEqual({ "tmdb.apikey": "" });
+    expect(resetSettings.mock.calls).toEqual([[["tmdb.apikey"]]]);
+    expect(putSettings).not.toHaveBeenCalled();
   });
 
   it("does not offer Remove on an unconfigured connection", () => {
@@ -531,21 +519,16 @@ describe("a saved key when the provider changes", () => {
 });
 
 describe("removing a connection that has choices", () => {
-  beforeEach(() => putSettings.mockClear());
+  beforeEach(() => resetSettings.mockClear());
 
-  it("puts choices back to their defaults and blanks what was typed", async () => {
+  it("resets every one of the card's settings, choices included", async () => {
     render(providerCard({ ...claudeWithKey, "curator.openai_base_url": "http://model-box:8080" }));
     await userEvent.click(screen.getByRole("button", { name: "Remove AI connection" }));
-    const remove = screen.getByRole("button", { name: "Remove" });
-    await waitFor(() => expect(remove).toBeEnabled());
-    await userEvent.click(remove);
+    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
 
-    expect(putSettings.mock.calls[0]?.[0]).toEqual({
-      "curator.provider": "none",
-      "curator.model": "",
-      "curator.api_key": "",
-      "curator.openai_base_url": "",
-    });
+    expect(resetSettings.mock.calls).toEqual([
+      [["curator.provider", "curator.model", "curator.api_key", "curator.openai_base_url"]],
+    ]);
   });
 });
 
@@ -639,7 +622,7 @@ describe("ConnectionCard when the service or the server fails", () => {
   });
 
   it("says why a removal failed", async () => {
-    putSettings.mockRejectedValue(new ApiError(500, "The database is locked."));
+    resetSettings.mockRejectedValueOnce(new ApiError(500, "The database is locked."));
     renderCard(saved, key);
     await userEvent.click(screen.getByRole("button", { name: "Remove TMDB connection" }));
 

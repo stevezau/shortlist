@@ -79,7 +79,7 @@ class TestReasonGenres:
 
 def _penalties(mock_tmdb, seeds: list[Seed], library: dict[str, int], *genres: str) -> float:
     candidate = Candidate(tmdb_id=900, title="Candidate", media_type=MediaType.MOVIE, genres=list(genres))
-    stamp_genre_penalties(mock_tmdb, [candidate], seeds, library)
+    stamp_genre_penalties(mock_tmdb, [candidate], seeds, {MediaType.MOVIE: library})
     return candidate.genre_penalty
 
 

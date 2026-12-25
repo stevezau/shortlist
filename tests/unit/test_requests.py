@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from datetime import date
 from typing import ClassVar
 
@@ -85,6 +86,12 @@ class TestAccumulate:
         requests_mod.accumulate(reverse, [_cand(3, MediaType.MOVIE, overview="A synopsis.")])
         requests_mod.accumulate(reverse, [_cand(3, MediaType.MOVIE, overview="")])
         assert reverse[(MediaType.MOVIE, 3)].overview == "A synopsis."
+
+    def test_takes_the_year_from_whichever_copy_has_one(self):
+        demand: requests_mod.DemandMap = {}
+        requests_mod.accumulate(demand, [replace(_cand(4, MediaType.MOVIE), year=None)])
+        requests_mod.accumulate(demand, [replace(_cand(4, MediaType.MOVIE), year=2021)])
+        assert demand[(4, MediaType.MOVIE)].year == 2021
 
     def test_tags_union_across_users_and_dedupe_blanks(self):
         demand: requests_mod.DemandMap = {}

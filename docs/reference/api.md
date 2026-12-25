@@ -92,7 +92,7 @@ Per-person, per-row settings. `recent_count` (1-25) overrides how many recent wa
 - `GET /api/users/{id}/runs`: this person's outcome per run, with `status`, `reason` for a non-failing skip, `duration_ms`, their diff and picks.
 - `GET /api/users/{id}/runs/summary` -> `{included, total}`. A run is server-wide, so a person's page shows `included` out of `total`.
 - `GET /api/users/{id}/outcomes` -> `[{tmdb_id, media_type, title, row, outcome, percent, watched_at, finished_at}]`. What became of each pick delivered to this person. `outcome` is `finished|dropped|bounced|watching`, resolved as on the dashboard.
-- `GET /api/users/{id}/history`: recent watches read live from Plex. Each item has `title`, `media_type`, `year`, plus `season`, `episode` and `episode_title` for TV. 502 if it cannot be read in full.
+- `GET /api/users/{id}/history`: recent watches read live from Plex. Each item has `title`, `tmdb_id` (null when Plex knows none), `media_type`, `watched_at` and `year`. 502 if it cannot be read in full.
 - `GET /api/users/search/titles?q=&media_type=movie|show` -> `[{tmdb_id, title, media_type, year}]`. TMDB's best guess, for the "block a title" picker.
 - `POST /api/users/{id}/blocked-seeds {tmdb_id, title?, media_type?, year?}` and `DELETE /api/users/{id}/blocked-seeds/{tmdb_id}?media_type=movie|show` -> `{blocked_seeds: [{tmdb_id, title, media_type, year}]}`. A movie and a show can share a `tmdb_id`, so send `media_type` to act on one of them; without it a block or unblock covers both. Blocked titles stop shaping this person's picks. The watch stays in their history.
 
@@ -498,6 +498,7 @@ GET     /api/settings/overseerr/options
 POST    /api/settings/curator/models {provider?, api_key?, ollama_url?}
 ```
 
+- PUT takes `{values: {key: value}, resets?: [key]}`. `resets` puts settings back on their built-in default and deletes what was saved, secrets included. A key can't be in both (422). Remove on a connection card sends its keys this way.
 - A PUT that changes anything also writes a `settings.change` audit event carrying `{changed: {key: {from, to}}, actor: {via, account_id, client}}`. `changed` covers the changed keys only (secrets record `<redacted>` on both sides, long object values are summarised, and a password inside a service address is left out). A setting put back to its default also carries `reset: true`. `via` is `browser` or `api_token`, and `client` is a truncated User-Agent. No client IP is recorded, because these rows are immutable and the support bundle exports them. Read it back with `/api/events/log?scope=settings.change` to see which thresholds a past run used, and what changed them.
 - `defaults` -> `{key: default}`. Every setting's built-in default, with secrets and private keys left out. The Settings page uses it to mark a changed value and offer a reset.
 - `arr/{radarr|sonarr}/options` -> `{quality_profiles, root_folders}`.

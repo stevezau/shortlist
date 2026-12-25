@@ -109,7 +109,8 @@ class TestWhatReachesTheGather:
         policy.specs = [spec]
         policy.pools_for(spec)
         assert len(curator.calls) == 1
-        assert ("taste" in curator.calls[0]) is expects_taste
+        taste = curator.calls[0]["taste"]
+        assert (taste is not None and taste.wide) is expects_taste
 
     def test_a_single_seed_row_is_handed_no_taste_in_wide_mode(self):
         curator = _TasteCurator()
@@ -120,7 +121,8 @@ class TestWhatReachesTheGather:
         spec = _row(max_seeds=1)
         policy.specs = [spec]
         policy.pools_for(spec)
-        assert curator.calls == [{}]
+        [call] = curator.calls
+        assert call["taste"] is None or not call["taste"].wide
 
 
 class TestHistoryMixCounts:

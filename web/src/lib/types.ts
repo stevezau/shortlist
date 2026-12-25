@@ -695,8 +695,10 @@ export interface RunStats {
    *  REQUEST rather than per token — that is what Exa bills and what SearXNG rate-limits — so it is
    *  shown separately. The key keeps its original `exa_` name so historic runs stay readable. */
   exa_searches?: number;
-  /** Searches served from the shared 14-day cache instead of billed — "1 searched · N from cache". */
+  /** Searches served from the shared cache (`WEB_SEARCH_CACHE_TTL_S`) instead of billed — "1 searched · N from cache". */
   exa_cache_hits?: number;
+  /** Candidate source id to how many people it failed for. Absent when the run searched for nobody. */
+  failed_sources?: Record<string, number>;
   /** Smart collections in a big TV library whose rule makes every row change slow. Absent when the run did
    *  not look; empty when it looked and found none. */
   slow_smart_collections?: {

@@ -9,10 +9,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.engine.clients.search import EXA_SEARCH_TYPES
+from shortlist.engine.curator.base import CuratorError
 from shortlist.server.db.models import User
 from shortlist.server.settings_store import REDACTED_PLACEHOLDER, SettingsStore
 
 pytestmark = pytest.mark.integration
+
+
+def _web_search_fails(self, profile, seeds, k, **_kwargs):
+    raise CuratorError("BadRequestError")
 
 
 class TestSettingsValidation:
@@ -506,6 +511,35 @@ class TestSettingsApi:
         assert r.json()["row.size"] == 20
         assert client.put("/api/settings", json={"values": {"evil.key": 1}}).status_code == 422
 
+    def test_resetting_a_connection_deletes_its_secrets_and_brings_its_defaults_back(self, client: TestClient):
+        """What Remove on a connection card sends. Blanks would be refused for a choice, and a blank header
+        name would be stored over the default one."""
+        saved = {
+            "llm_web.search_provider": "searxng",
+            "exa.apikey": "made-up-exa-key",
+            "exa.search_type": "auto",
+            "searxng.username": "maya",
+            "searxng.password": "made-up-password",
+            "notify.webhook.auth_header_name": "X-Api-Key",
+            "notify.webhook.auth_header_value": "made-up-header",
+        }
+        assert client.put("/api/settings", json={"values": saved}).status_code == 200
+
+        resp = client.put("/api/settings", json={"values": {}, "resets": list(saved)})
+
+        assert resp.status_code == 200, resp.text
+        defaults = client.get("/api/settings/defaults").json()
+        for key in ("llm_web.search_provider", "exa.search_type", "notify.webhook.auth_header_name"):
+            assert resp.json()[key] == defaults[key]
+        with client.app.state.sessions() as session:
+            store = SettingsStore(session, client.app.state.secrets)
+            assert not [key for key in saved if store.has_row(key)]
+
+    def test_a_reset_of_an_unknown_or_also_assigned_key_is_refused(self, client: TestClient):
+        assert client.put("/api/settings", json={"values": {}, "resets": ["evil.key"]}).status_code == 422
+        both = {"values": {"row.size": 20}, "resets": ["row.size"]}
+        assert client.put("/api/settings", json=both).status_code == 422
+
     def test_defaults_are_served_unchanged_by_what_has_been_saved_and_never_carry_a_secret(self, client: TestClient):
         """The Settings page marks a value that differs from its default, so these must be the
         built-in ones even after the owner has changed them, and nothing secret may ride along."""
@@ -779,14 +813,12 @@ class TestSettingsApi:
         assert "Exa" in body["message"] and "SearXNG" in body["message"]  # names the way out
 
     def test_native_search_test_reports_a_failed_call_as_a_failed_call(self, client: TestClient, monkeypatch):
-        """All three native curators swallow provider errors and return `[]`, so an empty list means
-        EITHER "the search found nothing" OR "the call failed". Reading it as the former told an
-        owner with a revoked key to go and sign up for a paid search vendor — on the one button whose
-        whole purpose is telling them what is actually wrong."""
+        """A revoked key fails the search and the ping alike. Blaming the web-search tool would tell its owner to
+        go and sign up for a paid search vendor, on the one button whose whole purpose is saying what is wrong."""
         client.put("/api/settings", json={"values": {"curator.provider": "anthropic", "curator.api_key": "k"}})
         monkeypatch.setattr(
             "shortlist.engine.curator.anthropic.AnthropicCurator.recommend_web",
-            lambda self, profile, seeds, k: [],
+            _web_search_fails,
         )
 
         def _boom(self):
@@ -798,6 +830,18 @@ class TestSettingsApi:
         assert body["ok"] is False
         assert "invalid x-api-key" in body["message"]  # the real cause
         assert "Exa" not in body["message"]  # NOT "go and buy a search vendor"
+
+    def test_native_search_test_names_the_web_search_tool_when_only_the_search_fails(
+        self, client: TestClient, monkeypatch
+    ):
+        client.put("/api/settings", json={"values": {"curator.provider": "anthropic", "curator.api_key": "k"}})
+        monkeypatch.setattr("shortlist.engine.curator.anthropic.AnthropicCurator.recommend_web", _web_search_fails)
+        monkeypatch.setattr("shortlist.engine.curator.anthropic.AnthropicCurator.ping", lambda self: "pong")
+
+        body = client.post("/api/settings/test/native_search").json()
+
+        assert body["ok"] is False
+        assert "BadRequestError" in body["message"] and "Exa" in body["message"]
 
     def test_native_search_test_refuses_a_provider_that_cannot_search(self, client: TestClient):
         client.put("/api/settings", json={"values": {"curator.provider": "ollama"}})
