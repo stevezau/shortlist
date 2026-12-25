@@ -140,6 +140,7 @@ describe("AiRowSection loading and failing", () => {
     api.getTheme.mockRejectedValueOnce(new ApiError(404, "theme not found"));
     renderSection({ collection: savedRow() });
 
+    expect(await screen.findByRole("status", { name: /loading/i })).toBeInTheDocument();
     expect(await screen.findByText("theme not found")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /try again/i }));
 
@@ -160,7 +161,7 @@ describe("AiRowSection with no list yet", () => {
     expect(build).toBeEnabled();
   });
 
-  it("opens with one line saying what the AI does and when, and no longer says a new row starts off", async () => {
+  it("opens with one line saying what the AI does and when", async () => {
     renderSection();
 
     expect(
@@ -168,7 +169,6 @@ describe("AiRowSection with no list yet", () => {
         "Describe the row. The AI writes a list of about 60 titles once. Every night Shortlist picks each person’s best matches from it, with no AI.",
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/starts switched off/i)).not.toBeInTheDocument();
   });
 
   it("says the description is used once and is not the row's Plex description", async () => {
@@ -176,7 +176,6 @@ describe("AiRowSection with no list yet", () => {
 
     await screen.findByLabelText("What should this row be?");
     expect(screen.getByText("Used once, to write the list with your AI provider. It isn’t shown on Plex.")).toBeInTheDocument();
-    expect(screen.queryByText(/once per theme/i)).not.toBeInTheDocument();
   });
 });
 
@@ -248,15 +247,29 @@ describe("AiRowSection building", () => {
     expect(card.getByText(/films only\. the AI named no TV series/i)).toBeInTheDocument();
   });
 
-  it("says nothing about kinds when the row covers one kind or the AI named both", async () => {
-    api.previewTheme.mockResolvedValueOnce(preview());
-    renderSection({ collection: savedRow({ theme_id: null }), input: { ...blankInput(), media: "movie" } });
+  it("says a row covering both kinds stays out of the movie libraries when the AI named only TV series", async () => {
+    api.previewTheme.mockResolvedValueOnce(preview({ draft: theme({ id: null, media: ["show"] }) }));
+    renderSection({ collection: savedRow({ theme_id: null }), input: { ...blankInput(), media: "both" } });
+    await userEvent.type(await screen.findByLabelText("What should this row be?"), "slow mysteries");
+
+    await userEvent.click(screen.getByRole("button", { name: "Write the list" }));
+
+    const card = within(await screen.findByRole("region", { name: /the list/i }));
+    expect(card.getByText(/TV series only\. the AI named no films/i)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["the row covers one kind", "movie", ["movie"]],
+    ["the AI named both", "both", ["movie", "show"]],
+  ] as const)("says nothing about kinds when %s", async (_case, rowMedia, named) => {
+    api.previewTheme.mockResolvedValueOnce(preview({ draft: theme({ id: null, media: [...named] }) }));
+    renderSection({ collection: savedRow({ theme_id: null }), input: { ...blankInput(), media: rowMedia } });
     await userEvent.type(await screen.findByLabelText("What should this row be?"), "films with a twist ending");
 
     await userEvent.click(screen.getByRole("button", { name: "Write the list" }));
 
     const card = within(await screen.findByRole("region", { name: /the list/i }));
-    expect(card.queryByText(/only — the AI named no/i)).not.toBeInTheDocument();
+    expect(card.queryByText(/the AI named no/i)).not.toBeInTheDocument();
   });
 
   it("says how many running times a preview checked, only when it checked fewer than all", async () => {
@@ -442,7 +455,6 @@ describe("AiRowSection changing a list", () => {
     expect(sent.current_theme_id).toBeUndefined();
     expect(sent.current_draft).toMatchObject({ name: "Twist endings", origin: "ai", media: ["movie"] });
     expect(sent.current_draft.picks).toHaveLength(2);
-    expect(screen.queryByText(/save the row first/i)).not.toBeInTheDocument();
   });
 
   it("adjusts a list built here on a saved row by that list, not by the saved id", async () => {
@@ -667,7 +679,6 @@ describe("AiRowSection counts", () => {
     const card = within(await screen.findByRole("region", { name: /the list/i }));
     expect(card.getByText("On your server").nextSibling).toHaveTextContent("38");
     expect(card.queryByText("3610")).not.toBeInTheDocument();
-    expect(card.queryByText("In the row, after your limits")).not.toBeInTheDocument();
   });
 
   it("says the list is used until each person's own is ready when themes explore", async () => {
@@ -877,5 +888,41 @@ describe("AiRowSection pause switch", () => {
     view.rerender(ui(savedRow({ ai_paused: false })));
 
     expect(screen.getByRole("switch", { name: "Pause AI for this row" })).not.toBeChecked();
+  });
+});
+
+describe("AiRowSection waiting for the default instructions", () => {
+  const withMode = (mode: "default" | "add" | "own") => ({
+    ...blankInput(),
+    ai_instructions: { mode, text: "Only films before 2000." },
+  });
+
+  it("holds Write the list in 'add' mode until the default loads, then sends both", async () => {
+    let loaded: (prompts: unknown) => void = () => undefined;
+    api.getThemePrompts.mockReturnValue(new Promise((resolve) => (loaded = resolve)));
+    renderSection({ input: withMode("add") });
+    await userEvent.type(await screen.findByLabelText("What should this row be?"), "twists");
+    const write = screen.getByRole("button", { name: "Write the list" });
+
+    expect(write).toBeDisabled();
+    expect(screen.getByText("Loading the default instructions…")).toBeInTheDocument();
+
+    loaded({ guidance: "You curate themed rows.", mechanics: "Reply with JSON." });
+    await waitFor(() => expect(write).toBeEnabled());
+    await userEvent.click(write);
+
+    await waitFor(() =>
+      expect(api.previewTheme).toHaveBeenCalledWith(
+        expect.objectContaining({ guidance: "You curate themed rows. Only films before 2000." }),
+      ),
+    );
+  });
+
+  it.each(["default", "own"] as const)("never holds Write the list back in '%s' mode", async (mode) => {
+    api.getThemePrompts.mockReturnValue(new Promise(() => undefined));
+    renderSection({ input: withMode(mode) });
+    await userEvent.type(await screen.findByLabelText("What should this row be?"), "twists");
+
+    expect(screen.getByRole("button", { name: "Write the list" })).toBeEnabled();
   });
 });

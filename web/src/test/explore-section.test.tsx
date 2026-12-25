@@ -276,6 +276,33 @@ describe("ExploreSection", () => {
     return screen.findByRole("button", { name: "Use this theme" });
   };
 
+  it("holds Preview the change in 'add' mode until the default instructions load, then sends both", async () => {
+    let loaded: (prompts: unknown) => void = () => undefined;
+    api.getThemePrompts.mockReturnValue(new Promise((resolve) => (loaded = resolve)));
+    api.getThemeRotation.mockResolvedValue(rotation());
+    api.previewTheme.mockResolvedValue(preview());
+    renderSection(savedRow(), {
+      ...blankInput(),
+      theme_mode: "explore",
+      ai_instructions: { mode: "add", text: "Nothing gory." },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Change it" }));
+    await userEvent.type(screen.getByLabelText("What should change?"), "shorter films");
+    const change = screen.getByRole("button", { name: "Preview the change" });
+
+    expect(change).toBeDisabled();
+
+    loaded({ guidance: "default guidance", mechanics: "m" });
+    await waitFor(() => expect(change).toBeEnabled());
+    await userEvent.click(change);
+
+    await waitFor(() =>
+      expect(api.previewTheme).toHaveBeenCalledWith(
+        expect.objectContaining({ guidance: "default guidance Nothing gory." }),
+      ),
+    );
+  });
+
   it("saves once however fast Use this theme is pressed, so its tokens are counted once", async () => {
     api.setUpNext.mockResolvedValue(ref(2, "Slow-burn mysteries, shorter"));
     const keep = await previewAChange();
