@@ -79,7 +79,7 @@ The kinds below name the Plex pass a change owes. A change saved through the API
 | Per-person row's audience shrinks | `row.reconcile` for the people dropped |
 | Row's days or seasons change, and every midnight | `rows.visibility`, which merges filters, then hides or promotes |
 | Row switched between per-person and shared | `row.reconcile` and `privacy.sync` |
-| Row's media or libraries narrowed | `stranded_sections` finds the libraries it left; only those are swept. An unreadable Plex removes nothing |
+| Row's media or libraries narrowed | `stranded_sections` finds the libraries it left; only those are swept. An unreadable Plex removes nothing and queues `row.reconcile` with the scope the row left |
 | Row name template changed | Renamed in place, keyed on the previous template |
 | Person disabled | `user.cleanup` for each, then one `privacy.sync` |
 | Person paused / unpaused | `user.hide` / `user.restore` |
@@ -157,6 +157,9 @@ ledger's ratingKey (`delivered_key`); then `sole_row`, a count that is only safe
 - **Another row's collection is never a match**, even when it wears this row's title: `_deliver_one` leaves out the
   keys the ledger and this run give the person's other rows. A row with no collection of its own is then skipped in
   that library, because creating a second collection under the title would share its Plex tag.
+- **A ledger key never selects another row's name.** When the collection it points at wears a name only another of the
+  person's rows builds under, delivery does not retitle it (if that row records no collection there) and removal does
+  not delete it (`titles_only_others_build`).
 - **A key two rows claim is dropped**, and a key this run already delivered to is withheld, because Plex reuses
   ratingKeys.
 

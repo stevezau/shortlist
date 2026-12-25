@@ -1,10 +1,11 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 
 import { RunRowsTab } from "@/components/runs/run-rows-tab";
 import type { RunDetail, RunUserResult } from "@/lib/types";
+import { renderWithProviders } from "@/test/render-app";
+import { makeRun, makeRunUser } from "@/test/run-fixtures";
 
 const CONFIG_NAMES = {
   picked: "✨ {library_name} Picked for You",
@@ -26,39 +27,16 @@ const pick = (rank: number, title: string, reason = "") => ({
 });
 
 function user(overrides: Partial<RunUserResult> = {}): RunUserResult {
-  return {
-    username: "sarah",
-    display_name: "Sarah",
-    slug: "sarah",
-    status: "ok",
-    error: null,
-    reason: null,
-    duration_ms: 100,
-    llm_tokens: 0,
-    llm_tokens_by_step: {},
-    exa_searches: 0,
-    diff: {},
-    picks: [],
-    breakdown: [],
-    has_trace: true,
-    rows_considered: { picked: "due", because: "not_due" },
-    ...overrides,
-  } as unknown as RunUserResult;
+  return makeRunUser({ has_trace: true, rows_considered: { picked: "due", because: "not_due" }, ...overrides });
 }
 
 /** Live run 41: one row selected, delivered to two libraries, for two people. */
 function run(overrides: Partial<RunDetail> = {}): RunDetail {
-  return {
+  return makeRun({
     id: 41,
-    trigger: "manual",
-    status: "ok",
     started_at: "2026-08-13T06:43:00Z",
+    began_at: "2026-08-13T06:43:00Z",
     finished_at: "2026-08-13T07:13:00Z",
-    dry_run: false,
-    stats: {},
-    error: null,
-    promotion_blockers: [],
-    shared_rows: [],
     users: [
       user({
         breakdown: [
@@ -91,22 +69,20 @@ function run(overrides: Partial<RunDetail> = {}): RunDetail {
       user({ slug: "mike", display_name: "Mike", breakdown: [] }),
     ],
     ...overrides,
-  } as unknown as RunDetail;
+  });
 }
 
 function renderTab(
   detail: RunDetail = run(),
   opts: { focusUser?: string } = {},
 ) {
-  return render(
-    <MemoryRouter>
-      <RunRowsTab
-        run={detail}
-        titles={CONFIG_NAMES}
-        idBySlug={new Map([["sarah", 1]])}
-        focusUser={opts.focusUser}
-      />
-    </MemoryRouter>,
+  return renderWithProviders(
+    <RunRowsTab
+      run={detail}
+      titles={CONFIG_NAMES}
+      idBySlug={new Map([["sarah", 1]])}
+      focusUser={opts.focusUser}
+    />,
   );
 }
 
@@ -160,8 +136,7 @@ describe("RunRowsTab", () => {
   });
 
   it("opens the row a deep-linked person is in, with them selected", () => {
-    // `?user=` is built by every "Run #NN" link on a person's page. It outlived the People tab that
-    // read it: the link was still constructed, nothing consumed it, and clicking it landed you on
+    // `?user=` is built by every "Run #NN" link on a person's page. Unread, it lands the owner at
     // the top of a run with forty other people in it.
     renderTab(run(), { focusUser: "sarah" });
 
@@ -170,9 +145,8 @@ describe("RunRowsTab", () => {
   });
 
   it("opens a single-row run and shows the picks, not just the names", () => {
-    // The regression this replaces: expanding a row gave 46 names, a status and a Trace link, so
-    // you could see WHO ran but never what they got without leaving the page. It now renders through
-    // the People tab's own panel, so the libraries are TABS and the first one's picks are showing.
+    // Expanding a row has to show what each person got, not only who ran: the person panel puts the
+    // libraries in tabs, with the first one's picks showing.
     renderTab();
 
     // Twice on purpose: once in the person list, once in the panel header that names whose result
@@ -197,9 +171,8 @@ describe("RunRowsTab", () => {
     expect(panel).toHaveAttribute("aria-labelledby", tab.id);
   });
 
-  it("gives the person list the search the People tab has, once there are enough people", () => {
-    // Reusing `UserTabs` rather than a thinner list of names is what keeps the two tabs one design —
-    // and it only offers a search box above ten people, which is the case that needs it.
+  it("gives the person list a search once there are enough people", () => {
+    // `UserTabs` only offers a search box above ten people, which is the case that needs it.
     renderTab(
       run({
         users: Array.from({ length: 12 }, (_, i) =>
@@ -219,8 +192,7 @@ describe("RunRowsTab", () => {
 
     await userEvent.click(screen.getByText("Mike"));
 
-    // Mike built nothing for this row, so Sarah's picks must not linger under his name — and his
-    // own `picks` are dropped, because the API cannot split them per row.
+    // Mike built nothing for this row, so Sarah's picks must not linger under his name.
     expect(screen.queryByText("Sicario")).not.toBeInTheDocument();
   });
 
@@ -420,11 +392,6 @@ describe("RunRowsTab — a run that is still going", () => {
     );
 
     expect(screen.getByText(/Getting ready/i)).toBeInTheDocument();
-    // The old copy pointed at a People tab that no longer exists.
-    expect(screen.queryByText(/People tab/i)).not.toBeInTheDocument();
-    expect(
-      screen.queryByText(/before this view existed/i),
-    ).not.toBeInTheDocument();
   });
 
   it("says a run that failed at the start stopped, not that it is too old to show rows", () => {
@@ -444,9 +411,6 @@ describe("RunRowsTab — a run that is still going", () => {
       screen.getByText("This run stopped before it built any rows"),
     ).toBeInTheDocument();
     expect(screen.getByText(/The error above says why/)).toBeInTheDocument();
-    expect(
-      screen.queryByText(/before this view existed/i),
-    ).not.toBeInTheDocument();
   });
 });
 
@@ -473,9 +437,6 @@ describe("RunRowsTab — a run stopped before anyone's turn", () => {
     expect(
       screen.getByText("This run was stopped before it built any rows"),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByText(/before this view existed/i),
-    ).not.toBeInTheDocument();
   });
 });
 

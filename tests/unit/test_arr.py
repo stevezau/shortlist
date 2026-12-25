@@ -1001,6 +1001,31 @@ class TestStateReadsRefuseAMalformedAnswer:
         assert not tag_post.called and not movie_post.called
 
 
+class TestAFailureWithNoReplyIsMarkedUnreachable:
+    """The settings pages name the address for one of these, and pass any other message through."""
+
+    @respx.mock
+    def test_a_read_and_a_write_that_get_no_reply(self):
+        respx.get(url__startswith=RADARR.url).mock(side_effect=httpx.ConnectError("boom"))
+        with pytest.raises(ArrError) as read:
+            RadarrClient(RADARR).ping()
+        respx.post(f"{RADARR.url}/api/v3/tag").mock(side_effect=httpx.ReadTimeout("slow"))
+        respx.get(url__startswith=RADARR.url).mock(return_value=httpx.Response(200, json=[]))
+        with pytest.raises(ArrError) as write:
+            RadarrClient(RADARR)._resolve_tag("req-sarah")
+
+        assert read.value.unreachable and write.value.unreachable
+
+    @respx.mock
+    def test_a_refusal_is_not(self):
+        respx.get(url__startswith=RADARR.url).mock(return_value=httpx.Response(401))
+
+        with pytest.raises(ArrError) as refused:
+            RadarrClient(RADARR).ping()
+
+        assert not refused.value.unreachable
+
+
 class TestAServerAddressThatIsNotAUrl:
     TYPO = ArrTarget(url="http://radarr.test:78x8", api_key="rk", quality_profile_id=4, root_folder="/movies")
 

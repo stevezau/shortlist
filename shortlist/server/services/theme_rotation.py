@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.breaker import Breaker
 from shortlist.engine.curator import provider_configured
-from shortlist.engine.models import MediaType, UserProfile
+from shortlist.engine.models import MediaType, TitleKey, UserProfile
 from shortlist.engine.web_guidance import AiInstructions
 from shortlist.server.db.models import (
     Collection,
@@ -363,13 +363,10 @@ def author_for_person(
     *,
     sessions: Callable[[], Session],
     secrets,
-    unavailable: str = "",
     collection: Collection,
     user_id: int,
     author,
-    curator,
-    tmdb,
-    plex,
+    tools: AuthoringTools,
     profile_for: Callable[[Session, int], UserProfile],
     spent: list[int] | None = None,
     max_details: int | None = None,
@@ -377,27 +374,28 @@ def author_for_person(
     """Write a new theme for one person on one row and save it through the theme store (tokens charged to the row).
 
     The caller owns the commit. Raises `ThemeAuthorError` or `ThemeStoreError` and leaves nothing half-saved.
-    ``unavailable`` is why authoring cannot happen at all (no provider, no TMDB key); it is raised as the error.
+    ``tools.unavailable`` is why authoring cannot happen at all (no provider, no TMDB key); it is raised as the
+    error.
     ``spent`` receives the tokens the AI call cost the moment it returns, usable reply or not, so a caller can
     still charge them when nothing is saved.
     """
-    if unavailable:
-        raise ThemeAuthorError(unavailable)
+    if tools.unavailable:
+        raise ThemeAuthorError(tools.unavailable)
     media = row_media(collection)
     index = library_index(
-        plex,
+        tools.plex,
         sessions,
         media=collection.media or "both",
         library_keys=[str(k) for k in collection.library_keys or []],
     )
-    names = TagNames(tmdb)
+    names = TagNames(tools.tmdb)
     try:
         draft = author(
             brief=explore_brief_for(session, collection, user_id),
             media=media,
-            curator=curator,
+            curator=tools.curator,
             tmdb=names,
-            plex=plex,
+            plex=tools.plex,
             library_index=index,
             profile=profile_for(session, user_id),
             guidance=theme_guidance(AiInstructions.from_stored(collection.prompt)),
@@ -506,13 +504,10 @@ def _author(
             session,
             sessions=deps.sessions,
             secrets=deps.secrets,
-            unavailable=built.unavailable,
             collection=collection,
             user_id=user_id,
             author=deps.author,
-            curator=built.curator,
-            tmdb=built.tmdb,
-            plex=built.plex,
+            tools=built,
             profile_for=deps.profile_for,
             spent=spent,
         )
@@ -939,7 +934,7 @@ def _merge_new_picks(session, secrets, collection: Collection, theme: Theme, dra
             "media": p.media.value,
             "origin": "ai",
             "reason": p.reason,
-            "title": draft.titles.get((p.media, p.tmdb_id), ""),
+            "title": draft.titles.get(TitleKey(p.tmdb_id, p.media), ""),
             "year": None,
         }
         for p in draft.spec.picks

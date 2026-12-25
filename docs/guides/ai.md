@@ -215,8 +215,9 @@ cheapest first:
 1. **Turn AI web search off, or limit which rows use it.** A row can override the global sources
    (Rows → Edit). Keep AI web search on the rows that benefit and let the rest use the free TMDB and
    Trakt sources.
-2. **Search fewer recent watches.** The source runs one web search per recent watch, so lowering how
-   many it looks at (Settings → Defaults → Refresh & variety) cuts searches.
+2. **Search fewer recent watches.** With Exa, SearXNG or Keenable, the source runs one web search per
+   recent watch, so lowering how many it looks at (Settings → Defaults → Refresh & variety) cuts
+   searches. With your AI provider's own search this number has no effect: use the other steps here.
 3. **Use a small model.** A fast or mini model such as Claude Haiku, GPT-6 Luna or Gemini Flash is
    enough to read a few search results.
 4. **Run less often.** A longer schedule means fewer searches.

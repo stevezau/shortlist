@@ -322,23 +322,24 @@ def test_local_action_is_transaction_owned(app_sessions):
         assert session.get(RequestCandidate, 1).status == "pending"
 
 
-def test_an_archive_plan_says_that_archiving_can_delete(app_sessions):
-    """Archiving a rejected title deletes it, which lifts the owner's rejection."""
+def test_a_delete_plan_says_which_rejection_it_lifts(app_sessions):
     with app_sessions() as session:
         request = candidate()
         request.status = "rejected"
         session.add(request)
         session.commit()
         plan = RequestAdapter(SimpleNamespace(secrets=None)).prepare(
-            session, {"action": "archive", "candidate_ids": [request.id]}
+            session, {"action": "delete", "candidate_ids": [request.id]}
         )
 
-    assert "deletes a waiting or rejected one" in plan.summary["description"]
+    assert plan.summary["configuration_diff"] == {
+        "1": {"before": "rejected", "after": "deleted (can be suggested again)"}
+    }
 
 
 @pytest.mark.parametrize(
     ("action", "changing"),
-    [("reject", {"1"}), ("restore", {"2"}), ("archive", {"1", "2", "3"})],
+    [("reject", {"1"}), ("restore", {"2"}), ("archive", {"3"}), ("delete", {"1", "2"})],
 )
 def test_a_plan_lists_only_the_titles_the_action_will_change(app_sessions, action, changing):
     with app_sessions() as session:
@@ -358,6 +359,7 @@ def test_a_plan_lists_only_the_titles_the_action_will_change(app_sessions, actio
         applied = apply_request_action_in_session(session, action, [1, 2, 3, 4])
 
     assert set(plan.summary["configuration_diff"]) == changing
+    assert plan.summary["unchanged_candidate_ids"] == [i for i in (1, 2, 3, 4) if str(i) not in changing]
     assert f"{len(changing)} of the 4" in plan.summary["description"]
     assert applied["changed"] == len(changing)
 

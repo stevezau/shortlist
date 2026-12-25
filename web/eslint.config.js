@@ -72,6 +72,16 @@ export default tseslint.config(
     },
   },
   {
+    // lib is what components and pages are built from; an import back the other way is a cycle in waiting.
+    files: ["src/lib/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        { patterns: [{ group: ["@/components/**", "@/pages/**"], message: "src/lib must not import from the UI." }] },
+      ],
+    },
+  },
+  {
     // Tests spell a key out to check which one was used.
     files: ["src/test/**/*.{ts,tsx}"],
     rules: {

@@ -94,9 +94,9 @@ class WatchState:
 class WriteOp:
     """One write, carrying the DESIRED end state rather than a delta.
 
-    Desired-state rather than "scrobble twice" is what makes a resumed or retried run safe: applying
-    the same op to an account that already took it is a no-op, where replaying a delta would push the
-    count past the source's.
+    What makes a resumed or re-run copy safe is that the plan is rebuilt from a fresh read of the target,
+    so only what is still missing is planned. One op is not safe to apply twice: each scrobble of a MARK
+    adds a play, so re-applying it pushes the count past the source's.
     """
 
     kind: OpKind

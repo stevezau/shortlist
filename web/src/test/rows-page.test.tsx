@@ -1,7 +1,6 @@
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { screen, waitFor } from "@testing-library/react";
+import { Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
@@ -9,6 +8,7 @@ import { ApiError } from "@/lib/api";
 import type { Collection } from "@/lib/types";
 import { fullCollection } from "@/test/collection-builders";
 import { RowsPage } from "@/pages/rows";
+import { renderWithProviders } from "@/test/render-app";
 
 const { getUsers, listCollections } = vi.hoisted(() => ({
   getUsers: vi.fn(),
@@ -33,14 +33,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 const SUBSET_ROW: Collection = fullCollection({ audience: "subset", audience_user_ids: [4] });
 
 function renderPage(element = <RowsPage />) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/rows"]}>{element}</MemoryRouter>
-    </QueryClientProvider>,
-  );
+  return renderWithProviders(element, { at: "/rows" });
 }
 
 describe("RowsPage", () => {

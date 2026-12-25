@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from shortlist.server.auth import SESSION_COOKIE
 from shortlist.server.db.models import DEFAULT_SLUG, User
+from shortlist.server.services import jobs
 from tests.integration.api_collections_support import POSTER_KEYS, _plex_jobs
 from tests.integration.api_plex_support import MOVIES, TV, fake_collection_plex, wait_for_drains
 
@@ -43,6 +44,7 @@ COLLECTION_KEYS = {
     "sort_title_prefix",
     "last_run_id",
     "preview_titles",
+    "last_delivered_at",
     "build",
     "audience",
     "audience_user_ids",
@@ -1593,9 +1595,9 @@ class TestNarrowingARowsLibraries:
         assert widened.status_code == 200, widened.text
         assert deleted == []
 
-    def test_an_unreadable_plex_removes_nothing(self, client: TestClient, monkeypatch):
+    def test_an_unreadable_plex_removes_nothing_and_owes_the_removal(self, client: TestClient, monkeypatch):
         """Not knowing which libraries exist must mean "delete nothing", never "delete everything" —
-        this is the one irreversible action on the path."""
+        this is the one irreversible action on the path. The removal stays owed."""
 
         def explode(**kw):
             raise RuntimeError("Plex is down")
@@ -1606,7 +1608,71 @@ class TestNarrowingARowsLibraries:
         r = client.patch(f"/api/collections/{cid}", json={"name": "Gems", "media": "movie"})
 
         assert r.status_code == 200
-        assert _plex_jobs(client) == []
+        [job] = _plex_jobs(client)
+        assert job["kind"] == "row.reconcile"
+        assert job["payload"]["left_scope"] == {"media": "both", "library_keys": []}
+        assert job["payload"]["in_sections"] is None
+        assert job["status"] == "queued", "it failed against a dead Plex and must be retried"
+
+    def test_the_owed_removal_happens_once_plex_answers(self, client: TestClient, monkeypatch):
+        cid, uslug, marker = self._row(client)
+        deleted = fake_collection_plex(
+            monkeypatch,
+            client,
+            libraries=(MOVIES, TV),
+            collections=[("Gems" + marker, f"shortlist_{uslug}", "1"), ("Gems" + marker, f"shortlist_{uslug}", "2")],
+        )
+        _fail_first_context(monkeypatch, client)
+
+        r = client.patch(f"/api/collections/{cid}", json={"name": "Gems", "media": "movie"})
+
+        assert r.status_code == 200
+        assert deleted == [("Gems" + marker, "2")]
+
+    def test_a_row_widened_again_before_the_owed_removal_loses_nothing(self, client: TestClient, monkeypatch):
+        """The job compares the scope the row left with the one it has when it runs."""
+        _cid, uslug, marker = self._row(client)
+        deleted = fake_collection_plex(
+            monkeypatch, client, libraries=(MOVIES, TV), collections=[("Gems" + marker, f"shortlist_{uslug}", "2")]
+        )
+        payload = {
+            "slug": client.get("/api/collections").json()[-1]["slug"],
+            "build": "per_person",
+            "scope": "collection.libraries",
+            "left_scope": {"media": "both", "library_keys": []},
+        }
+
+        result = jobs._row_reconcile(client.app.state, payload)
+
+        assert result["removed"] == []
+        assert deleted == []
+
+    def test_an_owed_removal_is_retried_while_plex_lists_no_libraries(self, client: TestClient, monkeypatch):
+        self._row(client)
+        fake_collection_plex(monkeypatch, client, libraries=(), collections=[])
+        payload = {
+            "slug": client.get("/api/collections").json()[-1]["slug"],
+            "build": "per_person",
+            "scope": "collection.libraries",
+            "left_scope": {"media": "both", "library_keys": []},
+        }
+
+        with pytest.raises(RuntimeError, match="no libraries"):
+            jobs._row_reconcile(client.app.state, payload)
+
+
+def _fail_first_context(monkeypatch, client: TestClient) -> None:
+    """Plex is down for the edit's own read and back for the job."""
+    working = client.app.state.run_service.build_context
+    calls: list[int] = []
+
+    def build(**kw):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("Plex is down")
+        return working(**kw)
+
+    monkeypatch.setattr(client.app.state.run_service, "build_context", build)
 
 
 class TestDeletingAPosterImage:

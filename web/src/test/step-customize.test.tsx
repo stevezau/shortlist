@@ -4,8 +4,7 @@
  * The wizard swaps the step COMPONENT per step, so going Back and forward again remounts this one
  * from scratch. Its three fields were plain `useState` literals and it never read settings at all,
  * so the remount silently reset them to defaults — and then Save wrote those defaults over whatever
- * was stored. The worst case is the "Skip for now" button, which is also a save: a control that
- * promises nothing changes was replacing a custom row name with the classic default.
+ * was stored.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";

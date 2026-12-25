@@ -14,18 +14,23 @@ server becomes the owner; afterwards, owner-only.
 from __future__ import annotations
 
 import asyncio
-from typing import Literal
+from typing import Annotated, Literal
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from loguru import logger
 from pydantic import Field
 
-from shortlist.engine.clients.plextv import PLEXTV
-from shortlist.server.auth import owned_machine_ids, require_setup_access
+from shortlist.server.auth import (
+    UnreadableResources,
+    owned_machine_ids,
+    plex_resources,
+    require_setup_access,
+)
 from shortlist.server.db.models import Server
 from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
+from shortlist.server.services.linked_server import SWITCH_SERVERS_HELP, linked_server, read_machine_id
 from shortlist.server.services.plex_reachability import (
     address_kind,
     describe_address,
@@ -36,7 +41,11 @@ from shortlist.server.services.setup_probe import run_capability_probe
 from shortlist.server.services.setup_workflow import complete_setup_in_session, read_setup_libraries
 from shortlist.server.settings_store import SettingsStore
 
-router = APIRouter(prefix="/setup", tags=["setup"])
+# On the router, so a route added here is never open by omission.
+router = APIRouter(prefix="/setup", tags=["setup"], dependencies=[Depends(require_setup_access)])
+
+#: What `require_setup_access` let in. FastAPI runs it once per request, however many places ask.
+SetupSession = Annotated[dict, Depends(require_setup_access)]
 
 
 def _plex_token(request: Request, session: dict) -> str:
@@ -92,39 +101,27 @@ class PlexServerOut(PassthroughModel):
 
 async def _account_resources(client_id: str, token: str) -> list[dict]:
     """What plex.tv lists for this token's account. Every unusable answer is a 502 that says what went wrong."""
-    unreadable = "plex.tv returned an unreadable server list. Try again."
     try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            response = await client.get(
-                f"{PLEXTV}/api/v2/resources?includeHttps=1&includeRelay=1",
-                headers={"X-Plex-Token": token, "Accept": "application/json", "X-Plex-Client-Identifier": client_id},
-            )
-        if response.status_code != 200:
-            raise HTTPException(status_code=502, detail=f"plex.tv returned HTTP {response.status_code}")
-        resources = response.json()
+        return await plex_resources(client_id, token)
     except httpx.HTTPError as e:
         # The type only: an httpx error's text can carry the request URL.
         logger.warning("plex.tv could not list servers ({})", type(e).__name__)
-        raise HTTPException(status_code=502, detail="Couldn't reach plex.tv. Try again in a moment.") from e
-    except ValueError as e:  # a captive portal or proxy answering 200 with HTML
-        logger.warning("plex.tv returned a non-JSON server list ({})", type(e).__name__)
-        raise HTTPException(status_code=502, detail=unreadable) from e
-    entries = [r for r in resources if isinstance(r, dict)] if isinstance(resources, list) else []
-    # An empty list means the account has nothing. Anything else with no objects in it is not a server list.
-    if resources != [] and not entries:
-        logger.warning("plex.tv returned no resource objects in its server list")
-        raise HTTPException(status_code=502, detail=unreadable)
-    return entries
+        if isinstance(e, UnreadableResources):
+            detail = "plex.tv returned an unreadable server list. Try again."
+        elif isinstance(e, httpx.HTTPStatusError):
+            detail = f"plex.tv returned HTTP {e.response.status_code}"
+        else:
+            detail = "Couldn't reach plex.tv. Try again in a moment."
+        raise HTTPException(status_code=502, detail=detail) from e
 
 
 @router.get("/servers", response_model=list[PlexServerOut])
-async def list_servers(request: Request) -> list[dict]:
+async def list_servers(request: Request, session: SetupSession) -> list[dict]:
     """Every Plex server this account can reach, with each advertised address tested.
 
     Plex advertises several addresses per server (LAN, hostname, relay). Each is tried from where Shortlist
     runs, and the result is reported.
     """
-    session = require_setup_access(request)
     token = _plex_token(request, session)
     client_id = request.app.state.client_id
 
@@ -236,9 +233,8 @@ class ProbeResultOut(PassthroughModel):
 
 
 @router.post("/probe", response_model=ProbeResultOut, response_model_exclude_unset=True)
-async def probe(body: ProbeRequest, request: Request) -> dict:
+async def probe(body: ProbeRequest, request: Request, session: SetupSession) -> dict:
     """Capability checklist for wizard step 1: version gate, Plex Pass, libraries, Tautulli."""
-    session = require_setup_access(request)
     token = _plex_token(request, session)
     client_id = request.app.state.client_id
 
@@ -276,14 +272,13 @@ class LinkedOut(PassthroughModel):
 
 
 @router.post("/link", response_model=LinkedOut)
-async def link_server(body: LinkRequest, request: Request) -> dict:
-    """Persist the chosen server; the authenticated account must be its owner."""
-    session_data = require_setup_access(request)
-    if "account_id" not in session_data:
+async def link_server(body: LinkRequest, request: Request, session: SetupSession) -> dict:
+    """Persist the chosen server; the authenticated account must be its owner, and the address must answer as it."""
+    if "account_id" not in session:
         # Claiming an instance is the one thing that MUST be attributable to a Plex account: it is
         # what decides who owns it forever.
         raise HTTPException(status_code=401, detail="sign in with Plex to claim this instance")
-    if session_data["account_id"] != body.owner_account_id:
+    if session["account_id"] != body.owner_account_id:
         raise HTTPException(status_code=403, detail="you can only link a server your account owns")
     try:
         # check_url resolves the host; off the event loop so a slow resolver stalls only this request.
@@ -291,7 +286,7 @@ async def link_server(body: LinkRequest, request: Request) -> dict:
     except BlockedUrl as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     state = request.app.state
-    token = _plex_token(request, session_data)
+    token = _plex_token(request, session)
 
     # `owner_account_id` above is the caller asserting they own it, checked only against their own
     # session — which is circular and passes for anyone. plex.tv is the authority: `/servers` lists
@@ -305,30 +300,40 @@ async def link_server(body: LinkRequest, request: Request) -> dict:
             status_code=502, detail="Couldn't reach plex.tv to confirm you own that server. Try again."
         ) from e
     if body.machine_id not in owned:
-        logger.warning("link rejected: account {} does not own server {}", session_data["account_id"], body.machine_id)
+        logger.warning("link rejected: account {} does not own server {}", session["account_id"], body.machine_id)
         raise HTTPException(status_code=403, detail="you can only link a Plex server your own account owns")
+
+    # `machine_id` is what plex.tv vouched for. The address is only the caller's word until the server there says
+    # which machine it is. No redirects: the caller is not yet the owner (see `net_guard`).
+    try:
+        answering = await asyncio.to_thread(read_machine_id, body.plex_url, token, follow_redirects=False)
+    except Exception as e:
+        detail = explain_unreachable(body.plex_url, e) or f"could not reach that server: {type(e).__name__}"
+        raise HTTPException(status_code=502, detail=detail) from e
+    if answering != body.machine_id:
+        raise HTTPException(
+            status_code=409,
+            detail="That address answers as a different Plex server from the one chosen. Check it and try again.",
+        )
 
     def save_link() -> None:
         with state.sessions() as db:
             _save_link(db, state.secrets, body, token)
 
     await asyncio.to_thread(save_link)
+    # After the commit, so a failed save can be retried. There is an owner now: no other account's token can be
+    # used again, and the owner's is stored encrypted.
+    state.pending_plex_tokens.clear()
     logger.info("setup: linked Plex at {}", describe_address(body.plex_url))
     return {"linked": True, "server_name": body.server_name}
 
 
 def _save_link(db, secrets, body: LinkRequest, token: str) -> None:
     store = SettingsStore(db, secrets)
-    # Every reader takes the first server row, and the ledger, watch cache and filter snapshots belong to that
-    # machine. A second row would be read by nothing while plex.url pointed at it, so every run would refuse.
-    server = db.query(Server).first()
+    server = linked_server(db)
     if server is not None and server.machine_id != body.machine_id:
         raise HTTPException(
-            status_code=409,
-            detail=(
-                "Shortlist is already linked to another Plex server. To use this one, uninstall if the old "
-                "server is still running, then start Shortlist with a new, empty config folder."
-            ),
+            status_code=409, detail=f"Shortlist is already linked to another Plex server. {SWITCH_SERVERS_HELP}"
         )
     # One commit with the server row: a stored token with no owner is a half-linked instance.
     store.set_in_transaction("plex.url", body.plex_url)
@@ -378,7 +383,6 @@ class WizardStateSavedOut(PassthroughModel):
 
 @router.get("/state", response_model=WizardStateOut)
 def get_state(request: Request) -> dict:
-    require_setup_access(request)
     with request.app.state.sessions() as db:
         store = SettingsStore(db, request.app.state.secrets)
         return {
@@ -389,8 +393,7 @@ def get_state(request: Request) -> dict:
 
 
 @router.put("/state", response_model=WizardStateSavedOut)
-async def put_state(body: WizardState, request: Request) -> dict:
-    session = require_setup_access(request)
+async def put_state(body: WizardState, request: Request, session: SetupSession) -> dict:
     if "account_id" not in session:
         # Nothing worth saving happens before you connect Plex (that's step 1), and this keeps an
         # anonymous caller from scribbling wizard progress — or flipping setup.completed — on an

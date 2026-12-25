@@ -907,7 +907,6 @@ const CONNECTION_SHORTCUTS: { label: string; target: string; button: string; ind
 ];
 
 describe("Requests connection shortcuts across the Settings tabs", () => {
-  beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); });
   it.each(CONNECTION_SHORTCUTS)("opens Connections from $label and retains the Requests provider", async ({ target, button, index, connectedMdblist }) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const settings: Settings = { "requests.enabled": true, "requests.target": target, "requests.rating_source": "imdb",

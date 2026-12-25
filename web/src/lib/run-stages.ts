@@ -24,7 +24,7 @@ export const STAGE_LABELS: Record<string, string> = {
   "indexed (cached)": "library read",
   history: "reading watch history",
   candidates: "gathering candidates",
-  curating: "curating with AI",
+  curating: "choosing titles",
   delivering: "writing the row to Plex",
   // The tail phases, which run once for the whole server rather than per person. Without these
   // the activity pill froze on the last user's last stage for the duration — minutes of a
@@ -45,7 +45,7 @@ export const STAGE_LABELS: Record<string, string> = {
 };
 
 /** The server-wide phases, in the order `run()` performs them. Drives the "finishing up" header
- *  line and the Overview tab's phase timeline. `queued`/per-user stages are deliberately absent —
+ *  line and the Log tab's phase timeline. `queued`/per-user stages are deliberately absent —
  *  these are the phases that happen once, for everyone, after the last person is done. */
 export const TAIL_STAGES = [
   "users_done",
@@ -99,6 +99,8 @@ export function matchesLogFilter(
   filter: LogFilter,
   stage: string,
   userSlug: string,
+  /** The slugs of the run's people: a library title and a shared row are subjects too. */
+  people: ReadonlySet<string>,
 ): boolean {
   switch (filter) {
     case "errors":
@@ -106,8 +108,7 @@ export function matchesLogFilter(
     case "writes":
       return PLEX_WRITE_STAGES.has(stage);
     case "people":
-      // A blank subject is a line the run logged at a level (`capture_warnings`) — it names no person.
-      return userSlug !== "" && !isServerStage(userSlug);
+      return people.has(userSlug);
     default:
       return true;
   }
@@ -129,7 +130,8 @@ const COUNTED_NOUNS: Record<string, string> = {
  * never shown as "28 seeds").
  */
 export function countLabel(key: string, value: number | string): string {
-  if (key === "row" || key === "library") return String(value);
+  if (key === "row") return rowName(value);
+  if (key === "library") return String(value);
   const noun = COUNTED_NOUNS[key];
   if (noun) return plural(Number(value), noun);
   switch (key) {
@@ -236,7 +238,7 @@ export function writeChange(counts: Record<string, number | string>): string {
   return countLabels(counts, ["row", "library"]).join(", ");
 }
 
-/** A lowercase log label as the start of a status line: "curating with AI…" → "Curating with AI". */
+/** A lowercase log label as the start of a status line: "reading library…" → "Reading library". */
 export function sentenceCase(text: string): string {
   const trimmed = text.replace(/…$/, "");
   return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
@@ -273,7 +275,7 @@ interface PersonStep {
 const STEP_LABELS: Record<(typeof RUN_STAGES)[number], string> = {
   history: "Read watch history",
   candidates: "Find candidates",
-  curating: "Curate with AI",
+  curating: "Choose titles",
   delivering: "Write the row to Plex",
 };
 const PERSON_STEPS = RUN_STAGES.map((stage) => ({ stage, label: STEP_LABELS[stage] }));
@@ -302,8 +304,8 @@ export function personSteps(entries: RunLogEntry[]): PersonStep[] {
   const seen = entries.filter((entry) => order.includes(entry.stage));
   const latest = seen.at(-1);
   const activeIndex = latest ? order.indexOf(latest.stage) : -1;
-  const curated = seen.some((entry) => entry.stage === "curating");
-  return PERSON_STEPS.filter((step) => step.stage !== "curating" || curated).map((step) => {
+  const chose = seen.some((entry) => entry.stage === "curating");
+  return PERSON_STEPS.filter((step) => step.stage !== "curating" || chose).map((step) => {
     const index = order.indexOf(step.stage);
     const state: PersonStepState =
       index < activeIndex ? "done" : index === activeIndex ? "active" : "todo";

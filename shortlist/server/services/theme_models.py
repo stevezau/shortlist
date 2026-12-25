@@ -11,7 +11,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from shortlist.engine.models import MAX_TITLE_YEAR, MIN_TITLE_YEAR, MediaType, RowLimits
+from shortlist.engine.models import MAX_TITLE_YEAR, MIN_TITLE_YEAR, RowLimits, TitleKey
 from shortlist.engine.themes import GENRE_IDS_BY_NAME, ThemeSpec, theme_content_hash
 from shortlist.server.db.models import Theme
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
@@ -159,7 +159,7 @@ def spec_view(
     *,
     brief: str,
     origin: str,
-    titles: dict[tuple[MediaType, int], str],
+    titles: dict[TitleKey, str],
     tag_names: dict[int, str],
 ) -> dict:
     """An unsaved theme as `ThemeOut`: no id, no tokens, and the hash its contents would get."""
@@ -184,7 +184,7 @@ def spec_view(
                 "media": p.media.value,
                 "origin": p.origin,
                 "reason": p.reason,
-                "title": titles.get((p.media, p.tmdb_id), ""),
+                "title": titles.get(TitleKey(p.tmdb_id, p.media), ""),
                 "year": None,
             }
             for p in spec.picks

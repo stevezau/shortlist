@@ -16,10 +16,13 @@ from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
+import respx
 from loguru import logger
 from starlette.testclient import TestClient
 
+from shortlist.engine.clients.plextv import PLEXTV
 from shortlist.server import auth
 from shortlist.server.auth import CSRF_HEADER
 from shortlist.server.db.models import Server
@@ -77,6 +80,24 @@ class TestALostSecretKeyKeepsTheGateClosed:
 
             assert session.status_code == 200, session.text
             assert session.json()["login_required"] is True
+
+    def test_the_owner_can_still_sign_in_when_the_seeded_plex_token_cannot_be_read(self, tmp_path: Path):
+        """The unreadable token names nobody, so the sign-in falls back to "owns a Plex server"."""
+        with _booted(tmp_path, PLEX_TOKEN="seeded-token"):
+            pass
+        (tmp_path / "secret.key").unlink()
+        owned = [{"clientIdentifier": "m1", "provides": "server", "owned": True}]
+        with _booted(tmp_path) as client, respx.mock:
+            respx.post(f"{PLEXTV}/api/v2/pins").mock(return_value=httpx.Response(201, json={"id": 7, "code": "c"}))
+            respx.get(f"{PLEXTV}/api/v2/pins/7").mock(return_value=httpx.Response(200, json={"authToken": "mine"}))
+            respx.get(f"{PLEXTV}/api/v2/user").mock(return_value=httpx.Response(200, json={"id": 42}))
+            respx.get(f"{PLEXTV}/api/v2/resources").mock(return_value=httpx.Response(200, json=owned))
+            assert client.post("/api/auth/pin", headers={CSRF_HEADER: "1"}).status_code == 200
+
+            poll = client.get("/api/auth/pin/7")
+
+            assert poll.status_code == 200, poll.text
+            assert poll.json()["linked"] is True
 
 
 class TestATrulyEmptyInstanceOpensTheWizard:

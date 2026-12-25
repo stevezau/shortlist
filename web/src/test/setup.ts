@@ -26,8 +26,8 @@ afterEach(() => {
 // jsdom has no EventSource, and `useSSE` (lib/sse.ts) is now reachable from more than one page's
 // render tree (e.g. `useSyncWatched`, used by the dashboard's Impact report) — a test file that
 // never expected to touch SSE would otherwise crash on an unrelated render. A no-op global stub is
-// enough for tests that don't care about live events; a test that DOES (run-detail.test.tsx) stubs
-// its own richer FakeEventSource, which simply overrides this one for that file.
+// enough for tests that don't care about live events; a test that DOES stubs the
+// FakeEventSource in ./fake-event-source.ts, which simply overrides this one for that file.
 class NoopEventSource {
   addEventListener(): void {}
   removeEventListener(): void {}

@@ -1,4 +1,5 @@
-import { isPresetCron, timeFromCron } from "@/lib/cron";
+import { plural } from "@/lib/format";
+import { isValidCron } from "@/lib/cron";
 import type { DateRule, Season, SeasonStatus } from "@/lib/types";
 
 /**
@@ -78,7 +79,7 @@ export function ruleLabel(rule: DateRule): string {
   if (rule.kind === "nth") return `${ORDINALS[rule.nth] ?? ""} ${WEEKDAYS[rule.weekday] ?? ""} of ${month}`;
   if (rule.offset === 0) return "Easter Sunday";
   const days = Math.abs(rule.offset);
-  return `${days} day${days === 1 ? "" : "s"} ${rule.offset < 0 ? "before" : "after"} Easter`;
+  return `${plural(days, "day")} ${rule.offset < 0 ? "before" : "after"} Easter`;
 }
 
 /** How many days before and after its day a season shows on a row: a season of the owner's carries its
@@ -91,16 +92,12 @@ export function seasonTiming(
   return { lead: season.lead_days ?? rowLeadDays, after: season.after_days ?? rowAfterDays };
 }
 
-function daysWord(n: number): string {
-  return `${n} day${n === 1 ? "" : "s"}`;
-}
-
 /** "from 14 days before", "from 7 days before to 1 day after", "on the day only". */
 export function timingLabel(lead: number, after: number): string {
   if (lead === 0 && after === 0) return "on the day only";
-  if (lead === 0) return `the day and ${daysWord(after)} after`;
-  if (after === 0) return `from ${daysWord(lead)} before`;
-  return `from ${daysWord(lead)} before to ${daysWord(after)} after`;
+  if (lead === 0) return `the day and ${plural(after, "day")} after`;
+  if (after === 0) return `from ${plural(lead, "day")} before`;
+  return `from ${plural(lead, "day")} before to ${plural(after, "day")} after`;
 }
 
 /** When a season next shows on a row with these days before and after, e.g. "1 Oct – 31 Oct". Empty
@@ -177,6 +174,6 @@ export function seasonStatusLine(status: SeasonStatus | null | undefined): strin
 /** Whether a row's schedule runs it every day — what a seasonal row needs to change nightly and to switch
  *  seasons on the day they start. */
 export function isNightly(cron: string): boolean {
-  const trimmed = cron.trim();
-  return trimmed !== "" && isPresetCron(trimmed) && !timeFromCron(trimmed).weekly;
+  // Day of month, month and weekday all "*": every day, however many times a day.
+  return isValidCron(cron) && cron.trim().split(/\s+/).slice(2).every((field) => field === "*");
 }

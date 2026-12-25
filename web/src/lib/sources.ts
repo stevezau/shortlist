@@ -54,6 +54,29 @@ export function sourceShortLabel(id: string): string {
   return source?.short ?? source?.label ?? id;
 }
 
+/** What "Where to search" offers for AI web search. Connections is the only place the backend is chosen. */
+export const SEARCH_BACKENDS = [
+  { value: "exa", label: "Exa" },
+  { value: "native", label: "AI Search" },
+  { value: "searxng", label: "SearXNG" },
+  { value: "keenable", label: "Keenable" },
+] as const;
+
+export function globalSources(settings: Settings | undefined): string[] {
+  const value = settings?.["candidates.sources"];
+  return Array.isArray(value)
+    ? value.filter((x): x is string => typeof x === "string")
+    : ["tmdb_similar", "tmdb_discover"];
+}
+
+/** The sources a row actually gathers from: its own override, else the server's set. */
+export function effectiveSources(
+  rowSources: string[],
+  settings: Settings | undefined,
+): string[] {
+  return rowSources.length > 0 ? rowSources : globalSources(settings);
+}
+
 /** Whether an AI curator is configured (needed by curator-dependent sources). */
 export function hasCurator(settings: Settings): boolean {
   return !["", "none"].includes(settingString(settings, "curator.provider"));
@@ -69,12 +92,9 @@ export function hasMdblist(settings: Settings): boolean {
   return Boolean(settingString(settings, "requests.mdblist.apikey"));
 }
 
-/** Which backend the llm_web source searches with: 'native' | 'exa' | 'searxng' | 'keenable' (owner-chosen).
- *  There was an 'auto' (native unioned with an external); it was removed in 1.3 and migration 0063
- *  pins every install off it, so a stored 'auto' reads as the default. */
+/** Which backend the llm_web source searches with: 'native' | 'exa' | 'searxng' | 'keenable' (owner-chosen). */
 export function webSearchProvider(settings: Settings): string {
-  const stored = settingString(settings, "llm_web.search_provider");
-  return stored && stored !== "auto" ? stored : "native";
+  return settingString(settings, "llm_web.search_provider") || "native";
 }
 
 /** Whether the current curator provider can search the web with its OWN tool (Claude/GPT/Gemini). */

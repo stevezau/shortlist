@@ -24,10 +24,10 @@ import pytest
 import respx
 from fastapi import HTTPException, Response
 
+from shortlist.engine.clients.plextv import PLEXTV
 from shortlist.server.api.setup import LinkRequest, link_server
 from shortlist.server.auth import (
     PIN_COOKIE,
-    PLEXTV,
     SESSION_COOKIE,
     owned_machine_ids,
     pin_serializer,
@@ -349,55 +349,37 @@ class TestASeededTokenNamesWhoMayClaimTheInstance:
 def _link_request(account_id: int):
     state = SimpleNamespace(
         client_id="client-1",
-        session_secret="s",
         pending_plex_tokens={account_id: "user-token"},
-        owner_account_id=lambda: None,
-        secrets=SimpleNamespace(encrypt=lambda v: v),
         sessions=None,  # never reached: every case here is rejected before the DB write
     )
-    request = SimpleNamespace(
-        app=SimpleNamespace(state=state),
-        method="POST",
-        headers={"x-shortlist-csrf": "1"},
-        cookies={},
-    )
-    return request
+    return SimpleNamespace(app=SimpleNamespace(state=state))
 
 
 class TestLinkRejectsAServerTheAccountDoesNotOwn:
     @respx.mock
-    def test_rejects_linking_a_server_only_shared_with_the_account(self, monkeypatch):
+    def test_rejects_linking_a_server_only_shared_with_the_account(self):
         """`owner_account_id` in the body is the caller vouching for themselves — it matches their own
         session by construction. Without asking plex.tv, a friend with a share could link the owner's
         PMS and have Shortlist write collections and share filters on a server that isn't theirs."""
-        import shortlist.server.api.setup as setup_module
-
-        monkeypatch.setattr(setup_module, "require_setup_access", lambda request: {"account_id": 99})
         _resources(SHARED)  # account 99 owns nothing; the friend's server is merely shared with them
         body = LinkRequest(plex_url="http://pms:32400", machine_id="machine-shared", owner_account_id=99)
         with pytest.raises(HTTPException) as caught:
-            asyncio.run(link_server(body, _link_request(99)))
+            asyncio.run(link_server(body, _link_request(99), {"account_id": 99}))
         assert caught.value.status_code == 403
         assert "own" in caught.value.detail
 
     @respx.mock
-    def test_owning_one_server_does_not_let_the_account_link_one_shared_with_it(self, monkeypatch):
-        import shortlist.server.api.setup as setup_module
-
-        monkeypatch.setattr(setup_module, "require_setup_access", lambda request: {"account_id": 99})
+    def test_owning_one_server_does_not_let_the_account_link_one_shared_with_it(self):
         _resources(OWNED, SHARED)
         body = LinkRequest(plex_url="http://pms:32400", machine_id="machine-shared", owner_account_id=99)
         with pytest.raises(HTTPException) as caught:
-            asyncio.run(link_server(body, _link_request(99)))
+            asyncio.run(link_server(body, _link_request(99), {"account_id": 99}))
         assert caught.value.status_code == 403
 
     @respx.mock
-    def test_rejects_when_plextv_cannot_confirm_ownership(self, monkeypatch):
-        import shortlist.server.api.setup as setup_module
-
-        monkeypatch.setattr(setup_module, "require_setup_access", lambda request: {"account_id": 99})
+    def test_rejects_when_plextv_cannot_confirm_ownership(self):
         respx.get(url__startswith=RESOURCES).mock(side_effect=httpx.ConnectError("boom"))
         body = LinkRequest(plex_url="http://pms:32400", machine_id="machine-owned", owner_account_id=99)
         with pytest.raises(HTTPException) as caught:
-            asyncio.run(link_server(body, _link_request(99)))
+            asyncio.run(link_server(body, _link_request(99), {"account_id": 99}))
         assert caught.value.status_code == 502

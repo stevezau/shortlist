@@ -4,6 +4,7 @@ service (provider capability, the text/AI studio, image storage, generation cach
 from __future__ import annotations
 
 import io
+from datetime import timedelta
 from unittest.mock import MagicMock
 
 import pytest
@@ -11,6 +12,7 @@ from PIL import Image
 
 from shortlist.engine.delivery import apply_poster, render_poster_text
 from shortlist.engine.models import LABEL_PREFIX, PosterSpec, UserProfile, UserType
+from shortlist.server.db.models import PosterAsset, utcnow
 from shortlist.server.services.poster_service import (
     PosterStudio,
     clear_assets,
@@ -20,6 +22,7 @@ from shortlist.server.services.poster_service import (
     load_generated,
     load_upload,
     poster_seed,
+    prune_generated,
     store_upload,
 )
 from tests.conftest import make_profile
@@ -594,7 +597,7 @@ class TestPostersAreDrawnOutsideTheWriteLock:
             delivered_keys={},
             delivered_details={},
             delivery_sections=[movies],
-            section_index={movies.key: {1: 1001, 2: 1002}},
+            section_index={str(movies.key): {1: 1001, 2: 1002}},
             poster_artist=Artist(),
         )
         policy = SimpleNamespace(
@@ -603,7 +606,7 @@ class TestPostersAreDrawnOutsideTheWriteLock:
         spec = RowSpec(slug="gems", name_template="Gems", size=5, poster=PosterSpec(mode="ai", title="For {user}"))
 
         rows._deliver_row(
-            policy, spec, picks(), {movies.key: picks()}, sole_row=True, stored_labels={}, order_work=None
+            policy, spec, picks(), {str(movies.key): picks()}, sole_row=True, stored_labels={}, order_work=None
         )
 
         assert held_while_drawing == [False]
@@ -662,3 +665,72 @@ class TestPostersAreDrawnOutsideTheWriteLock:
 
         assert results == [b"image", b"image"]
         assert ai.render.call_count == 1
+
+
+class TestCachedPosterRetention:
+    """Cached renders are pruned once unused; an upload is the owner's and is never deleted."""
+
+    @staticmethod
+    def _age(sessions, days: int) -> None:
+        with sessions() as session:
+            session.query(PosterAsset).update({PosterAsset.updated_at: utcnow() - timedelta(days=days)})
+            session.commit()
+
+    @staticmethod
+    def _stored(sessions) -> set[str]:
+        with sessions() as session:
+            return {bytes(image).decode() for (image,) in session.query(PosterAsset.image)}
+
+    def _studio_with_one_of_each(self, sessions, monkeypatch) -> PosterStudio:
+        import shortlist.server.services.poster_service as svc
+
+        monkeypatch.setattr(svc, "render_text_poster", lambda *args: b"TEXT")
+        artist = MagicMock()
+        artist.render.return_value = b"AI"
+        studio = PosterStudio(sessions, artist)
+        studio.render(title="Hi", subtitle="", style="", engine="text")
+        studio.render(title="Hi", subtitle="", style="", engine="ai")
+        with sessions() as session:
+            store_upload(session, 1, b"UPLOAD", "image/png")
+            session.commit()
+        return studio
+
+    @pytest.mark.parametrize(
+        ("days", "kept"),
+        [(29, {"TEXT", "AI", "UPLOAD"}), (31, {"AI", "UPLOAD"}), (399, {"AI", "UPLOAD"}), (401, {"UPLOAD"})],
+    )
+    def test_each_kind_has_its_own_window(self, sessions, monkeypatch, days, kept):
+        self._studio_with_one_of_each(sessions, monkeypatch)
+        self._age(sessions, days)
+
+        with sessions() as session:
+            prune_generated(session)
+            session.commit()
+
+        assert self._stored(sessions) == kept
+
+    def test_a_cache_hit_counts_as_use(self, sessions, monkeypatch):
+        studio = self._studio_with_one_of_each(sessions, monkeypatch)
+        self._age(sessions, 401)
+
+        studio.render(title="Hi", subtitle="", style="", engine="text")
+        studio.render(title="Hi", subtitle="", style="", engine="ai")
+        with sessions() as session:
+            assert prune_generated(session) == 0
+
+        assert self._stored(sessions) == {"TEXT", "AI", "UPLOAD"}
+
+
+class TestAiImageCounts:
+    def test_drawn_and_failed_images_are_counted_and_cache_hits_are_not(self, sessions):
+        artist = MagicMock()
+        artist.render.side_effect = [b"AI", None, RuntimeError("quota")]
+        studio = PosterStudio(sessions, artist)
+
+        studio.render(title="One", subtitle="", style="", engine="ai")
+        studio.render(title="One", subtitle="", style="", engine="ai")
+        studio.render(title="Two", subtitle="", style="", engine="ai")
+        with pytest.raises(RuntimeError):
+            studio.render(title="Three", subtitle="", style="", engine="ai")
+
+        assert (studio.images_generated, studio.images_failed) == (1, 2)
