@@ -1,4 +1,4 @@
-"""Helpers shared by the split test modules; moved verbatim from the original file."""
+"""The pipeline tests' `ctx` fixture (a mocked Plex server with one Movies library), and helpers for it."""
 
 from __future__ import annotations
 
@@ -16,14 +16,14 @@ from tests.conftest import MemorySnapshotStore, fake_media_item, make_watched
 
 
 def _ranked(items: list[dict], affinity: float = 1.0) -> list[tuple[dict, float]]:
-    """`TmdbClient.suggestions` returns (item, affinity) pairs. These tests predate affinity and
-    don't exercise it, so everything sits at the neutral top-of-list 1.0."""
+    """`TmdbClient.suggestions` returns (item, affinity) pairs. Tests using this don't exercise
+    affinity, so everything sits at the neutral top-of-list 1.0."""
     return [(item, affinity) for item in items]
 
 
 def spy_build_picks(monkeypatch) -> list[list]:
     """Record the candidate pools handed to ``picker.build_picks`` — the code-based pick-selection
-    step that replaced the old LLM ``curate`` call. Returns one entry per call: the candidate list
+    step. Returns one entry per call: the candidate list
     that row+library was offered. ``build_picks`` still runs for real, so the picks are unchanged.
     """
     calls: list[list] = []
@@ -60,8 +60,8 @@ def ctx(engine_config: EngineConfig, mock_plextv, mock_tmdb, mock_curator) -> En
     history = MagicMock()
     history.fetch.return_value = [make_watched("Fargo", days_ago=i, rating_key=999) for i in range(1, 5)]
 
-    # (item, affinity) pairs — see TmdbClient.suggestions. These predate affinity and don't
-    # exercise it, so both sit at the neutral top-of-list 1.0.
+    # (item, affinity) pairs — see TmdbClient.suggestions. Affinity is not exercised here, so both sit at
+    # the neutral top-of-list 1.0.
     mock_tmdb.suggestions.return_value = [
         ({"id": 10, "title": "Candidate Ten", "genre_ids": [], "vote_average": 8.0}, 1.0),
         ({"id": 20, "title": "Candidate Twenty", "genre_ids": [], "vote_average": 7.0}, 1.0),

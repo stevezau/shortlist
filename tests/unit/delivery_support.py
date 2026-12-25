@@ -1,4 +1,4 @@
-"""Helpers shared by the split test modules; moved verbatim from the original file."""
+"""The delivery tests' picks, library sections and label-keeping Plex mock."""
 
 from __future__ import annotations
 
