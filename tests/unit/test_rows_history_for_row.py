@@ -43,3 +43,15 @@ class TestSeedsComeFromTheRowsOwnLibraries:
         kept = _history_for_row(ctx, history, RowSpec(slug="movies", name_template="", size=10, library_keys=["1"]))
 
         assert [w.title for w in kept] == ["Match of the Day"]
+
+    def test_a_watch_of_a_second_copy_still_belongs_to_its_library(self):
+        """The index holds one ratingKey per TMDB id per library; a watch of another edition carries its own."""
+        ctx = _ctx(movie_keys={10: 100}, sport_keys={20: 200})
+        history = [
+            make_watched("Heat (Director's Cut)", rating_key=101, section_key="1"),
+            make_watched("Match of the Day", rating_key=200, section_key="9"),
+        ]
+
+        kept = _history_for_row(ctx, history, RowSpec(slug="movies", name_template="", size=10, library_keys=["1"]))
+
+        assert [w.title for w in kept] == ["Heat (Director's Cut)"]

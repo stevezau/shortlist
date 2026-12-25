@@ -154,7 +154,7 @@ PATCH         /api/collections/{id} {dry_run: true}
 DELETE        /api/collections/{id}?dry_run=true
 ```
 
-`dry_run` previews what an edit would do to Plex. It matters most on PATCH: narrowing a row's media or libraries deletes its collections in the libraries it no longer covers. The response carries the projected plan plus `preview_incomplete`, which separates "this edit removes nothing" from "the libraries couldn't be read, so it is unknown". POST rejects `dry_run` with 422.
+`dry_run` previews what an edit would do to Plex. It matters most on PATCH: narrowing a row's media or libraries deletes its collections in the libraries it no longer covers. The response carries the projected plan plus `preview_incomplete`, which separates "this edit removes nothing" from "the libraries couldn't be read, so it is unknown". A real edit made while they can't be read is saved, and the removal is queued until Plex answers. POST rejects `dry_run` with 422.
 
 A field the row body does not declare is refused with 422, inside `poster` and `hub_anchor` too. PATCH validates the merged row, so a refused combination can't be reached one field at a time.
 
@@ -188,6 +188,7 @@ Schedule and seasons:
 
 Read-only in responses:
 
+- `last_delivered_at`: when the row last delivered, null until it has. The same date `effectiveness` reports.
 - `preview_titles` (list response): up to four `{rating_key, title}` from the row's latest real delivery, best rank first. `[]` for a row never built.
 - `shown_today`: resolved on the server's clock (false outside a seasonal row's seasons).
 - `season_status`: `{showing, next}`, each `{slug, name, emoji, starts, ends}` or null. Null for a row with no seasons.
@@ -222,7 +223,7 @@ Behaviour:
 ```
 POST /api/collections {ai_instructions: {mode, text}}
 PATCH /api/collections/{id} {ai_instructions: {mode, text}}
-POST /api/ai/web-prompt-preview {ai_instructions?, server_text?, recency?}
+POST /api/ai/web-prompt-preview {ai_instructions?, server_text?, recency?, favourite_count?, older_count?, max_seeds?}
 GET  /api/picks/{rating_key}/poster
 POST /api/collections/{id}/rename {name_template?, old_template?, dry_run?}
 POST /api/collections/{id}/cleanup {dry_run?}
@@ -232,7 +233,7 @@ POST /api/collections/{id}/poster/preview {title, subtitle, style}
 ```
 
 - `ai_instructions.mode` is `default`, `add` or `own`: per-row instructions for AI web search. `default` follows the server-wide `llm_web.instructions` setting, `add` appends the row's text after it, `own` uses only the row's text. `text` is up to 2000 characters. `add` or `own` with no text is rejected with 422 "Write the AI instructions, or choose Use the default."
-- `web-prompt-preview` -> `{backend, system, builtin_guidance, builtin_template, inert}`. What AI web search would be told, without searching or saving anything (owner only). With the AI's own search, the release years asked for follow `recency` (the row's Recent releases; the server setting when omitted). `builtin_template` is `builtin_guidance` with `{count}`, `{year}` and `{last_year}` left unfilled. `inert` is true when the instructions would have no effect: no AI provider is configured, or the backend is native and the provider can't search the web.
+- `web-prompt-preview` -> `{backend, system, builtin_guidance, builtin_template, inert, wide}`. What AI web search would be told, without searching or saving anything (owner only). With the AI's own search, the release years asked for follow `recency` (the row's Recent releases; the server setting when omitted). `builtin_template` is `builtin_guidance` with `{count}`, `{year}` and `{last_year}` left unfilled. `inert` is true when the instructions would have no effect: no AI provider is configured, or the backend is native and the provider can't search the web. `favourite_count`, `older_count` and `max_seeds` are the row's own (server settings when omitted). `wide` is true when such a row also sends the person's favourites and older watches, and `system` and `builtin_guidance` then speak of their viewing history.
 - `picks/{rating_key}/poster` returns image bytes: a pick's artwork, proxied from the PMS. Owner only. It refuses any thumb path that is not on this server.
 - `rename` -> `text/event-stream`. Renames this row's collections on Plex: one `rename` event per person, then a `done` event. `old_template` is the title the row rendered as before, which tells this row's collection apart from the person's other rows. `dry_run` previews and writes nothing. While a run or another change is writing to Plex, the new name is saved, the rename is queued to follow it, and the stream is a single event whose `error` says so, with no `done` event.
 - `cleanup` removes this row's Plex collections for everyone. `dry_run` previews.
@@ -315,7 +316,7 @@ POST /api/collections/{id}/up-next/regenerate {user_id}
   `theme_mode` (`"fixed"` default, or `"explore"`), `explore_brief` (up to 500 characters, default `""`),
   `theme_days` (1-90, null for 7), `refresh_share` (share of picks swapped on a refresh, above 0 and up to 1; null keeps two thirds, so a third is swapped),
   `repeat_cooldown_days` (1-365; null is off), `avoid_rows` (slugs of other per-person rows to keep out; null is none).
-- `theme-rotation` -> `{mode, days, targets: [{user_id, name, muted, current, next, started_at, next_due_at, history}]}`. Where each person's Explore rotation stands. `current` and `next` are `{theme_id, name, emoji, started_at, due_at}` or null. `history` is their last six earlier themes, newest first. `muted` is true for someone who muted the row: no theme is written for them, and `up-next` and `up-next/regenerate` refuse them with a 422. 404 for a row that is not an AI row.
+- `theme-rotation` -> `{mode, days, targets: [{user_id, name, muted, current, next, started_at, next_due_at, history}]}`. Where each person's Explore rotation stands. `current` and `next` are `{theme_id, name, emoji, started_at}` or null. `next_due_at` is when the current theme ends and the next one starts. `history` is their last six earlier themes, newest first. `muted` is true for someone who muted the row: no theme is written for them, and `up-next` and `up-next/regenerate` refuse them with a 422. 404 for a row that is not an AI row.
 - `up-next` returns a theme ref. It points a person's Up next at a saved theme, replacing any queued, and changes nothing on Plex. 422 unless the row is on Explore.
 - `up-next/regenerate` returns a theme ref. It writes a new Up next theme for one person now, with one AI call. 409 while the row's AI is paused, 422 without an AI provider or when the row is not on Explore.
 
@@ -340,6 +341,7 @@ POST /api/collections/{id}/up-next/regenerate {user_id}
 
 - Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme when one is due; changes nothing on Plex).
 - Every other kind is queued by Shortlist itself and is refused here with 422. `GET /api/system/jobs/catalog` lists the kinds and says which are `manual`.
+- `payload: {"dry_run": true}` previews without changing anything on `sync.check`, `privacy.sync`, `rows.visibility` and `themes.rotate`. The other kinds have no preview, and a dry run of one is refused with 422.
 - Queued work waits for any run in progress, is retried with backoff, survives a restart, and raises a notification if it gives up.
 
 ## Runs
@@ -386,6 +388,7 @@ Every run carries a `stats` object, written when it finishes. The keys most wort
 - `rows_swept`, `shares_updated`: rows removed because Plex could not hide them, and share filters written.
 - `titles_requested`: titles sent to Radarr, Sonarr or Overseerr. `requests_queued` is how many a run chose to hold for approval, and `requests_waiting` is the part of that which really sits in the Requests inbox now (the rest was already requested or already in the library). `requests_wanted`, `requests_pool`, `requests_examined` and `requests_lookups` say how many candidates were wanted, pooled, looked at and looked up. `requests_by_row` splits that per row, and `requests_warnings` lists anything a source reported.
 - `llm_tokens`, `llm_output_tokens`, `llm_tokens_by_step`, `exa_searches`, `exa_cache_hits`: AI and web-search spend.
+- `ai_posters_made`, `ai_posters_failed`: AI poster images drawn, and asked for and not got. A cached poster counts as neither.
 - `promotion_blockers`, `error`, `dry_run`: why nothing was promoted, the run-level error, and whether it was a dry run.
 - `unhideable_rows`, `unreadable_filters`, `filters_not_enforced`, `privacy_unchecked`, `privacy_write_failed`, `privacy_left_alone`: the privacy findings behind a run's `privacy` field. A key is absent when the run did not measure it, and `{}` or `[]` when it measured and found nothing.
 
@@ -465,6 +468,8 @@ Two notifications:
 - "A scheduled job didn't run" (several at once read "N scheduled jobs didn't run") is raised when a scheduled job was skipped for starting too late, typically because Shortlist was busy. It can be dismissed, covers the last day, and a later miss shows it again. The job runs again at its next scheduled time. Row runs are never skipped for starting late.
 
 The audit feed records each skip as `schedule.missed` (warning) with `job` (the job id), `name` (its label on the Activity → Jobs tab, when it has one), `scheduled_for` (when it was due, UTC) and `late_by_s`.
+
+A scheduled run or job that could not be started at all, for example because the database stayed locked, is recorded as `schedule.failed` (warning) with `job`, `name` and `scheduled_for`. The bell shows "A scheduled job didn't start", and the webhook sends it as `job.skipped`.
 
 These scopes describe what a pass did to Plex. Each can come from a run (carrying its `run_id`) or from a background job, which carries `job` (`privacy.sync`, `user.restore`, `rows.visibility` or `sync.check`) and a null `run_id`.
 

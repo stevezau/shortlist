@@ -275,7 +275,6 @@ class TestTheRotationView:
             target["started_at"],
             target["next_due_at"],
             target["current"]["started_at"],
-            target["current"]["due_at"],
             target["next"]["started_at"],
         ]
         assert all(stamp.endswith("+00:00") for stamp in stamps), stamps

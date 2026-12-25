@@ -2,12 +2,11 @@ name: Bug report
 description: Something broke
 labels: [bug]
 body:
-  - type: checkboxes
-    id: privacy
+  - type: markdown
     attributes:
-      label: Privacy impact
-      options:
-        - label: "A user could see another user's row or data (privacy bugs are handled first)"
+      value: >-
+        This form is public. If someone can see a row or data that isn't theirs, don't post it here:
+        [report it privately](https://github.com/stevezau/shortlist/security/policy).
   - type: input
     id: version
     attributes:

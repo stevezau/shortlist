@@ -1,5 +1,5 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import type { QueryClient } from "@tanstack/react-query";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RowShelfPlacement } from "@/components/rows/row-shelf-placement";
 import type * as ApiModule from "@/lib/api";
 import type { HubAnchorMap } from "@/lib/types";
+import { renderWithProviders } from "@/test/render-app";
 
 const { getLibraries, getLibraryCollections, listCollections } = vi.hoisted(
   () => ({
@@ -35,13 +36,9 @@ vi.mock("@/lib/api", async (importOriginal) => {
 function Harness({
   start,
   onChange,
-  pinnedTop,
-  onConsumePin,
 }: {
   start: HubAnchorMap;
   onChange: (m: HubAnchorMap) => void;
-  pinnedTop?: boolean;
-  onConsumePin?: () => void;
 }) {
   const [value, setValue] = useState<HubAnchorMap>(start);
   return (
@@ -50,8 +47,6 @@ function Harness({
       libraryKeys={[]}
       media="both"
       rowSlug="because"
-      pinnedTop={pinnedTop}
-      onConsumePin={onConsumePin}
       onChange={(next) => {
         setValue(next);
         onChange(next);
@@ -60,20 +55,10 @@ function Harness({
   );
 }
 
-function renderControl(
-  start: HubAnchorMap = {},
-  opts: { pinnedTop?: boolean; onConsumePin?: () => void } = {},
-) {
+function renderControl(start: HubAnchorMap = {}) {
   const latest = { value: start, client: undefined as unknown as QueryClient };
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const { client } = renderWithProviders(<Harness start={start} onChange={(m) => (latest.value = m)} />);
   latest.client = client;
-  render(
-    <QueryClientProvider client={client}>
-      <Harness start={start} onChange={(m) => (latest.value = m)} {...opts} />
-    </QueryClientProvider>,
-  );
   return latest;
 }
 
@@ -256,7 +241,6 @@ describe("RowShelfPlacement", () => {
     expect(
       screen.getByText(/other row must be placed by Shortlist/),
     ).toBeTruthy();
-    expect(screen.queryByText(/library default/)).toBeNull();
   });
 
   it("states the same condition for 'after <row>', not only 'before'", async () => {
@@ -292,53 +276,14 @@ describe("RowShelfPlacement", () => {
     expect(screen.getByText(option.textContent ?? "", { selector: "strong" })).toBeInTheDocument();
   });
 
-  it("carries a legacy row-level pin over into per-library Top, once, and consumes the pin", async () => {
-    const onConsumePin = vi.fn();
-    const latest = renderControl({}, { pinnedTop: true, onConsumePin });
-
+  it("sets a per-row 'Top' with no anchor dropdown", async () => {
+    const latest = renderControl();
     await screen.findByText("TV Shows");
+
+    await userEvent.selectOptions(screen.getByLabelText("Position"), "top");
     await waitFor(() => expect(latest.value).toEqual({ "2": { top: true } }));
-    expect(onConsumePin).toHaveBeenCalledTimes(1);
-    expect(screen.getByLabelText("Position")).toHaveValue("top");
-  });
-
-  it("leaves a library's own placement alone when it carries the old pin over", async () => {
-    getLibraries.mockResolvedValue([
-      { key: "2", title: "TV Shows", type: "show" },
-      { key: "3", title: "Kids Shows", type: "show" },
-    ]);
-    const onConsumePin = vi.fn();
-    const latest = renderControl({ "2": { enabled: false } }, { pinnedTop: true, onConsumePin });
-
-    await waitFor(() => expect(onConsumePin).toHaveBeenCalledTimes(1));
-    expect(latest.value).toEqual({ "2": { enabled: false }, "3": { top: true } });
-  });
-
-  it("does not consume the pin (so pin_top survives) when libraries can't load", async () => {
-    getLibraries.mockRejectedValue(new Error("Plex is down"));
-    const onConsumePin = vi.fn();
-    const latest = renderControl({}, { pinnedTop: true, onConsumePin });
-
-    // The failed read has landed in the cache; the flush lets the effect (not) fire on it.
-    await waitFor(() =>
-      expect(latest.client.getQueryCache().getAll().some((q) => q.state.status === "error")).toBe(true),
-    );
-    await act(async () => {});
-    expect(onConsumePin).not.toHaveBeenCalled(); // pin_top left intact by the editor
-    expect(latest.value).toEqual({});
-  });
-
-  it("does not re-pin a library the user has moved off Top", async () => {
-    const latest = renderControl({}, { pinnedTop: true });
-    await screen.findByText("TV Shows");
-    await waitFor(() => expect(latest.value).toEqual({ "2": { top: true } }));
-
-    await userEvent.selectOptions(screen.getByLabelText("Position"), "off");
-    await waitFor(() => expect(latest.value).toEqual({ "2": { enabled: false } })); // the move landed
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 0)); // give the effect a chance to (wrongly) re-materialize
-    });
-    expect(latest.value).toEqual({ "2": { enabled: false } }); // the ref guard keeps Top from coming back
+    expect(screen.queryByLabelText("After")).toBeNull();
+    expect(screen.queryByLabelText("Before")).toBeNull();
   });
 });
 

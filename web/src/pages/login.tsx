@@ -74,13 +74,23 @@ export function LoginPage() {
     );
   }
 
-  if (session.isError) {
+  // `isLoadingError`, not `isError`: a failed background refresh keeps the answer it already has.
+  if (session.isLoadingError) {
     return (
       <div className="mx-auto flex min-h-screen max-w-md items-center">
         <ErrorState
           error={session.error}
           onRetry={() => void session.refetch()}
         />
+      </div>
+    );
+  }
+
+  // Without an answer there is nothing to route on: guessing "not set up" would send the owner to the wizard.
+  if (setup.isLoadingError) {
+    return (
+      <div className="mx-auto flex min-h-screen max-w-md items-center">
+        <ErrorState error={setup.error} onRetry={() => void setup.refetch()} />
       </div>
     );
   }

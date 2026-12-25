@@ -9,6 +9,7 @@ import {
   rowTimeMs,
 } from "@/lib/run-rows";
 import type { RunDetail, RunUserResult } from "@/lib/types";
+import { makeRun, makeRunUser } from "@/test/run-fixtures";
 
 /** The engine blobs have many required fields; these tests only care about the few keys the
  *  grouping reads, so they are cast rather than filled in with noise. */
@@ -24,42 +25,11 @@ const sharedRows = (...rows: Record<string, unknown>[]) =>
   rows as unknown as RunDetail["shared_rows"];
 
 function user(overrides: Partial<RunUserResult> = {}): RunUserResult {
-  return {
-    username: "sarah",
-    display_name: "Sarah",
-    slug: "sarah",
-    status: "ok",
-    error: null,
-    reason: null,
-    duration_ms: 100,
-    llm_tokens: 0,
-    llm_tokens_by_step: {},
-    exa_searches: 0,
-    diff: {},
-    picks: [],
-    breakdown: [],
-    has_trace: false,
-    rows_considered: {},
-    cost: null,
-    ...overrides,
-  } as RunUserResult;
+  return makeRunUser(overrides);
 }
 
 function run(overrides: Partial<RunDetail> = {}): RunDetail {
-  return {
-    id: 41,
-    trigger: "manual",
-    status: "ok",
-    started_at: "2026-08-13T06:43:00Z",
-    finished_at: "2026-08-13T07:13:00Z",
-    dry_run: false,
-    stats: {},
-    error: null,
-    promotion_blockers: [],
-    users: [],
-    shared_rows: [],
-    ...overrides,
-  } as RunDetail;
+  return makeRun({ id: 41, ...overrides });
 }
 
 const CONFIG_NAMES = {

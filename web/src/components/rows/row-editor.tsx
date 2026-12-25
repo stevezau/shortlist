@@ -214,9 +214,13 @@ function EditorSection({
   );
 }
 
+/** What the short add screen hands the full editor in router state. */
+export type NewRowAnswers = Partial<Pick<CollectionInput, "name" | "audience" | "audience_user_ids">>;
+
 export function RowEditor({
   collection,
   template = null,
+  answers,
   users,
   audienceState = "ready",
   onRetryAudience,
@@ -227,6 +231,8 @@ export function RowEditor({
   /** Seeds a NEW row's fields. Never set when editing an existing row, and every field it fills
    *  stays editable — a template is a starting point, not a mode. */
   template?: RowTemplate | null;
+  /** A new row's answers from the short add screen, applied over the template's. */
+  answers?: NewRowAnswers;
   users: User[];
   audienceState?: "loading" | "error" | "ready";
   onRetryAudience?: () => void;
@@ -256,7 +262,7 @@ export function RowEditor({
   const [input, setInput] = useState<CollectionInput>(
     collection
       ? toInput(collection)
-      : { ...blankInput(), ...(template?.values ?? {}) },
+      : { ...blankInput(), ...(template?.values ?? {}), ...answers },
   );
   // An AI row (#138) is decided when the editor opens and never changes: a saved row follows a theme,
   // and a new one starts from the Describe a row template. It has no theme until its list is built.
@@ -1299,8 +1305,6 @@ export function RowEditor({
                       libraryKeys={input.library_keys}
                       media={input.media}
                       rowSlug={collection?.slug}
-                      pinnedTop={input.pin_top}
-                      onConsumePin={() => set({ pin_top: false })}
                       onChange={(hub_anchor) => set({ hub_anchor })}
                     />
                   </div>

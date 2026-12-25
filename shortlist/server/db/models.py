@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import ClassVar
+from typing import ClassVar, Literal
 
 from sqlalchemy import (
     JSON,
@@ -90,13 +90,20 @@ class User(Base):
     table, what happens to its rows.
 
     **The one sanctioned exception**, stating it as that rule requires: `DELETE /api/users/{id}`
-    ("Remove", for someone plex.tv no longer lists) deletes the four tables that record what happened and
-    KEEPS both before-state snapshots. It does not delete the users row at all — it sets `removed_at` —
-    precisely so the snapshots keep their anchor, since uninstall skips any share-filter snapshot whose user
-    has gone. The cost of what it does drop is real and deliberate: lifetime dashboard figures change
-    retroactively for the whole server, and past run pages lose a user that `runs.stats` still counts. The
-    app's engine sets `PRAGMA foreign_keys=ON` (`db/session.py`), so both halves of this policy are actually
-    enforced.
+    ("Remove", for someone plex.tv no longer lists). It does not delete the users row — it sets `removed_at`
+    — so the account, slug and group codes that rows and share filters on the server resolve through stay, as
+    do the owner's settings (`manage_sharing`, request tags) and both before-state snapshots' anchor (uninstall
+    skips any share-filter snapshot whose user has gone). `api/users.py` states which side each table is on:
+
+    * `ERASED_BY_USER_ID`: what was recorded about them, the RESTRICT history and the CASCADE caches and
+      settings alike, since with the users row kept no cascade would ever fire.
+    * `KEPT_BY_USER_ID`: the two before-state snapshots, and `collection_audience`, the owner's choice of who
+      a shared row is for.
+
+    Their plays, sessions, run log lines, name in request candidates and personal columns go too. The cost is
+    deliberate: lifetime dashboard figures change retroactively for the whole server, and past run pages lose
+    a user that `runs.stats` still counts. The app's engine sets `PRAGMA foreign_keys=ON` (`db/session.py`), so
+    the RESTRICT half of this policy is actually enforced.
 
     RESTRICT is spelled out rather than left to SQLite's default NO ACTION, which behaves the same here but
     says nothing.
@@ -113,14 +120,14 @@ class User(Base):
     # wins; `friendly_name` is whatever Tautulli knows them as, refreshed on each user sync. Neither
     # touches `slug`, so the `shortlist_<slug>` label every share filter excludes never moves —
     # renaming someone is cosmetic by construction and can't strand their privacy exclusions.
-    nickname: Mapped[str] = mapped_column(String(255), default="")
-    friendly_name: Mapped[str] = mapped_column(String(255), default="")
+    nickname: Mapped[str] = mapped_column(String(255), default="", server_default=text("''"))
+    friendly_name: Mapped[str] = mapped_column(String(255), default="", server_default=text("''"))
     user_type: Mapped[str] = mapped_column(String(16), default="shared")  # shared | managed | owner
-    restricted: Mapped[bool] = mapped_column(Boolean, default=False)
+    restricted: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     # The Plex parental PRESET on a managed account — "little_kid" | "older_kid" | "teen", "" for none.
     # `restricted` alone cannot tell a parental-controlled Home user from a plain one (plex.tv sets it
     # for both), and the difference decides whether Plex will accept a label restriction at all.
-    restriction_profile: Mapped[str] = mapped_column(String(32), default="")
+    restriction_profile: Mapped[str] = mapped_column(String(32), default="", server_default=text("''"))
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     # May Shortlist edit this person's Plex sharing settings? A separate axis from `enabled`, not a
     # third value of it: `enabled` decides whether they get a ROW, this decides whether we touch THEIR
@@ -142,7 +149,7 @@ class User(Base):
     request_tag: Mapped[str] = mapped_column(String(64), default="")  # tag added to titles requested for them
     # The tag Overseerr/Radarr/Sonarr put on what THIS person asked for (issue #127) — wins over a row's
     # `requests_tag_pattern` for them. "" -> the pattern, or no tag match at all.
-    requested_by_tag: Mapped[str] = mapped_column(String(64), default="", nullable=False, server_default="")
+    requested_by_tag: Mapped[str] = mapped_column(String(64), default="", nullable=False, server_default=text("''"))
     # The Overseerr user the owner chose for this person (issue #181); 0 = automatic, by Plex sign-in.
     seerr_user_id: Mapped[int] = mapped_column(Integer, default=0, nullable=False, server_default="0")
     # What identified that account when it was chosen: ``{"created_at", "plex_id"}`` as Overseerr reported them.
@@ -261,7 +268,7 @@ class Collection(Base):
     # How the delivered collection is ORDERED: best | rating | newest | shuffle. Not nullable and not
     # inheritable — unlike refresh_days/max_seeds there is no global default to fall back to, because the
     # right order belongs to what a row IS rather than to the server.
-    pick_order: Mapped[str] = mapped_column(String(16), default="best")
+    pick_order: Mapped[str] = mapped_column(String(16), default="best", server_default="best")
     # Who SORTS the delivered collection: "shortlist" (the order above, written item by item) or "plex" (a
     # Plex smart collection over a fixed id list, sorted by Plex; only rating, newest and shuffle map to a
     # Plex sort). Not nullable and not inheritable, like pick_order.
@@ -274,7 +281,7 @@ class Collection(Base):
     # Where the row shows for the owner / home users: "both" (Home + Library), "home", or "library".
     placement: Mapped[str] = mapped_column(String(16), default="both")
     # Where the row shows for friends (shared users): "both" (Friends Home + Library), "home", or "library".
-    placement_friends: Mapped[str] = mapped_column(String(16), default="both")
+    placement_friends: Mapped[str] = mapped_column(String(16), default="both", server_default="both")
     # Which weekdays this row is SHOWN, as ISO weekday numbers (1=Mon .. 7=Sun). [] -> every day,
     # which is what every row carries after migration 0088, so an upgrade changes nothing.
     #
@@ -354,17 +361,19 @@ class Collection(Base):
     poster: Mapped[dict] = mapped_column(JSON, default=dict)
     # The collection's Plex summary, with the row name's placeholders (issue #120). "" -> Shortlist leaves
     # the summary on Plex alone, so a value another tool set survives.
-    description: Mapped[str] = mapped_column(Text, default="", nullable=False, server_default="")
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False, server_default=text("''"))
     # Put before the row's name to make its Plex sort title, e.g. "!010_" — orders the row in the
     # library's Collections tab, not on Home. "" -> the sort title is left alone.
-    sort_title_prefix: Mapped[str] = mapped_column(String(64), default="", nullable=False, server_default="")
+    sort_title_prefix: Mapped[str] = mapped_column(String(64), default="", nullable=False, server_default=text("''"))
     # A "Your requests" row (issue #127): built from what each person asked for in Overseerr/Radarr/
     # Sonarr, never from the candidate pool. Always per-person, never rewatch, never seasonal.
     requests_row: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, server_default="0")
     # Keep a request on the row this many days after it lands; 0 = until watched.
     requests_window_days: Mapped[int] = mapped_column(Integer, default=90, nullable=False, server_default="90")
     # How the *arrs tag a person's requests, e.g. "req-{username}"; "" -> only `users.requested_by_tag`.
-    requests_tag_pattern: Mapped[str] = mapped_column(String(128), default="", nullable=False, server_default="")
+    requests_tag_pattern: Mapped[str] = mapped_column(
+        String(128), default="", nullable=False, server_default=text("''")
+    )
     # Rebuild this row early when one of its requests lands (#191); only meaningful with `requests_row`.
     requests_early_refresh: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="1")
     # A "From your watchlist" row: each person's own Plex watchlist (read through Seerr) that is in the library
@@ -379,7 +388,7 @@ class Collection(Base):
     ai_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False, server_default="0")
     # Explore mode and over-time controls (#138 phase 4); every default is today's behaviour.
     theme_mode: Mapped[str] = mapped_column(String(16), default="fixed", nullable=False, server_default="fixed")
-    explore_brief: Mapped[str] = mapped_column(String(500), default="", nullable=False, server_default="")
+    explore_brief: Mapped[str] = mapped_column(String(500), default="", nullable=False, server_default=text("''"))
     # Days a theme stays on the row; NULL = 7.
     theme_days: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
     refresh_share: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
@@ -401,7 +410,7 @@ class ThemeHistory(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     theme_id: Mapped[int | None] = mapped_column(ForeignKey("themes.id", ondelete="SET NULL"), nullable=True)
     # Copied at write time so the history survives a deleted theme.
-    theme_name: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    theme_name: Mapped[str] = mapped_column(String(255), default="", server_default=text("''"))
     state: Mapped[str] = mapped_column(String(16))  # current | next | past — a closed set the DB does not enforce
     started_at: Mapped[datetime] = mapped_column(DateTime)
     due_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -416,7 +425,7 @@ class Theme(Base):
     slug: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(255))
     emoji: Mapped[str | None] = mapped_column(String(16), nullable=True)
-    brief: Mapped[str] = mapped_column(Text, default="", server_default="")
+    brief: Mapped[str] = mapped_column(Text, default="", server_default=text("''"))
     # ai | manual | assistant
     origin: Mapped[str] = mapped_column(String(16), default="manual", server_default="manual")
     media: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
@@ -429,7 +438,7 @@ class Theme(Base):
     picks: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     # {"max_runtime", "min_year", "max_year", "min_rating", "min_votes"}; a missing or null value is no limit.
     rules: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
-    content_hash: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    content_hash: Mapped[str] = mapped_column(String(64), default="", server_default=text("''"))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, server_default=func.current_timestamp()
     )
@@ -492,7 +501,8 @@ class PosterAsset(Base):
     Kept in the DB (which lives under /config) rather than on the filesystem so a poster survives a
     container recreate and travels with a config backup. ``key`` namespaces the two kinds:
     ``upload:<collection_id>`` for a user's uploaded image, ``gen:<prompt_hash>`` for a generated one
-    (so an identical prompt across users/runs is generated once, not every night per person)."""
+    (so an identical prompt across users/runs is generated once, not every night per person). ``updated_at`` is
+    the last use of a generated image, which is what retention ages it by."""
 
     __tablename__ = "poster_assets"
 
@@ -524,11 +534,17 @@ class CollectionUserOverride(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+#: What started a run. `schedule` is the APScheduler tick, `manual` is POST /runs, `resume` is a run started
+#: again after a restart, `assistant` the durable MCP queue and `request_landed` a landed request. `wizard`
+#: remains for legacy rows.
+RunTrigger = Literal["schedule", "manual", "wizard", "resume", "assistant", "request_landed"]
+
+
 class Run(Base):
     __tablename__ = "runs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    trigger: Mapped[str] = mapped_column(String(16))  # schedule | manual | wizard | resume | assistant | request_landed
+    trigger: Mapped[str] = mapped_column(String(16))  # a `RunTrigger`
     #: When the run was QUEUED — this row is created the moment someone presses Run.
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     #: When the engine actually began, which is not the same moment: a run waits here behind whatever
@@ -570,14 +586,15 @@ class RunUser(Base):
     breakdown: Mapped[list] = mapped_column(JSON, default=list)
     # Full per-user pipeline trace (seeds, per-source queries+returns, web-search/RAG prompts) so the
     # UI can show "exactly what happened for this person". {} on legacy rows and skipped/cold users.
-    trace: Mapped[dict] = mapped_column(JSON, default=dict)
+    # Deferred: about 100 KB, and only the trace views and a dry run's picks read it.
+    trace: Mapped[dict] = mapped_column(JSON, default=dict, deferred=True, server_default="{}")
     # What this run decided about each per-person row FOR THIS PERSON:
     # {row_slug: "due" | "not_due" | "muted" | "not_in_audience" | "out_of_season"}. `reason` is one sentence about the
     # PERSON and cannot be attributed to a row, so without this a rows-first view had nowhere to put
-    # a skipped user — and on a run where nothing was due, that is everybody. {} on legacy rows and
-    # on a cold-start skip, which never reaches the decision; the UI must render that as "not
-    # recorded", never as "no rows were considered".
-    rows_considered: Mapped[dict] = mapped_column(JSON, default=dict)
+    # a skipped user — and on a run where nothing was due, that is everybody. A cold start records it too.
+    # {} on legacy rows and for a person the run never decided about (cancelled first, or failed before
+    # the decision); the UI must render that as "not recorded", never as "no rows were considered".
+    rows_considered: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
     # What each ROW cost this person, and what the shared setup cost:
     # {"setup_ms": int, "rows": {slug: {"duration_ms": int, "blocked_ms": int}},
     #  "pools": [{"label", "tokens", "exa_searches", "duration_ms", "rows": [slug, ...]}]}.
@@ -616,22 +633,23 @@ class RunSharedRow(Base):
     #: The COLLECTION's own slug, not the `shared_`-prefixed report slug the engine files under.
     collection_slug: Mapped[str] = mapped_column(String(255), primary_key=True)
     #: As rendered at run time — a row renamed later must not rewrite what a past run says it built.
-    row_title: Mapped[str] = mapped_column(String(512), default="")
-    status: Mapped[str] = mapped_column(String(16), default="pending")
+    row_title: Mapped[str] = mapped_column(String(512), default="", server_default=text("''"))
+    status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending")
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: Why a non-failing outcome happened, same meaning as `RunUser.reason` (issue #3).
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: The engine's `SkipReason` for a skip; NULL otherwise, and on runs stored before it was kept.
     reason_code: Mapped[str | None] = mapped_column(String(48), nullable=True)
-    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
-    llm_tokens: Mapped[int] = mapped_column(Integer, default=0)
-    llm_tokens_by_step: Mapped[dict] = mapped_column(JSON, default=dict)
-    exa_searches: Mapped[int] = mapped_column(Integer, default=0)
-    diff: Mapped[dict] = mapped_column(JSON, default=dict)
-    breakdown: Mapped[list] = mapped_column(JSON, default=list)
-    trace: Mapped[dict] = mapped_column(JSON, default=dict)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    llm_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    llm_tokens_by_step: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
+    exa_searches: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    diff: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
+    breakdown: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    #: Deferred for the same reason as `RunUser.trace`.
+    trace: Mapped[dict] = mapped_column(JSON, default=dict, deferred=True, server_default="{}")
     #: The delivered picks, same field set the API renders for a user's picks.
-    picks: Mapped[list] = mapped_column(JSON, default=list)
+    picks: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     #: Which plex account ids could SEE this row when it was delivered; NULL = everyone, and also what
     #: every pre-0076 row carries. `collection_audience` is current state with no history, so without
     #: this snapshot, adding someone to a subset row today would retroactively credit their older
@@ -693,8 +711,8 @@ class PickRow(Base):
     # Provenance, so "why is this here?" is answerable from the UI: which source(s) surfaced the
     # title, and how strongly they vouched for it (1.0 = top of TMDB's list for that seed, or a
     # source with no ranking of its own). Comma-separated source ids; blank on pre-0035 rows.
-    sources: Mapped[str] = mapped_column(String(255), default="")
-    affinity: Mapped[float] = mapped_column(Float, default=1.0)
+    sources: Mapped[str] = mapped_column(String(255), default="", server_default=text("''"))
+    affinity: Mapped[float] = mapped_column(Float, default=1.0, server_default="1.0")
     seed_tmdb_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     seed_title: Mapped[str | None] = mapped_column(String(512), nullable=True)
     # TMDB score and release year, carried so a row ordered by either can sort its CARRIED-FORWARD
@@ -737,6 +755,11 @@ class PickRow(Base):
     # sessions on every read, and NULL where we never saw a live session — which is not 0%: "we did
     # not watch them watch it" and "they bailed immediately" are different facts.
     max_percent: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    @property
+    def source_list(self) -> list[str]:
+        """The source ids in `sources`; empty when none were recorded."""
+        return [source for source in (self.sources or "").split(",") if source]
 
 
 class RestrictionSnapshotRow(Base):
@@ -853,7 +876,7 @@ class Delivery(Base):
     # It IS read as a CLAIM, though: `collection_reconcile._claimed_titles` uses a `{top_seed}` row's
     # recorded title to stop ANOTHER row's removal, rename or poster reset matching it in that library
     # (issue #121). It narrows a match and never selects a collection — but blanking it drops that guard.
-    title: Mapped[str] = mapped_column(String(512), default="")
+    title: Mapped[str] = mapped_column(String(512), default="", server_default=text("''"))
     # What Shortlist last wrote to this collection's summary and sort title; NULL = nothing (issue #120).
     # Clearing a row's field hands a value back only while Plex still holds exactly this, so a value a
     # person or another tool put there since is never wiped.
@@ -899,7 +922,7 @@ class WatchedTitle(Base):
     # deliberately a pure DB read: looking it up would make the page fail whenever Plex is down.
     # "" on rows written before 0087 and on any row whose sync did not know the name; the page shows
     # no library for those rather than a guess, and the next sync fills them in.
-    library: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    library: Mapped[str] = mapped_column(String(255), default="", server_default=text("''"))
     # Plex's own id for the item in this library — the stable key within a section, and what the
     # upsert matches on.
     rating_key: Mapped[int] = mapped_column(Integer)
@@ -1021,12 +1044,12 @@ class RequestCandidate(Base):
     # TMDB's poster path ("/abc.jpg"), NOT a URL: the image host and size buckets are TMDB's to
     # change, so the UI builds the URL. Empty on pre-0044 rows and for titles TMDB has no art for —
     # the inbox draws a placeholder tile rather than a broken image.
-    poster_path: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    poster_path: Mapped[str] = mapped_column(String(255), default="", server_default=text("''"))
     # TMDB's synopsis, so the inbox can be triaged without opening a tab per unfamiliar title
     # (discussion #87). Text, not String(n): TMDB does not publish a length bound, and a truncated
     # synopsis is worse than a long one the UI clamps. Empty on pre-0071 rows and for titles TMDB has
     # no synopsis for — the inbox omits the paragraph rather than drawing an empty gap.
-    overview: Mapped[str] = mapped_column(Text, default="", server_default="")
+    overview: Mapped[str] = mapped_column(Text, default="", server_default=text("''"))
     # Which ROW claimed this title, so an approval months later can resolve that row's Sonarr/Radarr
     # target. `why[].row` is the rendered name ("Because you watched Bluey") and carries the person's
     # display name and their own seed, so it identifies nothing stable. NULL on rows queued before
@@ -1039,7 +1062,7 @@ class RequestCandidate(Base):
     # held back by the language bar is in — otherwise "rating below the bar for other languages" names
     # a rule without naming the fact that triggered it. Empty on pre-0085 rows and on titles a
     # non-TMDB source surfaced; the inbox simply omits the chip.
-    language: Mapped[str] = mapped_column(String(16), default="", server_default="")
+    language: Mapped[str] = mapped_column(String(16), default="", server_default=text("''"))
     demand: Mapped[int] = mapped_column(Integer, default=1)  # distinct users whose picks wanted it
     tags: Mapped[list] = mapped_column(JSON, default=list)  # per-user/per-row tags to apply when sent
     wanters: Mapped[list] = mapped_column(JSON, default=list)  # usernames whose picks wanted it (the "who")
@@ -1095,19 +1118,19 @@ class Job(Base):
     kind: Mapped[str] = mapped_column(String(48), index=True)
     # What the job needs to do its work — a user slug, a row slug, a set of account ids. Kept as
     # data, never as a closure, so a job is still runnable after the process that queued it is gone.
-    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    payload: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
     # An operation's owed work commits beside its configuration; null for existing job callers.
     operation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     effect_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     # queued -> running -> done | failed. `running` at boot means the process died mid-job; startup
     # recovery requeues those (every job kind is written to be idempotent, so a partial replay is safe).
-    status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
-    attempts: Mapped[int] = mapped_column(Integer, default=0)
-    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    status: Mapped[str] = mapped_column(String(16), default="queued", index=True, server_default="queued")
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3, server_default="3")
     # Human-readable one-liner for the Tools list ("Removed 2 rows for sarah"), set on completion.
-    detail: Mapped[str] = mapped_column(String(512), default="")
+    detail: Mapped[str] = mapped_column(String(512), default="", server_default=text("''"))
     error: Mapped[str | None] = mapped_column(Text, nullable=True)  # redacted (rule 9)
-    result: Mapped[dict] = mapped_column(JSON, default=dict)
+    result: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -1141,12 +1164,14 @@ class WatchEvent(Base):
     show_rating_key: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     media_type: Mapped[str] = mapped_column(String(16))
     viewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    source: Mapped[str] = mapped_column(String(16), default="history")
+    source: Mapped[str] = mapped_column(String(16), default="history", server_default="history")
     #: Plex's own row id. Unique, because the log repeats itself — the same item for the same account
     #: seconds apart, and twice within one second on one device (both observed live). Deduping on this
     #: needs no time-window heuristic and cannot drop a genuine rewatch.
     history_key: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, server_default=func.current_timestamp()
+    )
 
 
 class SharedRowWatch(Base):
@@ -1168,7 +1193,7 @@ class SharedRowWatch(Base):
     tmdb_id: Mapped[int] = mapped_column(Integer, primary_key=True)
     #: Part of the key: TMDB ids are namespaced per type, so movie 1399 is not show 1399.
     media_type: Mapped[str] = mapped_column(String(16), primary_key=True)
-    title: Mapped[str] = mapped_column(String(512), default="")
+    title: Mapped[str] = mapped_column(String(512), default="", server_default=text("''"))
     # `timezone=True` to match the `picks` columns it is compared with: `_recent_watches` sorts one list whose
     # keys come from BOTH this column and `picks.watched_at`, and `deleted_rows` takes min/max across this and
     # `picks.created_at`. Those are correct only because the columns deserialise identically.
@@ -1206,7 +1231,7 @@ class WatchSession(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    max_offset_ms: Mapped[int] = mapped_column(Integer, default=0)
+    max_offset_ms: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     #: NULL until the runtime is known. A percentage of an unknown runtime is worse than none.
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     #: stopped | timeout | replaced | orphaned (a restart left it open; closed at boot at its last

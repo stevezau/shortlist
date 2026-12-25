@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import replace
 from datetime import datetime
-from typing import Any, Literal
+from typing import Literal
 
 from fastapi import HTTPException
 from loguru import logger
@@ -71,12 +71,14 @@ from shortlist.server.db.models import (
     SharedRowWatch,
     Theme,
     User,
+    iso_utc,
 )
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.schema_base import StrictRequestModel
 from shortlist.server.services import collection_reconcile as reconcile
 from shortlist.server.services import poster_service
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.report_service import last_delivered
 from shortlist.server.services.row_changes import (
     RowChange,
 )
@@ -590,7 +592,7 @@ def followed_rows(hub_anchor: object) -> dict[str, str]:
     Read with the engine's own parser, so an entry that is switched off or set to top follows nothing,
     whatever ``row`` it still carries.
     """
-    parsed = context_builder.ContextBuilder._parse_hub_anchors(hub_anchor)
+    parsed = context_builder.ContextBuilder.parse_hub_anchors(hub_anchor)
     return {library: anchor.anchor_row for library, anchor in parsed.items() if anchor.anchor_row}
 
 
@@ -639,23 +641,21 @@ def validate_anchor_rows(session: Session, body: CollectionIn, editing_slug: str
             hop = rows.get(hop, {}).get(lib, "")
 
 
-def anchored_to(entry: object, gone: str) -> bool:
-    """Whether one ``hub_anchor`` entry positions its row relative to row ``gone``.
+def anchored_to(hub_anchor: object, gone: str) -> set[str]:
+    """The libraries where a stored ``hub_anchor`` positions its row relative to row ``gone``.
 
     The single definition of that match, so the DELETE preview's warning and the delete that carries
-    it out cannot disagree about which rows lose their placement. Only ``row`` is matched: a
-    placement anchored to a foreign collection TITLE names no row and survives the delete.
+    it out cannot disagree about which rows lose their placement. Only an entry that FOLLOWS the row
+    counts: an off or top entry with a leftover ``row`` stays, because dropping it would put the row at
+    the top of a library the owner said never to position it in. A placement anchored to a foreign
+    collection TITLE names no row and survives the delete.
     """
-    return isinstance(entry, dict) and str(entry.get("row") or "").strip() == gone
+    return {library for library, target in followed_rows(hub_anchor).items() if target == gone}
 
 
 def rows_anchored_to(session: Session, gone: str) -> list[str]:
     """Slugs of the rows whose shelf placement is positioned relative to row ``gone`` — read only."""
-    return [
-        row.slug
-        for row in session.query(Collection).all()
-        if any(anchored_to(entry, gone) for entry in (row.hub_anchor or {}).values())
-    ]
+    return [row.slug for row in session.query(Collection).all() if anchored_to(row.hub_anchor, gone)]
 
 
 def validate_pairing(*, rewatch: bool, unstarted_only: bool, media: str) -> None:
@@ -665,8 +665,7 @@ def validate_pairing(*, rewatch: bool, unstarted_only: bool, media: str) -> None
     hands `validate_row` its DEFAULTS for anything the request omitted, so a row already set to rewatch
     could be sent `unstarted_only: true` alone, `body.rewatch` would read as its default False, no
     contradiction would be seen, and the invalid pair would land in the database one field at a time.
-    Same for `unstarted_only` surviving a narrowing to a movies-only row. This used to be written out
-    twice, which is how the two copies could have drifted.
+    Same for `unstarted_only` surviving a narrowing to a movies-only row.
     """
     # Contradictory, and it fails SILENTLY rather than loudly: `unstarted_only` leaves the pool holding
     # only never-opened series, so the rewatch ordering finds nothing finished to lead with and the row
@@ -796,6 +795,7 @@ def serialize_row(
     *,
     catalogue: seasons_mod.Catalogue,
     previews: dict[str, list[dict]] | None = None,
+    delivered: dict[str, datetime] | None = None,
 ) -> dict:
     """One row as the API renders it.
 
@@ -806,6 +806,7 @@ def serialize_row(
         catalogue: The season catalogue, for the season status.
         previews: `preview_titles` for a whole list, read once by the caller; read here for this one
             row when omitted.
+        delivered: `report_service.last_delivered` for a whole list, read and omitted like `previews`.
 
     Returns:
         The `CollectionOut` payload.
@@ -815,6 +816,9 @@ def serialize_row(
     now = now or context_builder.local_now()
     if previews is None:
         previews = preview_titles(session, [collection.slug])
+    if delivered is None:
+        delivered = last_delivered(session, [collection.slug])
+    last_built = delivered.get(collection.slug)
     audience_ids = [
         row.user_id for row in session.query(CollectionAudience).filter_by(collection_id=collection.id).all()
     ]
@@ -834,6 +838,7 @@ def serialize_row(
         "name": name,
         "last_run_id": last_run_id,
         "preview_titles": previews.get(collection.slug, []),
+        "last_delivered_at": None if last_built is None else iso_utc(last_built),
         "build": collection.build,
         "audience": collection.audience,
         "audience_user_ids": audience_ids,
@@ -1179,7 +1184,7 @@ def reject_new_person_title_clash(
     if clash is None:
         return
     other, person, title = clash
-    who = person.nickname or person.friendly_name or person.username
+    who = person.display_name
     raise HTTPException(
         status_code=422,
         detail=f"{title!r} would be the title of this row for {who}"
@@ -1280,7 +1285,7 @@ def validate_audience_ids(session: Session, body: CollectionIn) -> None:
 
     Raises:
         HTTPException: 422 naming the unknown ids. `CollectionAudience.user_id` is a foreign key and
-            the connection runs with ``PRAGMA foreign_keys=ON``, so an unknown id otherwise surfaced
+            the connection runs with ``PRAGMA foreign_keys=ON``, so an unknown id otherwise surfaces
             as an `IntegrityError` at commit — an unhandled 500 carrying a SQL string, where every
             other bad input on this router is a 422. And on a SHARED row this list decides who is
             excluded from the share filter, so silently dropping an unrecognised id is the wrong
@@ -1391,46 +1396,34 @@ PATCHABLE_COLUMNS = (
 
 
 def stranded_sections(
-    state: Any,
+    sections: list | None,
     *,
     old_media: str,
     old_keys: list[str],
     new_media: str,
     new_keys: list[str],
-    unreadable: list[str] | None = None,
-    sections: list | None = None,
-) -> set[str]:
+) -> set[str] | None:
     """Section keys this row USED to deliver into and no longer does.
 
     Narrowing a row is not the same as removing it: the collections in the libraries it still targets
     are live. So the set is a difference, computed with the engine's own `target_sections` so it can
     never drift from where delivery actually writes.
 
-    Empty when the row widened, when nothing moved, or when Plex cannot be reached — the last of those
-    deliberately: not knowing which libraries exist must mean "delete nothing", never "delete
-    everything". The next edit or a sync check picks it up.
-
     Args:
-        unreadable: Out-param for the THIRD state, and the only reason it exists. An empty result
-            means "nothing was stranded" to a live edit and "I could not find out" to a preview, and
-            the two are indistinguishable from the return value alone — so a caller that needs to
-            tell them apart passes a list here and gets the plain-English reason appended. Live
-            callers pass nothing and behave exactly as before. Same out-param idiom as
-            `reconcile_row_removal`'s ``removed``.
+        sections: The server's libraries, or None when they could not be read.
+        old_media: The row's media before.
+        old_keys: Its library keys before ([] = every library of the media type).
+        new_media: The media after.
+        new_keys: The library keys after.
+
+    Returns:
+        Empty when the row widened or nothing moved. None when the scope moved and ``sections`` is missing
+        or empty: not knowing which libraries exist must never read as "nothing to remove" or "everything".
     """
     if (old_media, sorted(old_keys)) == (new_media, sorted(new_keys)):
         return set()
-    if sections is None:
-        try:
-            sections = state.run_service.build_context(dry_run=True).plex.sections()
-        except Exception as e:
-            logger.warning("could not read libraries to narrow row scope ({}) — nothing removed", type(e).__name__)
-            if unreadable is not None:
-                unreadable.append(
-                    "Plex could not be reached, so which libraries this row would leave is unknown. "
-                    "It may remove collections this preview does not list. Check the connection and preview again."
-                )
-            return set()
+    if not sections:
+        return None
 
     def targeted(media: str, keys: list[str]) -> set[str]:
         spec = RowSpec(slug="", name_template="", size=0, media=media, library_keys=list(keys))
@@ -1448,6 +1441,7 @@ def apply_row_patch(
     *,
     is_default: bool,
     default_rename_to: str,
+    actor: dict | None = None,
 ) -> None:
     """Write a validated PATCH onto the row. Every write the handler makes, and nothing else.
 
@@ -1491,7 +1485,8 @@ def apply_row_patch(
         collection.schedule = body.schedule.strip()  # a whitespace-only cron means "no schedule"
     if "poster" in sent:
         collection.poster = body.poster.model_dump()
-        add_audit(session, "collection.poster", "info", slug=collection.slug, mode=body.poster.mode or "default")
+        mode = body.poster.mode or "default"
+        add_audit(session, "collection.poster", "info", slug=collection.slug, mode=mode, actor=actor)
     if "ai_instructions" in sent:
         collection.prompt = stored_instructions(body.ai_instructions)
         add_audit(
@@ -1501,6 +1496,7 @@ def apply_row_patch(
             slug=collection.slug,
             mode=body.ai_instructions.mode,
             chars=len(body.ai_instructions.text.strip()),
+            actor=actor,
         )
     if "hub_anchor" in sent:
         collection.hub_anchor = {k: v.model_dump() for k, v in body.hub_anchor.items()}
@@ -1513,8 +1509,8 @@ def merged_template(collection: Collection, body: CollectionIn, sent: set[str]) 
 
     Delivery renders from ``name_template or name``, and a PATCH may send either half — so both are
     taken from the request when the request sent them and off the row when it did not. One
-    definition because the duplicate-title check and the rename plan must agree on the title: they
-    used to compute it separately, and a check that disagrees with the rename is a check of nothing.
+    definition because the duplicate-title check and the rename plan must agree on the title: a check
+    that disagrees with the rename is a check of nothing.
     """
     return (body.name_template if "name_template" in sent else collection.name_template) or (
         body.name if "name" in sent else collection.name

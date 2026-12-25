@@ -1,10 +1,11 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { useRun, useRunsPaged } from "@/lib/queries";
+import { testClient } from "@/test/render-app";
 
 const { getRun, getRuns } = vi.hoisted(() => ({
   getRun: vi.fn(),
@@ -74,9 +75,7 @@ describe("run queries poll as a fallback for a dropped SSE stream", () => {
   beforeEach(() => {
     getRun.mockReset().mockResolvedValue(RUNNING);
     getRuns.mockReset().mockResolvedValue([RUNNING]);
-    client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
+    client = testClient();
   });
 
   it("keeps refetching one run until it finishes", async () => {

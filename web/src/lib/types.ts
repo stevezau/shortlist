@@ -124,14 +124,22 @@ export type CollectionBody = Partial<CollectionInput> & {
  *
  *  `hub_anchor` needs no override: its dynamic keys are Plex section keys, which the schema already
  *  expresses as an index signature, and its VALUES are modelled (`HubAnchorOut`). */
-export type Collection = Schemas["CollectionOut"];
+// The two fields named here are as the server declares them, until the generated schema is rebuilt.
+export type Collection = {
+  last_delivered_at: string | null;
+  req_auto_user_tag: boolean | null;
+} & Schemas["CollectionOut"];
 /** What AI web search should look for on a row (#138): the default, added to, or replaced. */
 export type AiInstructions = Collection["ai_instructions"];
 /** POST /api/ai/web-prompt-preview: a row's instructions and/or unsaved server-wide text to preview. */
-// `recency` is named here until the generated schema carries it.
-export type WebPromptPreviewInput = Schemas["WebPromptPreviewIn"] & { recency?: number | null };
+// The history fields and `wide` below are named here until the generated schema carries them.
+export type WebPromptPreviewInput = Schemas["WebPromptPreviewIn"] & {
+  favourite_count?: number | null;
+  older_count?: number | null;
+  max_seeds?: number | null;
+};
 /** The system prompt AI web search would send, the built-in wording, and whether instructions apply. */
-export type WebPromptPreview = Schemas["WebPromptPreviewOut"];
+export type WebPromptPreview = { wide?: boolean } & Schemas["WebPromptPreviewOut"];
 /** A season a row can follow (GET /api/seasons): a built-in, or one of the owner's own (#137). */
 export type Season = Schemas["SeasonOut"];
 /** Where a seasonal row is today. */
@@ -697,6 +705,9 @@ export interface RunStats {
   llm_output_tokens?: number;
   /** That total split by where it went: { curate, llm_web, llm_library }. */
   llm_tokens_by_step?: Record<string, number>;
+  /** AI poster images drawn this run, and asked for and not got. */
+  ai_posters_made?: number;
+  ai_posters_failed?: number;
   /** External web searches run this run, whichever backend ran them (Exa or SearXNG). Counted per
    *  REQUEST rather than per token — that is what Exa bills and what SearXNG rate-limits — so it is
    *  shown separately. The key keeps its original `exa_` name so historic runs stay readable. */
@@ -972,7 +983,8 @@ export interface TraceSelection {
    *  `refreshed` (kept the strongest two-thirds, swapped the rest) · `settings_changed` (rebuilt
    *  early because a setting that decides contents was edited) · `seed_moved` (a row named after a
    *  watch, rebuilt because that watch changed) · `held_idle` (it WAS its refresh night, but the
-   *  person has watched nothing since the row was built) · `cold_start`. */
+   *  person has watched nothing since the row was built) · `cold_start` · `requests` · `watchlist` ·
+   *  `sources_unreadable` (a requests row left alone because a request source could not be read). */
   decision:
     | "rebuilt"
     | "carried_forward"
@@ -982,7 +994,8 @@ export interface TraceSelection {
     | "held_idle"
     | "cold_start"
     | "requests"
-    | "watchlist";
+    | "watchlist"
+    | "sources_unreadable";
   size: number;
   delivered: number;
   candidates?: number;

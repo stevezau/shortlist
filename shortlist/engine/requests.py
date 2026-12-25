@@ -1141,14 +1141,12 @@ def _apply_seerr_state(
     except SeerrError as e:
         logger.warning("Overseerr state fetch failed, skipping that check this run: {}", e)
         return pool, 0, set()
-    # The client spells the media type as `MediaType`'s own values, and no others.
-    known = {TitleKey(tmdb_id, MediaType(kind)) for kind, tmdb_id in state}
-    blocked = {TitleKey(tmdb_id, MediaType(kind)) for kind, tmdb_id in blocklisted}
+    known = set(state)
     kept: list[MissingTitle] = []
     for m in pool:
         if m.key in known:
             continue
-        if m.key in blocked:
+        if m.key in blocklisted:
             m.excluded = True
         kept.append(m)
     return kept, len(pool) - len(kept), known

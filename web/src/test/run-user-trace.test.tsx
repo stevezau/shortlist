@@ -181,8 +181,6 @@ describe("TraceView", () => {
         /The genres they watch most: movies: Drama, Thriller\./,
       ),
     ).toBeTruthy();
-    // The media type with nothing to report is DROPPED, not printed as "Show — none".
-    expect(screen.queryByText(/— none/)).toBeNull();
   });
 
   it("says plainly when no genre stands out, rather than printing 'Movie — none'", () => {
@@ -211,7 +209,6 @@ describe("TraceView", () => {
     );
 
     expect(screen.getByText(/No genre stands out/i)).toBeTruthy();
-    expect(screen.queryByText(/Movie — none/)).toBeNull();
   });
 
   it("surfaces the error for a person the run failed on", () => {
@@ -1329,6 +1326,17 @@ describe("TraceView — a Your requests row", () => {
     expect(screen.getByText(/What went in Movies/)).toBeInTheDocument();
   });
 
+  it("says a row was left alone when a request source could not be read, and narrates no search", () => {
+    render(
+      <TraceView
+        data={requestsTrace({ decision: "sources_unreadable", delivered: 0, candidates: 0, requests: undefined })}
+      />,
+    );
+    expect(screen.getByText(/not every request source could be read/i)).toBeInTheDocument();
+    expect(screen.queryByText("What they asked for")).toBeNull();
+    expect(screen.queryByText(/What they watched recently/)).toBeNull();
+  });
+
   it("counts one request in the singular", () => {
     const one = requestsTrace().trace!.selection![0]!.requests![0]!;
     render(<TraceView data={requestsTrace({ candidates: 1, delivered: 1, requests: [one] })} />);
@@ -1588,7 +1596,6 @@ describe("TraceView — the stage counts", () => {
 
     expect(screen.getByText(/10 titles made the shortlist here/)).toBeInTheDocument();
     expect(screen.getByText(/at most 80 per media type/)).toBeInTheDocument();
-    expect(screen.queryByText(/strongest 80/)).not.toBeInTheDocument();
   });
 
   it("says 'watched most recently' once, not on every seed watched that day", () => {

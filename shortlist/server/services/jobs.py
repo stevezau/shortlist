@@ -43,6 +43,7 @@ from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import Job, WatchStateSnapshot
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.audit import add_audit, audit_restored_restrictions, write_audit
+from shortlist.server.services.task_drain import finish_tasks
 from shortlist.server.settings_store import SettingsStore
 
 # A job still marked `running` this long after it started is presumed dead — its process is gone.
@@ -100,9 +101,12 @@ class JobKind:
     # The settings key holding this kind's cron, so the Schedule view can edit it without a
     # hard-coded map from kind to key. Blank when the kind has no schedule at all.
     schedule_setting: str = ""
-    # Is the schedule opt-IN (blank cron = off)? True only for kinds that write to Plex unattended
-    # — running those on a timer is a choice to make, not a default to inherit.
+    # Can the schedule be switched off (a blank cron means off, not "use the default")? Must agree with
+    # `scheduler._OFF_ABLE`, which is what acts on it.
     schedule_optional: bool = False
+    # Does the handler honour `{"dry_run": true}` and change nothing? `POST /api/system/jobs` refuses a dry
+    # run of a kind without it, so only the manual kinds need to set it.
+    supports_dry_run: bool = False
     trigger: str = ""  # what causes it, for the kinds no button can start
     # Runs as a step of `assistant.converge` and is no longer queued on its own, so the catalogue lists it only
     # while the history still holds jobs of it (they need its label, and a failed one its card).
@@ -178,7 +182,7 @@ CATALOG: tuple[JobKind, ...] = (
         description=(
             "Checks every collection Shortlist has put on your Plex server and fixes the ones in the "
             "wrong place: someone else's row on your own Home screen, a paused person's row that never "
-            "came down, or rows that drifted to the bottom of a library's Recommended shelf. Check now "
+            "came down, or rows that drifted to the bottom of a library's Recommended shelf. Run "
             "shows what it would change without touching anything. Fix makes those changes."
             "\n\nFix can also delete a collection, which you cannot undo. A collection labelled for "
             "somebody Shortlist no longer knows about can't be hidden from anyone, so removing it is "
@@ -188,9 +192,10 @@ CATALOG: tuple[JobKind, ...] = (
             "mid-write, or when someone is paused or disabled while their row is live."
             "\n\nRuns nightly at 05:45 by default, after the rows build and the privacy sync. Because "
             "it writes corrections to Plex unattended, you can switch it off completely: open this "
-            "job and choose Off under Frequency. Check now still works."
+            "job and choose Off under Frequency. Run still works."
         ),
         manual=True,
+        supports_dry_run=True,
         schedule_job_id="sync-check",
         schedule_setting="sync.check_cron",
         schedule_optional=True,
@@ -210,6 +215,7 @@ CATALOG: tuple[JobKind, ...] = (
             "A pass that changes nothing is not listed under Recent."
         ),
         manual=True,
+        supports_dry_run=True,
         schedule_job_id="privacy-sync",
         schedule_setting="privacy.sync_cron",
         # A full pass from scratch, so the next clean one is the retry of a failed one. Every 30 minutes, a
@@ -261,8 +267,11 @@ CATALOG: tuple[JobKind, ...] = (
         description=(
             "Deletes Shortlist's old records so the database doesn't grow without limit: run history "
             "older than the “Runs kept” limit in Settings → System (three months by default), and "
-            "expired saved lookups from TMDB and your libraries. Finished background jobs are cleared on the "
-            "same limit, keeping the newest of each kind. Nothing on Plex changes."
+            "expired saved lookups from TMDB and your libraries. It also deletes play history (the plays and "
+            "playback sessions recorded for every account) older than six months, or the “Runs kept” limit "
+            "if that is longer. Finished background jobs are cleared on the “Runs kept” limit, keeping the "
+            "newest of each kind. Cached posters nothing has used lately are dropped too (30 days for text "
+            "posters, 400 for AI ones); images you uploaded are kept. Nothing on Plex changes."
             "\n\nIt never deletes the figures on your dashboard or the record of which collection "
             "belongs to whom. It also trims the change log to the “Change log kept” limit in the same "
             "place. That limit is Forever by default, so nothing there is deleted until you choose one."
@@ -299,6 +308,7 @@ CATALOG: tuple[JobKind, ...] = (
             "\n\nRuns once a day by default. How often a theme changes is set on each row, not here."
         ),
         manual=True,
+        supports_dry_run=True,
         writes_plex=False,  # reads the libraries to see what the server holds; writes only Shortlist's database
         schedule_job_id="themes-rotate",
         schedule_setting="themes.rotate_cron",
@@ -341,6 +351,7 @@ CATALOG: tuple[JobKind, ...] = (
             "fails, nothing appears."
         ),
         manual=True,
+        supports_dry_run=True,
         schedule_job_id="rows-visibility",
         schedule_setting="rows.visibility_cron",
         trigger="Runs at midnight, and whenever you change which days or seasons a row appears in.",
@@ -401,14 +412,6 @@ CATALOG: tuple[JobKind, ...] = (
             "Queued when you delete a row, switch one off, change how it is built, narrow who gets "
             "it, or drop one of its libraries."
         ),
-    ),
-    JobKind(
-        kind="assistant.generate_theme",
-        label="Generate an approved assistant theme",
-        description="Writes one approved theme with a single AI call. A call with an unknown outcome is not retried.",
-        manual=False,
-        writes_plex=False,
-        trigger="Queued when the assistant is approved to write a theme.",
     ),
     JobKind(
         kind="assistant.run",
@@ -584,21 +587,8 @@ async def shutdown_background(state) -> None:
     """
     lifecycle = _drain_lifecycle(state)
     lifecycle.closing = True
-    cancelled = False
-    while lifecycle.tasks:
-        pending = asyncio.gather(*tuple(lifecycle.tasks), return_exceptions=True)
-        while not pending.done():
-            try:
-                await asyncio.shield(pending)
-            except asyncio.CancelledError:
-                # Even a cancelled shutdown must keep the pool and writer locks alive until the
-                # executor work ends. Propagate cancellation only once cleanup is safe.
-                cancelled = True
-        # A gather of tasks that are all done completes at once, without handing the loop back, so their
-        # `_track_drain` callbacks may not have run yet. Drop them here, or this loop spins for ever.
-        lifecycle.tasks.difference_update([task for task in lifecycle.tasks if task.done()])
-    if cancelled:
-        raise asyncio.CancelledError
+    # A cancelled shutdown still waits: the pool and writer locks must outlive the executor work.
+    await finish_tasks(lifecycle.tasks)
 
 
 def drain_in_background(state, reason: str) -> None:
@@ -1272,15 +1262,15 @@ def _sync_check(state, payload: dict) -> dict:
             if confirmed and not dry_run
             else f"; {len(removed)} orphaned collection(s) to remove"
         )
-    moved_in = [e for e in report.hub_orderings if e.get("placed") is not False]
+    moved_in = [e for e in report.hub_orderings if e.placed]
     if moved_in:
-        libraries = ", ".join(entry.get("library", "?") for entry in moved_in)
+        libraries = ", ".join(entry.library for entry in moved_in)
         detail += f"; {'would reposition' if dry_run else 'repositioned'} rows on the shelf in {libraries}"
     # Placements we could NOT honour (`place_rows`'s `refused`). Said out loud rather than folded into
     # the line above, which would report a burial as a reposition.
-    unplaced = [e for e in report.hub_orderings if e.get("placed") is False]
+    unplaced = [e for e in report.hub_orderings if not e.placed]
     if unplaced:
-        detail += f"; could NOT place rows in {', '.join(e.get('library', '?') for e in unplaced)}"
+        detail += f"; could NOT place rows in {', '.join(e.library for e in unplaced)}"
     return {"fixed": report.converged, "orphans": removed, "detail": detail}
 
 
@@ -1322,25 +1312,24 @@ def _audit_hub_orderings(state, report, dry_run: bool) -> None:
     contention detection actually needs.
     """
     for entry in report.hub_orderings:
-        verified = entry.get("verified")
-        unplaced = entry.get("placed") is False
+        unplaced = not entry.placed
         write_audit(
             state,
             "shelf.unplaced" if unplaced else "shelf.order",
             # A dry run asked Plex for nothing, so it is a preview either way, never a warning.
-            "info" if dry_run else ("warning" if unplaced or verified is False else "info"),
-            library=entry.get("library"),
-            anchor=entry.get("anchor"),
-            moved=entry.get("moved", []),
+            "info" if dry_run else ("warning" if unplaced or entry.verified is False else "info"),
+            library=entry.library,
+            anchor=entry.anchor,
+            moved=entry.moved,
             # How many hubs the pass repositioned in TOTAL. A bottom-build writes to the backbone as
             # well as to our rows, and `moved` names only ours — so without this the feed understates
             # what reached Plex (plex-safety rule 10).
-            repositioned=entry.get("repositioned"),
-            verified=verified,
-            reason=entry.get("reason"),
+            repositioned=entry.repositioned,
+            verified=entry.verified,
+            reason=entry.reason,
             # The row that could not be placed, when the record is about one. Kept apart from
             # `anchor`, which everywhere else names what we anchored TO (rule 10).
-            row=entry.get("row"),
+            row=entry.row,
             dry_run=dry_run,
         )
 
@@ -1441,15 +1430,15 @@ def _privacy_sync(state, payload: dict) -> dict:
     # `manage_shelf_order` is off, so this adds nothing to the detail line — and it is the one place
     # that would say so if that ever changed back. The audit event is written either way
     # (`_audit_hub_orderings`, rule 10).
-    moved_in = [e for e in report.hub_orderings if e.get("placed") is not False]
+    moved_in = [e for e in report.hub_orderings if e.placed]
     if moved_in:
-        libraries = ", ".join(entry.get("library", "?") for entry in moved_in)
+        libraries = ", ".join(entry.library for entry in moved_in)
         detail += f"; {'would reposition' if dry_run else 'repositioned'} rows on the shelf in {libraries}"
     # Placements we could NOT honour (`place_rows`'s `refused`). Said out loud rather than folded into
     # the line above, which would report a burial as a reposition.
-    unplaced = [e for e in report.hub_orderings if e.get("placed") is False]
+    unplaced = [e for e in report.hub_orderings if not e.placed]
     if unplaced:
-        detail += f"; could NOT place rows in {', '.join(e.get('library', '?') for e in unplaced)}"
+        detail += f"; could NOT place rows in {', '.join(e.library for e in unplaced)}"
     if report.converged:
         detail += f"; took {len(report.converged)} row(s) off Home that nothing should have promoted"
     if report.filters_not_enforced or report.unhideable_rows:
@@ -1603,7 +1592,8 @@ def _watch_reconcile(state, payload: dict) -> dict:
     if changed:
         invalidate_report_cache()
         state.bus.publish("sync.finished", {"kind": "credited", "ok": True, "count": changed})
-    return {"users_credited": changed}
+    detail = f"Credited {changed} {'person' if changed == 1 else 'people'}" if changed else "Nothing new to credit"
+    return {"users_credited": changed, "detail": detail}
 
 
 @handler("themes.rotate")
@@ -1686,6 +1676,7 @@ def _maintenance_prune(state, payload: dict) -> dict:
     it after a crash simply finds nothing left to delete.
     """
     from shortlist.server.assistant.retention import prune_assistant_state
+    from shortlist.server.services.poster_service import prune_generated
     from shortlist.server.services.report_cache import invalidate_report_cache
     from shortlist.server.services.run_persistence import prune_events, prune_expired_cache, prune_runs
 
@@ -1701,6 +1692,7 @@ def _maintenance_prune(state, payload: dict) -> dict:
         events = prune_events(session, event_months if 0 < event_months <= 24 else 0)
         cached = prune_expired_cache(session)
         finished_jobs = prune_jobs(session, months if 0 < months <= 24 else 0)
+        posters = prune_generated(session)
         # Fixed windows, not owner settings: these rows are working state (codes, tokens, unapplied plans).
         assistant = prune_assistant_state(session, now=datetime.now(UTC))
         session.commit()
@@ -1712,10 +1704,12 @@ def _maintenance_prune(state, payload: dict) -> dict:
         "events": events,
         "cache_rows": cached,
         "jobs": finished_jobs,
+        "posters": posters,
         "assistant": assistant,
         "detail": (
             f"Pruned {runs} run(s), {events} audit event(s), {cached} expired cache row(s), "
-            f"{finished_jobs} finished job(s) and {sum(assistant.values())} assistant row(s)"
+            f"{finished_jobs} finished job(s), {posters} unused cached poster(s) and "
+            f"{sum(assistant.values())} assistant row(s)"
         ),
     }
 
@@ -1938,6 +1932,33 @@ def _user_restore(state, payload: dict) -> dict:
 _UNCONDITIONAL_REMOVALS = ("collection.cleanup", "collection.delete")
 
 
+def _removals_left_behind(state, payload: dict) -> list[tuple[set[int] | None, set[str] | None]]:
+    """The removal owed by a narrowing made while Plex could not list its libraries.
+
+    Targeted by the scope the row left minus the one it has now, so a row widened again in the meantime loses
+    nothing. A deleted row owes nothing here: the delete queued its own removal of every copy.
+
+    Raises:
+        RuntimeError: Plex listed no libraries, so what was left behind is still unknown and the job retries.
+    """
+    from shortlist.server.db.models import Collection
+    from shortlist.server.services.library_index import row_sections
+
+    with state.sessions() as session:
+        row = session.query(Collection).filter_by(slug=payload["slug"]).first()
+        if row is None:
+            return []
+        media, library_keys = row.media, list(row.library_keys or [])
+
+    plex = state.run_service.build_context(dry_run=True, plex_only=True).plex
+    if not plex.sections():
+        raise RuntimeError("Plex listed no libraries, so the ones this row left are unknown")
+    left = row_sections(plex, **payload["left_scope"])
+    kept = {str(section.key) for section in row_sections(plex, media=media, library_keys=library_keys)}
+    stranded = {str(section.key) for section in left} - kept
+    return [(None, stranded)] if stranded else []
+
+
 def _removals_still_owed(state, payload: dict) -> list[tuple[set[int] | None, set[str] | None]]:
     """What a queued row removal still asks for, as ``(only_user_ids, in_sections)`` pairs.
 
@@ -1949,6 +1970,8 @@ def _removals_still_owed(state, payload: dict) -> list[tuple[set[int] | None, se
     from shortlist.server.db.models import Collection, CollectionAudience, CollectionUserOverride, User
     from shortlist.server.services.library_index import row_sections
 
+    if payload.get("left_scope") is not None:
+        return _removals_left_behind(state, payload)
     only = set(payload["only_user_ids"]) if payload.get("only_user_ids") is not None else None
     # Carried by a NARROWED row: only the libraries it walked away from. Absent means every library.
     sections = set(payload["in_sections"]) if payload.get("in_sections") is not None else None
@@ -2410,13 +2433,6 @@ async def _assistant_run(state, payload: dict) -> dict:
     from shortlist.server.assistant.run_adapter import dispatch_assistant_run
 
     return await dispatch_assistant_run(state, payload)
-
-
-@handler("assistant.generate_theme")
-def _assistant_generate_theme(state, payload: dict, *, job_id: int) -> dict:
-    from shortlist.server.assistant.generation import dispatch_generation
-
-    return dispatch_generation(state, payload, job_id=job_id)
 
 
 @handler("assistant.request_send")

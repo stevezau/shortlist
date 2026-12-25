@@ -56,7 +56,7 @@ from shortlist.engine.history import (
     group_watches,
     ratings_policy,
 )
-from shortlist.engine.ledger_rows import record_selection
+from shortlist.engine.ledger_rows import SOURCES_UNREADABLE, record_selection
 from shortlist.engine.models import (
     SHARED_SLUG_PREFIX,
     BlockedSeed,
@@ -76,6 +76,8 @@ from shortlist.engine.models import (
     UserType,
     WatchedItem,
     WrittenDetails,
+    everyone_profile,
+    is_blocked,
     plex_sort,
 )
 from shortlist.engine.over_time import apply_exclusions, excluded_titles
@@ -307,20 +309,19 @@ def effective_older_count(spec: RowSpec, cfg: EngineConfig) -> int:
     return spec.older_count if spec.older_count is not None else cfg.older_count
 
 
-def _sections_of(ctx: EngineContext, library_keys: list) -> dict[int, str]:
-    """ratingKey -> section key, for the given libraries (all of them when none are pinned).
+def _sections_of(ctx: EngineContext) -> dict[int, str]:
+    """ratingKey -> section key, inverted from the per-section tmdb->ratingKey index the run already holds.
 
-    Built by inverting the per-section tmdb->ratingKey index the run already holds, so it costs no
-    extra Plex reads. Lets a WATCHED title be traced back to the library it lives in.
+    One ratingKey per TMDB id per library, so it misses a second copy; `_section_of` asks the watch first.
     """
-    wanted = {str(k) for k in library_keys}
-    out: dict[int, str] = {}
-    for section_key, index in ctx.section_index.items():
-        if wanted and section_key not in wanted:
-            continue
-        for rating_key in index.values():
-            out[rating_key] = section_key
-    return out
+    return {
+        rating_key: section_key for section_key, index in ctx.section_index.items() for rating_key in index.values()
+    }
+
+
+def _section_of(watch: WatchedItem, by_rating_key: dict[int, str]) -> str:
+    """The key of the library a watch lives in, or "" when neither it nor the index says."""
+    return watch.section_key or by_rating_key.get(watch.rating_key or -1, "")
 
 
 def _history_for_row(ctx: EngineContext, history: list[WatchedItem], spec: RowSpec) -> list[WatchedItem]:
@@ -336,8 +337,9 @@ def _history_for_row(ctx: EngineContext, history: list[WatchedItem], spec: RowSp
     by_media = media_filter(history, spec.media)
     if not spec.library_keys:
         return by_media
-    sections = _sections_of(ctx, spec.library_keys)
-    in_library = [w for w in by_media if w.rating_key is not None and w.rating_key in sections]
+    wanted = {str(k) for k in spec.library_keys}
+    by_rating_key = _sections_of(ctx)
+    in_library = [w for w in by_media if _section_of(w, by_rating_key) in wanted]
     if in_library:
         return in_library
     logger.debug(
@@ -1726,7 +1728,7 @@ def _library_resolvers(ctx: EngineContext) -> tuple[Callable[[WatchedItem], str]
     resolvers for anything unknown, which the UI falls back to a media-type label for.
     """
     section_titles = {str(s.key): getattr(s, "title", "") or "" for s in ctx.delivery_sections}
-    rating_key_to_section = _sections_of(ctx, [])  # ratingKey -> section key, across all libraries
+    rating_key_to_section = _sections_of(ctx)
     kinds = {str(s.key): section_kind(s) for s in ctx.delivery_sections}
     # (tmdb_id, media type) -> section key of the first library holding it. Films and shows number their
     # TMDB ids separately, so the id alone can name the wrong one.
@@ -1738,7 +1740,7 @@ def _library_resolvers(ctx: EngineContext) -> tuple[Callable[[WatchedItem], str]
             seed_sections.setdefault((tmdb_id, kind), section_key)
 
     def library_of_watch(item: WatchedItem) -> str:
-        return section_titles.get(rating_key_to_section.get(item.rating_key or -1, ""), "")
+        return section_titles.get(_section_of(item, rating_key_to_section), "")
 
     def library_of_seed(s: Seed) -> str:
         return section_titles.get(seed_sections.get((s.tmdb_id, s.media_type), ""), "")
@@ -4535,6 +4537,17 @@ def _row_section_picks(
             logger.info(
                 "{}: row '{}' left as it was — not every request source could be read", user.username, spec.slug
             )
+            for section in targets:
+                record_selection(
+                    policy,
+                    spec,
+                    section,
+                    decision=SOURCES_UNREADABLE,
+                    size=k,
+                    delivered=0,
+                    candidates=0,
+                    pick_order="newest",
+                )
             return None
         section_picks = build_requests_picks(policy, spec, targets, k, ledger, now=_run_now(ctx))
         return _picks_or_remove_empty(policy, spec, targets, section_picks, complete=True)
@@ -4839,13 +4852,7 @@ def _shared_row(
     agg_history = [example[key] for key, who in watchers.items() if len(who) >= threshold]
     user_report.counts.history = len(agg_history)
 
-    agg = UserProfile(
-        username="Everyone",
-        plex_account_id=0,
-        user_type=UserType.SHARED,
-        slug=slug,
-        history=agg_history,
-    )
+    agg = everyone_profile(slug=slug, history=agg_history)
     if not agg_history:
         user_report.status = "skipped"
         # The commonest cause by far is a shared row whose audience is smaller than the floor, where
@@ -4902,7 +4909,7 @@ def _shared_row(
             (key, len(who))
             for key, who in watchers.items()
             if len(who) >= threshold
-            and key[0] not in blocked
+            and not is_blocked(blocked, *key)
             # A seasonal shared row counts its season's titles and nothing else.
             and (season is None or season.contains(key[0], key[1]))
         ),

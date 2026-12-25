@@ -44,7 +44,7 @@ def _fake_ctx() -> SimpleNamespace:
     `on_user_done`) — a bare SimpleNamespace() silently diverged from the real shape and turned a
     new assignment into an AttributeError swallowed by the run's error handling.
     """
-    return SimpleNamespace(config=EngineConfig())
+    return SimpleNamespace(config=EngineConfig(), poster_artist=None)
 
 
 @pytest.fixture
@@ -279,6 +279,8 @@ class TestRunExecution:
             "shares_updated": 0,
             "titles_added": 2,  # the fake_report's ok user has a 2-title diff.added
             "titles_removed": 0,
+            "ai_posters_made": 0,
+            "ai_posters_failed": 0,
             "titles_requested": 0,
             "requests_ratings_unavailable": False,
             "requests_warnings": [],
@@ -1408,6 +1410,17 @@ class TestTheRunLogCarriesTheEnginesWarnings:
         service.flush_run_log(run_id)
 
         assert self._levelled(service, run_id) == []
+
+
+class TestAnUnknownTriggerIsRefused:
+    def test_it_fails_where_the_run_is_created_and_stores_nothing(self, sessions, service):
+        """`RunSummaryOut.trigger` is validated on the way out, so a stored word it does not know would 500
+        the Runs page instead."""
+        with sessions() as session:
+            with pytest.raises(ValueError, match="webhook"):
+                service.queue_run_in_session(session, trigger="webhook", dry_run=False)
+
+            assert session.query(Run).count() == 0
 
 
 class TestCancellingAQueuedRunIsImmediate:
