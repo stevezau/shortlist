@@ -1,3 +1,4 @@
+import { plural } from "@/lib/format";
 import type { RunLogEntry } from "@/lib/types";
 
 /** Pipeline stages in build order + human labels — shared by the first-run
@@ -112,36 +113,36 @@ export function matchesLogFilter(
   }
 }
 
+/** The count keys that read as a number and a noun. */
+const COUNTED_NOUNS: Record<string, string> = {
+  history: "watched title",
+  candidates: "candidate",
+  picks: "pick",
+  items: "item",
+  wanted: "missing title",
+  collections: "row",
+};
+
 /**
  * Plain-English phrasing for the per-stage count keys the engine emits, so the activity log reads in
- * human terms rather than raw jargon (a "seed" is one of the person's favourites used to find similar
- * titles — never shown as "28 seeds").
+ * human terms rather than raw jargon (a "seed" is a watched title the engine searches from, and is
+ * never shown as "28 seeds").
  */
 export function countLabel(key: string, value: number | string): string {
   if (key === "row" || key === "library") return String(value);
+  const noun = COUNTED_NOUNS[key];
+  if (noun) return plural(Number(value), noun);
   switch (key) {
     case "position":
       return `#${value} in line`;
-    case "history":
-      return `${value} watched titles`;
     case "seeds":
-      return `${value} favourites to match`;
-    case "candidates":
-      return `${value} candidates`;
-    case "picks":
-      return `${value} picks`;
-    case "items":
-      return `${value} items`;
+      return `${value} used to find similar titles`;
     case "done":
       return String(value); // paired with `total` below into "3/5"
     case "total":
       return `of ${value}`;
     case "seconds":
       return `${value}s`;
-    case "wanted":
-      return `${value} missing titles`;
-    case "collections":
-      return `${value} rows`;
     case "demoted":
       return `${value} taken down`;
     case "removed":
@@ -162,7 +163,7 @@ export function countLabel(key: string, value: number | string): string {
 const UPDATE_KEYS = new Set(["adding", "removing"]);
 
 function titles(count: number | string): string {
-  return `${count} ${count === 1 ? "title" : "titles"}`;
+  return plural(Number(count), "title");
 }
 
 /** One log event's counts as a readable phrase: "3/5" for a counted phase, otherwise each count in
@@ -293,7 +294,8 @@ function activeDetail(stage: string, counts: StageCounts): string | undefined {
 /**
  * One person's build as a step list, from their own log lines. A person with several rows goes
  * round the later steps once per row, so the newest step line decides which step is active.
- * "Curate with AI" shows only once their log has it: rows without AI skip that step.
+ * The choosing step shows only once their log has it: a cold start, and a row built from requests or a
+ * Watchlist, skip it.
  */
 export function personSteps(entries: RunLogEntry[]): PersonStep[] {
   const order: string[] = PERSON_STEPS.map((step) => step.stage);

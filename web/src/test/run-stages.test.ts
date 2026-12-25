@@ -73,6 +73,19 @@ describe("describeStage — a person's latest line as one status sentence", () =
   });
 });
 
+describe("describeCounts", () => {
+  it("uses the singular for a count of one", () => {
+    expect(describeCounts({ candidates: 1, picks: 1, items: 1, wanted: 1, collections: 1, history: 1 })).toBe(
+      "1 candidate · 1 pick · 1 item · 1 missing title · 1 row · 1 watched title",
+    );
+    expect(describeCounts({ candidates: 2 })).toBe("2 candidates");
+  });
+
+  it("says what the watched titles it searches from are, without calling them favourites", () => {
+    expect(describeCounts({ history: 400, seeds: 28 })).toBe("400 watched titles · 28 used to find similar titles");
+  });
+});
+
 describe("personSteps", () => {
   const line = (stage: string, ts: string, counts: Record<string, string | number> = {}) =>
     ({ seq: 0, ts, run_id: 1, user: "sarah", stage, counts }) as RunLogEntry;
