@@ -75,17 +75,15 @@ export function StepConnect({ data, update }: StepProps) {
   const firstWorking = owned
     ?.flatMap((server) => server.connections)
     .find((connection) => connection.ok)?.uri;
-  // Suppressed deliberately: this seeds a user-editable field once from data that arrives async,
-  // and then must stop, or a field the owner has just emptied fills itself again. Deriving it would
-  // fight the user's own choice on every refetch.
+  // Seeds a user-editable field once from data that arrives async, and then must stop, or a field the
+  // owner has just emptied fills itself again. Deriving it would fight the user's own choice on every
+  // refetch.
   const seeded = useRef(plexUrl !== "");
-  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (seeded.current || !firstWorking) return;
     seeded.current = true;
     setPlexUrl((typed) => typed || firstWorking);
   }, [firstWorking]);
-  /* eslint-enable react-hooks/set-state-in-effect */
 
   // The address is the variable, so a result is only ever shown and linked for the address it checked.
   const probe = useMutation({
