@@ -411,6 +411,7 @@ _MAX_SETUP_STEP = 100
 
 #: Settings that are free text, checked for type only.
 _TEXT_KEYS = (
+    "curator.image_model",
     "curator.model",
     "curator.ollama_url",
     "curator.openai_base_url",

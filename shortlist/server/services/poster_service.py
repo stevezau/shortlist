@@ -44,6 +44,12 @@ _POSTER_W, _POSTER_H = 1000, 1500  # 2:3 portrait for the built-in text renderer
 _TEXT_RENDERER_VERSION = 2  # 2: a word wider than the poster is broken
 
 
+def image_model(store: SettingsStore, provider: str) -> str:
+    """The model that draws AI posters: the owner's `curator.image_model`, or the provider's built-in one."""
+    default = OPENAI_IMAGE_MODEL if provider == "openai" else GOOGLE_IMAGE_MODEL
+    return str(store.get("curator.image_model") or "").strip() or default
+
+
 def image_provider_status(store: SettingsStore) -> dict:
     """Whether the configured AI curator provider can generate poster images, and why not if it can't.
 
@@ -102,8 +108,9 @@ def make_studio(
     ai: PosterArtist | None = None
     if image_provider_status(store)["capable"]:
         key = store.get("curator.api_key")
-        kwargs = {"provider_controls": provider_controls} if provider_controls is not None else {}
-        ai = _OpenAIArtist(key, **kwargs) if store.get("curator.provider") == "openai" else _GoogleArtist(key, **kwargs)
+        provider = str(store.get("curator.provider")).strip()
+        artist = _OpenAIArtist if provider == "openai" else _GoogleArtist
+        ai = artist(key, model=image_model(store, provider), provider_controls=provider_controls)
     return PosterStudio(sessions, ai)
 
 
@@ -149,8 +156,11 @@ def ai_image_prompt(title: str, subtitle: str, style: str) -> str:
 class _OpenAIArtist:
     """OpenAI Images (gpt-image-1). Always returns base64 in ``data[0].b64_json``."""
 
-    def __init__(self, api_key: str, *, provider_controls: ProviderCallControls | None = None):
+    def __init__(
+        self, api_key: str, *, model: str = OPENAI_IMAGE_MODEL, provider_controls: ProviderCallControls | None = None
+    ):
         self._api_key = api_key
+        self._model = model
         self._provider_controls = provider_controls
 
     def render(self, *, title: str, subtitle: str, style: str, engine: str) -> bytes | None:
@@ -173,19 +183,19 @@ class _OpenAIArtist:
             ),
         )
         with (
-            _naming_a_missing_model("OpenAI", OPENAI_IMAGE_MODEL),
+            _naming_a_missing_model("OpenAI", self._model),
             provider_call(
                 controls,
                 ProviderCall(
                     kind="image",
                     provider="openai",
                     destination="https://api.openai.com/v1",
-                    model=OPENAI_IMAGE_MODEL,
+                    model=self._model,
                 ),
             ),
         ):
             resp = client.images.generate(
-                model=OPENAI_IMAGE_MODEL, prompt=ai_image_prompt(title, subtitle, style), n=1, size=_OPENAI_SIZE
+                model=self._model, prompt=ai_image_prompt(title, subtitle, style), n=1, size=_OPENAI_SIZE
             )
         b64 = resp.data[0].b64_json if resp.data else None
         return base64.b64decode(b64) if b64 else None
@@ -194,8 +204,11 @@ class _OpenAIArtist:
 class _GoogleArtist:
     """Google Imagen via google-genai. Bytes live in ``generated_images[0].image.image_bytes``."""
 
-    def __init__(self, api_key: str, *, provider_controls: ProviderCallControls | None = None):
+    def __init__(
+        self, api_key: str, *, model: str = GOOGLE_IMAGE_MODEL, provider_controls: ProviderCallControls | None = None
+    ):
         self._api_key = api_key
+        self._model = model
         self._provider_controls = provider_controls
 
     def render(self, *, title: str, subtitle: str, style: str, engine: str) -> bytes | None:
@@ -220,19 +233,19 @@ class _GoogleArtist:
             **({"vertexai": False} if controls is not None else {}),
         )
         with (
-            _naming_a_missing_model("Google", GOOGLE_IMAGE_MODEL),
+            _naming_a_missing_model("Google", self._model),
             provider_call(
                 controls,
                 ProviderCall(
                     kind="image",
                     provider="google",
                     destination="https://generativelanguage.googleapis.com",
-                    model=GOOGLE_IMAGE_MODEL,
+                    model=self._model,
                 ),
             ),
         ):
             resp = client.models.generate_images(
-                model=GOOGLE_IMAGE_MODEL,
+                model=self._model,
                 prompt=ai_image_prompt(title, subtitle, style),
                 config=types.GenerateImagesConfig(
                     number_of_images=1, aspect_ratio=_GOOGLE_ASPECT, output_mime_type="image/jpeg"

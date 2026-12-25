@@ -26,6 +26,7 @@ _SHIPPED = {
     "backup.max_keep",
     "candidates.sources",
     "curator.api_key",
+    "curator.image_model",
     "curator.model",
     "curator.ollama_url",
     "curator.openai_base_url",
