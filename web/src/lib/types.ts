@@ -515,7 +515,7 @@ export type AssistantGrantUpdate = {
 
 export type AssistantCredentialCreated = Schemas["CredentialOut"];
 
-export type AssistantConsentFlow = Schemas["ConsentFlowOut"];
+export type AssistantConsentFlow = Schemas["ConsentFlowOut"] & { manage_scopes: Schemas["Capability"][] };
 
 export type AssistantChangeReview = Schemas["ChangeReviewOut"];
 

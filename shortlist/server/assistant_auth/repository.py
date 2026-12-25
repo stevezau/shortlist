@@ -221,6 +221,50 @@ def grant_created_rows_in_session(
     return replace(updated, capabilities=updated.capabilities & current.capabilities)
 
 
+def _new_grant_row(
+    *,
+    owner_account_id: int,
+    client_id: str,
+    name: str,
+    preset: GrantPreset,
+    constraints: GrantConstraints,
+    capabilities: Iterable[Capability] | None,
+    expires_at: datetime | None,
+    timestamp: datetime,
+) -> AssistantGrant:
+    """An unsaved grant, held to the ceiling its preset or access role allows."""
+    values = set(capabilities_for_preset(preset) if capabilities is None else capabilities)
+    if constraints.basic_access_v1 is not None:
+        profile = basic_role_capabilities(constraints.basic_access_v1)
+        values = profile if capabilities is None else profile & values
+        constraints = replace(constraints, owner_managed=True, max_provider_calls=0)
+    if constraints.owner_managed:
+        if constraints.basic_access_v1 is None:
+            profile = owner_managed_capabilities(paid=constraints.max_provider_calls > 0)
+            values = profile if capabilities is None else profile & values
+        constraints = replace(
+            constraints.covering_all_resources(),
+            setting_groups=frozenset(),
+            destination_ids=frozenset(),
+            max_batch_size=None,
+        )
+    if not ASSISTANT_CAPABILITIES.issuperset(values):
+        raise AuthorizationDenied("owner secrets and grant administration cannot be delegated")
+    return AssistantGrant(
+        id=_opaque_id("grt"),
+        owner_account_id=owner_account_id,
+        client_id=client_id,
+        name=name,
+        preset=preset.value,
+        capabilities=sorted(capability.value for capability in values),
+        constraints=constraints.as_dict(),
+        revision=1,
+        created_at=timestamp,
+        updated_at=timestamp,
+        expires_at=as_utc(expires_at).astimezone(UTC) if expires_at is not None else None,
+    )
+
+
 class AssistantAuthRepository:
     """Persist assistant identity without storing bearer credential bodies."""
 
@@ -242,39 +286,20 @@ class AssistantAuthRepository:
         now: datetime | None = None,
     ) -> GrantContext:
         """Create a named grant; callers must already have browser owner consent."""
-        values = set(capabilities_for_preset(preset) if capabilities is None else capabilities)
-        if constraints.basic_access_v1 is not None:
-            profile = basic_role_capabilities(constraints.basic_access_v1)
-            values = profile if capabilities is None else profile & values
-            constraints = replace(constraints, owner_managed=True, max_provider_calls=0)
-        if constraints.owner_managed:
-            if constraints.basic_access_v1 is None:
-                profile = owner_managed_capabilities(paid=constraints.max_provider_calls > 0)
-                values = profile if capabilities is None else profile & values
-            constraints = replace(
-                constraints.covering_all_resources(),
-                setting_groups=frozenset(),
-                destination_ids=frozenset(),
-                max_batch_size=None,
-            )
-        if not ASSISTANT_CAPABILITIES.issuperset(values):
-            raise AuthorizationDenied("owner secrets and grant administration cannot be delegated")
-        timestamp = _now(now)
-        row = AssistantGrant(
-            id=_opaque_id("grt"),
+        row = _new_grant_row(
             owner_account_id=owner_account_id,
             client_id=client_id,
             name=name,
-            preset=preset.value,
-            capabilities=sorted(capability.value for capability in values),
-            constraints=constraints.as_dict(),
-            revision=1,
-            created_at=timestamp,
-            updated_at=timestamp,
-            expires_at=as_utc(expires_at).astimezone(UTC) if expires_at is not None else None,
+            preset=preset,
+            constraints=constraints,
+            capabilities=capabilities,
+            expires_at=expires_at,
+            timestamp=_now(now),
         )
         with self.sessions() as session:
-            validate_selected_destinations(session, selected_destinations or [], set(constraints.destination_ids))
+            validate_selected_destinations(
+                session, selected_destinations or [], set(row.constraints["destination_ids"])
+            )
             session.add(row)
             session.commit()
             return _effective_grant_context(session, row)
@@ -745,17 +770,24 @@ class AssistantAuthRepository:
     ) -> AssistantConsentFlow | None:
         """This owner's undecided, unexpired flow, when the CSRF token matches it. Consumes nothing."""
         with self.sessions() as session:
-            row = session.get(AssistantConsentFlow, flow_id)
-            if (
-                row is None
-                or row.owner_account_id != owner_account_id
-                or row.status != "pending"
-                or row.consumed_at is not None
-                or as_utc(row.expires_at) <= now
-                or not self.hasher.matches(csrf_token, row.csrf_digest)
-            ):
-                return None
-            return row
+            return self._pending_consent_flow(
+                session, flow_id, owner_account_id=owner_account_id, csrf_token=csrf_token, now=now
+            )
+
+    def _pending_consent_flow(
+        self, session: Session, flow_id: str, *, owner_account_id: int, csrf_token: str, now: datetime
+    ) -> AssistantConsentFlow | None:
+        row = session.get(AssistantConsentFlow, flow_id)
+        if (
+            row is None
+            or row.owner_account_id != owner_account_id
+            or row.status != "pending"
+            or row.consumed_at is not None
+            or as_utc(row.expires_at) <= now
+            or not self.hasher.matches(csrf_token, row.csrf_digest)
+        ):
+            return None
+        return row
 
     def consume_consent_flow(
         self,
@@ -794,6 +826,49 @@ class AssistantAuthRepository:
             consumed = session.get(AssistantConsentFlow, flow_id)
             session.expunge(consumed)
             return consumed
+
+    def approve_consent_with_new_grant(
+        self,
+        flow_id: str,
+        *,
+        owner_account_id: int,
+        csrf_token: str,
+        name: str,
+        access_role: str,
+        expires_at: datetime,
+        now: datetime,
+    ) -> GrantContext | None:
+        """Create the connection a pending sign-in asked for and approve the sign-in, in one commit.
+
+        The client and the scopes come from the flow, so a failure leaves no unused connection behind.
+
+        Returns:
+            The new grant, or None when the sign-in is no longer pending, in which case nothing is written.
+        """
+        with self.sessions() as session:
+            session.execute(text("BEGIN IMMEDIATE"))
+            flow = self._pending_consent_flow(
+                session, flow_id, owner_account_id=owner_account_id, csrf_token=csrf_token, now=now
+            )
+            if flow is None:
+                return None
+            row = _new_grant_row(
+                owner_account_id=owner_account_id,
+                client_id=flow.client_id,
+                name=name,
+                preset=GrantPreset.OWNER_AUTOMATION,
+                constraints=GrantConstraints(owner_managed=True, basic_access_v1=access_role),
+                capabilities={Capability(scope) for scope in flow.scope.split()},
+                expires_at=expires_at,
+                timestamp=now,
+            )
+            session.add(row)
+            session.flush()  # the flow's foreign key needs the grant to exist first
+            flow.status = "approved"
+            flow.grant_id = row.id
+            flow.consumed_at = now
+            session.commit()
+            return _effective_grant_context(session, row)
 
     def get_oauth_client(self, client_id: str) -> AssistantOAuthClient | None:
         """Load a registered OAuth client."""
