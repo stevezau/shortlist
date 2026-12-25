@@ -2,8 +2,8 @@
 
 Every module that renders, matches, validates or reports a row's name asks one of a few questions about its
 template: does it name a seed, does it follow the season, can a title be predicted without a run, may this
-field use it. Each used to spell its answer out by hand, which is how adding ``{season}`` meant finding
-every ``"{top_seed}" in`` in the codebase. The answers live here; the callers decide what to do with them.
+field use it. The answers live here, so a new placeholder is added in one place; the callers decide what to
+do with them.
 
 ``web/src/lib/placeholders.ts`` is the SPA's copy of the token list and must stay in step with it.
 """
