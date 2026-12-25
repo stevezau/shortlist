@@ -99,8 +99,14 @@ class RequestAdapter:
             resources = candidate_resources(session, rows)
             effects = ()
             capabilities = (Capability.REQUESTS_MANAGE.value,)
+            description = f"{body.action.title()} {len(rows)} explicit request candidate(s)."
+            if body.action == "archive":
+                description += (
+                    " Archiving hides a sent title and deletes a waiting or rejected one. A deleted title can be "
+                    "suggested again."
+                )
             summary = {
-                "description": f"{body.action.title()} {len(rows)} explicit request candidate(s).",
+                "description": description,
                 "configuration_diff": {str(row.id): {"before": row.status, "after": body.action} for row in rows},
                 "candidate_ids": list(body.candidate_ids),
             }
