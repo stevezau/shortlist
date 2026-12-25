@@ -873,8 +873,10 @@ async def create_backup(request: Request) -> dict:
     """Take a manual backup now."""
     from shortlist.server.services.backup import take_backup
 
+    state = request.app.state
+    max_keep = _backup_limit(state)
     path = await asyncio.get_running_loop().run_in_executor(
-        None, lambda: take_backup(request.app.state.config_dir, label="manual")
+        None, lambda: take_backup(state.config_dir, label="manual", max_keep=max_keep)
     )
     if path is None:
         raise HTTPException(status_code=500, detail="backup failed")
@@ -967,7 +969,7 @@ async def cancel_restore_endpoint(request: Request) -> dict:
 
 
 def _backup_limit(state) -> int:
-    """The owner's backup limit, as the scheduled backup reads it, for the rotation a restore triggers."""
+    """The owner's backup limit, as the scheduled backup reads it, for the rotation a backup or restore triggers."""
     from shortlist.server.services.backup import DEFAULT_MAX_BACKUPS
 
     with state.sessions() as session:
