@@ -6,6 +6,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import create_autospec
 
 import httpx
 import pytest
@@ -74,6 +75,49 @@ PICK_KEYS = {
 }
 
 
+@pytest.fixture
+def remove_users_rows(monkeypatch):
+    """Stands in for the row takedown, which would reach Plex. Autospecced, so a changed signature fails."""
+    from shortlist.server.services import user_sync
+
+    spy = create_autospec(user_sync.remove_users_rows)
+    monkeypatch.setattr(user_sync, "remove_users_rows", spy)
+    return spy
+
+
+def _removed(spy) -> list[list[str]]:
+    """The slugs of each call. The sync calls it on every pass, empty when nobody left."""
+    return [list(call.args[1]) for call in spy.await_args_list]
+
+
+@pytest.fixture
+def rename_after_nickname(monkeypatch):
+    """Stands in for the Plex title reconcile, autospecced for the same reason."""
+    from shortlist.server.services import user_sync
+
+    spy = create_autospec(user_sync.rename_after_nickname)
+    monkeypatch.setattr(user_sync, "rename_after_nickname", spy)
+    return spy
+
+
+def _renames(spy) -> list[dict[str, str]]:
+    """The names each reconcile was given. A call with nothing renamed is not Plex work."""
+    return [call.args[1] for call in spy.await_args_list if call.args[1]]
+
+
+@pytest.fixture
+def overseerr_knows_every_account(monkeypatch):
+    """For tests about the choice itself; the read that identifies the account has its own class."""
+    monkeypatch.setattr(
+        "shortlist.server.api.users.fetch_seerr_identity",
+        lambda state, account_id: {"created_at": "2026-01-01T00:00:00.000Z", "plex_id": None},
+    )
+
+
+def _ids(client: TestClient) -> dict[str, int]:
+    return {u["username"]: u["id"] for u in client.get("/api/users").json()}
+
+
 class TestUsersApi:
     def test_list_and_patch(self, client: TestClient):
         users = client.get("/api/users").json()
@@ -96,7 +140,6 @@ class TestUsersApi:
 
         Keyed by username, because that is the only identifier the engine has when it writes the run —
         the slug is Shortlist's, and a nickname can change between the run and this request."""
-        from datetime import UTC, datetime
 
         from shortlist.server.db.models import Run
 
@@ -334,7 +377,6 @@ class TestUsersApi:
         assert renames == [("sarah's Picks" + marker, "Sarah B's Picks" + marker)]
 
     def test_clearing_a_nickname_falls_back_to_tautullis_name_then_plex(self, client: TestClient):
-        from shortlist.server.db.models import User
 
         target = next(u for u in client.get("/api/users").json() if u["username"] == "sarah")
         with client.app.state.sessions() as session:
@@ -369,7 +411,6 @@ class TestUsersApi:
     def test_a_clash_is_caught_whichever_name_the_other_person_shows_under(self, client: TestClient, source: str):
         """display_name has three sources (nickname → Tautulli → Plex) and any of them can be the
         thing you collide with — the Tautulli one especially, now that a sync adopts it."""
-        from shortlist.server.db.models import User
 
         users = client.get("/api/users").json()
         sarah = next(u for u in users if u["username"] == "sarah")
@@ -389,7 +430,6 @@ class TestUsersApi:
 
     def test_clearing_a_nickname_into_someone_elses_name_is_also_refused(self, client: TestClient):
         """Clearing is the one input that reaches a colliding name without anyone typing it."""
-        from shortlist.server.db.models import User
 
         users = client.get("/api/users").json()
         sarah = next(u for u in users if u["username"] == "sarah")
@@ -419,7 +459,6 @@ class TestUsersApi:
         read returns one item per distinct title, so a binge is one). It must surface without waiting
         for a run to PROCESS someone — a skipped or never-run user used to read "0 titles" forever (the
         beta bug that reported 0 for all 42 accounts while the log showed watches synced)."""
-        from shortlist.server.db.models import User
 
         with client.app.state.sessions() as session:
             user = session.query(User).filter_by(username="sarah").one()
@@ -491,7 +530,6 @@ class TestUsersApi:
 
         from shortlist.engine.delivery import row_marker
         from shortlist.engine.models import EngineConfig
-        from shortlist.server.db.models import User
 
         target = next(u for u in client.get("/api/users").json() if u["username"] == "mike")
         client.patch(f"/api/users/{target['id']}", json={"enabled": True})  # ensure the transition is off->on->off
@@ -518,7 +556,6 @@ class TestUsersApi:
         Storing the flag without queueing anything would leave the account exactly as polluted as
         before until the next nightly run — the "settings PATCH was inert" shape.
         """
-        from shortlist.server.db.models import Job
         from shortlist.server.services import jobs
 
         async def no_drain(state, reason):
@@ -646,7 +683,7 @@ class TestUserSync:
         return {u["username"]: u for u in client.get("/api/users").json()}
 
     def test_a_tautulli_rename_triggers_the_same_row_reconcile_a_nickname_does(
-        self, client: TestClient, plextv, monkeypatch
+        self, client: TestClient, plextv, rename_after_nickname, monkeypatch
     ):
         """`{user}` renders the friendly name, so a Tautulli rename changes every row title — and the
         collections already on Plex still carry the old one. Without this reconcile a multi-row user
@@ -654,15 +691,6 @@ class TestUserSync:
         so no sweep ever collects it."""
         from shortlist.server.services import user_sync
 
-        calls: list = []
-
-        async def spy(state, was_called, *, holds_writer_lock=False):
-            if was_called:  # a no-op call with nothing renamed is not Plex work
-                calls.append(was_called)
-                # Inside the `sync.users` job's writer lock, so a refused name is freed now, not next run.
-                assert holds_writer_lock is True
-
-        monkeypatch.setattr(user_sync, "rename_after_nickname", spy)
         monkeypatch.setattr(
             user_sync.TautulliClient, "friendly_names", lambda self: {555000100: "Sazza"}, raising=False
         )
@@ -674,7 +702,10 @@ class TestUserSync:
         sync_users(client)
 
         assert self._users(client)["sarah"]["display_name"] == "Sazza"
+        calls = _renames(rename_after_nickname)
         assert len(calls) == 1, "a changed display name must reconcile the rows already on Plex"
+        # Inside the `sync.users` job's writer lock, so a refused name is freed now, not next run.
+        assert rename_after_nickname.await_args.kwargs == {"holds_writer_lock": True}
         # The PREVIOUS name goes with it. It is what their collections are still titled with, and
         # rendering `{user}` from the NEW name on both sides matches nothing — leaving the stale
         # collection in place for the next run to duplicate.
@@ -718,23 +749,16 @@ class TestUserSync:
             model = SyncProgressEvent if event == "sync.progress" else SyncFinishedEvent
             assert set(model.model_validate(data).model_dump(exclude_unset=True)) == set(data), (event, data)
 
-    def test_a_sync_that_changes_no_name_does_no_plex_work(self, client: TestClient, plextv, monkeypatch):
+    def test_a_sync_that_changes_no_name_does_no_plex_work(self, client: TestClient, plextv, rename_after_nickname):
         """The reconcile does Plex I/O — it must not fire on every routine sync."""
-        from shortlist.server.services import user_sync
+        sync_users(client)  # plex.tv calls account 555000200 `kid`, so this one DOES reconcile
+        assert _renames(rename_after_nickname) == [{"mike": "mike"}]
+        rename_after_nickname.reset_mock()
 
-        calls: list = []
+        response = sync_users(client)
 
-        async def spy(state, was_called):
-            if was_called:  # a no-op call with nothing renamed is not Plex work
-                calls.append(was_called)
-
-        monkeypatch.setattr(user_sync, "rename_after_nickname", spy)
-
-        sync_users(client)  # the fixture renames one account, so this one DOES reconcile
-        calls.clear()
-        sync_users(client)
-
-        assert calls == []
+        assert response.json()["queued"] is False, "the job must have finished, not failed into a retry"
+        assert _renames(rename_after_nickname) == []
 
     def test_a_sync_that_finds_new_accounts_queues_the_share_filter_pass(self, client: TestClient, plextv):
         """A brand-new account has NO excludes while every existing row is already on Shared Home,
@@ -793,17 +817,23 @@ class TestUserSync:
         # soon as the sync's drain ends. The job must reach `build_context`, fail there, and go back to the
         # queue for a retry: not read as done, and not take the drain down.
         deadline = time.monotonic() + 30
-        while time.monotonic() < deadline and not self._attempted_filter_jobs(client):
+        while time.monotonic() < deadline and not self._attempted_jobs(client, "privacy.sync"):
             time.sleep(0.05)
         assert attempts, "the share-filter job never reached build_context"
-        assert [job.status for job in self._attempted_filter_jobs(client)] == ["queued"]
-        assert client.post("/api/system/jobs", json={"kind": "sync.check"}).status_code < 500
+        assert [job.status for job in self._attempted_jobs(client, "privacy.sync")] == ["queued"]
+        assert client.post("/api/system/jobs", json={"kind": "sync.check"}).status_code == 200
+        # The queue still works after the failure: the next job is attempted, fails on the same Plex and is queued
+        # for its retry. The POST can return before that happens, so wait for it.
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and not self._attempted_jobs(client, "sync.check"):
+            time.sleep(0.05)
+        assert [job.status for job in self._attempted_jobs(client, "sync.check")] == ["queued"]
 
     @staticmethod
-    def _attempted_filter_jobs(client: TestClient) -> list[Job]:
-        """`privacy.sync` jobs that have finished at least one attempt."""
+    def _attempted_jobs(client: TestClient, kind: str) -> list[Job]:
+        """Jobs of `kind` that have finished at least one attempt."""
         with client.app.state.sessions() as session:
-            jobs = session.query(Job).filter(Job.kind == "privacy.sync").all()
+            jobs = session.query(Job).filter(Job.kind == kind).all()
             return [job for job in jobs if job.attempts and job.status != "running"]
 
     def test_a_home_read_blip_never_wipes_a_stored_restriction_profile(self, client: TestClient, plextv, monkeypatch):
@@ -814,7 +844,6 @@ class TestUserSync:
         A profile we could not read is unknown, and unknown must not overwrite what we already knew.
         """
         import shortlist.engine.clients.plextv as plextv_mod
-        from shortlist.server.db.models import User
 
         # A healthy Home read: the kid's profile is known and gets stored.
         monkeypatch.setattr(
@@ -844,7 +873,6 @@ class TestUserSync:
         landing mid-converge makes a live collection look orphaned to a run matching by rendered
         title, and converge DELETES orphans.
         """
-        from shortlist.server.db.models import Job
 
         # Exactly what `_plex_busy` reads.
         monkeypatch.setattr(client.app.state.run_service, "is_running", lambda: True)
@@ -883,43 +911,33 @@ class TestUserSync:
         return [u["username"] for u in client.get("/api/users").json() if u["user_type"] != "owner"]
 
     def test_someone_who_left_the_share_is_turned_off_and_their_rows_removed(
-        self, client: TestClient, plextv, monkeypatch
+        self, client: TestClient, plextv, remove_users_rows
     ):
         """Losing access to the server must take the row with it. Left enabled, their collection stays
         on the PMS carrying their label, every other account keeps excluding a row for a person who is
         gone, and the next run keeps rebuilding it."""
-        from shortlist.server.services import user_sync
 
-        removed: list[list[str]] = []
-
-        async def spy(state, slugs):
-            removed.append(list(slugs))
-
-        monkeypatch.setattr(user_sync, "remove_users_rows", spy)
         sync_users(client)
         self._enable_everyone(client)
-        removed.clear()
+        remove_users_rows.reset_mock()
 
         plextv.roster.mock(return_value=httpx.Response(200, text=self._roster_without("sarah")))
         sync_users(client)
 
         after = self._users(client)
         assert after["sarah"]["enabled"] is False, "a departed user must not keep getting rows"
-        assert any("sarah" in batch for batch in removed), "their collection must come off the server too"
+        assert any("sarah" in batch for batch in _removed(remove_users_rows)), (
+            "their collection must come off the server too"
+        )
         assert after["teen"]["enabled"] is True, "nobody else is touched"
 
-    def test_a_departure_is_recorded_as_such_not_just_as_switched_off(self, client: TestClient, plextv, monkeypatch):
+    @pytest.mark.usefixtures("remove_users_rows")
+    def test_a_departure_is_recorded_as_such_not_just_as_switched_off(self, client: TestClient, plextv):
         """`enabled=0` means two unrelated things — the owner turned them off, or Plex no longer has
         them. Rendered identically, a departed account is an unexplained row nobody can act on, and
         the excludes for their deleted collection sit in every other filter with nothing to prompt a
         clean-up. `departed_at` is the difference."""
-        from shortlist.server.db.models import User
-        from shortlist.server.services import user_sync
 
-        async def spy(state, slugs):
-            return None
-
-        monkeypatch.setattr(user_sync, "remove_users_rows", spy)
         sync_users(client)
         self._enable_everyone(client)
 
@@ -932,17 +950,12 @@ class TestUserSync:
             assert gone.departed_at is not None, "a departure must be distinguishable from a manual toggle"
             assert stayed.departed_at is None, "nobody still on the roster is marked as gone"
 
-    def test_someone_who_comes_back_stops_being_marked_as_gone(self, client: TestClient, plextv, monkeypatch):
+    @pytest.mark.usefixtures("remove_users_rows")
+    def test_someone_who_comes_back_stops_being_marked_as_gone(self, client: TestClient, plextv):
         """A re-invite — or a roster blip that slipped past both guards — must heal on the next sync
         rather than needing a hand. The flag is a FACT about the roster, so it is re-derived, never
         latched."""
-        from shortlist.server.db.models import User
-        from shortlist.server.services import user_sync
 
-        async def spy(state, slugs):
-            return None
-
-        monkeypatch.setattr(user_sync, "remove_users_rows", spy)
         sync_users(client)
         self._enable_everyone(client)
         plextv.roster.mock(return_value=httpx.Response(200, text=self._roster_without("sarah")))
@@ -959,52 +972,40 @@ class TestUserSync:
             back = session.query(User).filter_by(slug="sarah").one()
             assert back.departed_at is None, "they are on the roster again — the mark must clear itself"
 
-    def test_an_empty_roster_never_disables_the_whole_server(self, client: TestClient, plextv, monkeypatch):
+    def test_an_empty_roster_never_disables_the_whole_server(self, client: TestClient, plextv, remove_users_rows):
         """This sweep runs UNATTENDED daily and deletes collections. "plex.tv returned nothing" and
         "nobody shares this server any more" are the same bytes, and only one of them means act —
         so an empty read must do nothing rather than switch off every account on the server."""
-        from shortlist.server.services import user_sync
 
-        removed: list[list[str]] = []
-
-        async def spy(state, slugs):
-            removed.append(list(slugs))
-
-        monkeypatch.setattr(user_sync, "remove_users_rows", spy)
         sync_users(client)
         enabled = self._enable_everyone(client)
-        removed.clear()
+        remove_users_rows.reset_mock()
 
         plextv.roster.mock(return_value=httpx.Response(200, text="<MediaContainer/>"))
         sync_users(client)
 
         after = self._users(client)
         assert all(after[name]["enabled"] for name in enabled), "an empty read must not switch anyone off"
-        assert not any(removed), "an empty roster must delete nothing"
+        assert not any(_removed(remove_users_rows)), "an empty roster must delete nothing"
 
-    def test_most_of_the_server_leaving_at_once_is_refused_and_recorded(self, client: TestClient, plextv, monkeypatch):
+    def test_most_of_the_server_leaving_at_once_is_refused_and_recorded(
+        self, client: TestClient, plextv, remove_users_rows
+    ):
         """One person leaving is routine. Most of them leaving in one poll is a truncated read, and
         acting on it costs every one of them a manual re-enable and a full LLM rebuild. Refused —
         but recorded as an event, so a genuine mass removal is still visible to the owner."""
         from shortlist.server.db.models import Event
-        from shortlist.server.services import user_sync
 
-        removed: list[list[str]] = []
-
-        async def spy(state, slugs):
-            removed.append(list(slugs))
-
-        monkeypatch.setattr(user_sync, "remove_users_rows", spy)
         sync_users(client)
         enabled = self._enable_everyone(client)
-        removed.clear()
+        remove_users_rows.reset_mock()
 
         plextv.roster.mock(return_value=httpx.Response(200, text=self._roster_without("sarah", "kid")))
         sync_users(client)
 
         after = self._users(client)
         assert all(after[name]["enabled"] for name in enabled), "a suspected partial read must switch nobody off"
-        assert not any(removed), "a suspected partial read must delete no collections"
+        assert not any(_removed(remove_users_rows)), "a suspected partial read must delete no collections"
         with client.app.state.sessions() as session:
             refusals = session.query(Event).filter_by(scope="user.departed.refused").all()
             assert refusals, "silently doing nothing would hide a real mass removal"
@@ -1013,22 +1014,16 @@ class TestUserSync:
             # never be able to veto the row takedown — so the audit has to say which one was refused.
             assert {r.message["half"] for r in refusals} == {"mark", "disable"}
 
-    def test_removing_a_departed_person_clears_their_history_but_keeps_the_snapshot(
-        self, client: TestClient, plextv, monkeypatch
-    ):
+    @pytest.mark.usefixtures("remove_users_rows")
+    def test_removing_a_departed_person_clears_their_history_but_keeps_the_snapshot(self, client: TestClient, plextv):
         """Remove frees the list and the filters; it does NOT delete the users row.
 
         `restriction_snapshots` is RESTRICT-keyed to `users.id` (migration 0055) and holds the only
         copy of that account's share filters as they were BEFORE Shortlist — what uninstall restores
         from (plex-safety rule 2). Uninstall skips any snapshot whose user row has gone, so deleting
         the row would silently cost that person their restore. Archive, don't delete."""
-        from shortlist.server.db.models import PickRow, RestrictionSnapshotRow, User
-        from shortlist.server.services import user_sync
+        from shortlist.server.db.models import PickRow, RestrictionSnapshotRow
 
-        async def spy(state, slugs):
-            return None
-
-        monkeypatch.setattr(user_sync, "remove_users_rows", spy)
         sync_users(client)
         self._enable_everyone(client)
         with client.app.state.sessions() as session:
@@ -1058,17 +1053,13 @@ class TestUserSync:
             )
         assert "sarah" not in self._users(client), "a removed person leaves the Users list"
 
-    def test_a_removed_person_who_is_re_invited_comes_back(self, client: TestClient, plextv, monkeypatch):
+    @pytest.mark.usefixtures("remove_users_rows")
+    def test_a_removed_person_who_is_re_invited_comes_back(self, client: TestClient, plextv):
         """The lifecycle row that is easy to miss: departed -> removed -> re-invited. The list filters
         on `removed_at`, no PATCH field can clear it, and DELETE now 409s because they are no longer
         departed — so left latched, a returning person is invisible for ever and only a hand-edit of
         the database brings them back."""
-        from shortlist.server.services import user_sync
 
-        async def spy(state, slugs):
-            return None
-
-        monkeypatch.setattr(user_sync, "remove_users_rows", spy)
         sync_users(client)
         self._enable_everyone(client)
         uid = self._users(client)["sarah"]["id"]
@@ -1102,15 +1093,11 @@ class TestUserSync:
         assert r.status_code == 409
         assert "sarah" in self._users(client)
 
-    def test_a_departed_person_is_flagged_in_the_list_until_removed(self, client: TestClient, plextv, monkeypatch):
+    @pytest.mark.usefixtures("remove_users_rows")
+    def test_a_departed_person_is_flagged_in_the_list_until_removed(self, client: TestClient, plextv):
         """The Users list has to say WHY somebody is switched off, or a departed account is an
         unexplained row with no action attached to it."""
-        from shortlist.server.services import user_sync
 
-        async def spy(state, slugs):
-            return None
-
-        monkeypatch.setattr(user_sync, "remove_users_rows", spy)
         sync_users(client)
         self._enable_everyone(client)
         assert self._users(client)["sarah"]["departed"] is False
@@ -1122,7 +1109,7 @@ class TestUserSync:
         assert listed["sarah"]["departed"] is True
         assert listed["teen"]["departed"] is False
 
-    def test_an_old_unfiled_departure_cannot_veto_todays_real_one(self, client: TestClient, plextv, monkeypatch):
+    def test_an_old_unfiled_departure_cannot_veto_todays_real_one(self, client: TestClient, plextv, remove_users_rows):
         """The regression that made the two guards one `or`-ed check.
 
         `gone` is a STOCK, not a rate: an account marked on an earlier sync stays in the population
@@ -1133,14 +1120,7 @@ class TestUserSync:
         exists to end: they stay enabled, every run keeps trying their dead share token, and their
         collection sits promoted to Shared Home.
         """
-        from shortlist.server.services import user_sync
 
-        removed: list[list[str]] = []
-
-        async def spy(state, slugs):
-            removed.append(list(slugs))
-
-        monkeypatch.setattr(user_sync, "remove_users_rows", spy)
         sync_users(client)
         self._enable_everyone(client)
 
@@ -1148,7 +1128,7 @@ class TestUserSync:
         plextv.roster.mock(return_value=httpx.Response(200, text=self._roster_without("kid")))
         sync_users(client)
         assert self._users(client)["kid"]["departed"] is True
-        removed.clear()
+        remove_users_rows.reset_mock()
 
         # Today, ONE more person genuinely leaves. The enabled ratio alone would act immediately.
         plextv.roster.mock(return_value=httpx.Response(200, text=self._roster_without("kid", "sarah")))
@@ -1156,10 +1136,12 @@ class TestUserSync:
 
         after = self._users(client)
         assert after["sarah"]["enabled"] is False, "an old, already-filed departure must not veto a new one"
-        assert any("sarah" in batch for batch in removed), "their rows must still come down"
+        assert any("sarah" in batch for batch in _removed(remove_users_rows)), "their rows must still come down"
         assert after["sarah"]["departed"] is True
 
-    def test_someone_who_left_while_switched_off_is_still_marked_as_gone(self, client: TestClient, plextv, monkeypatch):
+    def test_someone_who_left_while_switched_off_is_still_marked_as_gone(
+        self, client: TestClient, plextv, remove_users_rows
+    ):
         """Being switched off does not make somebody present.
 
         The sweep only ever compared ENABLED accounts against the roster, so a user who was off when
@@ -1167,18 +1149,11 @@ class TestUserSync:
         anyone not marked departed (409) — so they could not be filed away either. Recorded from a
         live server, where five deleted Home accounts sat in the Users list with no way to act on them.
         """
-        from shortlist.server.services import user_sync
 
-        removed: list[list[str]] = []
-
-        async def spy(state, slugs):
-            removed.append(list(slugs))
-
-        monkeypatch.setattr(user_sync, "remove_users_rows", spy)
         sync_users(client)  # new accounts land disabled — "kid" is never switched on
         uid = self._users(client)["kid"]["id"]
         assert self._users(client)["kid"]["enabled"] is False
-        removed.clear()
+        remove_users_rows.reset_mock()
 
         plextv.roster.mock(return_value=httpx.Response(200, text=self._roster_without("kid")))
         sync_users(client)
@@ -1186,7 +1161,7 @@ class TestUserSync:
         listed = self._users(client)
         assert listed["kid"]["departed"] is True, "off is not the same as gone — the list must say which"
         assert listed["teen"]["departed"] is False, "still on the roster, just switched off"
-        assert not any(removed), "somebody who was already off has no rows on Plex to take down"
+        assert not any(_removed(remove_users_rows)), "somebody who was already off has no rows on Plex to take down"
         assert client.delete(f"/api/users/{uid}").status_code == 200, "and now they can be filed away"
 
     def test_sync_adds_the_owner_disabled_and_badged(self, client: TestClient, plextv):
@@ -1298,7 +1273,7 @@ class TestUserRowsApi:
         return next(u["id"] for u in client.get("/api/users").json() if u["slug"] == "sarah")
 
     def test_override_write_uses_configured_audience_even_before_activation(self, client: TestClient):
-        from shortlist.server.db.models import Collection, CollectionAudience, CollectionUserOverride, Job
+        from shortlist.server.db.models import Collection, CollectionAudience, CollectionUserOverride
 
         member_id = self._sarah_id(client)
         outsider_id = next(user["id"] for user in client.get("/api/users").json() if user["id"] != member_id)
@@ -1710,12 +1685,11 @@ class TestUserPickOutcomes:
                     user_id=uid,
                     run_id=None,
                     rank=1,
-                    collection_slug="picked",
                     section_key="1",
                     library="Movies",
                     media_type="movie",
                     created_at=datetime.now(UTC) - timedelta(days=30),
-                    **kw,
+                    **{"collection_slug": "picked", **kw},
                 )
             )
             session.commit()
@@ -1756,20 +1730,27 @@ class TestUserPickOutcomes:
         assert [r["outcome"] for r in body] == ["watching"]
 
     def test_it_names_the_row_that_was_showing_it(self, client: TestClient):
+        from shortlist.server.db.models import Collection
+
         uid = self._uid(client)
+        with client.app.state.sessions() as session:
+            session.add(Collection(slug="gems", name="{library_name} Gems", build="per_person"))
+            session.commit()
         self._pick(
             client,
             uid,
             tmdb_id=5,
             rating_key=5,
             title="From A Row",
+            collection_slug="gems",
             watched_at=datetime.now(UTC) - timedelta(days=3),
             finished_at=datetime.now(UTC) - timedelta(days=3),
         )
 
         row = client.get(f"/api/users/{uid}/outcomes").json()[0]
 
-        assert row["row"], "the row label is what makes the line actionable"
+        # Not the default row, so a label that always named the default would fail here.
+        assert row["row"] == "Movies Gems"
 
     def test_a_delivered_pick_nobody_played_is_not_an_outcome(self, client: TestClient):
         """Delivered is not watched. This endpoint answers what they DID, and the rows page already
@@ -1851,23 +1832,12 @@ def test_requested_by_tag_round_trips(client: TestClient):
     assert next(u for u in client.get("/api/users").json() if u["id"] == uid)["requested_by_tag"] == "children"
 
 
+@pytest.mark.usefixtures("overseerr_knows_every_account")
 class TestChosenOverseerrAccount:
     """The Overseerr account the owner picks for a person (issue #181); 0 = automatic."""
 
-    @pytest.fixture(autouse=True)
-    def _overseerr_knows_every_account(self, monkeypatch):
-        """These tests are about the choice itself; the read that identifies the account has its own class."""
-        monkeypatch.setattr(
-            "shortlist.server.api.users.fetch_seerr_identity",
-            lambda state, account_id: {"created_at": "2026-01-01T00:00:00.000Z", "plex_id": None},
-        )
-
-    @staticmethod
-    def _ids(client: TestClient) -> dict[str, int]:
-        return {u["username"]: u["id"] for u in client.get("/api/users").json()}
-
     def test_it_round_trips_and_zero_clears_it(self, client: TestClient):
-        uid = self._ids(client)["sarah"]
+        uid = _ids(client)["sarah"]
         assert client.get("/api/users").json()[0]["seerr_user_id"] == 0
 
         r = client.patch(f"/api/users/{uid}", json={"seerr_user_id": 12})
@@ -1878,11 +1848,11 @@ class TestChosenOverseerrAccount:
         assert r.status_code == 200 and r.json()["seerr_user_id"] == 0
 
     def test_a_negative_id_is_refused(self, client: TestClient):
-        uid = self._ids(client)["sarah"]
+        uid = _ids(client)["sarah"]
         assert client.patch(f"/api/users/{uid}", json={"seerr_user_id": -1}).status_code == 422
 
     def test_an_account_another_person_holds_is_refused_naming_them(self, client: TestClient):
-        ids = self._ids(client)
+        ids = _ids(client)
         assert client.patch(f"/api/users/{ids['sarah']}", json={"seerr_user_id": 12}).status_code == 200
 
         r = client.patch(f"/api/users/{ids['mike']}", json={"seerr_user_id": 12})
@@ -1892,13 +1862,13 @@ class TestChosenOverseerrAccount:
         assert next(u for u in client.get("/api/users").json() if u["id"] == ids["mike"])["seerr_user_id"] == 0
 
     def test_saving_your_own_account_again_is_not_a_clash(self, client: TestClient):
-        uid = self._ids(client)["sarah"]
+        uid = _ids(client)["sarah"]
         client.patch(f"/api/users/{uid}", json={"seerr_user_id": 12})
         assert client.patch(f"/api/users/{uid}", json={"seerr_user_id": 12}).status_code == 200
 
     @pytest.mark.parametrize("gone", ["departed_at", "removed_at"])
     def test_a_departed_or_removed_holder_gives_the_account_up(self, client: TestClient, gone: str):
-        ids = self._ids(client)
+        ids = _ids(client)
         client.patch(f"/api/users/{ids['sarah']}", json={"seerr_user_id": 12})
         with client.app.state.sessions() as session:
             session.get(User, ids["sarah"]).__setattr__(gone, datetime.now(UTC))
@@ -1911,16 +1881,9 @@ class TestChosenOverseerrAccount:
             assert session.get(User, ids["sarah"]).seerr_user_id == 0
 
 
+@pytest.mark.usefixtures("overseerr_knows_every_account")
 class TestUserUpdateEvents:
     """Rule 10: who changed which field of whose account is answerable from Activity."""
-
-    @pytest.fixture(autouse=True)
-    def _overseerr_knows_every_account(self, monkeypatch):
-        """These tests are about the choice itself; the read that identifies the account has its own class."""
-        monkeypatch.setattr(
-            "shortlist.server.api.users.fetch_seerr_identity",
-            lambda state, account_id: {"created_at": "2026-01-01T00:00:00.000Z", "plex_id": None},
-        )
 
     @staticmethod
     def _events(client: TestClient) -> list[dict]:
@@ -1930,12 +1893,8 @@ class TestUserUpdateEvents:
             rows = session.query(Event).filter_by(scope="users.update").order_by(Event.id).all()
             return [dict(row.message) for row in rows]
 
-    @staticmethod
-    def _ids(client: TestClient) -> dict[str, int]:
-        return {u["username"]: u["id"] for u in client.get("/api/users").json()}
-
     def test_patch_user_writes_one_event_per_changed_field(self, client: TestClient):
-        uid = self._ids(client)["sarah"]
+        uid = _ids(client)["sarah"]
         was_enabled = next(u for u in client.get("/api/users").json() if u["id"] == uid)["enabled"]
 
         r = client.patch(
@@ -1945,6 +1904,9 @@ class TestUserUpdateEvents:
                 "nickname": "Sal",
                 "seerr_user_id": 12,
                 "prefs": {"excluded_genres": ["Horror"]},
+                "request_tag": "kids",
+                "requested_by_tag": "12-x",
+                "manage_sharing": False,
             },
         )
 
@@ -1952,13 +1914,16 @@ class TestUserUpdateEvents:
         events = sorted(self._events(client), key=lambda m: m["field"])
         assert events == [
             {"user_id": uid, "slug": "sarah", "field": "enabled", "before": was_enabled, "after": not was_enabled},
+            {"user_id": uid, "slug": "sarah", "field": "manage_sharing", "before": True, "after": False},
             {"user_id": uid, "slug": "sarah", "field": "nickname", "before": "", "after": "Sal"},
             {"user_id": uid, "slug": "sarah", "field": "prefs.excluded_genres", "before": None, "after": ["Horror"]},
+            {"user_id": uid, "slug": "sarah", "field": "request_tag", "before": "", "after": "kids"},
+            {"user_id": uid, "slug": "sarah", "field": "requested_by_tag", "before": "", "after": "12-x"},
             {"user_id": uid, "slug": "sarah", "field": "seerr_user_id", "before": 0, "after": 12},
         ]
 
     def test_patch_user_writes_no_event_when_nothing_changed(self, client: TestClient):
-        uid = self._ids(client)["sarah"]
+        uid = _ids(client)["sarah"]
         assert client.patch(f"/api/users/{uid}", json={"seerr_user_id": 12, "nickname": "Sal"}).status_code == 200
         before = len(self._events(client))
 
@@ -1968,7 +1933,7 @@ class TestUserUpdateEvents:
         assert len(self._events(client)) == before
 
     def test_releasing_a_departed_persons_overseerr_account_is_logged(self, client: TestClient):
-        ids = self._ids(client)
+        ids = _ids(client)
         client.patch(f"/api/users/{ids['sarah']}", json={"seerr_user_id": 12})
         with client.app.state.sessions() as session:
             session.get(User, ids["sarah"]).departed_at = datetime.now(UTC)
@@ -1987,20 +1952,6 @@ class TestUserUpdateEvents:
         assert {"user_id": ids["mike"], "slug": "mike", "field": "seerr_user_id", "before": 0, "after": 12} in (
             self._events(client)
         )
-
-    def test_user_events_hold_no_token_or_secret(self, client: TestClient):
-        uid = self._ids(client)["sarah"]
-        client.patch(
-            f"/api/users/{uid}",
-            json={"enabled": True, "request_tag": "kids", "requested_by_tag": "12-x", "manage_sharing": False},
-        )
-
-        events = self._events(client)
-
-        assert events
-        assert {m["field"] for m in events} <= {"enabled", "manage_sharing", "request_tag", "requested_by_tag"}
-        assert all(set(m) == {"user_id", "slug", "field", "before", "after"} for m in events)
-        assert "token" not in str(events).lower()
 
 
 def _seed_user_with_runs(session, slug: str, finished: datetime, *, account_id: int) -> list[str]:
