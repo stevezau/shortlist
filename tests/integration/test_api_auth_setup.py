@@ -788,7 +788,11 @@ class TestUninstall:
         plex = MagicMock()
         plex.sections.return_value = [SimpleNamespace(title="Movies", collections=lambda: [collection])]
         monkeypatch.setattr(
-            client.app.state.run_service, "build_context", lambda **kw: SimpleNamespace(plex=plex, plextv=MagicMock())
+            client.app.state.run_service,
+            "build_context",
+            lambda *, dry_run: SimpleNamespace(
+                plex=plex, plextv=MagicMock(), config=SimpleNamespace(dry_run=dry_run, filter_flush_gap_s=0.0)
+            ),
         )
 
         r = client.post("/api/system/uninstall", json={"dry_run": True})

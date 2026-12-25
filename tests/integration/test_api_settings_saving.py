@@ -8,6 +8,8 @@ import socket
 import pytest
 from fastapi.testclient import TestClient
 
+from shortlist.server.settings_store import SettingsStore
+
 pytestmark = pytest.mark.integration
 
 
@@ -71,7 +73,14 @@ class TestAddressChecksRunOffTheEventLoop:
 class TestAStoredAddressWithABadPort:
     @pytest.mark.parametrize("url", ["http://radarr.test:99999", "http://radarr.test:78x8"])
     def test_the_options_route_still_answers_plainly(self, client: TestClient, url: str):
-        client.put("/api/settings", json={"values": {"requests.radarr.url": url, "requests.radarr.apikey": "k"}})
+        # Written straight to the store: the save route refuses this address, but one saved before it did
+        # is still in the database.
+        state = client.app.state
+        with state.sessions() as session:
+            store = SettingsStore(session, state.secrets)
+            store.set("requests.radarr.url", url)
+            store.set("requests.radarr.apikey", "k")
+            session.commit()
 
         r = client.get("/api/settings/arr/radarr/options")
 

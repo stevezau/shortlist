@@ -27,6 +27,7 @@ from shortlist.server.main import (
     _instance_secret,
     _recover_from_previous_process,
 )
+from shortlist.server.rate_limit import SlidingWindow
 from shortlist.server.services import jobs
 from shortlist.server.settings_store import SettingsStore
 from tests.shared_app import app_for
@@ -148,7 +149,7 @@ class TestANonAsciiApiToken:
                 session.add(Server(name="s", url="http://plex", machine_id="m", token_enc="x", owner_account_id=1))
                 SettingsStore(session, client.app.state.secrets).set(auth.API_TOKEN_KEY, "shl_the-real-token")
                 session.commit()
-            failures: list[float] = []
+            failures = SlidingWindow(auth._TOKEN_MAX_FAILS, auth._TOKEN_WINDOW_S)
             monkeypatch.setattr(auth, "_TOKEN_FAILS", failures)
 
             response = client.get("/api/settings", headers={"Authorization": "Bearer é".encode("latin-1")})
