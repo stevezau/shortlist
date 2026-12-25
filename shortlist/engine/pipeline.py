@@ -2,7 +2,8 @@
 
 ``run()`` reads top to bottom as the ordered sequence of phases it is: build the library indexes,
 sweep unhidable rows, deliver every row UNPROMOTED, merge every share filter, promote, then request.
-Row construction itself lives in ``rows.py``; this module owns only the ordering and the privacy
+Row construction itself lives in ``rows.py``, ``shared_rows.py`` and the ``row_*.py`` modules;
+this module owns only the ordering and the privacy
 guarantees that depend on it.
 """
 
@@ -2228,7 +2229,7 @@ def converge_phase(
             return False  # not ours (rule 4)
 
         # A DISABLED shared row's collection is retired the same way. `retired_rows` only
-        # covers PER-PERSON rows (rows.py filters `not s.shared`), so switching a shared row
+        # covers PER-PERSON rows (`row_delivery` filters `not s.shared`), so switching a shared row
         # off left its collection claiming Friends' Home and the Recommended shelf for ever.
         # Non-owners stop seeing it (their filter excludes any label the config no longer
         # declares shared) but the OWNER has no filter, so it sat on their server unchanged.

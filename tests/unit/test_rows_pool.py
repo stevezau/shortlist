@@ -1,4 +1,4 @@
-"""The candidate pool a row draws on: its sharing key, ordering against it and its logging (``engine/rows.py``)."""
+"""The candidate pool a row draws on: its sharing key, ordering against it and its logging (``engine/row_pools.py``)."""
 
 from types import SimpleNamespace
 from unittest.mock import MagicMock

@@ -1,6 +1,6 @@
 """The run context, and the one progress emitter every phase narrates through.
 
-Both halves of a run need these two — ``pipeline.py`` for the ordering, ``rows.py`` for row
+Both halves of a run need these two — ``pipeline.py`` for the ordering, the ``row*.py`` modules for row
 construction — which is why they live in neither. Importing them from here is what stops those two
 modules from importing each other.
 """

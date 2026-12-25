@@ -29,7 +29,7 @@ from shortlist.engine.models import MediaType, Pick, RowSpec, SeerrTarget, Title
 from shortlist.engine.requests_row import seerr_identity, verify_chosen
 
 if TYPE_CHECKING:
-    # rows.py imports this module; a runtime import here would close the cycle.
+    # rows.py imports this module and row_pools; a type-only import keeps this module off that chain.
     from shortlist.engine.row_pools import RowPolicy
 
 # Seerr proxies each read to plex.tv, so a few at a time is plenty and keeps a large roster polite.

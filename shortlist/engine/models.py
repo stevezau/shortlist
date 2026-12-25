@@ -1602,7 +1602,7 @@ class EngineConfig:
     # Twice the ceiling because that is what a refresh actually needs: it keeps ~2/3 of the row and
     # must find the rest among candidates NOT already in it, with slack left for watched-filtering.
     # Only a sort and a slice over a list already in memory — the gather happened before this, and
-    # MDBList ratings are fetched per PICK (rows.py), so a larger pool costs no extra API calls.
+    # MDBList ratings are fetched per PICK (row_picking.py), so a larger pool costs no extra API calls.
     candidates_pre_rank: int = MAX_ROW_SIZE * 2
     # How many of a person's most recent watched titles the web-search source searches per row (one
     # cached Exa search each). Row-overridable via RowSpec.recent_count.

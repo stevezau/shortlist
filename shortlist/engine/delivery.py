@@ -1703,7 +1703,7 @@ def _remove_row_duplicates(
     back to it rather than judged twice.
 
     **Never another row's collection.** ``owned`` holds none the delivery ledger gives this person's OTHER rows
-    (`_deliver_one`). Two of their rows can render one title in a library (rows.py warns about it), and the other
+    (`_deliver_one`). Two of their rows can render one title in a library (`row_pools` warns about it), and the other
     row's collection looks exactly like a stray of this one. Deleting it would make the two rows rebuild each
     other every night.
 

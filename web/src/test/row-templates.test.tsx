@@ -342,7 +342,7 @@ describe("RowEditor seeded from a template", () => {
     expect(screen.getByRole("radio", { name: "Watch it again" })).toBeChecked();
     expect(screen.getByLabelText(/Skip titles finished in the last/i)).toBeInTheDocument();
     // watched_pct 1 is still prefilled, but a rewatch row hides its slider: the engine ignores the
-    // ceiling there (rows.py `effective_watched_pct … or spec.rewatch`).
+    // ceiling there (row_pools.py `effective_watched_pct … or spec.rewatch`).
     expect(findRowTemplate("seen-it-already")?.values.watched_pct).toBe(1);
     expect(
       screen.queryByRole("slider", {

@@ -1,4 +1,4 @@
-"""Which titles count as watched or started, and how a row caps, prefers and pads with them (``engine/rows.py``)."""
+"""Which titles count as watched or started, and how a row caps, prefers and pads with them."""
 
 from shortlist.engine.models import MediaType
 from shortlist.engine.picker import build_picks

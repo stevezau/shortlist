@@ -30,7 +30,7 @@ from shortlist.engine.models import MediaType, Pick, RequestSources, RowSpec, Ti
 from shortlist.engine.timestamps import parse_iso_utc
 
 if TYPE_CHECKING:
-    # rows.py imports this module; a runtime import here would close the cycle.
+    # rows.py imports this module and row_pools; a type-only import keeps this module off that chain.
     from shortlist.engine.row_pools import RowPolicy
 
 # The name may be empty: Seerr's MediaRequestSubscriber.sanitizeDisplayName strips every character outside

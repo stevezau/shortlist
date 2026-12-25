@@ -750,7 +750,7 @@ class PickRow(Base):
     # A movie has no middle state, so this is stamped with the same value as `watched_at`. A series
     # gets it only once every episode is watched — the wording the user page already uses. It is
     # deliberately NOT the engine's "already seen" bar: that one is `min(80%, max(3, 15%))` episodes
-    # (rows.py `watched_titles`), which answers "engaged enough not to re-recommend?", a different
+    # (`row_watched.watched_titles`), which answers "engaged enough not to re-recommend?", a different
     # question from "did they finish it?". Two thresholds, on purpose.
     finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True, index=True)
     # The furthest they got, 0-100, from `watch_sessions`. Denormalised so the report does not join

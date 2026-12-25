@@ -262,7 +262,7 @@ function sharedRowCount(run: RunDetail): number {
  *  NOT tallied from the log, which was the first attempt at this: "a subject that isn't Shortlist"
  *  is not the same thing as "a person". The library index emits under the SECTION TITLE
  *  (`_library_index` in pipeline.py — "Movies", "TV Shows") and a shared row under
- *  `shared_<row>` (`run_shared` and `_shared_row` in rows.py), so counting log subjects inflated the total by both — and because indexing
+ *  `shared_<row>` (`run_shared` and `_shared_row` in shared_rows.py), so counting log subjects inflated the total by both — and because indexing
  *  runs inside `preparing`, it also declared the per-user stretch had begun before a single person
  *  had, replacing the one line that WAS accurate during setup.
  *

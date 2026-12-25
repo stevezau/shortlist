@@ -1,4 +1,4 @@
-"""When a row rebuilds: the refresh cadence, the idle hold and what a reuse night may redeliver (``engine/rows.py``)."""
+"""When a row rebuilds: the refresh cadence, the idle hold and what a reuse night may redeliver (``row_cadence``)."""
 
 from datetime import UTC, datetime, timedelta
 from typing import ClassVar
