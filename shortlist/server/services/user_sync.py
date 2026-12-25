@@ -69,7 +69,7 @@ async def remove_users_rows(state: Any, user_slugs: list[str]) -> None:
         jobs.enqueue(state.sessions, "user.cleanup", {"slug": slug})
 
 
-async def rename_after_nickname(state: Any, was_called: dict[str, str], *, holds_writer_lock: bool = False) -> None:
+async def rename_after_nickname(state: Any, was_called: dict[str, str]) -> str | None:
     """Re-render every per-person row's titles so a name change lands on Plex now, not next run.
 
     Reuses the row-rename reconcile with each row's UNCHANGED template. What moved is not the template
@@ -81,14 +81,18 @@ async def rename_after_nickname(state: Any, was_called: dict[str, str], *, holds
     Args:
         state: The app state.
         was_called: {user slug -> the display name their collections are still titled with}.
-        holds_writer_lock: True when the caller already holds the Plex writer lock, so the rename does not wait
-            for it.
+
+    Returns:
+        The failures asking again may cure (see `RenameResult.passing_error`), or None. They are returned
+        rather than raised so a roster sync still handles the people who left or joined.
+
+    The caller holds the Plex writer lock.
     """
     from shortlist.server.db.models import Collection
     from shortlist.server.services.collection_reconcile import row_template, run_row_rename_from_plex
 
     if not was_called:
-        return
+        return None
     with state.sessions() as session:
         # `row_template`, not `c.name_template`: the DEFAULT row deliberately has no per-collection
         # template — its title IS the global `row.name_template`. Reading the column left it blank, so
@@ -98,18 +102,21 @@ async def rename_after_nickname(state: Any, was_called: dict[str, str], *, holds
             (c.slug, row_template(session, c.slug, state.secrets))
             for c in session.query(Collection).filter_by(enabled=True, build="per_person").all()
         ]
+    passing: list[str] = []
     for slug, template in rows:
         if placeholders.USER not in (template or ""):
             continue  # this row's title doesn't mention them, so a name change can't have moved it
-        await run_row_rename_from_plex(
+        result = await run_row_rename_from_plex(
             state,
             slug=slug,
             new_template=template,
             old_template=template,
             scope="user.nickname",
             old_display_names=was_called,
-            holds_writer_lock=holds_writer_lock,
         )
+        if result.passing_error:
+            passing.append(result.passing_error)
+    return "; ".join(passing) or None
 
 
 def _display_names_drifted(session: Session, before: dict[int, str]) -> dict[str, str]:
@@ -496,8 +503,9 @@ async def sync_users_from_state(state: Any) -> dict:
         profiles_known,
         emit,
     )
-    # Inside the `sync.users` job, which holds the Plex writer lock for the whole pass.
-    await rename_after_nickname(state, changes.renamed, holds_writer_lock=True)
+    # Inside the `sync.users` job, which holds the Plex writer lock for the whole pass. A failed rename is
+    # audited where it happens; the people who left or joined are handled whatever it did.
+    await rename_after_nickname(state, changes.renamed)
     # Everyone who lost access: rows off Plex, then filters. The cleanups are queued first so the one pass
     # below computes the filters after every collection change.
     await remove_users_rows(state, changes.departed)

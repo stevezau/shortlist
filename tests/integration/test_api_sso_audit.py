@@ -11,7 +11,6 @@ from tests.integration.test_api_sso import (
     LOGIN,
     _connected,
     _events,
-    _fresh_rate_limits,  # noqa: F401
     provider,  # noqa: F401
 )
 

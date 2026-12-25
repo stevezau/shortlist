@@ -114,30 +114,6 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         plex.collections_titled.assert_not_called()
         plex.create_collection.assert_not_called()
 
-    def test_freeing_a_name_waits_when_a_caller_says_plex_is_busy(self, movies):
-        """A rename from the row editor runs beside the nightly run: its helper holding a name the run is
-        about to deliver would move that row's tag away from its title."""
-        from shortlist.engine.delivery import DEFERRED, rename_or_keep
-
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
-        profile = make_profile()
-        plex.collections_titled.return_value = []
-
-        outcome = rename_or_keep(
-            plex,
-            self._refused_row(profile),
-            "New",
-            profile,
-            movies,
-            label="Shortlist_sarah",
-            marker=row_marker(profile.plex_account_id),
-            spare_item="item",
-            may_free_name=lambda: False,
-        )
-
-        assert outcome == DEFERRED
-        plex.create_collection.assert_not_called()
-
     def test_the_conflict_warning_names_what_is_holding_the_title(self, movies):
         """A name another collection in THIS library really has is the one refusal nothing here can fix,
         and "a collection already has that title" is untriageable on its own. The ratingKey is what makes

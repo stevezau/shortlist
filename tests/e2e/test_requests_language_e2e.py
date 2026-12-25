@@ -65,6 +65,7 @@ def test_the_second_bar_follows_the_owners_own_floor_and_saves_as_null(page: Pag
     # Move the floor the bar derives from; the bar must move with it, still without being stored.
     minimum = page.get_by_label(re.compile(r"^Minimum .* rating$", re.I))
     minimum.fill("6")
+    minimum.blur()  # a number box commits on blur, so a half-typed number is never saved
     expect(page.get_by_label(OTHER_BAR)).to_have_value("7.5", timeout=LOAD)
     app.wait_for_setting("requests.min_rating", 6.0)
     assert app.api("GET", "/api/settings").json()["requests.min_rating_other"] is None
@@ -77,6 +78,7 @@ def test_typing_a_bar_stops_it_following_and_it_can_be_put_back(page: Page, app:
     bar = page.get_by_label(OTHER_BAR)
     expect(bar).to_have_value("8.5", timeout=LOAD)
     bar.fill("9.2")
+    bar.blur()
     app.wait_for_setting("requests.min_rating_other", 9.2)
 
     page.get_by_role("button", name=re.compile("Reset to follow minimum rating", re.I)).click()

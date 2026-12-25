@@ -30,7 +30,7 @@ from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.mdblist import MdbListRateLimitError
 from shortlist.engine.clients.plex_pms import _retry_idempotent
-from shortlist.engine.context import EngineContext, _emit
+from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.delivery import (
     RowDeliveryRetry,
     deliver_rows,
@@ -3047,7 +3047,7 @@ def _cold_start(
         library_of_seed=library_of_seed,
         ratings=policy.ratings,
     )
-    _emit(ctx, user.slug, "candidates", {"history": len(user.history), "seeds": 0})
+    emit(ctx, user.slug, "candidates", {"history": len(user.history), "seeds": 0})
 
 
 def _warm_start(
@@ -3086,7 +3086,7 @@ def _warm_start(
         ratings=policy.ratings,
         run_at=ctx.run_at,
     )
-    _emit(ctx, user.slug, "candidates", {"history": len(user.history), "seeds": report.counts.seeds})
+    emit(ctx, user.slug, "candidates", {"history": len(user.history), "seeds": report.counts.seeds})
     for spec in specs:  # build every row's pool up front so counts and demand see them all
         policy.pools_for(spec)
     # Only if EVERY row's sources are down do we know nothing about this person: that's a failed
@@ -3956,7 +3956,7 @@ def _deliver_row(
             breakdown=user_report.breakdown,
             poster_artist=ctx.poster_artist,
             order_work=order_work,
-            on_write=lambda counts: _emit(ctx, user.slug, "delivering", counts),
+            on_write=lambda counts: emit(ctx, user.slug, "delivering", counts),
             # Inside this lock hold, before the row's next library is written.
             on_label_stored=on_first_row,
             written_details=_written_details(ctx, user.slug, spec.slug),
@@ -4157,7 +4157,7 @@ def _run_user(
         user_report.status = "skipped"
         user_report.reason = _why_no_rows(user, cfg)
         return owes_hiding
-    _emit(ctx, user.slug, "history", {})
+    emit(ctx, user.slug, "history", {})
     # Reuse a history the CALLER already filled, exactly as the shared-row path does. The server
     # pre-fills it from its watched-title cache, which turns the run's second complete per-user read
     # of the night into a no-op; a direct engine run leaves it empty and reads here as before.
@@ -4281,7 +4281,7 @@ def _run_user(
                     "{}: cancelled — stopping before '{}', rows already written are intact", user.slug, spec.slug
                 )
                 break
-            _emit(ctx, user.slug, "delivering", {"row": _row_log_name(spec), "picks": len(picks)})
+            emit(ctx, user.slug, "delivering", {"row": _row_log_name(spec), "picks": len(picks)})
             if not _deliver_row(
                 policy,
                 spec,
@@ -4403,7 +4403,7 @@ def _pooled_section_picks(
         gathered, _, pool_for_row = pools
         taste = {(c.tmdb_id, c.media_type) for c in gathered} if spec.rewatch else set()
         row_label = _row_log_name(spec)
-        _emit(ctx, user.slug, "curating", {"candidates": len(pool_for_row), "row": row_label})
+        emit(ctx, user.slug, "curating", {"candidates": len(pool_for_row), "row": row_label})
     return _build_section_picks(policy, spec, targets, k, cold=cold, pool_for_row=pool_for_row, taste=taste)
 
 
@@ -4586,7 +4586,7 @@ def _run_shared(
         # mid-flight forever and its reason nowhere on screen (issue #3). Emit its outcome like any
         # other participant in the run.
         if user_report.status == "skipped":
-            _emit(ctx, slug, "skipped", {}, user_report.reason)
+            emit(ctx, slug, "skipped", {}, user_report.reason)
     return user_report, agg
 
 
@@ -4793,7 +4793,7 @@ def _shared_row(
             ctx, spec, audience=f"has been watched by {threshold} or more of the {who} in its audience yet"
         )
     user_report.diff = CollectionDiff()
-    _emit(ctx, slug, "delivering", {"picks": len(picks)})
+    emit(ctx, slug, "delivering", {"picks": len(picks)})
 
     def deliver(retry_state: RowDeliveryRetry) -> None:
         deliver_rows(
@@ -4812,7 +4812,7 @@ def _shared_row(
             breakdown=user_report.breakdown,
             poster_artist=ctx.poster_artist,
             order_work=order_work,
-            on_write=lambda counts: _emit(ctx, slug, "delivering", counts),
+            on_write=lambda counts: emit(ctx, slug, "delivering", counts),
             on_label_stored=on_first_row,
             written_details=_written_details(ctx, slug, spec.slug),
             retry_state=retry_state,

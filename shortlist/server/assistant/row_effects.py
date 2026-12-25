@@ -301,6 +301,14 @@ def _wants_default_artwork(state, slug: str) -> bool:
         return row is not None and not (row.poster or {}).get("mode")
 
 
+def _wants_this_name(state, slug: str, template: str) -> bool:
+    """False once the row is gone or was renamed again, which makes a queued rename obsolete."""
+    from shortlist.server.services.collection_reconcile import row_template
+
+    with state.sessions() as session:
+        return row_template(session, slug, state.secrets) == template
+
+
 async def _run_step(state, step: dict) -> dict:
     kind = step["kind"]
     payload = step["payload"]
@@ -309,13 +317,19 @@ async def _run_step(state, step: dict) -> dict:
     if kind == "user.nickname_rename":
         from shortlist.server.services.user_sync import rename_after_nickname
 
-        await rename_after_nickname(state, payload["was_called"], holds_writer_lock=True)
+        error = await rename_after_nickname(state, payload["was_called"])
+        if error:
+            raise _RetryLater(error)
         return {"renamed": sorted(payload["was_called"])}
     if kind == "row.rename":
         from shortlist.server.services.collection_reconcile import run_row_rename_from_plex
 
-        renamed, error = await run_row_rename_from_plex(state, **payload, holds_writer_lock=True)
-        return {"renamed": renamed, "error": error}
+        if not _wants_this_name(state, payload["slug"], payload["new_template"]):
+            return {"renamed": [], "error": None}
+        result = await run_row_rename_from_plex(state, **payload)
+        if result.passing_error:
+            raise _RetryLater(result.passing_error)
+        return {"renamed": result.renames, "error": result.error}
     if kind == "poster.reset":
         from shortlist.server.services.collection_reconcile import run_poster_reset
 
