@@ -530,7 +530,8 @@ def rows_titled_from(
 def _ledger_titles(session, slug: str) -> dict[tuple[str, str], str]:
     """{(user slug, library key) -> the title this row was last delivered under there}, from the ledger.
 
-    Read only as the OLD title of a `{top_seed}` row being renamed, which nothing else can supply.
+    The only record of a `{top_seed}` or seasonal row's current title that survives later runs: it is the OLD
+    title when such a row is renamed, and what finds its collections when its poster is reset.
     """
     return {
         (row.user_slug, row.library_key): row.title
@@ -847,8 +848,10 @@ def _reconcile_poster_reset(state, *, slug: str, build: str, reset: list[str]) -
     """Revert a row's Plex collections to their default artwork after it switches to 'Plex default'.
 
     Shared rows go by their own label (one membership, any title); per-person rows are found by the
-    titles this row's template renders to, plus whatever the latest run recorded (no ledger keys, unlike
-    `reconcile_row_removal`) — scoped to that user's own label, so it only ever touches OUR collections.
+    titles this row's template renders to, plus whatever the latest run and the delivery ledger recorded
+    (the ledger is what names a ``{top_seed}`` or seasonal row the latest run did not build). Matched by title
+    only, unlike `reconcile_row_removal`, and scoped to that user's own label, so it only ever touches OUR
+    collections.
     Cosmetic + privacy-neutral, so gate-exempt. Runs in an executor.
 
     Returns the effective dry-run value, so the caller audits what actually governed the writes."""
@@ -865,11 +868,13 @@ def _reconcile_poster_reset(state, *, slug: str, build: str, reset: list[str]) -
         return dry_run
     with state.sessions() as session:
         titles_by_user = _delivered_titles_by_user(session, slug)
+        ledger_titles = _ledger_titles(session, slug)
         users = _users_data(session)
         template = row_template(session, slug, state.secrets)
         other_rows = _other_rows(session, state.secrets, slug)
 
     def reset_for(user: dict, displays: set[str]) -> None:
+        displays |= {title for (user_slug, _library), title in ledger_titles.items() if user_slug == user["slug"]}
         if not displays:
             return
         reset.extend(
