@@ -1288,7 +1288,12 @@ async def regenerate_up_next(collection_id: int, body: RegenerateRequest, reques
             raise HTTPException(status_code=422, detail="Turn on Explore for this row first.")
         if collection.ai_paused:
             raise HTTPException(status_code=409, detail=PAUSED)
-        _audience_person(session, collection, body.user_id)
+        person = _audience_person(session, collection, body.user_id)
+        # Before the AI call: nothing is built for a muted person, so the theme would never be used.
+        if person not in theme_rotation.rotating_users(session, collection):
+            raise HTTPException(
+                status_code=422, detail=f"{person.display_name} muted this row, so it isn't built for them."
+            )
 
     def write() -> dict:
         tools = theme_rotation.authoring_tools(state)
