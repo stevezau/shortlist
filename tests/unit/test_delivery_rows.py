@@ -441,14 +441,6 @@ class TestDeliverRows:
         plex.delete_owned_collection.assert_not_called()
         assert diff.deleted == []
 
-    def test_no_stale_row_means_nothing_is_deleted(self, engine_config: EngineConfig, movies, shows):
-        plex = self._plex(movies, shows)
-
-        diff, _ = deliver_rows(plex, make_profile(), picks(), engine_config)
-
-        plex.delete_owned_collection.assert_not_called()
-        assert diff.deleted == []
-
     def test_updates_existing_collection_found_by_label_not_title(self, engine_config: EngineConfig, movies, shows):
         plex = self._plex(movies, shows)
         profile = make_profile()
@@ -650,10 +642,13 @@ class TestDeliverRows:
         existing = self._existing_with_stale(profile, 0)  # empty: nothing to lose by rebuilding
         existing.items.return_value = []
         existing.childCount = 0  # and Plex AGREES it is empty — an empty read alone is not enough
+        existing.ratingKey = 555
+        plex.create_collection.return_value = MagicMock(ratingKey=6001)
         plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []
         plex.set_items.side_effect = CollectionRejectedItems("(400) bad_request; .../collections/9/items")
+        breakdown: list[dict] = []
 
-        diff, stored = deliver_rows(plex, profile, picks(), engine_config)
+        _, stored = deliver_rows(plex, profile, picks(), engine_config, breakdown=breakdown)
 
         plex.delete_owned_collection.assert_called_once()
         assert plex.delete_owned_collection.call_args.args[0] is existing
@@ -667,7 +662,7 @@ class TestDeliverRows:
         assert plex.fetch_items.call_args.args[0] == [1001, 1002]
         assert stored == "Shortlist_sarah"
         # The ledger's handle must follow the NEW collection, or the next run addresses the deleted one.
-        assert diff.rating_key is not None
+        assert breakdown[0]["rating_key"] == 6001
 
     def test_an_in_place_update_does_not_report_a_title_plex_dropped(self, engine_config, movies, shows):
         """plex-safety rule 10, update path. Movie 2 was deleted from Plex after it was picked, so the batch
@@ -732,6 +727,7 @@ class TestDeliverRows:
         plex = self._plex(movies, shows)
         profile = make_profile()
         existing = self._existing_with_stale(profile, 2)
+        existing.childCount = 0  # so the items read is the only thing standing between this row and a delete
         plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []
         plex.set_items.side_effect = CollectionRejectedItems("(400) bad_request; .../collections/9/items")
 
@@ -739,14 +735,25 @@ class TestDeliverRows:
             deliver_rows(plex, profile, picks(), engine_config)
         plex.delete_owned_collection.assert_not_called()
 
-    def test_a_non_400_failure_is_never_swallowed(self, engine_config, movies, shows):
-        """Anchored on the leading token, not `"400" in`: plexapi puts the collection's own ratingKey
-        in the message, so a substring test matches keys like 1400 or 40053. That exact mistake
-        swallowed 500s and 401s in `rename_or_keep`."""
+    def test_a_row_with_an_unreadable_item_count_is_never_deleted(self, engine_config, movies, shows):
+        """plexapi gives NaN for a `childCount` it cannot parse. That is not "empty", so it must not delete."""
         plex = self._plex(movies, shows)
         profile = make_profile()
         existing = self._existing_with_stale(profile, 0)
-        existing.items.return_value = []
+        existing.childCount = float("nan")
+        plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []
+        plex.set_items.side_effect = CollectionRejectedItems("(400) bad_request; .../collections/9/items")
+
+        with pytest.raises(CollectionRejectedItems):
+            deliver_rows(plex, profile, picks(), engine_config)
+        plex.delete_owned_collection.assert_not_called()
+
+    def test_a_failure_other_than_refused_items_is_never_swallowed(self, engine_config, movies, shows):
+        """Only `CollectionRejectedItems` may rebuild a row. An outage on an empty row must surface."""
+        plex = self._plex(movies, shows)
+        profile = make_profile()
+        existing = self._existing_with_stale(profile, 0)
+        existing.childCount = 0  # empty by both reads, so only the exception type protects it
         plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []
         plex.set_items.side_effect = RuntimeError("(500) internal; http://pms/library/collections/1400/items")
 
@@ -1007,13 +1014,14 @@ class TestDeliverRows:
         """The sweep has already removed it, so delivery must build a NEW row rather than edit
         the old one. Plex fixes a collection's subtype at creation and never revises it: swapping
         the items would leave the row unhidable and still visible to everyone."""
+        profile = make_profile()
         mistyped = MagicMock()
-        mistyped.title = "✨ Picked for You"
+        mistyped.title = "✨ Movies Picked for You" + row_marker(profile.plex_account_id)
         plex = self._plex(movies, shows)
         plex.find_owned_collections.side_effect = lambda section, label: [mistyped] if section is movies else []
         plex.matches_section.side_effect = lambda collection, section: collection is not mistyped
 
-        diff, stored = deliver_rows(plex, make_profile(), picks(), engine_config)
+        diff, stored = deliver_rows(plex, profile, picks(), engine_config)
 
         plex.set_items.assert_not_called()  # never patched in place
         plex.create_collection.assert_called_once()
@@ -1024,14 +1032,46 @@ class TestDeliverRows:
         # approving a dry run that twice as many rows would be destroyed as actually would.
         assert diff.deleted == []
 
+    @pytest.mark.parametrize(
+        ("title", "delivered_key", "sole_row"),
+        [("Wanted", None, False), ("Renamed", 555, False), ("Renamed", None, True)],
+        ids=["by title", "by ledger key", "as the sole row"],
+    )
+    def test_a_match_of_the_wrong_type_is_dropped(self, movies, shows, title, delivered_key, sole_row):
+        plex = self._plex(movies, shows)
+        plex.matches_section.return_value = False
+        marker = row_marker(1)
+        candidate = MagicMock(title=title + marker, ratingKey=555)
+
+        found = delivery._find_this_rows_collection(
+            plex,
+            movies,
+            [candidate],
+            "Wanted" + marker,
+            marker,
+            delivered_key=delivered_key,
+            sole_row=sole_row,
+            who="alex",
+        )
+
+        assert found is None
+        plex.matches_section.assert_called_once_with(candidate, movies)
+
     def test_a_single_pick_still_gets_a_row_rather_than_deleting_it(self, engine_config: EngineConfig, movies, shows):
         """Deleting an existing row because a library earned only one pick tonight would be a
         destructive answer to a cosmetic problem."""
         plex = self._plex(movies, shows)
+        profile = make_profile()
+        existing = self._existing_with_stale(profile, 1)
+        stale = existing.items.return_value
+        plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []
+        alive = MagicMock(ratingKey=1001)
+        plex.fetch_items.return_value = ([alive], [])
 
-        diff, _ = deliver_rows(plex, make_profile(), picks(1), engine_config)
+        diff, _ = deliver_rows(plex, profile, picks(1), engine_config)
 
-        plex.create_collection.assert_called_once()
+        plex.set_items.assert_called_once_with(existing, stale, [alive], [1001])
+        plex.create_collection.assert_not_called()
         plex.delete_owned_collection.assert_not_called()
         assert diff.added == ["Movie 1"]
 
