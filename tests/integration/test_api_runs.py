@@ -77,7 +77,7 @@ PICK_KEYS = {
 TRACE_KEYS = {"username", "display_name", "status", "error", "reason", "trace", "breakdown", "requests"}
 TRACE_REQUEST_KEYS = {"status", "detail", "arr_slug", "excluded"}
 RUN_LOG_KEYS = {"seq", "ts", "run_id", "user", "stage", "counts", "reason", "level"}
-RUNS_SUMMARY_KEYS = {"total", "ok", "error", "last_finished", "last_status"}
+RUNS_SUMMARY_KEYS = {"total", "ok", "error", "last_finished", "last_status", "warned", "newest_warned"}
 
 
 class TestRunsApi:
@@ -594,6 +594,37 @@ class TestRunsApi:
         assert summary["ok"] == 2
         assert summary["error"] == 1
         assert summary["last_status"] == "error"  # the newest run
+        assert summary["warned"] == 0
+        assert summary["newest_warned"] is None
+
+    def test_runs_summary_counts_every_run_that_finished_with_a_privacy_warning(self, client: TestClient):
+        from shortlist.server.db.models import Run
+
+        flagged = {"unhideable_rows": {"kid": [5]}}
+        with client.app.state.sessions() as session:
+            session.add_all(
+                [
+                    Run(id=1, trigger="manual", status="ok", stats=flagged),
+                    Run(
+                        id=2,
+                        trigger="manual",
+                        status="ok",
+                        stats={"unhideable_rows": {}, "privacy_write_failed": ["mo"]},
+                    ),
+                    Run(
+                        id=3, trigger="manual", status="ok", stats={"unhideable_rows": {}, "privacy_left_alone": ["al"]}
+                    ),
+                    Run(id=4, trigger="manual", status="ok", dry_run=True, stats=flagged),
+                    Run(id=5, trigger="manual", status="error", stats=flagged),
+                ]
+            )
+            session.commit()
+
+        summary = client.get("/api/runs/summary").json()
+
+        assert summary["warned"] == 2
+        assert summary["newest_warned"]["id"] == 2
+        assert summary["newest_warned"]["privacy"]["write_failed"] == ["mo"]
 
     def test_a_dry_runs_picks_are_served_from_the_trace_and_never_stored_as_picks(self, client: TestClient):
         """ "Try it" on an AI row is a dry run, which writes no PickRow (carry-forward reads those) and so
