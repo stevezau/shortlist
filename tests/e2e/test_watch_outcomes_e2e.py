@@ -173,17 +173,14 @@ class TestTheRealSyncStampsTheRightColumn:
         assert job["status"] == "done", job
 
     def _pick(self, app: ShortlistApp, uid: int, tmdb_id: int, media_type: str, title: str, *, rating_key: int) -> None:
-        """Declare one title in the same confirmed delivery from two days ago.
+        """Add one title's pick from two days ago; `_deliver` then declares the delivery that holds it.
 
-        The independent delivery record establishes membership; the run is only diagnostic history.
-        Reusing one run and collection key per library keeps every seeded title in that delivery.
+        Reusing one run per test and one collection key per library keeps every seeded title in that delivery.
         """
         from sqlalchemy.orm import Session
 
         from shortlist.server.db.models import Delivery, PickRow, Run, User
         from shortlist.server.db.session import make_engine
-        from shortlist.server.services.watch_events import RowMembership
-        from tests.watch_fixtures import personal_delivery
 
         delivered = datetime.now(UTC) - timedelta(days=2)
         library = "2" if media_type == "show" else "1"
@@ -223,10 +220,30 @@ class TestTheRealSyncStampsTheRightColumn:
                         created_at=delivered,
                     )
                 )
+                session.commit()
+        finally:
+            engine.dispose()
+
+    def _deliver(self, app: ShortlistApp, uid: int, library: str, titles: set[tuple[int, str]]) -> None:
+        """Declare the confirmed delivery of one library's picks, once, after all of them are added.
+
+        The independent delivery record establishes membership; the run is only diagnostic history.
+        """
+        from sqlalchemy.orm import Session
+
+        from shortlist.server.db.models import Run, User
+        from shortlist.server.db.session import make_engine
+        from shortlist.server.services.watch_events import RowMembership
+        from tests.watch_fixtures import personal_delivery
+
+        engine = make_engine(app.config_dir)
+        try:
+            with Session(engine) as session:
+                run = session.query(Run).order_by(Run.id.desc()).first()
                 personal_delivery(session, run.id, user_id=uid, library=library)
-                assert RowMembership(session).visible_rows(user, {(tmdb_id, media_type)}, datetime.now(UTC)) == [
-                    "picked"
-                ]
+                user = session.get(User, uid)
+                for title in titles:
+                    assert RowMembership(session).visible_rows(user, {title}, datetime.now(UTC)) == ["picked"]
                 session.commit()
         finally:
             engine.dispose()
@@ -252,6 +269,7 @@ class TestTheRealSyncStampsTheRightColumn:
             uid = con.execute("SELECT id FROM users WHERE username = 'sarah'").fetchone()[0]
         self._pick(app, uid, 7001, "show", "Seen out", rating_key=301)
         self._pick(app, uid, 7002, "show", "Two episodes in", rating_key=302)
+        self._deliver(app, uid, "2", {(7001, "show"), (7002, "show")})
 
         self._sync(app)
 
@@ -271,6 +289,7 @@ class TestTheRealSyncStampsTheRightColumn:
         with closing(sqlite3.connect(app.config_dir / "shortlist.db")) as con, con:
             uid = con.execute("SELECT id FROM users WHERE username = 'sarah'").fetchone()[0]
         self._pick(app, uid, 9001, "movie", "A film", rating_key=101)
+        self._deliver(app, uid, "1", {(9001, "movie")})
 
         self._sync(app)
 

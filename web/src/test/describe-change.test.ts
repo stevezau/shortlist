@@ -437,6 +437,14 @@ const EXAMPLES: {
     change: "2 rows put back",
   },
   {
+    scope: "run.promote_after_restart",
+    source: "jobs.py:_run_promote",
+    event: event("run.promote_after_restart", { users: ["jess"], restored: 2, dry_run: false }),
+    who: "jess",
+    what: "Shown after a restart",
+    change: "2 rows shown",
+  },
+  {
     scope: "uninstall.user",
     source: "api/system.py:uninstall (restored)",
     event: event(

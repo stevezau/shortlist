@@ -156,6 +156,7 @@ OPUS_SAFETY_PATHS = (
     "shortlist/engine/indexes.py",
     "shortlist/engine/run_inputs.py",
     "shortlist/engine/shelf_order.py",
+    # rows.py and the modules split out of it.
     "shortlist/engine/rows.py",
     "shortlist/engine/row_settings.py",
     "shortlist/engine/row_watched.py",

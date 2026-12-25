@@ -29,7 +29,7 @@ from shortlist.server.db.models import (
     User,
     WatchSession,
 )
-from shortlist.server.services import pick_outcomes, report_service, run_persistence
+from shortlist.server.services import pick_outcomes, report_service
 from shortlist.server.services.pick_outcomes import FINISHED_PERCENT, reconcile_watched
 from shortlist.server.services.report_service import resolve_outcomes
 from shortlist.server.services.watch_events import RowMembership, played, shared_credits, tmdb_by_rating_key
@@ -507,9 +507,9 @@ class TestTheExpensiveMapsAreBuiltOnce:
             calls["scan"] += 1
             return real_scan(*a, **k)
 
-        for mod in (watch_events, run_persistence, pick_outcomes):
-            monkeypatch.setattr(mod, "tmdb_by_rating_key", counted_map, raising=False)
-            monkeypatch.setattr(mod, "scan_plays", counted_scan, raising=False)
+        for mod in (watch_events, pick_outcomes):
+            monkeypatch.setattr(mod, "tmdb_by_rating_key", counted_map)
+            monkeypatch.setattr(mod, "scan_plays", counted_scan)
 
         a_pick_so_the_rating_key_resolves(world)
         watch_session(world, 99, started=NOW - timedelta(hours=3), offset=1_800_000)
