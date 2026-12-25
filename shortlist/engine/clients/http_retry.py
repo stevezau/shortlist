@@ -100,18 +100,6 @@ def redact(text: str) -> str:
 MAX_ERROR_TEXT = 200  # an error message lands in the UI and in `events`; a whole proxy page does not belong there
 
 
-def failure_reason(exc: BaseException) -> str:
-    """An exception for a log line: its type and HTTP status, never its message.
-
-    plexapi builds its error text from the request URL and the response body, and a URL can carry
-    `X-Plex-Token` (rule 9). The status is the leading `(409)` of that text, or the response's own.
-    """
-    status = getattr(getattr(exc, "response", None), "status_code", None)
-    if status is None and (match := re.match(r"\((\d{3})\)", str(exc))):
-        status = match.group(1)
-    return f"{type(exc).__name__}, HTTP {status}" if status else type(exc).__name__
-
-
 def error_text(response: httpx.Response) -> str:
     """A server's own message from an error body, redacted and then cut to ``MAX_ERROR_TEXT``.
 

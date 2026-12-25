@@ -15,17 +15,17 @@ from plexapi.collection import Collection
 from plexapi.library import LibrarySection
 
 from shortlist.engine import placeholders
-from shortlist.engine.clients.http_retry import failure_reason
 from shortlist.engine.clients.plex_pms import (
     CollectionRejectedItems,
     PlexClient,
     create_or_remove_stray,
+    failure_summary,
     is_smart,
-    log_title,
+    section_kind,
     smart_row_sort,
 )
 from shortlist.engine.clients.poster import PosterArtist
-from shortlist.engine.marker import MARKER_LENGTH, has_marker, marker_account, row_marker, strip_marker
+from shortlist.engine.marker import MARKER_LENGTH, has_marker, log_title, marker_account, row_marker, strip_marker
 from shortlist.engine.models import (
     LABEL_PREFIX,
     PLEX_SORTS,
@@ -302,7 +302,7 @@ def _rebuild_under_name(
     try:
         stored, collection, vanished = _create_labelled_collection(row)
     except Exception as exc:
-        reason = failure_reason(exc)
+        reason = failure_summary(exc)
         logger.debug("{}: rebuilding '{}' failed ({})", row.profile.username, row.display, reason)
         if on_failure is not None:
             on_failure(reason)
@@ -695,10 +695,6 @@ def _allowed_media(media: str) -> set[MediaType]:
     if media == "both":
         return {MediaType.MOVIE, MediaType.SHOW}
     return {MediaType(media)}
-
-
-def section_kind(section: LibrarySection) -> MediaType:
-    return MediaType.MOVIE if section.type == "movie" else MediaType.SHOW
 
 
 def sections_for_keys(sections: list, library_keys: Iterable[str | int]) -> list:
@@ -1494,9 +1490,14 @@ def _create_labelled_collection(row: _RowWrite) -> tuple[str, object, list[int]]
         # `_apply_shortlist_label` guards against cannot apply here (nothing to drop). That guard
         # still stands for EXISTING rows, which is where the hazard lives.
         stored = plex.stored_label(collection, label, extra=LABEL_PREFIX, **_group_label_kwargs(profile))
-    except Exception:
+    except Exception as error:
         # An unlabelled row must not be allowed to outlive this call.
-        logger.error("{}: could not label the new row in '{}' — removing it", profile.username, section.title)
+        logger.error(
+            "{}: could not label the new row in '{}' ({}) — removing it",
+            profile.username,
+            section.title,
+            failure_summary(error),
+        )
         try:
             collection.delete()
         except Exception as exc:
@@ -1509,7 +1510,7 @@ def _create_labelled_collection(row: _RowWrite) -> tuple[str, object, list[int]]
                 display,
                 getattr(collection, "ratingKey", "?"),
                 section.title,
-                failure_reason(exc),
+                failure_summary(exc),
             )
         raise
     # Normally a FREE no-op now: the label went on in the create write above, so this sees it in the
@@ -1671,7 +1672,7 @@ def _delete_strays(
             try:
                 plex.delete_owned_collection(other, LABEL_PREFIX)
             except Exception as exc:
-                # Rule 9: `failure_reason` keeps the message, which can carry a tokened URL, out of the log.
+                # Rule 9: `failure_summary` keeps the message, which can carry a tokened URL, out of the log.
                 logger.warning(
                     "{}: could not delete a duplicate of '{}' in '{}' (ratingKey {}, {}). The row is still "
                     "labelled, so it stays hidden from everyone else; the next run tries again.",
@@ -1679,7 +1680,7 @@ def _delete_strays(
                     log_title(strip_marker(title)),
                     getattr(section, "title", "?"),
                     _rating_key(other),
-                    failure_reason(exc),
+                    failure_summary(exc),
                 )
                 continue
         audit.append(strip_marker(other.title))

@@ -36,7 +36,8 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.delivery import FREED_NAME_HELPER_KEY, row_marker
+from shortlist.engine.delivery import FREED_NAME_HELPER_KEY
+from shortlist.engine.marker import row_marker
 from shortlist.engine.models import LABEL_PREFIX
 from shortlist.server.db.models import Job, WatchStateSnapshot
 from shortlist.server.safe_mode import force_dry_run

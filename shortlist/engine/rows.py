@@ -29,7 +29,7 @@ from shortlist.engine import requests as requests_mod
 from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.mdblist import MdbListRateLimitError
-from shortlist.engine.clients.plex_pms import retry_idempotent
+from shortlist.engine.clients.plex_pms import UNDATED, is_undated, retry_idempotent
 from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.delivery import (
     RowDeliveryRetry,
@@ -453,8 +453,6 @@ def _prefer_watched(
     return [replace(p, rank=i + 1) for i, p in enumerate(kept)]
 
 
-#: What Plex stands in for a title it has no watch date for (`plex_pms` substitutes the epoch).
-_UNDATED_BEFORE = datetime(1971, 1, 1, tzinfo=UTC)
 #: How many finished titles a rewatch row carries per library slot: the row itself, the spares a
 #: refresh night swaps in (it may not reuse what it carried), and room for a carried pick to leave.
 _REWATCH_SPARES_PER_SLOT = 3
@@ -491,7 +489,7 @@ def _finished_titles(policy: RowPolicy) -> dict[tuple[int, MediaType], _Finished
             continue
         rating = item.user_rating if use_ratings and item.is_human_rating else None
         disliked = rating is not None and ratings.threshold is not None and rating <= ratings.threshold
-        watched_at = _utc(item.watched_at) or _UNDATED_BEFORE
+        watched_at = _utc(item.watched_at) or UNDATED
         seen = out.get((tid, item.media_type))
         if seen is None:
             out[(tid, item.media_type)] = _Finished(item.title, item.year, watched_at, rating, disliked)
@@ -547,7 +545,7 @@ def _rewatch_reason(f: _Finished, taste: bool) -> str:
         return f"You rated it {f.rating / 2:g} stars"
     if taste:
         return "Close to what you've been watching lately"
-    if f.last_watched < _UNDATED_BEFORE:
+    if is_undated(f.last_watched):
         return "You've watched this before"
     return f"Last watched {f.last_watched:%B %Y}"
 
@@ -1830,7 +1828,7 @@ def _record_history_trace(
 
     def days_ago(seed: Seed) -> int | None:
         last = _utc(last_watched.get((seed.title, seed.media_type)))
-        if run_moment is None or last is None or last.year <= 1970:
+        if run_moment is None or last is None or is_undated(last):
             return None
         return max(0, (run_moment - last).days)
 
