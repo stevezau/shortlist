@@ -4,7 +4,7 @@ A coded owner's rows carry `shortlistgroup_<bit>_<value>` for each of 7 bits. An
 differs in at least one bit, so excluding the OPPOSITE of each of its own bits hides every foreign coded row
 and never its own. The person label is added back only where those excludes cannot hide a row.
 
-Filters are judged with the independent evaluators in `test_privacy_filter_semantics.py`, never with the parser
+Filters are judged with the independent evaluators in `privacy_support.py`, never with the parser
 under test.
 """
 
@@ -30,32 +30,24 @@ from shortlist.engine.privacy import (
     is_group_label,
     row_group_labels,
     rows_hidden,
-    sync_user_restrictions,
     unenforced_excludes,
     verified_row_groups,
 )
-from tests.conftest import MemorySnapshotStore, make_profile, plextv_user
+from tests.conftest import make_profile, plextv_user
 from tests.strategies import filter_string
-from tests.unit.test_privacy_filter_semantics import (
-    MODELS,
-    _conditions,
+from tests.unit.privacy_support import (
+    coded_row,
+    codes,
+    hidden_everywhere,
+    read_conditions,
+    sync_account,
+    titlecase,
     visible_left_to_right,
     visible_or_binds_tighter,
 )
 
-codes = st.integers(0, 2**GROUP_BITS - 1)
 ALL_GROUP_LABELS = sorted({f"{GROUP_LABEL_PREFIX}_{bit}_{value}" for bit in range(GROUP_BITS) for value in (0, 1)})
 FIELDS = ("filterMovies", "filterTelevision")
-
-
-def _titlecase(label: str) -> str:
-    """How Plex stores a label."""
-    return label[:1].upper() + label[1:]
-
-
-def _hidden(raw: str, labels: set[str]) -> bool:
-    item = {"label": set(labels)}
-    return all(model(raw, item) is False for model in MODELS)
 
 
 class TestTheCode:
@@ -80,7 +72,7 @@ class TestTheCode:
         row = list(row_group_labels(c))
         assert len(row) == GROUP_BITS
         assert complete_code(row) == c
-        assert complete_code([_titlecase(label) for label in row]) == c, "Plex title-cases what it stores"
+        assert complete_code([titlecase(label) for label in row]) == c, "Plex title-cases what it stores"
         assert complete_code([*row, "Shortlist_sam", "Shortlist"]) == c, "other labels are not part of the code"
         assert complete_code(row[:bit] + row[bit + 1 :]) is None
         assert complete_code([*row, group_excludes(c) and sorted(group_excludes(c))[bit]]) is None
@@ -115,15 +107,15 @@ class TestRowsHidden:
     )
     def test_rows_hidden_matches_the_fake_pms_evaluator(self, raw, sep, excluded, row, case):
         filt = f"{raw}{sep if raw else ''}label!={','.join(sorted(excluded))}" if excluded else raw
-        stored = {_titlecase(x) if case == "title" else x for x in row}
+        stored = {titlecase(x) if case == "title" else x for x in row}
         enforced = enforced_excludes(filt)
         hidden = rows_hidden([frozenset(x.lower() for x in stored)], enforced)
         if hidden:
-            assert _hidden(filt, stored), f"rows_hidden said hidden, a real PMS shows it: {filt!r} {stored}"
+            assert hidden_everywhere(filt, stored), f"rows_hidden said hidden, a real PMS shows it: {filt!r} {stored}"
         if not raw:
             # With nothing but the exclude clause, hidden is exactly "carries an excluded label".
             assert hidden is (bool(excluded & {x.lower() for x in stored}))
-            assert hidden is _hidden(filt, stored)
+            assert hidden is hidden_everywhere(filt, stored)
 
     def test_visible_collection_keys_lists_what_the_account_sees(self):
         pms = PlexClient.__new__(PlexClient)
@@ -134,31 +126,6 @@ class TestRowsHidden:
             else [SimpleNamespace(ratingKey=7)]
         )
         assert pms.visible_collection_keys() == {5, 6, 7}
-
-
-def _sync(raw: str, *, code, row_groups, stored, own_label=None, raw_tv=None, **kw):
-    plextv = MagicMock()
-    user = plextv_user(1, "me", filters={"filterMovies": raw, "filterTelevision": raw if raw_tv is None else raw_tv})
-    plextv.current_user.return_value = user
-    result = sync_user_restrictions(
-        plextv,
-        make_profile("me", account_id=1),
-        user,
-        stored,
-        MemorySnapshotStore(),
-        own_label=own_label,
-        group_code=code,
-        row_groups=row_groups,
-        **kw,
-    )
-    out = dict(user.filters)
-    if plextv.update_user_filters.called:
-        out.update(plextv.update_user_filters.call_args.args[1])
-    return out, result
-
-
-def _row(code):
-    return frozenset(label.lower() for label in row_group_labels(code))
 
 
 @st.composite
@@ -201,15 +168,15 @@ class TestTheMerge:
         raw, code, people, damaged = case
         stored = {name: f"Shortlist_{name}" for name in people}
         row_groups = {f"shortlist_{name}": rows for name, rows in people.items()}
-        out, _ = _sync(raw, code=code, row_groups=row_groups, stored=stored)
+        out, _ = sync_account(raw, code=code, row_groups=row_groups, stored=stored)
         pool = sorted(
-            {v for _s, _f, _o, values in _conditions(raw) for v in values if not v.startswith("shortlist")} | {"zz"}
+            {v for _s, _f, _o, values in read_conditions(raw) for v in values if not v.startswith("shortlist")} | {"zz"}
         )
         for field in FIELDS:
             for name, rows in people.items():
                 for groups in rows or [frozenset()]:
-                    row = {f"Shortlist_{name}", "Shortlist", *(_titlecase(g) for g in groups)}
-                    assert _hidden(out[field], row), (raw, code, name, groups, out[field])
+                    row = {f"Shortlist_{name}", "Shortlist", *(titlecase(g) for g in groups)}
+                    assert hidden_everywhere(out[field], row), (raw, code, name, groups, out[field])
             assert unenforced_excludes(out[field], group_excludes(code)) == set()
             for subset in () if damaged else ([], pool[:1], pool[:2], pool):
                 item = {"label": set(subset)}
@@ -217,23 +184,37 @@ class TestTheMerge:
                     assert model(out[field], item) is model(raw, item), (raw, out[field], subset)
 
     def test_a_covered_person_label_is_never_added_and_never_removed_by_the_merge(self):
-        ann, bob = _row(9), frozenset()
+        ann, bob = coded_row(9), frozenset()
         enforced_filter = "label!=" + ",".join(sorted(group_excludes(5)))
         stored = {"ann": "Shortlist_ann", "bob": "Shortlist_bob"}
         groups = {"shortlist_ann": [ann], "shortlist_bob": [bob]}
 
-        out, _ = _sync(enforced_filter, code=5, row_groups=groups, stored=stored)
+        out, _ = sync_account(enforced_filter, code=5, row_groups=groups, stored=stored)
         assert "Shortlist_ann" not in out["filterMovies"], "never added"
         assert "Shortlist_bob" in out["filterMovies"]
 
-        out, _ = _sync(enforced_filter + ",Shortlist_ann", code=5, row_groups=groups, stored=stored)
+        out, _ = sync_account(enforced_filter + ",Shortlist_ann", code=5, row_groups=groups, stored=stored)
         assert "Shortlist_ann" in out["filterMovies"], "never removed"
+
+    def test_the_write_and_its_credit_start_from_the_second_read(self):
+        """The roster copy enforces the group excludes that would cover ann; by the time of the write the owner's
+        edit has replaced them, so her person label has to go on and nothing of the older copy survives."""
+        enforced_filter = "label!=" + ",".join(sorted(group_excludes(5)))
+        stored = {"ann": "Shortlist_ann", "bob": "Shortlist_bob"}
+        groups = {"shortlist_ann": [coded_row(9)], "shortlist_bob": [frozenset()]}
+
+        out, diff = sync_account(enforced_filter, code=5, row_groups=groups, stored=stored, reread="contentRating=G")
+
+        for field in FIELDS:
+            assert diff[field][0] == "contentRating=G"
+            assert out[field].startswith("contentRating=G&")
+            assert unenforced_excludes(out[field], {"Shortlist_ann", "Shortlist_bob", *group_excludes(5)}) == set()
 
     def test_group_excludes_added_in_this_write_never_justify_leaving_a_person_out(self):
         stored = {"ann": "Shortlist_ann", "bob": "Shortlist_bob"}
-        groups = {"shortlist_ann": [_row(9)], "shortlist_bob": [_row(12)]}
+        groups = {"shortlist_ann": [coded_row(9)], "shortlist_bob": [coded_row(12)]}
 
-        out, _ = _sync("", code=5, row_groups=groups, stored=stored)
+        out, _ = sync_account("", code=5, row_groups=groups, stored=stored)
 
         for field in FIELDS:
             assert not unenforced_excludes(out[field], {"Shortlist_ann", "Shortlist_bob", *group_excludes(5)})
@@ -241,27 +222,27 @@ class TestTheMerge:
     def test_a_row_with_a_partial_or_wrong_code_keeps_its_person_label(self):
         enforced_filter = "label!=" + ",".join(sorted(group_excludes(5)))
         stored = {"ann": "Shortlist_ann", "bob": "Shortlist_bob"}
-        missing_the_differing_bits = frozenset(_row(9) - group_excludes(5))
-        groups = {"shortlist_ann": [missing_the_differing_bits], "shortlist_bob": [_row(5)]}
+        missing_the_differing_bits = frozenset(coded_row(9) - group_excludes(5))
+        groups = {"shortlist_ann": [missing_the_differing_bits], "shortlist_bob": [coded_row(5)]}
 
-        out, _ = _sync(enforced_filter, code=5, row_groups=groups, stored=stored)
+        out, _ = sync_account(enforced_filter, code=5, row_groups=groups, stored=stored)
 
         assert "Shortlist_ann" in out["filterMovies"]
         assert "Shortlist_bob" in out["filterMovies"], "a row carrying this account's own code is not hidden by it"
 
     def test_a_person_with_one_covered_and_one_uncovered_row_keeps_the_person_label(self):
         enforced_filter = "label!=" + ",".join(sorted(group_excludes(5)))
-        groups = {"shortlist_ann": [_row(9), frozenset()]}
+        groups = {"shortlist_ann": [coded_row(9), frozenset()]}
 
-        out, _ = _sync(enforced_filter, code=5, row_groups=groups, stored={"ann": "Shortlist_ann"})
+        out, _ = sync_account(enforced_filter, code=5, row_groups=groups, stored={"ann": "Shortlist_ann"})
 
         assert "Shortlist_ann" in out["filterMovies"]
 
     def test_group_labels_behind_a_pipe_are_lifted_like_person_labels(self):
         behind_pipe = f"contentRating=G|label!={sorted(group_excludes(5))[0]}"
-        groups = {"shortlist_ann": [_row(9)]}
+        groups = {"shortlist_ann": [coded_row(9)]}
 
-        out, _ = _sync(behind_pipe, code=5, row_groups=groups, stored={"ann": "Shortlist_ann"})
+        out, _ = sync_account(behind_pipe, code=5, row_groups=groups, stored={"ann": "Shortlist_ann"})
 
         for field in FIELDS:
             assert not unenforced_excludes(out[field], group_excludes(5))
@@ -269,10 +250,10 @@ class TestTheMerge:
             assert "Shortlist_ann" in out[field], "a pipe-joined exclude is not enforced, so it earns no credit"
 
     def test_a_codeless_account_gets_the_pair_and_a_newly_coded_one_loses_its_own_bit_zero(self):
-        out, _ = _sync("", code=None, row_groups={}, stored={})
+        out, _ = sync_account("", code=None, row_groups={}, stored={})
         assert out["filterMovies"] == "label!=shortlistgroup_0_0,shortlistgroup_0_1"
 
-        coded = _sync(out["filterMovies"], code=6, row_groups={}, stored={})[0]["filterMovies"]
+        coded = sync_account(out["filterMovies"], code=6, row_groups={}, stored={})[0]["filterMovies"]
         assert not coded.lower().count("shortlistgroup_0_0"), "bit 0 of code 6 is 0, so its own row carries 0_0"
         assert not unenforced_excludes(coded, group_excludes(6))
 
@@ -280,10 +261,12 @@ class TestTheMerge:
         pair = "label!=shortlistgroup_0_0,shortlistgroup_0_1"
         only_bit_zero = frozenset({"shortlistgroup_0_0"})
 
-        out, _ = _sync(pair, code=6, row_groups={"shortlist_ann": [only_bit_zero]}, stored={"ann": "Shortlist_ann"})
+        out, _ = sync_account(
+            pair, code=6, row_groups={"shortlist_ann": [only_bit_zero]}, stored={"ann": "Shortlist_ann"}
+        )
 
         assert "Shortlist_ann" in out["filterMovies"]
-        assert _hidden(out["filterMovies"], {"Shortlist_ann", "Shortlistgroup_0_0"})
+        assert hidden_everywhere(out["filterMovies"], {"Shortlist_ann", "Shortlistgroup_0_0"})
 
     def test_left_alone_clears_group_excludes_too(self):
         plextv = MagicMock()
@@ -299,15 +282,15 @@ class TestTheMerge:
         stored = {"pop": "Shortlist__shared_popular"}
         kwargs = {"stored": stored, "shared_labels": {"shortlist__shared_popular": {99}}}
 
-        legacy, _ = _sync("", code=None, row_groups=None, **kwargs)
-        grouped, _ = _sync("", code=5, row_groups={}, **kwargs)
+        legacy, _ = sync_account("", code=None, row_groups=None, **kwargs)
+        grouped, _ = sync_account("", code=5, row_groups={}, **kwargs)
 
         assert "Shortlist__shared_popular" in legacy["filterMovies"]
         assert "Shortlist__shared_popular" in grouped["filterMovies"]
 
     def test_a_departed_slug_matching_a_group_suffix_never_prunes_a_group_exclude(self):
         # `shortlistgroup_3_0` read as a person label yields the slug `roup_3_0`.
-        out, _ = _sync(
+        out, _ = sync_account(
             "label!=shortlistgroup_3_0",
             code=8,
             row_groups={},
@@ -324,7 +307,7 @@ class TestTheMerge:
         from shortlist.engine.privacy import desired_excludes, plan_share_filter
 
         stored = {name: f"Shortlist_{name}" for name in names}
-        out, _ = _sync(raw, code=None, row_groups=None, stored=stored)
+        out, _ = sync_account(raw, code=None, row_groups=None, stored=stored)
         for field in FIELDS:
             assert out[field] == plan_share_filter(
                 raw, desired_excludes(None, stored, account_id=1), own_row_label=None, show=False

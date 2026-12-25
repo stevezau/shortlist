@@ -21,13 +21,14 @@ Stored is not enforced, and the separators are why (#116, measured 2026-09-13 �
 `contentRating!=R|label!=shortlist_x` hides nothing of ours (a collection has no rating, so the first
 half is true for it) and switches the owner's own rating exclude off too. Our excludes therefore live
 only where no `|` joins them or anything after them: that position is ANDed with the whole filter
-under every grouping the recording allows.
+however Plex groups the two (see `_allow_groups` for how it was later measured to).
 """
 
 from __future__ import annotations
 
+import contextlib
 import re
-from collections.abc import Iterable, Mapping, Sequence, Set
+from collections.abc import Callable, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
@@ -173,6 +174,8 @@ def parse_filter(raw: str) -> list[FilterCondition]:
         FilterParseError: If any condition has no operator, or if a parsed field still contains a
             separator — either means a form we cannot faithfully represent, and rewriting one of
             those is how a filter gets corrupted rather than merged.
+        AmbiguousFilterError: The separator left in a field is a literal `&` inside a label, which Plex
+            itself cannot read; that costs one account a report, not everyone their promotion.
     """
     if not raw:
         return []
@@ -182,7 +185,10 @@ def parse_filter(raw: str) -> list[FilterCondition]:
             head, found, tail = part.partition(op)
             if not found:
                 continue
-            if any(c in head for c in "|&="):
+            if "&" in head:
+                # Only the `|`-only fallback leaves a `&` here, so some label holds a literal one.
+                raise AmbiguousFilterError("a label has an '&' in it, which Plex can't read in a restriction")
+            if any(c in head for c in "|="):
                 raise FilterParseError(f"unparseable condition {part!r} in filter {raw!r}")
             pieces = _VALUE_SEP.split(tail) if tail else []
             conditions.append(
@@ -205,25 +211,20 @@ def serialize_filter(conditions: list[FilterCondition]) -> str:
     return "".join((c.sep if i else "") + f"{c.field}{c.op}{c.joined_values()}" for i, c in enumerate(conditions))
 
 
-def _house_style(conditions: list[FilterCondition]) -> tuple[str, str]:
-    """The separators this particular filter already uses, so anything we add matches it.
+def _house_value_sep(conditions: list[FilterCondition]) -> str:
+    """The value separator this filter already uses, for a value added to a clause that has none of its own.
 
-    Appending a `|` clause to a filter Plex Web wrote with `&` is precisely what produced the
-    unreadable three-fragment value in issue #77 — plex.tv stores whatever it is handed, so a string
-    mixing both separators is what the next reader (Plex Web) has to cope with, and it cannot.
+    Plex Web writes `%2C`; a plain comma added inside such a filter leaves it in two encodings.
     """
-    condition_sep = "&" if any(c.sep == "&" for c in conditions[1:]) else "|"
     value_seps = [s for c in conditions for s in c.value_seps]
-    value_sep = next((s for s in value_seps if s.casefold() == "%2c"), ",")
-    return condition_sep, value_sep
+    return next((s for s in value_seps if s.casefold() == "%2c"), ",")
 
 
 def _enforced_positions(conditions: list[FilterCondition]) -> list[bool]:
     """Per condition: is it ANDed with the whole filter, i.e. does no `|` join it or anything after it?
 
-    That is the only position a real PMS provably applies an exclude from. The recording rules out `&`
-    binding tighter than `|` and cannot tell strict left-to-right from `|` binding tighter; this
-    position is a top-level AND under both, so nothing here depends on which one Plex uses.
+    That position is a top-level AND under the measured grouping (`_allow_groups`) and under strict
+    left-to-right too. Kept that strict on purpose: a row's privacy then does not rest on one measurement.
     """
     enforced = [False] * len(conditions)
     rest_is_and = True
@@ -362,6 +363,11 @@ def is_ours(value: str, label_prefix: str) -> bool:
     return unquote(value).lower().startswith(f"{label_prefix}_".lower()) or is_group_label(value)
 
 
+def is_shared_label(value: str) -> bool:
+    """A shared row's label, however it was encoded or cased."""
+    return unquote(value).casefold().startswith(SHARED_LABEL_PREFIX.casefold())
+
+
 def _enforced_exclude_values(conditions: list[FilterCondition]) -> list[str]:
     """Every `label!=` value sitting where Plex applies it."""
     return [
@@ -410,9 +416,8 @@ def voids_owner_restriction(raw: str, label_prefix: str) -> bool:
     applying. The pre-#116 merge wrote exactly that onto every account with a restriction of its own,
     and the run reports each account it repairs, because the people on it will see less afterwards.
 
-    Counted only where the `|` touches our clause directly (its own separator, or the one after it when
-    it is first) and the filter holds a condition of the owner's. `A&label!=ours|B` is not counted: under
-    left-to-right grouping it voids nothing, and the recording cannot say Plex groups it otherwise.
+    Counted where a clause of ours shares a `|` group (`_allow_groups`) with a condition of the owner's:
+    `A&label!=ours|B` is A&(ours|B), so B stops applying while A still does.
 
     Args:
         raw: The share filter string.
@@ -427,15 +432,12 @@ def voids_owner_restriction(raw: str, label_prefix: str) -> bool:
     ours_only = [
         _is_exclude(c) and bool(c.values) and all(is_ours(v, label_prefix) for v in c.values) for c in conditions
     ]
-    owner_condition = any(not flag for flag in ours_only)
-    or_joined = any(
-        flag and ((i > 0 and conditions[i].sep == "|") or (i == 0 and len(conditions) > 1 and conditions[1].sep == "|"))
-        for i, flag in enumerate(ours_only)
+    return any(
+        any(ours_only[i] for i in group) and not all(ours_only[i] for i in group) for group in _allow_groups(conditions)
     )
-    return owner_condition and or_joined
 
 
-def _without_values(condition: FilterCondition, drop) -> FilterCondition | None:
+def _without_values(condition: FilterCondition, drop: Callable[[str], bool]) -> FilterCondition | None:
     """`condition` minus every value `drop` matches, keeping each survivor's separators; None if emptied."""
     seps = condition._padded_seps()
     kept = [(value, index) for index, value in enumerate(condition.values) if not drop(value)]
@@ -457,32 +459,27 @@ def _lift_unenforced_labels(
     dropped: one that is not in tonight's wanted set may belong to a live row a failed enumeration
     missed, and removing an exclude is the prune's decision under its own guards.
 
-    Only two edits are made, and both are safe whichever way Plex groups a mixed filter. Our values
-    come out of a clause that also holds the owner's labels (the clause stays where it is). An
-    ours-only clause is dropped when it is FIRST or joined by `|` — for anything not ours such a clause
-    is always true, so dropping it can only restore what the owner's own conditions hid, never show
-    more. An ours-only clause joined by `&` with a `|` after it is left in place: dropping that one
-    would regroup the owner's conditions differently under the two groupings the recording allows.
+    Our values come out of a clause that also holds the owner's labels (the clause stays where it is).
+    An ours-only clause is dropped with `_drop_condition`, which keeps the owner's `|` groups apart:
+    for anything not ours such a clause is always true, so dropping it can only restore what the
+    owner's own conditions hid, never show more.
     """
     enforced = _enforced_positions(conditions)
-    kept: list[FilterCondition] = []
+    lifted = list(conditions)
     carried: list[str] = []
-    changed = False
-    for i, condition in enumerate(conditions):
+    # Backwards, so that dropping a clause leaves the positions still to be visited where they were.
+    for i in reversed(range(len(conditions))):
+        condition = lifted[i]
         mine = [value for value in condition.values if is_ours(value, label_prefix)]
         if enforced[i] or not _is_exclude(condition) or not mine:
-            kept.append(condition)
             continue
-        carried.extend(mine)
+        carried[:0] = mine
         remainder = _without_values(condition, lambda value: is_ours(value, label_prefix))
-        if remainder is not None:
-            kept.append(remainder)
-            changed = True
-        elif i == 0 or condition.sep == "|":
-            changed = True
+        if remainder is None:
+            lifted = _drop_condition(lifted, i)
         else:
-            kept.append(condition)
-    return kept, carried, changed
+            lifted[i] = remainder
+    return lifted, carried, bool(carried)
 
 
 def _place_excludes(conditions: list[FilterCondition], missing: list[str], value_sep: str) -> None:
@@ -537,7 +534,7 @@ def merge_label_excludes(raw: str, labels: set[str], *, label_prefix: str = LABE
         raise AmbiguousFilterError(
             f"{', '.join(repr(unquote(v)) for v in literal)} has an '&' in it, which Plex can't read in a restriction"
         )
-    _, house_value_sep = _house_style(original)
+    house_value_sep = _house_value_sep(original)
     conditions, carried, changed = _lift_unenforced_labels(original, label_prefix)
     wanted: list[str] = []
     for label in [*carried, *sorted(labels)]:
@@ -559,26 +556,40 @@ def merge_label_excludes(raw: str, labels: set[str], *, label_prefix: str = LABE
     return merged
 
 
-def remove_label_excludes(raw: str, labels: set[str]) -> str:
-    """Remove exactly `labels` from ``label!=`` conditions; drop the condition if it empties.
-
-    Except where dropping it would regroup the owner's conditions: an emptied clause joined by `&` with a
-    `|` somewhere after it (`A&label!=x|B` would become `A|B`, wider than `A&(T|B)` if Plex binds `|`
-    tighter — which the recording cannot rule out). It is left as it was; an exclude of a label nothing
-    carries hides nothing.
-    """
-    conditions = parse_filter(raw)
-    out = []
-    for i, cond in enumerate(conditions):
-        if _is_exclude(cond):
-            remainder = _without_values(cond, lambda value: any(_same_value(value, t) for t in labels))
+def _remove_values(
+    conditions: list[FilterCondition], applies: Callable[[FilterCondition], bool], drop: Callable[[str], bool]
+) -> list[FilterCondition]:
+    """`conditions` minus every value `drop` matches in the conditions `applies` picks. An emptied condition goes
+    (`_drop_condition`); one that held no such value is left as it was."""
+    i = 0
+    while i < len(conditions):
+        condition = conditions[i]
+        if applies(condition) and any(drop(value) for value in condition.values):
+            remainder = _without_values(condition, drop)
             if remainder is None:
-                if i > 0 and cond.sep == "&" and any(later.sep == "|" for later in conditions[i + 1 :]):
-                    out.append(cond)
+                conditions = _drop_condition(conditions, i)
                 continue
-            cond = remainder
-        out.append(cond)
-    return serialize_filter(out)
+            conditions[i] = remainder
+        i += 1
+    return conditions
+
+
+def remove_label_excludes(raw: str, labels: set[str]) -> str:
+    """Remove exactly `labels` from ``label!=`` conditions; drop a condition that empties.
+
+    The owner's `|` groups stay apart (`_drop_condition`): `A&label!=x|B` becomes `A&B`, never `A|B`.
+    """
+    return serialize_filter(
+        _remove_values(parse_filter(raw), _is_exclude, lambda value: any(_same_value(value, label) for label in labels))
+    )
+
+
+def without_shortlist_values(raw: str, label_prefix: str = LABEL_PREFIX) -> str:
+    """`raw` with every value Shortlist writes taken out: the person, shared-row and group excludes, and our
+    allow label."""
+    return serialize_filter(
+        _remove_values(parse_filter(raw), lambda c: c.field == "label", lambda value: is_ours(value, label_prefix))
+    )
 
 
 def _allow_groups(conditions: list[FilterCondition]) -> list[list[int]]:
@@ -639,9 +650,9 @@ def admit_own_rows(raw: str, own_label: str, *, show: bool, label_prefix: str = 
     and the constant `shortlist` label, with no content rating — so `label=Kids` or `contentRating=G`
     hides a person's own rows from them. With `show`, the row's label is added as one more alternative in
     every allow group that would otherwise hide it: into the group's `label=` clause when it has one, else
-    as `|label=<own>` after the group. Measured on a real server: the rows then show on Home and in the
-    library, holding exactly the items the allow list admits, and a label added to only one of two ANDed
-    allow groups leaves the row hidden (`tests/fixtures/pms_share_filter_allow_lists.json`).
+    as `|label=<own>` after the group. A label added to only one of two ANDed allow groups leaves the row
+    hidden (`tests/fixtures/pms_share_filter_allow_lists.json`). This admits the collection, not its titles:
+    a row's members carry no `shortlist_*` label, so what fills it is picking only titles the account can see.
 
     Touches `own_label` and nothing else. Every other allow value is the owner's (rule 3) — Shortlist never
     wrote one before #115, so a shared row or a sibling's row in an allow list is a choice they made — and
@@ -669,7 +680,7 @@ def admit_own_rows(raw: str, own_label: str, *, show: bool, label_prefix: str = 
         raise AmbiguousFilterError(
             f"{', '.join(repr(unquote(v)) for v in literal)} has an '&' in it, which Plex can't read in a restriction"
         )
-    _, house_value_sep = _house_style(conditions)
+    house_value_sep = _house_value_sep(conditions)
 
     def mine(value: str) -> bool:
         return _same_value(value, own_label)
@@ -811,9 +822,8 @@ def plan_trim(
     An account with no code excludes the 2-entry pair, which hides every coded row.
 
     Only when the filter enforces ALL of the account's group excludes; otherwise nothing is trimmed. Never a
-    shared-row label or a group label. A person label whose rows are not all covered stays, and so does one the
-    removal could not take out without regrouping the owner's conditions (`remove_label_excludes`). Labels the
-    account's own code spells come out too: they hide its own rows and only a code change leaves them behind.
+    shared-row label or a group label. A person label whose rows are not all covered stays. Labels the account's
+    own code spells come out too: they hide its own rows and only a code change leaves them behind.
 
     Returns:
         The trimmed filter (`raw` itself when nothing goes) and the person labels removed from it.
@@ -823,7 +833,7 @@ def plan_trim(
         (
             label
             for label in shortlist_labels_in(base, label_prefix)
-            if not is_group_label(label) and not unquote(label).lower().startswith(SHARED_LABEL_PREFIX.lower())
+            if not is_group_label(label) and not is_shared_label(label)
         ),
         row_groups,
         enforced,
@@ -831,11 +841,7 @@ def plan_trim(
     )
     if not covered:
         return raw, set()
-    trimmed = remove_label_excludes(base, covered)
-    if trimmed == raw:
-        return raw, set()
-    left = {unquote(label).lower() for label in shortlist_labels_in(trimmed, label_prefix)}
-    return trimmed, {label for label in covered if unquote(label).lower() not in left}
+    return remove_label_excludes(base, covered), covered
 
 
 class SnapshotStore(Protocol):
@@ -846,9 +852,6 @@ class SnapshotStore(Protocol):
     def save(self, snapshot: FilterSnapshot) -> None: ...
 
 
-_UNSHARED = object()  # sentinel: a label the CONFIG does not declare as a shared row
-
-
 def shared_label_audiences(config: EngineConfig) -> dict[str, set[int] | None]:
     """Lowercased label -> audience account ids (None = public) for every CONFIGURED shared row.
 
@@ -857,6 +860,11 @@ def shared_label_audiences(config: EngineConfig) -> dict[str, set[int] | None]:
     label is NOT excluded on anyone).
     """
     return {spec.label.lower(): spec.audience for spec in config.shared_rows() if spec.label}
+
+
+def _may_see_shared(audience: set[int] | None, account_id: int | None, hide_all_shared: bool) -> bool:
+    """Whether an account is allowed to see a configured shared row (`audience` None = public)."""
+    return not hide_all_shared and (audience is None or account_id in audience)
 
 
 def desired_excludes(
@@ -909,13 +917,9 @@ def desired_excludes(
         # while the prune REMOVED it — a flip-flop written to plex.tv every night.
         if own_label and label.lower() == own_lower:
             continue
-        audience = shared_labels.get(label.lower(), _UNSHARED)
-        if audience is not _UNSHARED and not hide_all_shared:  # a CONFIGURED shared row, account opted in
-            if audience is None:  # public -> everyone may see it -> never excluded
-                continue
-            if account_id is not None and account_id in audience:  # in the audience -> may see it
-                continue
-            # restricted, and this account isn't in the audience -> hide it, like a private row
+        key = label.lower()
+        if key in shared_labels and _may_see_shared(shared_labels[key], account_id, hide_all_shared):
+            continue
         excludes.add(label)
     return excludes
 
@@ -952,8 +956,9 @@ def _plan_restrictions(
     refused: dict[str, str] | None,
     group_code: int | None,
     row_groups: Mapping[str, Sequence[frozenset[str]]] | None,
-) -> dict[str, tuple[str, str]] | None:
-    """The ``{field: (before, after)}`` merge `sync_user_restrictions` would write over `remote`, or None.
+) -> tuple[PlexTvUser, dict[str, tuple[str, str]]] | None:
+    """`remote` and the ``{field: (before, after)}`` merge `sync_user_restrictions` would write over it, or None
+    when there is nothing to write.
 
     Reads and writes nothing. The arguments are `sync_user_restrictions`'s own.
     """
@@ -1004,8 +1009,9 @@ def _plan_restrictions(
         hide_all_shared=hide_all_shared,
     )
     # Converge SHARED-row excludes: drop any shortlist SHARED-row exclude the account should no longer
-    # have (re-enabled after a disable, or added to a subset row's audience). Un-hiding a *shared* row
-    # only ever reveals a public or in-audience row, so one gate is enough there.
+    # have (re-enabled after a disable, or added to a subset row's audience). Whether it may see the row comes
+    # from the CONFIG, never from the row's absence from the listing: a row the read missed is not one this
+    # account may see.
     #
     # A PRIVATE-row exclude is the leak direction, so it is pruned only under THREE guards,
     # because a departed person's exclude otherwise sits in every account's filter for ever (a real server reached
@@ -1040,35 +1046,47 @@ def _plan_restrictions(
     # Foreign filters are untouched (both primitives byte-preserve them).
     #
     # EVERY removal below is gated on `existing_lower is not None` — a complete, non-empty enumeration
-    # of what is on the server. `wanted` is derived from that same enumeration, so a PMS that answers
-    # 200 with no collections (mid library-index rebuild, or just restarted) makes every shared exclude
-    # look unwanted at once. Without the gate, one such read strips them from every account on the
-    # server in a single pass, and nothing re-adds them until a read succeeds.
-    shared_lower = set(shared_labels or {})
-    wanted_lower = {w.lower() for w in wanted}
-    # Every label that EXISTS on the server right now, lowercased — but only when the caller could
+    # of what is on the server. A PMS that answers 200 with no collections (mid library-index rebuild, or
+    # just restarted) makes every row look gone at once; without the gate, one such read strips excludes
+    # from every account on the server in a single pass, and nothing re-adds them until a read succeeds.
+    #
+    # Every label below is compared decoded and case-folded (`name`): Plex Web and other tools write values
+    # percent-encoded, and the prunes that act on NON-membership would remove a live label they fail to
+    # recognise.
+    shared_audiences = shared_labels or {}
+    wanted_lower = {unquote(w).casefold() for w in wanted}
+    # Every label that EXISTS on the server right now — but only when the caller could
     # actually enumerate them. `None` means "we don't know", and not knowing must never license a
     # removal (see `dead_shared` below).
     # `collections_known and stored_labels`: an EMPTY enumeration is not evidence of absence. A PMS
     # mid library-index rebuild answers 200 with no collections, which is indistinguishable from "every
     # row is gone" — and acting on that reading removes excludes across every account on the server.
-    existing_lower = {v.lower() for v in stored_labels.values()} if (collections_known and stored_labels) else None
+    existing_lower = (
+        {unquote(v).casefold() for v in stored_labels.values()} if (collections_known and stored_labels) else None
+    )
     # NOT shared-only despite the section header above: it also collects `excluded_from_self` (an
     # account's own label sitting in its own filter), a private-row exclude — but one whose removal
     # is still leak-safe, since un-hiding someone from their OWN row can't expose it to anyone else.
     prunable: set[str] = set()
     for fieldname in RESTRICTED_FILTER_FIELDS:
-        for lbl in shortlist_labels_in(remote.filters[fieldname], label_prefix):
+        try:
+            labels = shortlist_labels_in(remote.filters[fieldname], label_prefix)
+        except AmbiguousFilterError:
+            continue  # the write loop below meets the same field and reports it
+        for lbl in labels:
             # A group label has no owner slug (`shortlistgroup_0_1` would read as `roup_0_1`), and nothing
             # here may remove one: the trim is the only thing that narrows a filter.
             if is_group_label(lbl):
                 continue
+            name = unquote(lbl).casefold()
             stale_shared = (
-                existing_lower is not None and lbl.lower() in shared_lower and lbl.lower() not in wanted_lower
+                existing_lower is not None
+                and name in shared_audiences
+                and _may_see_shared(shared_audiences[name], user.plex_account_id, hide_all_shared)
             )
             # A `shortlist__shared_*` exclude for a row that no longer EXISTS on the server. Left
             # alone it accumulated for ever: deleting a shared row, or flipping it to per-person,
-            # takes it out of `shared_labels`, so the prune above stopped considering it and the dead
+            # takes it out of `shared_labels`, so the prune above stops considering it and the dead
             # entry sat in all ~48 accounts' filters permanently.
             #
             # Safe because the collection is gone: removing an exclude that matches nothing cannot
@@ -1077,14 +1095,14 @@ def _plan_restrictions(
             # partial PMS read would otherwise read as "deleted" and un-hide a live row.
             dead_shared = (
                 existing_lower is not None
-                and lbl.lower().startswith(SHARED_LABEL_PREFIX.lower())
+                and is_shared_label(lbl)
                 # NOT declared shared by the config either. Belt to the enumeration's braces: a row the
                 # config still declares is a LIVE row whose visibility is `stale_shared`'s business, and
                 # only a row that is gone from BOTH the config and the server is provably dead. Without
                 # this, a PMS that answers an empty (but successful) collections read strips the
                 # excludes hiding a configured, restricted-audience shared row from everyone.
-                and lbl.lower() not in shared_lower
-                and lbl.lower() not in existing_lower
+                and name not in shared_audiences
+                and name not in existing_lower
             )
             if dead_shared:
                 stale_shared = True
@@ -1109,31 +1127,25 @@ def _plan_restrictions(
             #
             # None means "we could not read it", and not knowing must never license a removal — the
             # same rule `existing_lower` follows.
-            #
-            # Compared with `_same_value` (unquote + casefold) like every other comparison in this
-            # module, NOT raw. Plex Web writes filter values percent-encoded, so the same label reaches
-            # us written both ways — and this is the only prune whose condition is NON-membership, so a
-            # raw compare that fails to recognise an encoded live label licenses its removal instead of
-            # preventing it. The slug is taken from the decoded label for the same reason.
-            decoded = unquote(lbl)
-            decoded_slug = decoded[len(label_prefix) + 1 :].lower()
+            decoded_slug = name[len(label_prefix) + 1 :]
             dead_private = (
                 existing_lower is not None
                 and departed_slugs is not None
                 and marker_present_slugs is not None
-                and not decoded.lower().startswith(SHARED_LABEL_PREFIX.lower())
-                and not any(_same_value(lbl, e) for e in existing_lower)
-                and not any(_same_value(lbl, w) for w in wanted_lower)
+                and not is_shared_label(lbl)
+                and name not in existing_lower
+                and name not in wanted_lower
                 and decoded_slug not in {m.lower() for m in marker_present_slugs}
                 and decoded_slug in {d.lower() for d in departed_slugs}
             )
             # An account's OWN label must never sit in its own filter — that hides a person from
-            # their own row permanently, because private-row excludes are otherwise union-only.
+            # their own row for as long as it stays: a private-row exclude is otherwise removed only once its
+            # owner has departed.
             # Reachable: delete a user's DB row while their collection still exists on Plex, so
             # `own_label` is None and `desired_excludes` adds their own label to their own filter;
             # re-adding them later never undid it. Un-hiding someone's OWN row cannot leak to anyone
             # else — the same reasoning that makes the shared case safe to prune.
-            excluded_from_self = bool(own_label) and lbl.lower() == (own_label or "").lower()
+            excluded_from_self = bool(own_label) and _same_value(lbl, own_label or "")
             if stale_shared or excluded_from_self or dead_private:
                 prunable.add(lbl)
 
@@ -1165,7 +1177,19 @@ def _plan_restrictions(
         if merged != current:
             desired_fields[fieldname] = merged
 
-    return {k: (remote.filters[k], v) for k, v in desired_fields.items()} or None
+    diff = {k: (remote.filters[k], v) for k, v in desired_fields.items()}
+    return (remote, diff) if diff else None
+
+
+def _filters_before_shortlist(remote: PlexTvUser, label_prefix: str) -> dict[str, str]:
+    """The account's filters as a snapshot should record them: without anything Shortlist wrote. An account
+    with no snapshot can already carry our labels (a recreated config folder, an older database), and uninstall
+    would restore those for good."""
+    filters = dict(remote.filters)
+    for fieldname in RESTRICTED_FILTER_FIELDS:
+        with contextlib.suppress(AmbiguousFilterError):  # a field nothing can rewrite is recorded as read
+            filters[fieldname] = without_shortlist_values(filters[fieldname], label_prefix)
+    return filters
 
 
 def sync_user_restrictions(
@@ -1235,25 +1259,26 @@ def sync_user_restrictions(
         group_code=group_code,
         row_groups=row_groups,
     )
-    diff = plan(remote)
-    if diff and not dry_run:
-        remote = plextv.current_user(user.plex_account_id)
-        if remote is None:
+    planned = plan(remote)
+    if planned and not dry_run:
+        fresh = plextv.current_user(user.plex_account_id)
+        if fresh is None:
             # Not "it left, nothing to do": plex.tv can answer 200 with a partial list, and this account still
             # lacks its excludes. Raising blocks promotion; the next pass's roster settles which it was.
             raise LookupError("plex.tv listed this account when the pass began and not when its filter was due")
         if refused is not None:
             refused.clear()  # what the older copy could not read may be repaired by now
-        diff = plan(remote)
-    if not diff or remote is None:  # `remote` is never None with a diff; this is for the type checker
+        planned = plan(fresh)
+    if planned is None:
         return None
+    remote, diff = planned
 
     if snapshots.get(user.plex_account_id) is None:
         snapshot = FilterSnapshot(
             plex_account_id=user.plex_account_id,
             username=user.username,
             taken_at=datetime.now(UTC),
-            filters=dict(remote.filters),
+            filters=_filters_before_shortlist(remote, label_prefix),
         )
         if dry_run:
             logger.info("[dry-run] {}: would snapshot filters before the first write", user.username)
@@ -1293,32 +1318,17 @@ def _plan_clear(remote: PlexTvUser, label_prefix: str) -> dict[str, tuple[str, s
         # The cost is that a later audience WIDENING never reaches a left-alone account, so their
         # exclude goes stale in the direction of seeing less; switching management back on resyncs it.
         # #92's actual complaint is the accumulating per-person excludes, which this still clears.
-        ours = {
-            label
-            for label in shortlist_labels_in(current, label_prefix)
-            if not unquote(label).lower().startswith(SHARED_LABEL_PREFIX.lower())
-        }
+        ours = {label for label in shortlist_labels_in(current, label_prefix) if not is_shared_label(label)}
         cleaned = remove_label_excludes(current, ours) if ours else current
         # The shared-row excludes that stay must also stay ENFORCED. The pre-#116 merge left them behind
         # a `|`, where Plex ignores them and the owner's own restriction is switched off; a left-alone
         # account is never merged into again, so this is the only pass that can move them.
-        # SHARED labels only: a per-person clause the removal had to leave in place (it would regroup the
-        # owner's conditions) must not be carried somewhere Plex applies it — the owner asked for these
-        # excludes to go, so the move is undone for every per-person label it touched.
-        kept = {
-            label
-            for label in shortlist_labels_in(cleaned, label_prefix)
-            if unquote(label).lower().startswith(SHARED_LABEL_PREFIX.lower())
-        }
+        kept = {label for label in shortlist_labels_in(cleaned, label_prefix) if is_shared_label(label)}
         if kept and unenforced_excludes(cleaned, kept):
-            try:
-                moved = merge_label_excludes(cleaned, set(), label_prefix=label_prefix)
-            except AmbiguousFilterError:
-                # Plex cannot read this filter (a literal `&` label), so the shared exclude cannot be moved
-                # anywhere verifiable. The per-person excludes the owner asked to remove still come out.
-                moved = None
-            if moved is not None:
-                cleaned = remove_label_excludes(moved, ours) if ours else moved
+            # Plex cannot read a filter with a literal `&` label, so there the shared exclude cannot be moved
+            # anywhere verifiable. The per-person excludes the owner asked to remove still come out.
+            with contextlib.suppress(AmbiguousFilterError):
+                cleaned = merge_label_excludes(cleaned, set(), label_prefix=label_prefix)
         # Allow values are NOT touched here, the account's own row label (#115) included. The owner may
         # have typed it — Shortlist wrote none before #115, and the "leave alone" warning practically
         # suggests it — and keeping it hides nothing from anyone: it only lets this person see their row.
@@ -1365,8 +1375,8 @@ def clear_our_excludes(
         dry_run: Log the would-be diff instead of writing (rule 8).
 
     Returns:
-        The ``{field: (before, after)}`` diff written, or None when there was nothing of ours to
-        remove.
+        The ``{field: (before, after)}`` diff written, or None when nothing was written: there was nothing
+        of ours to remove, or the second read no longer listed the account (logged).
 
     Raises:
         FilterParseError: If a filter cannot be parsed — the caller decides, and refusing to touch it
@@ -1379,7 +1389,14 @@ def clear_our_excludes(
     changed = _plan_clear(remote, label_prefix)
     if changed and not dry_run:
         remote = plextv.current_user(user.plex_account_id)
-        changed = _plan_clear(remote, label_prefix) if remote is not None else {}
+        if remote is None:
+            logger.warning(
+                "{}: plex.tv no longer lists this account, so its filters were not written and may still hold "
+                "Shortlist's excludes. The next run tries again.",
+                user.username,
+            )
+            return None
+        changed = _plan_clear(remote, label_prefix)
     if not changed:
         return None
     if dry_run:
@@ -1422,7 +1439,8 @@ def summarise_filter_diff(diff: dict[str, tuple[str, str]], label_prefix: str) -
             if now and unenforced_excludes(before, now) and not unenforced_excludes(after, now):
                 parts.append(f"{fieldname} excludes moved to where Plex applies them")
                 continue
-            # A change outside our own excludes (pruning a shared row's label leaves the set equal).
+            # A change that leaves our excluded and allowed labels as they were: one of the owner's values, or
+            # how the clauses are arranged.
             parts.append(f"{fieldname} rewritten")
             continue
         bits = []
@@ -1585,7 +1603,26 @@ def restore_user_restrictions(
 _HUB_COLLECTION_KEY = re.compile(r"/library/collections/(\d+)")
 
 
-def unhidden_rows_on_home(hubs: list[dict], owned: dict[str, object], user_slug: str) -> list[int]:
+def _other_peoples_keys(owned: Mapping[str, OwnedRow], user_slug: str) -> set[int]:
+    """ratingKeys of the per-person rows that are not this account's own.
+
+    A shared row is left out: it is meant to be seen, and its audience is enforced elsewhere.
+
+    Args:
+        owned: `PlexClient.owned_collections()`, label-slug -> row.
+        user_slug: The account whose own rows are not counted against it.
+    """
+    shared_marker = SHARED_LABEL_PREFIX[len(LABEL_PREFIX) + 1 :].lower()  # "_shared_" -> what the slug keeps
+    own: set[int] = set()
+    others: set[int] = set()
+    for slug, row in owned.items():
+        if slug.lower().startswith(shared_marker):
+            continue
+        (own if slug.lower() == user_slug.lower() else others).update(row.rating_keys)
+    return others - own
+
+
+def unhidden_rows_on_home(hubs: list[dict], owned: Mapping[str, OwnedRow], user_slug: str) -> list[int]:
     """ratingKeys of OUR per-person rows on this account's HOME that are not its own.
 
     The hub twin of `unhidden_rows_visible_to`, and the surface deliberately chosen for the
@@ -1607,27 +1644,18 @@ def unhidden_rows_on_home(hubs: list[dict], owned: dict[str, object], user_slug:
     Returns:
         Sorted ratingKeys of other people's rows on this account's Home. Empty means clean.
     """
-    shared_marker = SHARED_LABEL_PREFIX[len(LABEL_PREFIX) + 1 :].lower()
-    ours: set[int] = set()
-    theirs: set[int] = set()
-    for slug, row in owned.items():
-        if slug.lower().startswith(shared_marker):
-            continue  # a shared row is meant to be seen; its audience is enforced elsewhere
-        keys = {int(k) for k in getattr(row, "rating_keys", ())}
-        ours |= keys
-        if slug.lower() == user_slug.lower():
-            theirs |= keys
-    if not ours:
+    others = _other_peoples_keys(owned, user_slug)
+    if not others:
         return []
     visible: set[int] = set()
     for hub in hubs:
         match = _HUB_COLLECTION_KEY.search(str(hub.get("key") or hub.get("hubKey") or ""))
         if match:
             visible.add(int(match.group(1)))
-    return sorted((visible & ours) - theirs)
+    return sorted(visible & others)
 
 
-def unhidden_rows_visible_to(pms_as_user: PlexClient, owned: dict[str, object], user_slug: str) -> list[int]:
+def unhidden_rows_visible_to(pms_as_user: PlexClient, owned: Mapping[str, OwnedRow], user_slug: str) -> list[int]:
     """ratingKeys of OUR per-person rows this account can see that are not its own.
 
     Answers, by measurement, the question the skip above only ever assumed: when Plex refuses a label
@@ -1662,18 +1690,7 @@ def unhidden_rows_visible_to(pms_as_user: PlexClient, owned: dict[str, object], 
         Whatever the PMS read raises. A failure must NOT read as "nothing visible" — an empty answer
         from a failed read is the shape plex-safety rule 4 exists to refuse.
     """
-    shared_marker = SHARED_LABEL_PREFIX[len(LABEL_PREFIX) + 1 :].lower()  # "_shared_" -> what the slug keeps
-    ours: set[int] = set()
-    theirs: set[int] = set()
-    for slug, row in owned.items():
-        # A shared row is one collection everybody is meant to see, subject to its own audience — not
-        # an exposure. Including it would fire this on every server that runs one.
-        if slug.lower().startswith(shared_marker):
-            continue
-        keys = {int(k) for k in getattr(row, "rating_keys", ())}
-        ours |= keys
-        if slug.lower() == user_slug.lower():
-            theirs |= keys
-    if not ours:
+    others = _other_peoples_keys(owned, user_slug)
+    if not others:
         return []
-    return sorted((ours & pms_as_user.visible_collection_keys()) - theirs)
+    return sorted(others & pms_as_user.visible_collection_keys())

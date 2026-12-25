@@ -6,8 +6,9 @@ rating exclude as well (`tests/fixtures/pms_share_filter_boolean_semantics.json`
 
 The evaluator below is written from that RECORDED behaviour and deliberately does not use
 `privacy.parse_filter`: a check built on the parser under test cannot catch the parser being wrong.
-Two grouping models survive the recording — strict left-to-right, and `|` binding tighter than `&`
-— and the fixture cannot tell them apart, so every property must hold under BOTH.
+A later recording settled the grouping: `|` binds tighter than `&`
+(`tests/fixtures/pms_share_filter_allow_lists.json`). Every property is checked under strict left-to-right
+too, as an extra safety margin: a row's privacy then does not rest on one measurement.
 """
 
 from __future__ import annotations
@@ -15,12 +16,12 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from urllib.parse import unquote
 
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
+from shortlist.engine import privacy
 from shortlist.engine.privacy import (
     AmbiguousFilterError,
     FilterParseError,
@@ -30,63 +31,17 @@ from shortlist.engine.privacy import (
     unenforced_excludes,
     voids_owner_restriction,
 )
+from tests.conftest import make_profile, plextv_user
 from tests.strategies import filter_string
+from tests.unit.privacy_support import (
+    MODELS,
+    read_conditions,
+    visible_and_binds_tighter,
+)
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "pms_share_filter_boolean_semantics.json"
 PREFIX = "shortlist"
 OURS = ("shortlist_a", "shortlist_b", "shortlist_c")
-
-
-def _conditions(raw: str) -> list[tuple[str, str, str, set[str]]]:
-    """``(separator-before, field, op, values)`` — an independent reading of the filter grammar."""
-    if not raw:
-        return []
-    chunks = re.split(r"([|&])", raw)
-    out = []
-    for i in range(0, len(chunks), 2):
-        sep = chunks[i - 1] if i else "&"
-        field, op, rest = re.match(r"^([A-Za-z]+)(!=|=)(.*)$", chunks[i]).groups()
-        out.append((sep, field, op, {unquote(v).casefold() for v in re.split(r"%2C|%2c|,", rest) if v}))
-    return out
-
-
-def _holds(condition, item: dict[str, set[str]]) -> bool:
-    _sep, field, op, values = condition
-    hit = bool({v.casefold() for v in item.get(field, set())} & values)
-    return hit if op == "=" else not hit
-
-
-def visible_left_to_right(raw: str, item: dict[str, set[str]]) -> bool:
-    conditions = _conditions(raw)
-    if not conditions:
-        return True
-    result = _holds(conditions[0], item)
-    for condition in conditions[1:]:
-        result = (result and _holds(condition, item)) if condition[0] == "&" else (result or _holds(condition, item))
-    return result
-
-
-def visible_or_binds_tighter(raw: str, item: dict[str, set[str]]) -> bool:
-    groups: list[list] = []
-    for condition in _conditions(raw):
-        if condition[0] == "&" or not groups:
-            groups.append([condition])
-        else:
-            groups[-1].append(condition)
-    return all(any(_holds(c, item) for c in group) for group in groups)
-
-
-def visible_and_binds_tighter(raw: str, item: dict[str, set[str]]) -> bool:
-    groups: list[list] = []
-    for condition in _conditions(raw):
-        if condition[0] == "|" or not groups:
-            groups.append([condition])
-        else:
-            groups[-1].append(condition)
-    return any(all(_holds(c, item) for c in group) for group in groups)
-
-
-MODELS = (visible_left_to_right, visible_or_binds_tighter)
 
 
 class TestTheEvaluatorMatchesARealServer:
@@ -236,12 +191,11 @@ class TestTheLogLineForARepair:
 
 
 class TestRemovalNeverRegroupsTheOwnersConditions:
-    def test_an_emptied_clause_joined_by_and_with_an_or_after_it_is_left_in_place(self):
-        """`A&label!=ours|B` minus ours would read `A|B` — wider than `A&(T|B)` if Plex binds `|` tighter,
-        which the recording cannot rule out. An exclude of a label nothing carries hides nothing, so
-        keeping it is free; regrouping the owner's conditions is not (architecture review 2026-09-13)."""
+    def test_an_emptied_clause_between_an_and_and_an_or_leaves_the_owners_groups_apart(self):
+        """`A&ours|B` is A&(ours|B) on a real PMS, so our clause was switching B off. Without it `A&B`, never
+        `A|B`."""
         raw = "contentRating!=R&label!=shortlist_a|genre=Horror"
-        assert remove_label_excludes(raw, {"shortlist_a"}) == raw
+        assert remove_label_excludes(raw, {"shortlist_a"}) == "contentRating!=R&genre=Horror"
 
     @pytest.mark.parametrize(
         ("raw", "cleaned"),
@@ -251,7 +205,7 @@ class TestRemovalNeverRegroupsTheOwnersConditions:
             ("contentRating!=R&label!=shortlist_a", "contentRating!=R"),
         ],
     )
-    def test_an_emptied_clause_that_cannot_regroup_anything_is_dropped(self, raw, cleaned):
+    def test_an_emptied_clause_in_any_other_position_is_dropped(self, raw, cleaned):
         assert remove_label_excludes(raw, {"shortlist_a"}) == cleaned
 
 
@@ -259,8 +213,6 @@ class TestAMergeBugIsNeverMistakenForABadLabel:
     def test_a_merge_that_cannot_prove_itself_raises_a_plain_parse_error_so_promotion_blocks(self, monkeypatch):
         """`AmbiguousFilterError` is reported per account and does NOT block. A merge whose own output fails
         its check is a bug in this module, not a label to rename — it must reach `promotion_blockers`."""
-        from shortlist.engine import privacy
-
         monkeypatch.setattr(privacy, "unenforced_excludes", lambda raw, labels: set(labels))
         with pytest.raises(FilterParseError) as caught:
             merge_label_excludes("contentRating!=R", {"shortlist_a"}, label_prefix=PREFIX)
@@ -273,29 +225,9 @@ class TestLeftAloneAccountsAreRepairedToo:
     restriction switched off and no run ever coming back to it."""
 
     def _remote(self, movies: str):
-        from shortlist.engine.clients.plextv import PlexTvUser
-        from shortlist.engine.models import UserType
-
-        return PlexTvUser(
-            id=500,
-            username="kid",
-            user_type=UserType.SHARED,
-            home=False,
-            restricted=False,
-            protected=False,
-            filters={
-                "filterAll": "",
-                "filterMovies": movies,
-                "filterTelevision": "",
-                "filterMusic": "",
-                "filterPhotos": "",
-            },
-        )
+        return plextv_user(500, "kid", filters={"filterMovies": movies})
 
     def test_the_kept_shared_exclude_moves_to_where_plex_applies_it(self, mock_plextv):
-        from shortlist.engine import privacy
-        from tests.conftest import make_profile
-
         kid = make_profile("kid", account_id=500)
         remote = self._remote("contentRating!=R|label!=shortlist_a,shortlist__shared_x")
         mock_plextv.users = [remote]
@@ -306,26 +238,21 @@ class TestLeftAloneAccountsAreRepairedToo:
         assert not voids_owner_restriction(after, PREFIX)
 
     def test_moving_shared_excludes_never_re_adds_a_per_person_one(self, mock_plextv):
-        """Review 2026-09-13: the removal keep-rule leaves `label!=shortlist_bob` in place here, and the repair
-        carried it to an enforced position — hiding bob's row from an account the owner said to leave alone."""
-        from shortlist.engine import privacy
-        from tests.conftest import make_profile
-
+        """Review 2026-09-13: the repair once carried `label!=shortlist_bob` to an enforced position, hiding bob's
+        row from an account the owner said to leave alone. The shared exclude sits behind a `|`, so it does have
+        to move."""
         kid = make_profile("kid", account_id=500)
-        remote = self._remote("contentRating!=R&label!=shortlist_bob|label=Kids&label!=shortlist__shared_x")
+        remote = self._remote("contentRating!=R&label!=shortlist_bob|label=Kids|label!=shortlist__shared_x")
         mock_plextv.users = [remote]
+
         written = privacy.clear_our_excludes(mock_plextv, kid, remote)
 
-        after = written["filterMovies"][1] if written else remote.filters["filterMovies"]
-        assert unenforced_excludes(after, {"shortlist_bob"}) == {"shortlist_bob"}
-        assert unenforced_excludes(after, {"shortlist__shared_x"}) == set()
+        after = written["filterMovies"][1]
+        assert after == "contentRating!=R&label=Kids&label!=shortlist__shared_x"
 
     def test_a_label_plex_cannot_read_still_lets_the_per_person_excludes_come_out(self, mock_plextv):
         """Review 2026-09-13: the move of the shared exclude raised on the `&` label and took the whole clear
         with it, so the excludes the owner asked to remove stayed, every night."""
-        from shortlist.engine import privacy
-        from tests.conftest import make_profile
-
         kid = make_profile("kid", account_id=500)
         remote = self._remote("label=Kids & Family|label!=shortlist__shared_s,shortlist_a")
         mock_plextv.users = [remote]
@@ -333,27 +260,31 @@ class TestLeftAloneAccountsAreRepairedToo:
 
         assert written["filterMovies"][1] == "label=Kids & Family|label!=shortlist__shared_s"
 
-    def test_a_per_person_clause_the_removal_must_keep_is_not_moved(self, mock_plextv):
-        from shortlist.engine import privacy
-        from tests.conftest import make_profile
-
+    def test_a_per_person_clause_between_an_and_and_an_or_comes_out(self, mock_plextv):
         kid = make_profile("kid", account_id=500)
         remote = self._remote("contentRating!=R&label!=shortlist_bob|label=Kids")
         mock_plextv.users = [remote]
         written = privacy.clear_our_excludes(mock_plextv, kid, remote)
 
-        assert written is None
+        assert written["filterMovies"][1] == "contentRating!=R&label=Kids"
 
     def test_a_left_alone_account_holding_only_an_unenforced_shared_exclude_is_still_repaired(self, mock_plextv):
-        from shortlist.engine import privacy
-        from tests.conftest import make_profile
-
         kid = make_profile("kid", account_id=500)
         remote = self._remote("contentRating!=R|label!=shortlist__shared_x")
         mock_plextv.users = [remote]
         written = privacy.clear_our_excludes(mock_plextv, kid, remote)
 
         assert written["filterMovies"][1] == "contentRating!=R&label!=shortlist__shared_x"
+
+
+class TestAClauseOfOursBetweenAnAndAndAnOrIsRepaired:
+    RAW = "contentRating!=R&label!=shortlist_a|genre=Horror"
+
+    def test_the_merge_gives_the_owner_their_second_condition_back(self):
+        merged = merge_label_excludes(self.RAW, {"shortlist_a"}, label_prefix=PREFIX)
+
+        assert merged == "contentRating!=R&genre=Horror&label!=shortlist_a"
+        assert not voids_owner_restriction(merged, PREFIX)
 
 
 class TestVoidsOwnerRestriction:
@@ -365,7 +296,8 @@ class TestVoidsOwnerRestriction:
             ("contentRating!=NC-17&label!=shortlist_a", False),
             ("label!=shortlist_a,shortlist_b", False),
             ("contentRating!=R|genre=Horror", False),
-            ("contentRating!=R&label!=shortlist_a|genre=Horror", False),
+            ("contentRating!=R&label!=shortlist_a|genre=Horror", True),
+            ("label!=shortlist_a|label!=shortlist_b&contentRating!=R", False),
             ("label!=shortlist_a|contentRating!=R", True),
             ("", False),
         ],
@@ -390,7 +322,7 @@ def _case(draw, damaged: bool):
             raw = clause + sep + parts[0] + "".join(parts[1:])
         else:
             raw = "".join(parts[:at]) + sep + clause + "".join(parts[at:])
-    pool = sorted({v for _s, _f, _o, values in _conditions(raw) for v in values} | {"zz"})
+    pool = sorted({v for _s, _f, _o, values in read_conditions(raw) for v in values} | {"zz"})
     item = {
         field: draw(st.sets(st.sampled_from(pool), max_size=3)) for field in ("label", "contentRating", "genre", "year")
     }

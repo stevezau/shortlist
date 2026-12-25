@@ -7,6 +7,7 @@ Time is virtual: the engine's clock and sleep and the fake's clock are one count
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
@@ -129,10 +130,20 @@ def world(_fake_servers, tmp_path):
     return World(state, pms_url, clock, tmp_path)
 
 
-def _run_step(world: World, ctx: EngineContext, profiles: list[UserProfile], report: RunReport) -> bool:
+def _run_step(
+    world: World,
+    ctx: EngineContext,
+    profiles: list[UserProfile],
+    report: RunReport,
+    *,
+    after_read: Callable[[], None] | None = None,
+) -> bool:
+    """Verify and trim as a run does. `after_read` changes the server once the engine has read its rows."""
     roster = {u.id: u for u in ctx.plextv.list_users()}
     ctx.plex.invalidate_collections_cache()
     owned = ctx.plex.owned_collections("shortlist")
+    if after_read is not None:
+        after_read()
     return group_labels.verify_and_trim(ctx, profiles, roster, owned, row_groups_of(owned.values()), report)
 
 
@@ -206,7 +217,7 @@ class TestVerify:
         assert report.trim_skipped["jess"] == "no_token"
         assert 203 not in report.group_verifications
 
-    def test_the_sentinel_is_gone_afterwards_and_carries_no_person_label(self, world):
+    def test_the_sentinel_is_gone_afterwards_and_carries_no_person_label(self, world, monkeypatch):
         ctx, report = world.ctx(), _report()
         seen: list[set[str]] = []
         real = group_labels._remove_sentinels
@@ -215,11 +226,9 @@ class TestVerify:
             seen.extend({tag.tag.lower() for tag in s.labels} for s in sentinels)
             real(ctx_, sentinels, report_)
 
-        group_labels._remove_sentinels = spy
-        try:
-            _run_step(world, ctx, [world.profile(a) for a in CODES], report)
-        finally:
-            group_labels._remove_sentinels = real
+        monkeypatch.setattr(group_labels, "_remove_sentinels", spy)
+
+        _run_step(world, ctx, [world.profile(a) for a in CODES], report)
 
         assert seen and all({"shortlist", "shortlistgroup_0_0", "shortlistgroup_0_1"} == labels for labels in seen), (
             seen
@@ -322,17 +331,17 @@ class TestTrim:
 
     def test_a_leak_after_the_trim_is_merged_back_and_flushed_logged_as_error_and_blocks_promotion(self, world):
         ctx, report = world.ctx(verified=(201,)), _report()
-        ctx.plex.invalidate_collections_cache()
-        owned = ctx.plex.owned_collections("shortlist")
-        # mike's row loses its group labels on the server after we read them: the trim then exposes it.
-        world.state.collections[ROW_KEYS[202]].labels = ["Shortlist", "Shortlist_mike"]
-        roster = {u.id: u for u in ctx.plextv.list_users()}
         errors: list[str] = []
         sink = logger.add(lambda m: errors.append(m.record["message"]), level="ERROR")
 
         try:
-            ok = group_labels.verify_and_trim(
-                ctx, [world.profile(201)], roster, owned, row_groups_of(owned.values()), report
+            # mike's row loses its group labels on the server after we read them: the trim then exposes it.
+            ok = _run_step(
+                world,
+                ctx,
+                [world.profile(201)],
+                report,
+                after_read=lambda: _strip_group_labels_after_the_read(world, 202),
             )
         finally:
             logger.remove(sink)
@@ -342,6 +351,28 @@ class TestTrim:
         assert report.filter_trims[201]["undone"] is True
         assert "Shortlist_mike" in world.filter_of(201)
         assert world.foreign_rows_visible_to(201) == set(), "the labels are back and the server applies them"
+
+    def test_an_undo_that_could_not_be_flushed_is_recorded_as_not_put_back(self, world, monkeypatch):
+        ctx, report = world.ctx(verified=(201,)), _report()
+        flush = filter_flush.flush_filters
+
+        def flush_fails_on_the_undo(flush_ctx, flush_report):
+            if flush_report.filter_trims.get(201, {}).get("undone"):
+                return False
+            return flush(flush_ctx, flush_report)
+
+        monkeypatch.setattr(group_labels.filter_flush, "flush_filters", flush_fails_on_the_undo)
+
+        ok = _run_step(
+            world,
+            ctx,
+            [world.profile(201)],
+            report,
+            after_read=lambda: _strip_group_labels_after_the_read(world, 202),
+        )
+
+        assert ok is False
+        assert "flush" in report.filter_trims[201]["undo_error"]
 
     def test_a_dry_run_writes_nothing_and_creates_no_sentinel(self, world):
         ctx, report = world.ctx(dry_run=True, verified=(201,)), _report()
@@ -447,7 +478,7 @@ class TestFlush:
 
         assert _exclude_first_rows(ctx, users, stored, report, who="sarah", start_rows={}, start_marked=None)
 
-        assert world.clock[0] - start >= 0, "time only moves when something waits"
+        assert world.clock[0] - start >= FLUSH_GAP_S, "the early merge waits out the flush gap before its re-send"
         assert world.foreign_rows_visible_to(202) == set() and world.foreign_rows_visible_to(203) == set()
         assert "Shortlist_sarah" in world.filter_of(203)
 
@@ -565,16 +596,14 @@ def _sentinels_left(world: World) -> list[str]:
 class TestALeakResetsTheVerification:
     def _leak(self, world: World, *, verified: tuple[int, ...] = (201,)):
         ctx, report = world.ctx(verified=verified), _report()
-        ctx.plex.invalidate_collections_cache()
-        owned = ctx.plex.owned_collections("shortlist")
-        _strip_group_labels_after_the_read(world, 202)
-        roster = {u.id: u for u in ctx.plextv.list_users()}
-        profiles = [world.profile(a) for a in verified]
-        return (
+        ok = _run_step(
+            world,
             ctx,
+            [world.profile(a) for a in verified],
             report,
-            group_labels.verify_and_trim(ctx, profiles, roster, owned, row_groups_of(owned.values()), report),
+            after_read=lambda: _strip_group_labels_after_the_read(world, 202),
         )
+        return ctx, report, ok
 
     def test_a_leaking_account_is_cleared_so_the_next_merge_re_adds_its_labels_and_it_is_verified_again(self, world):
         _ctx, report, ok = self._leak(world)
@@ -593,10 +622,6 @@ class TestALeakResetsTheVerification:
 
     def test_one_failed_undo_write_does_not_stop_the_others_and_is_recorded(self, world, monkeypatch):
         ctx, report = world.ctx(verified=tuple(CODES)), _report()
-        ctx.plex.invalidate_collections_cache()
-        owned = ctx.plex.owned_collections("shortlist")
-        _strip_group_labels_after_the_read(world, 201)
-        roster = {u.id: u for u in ctx.plextv.list_users()}
         real = ctx.plextv.update_user_filters
 
         def flaky(account_id, fields):
@@ -610,8 +635,12 @@ class TestALeakResetsTheVerification:
         sink = logger.add(lambda m: errors.append(m.record["message"]), level="ERROR")
 
         try:
-            ok = group_labels.verify_and_trim(
-                ctx, [world.profile(a) for a in CODES], roster, owned, row_groups_of(owned.values()), report
+            ok = _run_step(
+                world,
+                ctx,
+                [world.profile(a) for a in CODES],
+                report,
+                after_read=lambda: _strip_group_labels_after_the_read(world, 201),
             )
         finally:
             logger.remove(sink)
@@ -630,14 +659,15 @@ class TestALeakResetsTheVerification:
 class TestTheCanary:
     def test_one_account_is_trimmed_and_checked_before_any_other(self, world):
         ctx, report = world.ctx(verified=tuple(CODES)), _report()
-        ctx.plex.invalidate_collections_cache()
-        owned = ctx.plex.owned_collections("shortlist")
-        _strip_group_labels_after_the_read(world, 202)  # trimming sarah (the canary) exposes mike's row to her
-        roster = {u.id: u for u in ctx.plextv.list_users()}
         before = {a: world.filter_of(a) for a in (202, 203)}
 
-        ok = group_labels.verify_and_trim(
-            ctx, [world.profile(a) for a in CODES], roster, owned, row_groups_of(owned.values()), report
+        # trimming sarah (the canary) exposes mike's row to her
+        ok = _run_step(
+            world,
+            ctx,
+            [world.profile(a) for a in CODES],
+            report,
+            after_read=lambda: _strip_group_labels_after_the_read(world, 202),
         )
 
         assert ok is False
@@ -647,10 +677,6 @@ class TestTheCanary:
 
     def test_a_canary_whose_flush_failed_is_not_trusted_and_stops_the_rest(self, world, monkeypatch):
         ctx, report = world.ctx(verified=tuple(CODES)), _report()
-        ctx.plex.invalidate_collections_cache()
-        owned = ctx.plex.owned_collections("shortlist")
-        _strip_group_labels_after_the_read(world, 202)  # the trim, once the server applies it, exposes mike's row
-        roster = {u.id: u for u in ctx.plextv.list_users()}
         before = {a: world.filter_of(a) for a in (202, 203)}
         calls = []
 
@@ -660,8 +686,13 @@ class TestTheCanary:
 
         monkeypatch.setattr(group_labels.filter_flush, "flush_filters", flush_fails_first)
 
-        ok = group_labels.verify_and_trim(
-            ctx, [world.profile(a) for a in CODES], roster, owned, row_groups_of(owned.values()), report
+        # the trim, once the server applies it, exposes mike's row
+        ok = _run_step(
+            world,
+            ctx,
+            [world.profile(a) for a in CODES],
+            report,
+            after_read=lambda: _strip_group_labels_after_the_read(world, 202),
         )
 
         assert ok is False
@@ -820,6 +851,22 @@ class TestTheCanary:
         assert report.trim_skipped == {"jess": "read_failed"}
         assert not report.unflushed_filter_writes
 
+    def test_an_account_whose_plex_cannot_be_opened_at_all_costs_only_itself(self, world):
+        ctx, report = world.ctx(verified=tuple(CODES)), _report()
+        pms_for_user = ctx.pms_for_user
+
+        def jess_is_down(user):
+            if user.plex_account_id == 203:
+                raise RuntimeError("Plex timed out")
+            return pms_for_user(user)
+
+        ctx.pms_for_user = jess_is_down
+
+        assert _run_step(world, ctx, [world.profile(a) for a in CODES], report)
+
+        assert {a: trim["verified"] for a, trim in report.filter_trims.items()} == {201: True, 202: True}
+        assert report.trim_skipped == {"jess": "read_failed"}
+
     def test_a_clean_canary_lets_the_rest_be_trimmed(self, world):
         ctx, report = world.ctx(verified=tuple(CODES)), _report()
 
@@ -976,12 +1023,10 @@ class TestATrimWriteThatRaisedMayStillHaveLanded:
     def test_a_kept_write_that_leaks_is_undone_and_cleared(self, world, monkeypatch):
         ctx, report = world.ctx(verified=(201,)), _report()
         self._store_then_raise(ctx, monkeypatch)
-        ctx.plex.invalidate_collections_cache()
-        owned = ctx.plex.owned_collections("shortlist")
-        _strip_group_labels_after_the_read(world, 202)
-        roster = {u.id: u for u in ctx.plextv.list_users()}
 
-        group_labels.verify_and_trim(ctx, [world.profile(201)], roster, owned, row_groups_of(owned.values()), report)
+        _run_step(
+            world, ctx, [world.profile(201)], report, after_read=lambda: _strip_group_labels_after_the_read(world, 202)
+        )
 
         assert 201 in report.group_verifications_cleared
         assert report.filter_trims[201]["undone"] is True
@@ -1058,21 +1103,13 @@ class TestARowThatAppearsDuringDeliveryIsSweptBeforeTheMerge:
                 people = {f"shortlist_{n}" for n in NAMES.values()}
                 assert not people & written, f"account {account_id} got person labels: {sorted(written)}"
 
-    def test_the_trim_is_not_skipped(self, world, monkeypatch):
+    def test_the_trim_is_not_skipped(self, world):
         ctx = self._ctx_with_a_stray_appearing_mid_run(world)
-        trimmed: list[bool] = []
-        real_trim = pipeline._trim_phase
-
-        def recording_trim(*args, **kwargs):
-            trimmed.append(True)
-            return real_trim(*args, **kwargs)
-
-        monkeypatch.setattr(pipeline, "_trim_phase", recording_trim)
 
         report = engine_run(ctx, [world.profile(201)])
 
         assert self.STRAY_KEY not in world.state.collections
-        assert trimmed == [True], report.error
+        assert report.trim_ran is True, report.error
 
     def test_the_delete_comes_before_the_first_filter_write(self, world, monkeypatch):
         ctx = self._ctx_with_a_stray_appearing_mid_run(world)

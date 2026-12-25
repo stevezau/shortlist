@@ -24,7 +24,13 @@ from shortlist.engine.privacy import (
 )
 from tests.conftest import make_profile, plextv_user
 from tests.unit.pipeline_support import ctx  # noqa: F401
-from tests.unit.test_privacy_group_labels import _hidden, _row, _sync, _titlecase, codes
+from tests.unit.privacy_support import (
+    coded_row,
+    codes,
+    hidden_everywhere,
+    sync_account,
+    titlecase,
+)
 
 
 def _enforcing(code: int | None) -> dict[str, str]:
@@ -35,31 +41,34 @@ def _enforcing(code: int | None) -> dict[str, str]:
 class TestCreditNeedsEveryGroupExcludeAlreadyEnforced:
     def test_six_of_seven_group_excludes_earn_no_credit(self):
         six = sorted(group_excludes(5))[:-1]
-        out, _ = _sync(
-            "label!=" + ",".join(six), code=5, row_groups={"shortlist_ann": [_row(9)]}, stored={"ann": "Shortlist_ann"}
+        out, _ = sync_account(
+            "label!=" + ",".join(six),
+            code=5,
+            row_groups={"shortlist_ann": [coded_row(9)]},
+            stored={"ann": "Shortlist_ann"},
         )
         assert "Shortlist_ann" in out["filterMovies"]
 
     def test_all_seven_earn_credit_for_a_row_they_hide(self):
-        out, _ = _sync(
+        out, _ = sync_account(
             _enforcing(5)["filterMovies"],
             code=5,
-            row_groups={"shortlist_ann": [_row(9)]},
+            row_groups={"shortlist_ann": [coded_row(9)]},
             stored={"ann": "Shortlist_ann"},
         )
         assert "Shortlist_ann" not in out["filterMovies"]
 
     def test_the_no_code_pair_earns_credit_for_a_coded_row_once_enforced(self):
-        out, _ = _sync(
+        out, _ = sync_account(
             _enforcing(None)["filterMovies"],
             code=None,
-            row_groups={"shortlist_ann": [_row(9)]},
+            row_groups={"shortlist_ann": [coded_row(9)]},
             stored={"ann": "Shortlist_ann"},
         )
         assert "Shortlist_ann" not in out["filterMovies"]
 
     def test_the_no_code_pair_earns_nothing_for_a_row_without_a_code(self):
-        out, _ = _sync(
+        out, _ = sync_account(
             _enforcing(None)["filterMovies"],
             code=None,
             row_groups={"shortlist_ann": [frozenset()]},
@@ -71,7 +80,7 @@ class TestCreditNeedsEveryGroupExcludeAlreadyEnforced:
 class TestOwnCodeExcludesComeOut:
     def test_every_label_the_accounts_own_code_spells_is_removed_in_the_write(self):
         own = row_group_labels(6)
-        out, _ = _sync("label!=" + ",".join(own), code=6, row_groups={}, stored={})
+        out, _ = sync_account("label!=" + ",".join(own), code=6, row_groups={}, stored={})
         for field in ("filterMovies", "filterTelevision"):
             assert not {x for x in own if x in out[field].lower()}
             assert enforced_excludes(out[field]) >= {x.casefold() for x in group_excludes(6)}
@@ -91,11 +100,11 @@ class TestCreditNeedsAServerRecord:
         ctx.group_codes = {100: 5}
         user = make_profile("sarah", account_id=100)
         ctx.group_verified = {} if verified is None else {100: verified}
-        rows = {"shortlist_ann": [_row(9)]}
+        rows = {"shortlist_ann": [coded_row(9)]}
         return _credited(ctx, user, rows)
 
     def test_a_record_for_the_current_code_credits(self, ctx: EngineContext):  # noqa: F811
-        assert self._credit(ctx, 5) == {"shortlist_ann": [_row(9)]}
+        assert self._credit(ctx, 5) == {"shortlist_ann": [coded_row(9)]}
 
     def test_no_record_credits_nothing(self, ctx: EngineContext):  # noqa: F811
         assert self._credit(ctx, None) == {}
@@ -106,13 +115,13 @@ class TestCreditNeedsAServerRecord:
     def test_an_account_with_no_code_is_credited_on_a_pair_record(self, ctx: EngineContext):  # noqa: F811
         ctx.group_codes = {}
         ctx.group_verified = {100: PAIR_CODE}
-        rows = {"shortlist_ann": [_row(9)]}
+        rows = {"shortlist_ann": [coded_row(9)]}
         assert _credited(ctx, make_profile("sarah", account_id=100), rows) == rows
 
     def test_a_record_for_a_code_does_not_credit_an_account_that_lost_its_code(self, ctx: EngineContext):  # noqa: F811
         ctx.group_codes = {}
         ctx.group_verified = {100: 5}
-        rows = {"shortlist_ann": [_row(9)]}
+        rows = {"shortlist_ann": [coded_row(9)]}
         assert _credited(ctx, make_profile("sarah", account_id=100), rows) == {}
 
     def test_legacy_mode_stays_legacy(self, ctx: EngineContext):  # noqa: F811
@@ -241,14 +250,14 @@ class TestPlanTrim:
         trimmed, removed = plan_trim(raw, groups, group_code=code)
         for name, rows in groups.items():
             for row in rows or [frozenset()]:
-                labels = {"Shortlist", name.capitalize(), *(_titlecase(g) for g in row)}
-                if _hidden(raw, labels):
-                    assert _hidden(trimmed, labels), (raw, trimmed, name, row)
+                labels = {"Shortlist", name.capitalize(), *(titlecase(g) for g in row)}
+                if hidden_everywhere(raw, labels):
+                    assert hidden_everywhere(trimmed, labels), (raw, trimmed, name, row)
         assert {x.lower() for x in removed} <= {f"shortlist_{n}" for n in spec}
 
     def test_a_person_with_an_uncovered_row_keeps_the_label(self):
         raw = _enforcing(5)["filterMovies"] + ",Shortlist_ann,Shortlist_bob"
-        groups = {"shortlist_ann": [_row(9), frozenset()], "shortlist_bob": [_row(9)]}
+        groups = {"shortlist_ann": [coded_row(9), frozenset()], "shortlist_bob": [coded_row(9)]}
 
         trimmed, removed = plan_trim(raw, groups, group_code=5)
 
@@ -257,7 +266,7 @@ class TestPlanTrim:
 
     def test_shared_row_and_foreign_labels_are_never_removed(self):
         raw = _enforcing(5)["filterMovies"] + ",Shortlist__shared_popular,Kometa_x"
-        trimmed, removed = plan_trim(raw, {"shortlist__shared_popular": [_row(9)]}, group_code=5)
+        trimmed, removed = plan_trim(raw, {"shortlist__shared_popular": [coded_row(9)]}, group_code=5)
 
         assert removed == set()
         assert trimmed == raw
@@ -266,31 +275,33 @@ class TestPlanTrim:
         six = ",".join(sorted(group_excludes(5))[:-1])
         raw = f"label!={six},Shortlist_ann"
 
-        assert plan_trim(raw, {"shortlist_ann": [_row(9)]}, group_code=5) == (raw, set())
+        assert plan_trim(raw, {"shortlist_ann": [coded_row(9)]}, group_code=5) == (raw, set())
 
     def test_a_group_exclude_behind_a_pipe_does_not_count_as_enforced(self):
         raw = "contentRating=G|label!=" + ",".join(sorted(group_excludes(5))) + ",Shortlist_ann"
 
-        assert plan_trim(raw, {"shortlist_ann": [_row(9)]}, group_code=5) == (raw, set())
+        assert plan_trim(raw, {"shortlist_ann": [coded_row(9)]}, group_code=5) == (raw, set())
 
     def test_trim_is_idempotent(self):
         raw = _enforcing(5)["filterMovies"] + ",Shortlist_ann"
-        once, _ = plan_trim(raw, {"shortlist_ann": [_row(9)]}, group_code=5)
+        once, _ = plan_trim(raw, {"shortlist_ann": [coded_row(9)]}, group_code=5)
 
-        assert plan_trim(once, {"shortlist_ann": [_row(9)]}, group_code=5) == (once, set())
+        assert plan_trim(once, {"shortlist_ann": [coded_row(9)]}, group_code=5) == (once, set())
         assert "Shortlist_ann" not in shortlist_labels_in(once, "shortlist")
 
     def test_the_owners_foreign_conditions_are_byte_identical(self):
         raw = "contentRating=G&label!=Kometa_x," + ",".join(sorted(group_excludes(5))) + ",Shortlist_ann"
 
-        trimmed, _ = plan_trim(raw, {"shortlist_ann": [_row(9)]}, group_code=5)
+        trimmed, _ = plan_trim(raw, {"shortlist_ann": [coded_row(9)]}, group_code=5)
 
         assert trimmed.startswith("contentRating=G&label!=Kometa_x,")
 
     def test_a_codeless_account_is_trimmed_against_the_pair(self):
         raw = _enforcing(None)["filterMovies"] + ",Shortlist_ann,Shortlist_bob"
 
-        trimmed, removed = plan_trim(raw, {"shortlist_ann": [_row(9)], "shortlist_bob": [frozenset()]}, group_code=None)
+        trimmed, removed = plan_trim(
+            raw, {"shortlist_ann": [coded_row(9)], "shortlist_bob": [frozenset()]}, group_code=None
+        )
 
         assert removed == {"Shortlist_ann"}
         assert "Shortlist_bob" in trimmed
