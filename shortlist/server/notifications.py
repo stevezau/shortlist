@@ -868,7 +868,7 @@ def _owner_sees_all_rows(session: Session) -> dict | None:
     later in Plex. This fires when the condition becomes TRUE, which is the moment it can be acted
     on, and points at the guide that offers a way out rather than restating the limitation.
 
-    Dismissable, because "I don't mind seeing them" is a legitimate answer — Ssvvois's, in fact.
+    Dismissable, because "I don't mind seeing them" is a legitimate answer — one person's, in fact.
     The id is stable (not state-encoded) so dismissing it means dismissing it for good.
     """
 
