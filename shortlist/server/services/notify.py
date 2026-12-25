@@ -356,8 +356,10 @@ def enqueue_job_event(sessions, job_id: int, event: str) -> int | None:
         return None
 
 
-def enqueue_job_skipped(sessions, job_key: str, label: str, scheduled_for: str) -> int | None:
-    """Queue `job.skipped` for a scheduled job APScheduler dropped for starting too late.
+def enqueue_job_skipped(
+    sessions, job_key: str, label: str, scheduled_for: str, *, could_not_start: bool = False
+) -> int | None:
+    """Queue `job.skipped` for a scheduled job that did not run: too late to start, or unable to.
 
     Never raises: the caller is the scheduler's listener, which must not be disturbed by an alert.
 
@@ -366,6 +368,7 @@ def enqueue_job_skipped(sessions, job_key: str, label: str, scheduled_for: str) 
         job_key: The scheduler's id for the job; names the alert so each skip is its own message.
         label: What to call the job in the message.
         scheduled_for: When it was due, ISO 8601.
+        could_not_start: The start itself failed, rather than APScheduler dropping it as too late.
 
     Returns:
         The queued job's id, or None when there is nothing to send.
@@ -374,7 +377,8 @@ def enqueue_job_skipped(sessions, job_key: str, label: str, scheduled_for: str) 
         with sessions() as session:
             if not _wanted(session, "job.skipped"):
                 return None
-        return _queue(sessions, "job.skipped", notifications.job_skipped_alert(job_key, label, scheduled_for))
+        alert = notifications.job_start_failed_alert if could_not_start else notifications.job_skipped_alert
+        return _queue(sessions, "job.skipped", alert(job_key, label, scheduled_for))
     except Exception as e:
         _could_not_queue(f"job {job_key} skipped", e)
         return None

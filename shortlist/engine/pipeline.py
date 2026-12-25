@@ -28,7 +28,7 @@ from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.plex_pms import TOP, section_kind
 from shortlist.engine.clients.plextv import FilterWriteRefused, PlexTvUser
-from shortlist.engine.context import EngineContext, _emit
+from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.delivery import (
     is_name_freeing_helper,
     render_row_name,
@@ -159,12 +159,12 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
     # Tell the UI the full queue up front — cards can say "queued (3rd in line)"
     # instead of a bare "waiting…" while the indexes build.
     for position, user in enumerate(users, start=1):
-        _emit(ctx, user.slug, "queued", {"position": position})
+        emit(ctx, user.slug, "queued", {"position": position})
 
     # Reading the libraries is the long, quiet phase between "queued" and the first per-user stage
     # (it walks every item in every library, ~thousands of PMS reads). Narrate it so the activity log
     # doesn't look frozen while it runs.
-    _emit(ctx, "Shortlist", "preparing", {})
+    emit(ctx, "Shortlist", "preparing", {})
 
     # The library list is the one read ahead of the sweep, which needs it too.
     sections = ctx.plex.sections()
@@ -188,7 +188,7 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
         _group_label_step(group_labels.remove_leftover_sentinels, ctx, report)
 
     # Missing-title demand, accumulated across users only when requests are on — the common case
-    # (feature off) pays nothing for it. None -> _run_user does no missing-title bookkeeping at all.
+    # (feature off) pays nothing for it. None -> run_user does no missing-title bookkeeping at all.
     requests_on = bool(ctx.config.requests and ctx.config.requests.enabled)
     demand: requests_mod.RowDemand = {}
 
@@ -230,10 +230,10 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
     # `report.users` also holds each shared row's report; people are counted apart from them.
     slugs = {user.slug for user in users}
     done = _built(u for u in report.users if u.slug in slugs)
-    _emit(ctx, "Shortlist", "users_done", {"done": done, "total": len(users)})
+    emit(ctx, "Shortlist", "users_done", {"done": done, "total": len(users)})
 
     # Merge the excludes into every share filter BEFORE anything is promoted.
-    _emit(ctx, "Shortlist", "filters", {})
+    emit(ctx, "Shortlist", "filters", {})
     _sweep_again_before_merge(ctx, report)
     filters_ok = _privacy_sync_phase(ctx, users, stored_labels, report)
     if filters_ok is None:
@@ -245,18 +245,18 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
         filters_ok = _trim_phase(ctx, users, report)
 
     # Only now, with the exclusions in place, promote rows onto shared Home.
-    _emit(ctx, "Shortlist", "promoting", {})
+    emit(ctx, "Shortlist", "promoting", {})
     promoted = _promote_phase(ctx, to_promote, shared_to_promote, filters_ok, report)
 
     # Converge everything the promote phase could NOT reach. Promotion only ever writes flags for
     # users in tonight's run, so a row belonging to anyone paused, disabled, deselected, errored or
     # cancelled keeps its flags. This walks the rest and takes them off the surfaces they should not hold.
-    _emit(ctx, "Shortlist", "converging", {})
+    emit(ctx, "Shortlist", "converging", {})
     # `users=[]` is the privacy-sync shape (rule 1: sweep + merge only). It has no authority to
     # DELETE anyone's collection — it was never given a roster to judge against, and its own contract
     # says it can only ever make the server more private.
     converge_phase(ctx, promoted, report, may_delete=bool(users))
-    _emit(
+    emit(
         ctx,
         "Shortlist",
         "converged",
@@ -268,7 +268,7 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
     # ordering, never the run. Privacy-neutral (never touches a label, filter, or promotion).
     # The long one: one PMS round-trip per moved item, minutes on a big server. Silence here is
     # what made a healthy run look wedged.
-    _emit(ctx, "Shortlist", "ordering", {"collections": len(order_work)})
+    emit(ctx, "Shortlist", "ordering", {"collections": len(order_work)})
     _collection_order_phase(ctx, order_work)
 
     # Read-only look at the owner's own smart collections. A privacy sync (no users) does not run it.
@@ -278,12 +278,12 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
     # Position the just-promoted rows in each library's Recommended shelf (must run after promotion —
     # a hub has to be promoted to be movable). Best-effort and privacy-neutral.
     if filters_ok:
-        _emit(ctx, "Shortlist", "shelves", {})
+        emit(ctx, "Shortlist", "shelves", {})
         order_phase(ctx, report)
 
     # Sonarr/Radarr requests, dead LAST — after every Plex write is done.
     if requests_on:
-        _emit(ctx, "Shortlist", "requesting", {"wanted": _distinct_wanted(demand)})
+        emit(ctx, "Shortlist", "requesting", {"wanted": _distinct_wanted(demand)})
     _request_phase(ctx, requests_on, demand, report)
 
     report.finished_at = datetime.now(UTC)
@@ -301,7 +301,7 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
         ctx.config.dry_run,
     )
     # The last line of the feed, so "is it still going?" is answerable without reading the header.
-    _emit(
+    emit(
         ctx,
         "Shortlist",
         "finished",
@@ -386,9 +386,9 @@ def _library_index(ctx: EngineContext, section, genre_counts: Counter[str] | Non
         if genre_counts is None or tallied:
             if genre_counts is not None:
                 genre_counts.update(cached_genres)
-            _emit(ctx, section.title, "indexed (cached)", {"items": len(cached_index)})
+            emit(ctx, section.title, "indexed (cached)", {"items": len(cached_index)})
             return cached_index
-    _emit(ctx, section.title, "indexing", {})
+    emit(ctx, section.title, "indexing", {})
     section_genres: Counter[str] = Counter()
     # Only ask for the tally when someone wants it. Passing `genre_counts=` unconditionally would
     # make the call signature-sensitive for every caller and stub, for a value nobody reads when the
@@ -404,7 +404,7 @@ def _library_index(ctx: EngineContext, section, genre_counts: Counter[str] | Non
             encode_index_entry(index, section_genres, tallied=genre_counts is not None),
             INDEX_CACHE_TTL_S,
         )
-    _emit(ctx, section.title, "indexed", {"items": len(index)})
+    emit(ctx, section.title, "indexed", {"items": len(index)})
     return index
 
 
@@ -459,7 +459,7 @@ def build_indexes(
     # Naming the sections is pure in-memory filtering of a list we already hold; it is the INDEXING
     # below that costs thousands of PMS reads, and that is what stays gated on there being users.
     ctx.delivery_sections = [section for section in sections if str(section.key) in wanted_keys]
-    # Only when there is someone to recommend to. The indexes are read only inside _run_user, so with
+    # Only when there is someone to recommend to. The indexes are read only inside run_user, so with
     # no users they are thousands of PMS reads thrown away, in front of the sweep, on the one path (a
     # closed gate) where the sweep and merge are the entire point.
     index_sections = ctx.delivery_sections if users else []
@@ -890,10 +890,10 @@ def _deliver_phase(
         started = time.monotonic()
         delivered = False
         try:
-            # PMS timeouts are retried at the DELIVERY write (idempotent) inside _run_user, never by
+            # PMS timeouts are retried at the DELIVERY write (idempotent) inside run_user, never by
             # re-running the person's gather and ranking. A timeout that exhausts the delivery retries, or
             # one from a non-delivery PMS read, falls through here and fails just this user.
-            delivered = rows._run_user(
+            delivered = rows.run_user(
                 ctx,
                 user,
                 seed_index,
@@ -927,13 +927,13 @@ def _deliver_phase(
             # terminal per-user event — without it the UI can only resolve a user
             # when the whole run ends, so finished users kept spinning for minutes
             if user_report.status == "error":
-                _emit(ctx, user.slug, "error", {"seconds": int(user_report.duration_s)})
+                emit(ctx, user.slug, "error", {"seconds": int(user_report.duration_s)})
             elif user_report.status in ("skipped", "pending"):
                 # Carry the reason on the live event too — the wizard's first-run screen is where a
                 # new owner meets "skipped", and a bare word there reads as a failure (issue #3).
-                _emit(ctx, user.slug, "skipped", {}, user_report.reason)
+                emit(ctx, user.slug, "skipped", {}, user_report.reason)
             else:  # ok | cold_start
-                _emit(
+                emit(
                     ctx,
                     user.slug,
                     "done",
@@ -942,7 +942,7 @@ def _deliver_phase(
         return user, user_report, delivered
 
     # Users are independent, so their READ + LLM work overlaps across a bounded pool while every Plex
-    # and plex.tv WRITE is serialized inside _run_user by ctx.write_lock — the leak-safe ordering is
+    # and plex.tv WRITE is serialized inside run_user by ctx.write_lock — the leak-safe ordering is
     # untouched. `pool.map` preserves order, so report.users and to_promote read exactly as they would
     # sequentially; concurrency=1 (the default) skips the pool entirely and stays fully sequential.
     if ctx.concurrency > 1 and len(users) > 1:
@@ -985,7 +985,7 @@ def _deliver_phase(
         if spec.dormant:
             continue
         is_new = not spec.label or spec.label.lower() not in labels_on_server
-        _shared_report, agg = rows._run_shared(
+        _shared_report, agg = rows.run_shared(
             ctx,
             spec,
             users,
@@ -1498,7 +1498,7 @@ def _privacy_sync_phase(
     # "filters" for the duration.
     try:
         for position, user in enumerate(audience, start=1):
-            _emit(ctx, "Shortlist", "filters", {"done": position, "total": len(audience)})
+            emit(ctx, "Shortlist", "filters", {"done": position, "total": len(audience)})
             user_report = reports.get(user.slug)
             if user.plex_account_id in ctx.unmanaged_account_ids:
                 # The owner told Shortlist to leave this account's Plex sharing alone. It gets no excludes
@@ -1850,7 +1850,7 @@ def _promote_phase(
     # fallback on every server that schedules nothing (where guessing is what stops rows vanishing).
     hidden_today = any_row_hidden_today(ctx.config)
     for position, user in enumerate(to_promote, start=1):
-        _emit(ctx, "Shortlist", "promoting", {"done": position, "total": len(to_promote)})
+        emit(ctx, "Shortlist", "promoting", {"done": position, "total": len(to_promote)})
         user_report = next((r for r in report.users if r.slug == user.slug), None)
         if ctx.config.dry_run:
             logger.info("[dry-run] {}: would promote row to shared Home", user.username)
@@ -1949,7 +1949,7 @@ def any_row_hidden_today(config: EngineConfig) -> bool:
         True when at least one per-person row is `off` for its owner or for everyone else.
     """
     return any(
-        spec.dormant or spec.placement == "off" or spec._effective_friends_placement == "off"
+        spec.dormant or spec.placement == "off" or spec.effective_friends_placement == "off"
         for spec in config.per_person_rows()
     )
 
@@ -2445,7 +2445,7 @@ def _collection_order_phase(ctx: EngineContext, order_work: list[tuple]) -> None
     # The total is the DEDUPED count, not `len(order_work)` — the announce in `run()` reports the
     # latter, and a delivery retried after a timeout appends the same collection twice.
     for position, (collection, wanted_keys) in enumerate(deduped.values(), start=1):
-        _emit(ctx, "Shortlist", "ordering", {"done": position, "total": len(deduped)})
+        emit(ctx, "Shortlist", "ordering", {"done": position, "total": len(deduped)})
         try:
             total += ctx.plex.order_collection(collection, wanted_keys)
         except Exception as e:  # cosmetic — a stall here must never fail an already-delivered run

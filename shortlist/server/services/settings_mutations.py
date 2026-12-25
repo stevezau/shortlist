@@ -106,7 +106,7 @@ def prepare_settings_in_session(
         steps.append(
             row_rename_step(DEFAULT_SLUG, new_template=new_name, old_template=old_name, scope="settings.rename")
         )
-    if set(changed) & (set(DEFAULT_CRONS) | {"backup.max_keep"}):
+    if set(changed) & set(DEFAULT_CRONS):
         steps.append(schedule_rebuild_step())
     if "log.level" in changed:
         steps.append(log_configure_step(after("log.level")))

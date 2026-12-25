@@ -794,7 +794,7 @@ def smart_row_sort(collection: object) -> str | None:
     return _smart_rule_params(getattr(collection, "content", None)).get("sort") or None
 
 
-def _retry_idempotent(
+def retry_idempotent(
     operation: Callable[[], object],
     *,
     label: str,
@@ -898,7 +898,7 @@ def _remove_items(collection: Collection, items: list) -> None:
         landed = list(pool.map(lambda context, item: context.run(attempt, item), contexts, items))
     for item, done in zip(items, landed, strict=True):
         if not done:
-            _retry_idempotent(
+            retry_idempotent(
                 lambda it=item: collection.removeItems([it]),
                 label=label,
                 already_done=NotFound,
@@ -1002,6 +1002,7 @@ class PlexClient:
             # plexapi issues the requests and would otherwise have to be trusted to pass the flag.
             _forbid_redirects(session)
         self._server = PlexServer(base_url, token, session=session, timeout=timeout)
+        self._http = session
         # The ADMIN token, kept for the raw reads that are deliberately server-wide rather than
         # per-user: `play_history` is one call covering every account, where the watched-state read is
         # made as each user with their own share token.
@@ -1022,6 +1023,10 @@ class PlexClient:
         # every cold user, so a cold-heavy night (a Tautulli outage pushes many users below min_history)
         # otherwise repeats the same search O(cold_users x sections). Keyed (section.key, limit).
         self._top_rated_cache: dict[tuple[str, int], list[tuple[int, object]]] = {}
+
+    def close(self) -> None:
+        """Close the HTTP connections this client holds, for a client used once and dropped."""
+        self._http.close()
 
     @property
     def machine_id(self) -> str:
@@ -1650,7 +1655,7 @@ class PlexClient:
         media_type = _smart_rule_params(content).get("type", "1")
         uri = _smart_rule_uri(content.split("?", 1)[0], int(media_type), keys, sort)
         key = f"{collection.key}/items{joinArgs({'uri': uri})}"
-        _retry_idempotent(lambda: self._smart_write(key, "put"), label=log_title(collection.title))
+        retry_idempotent(lambda: self._smart_write(key, "put"), label=log_title(collection.title))
         logger.info("{}: smart row set to {} item(s), sorted by {}", log_title(collection.title), len(keys), sort)
 
     def stored_label(
@@ -1690,7 +1695,7 @@ class PlexClient:
             # `delivery._create_labelled_collection`). Plex answers 500-at-10.0s under load often
             # enough that the self-test for this change needed four attempts to create one
             # collection, so an un-retried label write would bin rows for no reason.
-            _retry_idempotent(lambda: collection.addLabel(wanted), label=log_title(collection.title))
+            retry_idempotent(lambda: collection.addLabel(wanted), label=log_title(collection.title))
         except Exception as error:
             # Gate on WHICH labels failed, never on how many were sent: a row that already carries
             # everything critical and needs only the cosmetic one sends `wanted == [extra]`, and
@@ -1715,7 +1720,7 @@ class PlexClient:
                     failure_summary(error),
                     critical,
                 )
-                _retry_idempotent(lambda: collection.addLabel(critical), label=log_title(collection.title))
+                retry_idempotent(lambda: collection.addLabel(critical), label=log_title(collection.title))
         collection.reload()
         stored_names = {name.lower(): name for name in _label_names(collection)}
         for name in (label, *required):
@@ -1749,7 +1754,7 @@ class PlexClient:
             [("type", "18"), ("id", ",".join(str(k) for k in rating_keys)), ("label.locked", "1"), (tag, label)]
         )
         path = f"/library/sections/{section_key}/all?{query}"
-        _retry_idempotent(
+        retry_idempotent(
             lambda: self._server.query(path, method=self._server._session.put),
             label=f"{'remove' if remove else 'add'} label {label!r} on {len(rating_keys)} collections",
         )
@@ -1839,7 +1844,7 @@ class PlexClient:
 
         # Retry the whole promote on a PMS timeout — it's idempotent, and a busy server can time out a
         # single mutation that a retry (with the server given room to breathe) then completes.
-        _retry_idempotent(_apply, label=log_title(collection.title))
+        retry_idempotent(_apply, label=log_title(collection.title))
         logger.info(
             "{}: promoted (home={} shared={} library={}) in {:.1f}s",
             log_title(collection.title),
@@ -1890,7 +1895,7 @@ class PlexClient:
         claims = _surface_flags(hub)
         if not any(claims):
             return False
-        _retry_idempotent(
+        retry_idempotent(
             lambda: hub.updateVisibility(recommended=False, home=False, shared=False),
             label=log_title(collection.title),
         )
@@ -1913,7 +1918,7 @@ class PlexClient:
         recommended, own_home, shared_home = _surface_flags(hub)
         if not own_home:
             return False
-        _retry_idempotent(
+        retry_idempotent(
             lambda: hub.updateVisibility(recommended=recommended, home=False, shared=shared_home),
             label=log_title(collection.title),
         )
@@ -2143,7 +2148,7 @@ class PlexClient:
             try:
                 # Safe to repeat: a Plex collection is a SET, so re-adding an item the first attempt
                 # already landed is a no-op, and a partially-applied add converges on the retry.
-                _retry_idempotent(lambda: collection.addItems(add_items), label=log_title(collection.title))
+                retry_idempotent(lambda: collection.addItems(add_items), label=log_title(collection.title))
             except Exception as exc:
                 if plex_status(exc) != 400:
                     raise
@@ -2153,7 +2158,7 @@ class PlexClient:
                 raise CollectionRejectedItems(str(exc)) from exc
         if to_remove:
             _remove_items(collection, to_remove)
-        _retry_idempotent(lambda: collection.sortUpdate(sort="custom"), label=log_title(collection.title))
+        retry_idempotent(lambda: collection.sortUpdate(sort="custom"), label=log_title(collection.title))
         # INFO only when the membership actually MOVED. A steady row is the common case on a nightly
         # converge, and "items +0 -0" once per collection buried the lines that mattered — a
         # 96-collection server logged ~96 of them a night saying nothing happened.
@@ -2226,7 +2231,7 @@ class PlexClient:
             with os.fdopen(fd, "wb") as handle:
                 handle.write(image)
             label = f"uploadPoster {log_title(collection.title)!r}"
-            _retry_idempotent(lambda: collection.uploadPoster(filepath=path), label=label)
+            retry_idempotent(lambda: collection.uploadPoster(filepath=path), label=label)
         finally:
             with contextlib.suppress(OSError):
                 os.remove(path)
@@ -2255,12 +2260,12 @@ class PlexClient:
         name = log_title(collection.title)
         label = f"resetPoster {name!r}"
         try:
-            _retry_idempotent(_select_default, label=label)
+            retry_idempotent(_select_default, label=label)
         except Exception as e:
             logger.warning(
                 "{}: could not put Plex's own artwork back, so the custom poster may stay ({})", name, type(e).__name__
             )
-        _retry_idempotent(collection.unlockPoster, label=label)  # hand thumb management back to Plex
+        retry_idempotent(collection.unlockPoster, label=label)  # hand thumb management back to Plex
 
     def edit_collection_fields(self, collection: Collection, fields: dict[str, str | None]) -> None:
         """Set or hand back text fields on one of our collections, all in ONE PUT (issue #120).
@@ -2278,7 +2283,7 @@ class PlexClient:
         for name, value in fields.items():
             params[f"{name}.value"] = value or ""
             params[f"{name}.locked"] = 0 if value is None else 1
-        _retry_idempotent(lambda: collection.edit(**params), label=f"edit fields {log_title(collection.title)!r}")
+        retry_idempotent(lambda: collection.edit(**params), label=f"edit fields {log_title(collection.title)!r}")
 
     def reread_collection(self, collection: Collection) -> Collection:
         """A FRESH copy of one of our collections, read from the PMS now — for a decision the run's
@@ -2319,8 +2324,8 @@ class PlexClient:
             collection.visibility().updateVisibility(recommended=False, home=False, shared=False)
 
         try:
-            _retry_idempotent(hide, label=label)
-            _retry_idempotent(collection.delete, label=label, already_done=NotFound)
+            retry_idempotent(hide, label=label)
+            retry_idempotent(collection.delete, label=label, already_done=NotFound)
         finally:
             # An int, or the whole cache goes: not knowing the library must not leave the dead collection listed.
             self.invalidate_collections_cache(section_key if isinstance(section_key, int) else None)

@@ -209,7 +209,7 @@ def _request(run_env):
     from shortlist.engine.request_config import resolve_request_config
 
     with run_env.sessions() as session:
-        config = run_env.run_service._ctx._engine_config(
+        config = run_env.run_service.engine_config(
             session, SettingsStore(session, run_env.secrets), dry_run=False, collection_ids=[1]
         )
         cfg = resolve_request_config(config.requests, config.rows[0].request_overrides)
@@ -361,7 +361,7 @@ def test_frozen_context_receives_live_guards_before_any_network_client_is_used(r
 
     def builder(**kwargs):
         session = kwargs["session"]
-        config = run_env.run_service._ctx._engine_config(
+        config = run_env.run_service.engine_config(
             session, SettingsStore(session, run_env.secrets), dry_run=True, collection_ids=[1]
         )
         return SimpleNamespace(

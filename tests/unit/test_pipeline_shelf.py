@@ -612,7 +612,7 @@ class TestLibraryIndexCache:
     def _ctx(self, cache):
         ctx = MagicMock()
         ctx.index_cache = cache
-        ctx.progress = None  # _emit only logs
+        ctx.progress = None  # emit only logs
         ctx.plex.section_signature.return_value = "100:200"
         ctx.plex.build_library_index.return_value = {42: 1}
         return ctx
