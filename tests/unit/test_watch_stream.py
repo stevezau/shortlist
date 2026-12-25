@@ -18,7 +18,7 @@ from sqlalchemy.exc import OperationalError
 
 import shortlist.server.services.watch_stream as watch_stream
 from shortlist.server.db.models import Job, WatchSession
-from shortlist.server.services.watch_stream import MIN_START_SECONDS, WatchStream
+from shortlist.server.services.watch_stream import MIN_START_SECONDS, WatchStream, _Live
 
 
 @pytest.fixture
@@ -200,9 +200,12 @@ class TestMessageHandling:
         13 activity events in the same 20 seconds as 19 playing events."""
         stream = WatchStream(sessions, MagicMock())
 
-        run(stream._on_message(ctx, '{"NotificationContainer": {"type": "transcodeSession.update"}}'))
+        frame = {"type": "transcodeSession.update", "PlaySessionStateNotification": [playing(offset=1000)]}
+
+        run(stream._on_message(ctx, json.dumps({"NotificationContainer": frame})))
 
         assert stream._live == {}
+        ctx.plex.active_sessions.assert_not_called()
 
     def test_malformed_frames_do_not_break_the_listener(self, sessions, ctx):
         stream = WatchStream(sessions, MagicMock())
@@ -593,11 +596,6 @@ class TestTheOwnerIsToldWhenTrackingIsOffline:
     the dashboard still looks plausible. "Nobody abandoned anything this week" reads as a healthy week.
     """
 
-    def _store(self, sessions):
-        from shortlist.server.settings_store import SettingsStore
-
-        return sessions, SettingsStore
-
     def test_a_healthy_listener_raises_no_alert(self, sessions):
         from shortlist.server.notifications import _playback_listener_down
         from shortlist.server.settings_store import SettingsStore
@@ -644,7 +642,7 @@ class TestTheOwnerIsToldWhenTrackingIsOffline:
 
     def test_connecting_clears_the_outage(self, sessions):
         from shortlist.server.notifications import _playback_listener_down
-        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY, WatchStream
+        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY
         from shortlist.server.settings_store import SettingsStore
 
         with sessions() as s:
@@ -665,7 +663,7 @@ class TestTheOwnerIsToldWhenTrackingIsOffline:
     def test_the_outage_is_dated_from_its_START_not_the_latest_retry(self, sessions):
         """The retry loop fires every few seconds. Re-stamping on each one would reset the age and the
         alert could never cross its threshold, however long the outage ran."""
-        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY, WatchStream
+        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY
         from shortlist.server.settings_store import SettingsStore
 
         stream = WatchStream(sessions, lambda **_: None)
@@ -680,7 +678,6 @@ class TestTheOwnerIsToldWhenTrackingIsOffline:
 
     def test_health_reporting_cannot_take_down_the_listener(self, sessions):
         """It runs inside the reconnect loop. A failure here must never be what stops the retries."""
-        from shortlist.server.services.watch_stream import WatchStream
 
         attempts: list[bool] = []
 
@@ -705,7 +702,7 @@ class TestAnUnreachablePlexIsAnOutageToo:
         # exactly why `_plex_is_configured` asks whether the rows EXIST instead of reading them — an
         # earlier version went through the store, threw on every call, and silently answered False.
         from shortlist.server.db.models import Setting
-        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY, WatchStream
+        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY
         from shortlist.server.settings_store import SettingsStore
 
         with sessions() as s:
@@ -721,14 +718,12 @@ class TestAnUnreachablePlexIsAnOutageToo:
             assert SettingsStore(s).get(STREAM_DOWN_SINCE_KEY), "a reachable-server outage must be recorded"
 
     def test_an_install_that_never_finished_setup_is_not_an_outage(self, sessions):
-        from shortlist.server.services.watch_stream import WatchStream
 
         stream = WatchStream(sessions, lambda **_: None)
         assert stream._plex_is_configured() is False, "no url/token — nothing to be down"
 
     def test_a_half_finished_setup_is_not_an_outage(self, sessions):
         from shortlist.server.db.models import Setting
-        from shortlist.server.services.watch_stream import WatchStream
 
         with sessions() as s:
             s.add(Setting(key="plex.url", value={"v": "http://plex.local:32400"}))  # token missing
@@ -737,7 +732,6 @@ class TestAnUnreachablePlexIsAnOutageToo:
 
     def test_a_database_failure_does_not_raise_an_alert(self, sessions):
         """Cannot tell — stay quiet rather than alert on a database blip."""
-        from shortlist.server.services.watch_stream import WatchStream
 
         def boom():
             raise RuntimeError("db gone")
@@ -768,7 +762,7 @@ class TestTheReconnectLoopActuallyRecordsTheOutage:
         asyncio.run(stream.run())
 
     def test_a_context_failure_on_a_configured_server_is_recorded(self, sessions):
-        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY, WatchStream
+        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY
         from shortlist.server.settings_store import SettingsStore
 
         self._configured(sessions)
@@ -782,7 +776,7 @@ class TestTheReconnectLoopActuallyRecordsTheOutage:
             assert SettingsStore(s).get(STREAM_DOWN_SINCE_KEY), "the loop must record what it could not do"
 
     def test_a_context_failure_before_setup_is_not_recorded(self, sessions):
-        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY, WatchStream
+        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY
         from shortlist.server.settings_store import SettingsStore
 
         def not_set_up(**_):
@@ -801,8 +795,6 @@ class TestHealthWritesStayOffTheEventLoop:
 
     def test_the_connect_write_runs_on_the_pool_thread(self, sessions):
         import threading
-
-        from shortlist.server.services.watch_stream import WatchStream
 
         stream = WatchStream(sessions, lambda **_: None)
         seen: dict[str, str] = {}
@@ -832,7 +824,7 @@ class TestAFlappingSocketStillRaisesTheAlarm:
     never run out, and a server flapping all night looked perfectly healthy."""
 
     def test_repeated_connect_then_immediate_drop_keeps_the_original_outage(self, sessions):
-        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY, WatchStream
+        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY
         from shortlist.server.settings_store import SettingsStore
 
         stream = WatchStream(sessions, lambda **_: None)
@@ -848,7 +840,7 @@ class TestAFlappingSocketStillRaisesTheAlarm:
             assert SettingsStore(s).get(STREAM_DOWN_SINCE_KEY) == began, "a flap is not a recovery"
 
     def test_a_connection_that_survives_is_a_real_recovery(self, sessions):
-        from shortlist.server.services.watch_stream import STABLE_AFTER_S, STREAM_DOWN_SINCE_KEY, WatchStream
+        from shortlist.server.services.watch_stream import STABLE_AFTER_S, STREAM_DOWN_SINCE_KEY
         from shortlist.server.settings_store import SettingsStore
 
         stream = WatchStream(sessions, lambda **_: None)
@@ -946,7 +938,7 @@ class TestTheDiagnosticBreadcrumb:
         """`watch.stream_connected_at` answers "when did this last work" from the settings table once
         the log has rotated past the answer. It is the only record of that, so it is kept — and a key
         that is written but never asserted is a key that can be deleted without anything noticing."""
-        from shortlist.server.services.watch_stream import STREAM_CONNECTED_KEY, WatchStream
+        from shortlist.server.services.watch_stream import STREAM_CONNECTED_KEY
         from shortlist.server.settings_store import SettingsStore
 
         asyncio.run(WatchStream(sessions, lambda **_: None)._mark_connected())
@@ -973,7 +965,6 @@ class TestBlankPlexFieldsAreNotConfigured:
 
     def test_a_blank_url_is_not_configured(self, sessions):
         from shortlist.server.db.models import Setting
-        from shortlist.server.services.watch_stream import WatchStream
 
         with sessions() as s:
             s.add(Setting(key="plex.url", value={"v": ""}))
@@ -983,7 +974,6 @@ class TestBlankPlexFieldsAreNotConfigured:
 
     def test_a_blank_token_is_not_configured(self, sessions):
         from shortlist.server.db.models import Setting
-        from shortlist.server.services.watch_stream import WatchStream
 
         with sessions() as s:
             s.add(Setting(key="plex.url", value={"v": "http://plex.local:32400"}))
@@ -993,7 +983,6 @@ class TestBlankPlexFieldsAreNotConfigured:
 
     def test_a_null_value_row_is_not_configured(self, sessions):
         from shortlist.server.db.models import Setting
-        from shortlist.server.services.watch_stream import WatchStream
 
         with sessions() as s:
             s.add(Setting(key="plex.url", value={"v": None}))
@@ -1002,52 +991,54 @@ class TestBlankPlexFieldsAreNotConfigured:
         assert WatchStream(sessions, lambda **_: None)._plex_is_configured() is False
 
 
+def a_live_session(
+    *, watched: timedelta = timedelta(minutes=20), offset_ms: int = 1_800_000, row_id: int | None = None
+) -> _Live:
+    """A film session that started ``watched`` ago and was last heard from just now."""
+    now = datetime.now(UTC)
+    live = _Live(
+        session_key="1",
+        account_id=99,
+        rating_key=10,
+        show_rating_key=None,
+        media_type="movie",
+        duration_ms=6_000_000,
+        offset_ms=offset_ms,
+        now=now - watched,
+    )
+    live.last_seen_at = now
+    live.row_id = row_id
+    live.flushed_at = now
+    return live
+
+
+def a_stored_session(sessions) -> int:
+    """The row an earlier flush of `a_live_session` would have left. Returns its id."""
+    now = datetime.now(UTC)
+    with sessions() as s:
+        row = WatchSession(
+            plex_account_id=99,
+            session_key="1",
+            rating_key=10,
+            media_type="movie",
+            started_at=now - timedelta(minutes=20),
+            last_seen_at=now,
+            max_offset_ms=1_800_000,
+            duration_ms=6_000_000,
+        )
+        s.add(row)
+        s.commit()
+        return row.id
+
+
 class TestStoppingPlaybackAsksForTheCreditNow:
     """Without this the fact sat in `watch_sessions` until the nightly sync hours later — so someone
     who watched a pick and looked at the dashboard saw nothing, and concluded tracking was broken."""
 
-    def _live(self, stream, *, row_id):
-        from shortlist.server.services.watch_stream import _Live
-
-        live = _Live(
-            session_key="1",
-            account_id=99,
-            rating_key=10,
-            show_rating_key=None,
-            media_type="movie",
-            duration_ms=6_000_000,
-            offset_ms=1_800_000,
-            now=datetime.now(UTC) - timedelta(minutes=20),
-        )
-        live.last_seen_at = datetime.now(UTC)
-        live.row_id = row_id
-        live.flushed_at = datetime.now(UTC)
-        return live
-
-    def _row(self, sessions):
-        from shortlist.server.db.models import WatchSession as WS
-
-        with sessions() as s:
-            row = WS(
-                plex_account_id=99,
-                session_key="1",
-                rating_key=10,
-                media_type="movie",
-                started_at=datetime.now(UTC) - timedelta(minutes=20),
-                last_seen_at=datetime.now(UTC),
-                max_offset_ms=1_800_000,
-                duration_ms=6_000_000,
-            )
-            s.add(row)
-            s.commit()
-            return row.id
-
     def test_closing_a_session_queues_the_credit_pass(self, sessions):
-        from shortlist.server.db.models import Job
-        from shortlist.server.services.watch_stream import WatchStream
 
         stream = WatchStream(sessions, lambda **_: None)
-        stream._close("1", self._live(stream, row_id=self._row(sessions)), "stopped")
+        stream._close("1", a_live_session(row_id=a_stored_session(sessions)), "stopped")
 
         with sessions() as s:
             queued = s.query(Job).filter_by(kind="watch.reconcile").all()
@@ -1055,12 +1046,10 @@ class TestStoppingPlaybackAsksForTheCreditNow:
 
     def test_four_streams_stopping_at_once_queue_one_pass(self, sessions):
         """A household stopping four streams wants one credit pass, not four identical ones."""
-        from shortlist.server.db.models import Job
-        from shortlist.server.services.watch_stream import WatchStream
 
         stream = WatchStream(sessions, lambda **_: None)
         for _ in range(4):
-            stream._close("1", self._live(stream, row_id=self._row(sessions)), "stopped")
+            stream._close("1", a_live_session(row_id=a_stored_session(sessions)), "stopped")
 
         with sessions() as s:
             assert s.query(Job).filter_by(kind="watch.reconcile").count() == 1
@@ -1068,7 +1057,6 @@ class TestStoppingPlaybackAsksForTheCreditNow:
     def test_a_queue_failure_never_reaches_the_listener(self, sessions):
         """A credit that does not happen now happens at the nightly sync. A listener that dies because
         a queue insert failed loses every partial watch until the process restarts."""
-        from shortlist.server.services.watch_stream import WatchStream
 
         stream = WatchStream(sessions, lambda **_: None)
 
@@ -1084,22 +1072,9 @@ class TestStoppingPlaybackAsksForTheCreditNow:
 
     def test_a_session_too_short_to_persist_queues_nothing(self, sessions):
         """A mis-click is not a watch, and it does not deserve a pass over the whole event log."""
-        from shortlist.server.db.models import Job
-        from shortlist.server.services.watch_stream import MIN_START_SECONDS, WatchStream, _Live
 
         stream = WatchStream(sessions, lambda **_: None)
-        now = datetime.now(UTC)
-        brief = _Live(
-            session_key="1",
-            account_id=99,
-            rating_key=10,
-            show_rating_key=None,
-            media_type="movie",
-            duration_ms=6_000_000,
-            offset_ms=1000,
-            now=now,
-        )
-        brief.last_seen_at = now + timedelta(seconds=MIN_START_SECONDS - 1)
+        brief = a_live_session(watched=timedelta(seconds=MIN_START_SECONDS - 1), offset_ms=1000)
         stream._close("1", brief, "stopped")
 
         with sessions() as s:
@@ -1112,42 +1087,9 @@ class TestCoalescingDoesNotSwallowTheNewestSession:
     coalescing at all is two people stopping seconds apart, which is exactly when that bites."""
 
     def _closed(self, sessions, stream):
-        from shortlist.server.db.models import WatchSession as WS
-        from shortlist.server.services.watch_stream import _Live
-
-        now = datetime.now(UTC)
-        with sessions() as s:
-            row = WS(
-                plex_account_id=99,
-                session_key="1",
-                rating_key=10,
-                media_type="movie",
-                started_at=now - timedelta(minutes=20),
-                last_seen_at=now,
-                max_offset_ms=1_800_000,
-                duration_ms=6_000_000,
-            )
-            s.add(row)
-            s.commit()
-            row_id = row.id
-        live = _Live(
-            session_key="1",
-            account_id=99,
-            rating_key=10,
-            show_rating_key=None,
-            media_type="movie",
-            duration_ms=6_000_000,
-            offset_ms=1_800_000,
-            now=now - timedelta(minutes=20),
-        )
-        live.last_seen_at = now
-        live.row_id = row_id
-        live.flushed_at = now
-        stream._close("1", live, "stopped")
+        stream._close("1", a_live_session(row_id=a_stored_session(sessions)), "stopped")
 
     def test_a_running_pass_does_not_block_the_next_one(self, sessions):
-        from shortlist.server.db.models import Job
-        from shortlist.server.services.watch_stream import WatchStream
 
         stream = WatchStream(sessions, lambda **_: None)
         self._closed(sessions, stream)
@@ -1164,8 +1106,6 @@ class TestCoalescingDoesNotSwallowTheNewestSession:
 
     def test_a_queued_pass_still_coalesces(self, sessions):
         """A queued job has not read anything yet, so it will pick this session up."""
-        from shortlist.server.db.models import Job
-        from shortlist.server.services.watch_stream import WatchStream
 
         stream = WatchStream(sessions, lambda **_: None)
         self._closed(sessions, stream)
@@ -1183,26 +1123,7 @@ class TestAPartialWatchIsNotLostToOneSlowWrite:
     Every other gap in this feature self-heals off the play log. This one cannot: the log records
     completions only, so a partial watch exists nowhere else."""
 
-    def _live(self):
-        from shortlist.server.services.watch_stream import _Live
-
-        now = datetime.now(UTC)
-        live = _Live(
-            session_key="1",
-            account_id=99,
-            rating_key=10,
-            show_rating_key=None,
-            media_type="movie",
-            duration_ms=6_000_000,
-            offset_ms=1_800_000,
-            now=now - timedelta(minutes=20),
-        )
-        live.last_seen_at = now
-        return live
-
     def test_a_first_flush_that_fails_once_is_retried(self, sessions):
-        from shortlist.server.db.models import WatchSession as WS
-        from shortlist.server.services.watch_stream import WatchStream
 
         stream = WatchStream(sessions, lambda **_: None)
         calls = {"n": 0}
@@ -1219,33 +1140,37 @@ class TestAPartialWatchIsNotLostToOneSlowWrite:
             real(live)
 
         stream._flush = flaky
-        stream._close("1", self._live(), "stopped")
+        stream._close("1", a_live_session(), "stopped")
 
         assert calls["n"] == 2, "it must try again before giving up"
         with sessions() as s:
-            row = s.query(WS).one()
+            row = s.query(WatchSession).one()
             assert row.max_offset_ms == 1_800_000
             assert row.end_reason == "stopped"
 
-    def test_two_failures_give_up_loudly_rather_than_silently(self, sessions):
-        from shortlist.server.db.models import WatchSession as WS
-        from shortlist.server.services.watch_stream import WatchStream
+    def test_two_failures_give_up_loudly_rather_than_silently(self, sessions, monkeypatch):
 
         stream = WatchStream(sessions, lambda **_: None)
 
+        attempts: list[bool] = []
+
         def always_locked(_live):
+            attempts.append(True)
             raise OperationalError("database is locked", None, Exception())
 
+        logged: list[tuple[str, str]] = []
+        monkeypatch.setattr(watch_stream, "log_failure", lambda what, error, level: logged.append((what, level)))
         stream._flush = always_locked
-        stream._close("1", self._live(), "stopped")  # must not raise
+        stream._close("1", a_live_session(), "stopped")  # must not raise
 
+        assert len(attempts) == 2
+        [(what, level)] = logged
+        assert level == "WARNING" and "a partial watch is lost" in what
         with sessions() as s:
-            assert s.query(WS).count() == 0
+            assert s.query(WatchSession).count() == 0
 
     def test_a_normal_close_still_writes_once(self, sessions):
         """The retry must not double-write the happy path."""
-        from shortlist.server.db.models import WatchSession as WS
-        from shortlist.server.services.watch_stream import WatchStream
 
         stream = WatchStream(sessions, lambda **_: None)
         calls = {"n": 0}
@@ -1256,11 +1181,11 @@ class TestAPartialWatchIsNotLostToOneSlowWrite:
             real(live)
 
         stream._flush = counted
-        stream._close("1", self._live(), "stopped")
+        stream._close("1", a_live_session(), "stopped")
 
         assert calls["n"] == 1
         with sessions() as s:
-            assert s.query(WS).count() == 1
+            assert s.query(WatchSession).count() == 1
 
 
 class TestPlexReusesSessionKeys:
@@ -1468,9 +1393,8 @@ class TestTheWorkerIsWokenNotWaitedFor:
             run(stream._on_playing(ctx, playing(offset=1_000)))
             stream._flush(stream._live["556"])
             # `run_coroutine_threadsafe` only SCHEDULES; the loop has to turn for the coroutine to
-            # execute. `call_soon(stop)` would run the stop first, so give it a beat.
-            stream._loop.call_later(0.05, stream._loop.stop)
-            stream._loop.run_forever()
+            # execute.
+            stream._loop.run_until_complete(until(lambda: seen))
         finally:
             stream._loop.close()
 
@@ -1497,8 +1421,10 @@ class TestTheWakeKnowsWhenNotToFire:
         return stream
 
     def _turn(self, stream):
-        stream._loop.call_later(0.05, stream._loop.stop)
-        stream._loop.run_forever()
+        """Run everything a wake scheduled. A wake is a callback, then a task, then that task's first step,
+        so a few loop turns run all of it, and a fixed number of them can also show that nothing ran."""
+        for _ in range(5):
+            stream._loop.run_until_complete(asyncio.sleep(0))
 
     def test_it_does_not_wake_while_shutting_down(self, sessions, ctx):
         """`run()`'s last act closes every live session, and each close queues a credit pass. Waking
