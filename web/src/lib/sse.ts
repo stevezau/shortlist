@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 
 import { eventsUrl } from "./api";
 import type {
@@ -28,12 +28,76 @@ function parseData<T>(raw: string): T | null {
   }
 }
 
+/** Which handler hears each event the server publishes. */
+const HANDLER_BY_EVENT: Record<string, keyof SSEHandlers> = {
+  "run.user.stage": "onRunUserStage",
+  "run.finished": "onRunFinished",
+  "uninstall.progress": "onUninstallProgress",
+  "sync.progress": "onSyncProgress",
+  "sync.finished": "onSyncFinished",
+};
+
+/** Everyone listening, held as refs so a re-render swaps handlers without touching the connection. */
+const subscribers = new Set<RefObject<SSEHandlers>>();
+
+function publish(handler: keyof SSEHandlers, data: unknown): void {
+  for (const subscriber of subscribers) {
+    try {
+      // HANDLER_BY_EVENT pairs each event with its handler; the payload's type follows from that.
+      (subscriber.current[handler] as ((event: unknown) => void) | undefined)?.(data);
+    } catch (error) {
+      // One subscriber's bug must not cost the others this event.
+      console.error(error);
+    }
+  }
+}
+
+/** Open the stream, reconnecting with exponential backoff, until the returned function is called. */
+function openStream(): () => void {
+  let source: EventSource | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryMs = INITIAL_RETRY_MS;
+
+  const connect = (): void => {
+    source = new EventSource(eventsUrl());
+
+    source.onopen = () => {
+      retryMs = INITIAL_RETRY_MS;
+    };
+
+    for (const [name, handler] of Object.entries(HANDLER_BY_EVENT)) {
+      source.addEventListener(name, (event: MessageEvent<string>) => {
+        const data = parseData(event.data);
+        if (data) publish(handler, data);
+      });
+    }
+
+    source.onerror = () => {
+      source?.close();
+      source = null;
+      retryTimer = setTimeout(connect, retryMs);
+      retryMs = Math.min(retryMs * 2, MAX_RETRY_MS);
+    };
+  };
+
+  connect();
+
+  return () => {
+    if (retryTimer !== null) clearTimeout(retryTimer);
+    source?.close();
+  };
+}
+
+let closeStream: (() => void) | null = null;
+
 /**
  * Subscribe to Shortlist's shared event stream (`GET /api/events`).
  *
- * One EventSource per page: call this once at page level and fan the events
- * out via the handlers — never once per widget (rules/frontend.md).
- * Reconnects automatically with exponential backoff after connection loss.
+ * Every caller shares one EventSource, opened by the first and closed with the last: the sidebar
+ * listens on every page, and a second connection per tab would use up the few a browser allows one
+ * origin over HTTP/1.1. A page still calls this once and fans the events out via the handlers
+ * (rules/frontend.md). The server replays nothing, so a late subscriber misses nothing it could
+ * have had.
  *
  * Returns nothing on purpose: a `connected` flag would re-render the whole page on every
  * open/error/close for no consumer. A page
@@ -43,7 +107,7 @@ function parseData<T>(raw: string): T | null {
  */
 export function useSSE(handlers: SSEHandlers): void {
   // Keep the latest handlers in a ref so callers can pass inline objects
-  // without tearing down and re-opening the connection every render.
+  // without re-subscribing every render.
   // Assigned in an effect, not during render: mutating a ref while rendering is unsafe under
   // concurrent rendering, where a render can be discarded or replayed. Safe here because every
   // read is inside an EventSource callback, which can only fire after the commit.
@@ -53,70 +117,14 @@ export function useSSE(handlers: SSEHandlers): void {
   });
 
   useEffect(() => {
-    let source: EventSource | null = null;
-    let retryTimer: ReturnType<typeof setTimeout> | null = null;
-    let retryMs = INITIAL_RETRY_MS;
-    let disposed = false;
-
-    const connect = (): void => {
-      if (disposed) return;
-      source = new EventSource(eventsUrl());
-
-      source.onopen = () => {
-        retryMs = INITIAL_RETRY_MS;
-      };
-
-      source.addEventListener(
-        "run.user.stage",
-        (event: MessageEvent<string>) => {
-          const data = parseData<RunUserStageEvent>(event.data);
-          if (data) handlersRef.current.onRunUserStage?.(data);
-        },
-      );
-
-      source.addEventListener("run.finished", (event: MessageEvent<string>) => {
-        const data = parseData<RunFinishedEvent>(event.data);
-        if (data) handlersRef.current.onRunFinished?.(data);
-      });
-
-      source.addEventListener(
-        "uninstall.progress",
-        (event: MessageEvent<string>) => {
-          const data = parseData<UninstallProgressEvent>(event.data);
-          if (data) handlersRef.current.onUninstallProgress?.(data);
-        },
-      );
-
-      source.addEventListener(
-        "sync.progress",
-        (event: MessageEvent<string>) => {
-          const data = parseData<SyncProgressEvent>(event.data);
-          if (data) handlersRef.current.onSyncProgress?.(data);
-        },
-      );
-
-      source.addEventListener(
-        "sync.finished",
-        (event: MessageEvent<string>) => {
-          const data = parseData<SyncFinishedEvent>(event.data);
-          if (data) handlersRef.current.onSyncFinished?.(data);
-        },
-      );
-
-      source.onerror = () => {
-        source?.close();
-        source = null;
-        retryTimer = setTimeout(connect, retryMs);
-        retryMs = Math.min(retryMs * 2, MAX_RETRY_MS);
-      };
-    };
-
-    connect();
-
+    subscribers.add(handlersRef);
+    closeStream ??= openStream();
     return () => {
-      disposed = true;
-      if (retryTimer !== null) clearTimeout(retryTimer);
-      source?.close();
+      subscribers.delete(handlersRef);
+      if (subscribers.size === 0) {
+        closeStream?.();
+        closeStream = null;
+      }
     };
   }, []);
 }

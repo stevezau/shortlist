@@ -155,4 +155,49 @@ describe("useSSE", () => {
     expect(FakeEventSource.instances).toHaveLength(1);
     expect(source.closed).toBe(true);
   });
+
+  it("shares one connection between subscribers, each getting every event", () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    renderHook(() => useSSE({ onRunFinished: first }));
+    renderHook(() => useSSE({ onRunFinished: second }));
+
+    expect(FakeEventSource.instances).toHaveLength(1);
+    act(() => latestSource().emit("run.finished", JSON.stringify({ run_id: 1, status: "ok" })));
+    expect(first).toHaveBeenCalledOnce();
+    expect(second).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the connection until the last subscriber leaves", () => {
+    const stays = vi.fn();
+    const leaving = renderHook(() => useSSE({}));
+    const remaining = renderHook(() => useSSE({ onRunFinished: stays }));
+
+    leaving.unmount();
+    expect(latestSource().closed).toBe(false);
+    act(() => latestSource().emit("run.finished", JSON.stringify({ run_id: 1, status: "ok" })));
+    expect(stays).toHaveBeenCalledOnce();
+
+    remaining.unmount();
+    expect(latestSource().closed).toBe(true);
+  });
+
+  it("still tells the others when one subscriber's handler throws", () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const second = vi.fn();
+    renderHook(() =>
+      useSSE({
+        onRunFinished: () => {
+          throw new Error("broken subscriber");
+        },
+      }),
+    );
+    renderHook(() => useSSE({ onRunFinished: second }));
+
+    act(() => latestSource().emit("run.finished", JSON.stringify({ run_id: 1, status: "ok" })));
+
+    expect(second).toHaveBeenCalledOnce();
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
+  });
 });
