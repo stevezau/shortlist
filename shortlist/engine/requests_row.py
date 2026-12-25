@@ -24,9 +24,9 @@ from loguru import logger
 
 from shortlist.engine.clients.arr import ArrError, RadarrClient, SonarrClient
 from shortlist.engine.clients.seerr import SeerrClient, SeerrError, int_or_none
-from shortlist.engine.ledger_rows import is_watched, ledger_picks, section_lookup
+from shortlist.engine.ledger_rows import is_watched, ledger_picks, record_selection, section_lookup
 from shortlist.engine.models import MediaType, Pick, RequestSources, RowSpec, UserProfile
-from shortlist.engine.timestamps import as_utc
+from shortlist.engine.timestamps import parse_iso_utc
 
 if TYPE_CHECKING:
     # rows.py imports this module; a runtime import here would close the cycle.
@@ -40,7 +40,9 @@ _REQ_APPROVED, _REQ_COMPLETED = 2, 5
 _MEDIA_AVAILABLE = 5
 # Radarr/Sonarr lower-case a tag and turn spaces into dashes, so "Sarah Jones" is stored "sarah-jones".
 _TAG_CHARSET = re.compile(r"[^a-z0-9-]")
-_SEERR_MEDIA_KIND = {MediaType.MOVIE: "movie", MediaType.SHOW: "tv"}
+#: Seerr's ``movie`` / ``tv``, both ways.
+SEERR_MEDIA_KIND = {MediaType.MOVIE: "movie", MediaType.SHOW: "tv"}
+SEERR_MEDIA_TYPE = {kind: media_type for media_type, kind in SEERR_MEDIA_KIND.items()}
 
 
 @dataclass(frozen=True)
@@ -129,17 +131,6 @@ def pattern_matches(label: str, pattern: str, people: list[UserProfile]) -> list
         if _norm(rendered) == want:
             out.append(p)
     return out
-
-
-def parse_iso_utc(value: object) -> datetime | None:
-    if not isinstance(value, str) or not value:
-        return None
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    # Every source stamps UTC; a bare timestamp would make the ledger's sort raise on comparison.
-    return as_utc(parsed)
 
 
 def seerr_identity(
@@ -357,7 +348,7 @@ def collect_requests(
             _note_failure(ledger, "Overseerr media dates", e, SeerrError)
         for by_pattern, pattern in tag_only:
             t = by_pattern[pattern]
-            rec = media_dates.get((_SEERR_MEDIA_KIND[t.media_type], t.tmdb_id))
+            rec = media_dates.get((SEERR_MEDIA_KIND[t.media_type], t.tmdb_id))
             if not rec:
                 continue
             landed = parse_iso_utc(rec.get("lastSeasonChange")) if t.media_type is MediaType.SHOW else None
@@ -473,7 +464,7 @@ def seerr_request_title(
         return None
     media = r.get("media") if isinstance(r.get("media"), dict) else {}
     tmdb_id = media.get("tmdbId")
-    kind = MediaType.MOVIE if r.get("type") == "movie" else MediaType.SHOW if r.get("type") == "tv" else None
+    kind = SEERR_MEDIA_TYPE.get(str(r.get("type")))
     if not isinstance(tmdb_id, int) or kind is None:
         return None
     # A 4K request is fulfilled by the 4K copy: Seerr tracks the two libraries separately.
@@ -716,19 +707,18 @@ def build_requests_picks(
         picks = ledger_picks(policy, kind, keep, rows, k, reason=lambda t: _reason(t, now), source="requests")
         out[section.key] = picks
         _name_from_tmdb(policy, kind, rows)
-        policy.report.trace.setdefault("selection", []).append(
-            {
-                "row": spec.slug,
-                "library": getattr(section, "title", str(section.key)),
-                "decision": "requests",
-                "size": k,
-                "delivered": len(picks),
-                "candidates": len(rows),
-                "pick_order": "newest",
-                # The setting behind a `too_old` verdict, as it was on the night — the row may be edited later.
-                "requests_window_days": spec.requests_window_days,
-                "requests": list(rows.values()),
-            }
+        record_selection(
+            policy,
+            spec,
+            section,
+            decision="requests",
+            size=k,
+            delivered=len(picks),
+            candidates=len(rows),
+            pick_order="newest",
+            # The setting behind a `too_old` verdict, as it was on the night — the row may be edited later.
+            requests_window_days=spec.requests_window_days,
+            requests=list(rows.values()),
         )
     return out
 

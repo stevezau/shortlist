@@ -10,7 +10,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Protocol
 
 from shortlist.engine.delivery import section_kind
-from shortlist.engine.models import MediaType, Pick
+from shortlist.engine.models import MediaType, Pick, RowSpec
 
 if TYPE_CHECKING:
     # rows.py imports the ledger rows; a runtime import here would close the cycle.
@@ -36,6 +36,33 @@ def section_lookup(policy: RowPolicy, section: Any) -> tuple[MediaType, dict[int
     ctx = policy.ctx
     kind = section_kind(section)
     return kind, ctx.section_index.get(section.key, {}), ctx.plex.placeholder_keys(section.key, kind) or frozenset()
+
+
+def record_selection(
+    policy: RowPolicy,
+    spec: RowSpec,
+    section: Any,
+    *,
+    decision: str,
+    size: int,
+    delivered: int,
+    candidates: int,
+    pick_order: str,
+    **extra: Any,
+) -> None:
+    """Add one library section's ``selection`` entry to the person's trace, which the run page reads."""
+    policy.report.trace.setdefault("selection", []).append(
+        {
+            "row": spec.slug,
+            "library": getattr(section, "title", str(section.key)),
+            "decision": decision,
+            "size": size,
+            "delivered": delivered,
+            "candidates": candidates,
+            "pick_order": pick_order,
+            **extra,
+        }
+    )
 
 
 def ledger_picks[T: LedgerTitle](

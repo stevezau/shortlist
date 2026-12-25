@@ -23,15 +23,14 @@ from typing import TYPE_CHECKING
 from loguru import logger
 
 from shortlist.engine.clients.seerr import SeerrClient, int_or_none
-from shortlist.engine.ledger_rows import is_watched, ledger_picks, section_lookup
+from shortlist.engine.ledger_rows import is_watched, ledger_picks, record_selection, section_lookup
 from shortlist.engine.models import MediaType, Pick, RowSpec, SeerrTarget, UserProfile
-from shortlist.engine.requests_row import seerr_identity, verify_chosen
+from shortlist.engine.requests_row import SEERR_MEDIA_TYPE, seerr_identity, verify_chosen
 
 if TYPE_CHECKING:
     # rows.py imports this module; a runtime import here would close the cycle.
     from shortlist.engine.rows import RowPolicy
 
-_SEERR_MEDIA_TYPES = {"movie": MediaType.MOVIE, "tv": MediaType.SHOW}
 # Seerr proxies each read to plex.tv, so a few at a time is plenty and keeps a large roster polite.
 _CONCURRENCY = 4
 # How many people who had a watchlist row must all read empty, with nobody reading anything, before it is taken
@@ -165,7 +164,7 @@ def _read_viewer(client: SeerrClient, seerr_user_ids: list[int]) -> list[Watchli
     out: list[WatchlistTitle] = []
     for uid in seerr_user_ids:
         for row in client.user_watchlist(uid):
-            media_type = _SEERR_MEDIA_TYPES.get(str(row.get("mediaType") or ""))
+            media_type = SEERR_MEDIA_TYPE.get(str(row.get("mediaType") or ""))
             tmdb_id = int_or_none(row.get("tmdbId"))
             if media_type is None or tmdb_id is None or (media_type, tmdb_id) in seen:
                 continue
@@ -216,16 +215,15 @@ def build_watchlist_picks(
             }
         picks = ledger_picks(policy, kind, keep, rows, k, reason=lambda _t: "On your watchlist", source="watchlist")
         out[section.key] = picks
-        policy.report.trace.setdefault("selection", []).append(
-            {
-                "row": spec.slug,
-                "library": getattr(section, "title", str(section.key)),
-                "decision": "watchlist",
-                "size": k,
-                "delivered": len(picks),
-                "candidates": len(rows),
-                "pick_order": "watchlist",
-                "watchlist": list(rows.values()),
-            }
+        record_selection(
+            policy,
+            spec,
+            section,
+            decision="watchlist",
+            size=k,
+            delivered=len(picks),
+            candidates=len(rows),
+            pick_order="watchlist",
+            watchlist=list(rows.values()),
         )
     return out
