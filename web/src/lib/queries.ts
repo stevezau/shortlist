@@ -17,6 +17,7 @@ import { useSSE } from "./sse";
 import type {
   ArrStatus,
   AuditEvent,
+  Collection,
   CollectionInput,
   DateRule,
   ReportWindow,
