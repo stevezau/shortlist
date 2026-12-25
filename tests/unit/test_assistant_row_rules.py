@@ -121,3 +121,17 @@ def test_moving_to_a_theme_that_titles_the_row_like_another_is_refused(sessions)
 
         assert refused.value.status_code == 422
         assert session.get(Collection, row).theme_id == trains.id
+
+
+def test_the_default_rows_fallback_is_judged_beside_the_title_it_wears_not_its_unused_name(sessions):
+    """Its `name` column is seed data: the title it wears is the global template, so a row titled like that
+    column clashes with nothing."""
+    with sessions() as session:
+        default = _default_row(session)
+        session.add(Collection(slug="other", name=default.name or "Picked for You"))
+        SettingsStore(session).set_in_transaction("row.name_template", "Friday Films")
+        session.commit()
+
+        update_row_in_session(session, None, default.id, {"fallback_name": "Rainy day"})
+
+        assert default.fallback_name == "Rainy day"

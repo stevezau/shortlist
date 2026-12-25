@@ -21,7 +21,6 @@ from shortlist.engine.clients.tmdb import release_year
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE, MediaType
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.api.offload import MAX_SEARCH_CHARS, SearchText, off_loop, service_error_detail, tmdb_or_503
-from shortlist.server.api.schemas_users import BlockSeedBody, UserPatch, UserPrefs
 from shortlist.server.api.serializers import UserOut, UserPickOut, pick_dict, user_dict
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
@@ -54,6 +53,7 @@ from shortlist.server.services.connection_choices import AppNotConfigured, confi
 from shortlist.server.services.context_builder import ON_SERVER
 from shortlist.server.services.history_mix import NotFoundError, row_history_mix
 from shortlist.server.services.theme_store import delete_themes, themes_only_in
+from shortlist.server.services.user_models import BlockSeedBody, UserPatch, UserPrefs
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/users", tags=["users"], dependencies=[Depends(require_owner)])

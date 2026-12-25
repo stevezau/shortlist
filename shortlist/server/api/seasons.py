@@ -27,13 +27,13 @@ from shortlist.engine.seasons import (
     Season,
 )
 from shortlist.server.api.offload import MIN_SEARCH_CHARS, SearchText, off_loop, plex_reader, tmdb_or_503
-from shortlist.server.api.schemas_seasons import DateRuleIO, SeasonIn, SeasonSourcesIO
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import SeasonDef
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import jobs
 from shortlist.server.services.library_index import library_index, row_sections
 from shortlist.server.services.season_catalogue import load_catalogue, rule_from_body
+from shortlist.server.services.season_models import DateRuleIO, SeasonIn, SeasonSourcesIO
 from shortlist.server.services.season_rules import (
     month_windows,
     rows_by_season,

@@ -27,13 +27,12 @@ from shortlist.server.catalogs.templates import ROW_INPUT_DEFAULTS, get_template
 from shortlist.server.db.models import Collection, Theme, User
 from shortlist.server.services import collection_reconcile as reconcile
 from shortlist.server.services.convergence import (
-    privacy_sync_step,
-    reconcile_step,
     schedule_rebuild_step,
 )
 from shortlist.server.services.row_mutations import (
     create_row_in_session,
     delete_row_in_session,
+    row_delete_steps,
     set_ai_paused_in_session,
     update_row_in_session,
     validate_create_row_in_session,
@@ -359,10 +358,7 @@ class RowAdapter:
         if row is None:
             raise ValueError("row not found")
         template = reconcile.row_template(session, row.slug, self.secrets)
-        steps = [reconcile_step(row.slug, build=row.build, scope="collection.delete", template=template)]
-        if row.build == "shared":
-            steps.append(privacy_sync_step(f"row '{row.slug}' was deleted"))
-        steps.append(schedule_rebuild_step())
+        steps = row_delete_steps(row.slug, build=row.build, template=template)
         return _RowDraft(
             row_id=row.id,
             build=row.build,

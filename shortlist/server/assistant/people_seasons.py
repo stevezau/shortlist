@@ -9,8 +9,6 @@ from pydantic import ConfigDict, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy import and_, select
 
-from shortlist.server.api.schemas_seasons import DateRuleIO, PickIO, SeasonIn
-from shortlist.server.api.schemas_users import BlockSeedBody, UserPatch, UserPrefs
 from shortlist.server.assistant.changes import (
     AccessRequirements,
     DomainPlan,
@@ -35,7 +33,9 @@ from shortlist.server.services.person_row_overrides import (
 )
 from shortlist.server.services.person_up_next import apply_up_next_in_session, prepare_up_next_in_session
 from shortlist.server.services.season_changes import apply_season_in_session, prepare_season_in_session
+from shortlist.server.services.season_models import DateRuleIO, PickIO, SeasonIn
 from shortlist.server.services.theme_models import CollectionIO, TagIO
+from shortlist.server.services.user_models import BlockSeedBody, UserPatch, UserPrefs
 
 
 class PersonBlockedSeed(BlockSeedBody):
