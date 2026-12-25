@@ -65,7 +65,9 @@ describe("languageName", () => {
 
   it("falls back to the uppercased code for something the browser cannot name", () => {
     expect(languageName("!!")).toBe("!!");
-    expect(languageName("zzzz9")).toMatch(/^(ZZZZ9|zzzz9)$/i);
+    expect(languageName("zzzz9")).toBe("ZZZZ9");
+    // Well-formed, but no language: the browser accepts the code and has no name for it.
+    expect(languageName("xx")).toBe("XX");
   });
 });
 
