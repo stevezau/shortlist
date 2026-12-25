@@ -81,7 +81,8 @@ def rename_or_keep(
     """Rename a row in place. Returns RENAMED, KEPT (Plex refused and nothing could fix it), or REBUILD.
 
     ``spare_item`` is one item of the row, to create a helper with; ``read_spare_item`` reads one only if a
-    helper turns out to be needed, for a caller that has not read the row's items. HELD is KEPT for the one reason worth telling a person: something in that library has the name.
+    helper turns out to be needed, for a caller that has not read the row's items.
+    HELD is KEPT for the one reason worth telling a person: something in that library has the name.
 
     A collection's title is a row in Plex's server-wide `tags` table, and that row outlives the
     collection. A rename answers 409 while ANY other row has the name, and a create with the name is

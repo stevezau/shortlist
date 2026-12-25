@@ -379,6 +379,7 @@ def test_a_refused_name_is_reported_and_not_retried(monkeypatch, app_sessions):
     ran, job_id, payload = _rename_job(monkeypatch, app_sessions, [refused])
 
     assert _converge(app_sessions, job_id, payload)["completed_steps"] == 2
+    assert ran == ["rename", "visibility"]
 
     with app_sessions() as session:
         assert session.get(Job, job_id).payload["step_results"][0]["result"]["error"] == refused.error
