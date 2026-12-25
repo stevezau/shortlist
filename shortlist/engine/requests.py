@@ -1305,18 +1305,25 @@ class Refusal(NamedTuple):
     """A standing refusal the server hands back: its reason, and the target it was sent to."""
 
     detail: str
-    target: dict  # the claim's target snapshot: `service`, and `monitor`/`season_count` for a show
+    target: dict  # the claim's target snapshot (`request_actions.target_snapshot`)
 
 
 def _same_setup(cfg: RequestConfig, media_type: MediaType, target: dict) -> bool:
-    """Whether ``cfg`` would send this title the way the refused send went; a change of app, of server or
-    of how much of a show to grab is a new attempt, so the hold lifts."""
+    """Whether ``cfg`` would send this title the way the refused send went; a change of app, of server, of the
+    quality profile, root folder or request-as account, or of how much of a show to grab is a new attempt, so
+    the hold lifts. A snapshot that lacks one of these matches on the rest."""
     by_arr = "radarr" if media_type is MediaType.MOVIE else "sonarr"
     if target.get("service") != ("overseerr" if cfg.target == "overseerr" else by_arr):
         return False
     service = cfg.overseerr if cfg.target == "overseerr" else cfg.radarr if by_arr == "radarr" else cfg.sonarr
-    if "destination" in target and service and target["destination"] != service.url.rstrip("/"):
-        return False
+    if service:
+        now: dict[str, object] = {"destination": service.url.rstrip("/")}
+        if isinstance(service, SeerrTarget):
+            now["request_as_user_id"] = service.request_as_user_id
+        else:
+            now |= {"quality_profile_id": service.quality_profile_id, "root_folder": service.root_folder}
+        if any(key in target and target[key] != value for key, value in now.items()):
+            return False
     if media_type is MediaType.MOVIE:
         return True
     return target.get("monitor") == cfg.sonarr_monitor and target.get("season_count") == cfg.season_count
