@@ -394,7 +394,6 @@ def _populate(factory, users, rows, titles, deliveries, plays, sess):
                             collection_slug=f"row{r}",
                             status="ok",
                             picks=picks,
-                            audience=None,
                             delivered_at=NOW - timedelta(days=d),
                         )
                     )

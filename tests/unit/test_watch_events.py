@@ -308,10 +308,9 @@ class TestTheSharedPathNeverCreditsAPersonalRow:
                     picks=[
                         {"tmdb_id": tid, "media_type": "movie", "rating_key": tid, "title": "T"} for tid in tmdb_ids
                     ],
-                    audience=audience,
                 )
             )
-            shared_delivery(s, run_id, slug="popular")
+            shared_delivery(s, run_id, slug="popular", audience=audience)
             s.commit()
 
     def test_a_shared_row_alone_credits_no_personal_pick(self, world):
