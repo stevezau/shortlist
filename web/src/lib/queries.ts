@@ -6,6 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useCallback } from "react";
 
 import { api } from "./api";
 import { dailyCronTime, describeCron } from "./cron";
@@ -18,6 +19,7 @@ import type {
   ArrStatus,
   AuditEvent,
   Collection,
+  CollectionBody,
   CollectionInput,
   DateRule,
   ReportWindow,
@@ -566,10 +568,24 @@ export function useCollections() {
   });
 }
 
-export function useSaveCollection() {
+/**
+ * Re-read what a saved row can change. Settings too: renaming the default row writes the shared
+ * `row.name_template` setting, and a Settings page holding the old name would save it back.
+ */
+export function useRefreshRowsAndSettings() {
   const queryClient = useQueryClient();
+  return useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.collections });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.settings });
+  }, [queryClient]);
+}
+
+/** `Body` is the whole row from the editor, or `CollectionBody` for a caller that changes only part of it. */
+export function useSaveCollection<Body extends CollectionBody = CollectionInput>() {
+  const queryClient = useQueryClient();
+  const refresh = useRefreshRowsAndSettings();
   return useMutation({
-    mutationFn: ({ id, body }: { id: number | null; body: CollectionInput }) =>
+    mutationFn: ({ id, body }: { id: number | null; body: Body }) =>
       id === null ? api.createCollection(body) : api.updateCollection(id, body),
     onSuccess: (saved) => {
       // Into the list at once: a control showing the saved value must not fall back to the old one
@@ -577,10 +593,7 @@ export function useSaveCollection() {
       queryClient.setQueryData<Collection[]>(queryKeys.collections, (rows) =>
         rows?.map((row) => (row.id === saved.id ? saved : row)),
       );
-      queryClient.invalidateQueries({ queryKey: queryKeys.collections });
-      // Renaming the default row writes the shared `row.name_template` setting, so refresh Settings
-      // too — otherwise Settings → Defaults would still show the old name until a reload.
-      queryClient.invalidateQueries({ queryKey: queryKeys.settings });
+      refresh();
     },
   });
 }
