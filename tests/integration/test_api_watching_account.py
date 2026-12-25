@@ -91,22 +91,6 @@ class TestCandidates:
 
 
 class TestTransfer:
-    def test_every_transfer_builds_a_plex_context(self, client):
-        """There is no non-Plex path any more. The old endpoint had a "plain copy" that wrote only to
-        our own tables and deliberately never built a context — which also meant it skipped the safe
-        mode chokepoint while still writing irreversibly into someone's watched set."""
-        _, target_id = _seed_owner_and_target(client)
-        ctx = _plex_ctx()
-
-        with (
-            patch.object(client.app.state.run_service, "build_context", return_value=ctx) as build,
-            patch(TRANSFER, return_value=_report()),
-        ):
-            r = client.post("/api/watching-account/transfer", json={"to_user_id": target_id})
-
-        assert r.status_code == 200, r.text
-        assert build.called
-
     def test_it_writes_with_the_targets_own_token_and_reads_with_the_admins(self, client):
         """The whole feature turns on this pair. Reading as the target would replicate the target onto
         itself; writing as the owner would mark the OWNER's account, which is the account being
@@ -129,11 +113,13 @@ class TestTransfer:
         _, target_id = _seed_owner_and_target(client)
 
         with (
-            patch.object(client.app.state.run_service, "build_context", return_value=_plex_ctx()),
+            patch.object(client.app.state.run_service, "build_context", return_value=_plex_ctx()) as build,
             patch(TRANSFER, return_value=_report(dry_run=True)) as service,
         ):
             r = client.post("/api/watching-account/transfer", json={"to_user_id": target_id, "dry_run": True})
 
+        # `plex_only` keeps a history copy from depending on TMDB, the AI provider or poster setup.
+        build.assert_called_once_with(dry_run=True, plex_only=True)
         assert service.call_args.kwargs["dry_run"] is True
         assert r.json()["dry_run"] is True
 
@@ -209,19 +195,25 @@ class TestTransfer:
         assert client.post("/api/watching-account/transfer", json={"to_user_id": 1}).status_code in (401, 403)
 
 
+def _seed_snapshot(client) -> int:
+    """The snapshot a transfer onto the Home user would have taken."""
+    from shortlist.server.db.models import WatchStateSnapshot
+
+    _, target_id = _seed_owner_and_target(client)
+    with client.app.state.sessions() as session:
+        snapshot = WatchStateSnapshot(user_id=target_id, state=[[77, 2, 900, "movie"]], taken_at=utcnow())
+        session.add(snapshot)
+        session.commit()
+        return snapshot.id
+
+
 class TestUndoEndpoint:
     def test_it_restores_from_the_snapshot_that_transfer_took(self, client):
-        from shortlist.server.db.models import WatchStateSnapshot
-
-        _, target_id = _seed_owner_and_target(client)
-        with client.app.state.sessions() as session:
-            snapshot = WatchStateSnapshot(user_id=target_id, state=[[77, 2, 900, "movie"]], taken_at=utcnow())
-            session.add(snapshot)
-            session.commit()
-            snapshot_id = snapshot.id
+        snapshot_id = _seed_snapshot(client)
+        ctx = _plex_ctx()
 
         with (
-            patch.object(client.app.state.run_service, "build_context", return_value=_plex_ctx()),
+            patch.object(client.app.state.run_service, "build_context", return_value=ctx),
             patch(UNDO, return_value=_report()) as service,
         ):
             r = client.post("/api/watching-account/undo", json={"snapshot_id": snapshot_id})
@@ -231,6 +223,41 @@ class TestUndoEndpoint:
         # Resolved from the SNAPSHOT's user, not from the request: an undo pointed at the wrong
         # account would restore one person's history onto another's.
         assert service.call_args.kwargs["target_token"] == "TARGET-TOKEN"
+        ctx.plextv.home_user_server_token.assert_called_once_with(555000300)
+
+    @pytest.mark.parametrize(
+        ("requested", "safe_mode", "expected"),
+        [(True, False, True), (False, True, True), (False, False, False)],
+        ids=["preview", "safe-mode", "real"],
+    )
+    def test_an_undo_is_a_dry_run_when_asked_or_in_safe_mode(self, client, requested, safe_mode, expected):
+        """An undo can remove watch history, so both ways of asking for no writes have to hold."""
+        snapshot_id = _seed_snapshot(client)
+
+        with (
+            patch.object(
+                client.app.state.run_service, "build_context", return_value=_plex_ctx(dry_run=safe_mode)
+            ) as build,
+            patch(UNDO, return_value=_report(dry_run=expected)) as service,
+        ):
+            r = client.post("/api/watching-account/undo", json={"snapshot_id": snapshot_id, "dry_run": requested})
+
+        assert r.status_code == 200, r.text
+        build.assert_called_once_with(dry_run=requested, plex_only=True)
+        assert service.call_args.kwargs["dry_run"] is expected
+
+    def test_an_undo_waiting_behind_a_run_says_plex_is_busy_and_stays_queued(self, client, monkeypatch):
+        from shortlist.server.db.models import Job
+
+        snapshot_id = _seed_snapshot(client)
+        monkeypatch.setattr(client.app.state.run_service, "is_running", lambda: True)
+
+        r = client.post("/api/watching-account/undo", json={"snapshot_id": snapshot_id})
+
+        assert r.status_code == 503
+        assert r.json()["detail"] == "Plex is busy. The change is queued and will finish on its own."
+        with client.app.state.sessions() as session:
+            assert session.query(Job).filter(Job.kind == "watching_account.undo").one().status == "queued"
 
     def test_an_unknown_snapshot_is_a_404(self, client):
         _seed_owner_and_target(client)
@@ -530,8 +557,6 @@ class TestTheSourceCanBeAnAccountOtherThanTheOwner:
             )
 
         assert service.call_args.kwargs["source_token"] == "GUEST-TOKEN"
-        # And emphatically NOT the admin token, which is what a wrong `user_type` would select.
-        assert service.call_args.kwargs["source_token"] != "ADMIN-TOKEN"
 
     def test_a_managed_source_falls_back_to_a_switch_exchanged_token(self, client):
         """The third cell of the `user_type` matrix, and the one the feature was built for.
