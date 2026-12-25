@@ -22,6 +22,7 @@ from shortlist.server.assistant_auth import (
     GrantContext,
     GrantPreset,
 )
+from shortlist.server.services.connection_choices import read_curator_models
 from shortlist.server.settings_store import SettingsStore
 
 pytestmark = pytest.mark.integration
@@ -331,15 +332,20 @@ def test_curator_model_choices_authorize_before_constructing_provider(client, mo
         )
 
 
+def _lister(result):
+    def list_models():
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    return SimpleNamespace(list_models=list_models, complete=lambda *a, **k: pytest.fail("a model list generated"))
+
+
 def test_curator_model_choices_hide_vendor_failure_and_never_generate(client, monkeypatch):
     _saved_curator(client)
 
-    def broken():
-        raise RuntimeError("synthetic-model-key PRIVATE_REMOTE_BODY")
-
-    monkeypatch.setattr(
-        "shortlist.engine.curator.make_curator", lambda *args, **kwargs: SimpleNamespace(list_models=broken)
-    )
+    curator = _lister(RuntimeError("synthetic-model-key PRIVATE_REMOTE_BODY"))
+    monkeypatch.setattr("shortlist.engine.curator.make_curator", lambda *args, **kwargs: curator)
     result = asyncio.run(
         permitted_choices(
             client.app.state,
@@ -353,6 +359,27 @@ def test_curator_model_choices_hide_vendor_failure_and_never_generate(client, mo
     assert result.data["items"] == [] and result.data["next_offset"] is None
     assert result.data["total"] == 0
     assert "PRIVATE_REMOTE_BODY" not in str(result) and "synthetic-model-key" not in str(result)
+
+
+@pytest.mark.parametrize(
+    ("provider", "curator", "availability", "models"),
+    [
+        ("none", _lister(["unused"]), "disabled", []),
+        ("openai", SimpleNamespace(), "unsupported", []),
+        ("openai", _lister(RuntimeError("PRIVATE_REMOTE_BODY")), "unavailable", []),
+        ("openai", _lister([""]), "unavailable", []),
+        ("openai", _lister(["m" * 201]), "unavailable", []),
+        ("openai", _lister([]), "available", []),
+        ("openai", _lister(["small", "large"]), "available", ["small", "large"]),
+    ],
+    ids=["no-provider", "cannot-list", "listing-raises", "empty-id", "over-long-id", "no-models", "models"],
+)
+def test_a_model_list_says_why_it_is_empty(monkeypatch, provider, curator, availability, models):
+    monkeypatch.setattr("shortlist.engine.curator.make_curator", lambda *args, **kwargs: curator)
+
+    result = read_curator_models(provider, {})
+
+    assert (result.availability, result.models) == (availability, models)
 
 
 def test_curator_model_choices_schema_accepts_only_saved_provider_selection():
