@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,9 +14,22 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return { ...actual, api: { uninstall: (dry: boolean) => uninstall(dry) } };
 });
 
-// useSSE opens an EventSource; jsdom has none, so stub a no-op one.
+// useSSE opens an EventSource; jsdom has none, so stub one a test can fire events on.
 class FakeEventSource {
-  addEventListener() {}
+  static last: FakeEventSource | null = null;
+  listeners: Record<string, ((event: MessageEvent<string>) => void)[]> = {};
+  constructor() {
+    FakeEventSource.last = this;
+  }
+  addEventListener(type: string, handler: (event: MessageEvent<string>) => void) {
+    (this.listeners[type] ??= []).push(handler);
+  }
+  emit(type: string, data: unknown) {
+    for (const handler of this.listeners[type] ?? []) {
+      handler({ data: JSON.stringify(data) } as MessageEvent<string>);
+    }
+  }
+  removeEventListener() {}
   close() {}
   onopen: (() => void) | null = null;
   onerror: (() => void) | null = null;
@@ -307,5 +320,45 @@ describe("UninstallPage", () => {
     expect(await screen.findByText(/left to retry/i)).toBeInTheDocument();
     expect(screen.queryByText(/Uninstall complete/i)).not.toBeInTheDocument();
     expect(screen.getByText(/Run the uninstall again/i)).toBeInTheDocument();
+  });
+});
+
+describe("UninstallPage in safe mode", () => {
+  beforeEach(() => { uninstall.mockReset(); });
+
+  it("does not claim an uninstall that came back as a preview", async () => {
+    answer(PREVIEW);
+    renderPage();
+
+    await confirmAndUninstall();
+
+    expect(await screen.findByText(/Safe mode is on, so nothing was changed/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Uninstall complete/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/collections deleted/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("UninstallPage while it runs", () => {
+  beforeEach(() => { uninstall.mockReset(); });
+
+  it("follows the log, adds no tick of its own and offers no way off the page", async () => {
+    uninstall.mockImplementation((dry: boolean) => (dry ? Promise.resolve(PREVIEW) : new Promise(() => {})));
+    const scrollTo = vi.fn();
+    Element.prototype.scrollTo = scrollTo;
+    try {
+      renderPage();
+      await confirmAndUninstall();
+      const log = await screen.findByRole("log");
+      expect(screen.queryByRole("link", { name: "Keep Shortlist" })).not.toBeInTheDocument();
+      scrollTo.mockClear();
+
+      act(() => FakeEventSource.last?.emit("uninstall.progress", { label: "✗ sam could not be restored" }));
+
+      expect(await within(log).findByText("✗ sam could not be restored")).toBeInTheDocument();
+      expect(log.querySelector("svg")).toBeNull();
+      expect(scrollTo).toHaveBeenCalled();
+    } finally {
+      delete (Element.prototype as { scrollTo?: unknown }).scrollTo;
+    }
   });
 });
