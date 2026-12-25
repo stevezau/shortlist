@@ -5,6 +5,7 @@
 # NOT the one a deployed container uses. Override with the env vars below when you mean to.
 #
 # Usage:  bash scripts/devrun.sh
+# SHORTLIST_SKIP_DOCKER_CHECK=1 starts without asking docker which directories containers mount.
 set -euo pipefail
 
 readonly PORT="${PORT:-5960}"
@@ -23,18 +24,34 @@ fi
 # deployed container is also using, that means two schedulers writing to one database (duplicated
 # real writes to people's Plex accounts) and a silent migration of live data by whatever branch
 # happens to be checked out. Refuse rather than warn.
-if [[ -S "/var/run/docker.sock" ]] && command -v docker >/dev/null 2>&1; then
-  while read -r name; do
-    [[ -z "${name}" ]] && continue
-    in_use=$(docker inspect "${name}" --format '{{range .HostConfig.Binds}}{{println .}}{{end}}' 2>/dev/null |
-      awk -F: -v c="$(readlink -f "${CONFIG}" 2>/dev/null || echo "${CONFIG}")" '$1==c {print $1}' | head -1)
-    if [[ -n "${in_use}" ]]; then
-      echo "error: container '${name}' is running and already mounts ${CONFIG} as its config." >&2
-      echo "       Two processes on one database is not safe. Either point SHORTLIST_CONFIG" >&2
-      echo "       somewhere else, or stop that container first: docker stop ${name}" >&2
-      exit 1
-    fi
-  done < <(docker ps --format '{{.Names}}' 2>/dev/null)
+refuse_unreadable_docker() {
+  echo "error: docker could not be asked which directories its containers mount." >&2
+  echo "       If no container here can be using ${CONFIG}, rerun with SHORTLIST_SKIP_DOCKER_CHECK=1." >&2
+  exit 1
+}
+
+# .Mounts lists every kind of mount (-v, --mount, named volumes); both sides go through realpath, so a
+# symlinked path matches the directory it points at.
+refuse_config_in_use() {
+  local names name sources source config
+  config=$(realpath -m -- "${CONFIG}")
+  names=$(docker ps --format '{{.Names}}') || refuse_unreadable_docker
+  for name in ${names}; do
+    sources=$(docker inspect "${name}" --format '{{range .Mounts}}{{println .Source}}{{end}}') ||
+      refuse_unreadable_docker
+    while read -r source; do
+      if [[ -n "${source}" && "$(realpath -m -- "${source}")" == "${config}" ]]; then
+        echo "error: container '${name}' is running and already mounts ${CONFIG} as its config." >&2
+        echo "       Two processes on one database is not safe. Either point SHORTLIST_CONFIG" >&2
+        echo "       somewhere else, or stop that container first: docker stop ${name}" >&2
+        exit 1
+      fi
+    done <<<"${sources}"
+  done
+}
+
+if [[ "${SHORTLIST_SKIP_DOCKER_CHECK:-0}" != "1" ]] && command -v docker >/dev/null 2>&1; then
+  refuse_config_in_use
 fi
 
 mkdir -p "${CONFIG}"
