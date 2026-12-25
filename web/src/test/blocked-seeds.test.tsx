@@ -129,3 +129,90 @@ describe("BlockedSeedsList — picking from recent watches", () => {
     expect(screen.getByRole("button", { name: /Film 15/ })).toBeTruthy();
   });
 });
+
+describe("BlockedSeedsList when something fails", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    getUserHistory.mockResolvedValue([watch({ title: "The Sports Thing", tmdb_id: 11 })]);
+  });
+
+  it("says so, and offers to try again, when a block is refused", async () => {
+    blockSeed.mockRejectedValueOnce(new Error("boom")).mockResolvedValue({ blocked_seeds: [] });
+    renderList();
+
+    await userEvent.click(await screen.findByRole("button", { name: /The Sports Thing/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t block that title.");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(blockSeed).toHaveBeenCalledTimes(2));
+    expect(blockSeed).toHaveBeenLastCalledWith(7, expect.objectContaining({ tmdbId: 11 }));
+  });
+
+  it("says so when a block from the search is refused", async () => {
+    searchTitles.mockResolvedValue([{ tmdb_id: 40, title: "Older Film", media_type: "movie", year: 1999 }]);
+    blockSeed.mockRejectedValue(new Error("boom"));
+    renderList();
+
+    await userEvent.type(screen.getByLabelText("Search a title to block"), "older");
+    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Block" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t block that title.");
+  });
+
+  it("says so when an unblock is refused", async () => {
+    unblockSeed.mockRejectedValue(new Error("boom"));
+    renderList({ blocked_seeds: [{ tmdb_id: 30, title: "Kept Out" }] });
+
+    await userEvent.click(screen.getByRole("button", { name: "Unblock Kept Out" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t unblock that title.");
+  });
+
+  it("says so, with a retry, when the recent watches can't be read", async () => {
+    getUserHistory.mockRejectedValue(new Error("boom"));
+    renderList();
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.queryByText(/recent watches above/)).not.toBeInTheDocument();
+  });
+
+  it("does not point at recent watches when there are none", async () => {
+    getUserHistory.mockResolvedValue([]);
+    renderList();
+
+    await waitFor(() => expect(getUserHistory).toHaveBeenCalled());
+    expect(await screen.findByText(/Search for a title above/)).toBeInTheDocument();
+    expect(screen.queryByText(/recent watches above/)).not.toBeInTheDocument();
+  });
+});
+
+describe("BlockedSeedsList — counting and searching", () => {
+  beforeEach(() => vi.resetAllMocks());
+
+  it("shows every recent watch once expanded, as many as the button promised", async () => {
+    getUserHistory.mockResolvedValue(
+      Array.from({ length: 25 }, (_, i) => watch({ title: `Film ${i}`, tmdb_id: 100 + i })),
+    );
+    renderList();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Show more (17)" }));
+
+    expect(screen.getAllByRole("button", { name: /^Film \d+/ })).toHaveLength(25);
+  });
+
+  it("keeps naming the kind that was searched after the switch is flipped", async () => {
+    getUserHistory.mockResolvedValue([]);
+    searchTitles.mockResolvedValue([]);
+    renderList();
+
+    await userEvent.type(screen.getByLabelText("Search a title to block"), "nothing");
+    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(await screen.findByText("TMDB has no film by that name.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "TV" }));
+
+    expect(screen.getByText("TMDB has no film by that name.")).toBeInTheDocument();
+    expect(searchTitles).toHaveBeenCalledWith("nothing", "movie");
+  });
+});
