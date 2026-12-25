@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
-
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
-from sqlalchemy import create_engine, update
+from sqlalchemy import update
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.assistant.people_seasons import PeopleAdapter, PeopleIntent
@@ -19,49 +16,39 @@ from shortlist.server.services.person_row_overrides import (
     prepare_person_row_override_in_session,
     read_person_row_override_in_session,
 )
-from tests.db_helpers import create_schema, disposing_engine
 
 
 @pytest.fixture
-def sessions():
-    with _seed_sessions() as factory:
-        yield factory
-
-
-@contextmanager
-def _seed_sessions() -> Iterator[sessionmaker]:
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        factory = sessionmaker(engine)
-        with factory() as session:
-            session.add_all(
-                [
-                    Setting(key="row.size", value={"v": 15}),
-                    Setting(key="recommendations.recent_count", value={"v": 10}),
-                    # Disabled people and rows remain configurable before either is activated.
-                    User(id=1, plex_account_id=11, username="Allowed", slug="allowed", enabled=False),
-                    User(id=2, plex_account_id=22, username="Other", slug="other"),
-                    # The default row's stored size deliberately differs from its global effective size.
-                    Collection(id=1, slug="picked", name="Picked", build="per_person", size=30, recent_count=None),
-                    Collection(
-                        id=2,
-                        slug="disabled",  # Disabled rows can be configured before activation.
-                        name="Disabled",
-                        build="per_person",
-                        enabled=False,
-                        audience="subset",
-                        library_keys=["2"],
-                        size=22,
-                        recent_count=7,
-                    ),
-                    Collection(id=3, slug="shared", name="Shared", build="shared", library_keys=["1"]),
-                ]
-            )
-            session.flush()
-            session.add(CollectionAudience(collection_id=2, user_id=1))
-            session.add(CollectionUserOverride(collection_id=1, user_id=1, muted=False, row_size=20, recent_count=4))
-            session.commit()
-        yield factory
+def sessions(sessions: sessionmaker) -> sessionmaker:
+    with sessions() as session:
+        session.add_all(
+            [
+                Setting(key="row.size", value={"v": 15}),
+                Setting(key="recommendations.recent_count", value={"v": 10}),
+                # Disabled people and rows remain configurable before either is activated.
+                User(id=1, plex_account_id=11, username="Allowed", slug="allowed", enabled=False),
+                User(id=2, plex_account_id=22, username="Other", slug="other"),
+                # The default row's stored size deliberately differs from its global effective size.
+                Collection(id=1, slug="picked", name="Picked", build="per_person", size=30, recent_count=None),
+                Collection(
+                    id=2,
+                    slug="disabled",  # Disabled rows can be configured before activation.
+                    name="Disabled",
+                    build="per_person",
+                    enabled=False,
+                    audience="subset",
+                    library_keys=["2"],
+                    size=22,
+                    recent_count=7,
+                ),
+                Collection(id=3, slug="shared", name="Shared", build="shared", library_keys=["1"]),
+            ]
+        )
+        session.flush()
+        session.add(CollectionAudience(collection_id=2, user_id=1))
+        session.add(CollectionUserOverride(collection_id=1, user_id=1, muted=False, row_size=20, recent_count=4))
+        session.commit()
+    return sessions
 
 
 def test_explicit_null_clears_only_that_numeric_override_and_omitted_values_survive(sessions):

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -11,7 +10,6 @@ import respx
 from fastapi.testclient import TestClient
 
 from shortlist.engine.models import EngineConfig
-from shortlist.server.services import jobs
 from tests.integration.conftest import OWNER_JSON
 
 MOVIES = SimpleNamespace(title="Movies", key="1", type="movie")
@@ -57,15 +55,6 @@ def fake_collection_plex(
 
     monkeypatch.setattr(client.app.state.run_service, "build_context", build)
     return deleted
-
-
-def wait_for_drains(client: TestClient, timeout_s: float = 30) -> None:
-    """Wait for the job drains a request started in the background: its response does not wait for them."""
-    deadline = time.monotonic() + timeout_s
-    while jobs._drain_lifecycle(client.app.state).tasks:
-        if time.monotonic() > deadline:
-            raise AssertionError("a job drain was still running")
-        time.sleep(0.02)
 
 
 def mock_plextv_reads(users_xml: str) -> SimpleNamespace:

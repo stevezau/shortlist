@@ -71,14 +71,13 @@ from shortlist.server.notifications import failed_summary, unresolved_run_proble
 from shortlist.server.run_measurements import findings_by_username
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.schema_base import PassthroughModel
-from shortlist.server.services import plex_reachability, privacy_status
+from shortlist.server.services import connection_choices, plex_reachability, privacy_status
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.context_builder import BUILT_FOR, curator_kwargs
 from shortlist.server.services.linked_server import linked_server
 
 # Under these names because the tools' tests replace them on this module.
-from shortlist.server.services.privacy_status import PROBE_TIMEOUT_S, _plex_client, _plextv_client
-from shortlist.server.services.redaction import known_identifiers, redact_all
+from shortlist.server.services.redaction import describe_failure, known_identifiers, redact_all
 from shortlist.server.services.run_persistence import live_pick_ids
 from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
 from shortlist.server.settings_store import DEFAULTS, SettingsStore
@@ -435,7 +434,7 @@ def _fail(e: BaseException) -> str:
     single choke point every such string passes through. Formatting them inline is what let the JSON
     error fields bypass the scrubber that the copy blocks had.
     """
-    return _scrub(f"{type(e).__name__}: {e}")
+    return describe_failure(e, _KNOWN.get())
 
 
 class _Block:
@@ -632,7 +631,7 @@ def health(request: Request) -> dict:
         started = datetime.now(UTC)
         plex, plex_error = None, None
         try:
-            plex = _plex_client(store)
+            plex = connection_choices.saved_plex_client(store)
         except Exception as e:
             plex_error = _fail(e)
         elapsed_ms = int((datetime.now(UTC) - started).total_seconds() * 1000)
@@ -699,7 +698,7 @@ def _probe_tmdb(store: SettingsStore) -> tuple[bool, str]:
     if not key:
         return False, "not set"
     try:
-        TmdbClient(key, timeout=PROBE_TIMEOUT_S).ping()
+        TmdbClient(key, timeout=connection_choices.INTERACTIVE_TIMEOUT_S).ping()
     except TmdbError as e:
         return False, str(e)  # written for the owner, and never carries the key
     return True, "key works"
@@ -718,7 +717,9 @@ def _probe_curator(store: SettingsStore) -> tuple[bool, str]:
         return False, f"{provider}: no API key saved"
     try:
         # Listing models is free and is refused for a dead key. No retries: the page waits on this.
-        make_curator(provider, **curator_kwargs(store.get), timeout=PROBE_TIMEOUT_S, max_retries=0).list_models()
+        make_curator(
+            provider, **curator_kwargs(store.get), timeout=connection_choices.INTERACTIVE_TIMEOUT_S, max_retries=0
+        ).list_models()
     except Exception as e:
         # The type only: an SDK's message can carry part of the key.
         return False, f"{provider}: the model list could not be read ({type(e).__name__})"
@@ -1081,7 +1082,7 @@ def libraries(request: Request) -> dict:
         # in its constructor, so an unreachable PMS raises here — and the tool whose job is to report
         # that Plex cannot be read must not be the thing that 500s when Plex cannot be read.
         try:
-            client = _plex_client(store)
+            client = connection_choices.saved_plex_client(store)
             if client is None:
                 error = "Plex isn't connected."
             else:
@@ -2201,7 +2202,7 @@ def _machine_id(session) -> str:
 def _listed_sections(store: SettingsStore) -> tuple[list[tuple[str, str, str]], str | None]:
     """The PMS's libraries as ``(key, title, type)``, or why they could not be listed."""
     try:
-        plex = _plex_client(store)
+        plex = connection_choices.saved_plex_client(store)
         if plex is None:
             return [], "Plex isn't connected."
         return [(str(s.key), s.title, s.type) for s in plex.sections()], None
@@ -2246,7 +2247,7 @@ def connection(request: Request) -> dict:
 
         states: dict[int, str] = {}
         token_error = None
-        client = _plextv_client(store, _machine_id(session))
+        client = connection_choices.saved_plextv_client(store, _machine_id(session))
         if client is None:
             token_error = "Plex isn't linked."
         else:
@@ -2357,7 +2358,7 @@ def read_as(
         store = SettingsStore(session, state.secrets)
         plex_url = str(store.get("plex.url") or "")
         owner_token = str(store.get("plex.token") or "")
-        client = _plextv_client(store, _machine_id(session))
+        client = connection_choices.saved_plextv_client(store, _machine_id(session))
         token = ""
         token_failure = None
         if profile.user_type == "owner":
@@ -2406,7 +2407,7 @@ def read_as(
         response = httpx.get(
             f"{plex_url.rstrip('/')}{path}" + (f"?{query}" if query else ""),
             headers=headers,
-            timeout=PROBE_TIMEOUT_S,
+            timeout=connection_choices.INTERACTIVE_TIMEOUT_S,
         )
         status_code, body = response.status_code, response.text
     except Exception as e:
@@ -2461,8 +2462,6 @@ def sharing(request: Request) -> dict:
             _machine_id(session),
             fail=_fail,
             # This module's own client builders, so the tools' existing stubs stay one seam.
-            plex_factory=_plex_client,
-            plextv_factory=_plextv_client,
         )
         _audit(session, "sharing", {"accounts": len(status.accounts)})
     rows, error = status.accounts, status.error
@@ -2579,7 +2578,7 @@ def surfaces(request: Request) -> dict:
         rows: list[dict] = []
         error = None
         try:
-            plex = _plex_client(store)
+            plex = connection_choices.saved_plex_client(store)
             if plex is None:
                 error = "Plex isn't connected."
             else:
@@ -2698,7 +2697,7 @@ def drift(request: Request) -> dict:
         marked = 0
         error = None
         try:
-            plex = _plex_client(store)
+            plex = connection_choices.saved_plex_client(store)
             if plex is None:
                 error = "Plex isn't connected."
             else:

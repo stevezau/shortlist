@@ -133,6 +133,30 @@ class TestRowEffectiveness:
         assert body["runs"] == 2, "one run per _picks call, and the other row's run is not ours"
         assert body["runs"] == len(listed), "the tile and the list it opens must agree"
 
+    def test_a_shared_row_s_runs_count_matches_its_run_list(self, client: TestClient):
+        """A shared row leaves no picks, only its own run record; a skipped one is in neither."""
+        from shortlist.server.db.models import Run, RunSharedRow
+
+        with client.app.state.sessions() as session:
+            for status in ("ok", "skipped"):
+                run = Run(trigger="manual", status="ok")
+                session.add(run)
+                session.flush()
+                session.add(
+                    RunSharedRow(
+                        run_id=run.id,
+                        collection_slug="picked",
+                        status=status,
+                        delivered_at=datetime.now(UTC) if status == "ok" else None,
+                    )
+                )
+            session.commit()
+
+        body = client.get(f"/api/collections/{self._row_id(client)}/effectiveness").json()
+        listed = client.get("/api/runs", params={"collection": "picked"}).json()
+
+        assert body["runs"] == 1 == len(listed)
+
     def test_the_runs_count_drops_a_run_that_has_been_pruned(self, client: TestClient):
         """`runs.retention` deletes old runs and leaves the picks behind with a null `run_id`
         (migration 0040). Both the count and the list it links to then stop claiming that run —

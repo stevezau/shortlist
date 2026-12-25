@@ -14,6 +14,7 @@ from shortlist.server.auth import SESSION_COOKIE
 from shortlist.server.db.models import Setting
 from shortlist.server.main import create_app
 from shortlist.server.settings_store import SettingsStore
+from tests.integration.conftest import OWNER_ID, link_server
 
 
 class TestARestoreIsAppliedByTheRestartItAsksFor:
@@ -39,17 +40,11 @@ class TestARestoreIsAppliedByTheRestartItAsksFor:
             app = create_app(config_dir=config_dir)
             with TestClient(app) as test_client:
                 with app.state.sessions() as session:
-                    if session.query(Server).first() is None:
-                        session.add(
-                            Server(
-                                machine_id="m1",
-                                url="http://pms:32400",
-                                owner_account_id=555000001,
-                            )
-                        )
-                        session.commit()
+                    linked = session.query(Server).first() is not None
+                if not linked:  # a second boot of the same config directory
+                    link_server(app)
                 cookie = session_serializer(app.state.session_secret).dumps(
-                    {"account_id": 555000001, "username": "owner"}
+                    {"account_id": OWNER_ID, "username": "owner"}
                 )
                 test_client.cookies.set(SESSION_COOKIE, cookie)
                 test_client.headers[CSRF_HEADER] = "1"

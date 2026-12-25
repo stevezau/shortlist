@@ -28,6 +28,7 @@ from shortlist.server.db.models import DEFAULT_SLUG, Collection, Event, Job, Pic
 from shortlist.server.run_measurements import newest_run_with, privacy_findings
 from shortlist.server.schedule_defaults import SCHEDULE_FAILED_SCOPE, SCHEDULE_MISSED_SCOPE
 from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE
+from shortlist.server.services.context_builder import BUILT_FOR
 from shortlist.server.services.watch_stream import STREAM_DOWN_ALERT_MINUTES, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import SettingsStore
 from shortlist.server.text import join_names
@@ -522,7 +523,7 @@ def unresolved_run_problem(session: Session) -> Run | None:
     clean = (
         session.query(Run.id, Run.stats).filter(*real, Run.status == "ok", failed == 0, Run.id > problems[-1].id).all()
     )
-    people = {slug for (slug,) in session.query(User.slug).filter(User.enabled.is_(True))}
+    people = {slug for (slug,) in session.query(User.slug).filter(*BUILT_FOR)}
     rows = {slug for (slug,) in session.query(Collection.slug).filter(Collection.enabled.is_(True))}
     for problem in problems:
         scope = (problem.stats or {}).get("scope")
@@ -914,7 +915,7 @@ def _owner_sees_all_rows(session: Session) -> dict | None:
     owner = session.query(User).filter(User.user_type == "owner").first()
     if owner is None:
         return None
-    others = session.query(func.count(User.id)).filter(User.user_type != "owner", User.enabled.is_(True)).scalar() or 0
+    others = session.query(func.count(User.id)).filter(User.user_type != "owner", *BUILT_FOR).scalar() or 0
     if others < 1:
         return None
     # Only a per_person row stacks one collection per person onto the shelf. A shared row is ONE
