@@ -65,7 +65,7 @@ class TestRedaction:
         assert scrubbed == "GET https://plex.tv/api/users?X-Plex-Token=REDACTED -> 200"
 
     def test_ordinary_text_is_left_alone(self):
-        line = "MrJohnPoz: promotion skipped — a share filter was refused for account 12345"
+        line = "moviefan42: promotion skipped — a share filter was refused for account 12345"
         assert log_reader.scrub(line) == line
 
 
@@ -120,6 +120,19 @@ class TestReadLines:
         result = log_reader.read_lines(tmp_path, level="INFO")
 
         assert [line["message"] for line in result["lines"]] == ["the nightly run started"]
+
+    def test_a_search_reaches_further_back_than_the_unfiltered_view(self, tmp_path: Path):
+        old = LINE.format(level="INFO", message="the nightly run started")
+        chatter = [LINE.format(level="DEBUG", message=f"GET /library/{i}") for i in range(20_000)]
+        newer = LINE.format(level="INFO", message="the nightly run finished")
+        write_log(tmp_path, old, *chatter, newer)
+
+        result = log_reader.read_lines(tmp_path, query="nightly run")
+
+        assert [line["message"] for line in result["lines"]] == [
+            "the nightly run started",
+            "the nightly run finished",
+        ]
 
     def test_search_matches_message_or_source(self, tmp_path: Path):
         write_log(
