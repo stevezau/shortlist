@@ -2200,19 +2200,24 @@ def _remove_row_and_forget(
     """
     if report.diff is None:
         report.diff = CollectionDiff()
-    with _timed_lock(ctx, report):
-        removed_in = remove_row(
-            ctx.plex,
-            user,
-            cfg,
-            spec,
-            dry_run=cfg.dry_run,
-            diff=report.diff,
-            sections=sections,
-            delivered_keys=_ledger_keys(ctx, user, spec),
-            other_rows=_rows_as_seen_by(cfg, user),
-        )
-    report.removed_deliveries.extend({"row_slug": spec.slug, "library_key": key} for key in removed_in)
+    removed_in: list[str] = []
+    try:
+        with _timed_lock(ctx, report):
+            remove_row(
+                ctx.plex,
+                user,
+                cfg,
+                spec,
+                dry_run=cfg.dry_run,
+                diff=report.diff,
+                sections=sections,
+                delivered_keys=_ledger_keys(ctx, user, spec),
+                other_rows=_rows_as_seen_by(cfg, user),
+                removed_in=removed_in,
+            )
+    finally:
+        # Also when a later library fails: what was deleted is gone, and Plex reuses its ratingKey.
+        report.removed_deliveries.extend({"row_slug": spec.slug, "library_key": key} for key in removed_in)
     return removed_in
 
 
@@ -3032,7 +3037,7 @@ def _cold_start(
 
 def _warm_start(
     policy: RowPolicy,
-    demand: requests_mod.DemandMap | None,
+    demand: requests_mod.RowDemand | None,
     library_of_watch: Callable[[WatchedItem], str],
     library_of_seed: Callable[[object], str],
 ) -> None:
@@ -4057,7 +4062,7 @@ def run_user(
     library_index: dict[MediaType, dict[int, int]],
     stored_labels: dict[str, str],
     user_report: UserRunReport,
-    demand: requests_mod.DemandMap | None = None,
+    demand: requests_mod.RowDemand | None = None,
     order_work: list[tuple] | None = None,
     swept: int = 0,
     on_first_row: Callable[[], None] | None = None,

@@ -1385,6 +1385,35 @@ class TestRunReconcileAudit:
         assert "SEKRETVALUE" not in str(event.message)
         assert event.message["removed"] == ["My Row"]
 
+    def test_one_persons_partial_removal_is_audited_and_forgotten(self, app_sessions):
+        _add_user(app_sessions, slug="ann", account_id=100)
+        with app_sessions() as session:
+            session.add(Collection(slug="comedy", name="Comedy", name_template="My Row"))
+            for key in ("1", "2"):
+                session.add(Delivery(collection_slug="comedy", user_slug="ann", library_key=key, rating_key=900))
+            session.commit()
+        ann_c = _collection("My Row" + row_marker(100))
+        plex = MagicMock(spec=PlexClient)
+        plex.sections.return_value = [_section("Movies", "1"), _section("TV Shows", "2")]
+
+        def find(section, label):
+            if section.key == "2":
+                raise RuntimeError("PMS stalled")
+            return [ann_c]
+
+        plex.find_owned_collections.side_effect = find
+
+        removed, error = asyncio.run(
+            rec.run_reconcile(
+                _state(app_sessions, plex), slug="comedy", build="per_person", dry_run=False, scope="row.delete"
+            )
+        )
+
+        assert error is not None
+        assert removed == ["My Row"]
+        with app_sessions() as session:
+            assert [d.library_key for d in session.query(Delivery)] == ["2"]
+
 
 class TestRunPosterResetAudit:
     @pytest.mark.parametrize("effective_dry_run", [True, False])

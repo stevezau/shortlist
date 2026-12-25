@@ -42,6 +42,7 @@ from shortlist.server.db.models import (
     WatchSyncState,
 )
 from shortlist.server.settings_store import ENV_SEEDS, SettingsStore
+from tests.plex_doubles import plex_client
 from tests.watch_fixtures import live_row
 
 
@@ -3061,9 +3062,7 @@ class TestReadAsAsksWhatARunAsks:
             sent["tool"] = (url, kwargs["headers"])
             return httpx.Response(200, text='<MediaContainer totalSize="3"/>')
 
-        engine = PlexClient.__new__(PlexClient)
-        engine._server = SimpleNamespace(url=lambda path, **_k: f"http://pms:32400{path}")
-        engine._timeout = 8
+        engine = plex_client(SimpleNamespace(url=lambda path, **_k: f"http://pms:32400{path}"), timeout=8)
         monkeypatch.setattr(http_retry, "get", engine_get)
         engine._read_watched_page("2", 2, "tok-en", 0)
 
