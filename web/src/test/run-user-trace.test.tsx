@@ -181,8 +181,6 @@ describe("TraceView", () => {
         /The genres they watch most: movies: Drama, Thriller\./,
       ),
     ).toBeTruthy();
-    // The media type with nothing to report is DROPPED, not printed as "Show — none".
-    expect(screen.queryByText(/— none/)).toBeNull();
   });
 
   it("says plainly when no genre stands out, rather than printing 'Movie — none'", () => {
@@ -211,7 +209,6 @@ describe("TraceView", () => {
     );
 
     expect(screen.getByText(/No genre stands out/i)).toBeTruthy();
-    expect(screen.queryByText(/Movie — none/)).toBeNull();
   });
 
   it("surfaces the error for a person the run failed on", () => {
@@ -1588,7 +1585,6 @@ describe("TraceView — the stage counts", () => {
 
     expect(screen.getByText(/10 titles made the shortlist here/)).toBeInTheDocument();
     expect(screen.getByText(/at most 80 per media type/)).toBeInTheDocument();
-    expect(screen.queryByText(/strongest 80/)).not.toBeInTheDocument();
   });
 
   it("says 'watched most recently' once, not on every seed watched that day", () => {

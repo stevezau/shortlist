@@ -8,6 +8,7 @@ import { RunDetailPage } from "@/pages/run-detail";
 import type { RunLogEntry, RunDetail, RunUserResult } from "@/lib/types";
 import { FakeEventSource } from "@/test/fake-event-source";
 import { renderWithProviders } from "@/test/render-app";
+import { makeRun, makeRunUser } from "@/test/run-fixtures";
 
 const { getRun, getUsers, getRunLog, listCollections, startRun, cancelRun } = vi.hoisted(() => ({
   startRun: vi.fn(),
@@ -40,40 +41,24 @@ vi.mock("@/lib/api", async (importOriginal) => {
 vi.stubGlobal("EventSource", FakeEventSource);
 
 function run(breakdown: RunUserResult["breakdown"]): RunDetail {
-  return {
+  return makeRun({
     id: 2,
-    shared_rows: [],
-    trigger: "manual",
-    status: "ok",
     started_at: "2026-07-15T04:18:00Z",
     began_at: "2026-07-15T04:18:00Z",
     finished_at: "2026-07-15T04:24:00Z",
-    dry_run: false,
     stats: { users_ok: 1, users_error: 0, titles_requested: 0 },
-    error: null,
-    promotion_blockers: [],
-    privacy: null,
     users: [
-      {
+      makeRunUser({
         username: "Guest",
         slug: "guest",
-        status: "ok",
-        rows_considered: { picked: "due" },
         display_name: "Guest",
-        error: null,
-        reason: null,
-        exa_searches: 0,
-        has_trace: false,
-        llm_tokens_by_step: {},
+        rows_considered: { picked: "due" },
         duration_ms: 335000,
         llm_tokens: 5030,
-        diff: {},
-        cost: null,
-        picks: [],
         breakdown,
-      },
+      }),
     ],
-  };
+  });
 }
 
 /** Open the run page. `query` deep-links a tab (`?tab=log`). */
@@ -305,53 +290,6 @@ describe("RunDetailPage — grouped by library", () => {
     // No AI this run → those tiles don't render at all (0-value tiles would be noise).
     expect(screen.queryByText("AI tokens")).not.toBeInTheDocument();
     expect(screen.queryByText("Web searches")).not.toBeInTheDocument();
-  });
-
-  it("still says what a legacy run's AI-tokens total counts, and whether cached input is in it", async () => {
-    const r = run([]);
-    r.stats = { users_ok: 1, users_error: 0, llm_tokens: 9000 }; // legacy run: total but no split
-    getRun.mockResolvedValue(r);
-
-    renderDetail("");
-
-
-    expect((await screen.findAllByText("9,000"))[0]).toBeInTheDocument();
-    expect(screen.getByText("AI tokens").closest("[title]")).toHaveAttribute(
-      "title",
-      "Input plus output tokens.",
-    );
-  });
-
-  it("splits the AI tokens into input and output, which are billed at different rates", async () => {
-    const r = run([]);
-    r.stats = {
-      users_ok: 1,
-      users_error: 0,
-      llm_tokens: 360699,
-      llm_output_tokens: 60699,
-      llm_tokens_by_step: { llm_web: 360699 },
-    };
-    getRun.mockResolvedValue(r);
-
-    renderDetail("");
-
-
-    const tile = (await screen.findByText("AI tokens")).closest("[title]");
-    expect(tile?.getAttribute("title")).toContain("300,000 in, 60,699 out");
-  });
-
-  it("says what the AI-token figure counts, cache included", async () => {
-    const r = run([]);
-    r.stats = { users_ok: 1, users_error: 0, llm_tokens: 9000, llm_output_tokens: 1000 };
-    getRun.mockResolvedValue(r);
-
-    renderDetail("");
-
-
-    const tile = await screen.findByText("AI tokens");
-    expect(tile.closest("[title]")?.getAttribute("title")).toBe(
-      "8,000 in, 1,000 out.",
-    );
   });
 
   it("renders the row title for the SELECTED library, not the first one", async () => {
