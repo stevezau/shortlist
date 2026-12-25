@@ -2,7 +2,7 @@
 title: "Exposing Shortlist to the internet"
 description: "What to know before publishing Shortlist outside your network: TLS, proxies, assistant access, the API token, and what's in a backup."
 heading: Putting it on the internet
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 ## Exposing Shortlist to the internet
@@ -22,10 +22,18 @@ If you publish the container port directly, set it to your proxy's address.
 
 ### Login and API access
 
-Only `/api/system/health` and the sign-in routes answer without a login, and the health check returns just
-`{"status": "ok"}`. Everything else requires the owner's Plex account, or the one account connected through
-[single sign-on](single-sign-on.md), re-checked on every request. Login is rate-limited, and so are failed API-token
-attempts.
+These answer without a login:
+
+- the web app's own files
+- the sign-in routes
+- `/api/system/health`, which returns only `{"status": "ok"}`
+- with [assistant access](#assistant-access) on, its OAuth routes under `/assistant/oauth/` (approving a
+  connection still needs you) and its discovery routes under `/.well-known/`
+- with `SHORTLIST_ENABLE_DOCS=1`, the API docs
+
+With assistant access on, `/mcp` takes the assistant's own credential. Everything else requires the
+owner's Plex account, or the one account connected through [single sign-on](single-sign-on.md), re-checked
+on every request. Login is rate-limited, and so are failed API-token attempts.
 
 Only approve a Plex sign-in you started yourself. If you approve one from a link somebody sent you, they are signed
 in to Shortlist as you.

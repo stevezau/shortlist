@@ -333,8 +333,9 @@ slug is unique and never changes. See [Seasonal rows](../guides/rows/seasonal.md
 
 ## API access
 
-All endpoints except `/api/system/health` require the owner session. Mutations require the
-`x-shortlist-csrf: 1` header.
+The API requires the owner session, apart from the few routes that
+[answer without a login](../guides/security.md#login-and-api-access). Changes made with the owner
+session also need the `x-shortlist-csrf: 1` header.
 
 For scripting, generate an owner token in Settings → System → API access (or
 `POST /api/system/api-token`) and send it as `Authorization: Bearer <token>`. It grants the same

@@ -2621,10 +2621,18 @@ If you publish the container port directly, set it to your proxy's address.
 
 ### Login and API access
 
-Only `/api/system/health` and the sign-in routes answer without a login, and the health check returns just
-`{"status": "ok"}`. Everything else requires the owner's Plex account, or the one account connected through
-[single sign-on](https://shortlistapp.dev/guides/single-sign-on/), re-checked on every request. Login is rate-limited, and so are failed API-token
-attempts.
+These answer without a login:
+
+- the web app's own files
+- the sign-in routes
+- `/api/system/health`, which returns only `{"status": "ok"}`
+- with [assistant access](#assistant-access) on, its OAuth routes under `/assistant/oauth/` (approving a
+  connection still needs you) and its discovery routes under `/.well-known/`
+- with `SHORTLIST_ENABLE_DOCS=1`, the API docs
+
+With assistant access on, `/mcp` takes the assistant's own credential. Everything else requires the
+owner's Plex account, or the one account connected through [single sign-on](https://shortlistapp.dev/guides/single-sign-on/), re-checked
+on every request. Login is rate-limited, and so are failed API-token attempts.
 
 Only approve a Plex sign-in you started yourself. If you approve one from a link somebody sent you, they are signed
 in to Shortlist as you.
@@ -3575,8 +3583,9 @@ slug is unique and never changes. See [Seasonal rows](https://shortlistapp.dev/g
 
 ## API access
 
-All endpoints except `/api/system/health` require the owner session. Mutations require the
-`x-shortlist-csrf: 1` header.
+The API requires the owner session, apart from the few routes that
+[answer without a login](https://shortlistapp.dev/guides/security/#login-and-api-access). Changes made with the owner
+session also need the `x-shortlist-csrf: 1` header.
 
 For scripting, generate an owner token in Settings → System → API access (or
 `POST /api/system/api-token`) and send it as `Authorization: Bearer <token>`. It grants the same
@@ -4207,7 +4216,7 @@ Other report endpoints:
 
 ## Health, tokens and onboarding
 
-- `GET /api/system/health` -> `{status}`. The only unauthenticated endpoint: liveness only, for Docker's HEALTHCHECK. The version is on the owner-only `/system/version`.
+- `GET /api/system/health` -> `{status}`. The only route under `/api/system` that [answers without a login](https://shortlistapp.dev/guides/security/#login-and-api-access). It reports liveness only, for Docker's HEALTHCHECK. The version is on the owner-only `/system/version`.
 - `GET /api/system/api-token` -> `{enabled, created_at, token}`. Owner only, and the token is revealable. `POST` -> `{token, created_at}` generates or replaces it. `DELETE` revokes it.
 - `POST /api/system/uninstall {confirm, dry_run?}` -> `{filters_restored, filters_skipped[], filters_unreachable[], filters_failed[], collections_deleted[], collections_detail[{library, person, title}], rows_disabled, dry_run, message}`.
   - It switches every row off and clears its schedules, deletes every Shortlist collection, then restores each account's share filters from its pre-Shortlist snapshot, in that order, so the excludes hiding a row are never removed while the row still exists.
