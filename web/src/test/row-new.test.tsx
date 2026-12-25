@@ -1,16 +1,19 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
+import { queryKeys } from "@/lib/queries";
+import type { RowSources } from "@/lib/types";
 import { RowNewPage } from "@/pages/row-new";
+import { CONNECTED } from "@/test/row-source-fixtures";
 
 const { getUsers, createCollection, getRequestRowSources } = vi.hoisted(() => ({
   getUsers: vi.fn(),
   createCollection: vi.fn(),
-  getRequestRowSources: vi.fn(),
+  getRequestRowSources: vi.fn<() => Promise<RowSources>>(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -54,6 +57,7 @@ function renderPage(url = "/rows/new") {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 describe("RowNewPage", () => {
@@ -63,7 +67,7 @@ describe("RowNewPage", () => {
     getRequestRowSources.mockReset();
     getUsers.mockResolvedValue([person(1, "sarah"), person(2, "mike")]);
     createCollection.mockResolvedValue({ id: 9 });
-    getRequestRowSources.mockResolvedValue({ overseerr: "ok", radarr: "off", sonarr: "off", problems: [] });
+    getRequestRowSources.mockResolvedValue(CONNECTED);
   });
 
   it("adds the starting kind with its template's settings, then opens the row to fine-tune", async () => {
@@ -112,9 +116,12 @@ describe("RowNewPage", () => {
 
   it("shows what each person's row will be called", async () => {
     renderPage();
-    const preview = (await screen.findByText("What each person sees")).closest("div")!;
-    expect(within(preview).getByText("sarah")).toBeInTheDocument();
-    expect(within(preview).getByText("mike")).toBeInTheDocument();
+    const field = await screen.findByRole("textbox", { name: "Row name" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "{{user}'s picks");
+    const preview = within(screen.getByText("What each person sees").closest("div")!);
+    expect(await preview.findByText("sarah's picks")).toBeInTheDocument();
+    expect(preview.getByText("mike's picks")).toBeInTheDocument();
   });
 
   it("fills the library into a shared row's name instead of showing the token", async () => {
@@ -157,10 +164,26 @@ describe("RowNewPage", () => {
   });
 
   it("holds Your requests back when nothing can say who asked for what", async () => {
-    getRequestRowSources.mockResolvedValue({ overseerr: "off", radarr: "off", sonarr: "off", problems: [] });
+    getRequestRowSources.mockResolvedValue({ ...CONNECTED, overseerr: "off" });
     renderPage("/rows/new?template=your-requests");
     expect(await screen.findByText(/Needs Overseerr or Jellyseerr/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add row" })).toBeDisabled();
+  });
+
+  it.each(["connected", "unreachable"] as const)("adds Your requests while Overseerr is %s", async (overseerr) => {
+    getRequestRowSources.mockResolvedValue({ ...CONNECTED, overseerr });
+    const client = renderPage("/rows/new?template=your-requests");
+    // The button is also enabled while the sources are still being read, so wait for the answer first.
+    await waitFor(() =>
+      expect(client.getQueryState(queryKeys.requestRowSources("", null))?.status).toBe("success"),
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(screen.queryByText(/Needs Overseerr/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Add row" }));
+
+    await waitFor(() => expect(createCollection).toHaveBeenCalledTimes(1));
+    expect(createCollection.mock.calls[0]![0]).toMatchObject({ requests_row: true });
   });
 
   it("sends an AI row to the full editor, where its list is written", async () => {
