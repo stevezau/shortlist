@@ -1,0 +1,10 @@
+{%- comment -%}
+Sets `in_section` to whether this page is `include.item`, an entry of site.nav, or one of its children.
+The URL can't answer that: some children live at the top level, outside their parent's path.
+{%- endcomment -%}
+{%- assign in_section = false -%}
+{%- assign section_url = include.item.url | append: '/' -%}
+{%- if page.url == include.item.url or page.url == section_url -%}{%- assign in_section = true -%}{%- endif -%}
+{%- for child in include.item.children -%}
+  {%- if page.url == child.url -%}{%- assign in_section = true -%}{%- endif -%}
+{%- endfor -%}
