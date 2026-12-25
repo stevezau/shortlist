@@ -93,6 +93,7 @@ def save_link(db: Session, secrets, choice: ServerChoice, token: str) -> None:
         LinkRefused: another server is already linked.
     """
     store = SettingsStore(db, secrets)
+    db.connection().exec_driver_sql("BEGIN IMMEDIATE")  # no other link between the check and the write
     server = linked_server(db)
     if server is not None and server.machine_id != choice.machine_id:
         raise LinkRefused(
