@@ -537,8 +537,9 @@ jobs:
           set -euo pipefail
           # A named volume, not a bind mount: /config must be writable by the dropped-to UID, and
           # a bind mount would be root-owned and mask exactly the permission bug this job exists
-          # to catch.
-          docker run -d --name smoke -e PUID=1000 -e PGID=1000 -p 5959:5959 \
+          # to catch. 99/100 is the Unraid template's default: not the entrypoint's fallback of 1000, and group 100
+          # already exists in the base image.
+          docker run -d --name smoke -e PUID=99 -e PGID=100 -p 5959:5959 \
             -v shortlist-smoke:/config shortlist:smoke
           for _ in $(seq 1 60); do
             state=$(docker inspect smoke --format '{{.State.Health.Status}}' 2>/dev/null || echo gone)
@@ -550,6 +551,33 @@ jobs:
           docker inspect smoke --format 'state={{.State.Status}} exit={{.State.ExitCode}}' || true
           docker logs smoke 2>&1 | tail -50
           exit 1
+      # A skipped drop still reports healthy, with the app running as root and writing /config as root.
+      - name: The server runs as the PUID and PGID it was given
+        run: |
+          set -euo pipefail
+          docker exec smoke python -c "
+          import os, pathlib, sys
+          def cmdline(proc):
+              try:
+                  return (proc / 'cmdline').read_bytes()
+              except OSError:  # it exited since the listing
+                  return b''
+
+          servers = [p for p in pathlib.Path('/proc').glob('[0-9]*')
+                     if int(p.name) != os.getpid() and b'uvicorn' in cmdline(p)
+                     and b'shortlist.server.main:app' in cmdline(p)]
+          if not servers:
+              sys.exit('::error::no uvicorn process found')
+          for server in servers:
+              status = dict(line.split(':', 1) for line in (server / 'status').read_text().splitlines())
+              ids = (status['Uid'].split()[0], status['Gid'].split()[0])
+              if ids != ('99', '100'):
+                  sys.exit('::error::the server runs as uid:gid %s:%s, not 99:100' % ids)
+          db = os.stat('/config/shortlist.db')
+          if (db.st_uid, db.st_gid) != (99, 100):
+              sys.exit('::error::/config/shortlist.db belongs to %s:%s, not 99:100' % (db.st_uid, db.st_gid))
+          print('server and database belong to 99:100')
+          "
       - name: Serve the built SPA, not just the API
         run: |
           set -euo pipefail
@@ -568,11 +596,17 @@ jobs:
           # this has to import them on purpose. Extras are declared in pyproject's
           # [project.optional-dependencies]; keep this list in step with what the wizard offers.
           docker exec smoke python -c "
-          import importlib.util, sys
-          missing = [m for m in ('anthropic', 'openai', 'google.genai', 'PIL') if not importlib.util.find_spec(m)]
-          if missing:
-              sys.exit('::error::the image is missing provider SDK(s): ' + ', '.join(missing))
-          print('all provider SDKs present')
+          import importlib, sys, traceback
+          broken = []
+          for module in ('anthropic', 'openai', 'google.genai', 'PIL.Image'):
+              try:
+                  importlib.import_module(module)
+              except Exception:
+                  traceback.print_exc()
+                  broken.append(module)
+          if broken:
+              sys.exit('::error::the image cannot import provider SDK(s): ' + ', '.join(broken))
+          print('all provider SDKs import')
           "
       - if: always()
         run: docker rm -f smoke >/dev/null 2>&1 || true
