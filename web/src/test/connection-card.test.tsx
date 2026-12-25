@@ -7,6 +7,8 @@ import {
   ConnectionCard,
   type ConnectionField,
 } from "@/components/connection-card";
+import type * as ApiModule from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import type { Settings } from "@/lib/types";
 
 const { putSettings, testConnection, getCuratorModels } = vi.hoisted(() => ({
@@ -17,10 +19,10 @@ const { putSettings, testConnection, getCuratorModels } = vi.hoisted(() => ({
   ),
 }));
 
-vi.mock("@/lib/api", () => {
-  class ApiError extends Error {}
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof ApiModule>();
   return {
-    ApiError,
+    ...actual,
     api: {
       putSettings: (values: Settings) => putSettings(values),
       testConnection: (service: string) => testConnection(service),
@@ -568,5 +570,57 @@ describe("testing after a save that changes the service", () => {
 
     await waitFor(() => expect(testConnection).toHaveBeenCalledTimes(2));
     expect(testConnection).toHaveBeenLastCalledWith("exa");
+  });
+});
+
+describe("ConnectionCard when the service or the server fails", () => {
+  const key: ConnectionField[] = [{ key: "tmdb.apikey", label: "API key", kind: "password" }];
+  const saved = { "tmdb.apikey": "•••••" };
+
+  beforeEach(() => {
+    testConnection.mockReset();
+    testConnection.mockResolvedValue({ ok: true, message: "ok" });
+    putSettings.mockReset();
+    putSettings.mockImplementation((values: Settings) => Promise.resolve(values));
+  });
+
+  it("says the connection failed, and why in plain English, when the service does not answer", async () => {
+    testConnection.mockResolvedValue({ ok: false, message: "ConnectError: All connection attempts failed" });
+    renderCard(saved, key);
+
+    expect(await screen.findByText("Connection failed")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t reach TMDB. Check the address and press Test.");
+    expect(screen.queryByText("Connected")).not.toBeInTheDocument();
+  });
+
+  it("says the connection failed when the test request itself is rejected", async () => {
+    testConnection.mockRejectedValue(new ApiError(500, "The database is locked."));
+    renderCard(saved, key);
+
+    expect(await screen.findByText("Connection failed")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("The database is locked.");
+    expect(screen.queryByText("Connected")).not.toBeInTheDocument();
+  });
+
+  it("keeps the editor open with what was typed when the save fails", async () => {
+    putSettings.mockRejectedValue(new ApiError(500, "The database is locked."));
+    renderCard(saved, key);
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await userEvent.type(screen.getByLabelText("API key"), "made-up-key");
+
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("The database is locked.")).toBeInTheDocument();
+    expect(screen.getByLabelText("API key")).toHaveValue("made-up-key");
+  });
+
+  it("says why a removal failed", async () => {
+    putSettings.mockRejectedValue(new ApiError(500, "The database is locked."));
+    renderCard(saved, key);
+    await userEvent.click(screen.getByRole("button", { name: "Remove TMDB connection" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+
+    expect(await screen.findByText("The database is locked.")).toBeInTheDocument();
   });
 });
