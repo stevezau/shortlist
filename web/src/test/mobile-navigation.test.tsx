@@ -7,8 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { NavBody } from "@/components/layout/app-shell";
 import { MobileNavigation } from "@/components/layout/mobile-navigation";
 import type * as ApiModule from "@/lib/api";
-import { queryKeys } from "@/lib/queries";
-import type { AccountPrivacy, Collection, PrivacyStatus, User } from "@/lib/types";
+import type { AccountPrivacy, PrivacyStatus } from "@/lib/types";
 
 const getPrivacyStatus = vi.fn<() => Promise<PrivacyStatus>>();
 const getSettings = vi.fn<() => Promise<Record<string, unknown>>>();
@@ -23,6 +22,10 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getVersion: vi.fn().mockResolvedValue({ version: "1.9.3" }),
       getPrivacyStatus: () => getPrivacyStatus(),
       getSettings: () => getSettings(),
+      // The nav counts both on first render; unmocked they are two real requests that fail. Left
+      // unanswered, so no item carries a count here (nav-badges.test.tsx covers the counts).
+      listCollections: () => new Promise(() => {}),
+      getUsers: () => new Promise(() => {}),
     },
   };
 });
@@ -144,21 +147,5 @@ describe("the drawer carries the same navigation as the rail", () => {
 
     const requests = await within(drawer).findByRole("link", { name: "Requests (off)" });
     expect(requests).toHaveAttribute("href", "/requests");
-  });
-
-  it("counts rows and users only when they are already loaded", async () => {
-    getPrivacyStatus.mockResolvedValue(privacy(["hiding"]));
-    getSettings.mockResolvedValue({ "requests.enabled": true });
-    const client = freshClient();
-    client.setQueryData<Collection[]>(queryKeys.collections, [{ id: 1 } as Collection, { id: 2 } as Collection]);
-    const drawer = await openRealNav(client);
-
-    const main = within(drawer).getByRole("navigation", { name: "Main" });
-    // Users were never fetched, so the item carries no number rather than triggering a request.
-    expect(within(main).getByRole("link", { name: "Rows" })).toHaveTextContent(/^Rows2$/);
-    expect(within(main).getByRole("link", { name: "Users" })).toHaveTextContent(/^Users$/);
-
-    client.setQueryData<User[]>(queryKeys.users, [{ id: 1 } as User, { id: 2 } as User, { id: 3 } as User]);
-    expect(await within(main).findByText("3")).toBeInTheDocument();
   });
 });

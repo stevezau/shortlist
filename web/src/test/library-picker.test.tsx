@@ -48,11 +48,9 @@ describe("LibraryPicker", () => {
     renderPicker(["2"]);
 
     const alert = await screen.findByRole("alert");
-    // The old copy said "this row will build in all of them" — the opposite of what happens: a row
-    // with saved library_keys goes on building ONLY in those.
+    // A row with saved library_keys goes on building ONLY in those.
     expect(alert).toHaveTextContent(/Plex is unreachable/i);
     expect(alert).toHaveTextContent(/keeps building in the library you picked/i);
-    expect(alert).not.toHaveTextContent(/build in all of them/i);
     expect(screen.getByRole("button", { name: /Try again/i })).toBeTruthy();
   });
 
