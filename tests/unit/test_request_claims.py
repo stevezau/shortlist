@@ -43,7 +43,7 @@ def test_manual_reservation_blocks_automatic_without_network(request_env):
     with AutomaticRequestGuard(env.state.sessions)("movies", automatic_title(), config()) as record:
         assert record is None
     with env.state.sessions() as session:
-        assert durable_handled_requests(session) == {("movie", 101)}
+        assert durable_handled_requests(session) == {(101, "movie")}
 
 
 @pytest.mark.parametrize("status", ["sent", "rejected"])
@@ -93,7 +93,7 @@ def test_automatic_uncertainty_survives_missing_candidate_and_blocks_every_fresh
     with env.state.sessions() as session:
         claim = session.scalars(select(AssistantRequestDispatch)).one()
         assert claim.candidate_id is None and claim.status == "outcome_unknown"
-        assert durable_handled_requests(session) == {("movie", 101)}
+        assert durable_handled_requests(session) == {(101, "movie")}
     with AutomaticRequestGuard(env.state.sessions)("another-row", automatic_title(), config()) as record:
         assert record is None
 
@@ -268,7 +268,7 @@ class TestAFailureBeforeSendingNeverBlocksTheTitle:
 
         assert outcome.status == "error"
         assert claim_status == "outcome_unknown"
-        assert handled == {("show", 202)}
+        assert handled == {(202, "show")}
 
 
 class TestARefusalThatWillRepeatSitsOutAWhile:
@@ -292,7 +292,7 @@ class TestARefusalThatWillRepeatSitsOutAWhile:
     def test_a_standing_refusal_is_handed_back_with_its_reason(self, request_env):
         self._refuse(request_env, "skipped_not_found", "Radarr could not find this title")
         [(key, refusal)] = self._refused(request_env).items()
-        assert key == ("movie", 101)
+        assert key == (101, "movie")
         assert refusal.detail == "Radarr could not find this title"
         assert refusal.target.service == "radarr"
 

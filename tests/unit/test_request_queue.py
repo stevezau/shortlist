@@ -56,7 +56,7 @@ class TestPersistRequestQueue:
             s.commit()
         with app_sessions() as s:
             waiting = persist_request_queue(
-                s, 2, _report([_title(1), _title(2), _title(3)], present={(MediaType.MOVIE, 3)})
+                s, 2, _report([_title(1), _title(2), _title(3)], present={(3, MediaType.MOVIE)})
             )
             s.commit()
         assert waiting == 1, "only title 2 is new; 1 was already sent and 3 is already in the library"
@@ -193,7 +193,7 @@ class TestPersistRequestQueue:
         # Next run: title 1 has since arrived in the library, so it should leave the inbox; a run
         # with nothing newly queued must still prune.
         with app_sessions() as s:
-            persist_request_queue(s, 2, _report([], present={(MediaType.MOVIE, 1)}))
+            persist_request_queue(s, 2, _report([], present={(1, MediaType.MOVIE)}))
             s.commit()
         with app_sessions() as s:
             assert {r.tmdb_id for r in s.query(RequestCandidate).all()} == {2}
@@ -206,7 +206,7 @@ class TestPersistRequestQueue:
             s.add(RequestCandidate(tmdb_id=1, media_type="show", title="x", rating=1.0, vote_count=1, status="sent"))
             s.commit()
         with app_sessions() as s:
-            persist_request_queue(s, 2, _report([], arr_present={("movie", 1), ("show", 1), ("show", 2)}))
+            persist_request_queue(s, 2, _report([], arr_present={(1, "movie"), (1, "show"), (2, "show")}))
             s.commit()
         with app_sessions() as s:
             rows = [(r.tmdb_id, r.media_type, r.status) for r in s.query(RequestCandidate).all()]
@@ -222,7 +222,7 @@ class TestPersistRequestQueue:
             persist_request_queue(s, 1, _report([_title(1, media_type=MediaType.SHOW)]))
             s.commit()
         with app_sessions() as s:
-            persist_request_queue(s, 2, _report([_title(1, media_type=MediaType.SHOW)], arr_present={("show", 1)}))
+            persist_request_queue(s, 2, _report([_title(1, media_type=MediaType.SHOW)], arr_present={(1, "show")}))
             s.commit()
         with app_sessions() as s:
             # The arr has it: the prune wins, and the run does not put it straight back.
@@ -232,7 +232,7 @@ class TestPersistRequestQueue:
         # Same disagreement, first sighting: nothing to prune, so the queued copy would land a row
         # for a title the arr already tracks — an inbox entry the NEXT run would only delete again.
         with app_sessions() as s:
-            persist_request_queue(s, 1, _report([_title(1, media_type=MediaType.SHOW)], arr_present={("show", 1)}))
+            persist_request_queue(s, 1, _report([_title(1, media_type=MediaType.SHOW)], arr_present={(1, "show")}))
             s.commit()
         with app_sessions() as s:
             assert s.query(RequestCandidate).all() == []
@@ -266,7 +266,7 @@ class TestPersistRequestQueue:
             s.commit()
         with app_sessions() as s:
             persist_request_queue(
-                s, 2, _report([], arr_present={("show", 1)}, sent=[_title(1, media_type=MediaType.SHOW)])
+                s, 2, _report([], arr_present={(1, "show")}, sent=[_title(1, media_type=MediaType.SHOW)])
             )
             s.commit()
         with app_sessions() as s:
@@ -280,7 +280,7 @@ class TestPersistRequestQueue:
             s.add(RequestCandidate(tmdb_id=1, media_type="movie", title="x", rating=1.0, vote_count=1, status=status))
             s.commit()
         with app_sessions() as s:
-            persist_request_queue(s, 2, _report([], present={(MediaType.MOVIE, 1)}))
+            persist_request_queue(s, 2, _report([], present={(1, MediaType.MOVIE)}))
             s.commit()
         with app_sessions() as s:
             # A handled title being in the library is expected. Dropping a rejected one would forget the owner's no.
@@ -492,8 +492,8 @@ class TestOneRowPerTitleHolds:
         report = _report(
             [_title(tmdb_id, media_type=media_type) for tmdb_id, media_type in queued],
             sent=[_title(tmdb_id, media_type=media_type) for tmdb_id, media_type in sent],
-            arr_present={(media_type.value, tmdb_id) for tmdb_id, media_type in present},
-            present={(media_type, tmdb_id) for tmdb_id, media_type in held},
+            arr_present={(tmdb_id, media_type.value) for tmdb_id, media_type in present},
+            present={(tmdb_id, media_type) for tmdb_id, media_type in held},
         )
         with app_sessions() as s:
             persist_request_queue(s, 1, report)

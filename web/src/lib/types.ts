@@ -15,9 +15,7 @@
  *     user's `diff`/`breakdown`, the whole trace). Their keys vary by DATA, not by branch, they have
  *     changed repeatedly, and they are thinner on legacy rows — so a model would either invent the
  *     absent keys or go stale, and the UI's own account of them is the more useful one.
- *   - Acquisition claims, assistant status, sign-in, credentials and change review, and the support
- *     checks. Their routes declare response models; alias them here once the generated schema carries
- *     those models, because until then nothing catches these drifting from the server.
+ *   - `SupportResult`, the one shape every support check shares: the panel that shows it is generic.
  *
  *   `RunUserStageEvent` sits among them but isn't really an exception: it's `RunLogEntry`
  *   (already generated) under its SSE-facing name, not a second declaration of it.
@@ -525,6 +523,8 @@ export type AssistantCredentialCreated = Schemas["CredentialOut"];
 export type AssistantConsentFlow = Schemas["ConsentFlowOut"];
 
 export type AssistantChangeReview = Schemas["ChangeReviewOut"];
+
+export type AssistantChangeApproved = Schemas["ApprovedChangeOut"];
 
 // --- Dashboard / report ---
 

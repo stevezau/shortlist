@@ -1450,16 +1450,16 @@ class TestLimitsAndRequestDemand:
         return {row.slug: set(row.demand) for row in captured.get("demand", [])}.get("picked", set())
 
     def test_a_row_with_no_limits_credits_every_missing_title(self, ctx, mock_plextv, monkeypatch):
-        assert self._demand(ctx, mock_plextv, monkeypatch) == {(30, MediaType.MOVIE), (31, MediaType.MOVIE)}
+        assert self._demand(ctx, mock_plextv, monkeypatch) == {(MediaType.MOVIE, 30), (MediaType.MOVIE, 31)}
 
     def test_a_row_with_a_max_year_credits_only_the_missing_titles_it_could_show(self, ctx, mock_plextv, monkeypatch):
-        assert self._demand(ctx, mock_plextv, monkeypatch, max_year=2000) == {(31, MediaType.MOVIE)}
+        assert self._demand(ctx, mock_plextv, monkeypatch, max_year=2000) == {(MediaType.MOVIE, 31)}
 
     def test_the_live_wanted_number_is_the_one_the_run_records(self, ctx, mock_plextv, monkeypatch):
         """A title already requested or turned down is not wanted, on the progress line or in the record."""
         emitted = []
         ctx.progress = lambda slug, stage, counts, reason: emitted.append((stage, counts))
-        ctx.handled_requests = {(30, "movie")}
+        ctx.handled_requests = {(MediaType.MOVIE, 30)}
         real = pipeline_mod.requests_mod.request_missing
         recorded = []
 
@@ -1509,7 +1509,7 @@ class TestTheInboxNamesTheRowThatWanted:
         pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
 
         (row,) = captured["demand"]
-        assert [why.row for why in row.demand[(MediaType.MOVIE, 30)].why] == ["Tonight's picks"]
+        assert [why.row for why in row.demand[(30, MediaType.MOVIE)].why] == ["Tonight's picks"]
 
 
 class TestRowsDifferingOnlyByLimitsShareOneGather:
@@ -1777,7 +1777,7 @@ class TestTheLooseTitleFloor:
     def test_only_a_title_nothing_else_vouches_for_is_refused(self, sources, named, refused):
         candidate = Candidate(tmdb_id=1, title="T", media_type=MediaType.MOVIE, affinity=0.2, sources=sources)
 
-        assert _too_loose(candidate, frozenset({(MediaType.MOVIE, 1)}) if named else frozenset()) is refused
+        assert _too_loose(candidate, frozenset({(1, MediaType.MOVIE)}) if named else frozenset()) is refused
 
 
 class TestARankingFault:

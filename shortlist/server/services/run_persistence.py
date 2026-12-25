@@ -1769,8 +1769,8 @@ def persist_request_queue(session: Session, run_id: int, report) -> int:
     """
     if report.requests is None or report.dry_run:
         return 0
-    waiting: set[tuple[str, int]] = set()
-    existing = {(r.media_type, r.tmdb_id): r for r in session.query(RequestCandidate).all()}
+    waiting: set[tuple[int, str]] = set()
+    existing = {(r.tmdb_id, r.media_type): r for r in session.query(RequestCandidate).all()}
     # Drop pending candidates the library now holds; leave sent/rejected alone (owner-actioned).
     # `arr_present` is best-effort: empty when a check was skipped or failed.
     present = report.library_present | report.requests.arr_present

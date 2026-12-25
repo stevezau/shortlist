@@ -451,7 +451,7 @@ class TestAnAiRowNeverRequests:
 
         pipeline_mod.run(ctx, _people())
 
-        wanted = {row.slug: {tmdb_id for _media, tmdb_id in row.demand} for row in captured["demand"]}
+        wanted = {row.slug: {tmdb_id for tmdb_id, _media in row.demand} for row in captured["demand"]}
         assert wanted == {"plain": {77}}
 
 
@@ -705,7 +705,7 @@ class TestOverTimeControls:
         person = [make_profile("sarah", account_id=100)]
         big_ctx.config.rows = [theme_row(size=5)]
         baseline = _ids(pipeline_mod.run(big_ctx, person), "sarah")
-        history = FakeHistory({(MediaType.MOVIE, t) for t in baseline[:2]})
+        history = FakeHistory({(t, MediaType.MOVIE) for t in baseline[:2]})
         big_ctx.pick_history = history
         big_ctx.config.rows = [theme_row(size=5, over_time=OverTime(repeat_cooldown_days=14))]
         ids = _ids(pipeline_mod.run(big_ctx, person), "sarah")
@@ -764,7 +764,7 @@ class TestOverTimeControls:
         assert not set(first) & set(second)
 
     def test_exclusions_skipped_event_field_is_set(self, ctx):
-        ctx.pick_history = FakeHistory({(MediaType.MOVIE, t) for t in (20, 30, 31)})
+        ctx.pick_history = FakeHistory({(t, MediaType.MOVIE) for t in (20, 30, 31)})
         ctx.config.rows = [theme_row(over_time=OverTime(repeat_cooldown_days=30))]
         report = pipeline_mod.run(ctx, _people())
 
@@ -786,7 +786,7 @@ class TestEveryFillKeepsTheControls:
     def test_a_gap_on_a_carried_night_is_not_filled_with_a_title_shown_recently(self, big_ctx):
         # 99 has left the library, which leaves one gap; 44 is inside the no-repeat window.
         big_ctx.previous_picks = {("sarah", "ai-twists", "1"): _prior([99, 41, 42, 43])}
-        big_ctx.pick_history = FakeHistory({(MediaType.MOVIE, 44)})
+        big_ctx.pick_history = FakeHistory({(44, MediaType.MOVIE)})
         big_ctx.config.rows = [theme_row(size=4, refresh_days=0, over_time=OverTime(repeat_cooldown_days=14))]
 
         report = pipeline_mod.run(big_ctx, [make_profile("sarah", account_id=100)])

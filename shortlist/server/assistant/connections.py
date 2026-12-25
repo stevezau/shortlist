@@ -13,14 +13,13 @@ from sqlalchemy import select, text
 from shortlist.engine.clients.mdblist import API as MDBLIST_API
 from shortlist.engine.clients.tmdb import API as TMDB_API
 from shortlist.engine.clients.trakt import TRAKT_API
+from shortlist.server.assistant.contracts import StrictModel, ToolResult
+from shortlist.server.assistant.discovery import revision_token
 from shortlist.server.assistant_auth import AuthorizationDenied, Capability, ResourceSelection, require_authorized
 from shortlist.server.assistant_auth.repository import require_current_grant_in_session
 from shortlist.server.db.models import CacheRow, Server, Setting
 from shortlist.server.services.connection_checks import READ_ONLY_PROBES, probe_read_only_connection
 from shortlist.server.settings_store import SettingsStore
-
-from .contracts import StrictModel, ToolResult
-from .discovery import revision_token
 
 ConnectionKind = Literal[
     "plex",

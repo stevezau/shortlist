@@ -305,7 +305,7 @@ class TestRefine:
         user = curator.calls[0][1]
         assert "newer" in user and "Se7en" in user and "Memento" in user
         assert draft.spec.slug == "twists"
-        diff = diff_themes(current, draft.spec, draft.titles | {(MediaType.MOVIE, 2): "Se7en"})
+        diff = diff_themes(current, draft.spec, draft.titles | {(2, MediaType.MOVIE): "Se7en"})
         assert (diff.added, diff.removed, diff.rules_changed) == (["The Prestige"], ["Se7en"], True)
         assert (diff.added_count, diff.removed_count) == (1, 1)
 
@@ -610,7 +610,7 @@ class TestRefiningAnExistingTheme:
 
     def test_diff_lists_owner_pick_title_as_unchanged(self):
         current = _current_theme()
-        titles = {(MediaType.MOVIE, 4): "Short Cut", (MediaType.MOVIE, 2): "Se7en"}
+        titles = {(4, MediaType.MOVIE): "Short Cut", (2, MediaType.MOVIE): "Se7en"}
 
         draft, _ = _run(_answer(titles=[{"media": "movie", "title": "Memento"}]), current=current)
         diff = diff_themes(current, draft.spec, draft.titles | titles)

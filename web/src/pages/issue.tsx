@@ -117,7 +117,7 @@ const CHECKS: Check[] = [
   {
     id: "libraries",
     label: "Libraries Shortlist can see",
-    blurb: "Key, kind, and how many titles Plex matched to a TMDB id.",
+    blurb: "Key, kind and number of titles.",
     needs: "nothing",
     run: () => api.supportLibraries(),
   },
@@ -250,7 +250,7 @@ const CHECKS: Check[] = [
     id: "config",
     label: "Where settings came from",
     blurb:
-      "Whether each setting came from the database or an environment variable.",
+      "For the settings an environment variable can fill on first start: whether each came from it or the database.",
     needs: "nothing",
     run: () => api.supportConfig(),
   },
@@ -637,8 +637,8 @@ function CheckAgainButton({
 }
 
 /**
- * The people a typed name can mean: the one with that slug, else everyone whose slug or display name
- * matches it ignoring case. The checks take the slug.
+ * The people a typed name can mean: the one with that slug, else everyone whose slug, Plex username or
+ * display name matches it ignoring case. The checks take the slug.
  */
 function matchPeople(typed: string, people: SupportSuggestions["people"]) {
   const exact = people.filter((u) => u.slug === typed);
@@ -647,6 +647,7 @@ function matchPeople(typed: string, people: SupportSuggestions["people"]) {
   return people.filter(
     (u) =>
       u.slug.toLowerCase() === wanted ||
+      (typeof u.username === "string" && u.username.toLowerCase() === wanted) ||
       u.display_name.toLowerCase() === wanted,
   );
 }

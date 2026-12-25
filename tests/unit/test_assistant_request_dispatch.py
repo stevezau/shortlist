@@ -267,7 +267,7 @@ def test_a_lasting_refusal_is_held_for_the_week_with_its_real_reason(request_env
 
     with request_env.state.sessions() as session:
         assert session.get(RequestCandidate, 1).detail == reason
-        assert recently_refused_requests(session)[("movie", 101)].detail == reason
+        assert recently_refused_requests(session)[(101, "movie")].detail == reason
 
 
 def test_a_job_that_fails_between_titles_frees_the_ones_it_never_reached(request_env, monkeypatch):

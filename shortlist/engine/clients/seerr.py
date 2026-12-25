@@ -25,7 +25,7 @@ from loguru import logger
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.arr import json_shape
 from shortlist.engine.clients.http_retry import describe_error
-from shortlist.engine.clients.keyed_api import KeyedApiClient, NotSentError, RefusedError
+from shortlist.engine.clients.keyed_api import AppError, KeyedApiClient, NotSentError, RefusedError
 from shortlist.engine.models import MediaType, RequestStatus, SeerrTarget
 from shortlist.engine.show_seasons import describe_seasons
 from shortlist.engine.timestamps import parse_iso_utc
@@ -109,7 +109,7 @@ _MANAGE_USERS = "Manage Users"
 _VIEW_BLOCKLIST = "View Blocklist"
 
 
-class SeerrError(RuntimeError):
+class SeerrError(AppError):
     """An Overseerr/Jellyseerr call failed — connection, auth, or a rejected request.
 
     Never carries the URL or api key: the message is surfaced in the UI and written to events, and a

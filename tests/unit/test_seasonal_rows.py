@@ -704,7 +704,7 @@ class TestRequestsFromASeasonalRow:
         pipeline_mod.run(ctx, _people())
 
         (row,) = captured["demand"]
-        assert [why.row for why in row.demand[(MediaType.MOVIE, 77)].why][:1] == ["🎄 Christmas picks"]
+        assert [why.row for why in row.demand[(77, MediaType.MOVIE)].why][:1] == ["🎄 Christmas picks"]
 
 
 class TestCarryingASeasonalRowForward:

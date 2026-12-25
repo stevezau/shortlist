@@ -177,7 +177,7 @@ function PrivacyCell({ user, privacy }: { user: User; privacy: PrivacyQuery }) {
           aria-label={`${name} ${rowsNotTheirs(exposed)}, how to fix it`}
           className="whitespace-nowrap underline underline-offset-2"
         >
-          {account?.state === "refused_by_plex" ? "Fix in Plex →" : "See Privacy →"}
+          {account?.state === "refused_by_plex" ? "How to fix in Plex →" : "See Privacy →"}
         </Link>
       </p>
     ) : null;
