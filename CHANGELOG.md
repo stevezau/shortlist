@@ -44,6 +44,7 @@ All notable changes to this project are documented here. This project follows
 - Unpausing someone no longer puts back a row they had muted, or one you had switched off, while its removal is still waiting.
 - After an uninstall, the scheduled privacy sync no longer adds Shortlist's labels back into share filters.
 - When Plex may not have applied the restored share filters, the Uninstall page says so in its heading.
+- If one of someone's share filters can't be read, Uninstall still clears the other one and names the person on the page.
 - A share-filter change that failed or was interrupted is now sent again before any row is shown, and one that plex.tv answered too late is listed in Activity.
 - A shared row limited to some people stays hidden from everyone else when Plex fails to list it. People invited back have other people's rows hidden from them as soon as the people sync sees them.
 - A row Plex creates while reporting an error is deleted straight away, and rows Plex can't hide are removed even when a later library fails to read.
@@ -104,6 +105,7 @@ All notable changes to this project are documented here. This project follows
 - A server address with a backslash, space or control character is refused, so it can't pass the address check and then reach a different host.
 - Request bodies over 8 MB are refused, flooding assistant sign-ups no longer blocks new connections, and Shortlist also refuses to fetch IPv6 cloud metadata addresses.
 - An assistant limited to some libraries can no longer read a row that builds in every library.
+- An assistant always needs permission to switch a row on or to send requests by itself. Writing the setting as text got around it.
 - A second, unused copy of your Plex token is deleted from the database, and tokens from signing in are dropped once your server is linked.
 - Testing a new Plex address no longer follows redirects, and a different Plex server can no longer be linked over the current one.
 - Activity now records who changed API access, single sign-on, support mode, backups, people and row posters.

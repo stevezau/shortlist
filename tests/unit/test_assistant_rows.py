@@ -157,6 +157,23 @@ def test_enabled_paid_row_input_changes_require_exact_review(recurring_row, valu
     assert not session.dirty
 
 
+@pytest.mark.parametrize("on", [True, "true", 1])
+def test_switching_a_row_on_needs_permission_however_it_is_spelled(recurring_row, on):
+    session, row, adapter, _store = recurring_row
+    row.enabled, row.candidate_sources = False, ["tmdb_similar"]
+    session.commit()
+
+    update = adapter.prepare(session, {"action": "update", "row_id": row.id, "values": {"enabled": on}})
+    sending = adapter.prepare(session, {"action": "update", "row_id": row.id, "values": {"req_auto_send": on}})
+    create = adapter.prepare(
+        session, {"action": "create", "template_id": "picked-for-you", "values": {"name": "Quiet", "enabled": on}}
+    )
+
+    assert {"rows.activate", "runs.execute"} <= set(update.requirements.capabilities)
+    assert "requests.send" in sending.requirements.capabilities
+    assert {"rows.activate", "runs.execute"} <= set(create.requirements.capabilities)
+
+
 @pytest.mark.parametrize("mode", ["ai", "generate"])
 def test_asking_for_an_ai_poster_needs_approval_under_either_name(recurring_row, mode):
     session, row, adapter, _store = recurring_row

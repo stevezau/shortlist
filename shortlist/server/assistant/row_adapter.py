@@ -34,6 +34,7 @@ from shortlist.server.services.request_actions import app_destination
 from shortlist.server.services.row_mutations import (
     create_row_in_session,
     delete_row_in_session,
+    prepare_row_edit,
     row_delete_steps,
     set_ai_paused_in_session,
     update_row_in_session,
@@ -259,7 +260,9 @@ class RowAdapter:
         validate_create_row_in_session(session, self.secrets, create_body, trusted_theme=trusted_theme)
         candidate_sources = tuple(create_body.candidate_sources or ())
         steps = [schedule_rebuild_step()]
-        capabilities = self._capabilities("create", values, build=create_body.build, steps=steps)
+        # Judged as it will be saved: the model accepts "true" and 1 for a switch.
+        accepted = create_body.model_dump(mode="json", include=set(values))
+        capabilities = self._capabilities("create", accepted, build=create_body.build, steps=steps)
         sources = candidate_sources or tuple(SettingsStore(session, self.secrets).get("candidates.sources") or ())
         # A template asks for AI to write the row's list. A row whose list arrives with this plan, and which
         # will never call AI (fixed list, paused, no AI search, no AI poster), has nothing left to ask for.
@@ -294,15 +297,13 @@ class RowAdapter:
             normalized=RowIntent(action="create", template_id=template.id, values=values).model_dump(mode="json"),
             description=(
                 f"Create a disabled row from {template.title}."
-                if not values["enabled"]
+                if not create_body.enabled
                 else f"Create and activate a row from {template.title}."
             ),
             diff={key: {"before": None, "after": value} for key, value in values.items()},
         )
 
     def _draft_update(self, session, body: RowIntent, dependencies: dict) -> _RowDraft:
-        from shortlist.server.services.row_models import PosterIn
-
         library_sections = None
         mutation_values = {key: value for key, value in body.values.items() if key != "ai_paused"}
         if mutation_values:
@@ -319,26 +320,27 @@ class RowAdapter:
                 library_sections=library_sections,
                 apply=False,
             )
+            # Judged as it will be saved: the model accepts "true" and 1 for a switch, and an old poster mode name.
+            edit = prepare_row_edit(session, self.secrets, row.id, mutation_values)
+            accepted = edit.body.model_dump(mode="json", include=set(mutation_values))
         else:
             row = session.get(Collection, body.row_id)
             if row is None:
                 raise ValueError("row not found")
-            steps, diff = [], {}
+            steps, diff, accepted = [], {}, {}
         final_values = {column.name: getattr(row, column.name) for column in Collection.__table__.columns}
-        final_values.update(body.values)
-        if "poster" in body.values:
-            # As it will be saved: the model renames an accepted old mode name.
-            final_values["poster"] = PosterIn.model_validate(body.values["poster"]).model_dump()
+        final_values.update(accepted)
         if "ai_paused" in body.values:
+            final_values["ai_paused"] = body.values["ai_paused"]
             if final_values.get("theme_id") is None:
                 raise ValueError("Only an AI row has AI to pause.")
             diff["ai_paused"] = {"before": bool(row.ai_paused), "after": body.values["ai_paused"]}
-        build = body.values.get("build", row.build)
-        audience_kind = body.values.get("audience", row.audience)
+        build = accepted.get("build", row.build)
+        audience_kind = accepted.get("audience", row.audience)
         if audience_kind == "everyone":
             audience_ids = self._everyone(session)
-        elif {"audience", "audience_user_ids"} & set(body.values):
-            audience_ids = tuple(sorted(set(body.values.get("audience_user_ids", ()))))
+        elif {"audience", "audience_user_ids"} & set(accepted):
+            audience_ids = tuple(sorted(set(accepted.get("audience_user_ids", ()))))
         else:
             audience_ids = saved_audience_ids(session, row)
         return _RowDraft(
@@ -346,15 +348,15 @@ class RowAdapter:
             build=build,
             audience_kind=audience_kind,
             audience_ids=audience_ids,
-            library_keys=tuple(str(key) for key in body.values.get("library_keys", row.library_keys or ())),
+            library_keys=tuple(str(key) for key in accepted.get("library_keys", row.library_keys or ())),
             previous_library_keys=(
                 tuple(str(key) for key in (row.library_keys or [])) if library_sections is not None else None
             ),
             final_values=final_values,
-            active=bool(body.values.get("enabled", row.enabled)),
-            candidate_sources=tuple(body.values.get("candidate_sources", row.candidate_sources or ())),
+            active=bool(accepted.get("enabled", row.enabled)),
+            candidate_sources=tuple(accepted.get("candidate_sources", row.candidate_sources) or ()),
             steps=steps,
-            capabilities=self._capabilities("update", body.values, build=build, steps=steps),
+            capabilities=self._capabilities("update", accepted, build=build, steps=steps),
             normalized=body.model_dump(mode="json"),
             description=f"Update row {row.id}.",
             diff=diff,
