@@ -175,7 +175,8 @@ def candidate_home_users(plextv, session: Session) -> list[dict]:
     """Home users on the owner's account that could become their watching account.
 
     Excludes the owner themselves. Lists and flags anyone who already has a row of their own, since moving
-    to an account that has its own Picked-for-You would merge two people's taste into one. PIN-protected accounts are listed but flagged: `home_user_server_token` cannot switch to them, so a
+    to an account that has its own Picked-for-You would merge two people's taste into one. PIN-protected
+    accounts are listed but flagged: `home_user_server_token` cannot switch to them, so a
     transfer to one cannot mint the token it needs.
     """
     known = _accounts_with_a_row(session)
