@@ -43,7 +43,7 @@ export const SOURCES: readonly SourceInfo[] = [
     id: "llm_web",
     label: "AI web search",
     short: "AI web search",
-    desc: "Searches the web for well-reviewed titles and keeps those in your library. Claude, GPT and Gemini search themselves; other providers need Exa or SearXNG (Settings → Connections).",
+    desc: "Searches the web for well-reviewed titles and keeps those in your library. Claude, GPT and Gemini search themselves; other providers need Exa, SearXNG or Keenable (Settings → Connections).",
     requires: "web_search",
   },
 ];
