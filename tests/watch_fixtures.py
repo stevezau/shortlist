@@ -5,9 +5,11 @@ or pick does not establish that Plex received it.
 """
 
 from datetime import UTC, timedelta
+from types import SimpleNamespace
 
 from sqlalchemy import select
 
+from shortlist.engine.models import EngineConfig
 from shortlist.server.db.models import (
     Collection,
     Delivery,
@@ -145,3 +147,15 @@ def watch_session(sessions, account, *, started, offset, rating_key=9001, durati
             )
         )
         s.commit()
+
+
+def watch_context(plex=None, history_source=None, *, config=None, concurrency=1, **extra):
+    """The fields of an `EngineContext` the watch sync reads. The default config gives everyone the default row."""
+    return SimpleNamespace(
+        plex=plex,
+        history_source=history_source,
+        config=config or EngineConfig(),
+        progress=None,
+        concurrency=concurrency,
+        **extra,
+    )

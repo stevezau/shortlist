@@ -142,7 +142,7 @@ const CHECKS: Check[] = [
     id: "sharing",
     label: "Who can see which rows",
     blurb:
-      "The live share filters on Plex, with Shortlist's excludes shown separately.",
+      "The live share filters on Plex, with the rules Shortlist added shown separately.",
     needs: "nothing",
     run: () => api.supportSharing(),
   },
@@ -242,7 +242,7 @@ const CHECKS: Check[] = [
   {
     id: "database",
     label: "Database health",
-    blurb: "Migration version, tables present, size.",
+    blurb: "Whether the database is up to date, and how big it is.",
     needs: "nothing",
     run: () => api.supportDatabase(),
   },
@@ -293,7 +293,7 @@ const PROBLEMS: { title: string; blurb: string; checks: string[] }[] = [
   },
   {
     title: "A row is empty or too short",
-    blurb: "Walks the funnel and names the stage that emptied it.",
+    blurb: "Follows the titles step by step and names the step that left the row empty.",
     checks: ["funnel"],
   },
   {
@@ -875,7 +875,7 @@ function CheckPanel({ check }: { check: Check }) {
                   onChange={(event) => setEndpoint(event.target.value)}
                 >
                   <option value="libraries">Their libraries</option>
-                  <option value="watched-movies">Films they've watched</option>
+                  <option value="watched-movies">Movies they've watched</option>
                   <option value="watched-shows">Shows they've watched</option>
                   <option value="home-rows">Their Home screen</option>
                 </Select>
