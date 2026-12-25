@@ -31,7 +31,9 @@ def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[RunServ
             session.add(User(plex_account_id=2, username="mike", slug="mike", enabled=True))
             session.commit()
         service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kwargs: SimpleNamespace(config=EngineConfig(), poster_artist=None))
+        monkeypatch.setattr(
+            service, "build_context", lambda **kwargs: SimpleNamespace(config=EngineConfig(), poster_artist=None)
+        )
         monkeypatch.setattr(service._watch, "prefill_history", lambda *args: None)
         yield service
 
