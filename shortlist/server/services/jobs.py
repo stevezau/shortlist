@@ -163,6 +163,8 @@ CATALOG: tuple[JobKind, ...] = (
         writes_plex=False,  # "Nothing on Plex changes", as the description says
         schedule_job_id="watch-sync",
         schedule_setting="sync.watch_cron",
+        # Every pass reads everything again, so the next clean one is the retry of a failed one.
+        later_success_clears_failure=True,
     ),
     JobKind(
         kind="sync.check",
@@ -1510,7 +1512,8 @@ async def _sync_history(state, payload: dict) -> dict:
     and their watched set is what the watching-account transfer copies FROM (#88).
 
     Watch history drives every recommendation, so a silent failure here degrades picks server-wide
-    while everything still looks healthy. Reads only — nothing on Plex changes.
+    while everything still looks healthy: `sync_watched` raises on anything but an unconnected Plex, and
+    the queue retries it. Reads only — nothing on Plex changes.
 
     Not started while a run is in flight (`_claimable`): `sync_watched` takes `RunService._lock`, which a
     run holds for its whole duration, and `_drain` awaits every task it dispatched while holding
