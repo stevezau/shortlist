@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import os
 from contextlib import asynccontextmanager
+from functools import partial
 from urllib.parse import urlsplit
 
 from loguru import logger
@@ -16,6 +17,7 @@ from starlette.responses import JSONResponse
 
 from shortlist import __version__
 from shortlist.server.assistant_auth.runtime import AssistantAuthSettings, build_assistant_auth_runtime
+from shortlist.server.services.local_effects import apply_local_steps
 
 from .changes import ChangeService
 from .guides import SERVER_INSTRUCTIONS
@@ -59,7 +61,11 @@ def build_change_service(state) -> ChangeService:
         ConfiguredRunAdapter(state),
         SetupAdapter(state),
     ]
-    return ChangeService(state.sessions, {adapter.kind: adapter for adapter in adapters})
+    return ChangeService(
+        state.sessions,
+        {adapter.kind: adapter for adapter in adapters},
+        apply_local=partial(apply_local_steps, state),
+    )
 
 
 def build_mcp_server(state, settings: AssistantAuthSettings) -> tuple[MCPServer, object]:

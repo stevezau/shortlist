@@ -48,6 +48,7 @@ from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import collection_reconcile as reconcile
 from shortlist.server.services import jobs, poster_service, report_service, theme_rotation, theme_store
 from shortlist.server.services.audit import actor_of, add_audit, write_audit
+from shortlist.server.services.local_effects import apply_local_steps
 from shortlist.server.services.person_up_next import apply_up_next_in_session, prepare_up_next_in_session
 from shortlist.server.services.row_changes import (
     POSTER_RESET,
@@ -441,16 +442,9 @@ async def create_collection(body: CollectionIn, request: Request) -> dict:
     with request.app.state.sessions() as session:
         collection = create_row_in_session(session, request.app.state.secrets, body)
         catalogue = load_catalogue(session)
-        queue_convergence_in_session(
-            session,
-            [schedule_rebuild_step()],
-            domain="rows",
-            effect_key=f"row-{collection.id}-create",
-        )
         session.commit()
-        created_slug = collection.slug
         result = serialize_row(session, collection, catalogue=catalogue)
-    await jobs.drain_now(request.app.state, f"row '{created_slug}' was created")
+    apply_local_steps(request.app.state, [schedule_rebuild_step()])
     return result
 
 
@@ -480,6 +474,7 @@ async def update_collection(collection_id: int, body: CollectionIn, request: Req
             logger.warning("could not read libraries to narrow row scope ({}) — nothing removed", type(e).__name__)
             section_snapshot = []
     queued_effects = False
+    steps: list[dict] = []
     with state.sessions() as session:
         collection = _require_collection(session, collection_id)
         catalogue = load_catalogue(session)
@@ -728,8 +723,8 @@ async def update_collection(collection_id: int, body: CollectionIn, request: Req
                 library_sections=section_snapshot,
             )
             if steps:
-                queue_convergence_in_session(session, steps, domain="rows", effect_key=f"row-{collection.id}")
-                queued_effects = True
+                job = queue_convergence_in_session(session, steps, domain="rows", effect_key=f"row-{collection.id}")
+                queued_effects = job is not None
             updated_slug = collection.slug
             result = serialize_row(session, collection, catalogue=catalogue)
             session.commit()
@@ -755,6 +750,7 @@ async def update_collection(collection_id: int, body: CollectionIn, request: Req
             "preview_incomplete": " ".join(warnings) or None,
         }
 
+    apply_local_steps(state, steps)
     if queued_effects:
         await jobs.drain_now(state, f"row '{updated_slug}' was edited")
     return result
@@ -878,6 +874,7 @@ async def delete_collection(collection_id: int, request: Request, dry_run: bool 
         steps.append(schedule_rebuild_step())
         queue_convergence_in_session(session, steps, domain="rows", effect_key=f"row-{collection_id}-delete")
         session.commit()
+    apply_local_steps(state, steps)
     if deleted.anchors_cleared:
         logger.info(
             "row '{}' was deleted — {} row(s) positioned relative to it now follow the library default instead: {}",

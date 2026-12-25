@@ -28,6 +28,7 @@ from shortlist.server.services.connection_choices import (
     read_arr_choices,
     read_curator_models,
 )
+from shortlist.server.services.local_effects import apply_local_steps
 from shortlist.server.services.plex_reachability import error_text
 from shortlist.server.services.settings_mutations import (
     ai_key_moves,
@@ -156,18 +157,20 @@ async def put_settings(
     values = await asyncio.to_thread(checked)
     await _reject_a_different_server(state, values)
 
-    def save() -> tuple[bool, dict]:
+    def save() -> tuple[bool, tuple[dict, ...], dict]:
         with state.sessions() as session:
             mutation = plan_settings_in_session(session, state.secrets, values)
             apply_settings_in_session(session, state.secrets, mutation)
             if mutation.changed:
                 add_audit(session, "settings.change", "info", changed=mutation.changed, actor=actor_of(auth, request))
+            job = None
             if mutation.steps:
-                queue_convergence_in_session(session, list(mutation.steps), domain="settings")
+                job = queue_convergence_in_session(session, list(mutation.steps), domain="settings")
             session.commit()
-            return bool(mutation.steps), SettingsStore(session, state.secrets).all_public()
+            return job is not None, mutation.steps, SettingsStore(session, state.secrets).all_public()
 
-    needs_drain, result = await asyncio.to_thread(save)
+    needs_drain, steps, result = await asyncio.to_thread(save)
+    apply_local_steps(state, steps)
     if needs_drain:
         await jobs.drain_now(state, "settings changed")
     return result
