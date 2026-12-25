@@ -301,6 +301,8 @@ class RowAdapter:
         )
 
     def _draft_update(self, session, body: RowIntent, dependencies: dict) -> _RowDraft:
+        from shortlist.server.services.row_models import PosterIn
+
         library_sections = None
         mutation_values = {key: value for key, value in body.values.items() if key != "ai_paused"}
         if mutation_values:
@@ -324,6 +326,9 @@ class RowAdapter:
             steps, diff = [], {}
         final_values = {column.name: getattr(row, column.name) for column in Collection.__table__.columns}
         final_values.update(body.values)
+        if "poster" in body.values:
+            # As it will be saved: the model renames an accepted old mode name.
+            final_values["poster"] = PosterIn.model_validate(body.values["poster"]).model_dump()
         if "ai_paused" in body.values:
             if final_values.get("theme_id") is None:
                 raise ValueError("Only an AI row has AI to pause.")

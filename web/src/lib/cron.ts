@@ -172,7 +172,12 @@ export function isValidCron(expression: string): boolean {
   );
 }
 
-type TimeOfDay = { hour: number; minute: number };
+type TimeOfDay = {
+  hour: number;
+  minute: number;
+  /** A clock time from 1 to 12 written without "am" or "pm". */
+  halfUnstated?: boolean;
+};
 
 /** Finds `pattern` in what is left of the input and removes it, unless `accept` refuses the match. */
 type Take = (pattern: RegExp, accept?: (match: RegExpMatchArray) => boolean) => RegExpMatchArray | null;
@@ -189,7 +194,7 @@ function toTimeOfDay(match: RegExpMatchArray): TimeOfDay {
   const minute = match[2] ? Number(match[2]) : 0;
   if (match[3] === "pm" && hour < 12) hour += 12;
   if (match[3] === "am" && hour === 12) hour = 0;
-  return { hour, minute };
+  return { hour, minute, halfUnstated: !match[3] && hour >= 1 && hour <= 12 };
 }
 
 function takeTimeOfDay(take: Take): TimeOfDay | null {
@@ -282,6 +287,7 @@ export function parseNaturalSchedule(input: string): string | null {
     return match;
   };
 
+  const partOfDay = take(/\bevery (morning|evening|night)\b/)?.[1];
   const daily = take(/\b(everyday|every day|daily|nightly|each day|once (?:a|per|each) day)\b/) !== null;
   const dow = takeDaysOfWeek(take);
   if (dow !== "*") take(/\b(weekly|every week)\b/);
@@ -292,8 +298,12 @@ export function parseNaturalSchedule(input: string): string | null {
   const time = interval ? null : takeTimeOfDay(take);
   if (rest.split(" ").some((word) => word && !FILLER_WORDS.has(word))) return null;
 
+  // "every evening at 9" would save 9 AM, and only a night has an obvious time when none is given.
+  if (partOfDay && partOfDay !== "morning" && time?.halfUnstated) return null;
+  if (partOfDay && partOfDay !== "night" && !time) return null;
+  if (partOfDay && interval) return null; // cron can't keep an interval to part of the day
   if (interval) return `${interval[0]} ${interval[1]} * * ${dow}`;
-  if (!time && !daily && dow === "*") return null;
+  if (!time && !daily && !partOfDay && dow === "*") return null;
   const { hour, minute } = time ?? { hour: 0, minute: 0 };
   return `${minute} ${hour} * * ${dow}`;
 }

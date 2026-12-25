@@ -254,8 +254,7 @@ def reject_title_clashes(session: Session, secrets, theme: Theme) -> None:
 def reject_person_title_clash(session: Session, secrets, collection: Collection, user_id: int, theme) -> None:
     """Raise `TitleClash` when ``theme`` would title ``collection`` for this person what another of their rows
     already wears in a library the two share. ``theme`` is a `ThemeSpec` or a stored `Theme`."""
-    # Imported here: the reconcile service imports this module.
-
+    # Imported here: `title_clashes` imports this module.
     from shortlist.server.services import title_clashes
 
     person = session.get(User, user_id)

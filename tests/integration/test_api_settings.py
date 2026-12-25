@@ -282,7 +282,7 @@ class TestSettingsValidation:
     def test_curator_models_is_empty_for_the_built_in_picker(self, client: TestClient):
         client.put("/api/settings", json={"values": {"curator.provider": "none"}})
         body = client.post("/api/settings/curator/models").json()
-        assert body == {"provider": "none", "models": []}
+        assert body == {"provider": "none", "models": [], "availability": "disabled"}
 
     def test_curator_models_lists_the_saved_providers_models(self, client: TestClient, monkeypatch):
 
@@ -299,7 +299,7 @@ class TestSettingsValidation:
         monkeypatch.setattr(curator_mod, "make_curator", fake_make)
         # No body → fall back to the SAVED provider + key server-side.
         body = client.post("/api/settings/curator/models").json()
-        assert body == {"provider": "anthropic", "models": ["claude-a", "claude-b"]}
+        assert body == {"provider": "anthropic", "models": ["claude-a", "claude-b"], "availability": "available"}
         assert captured["provider"] == "anthropic"
         assert captured["api_key"] == "sk-secret"
 
@@ -322,7 +322,7 @@ class TestSettingsValidation:
             "/api/settings/curator/models",
             json={"provider": "openai", "api_key": "sk-new-openai"},
         ).json()
-        assert body == {"provider": "openai", "models": ["gpt-x", "gpt-y"]}
+        assert body == {"provider": "openai", "models": ["gpt-x", "gpt-y"], "availability": "available"}
         # The edited provider + its typed key reached make_curator — not the saved anthropic ones.
         assert captured["provider"] == "openai"
         assert captured["api_key"] == "sk-new-openai"
@@ -362,7 +362,7 @@ class TestSettingsValidation:
             body = client.post("/api/settings/curator/models").json()
         captured = "".join(lines)
 
-        assert body == {"provider": "anthropic", "models": []}
+        assert body == {"provider": "anthropic", "models": [], "availability": "unavailable"}
         assert "SEKRET" not in captured
         assert "RuntimeError" in captured
 

@@ -213,6 +213,11 @@ export function UninstallPage() {
                 Uninstall finished, with
                 some accounts left to retry
               </p>
+            ) : !done.filters_flushed ? (
+              <p className="flex items-start gap-2 text-lg font-medium text-warning">
+                <AlertTriangle className="mt-1 shrink-0" aria-hidden="true" />{" "}
+                Uninstall finished, but Plex may not have applied it yet
+              </p>
             ) : (
               <p className="flex items-center gap-2 text-lg font-medium text-success">
                 <Check aria-hidden="true" /> Uninstall complete

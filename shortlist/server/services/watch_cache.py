@@ -512,7 +512,7 @@ def _upsert(
     rows: dict[int, WatchedTitle] | None = None,
 ) -> None:
     """Insert or refresh one title. Keyed on `rating_key`, which is Plex's own stable id within a
-    section — so an overlap re-read updates a row rather than duplicating it.
+    section, so reading a title again updates its row rather than duplicating it.
 
     ``rows`` is the section's cache by that key, loaded here when the caller holds none. A row created here
     is added to it, because one read can list a title twice.

@@ -130,10 +130,10 @@ class TestWhatAZeroPctRowExcludes:
         stub.played_earlier = set()
         return stub.zero_pct_exclusions()
 
-    def test_a_show_one_episode_in_is_excluded(self):
-        """The reported bug. One of eight is under the old 3-episode floor and was therefore offered
+    def test_a_show_two_episodes_in_is_excluded(self):
+        """The reported bug. Two of eight is under the old 3-episode floor and was therefore offered
         back to the person who had started it."""
-        assert (100, MediaType.SHOW) in self._excluded(set(), {100: (1, 8)})
+        assert (100, MediaType.SHOW) in self._excluded(set(), {100: (2, 8)})
 
     def test_a_single_episode_of_a_long_run_is_excluded(self):
         """1 of 176 — 0.6%, and nowhere near any fraction. Plex still calls it watched."""

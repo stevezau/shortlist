@@ -3465,6 +3465,15 @@
         "additionalProperties": true,
         "description": "The provider the listing was made for (so a stale reply can be told apart from a live one),\nand its model ids. Best-effort: `models` is empty when the provider cannot be asked.",
         "properties": {
+          "availability": {
+            "enum": [
+              "available",
+              "disabled",
+              "unavailable"
+            ],
+            "title": "Availability",
+            "type": "string"
+          },
           "models": {
             "items": {
               "type": "string"
@@ -3479,7 +3488,8 @@
         },
         "required": [
           "provider",
-          "models"
+          "models",
+          "availability"
         ],
         "title": "CuratorModelsOut",
         "type": "object"
@@ -12992,6 +13002,10 @@
             "title": "Filters Failed",
             "type": "array"
           },
+          "filters_flushed": {
+            "title": "Filters Flushed",
+            "type": "boolean"
+          },
           "filters_restored": {
             "title": "Filters Restored",
             "type": "integer"
@@ -13026,6 +13040,7 @@
           "filters_failed",
           "collections_deleted",
           "rows_disabled",
+          "filters_flushed",
           "dry_run",
           "message"
         ],
@@ -15761,7 +15776,7 @@
     },
     "/api/collections/{collection_id}/rename": {
       "post": {
-        "description": "Rename this row's collections on Plex, streaming SSE events as each user's collection is\nrenamed. Returns a text/event-stream: one 'rename' event per user, then a 'done' event. While Shortlist is\nbusy changing Plex the rename is queued, and the stream is one event whose `error` says so.",
+        "description": "Rename this row's collections on Plex, streaming SSE events as each user's collection is\nrenamed. Returns a text/event-stream: one 'rename' event per user, then a 'done' event. While Shortlist is\nbusy changing Plex the rename is queued, and the stream is one event with `queued` set and the reason in `error`.",
         "operationId": "rename_collection_stream_api_collections__collection_id__rename_post",
         "parameters": [
           {
@@ -18391,7 +18406,7 @@
     },
     "/api/settings/curator/models": {
       "post": {
-        "description": "Model ids an AI provider offers, for the model picker.\n\nLists the provider being edited. The request may carry the unsaved provider and key or URL from the\nsettings form, so the dropdown updates as the form changes. A blank field falls back to the saved\nsetting, and a redacted key means use the saved key. The saved key is used only for the saved provider and\nserver address. The key builds the client in memory only and is never logged.\n\nBest effort: no key yet, an offline Ollama, or a provider without a models endpoint returns an empty\nlist, and the UI falls back to a free-text field.",
+        "description": "Model ids an AI provider offers, for the model picker.\n\nLists the provider being edited. The request may carry the unsaved provider and key or URL from the\nsettings form, so the dropdown updates as the form changes. A blank field falls back to the saved\nsetting, and a redacted key means use the saved key. The saved key is used only for the saved provider and\nserver address. The key builds the client in memory only and is never logged.\n\nBest effort: a list that can't be read still answers 200 with no models and `availability: \"unavailable\"`,\nand the model can be typed. `disabled` means there is no AI provider to ask.",
         "operationId": "curator_models_api_settings_curator_models_post",
         "requestBody": {
           "content": {

@@ -519,8 +519,11 @@ export function TransferSteps() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => candidates.refetch()}
-            loading={candidates.isFetching}
+            onClick={() => {
+              void candidates.refetch();
+              void users.refetch();
+            }}
+            loading={candidates.isFetching || users.isFetching}
           >
             Look again
           </Button>

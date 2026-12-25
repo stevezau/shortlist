@@ -1,7 +1,7 @@
 """shortlist/server/services/watching_account.py — what a transfer and its undo leave behind.
 
 The write lock, the audit trail of an interrupted copy, the watched cache after an undo, and the
-undo's read-back. The fake PMS and the fixtures are the ones in `test_watching_account.py`.
+undo's read-back. The fake PMS and the fixtures are the ones in `watching_account_support.py`.
 """
 
 from __future__ import annotations
@@ -18,9 +18,9 @@ from sqlalchemy import event
 from shortlist.engine.watch_replica import WatchState
 from shortlist.server.db.models import Event, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
 from shortlist.server.services import watching_account
-from shortlist.server.services.watching_account import PlexStoppedAnswering, stamp_true_dates, undo_transfer
+from shortlist.server.services.watching_account import PlexStoppedAnswering, stamp_true_dates
 from tests.unit import watching_account_support as base
-from tests.unit.watching_account_support import FakePlex, leaf, replicate
+from tests.unit.watching_account_support import FakePlex, leaf, replicate, undo
 
 session = base.session
 
@@ -53,19 +53,6 @@ def cache_of(session) -> dict[int, bool]:
     session.expire_all()
     rows = session.query(WatchedTitle).filter(WatchedTitle.user_id == 2)
     return {row.rating_key: row.source_viewed_at is not None for row in rows}
-
-
-def undo(session, plex, snapshot_id: int, **kw):
-    report = undo_transfer(
-        session,
-        sessions=base._factory_for(session),
-        snapshot_id=snapshot_id,
-        plex=plex,
-        target_token="TARGET",
-        **kw,
-    )
-    session.commit()
-    return report
 
 
 class TestTheWriteLockIsNeverHeldAcrossAPlexRead:

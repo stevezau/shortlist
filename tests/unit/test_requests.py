@@ -1746,7 +1746,6 @@ class FakeSeerr:
         self.target = target
         self.state = state or {}
         self.raise_on_state = raise_on_state
-        self.state_calls = 0
         self.requests: list[tuple[int, MediaType, bool]] = []
         self.season_calls: list[list[int] | None] = []  # the seasons each request named; None = all
         self.blocklist_error: str | None = None
@@ -1755,7 +1754,6 @@ class FakeSeerr:
         return self.blocked
 
     def media_state(self) -> dict[TitleKey, str]:
-        self.state_calls += 1
         if self.raise_on_state:
             raise self.raise_on_state
         return self.state

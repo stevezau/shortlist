@@ -146,7 +146,7 @@ describe("RowCard", () => {
 
   it("offers ONE way out, pointing at the editor that explains the difference", async () => {
     // "Remove from Plex" and "Delete" sat here side by side with nothing saying which one loses the
-    // row's settings — a hover title each, and nothing at all on a phone (audit finding, Sep 2026).
+    // row's settings. A hover title cannot say it, because there is no hover on a phone.
     // The editor's danger section already states the difference above the same two buttons.
     renderCard(collection({ id: 9, slug: "gems", name: "Hidden Gems" }));
 
@@ -361,12 +361,6 @@ describe("RowCard", () => {
     expect(await screen.findByText(`Off (not on Plex), last built today ${time}`)).toBeInTheDocument();
   });
 
-  it("says a row with no delivery on record is not built yet", async () => {
-    renderCard(collection());
-
-    expect(await screen.findByText(/Not built yet/)).toBeInTheDocument();
-  });
-
   it("walks the menu with the arrow keys and closes it on Escape, back on its button", async () => {
     renderCard(collection());
     const trigger = screen.getByRole("button", { name: "More actions for Hidden Gems" });
@@ -425,7 +419,7 @@ describe("RowCard", () => {
     expect(screen.getByText(/, 15 titles,/)).toBeInTheDocument();
   });
 
-  it("says a row with no delivery behind it is not built yet", async () => {
+  it("says a row with no delivery on record is not built yet", async () => {
     renderCard(collection());
 
     expect(await screen.findByText("Not built yet")).toBeInTheDocument();

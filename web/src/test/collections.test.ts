@@ -330,8 +330,7 @@ describe("rowOverrides", () => {
       null,
     );
 
-    // Worded as the row editor's own switch is. "Rewatches first" was our name for the ordering
-    // rule and meant nothing on a card (audit finding, Sep 2026).
+    // Worded as the row editor's own switch is. A name for the ordering rule means nothing on a card.
     expect(parts).toContain("“Watch it again” row");
     expect(parts.some((p) => /Watched:/.test(p))).toBe(false);
   });

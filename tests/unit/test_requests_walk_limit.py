@@ -7,7 +7,7 @@ the normal weekly re-check (7 days). A walk that only clears the first starves a
 from __future__ import annotations
 
 from shortlist.engine.clients.mdblist import RATING_CACHE_TTL_S
-from shortlist.engine.requests import _REJECT_RECHECK_TTL_S, _walk_limit
+from shortlist.engine.requests import _REJECT_RECHECK_TTL_S, _lookup_budget, _walk_limit
 
 
 def test_it_leaves_room_for_a_whole_run_of_new_ground():
@@ -16,3 +16,8 @@ def test_it_leaves_room_for_a_whole_run_of_new_ground():
     budget = 100
     head = budget * ((_REJECT_RECHECK_TTL_S + RATING_CACHE_TTL_S) // day)
     assert _walk_limit(budget) - head >= budget
+
+
+def test_it_grows_with_the_owners_request_cap():
+    """A flat walk limit would bind as soon as the cap went up."""
+    assert _walk_limit(_lookup_budget(100)) > _walk_limit(_lookup_budget(3))

@@ -440,11 +440,9 @@ describe("JobsPage — sync check", () => {
   });
 
   it("confirms at the click before deleting a collection", async () => {
-    // The preview callout already names every collection and says it cannot be undone: so the
-    // audit's "no confirm" was half wrong. What was missing is a confirm AT THE CLICK, which every
-    // other irreversible Plex write in this app has (row delete, row cleanup, disable-everyone,
-    // backup restore). This one button bundled reversible demotions and an irreversible delete
-    // under a single verb and fired both immediately.
+    // The preview callout names every collection and says it cannot be undone, but every
+    // irreversible Plex write also needs a confirm AT THE CLICK. This button bundles reversible
+    // demotions and an irreversible delete under a single verb.
     runJob.mockResolvedValue(jobResult({
       orphans: ["Shortlist_ghost"],
     }));
@@ -917,7 +915,7 @@ describe("JobsPage — sync check", () => {
   it("keeps the reassurance beside 'Can delete' visible, not in a hover title", async () => {
     // A red "Can delete" whose only "nothing is deleted before you press Fix" lived in a `title`
     // is a warning with its calming half hidden — on a phone there is no hover at all, so the tag
-    // is everything that is left (audit finding, Sep 2026).
+    // is everything that is left.
     renderPage();
 
     const destructive = await screen.findByTestId("job-sync.check");

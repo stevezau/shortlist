@@ -1274,6 +1274,20 @@ describe("TransferSteps account list", () => {
     expect(await screen.findByText(said)).toBeInTheDocument();
   });
 
+  it("reads the people again on Look again, so a queued sync shows up", async () => {
+    listHomeUsers.mockResolvedValue([unsynced]);
+    getUsers.mockResolvedValue([]);
+    syncUsers.mockResolvedValue({ added: 0, updated: 0, total: 0, queued: true });
+    renderSteps();
+    await userEvent.click(await screen.findByRole("button", { name: "Sync people from Plex" }));
+    await screen.findByText(/people will sync when it finishes/i);
+
+    getUsers.mockResolvedValue([kids]);
+    await userEvent.click(screen.getByRole("button", { name: "Look again" }));
+
+    await waitFor(() => expect(screen.getByRole("radio", { name: /kids tv/i })).toBeEnabled());
+  });
+
   it("says when the sync itself failed", async () => {
     listHomeUsers.mockResolvedValue([unsynced]);
     getUsers.mockResolvedValue([]);
