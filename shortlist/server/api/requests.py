@@ -1094,7 +1094,39 @@ class AcquisitionReleaseIn(BaseModel):
     checked_destination: Literal[True]
 
 
-@router.get("/acquisition-claims")
+class AcquisitionClaimOut(PassthroughModel):
+    """One send of unknown outcome, waiting for the owner to check the destination."""
+
+    id: int
+    candidate_id: int | None
+    origin: str
+    title: str
+    tmdb_id: int
+    media_type: Literal["movie", "show"]
+    destination: str
+    status: Literal["outcome_unknown"]
+    created_at: str
+    external_started_at: str | None
+    finished_at: str | None
+    review_token: str
+
+
+class AcquisitionClaimsOut(PassthroughModel):
+    items: list[AcquisitionClaimOut]
+    next_offset: int | None
+
+
+class ReleasedClaimOut(PassthroughModel):
+    id: int
+    status: Literal["released"]
+
+
+class RequestAgainOut(PassthroughModel):
+    id: int
+    status: Literal["pending"]
+
+
+@router.get("/acquisition-claims", response_model=AcquisitionClaimsOut)
 def acquisition_claims(
     request: Request,
     owner: BrowserOwnerDep,
@@ -1134,7 +1166,7 @@ def acquisition_claims(
         return {"items": items, "next_offset": offset + limit if len(rows) > limit else None}
 
 
-@router.post("/acquisition-claims/{claim_id}/release")
+@router.post("/acquisition-claims/{claim_id}/release", response_model=ReleasedClaimOut)
 def release_acquisition_claim(
     claim_id: int,
     body: AcquisitionReleaseIn,
@@ -1180,7 +1212,7 @@ def release_acquisition_claim(
         return {"id": claim.id, "status": "released"}
 
 
-@router.post("/{candidate_id}/request-again")
+@router.post("/{candidate_id}/request-again", response_model=RequestAgainOut)
 def request_again(candidate_id: int, request: Request, owner: BrowserOwnerDep) -> dict:
     """Move a sent title back to Waiting so it can be requested again.
 
