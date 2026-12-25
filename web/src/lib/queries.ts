@@ -7,8 +7,9 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback } from "react";
+import { toast } from "sonner";
 
-import { api } from "./api";
+import { api, apiErrorMessage } from "./api";
 import { dailyCronTime, describeCron } from "./cron";
 import { inChunks } from "./request-batches";
 import { runRefetchIntervalMs, runsListRefetchIntervalMs } from "./run-format";
@@ -1124,6 +1125,8 @@ export function useDismissNotification() {
     mutationFn: (id: string) => api.dismissNotification(id),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: queryKeys.notifications }),
+    // A toast, because the panel has no room for a message and may be closed by the time it fails.
+    onError: (error) => toast.error(apiErrorMessage(error, "Couldn’t dismiss that notification. Try again.")),
   });
 }
 
