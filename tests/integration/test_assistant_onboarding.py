@@ -187,7 +187,8 @@ def test_approved_people_sync_imports_actual_roster_then_completes_setup(tmp_pat
             assert change.requirements["dynamic_rows"] is True
             assert change.requirements["dynamic_libraries"] is True
         install.wire.expect_error(
-            "shortlist_apply_change", {"change_id": planned["change_id"], "idempotency_key": "fresh-unapproved-sync"},
+            "shortlist_apply_change",
+            {"change_id": planned["change_id"], "idempotency_key": "fresh-unapproved-sync"},
             code="missing_permission",
         )
         assert install.owner.get("/api/users").json() == []
