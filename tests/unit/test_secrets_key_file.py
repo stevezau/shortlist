@@ -11,11 +11,16 @@ import pytest
 from shortlist.server.services.secrets import SecretBox
 
 
+def _key_files(config_dir: Path) -> list[str]:
+    """The key and any partial copy of it (the config dir also holds the database)."""
+    return [p.name for p in config_dir.glob("secret.key*")]
+
+
 def test_a_new_key_is_readable_by_the_owner_only_and_leaves_no_partial_file(tmp_path: Path) -> None:
     box = SecretBox(tmp_path)
 
     assert stat.S_IMODE((tmp_path / "secret.key").stat().st_mode) == 0o600
-    assert os.listdir(tmp_path) == ["secret.key"]
+    assert _key_files(tmp_path) == ["secret.key"]
     assert SecretBox(tmp_path).decrypt(box.encrypt("token")) == "token"
 
 
@@ -45,7 +50,7 @@ def test_a_write_that_fails_leaves_no_key_behind(tmp_path: Path, monkeypatch: py
     with pytest.raises(OSError, match="No space left"):
         SecretBox(tmp_path)
 
-    assert os.listdir(tmp_path) == []
+    assert _key_files(tmp_path) == []
 
 
 def test_a_key_is_still_created_where_hard_links_are_not_supported(
@@ -58,5 +63,5 @@ def test_a_key_is_still_created_where_hard_links_are_not_supported(
 
     box = SecretBox(tmp_path)
 
-    assert os.listdir(tmp_path) == ["secret.key"]
+    assert _key_files(tmp_path) == ["secret.key"]
     assert SecretBox(tmp_path).decrypt(box.encrypt("token")) == "token"
