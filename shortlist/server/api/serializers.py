@@ -1,9 +1,6 @@
 """JSON shapes rendered by more than one router.
 
-These lived in ``api/users.py`` as private helpers, which left ``api/user_rows.py`` importing
-``users._pick_dict`` — one router reaching for another's underscore name, which is a statement that
-the helper was in the wrong place rather than that the rule should be bent. Anything two routers
-render belongs here.
+Anything two routers render belongs here, so that neither imports the other's private helpers.
 """
 
 from __future__ import annotations
@@ -11,11 +8,6 @@ from __future__ import annotations
 from shortlist.engine.models import UserType
 from shortlist.server.db.models import DEFAULT_SLUG, PickRow, User, iso_utc
 from shortlist.server.schema_base import PassthroughModel
-
-#: Every response model in this package sets it. A Pydantic response model does not merely DESCRIBE a
-#: response, it FILTERS it — a key the model forgot to declare is dropped from the payload, silently,
-#: in production. `extra="allow"` turns the model back into documentation: undeclared keys pass
-#: through untouched, so the worst a stale model can do is under-describe the schema.
 
 
 class UserPickOut(PassthroughModel):

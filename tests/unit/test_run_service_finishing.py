@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy.exc import OperationalError
 
+from shortlist.server.api.schemas_events import RunFinishedEvent, RunProgressEvent
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Run, User
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services import run_service as run_service_mod
@@ -18,6 +19,7 @@ from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
 from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import disposing_engine
+from tests.integration.api_events_support import assert_declared
 
 
 class _RecordingBus(EventBus):
@@ -96,6 +98,21 @@ def test_a_run_cancelled_while_queued_is_finished_and_announced_once(service: Ru
         assert session.get(Run, run_id).finished_at == stopped_at
     assert service._bus.published == [("run.finished", {"run_id": run_id, "status": "aborted"})]
     assert not service.is_running()
+
+
+def test_cancelling_publishes_only_declared_fields(service: RunService) -> None:
+    queued = _queued_run(service)
+    running = _queued_run(service)
+    with service._sessions() as session:
+        session.get(Run, running).status = "running"
+        session.commit()
+    for run_id in (queued, running):
+        service._cancels[run_id] = threading.Event()
+        assert service.cancel_run(run_id) is True
+
+    assert [event for event, _data in service._bus.published] == ["run.finished", "run.progress"]
+    for event, data in service._bus.published:
+        assert_declared({"run.finished": RunFinishedEvent, "run.progress": RunProgressEvent}[event], data)
 
 
 def test_a_queued_cancel_that_could_not_be_written_is_finished_when_the_run_reaches_the_lock(
