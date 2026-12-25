@@ -9,7 +9,7 @@ import {
   ShieldCheck,
   Users as UsersIcon,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { CronPicker } from "@/components/cron-picker";
@@ -319,6 +319,8 @@ export function JobsPanel() {
   const [watchedResult, setWatchedResult] = useState<SyncFinishedEvent | null>(
     null,
   );
+  // The run ended without this page hearing how, so the row's last outcome is what there is to read.
+  const [finishMissed, setFinishMissed] = useState(false);
   // Gate on the one irreversible half of "Fix N rows" — see the button's own comment.
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -331,6 +333,7 @@ export function JobsPanel() {
           void queryClient.invalidateQueries({ queryKey: queryKeys.jobsCatalog });
         }
         setWatchedProgress({ ...event, heardAt: Date.now() });
+        setFinishMissed(false);
         setWatchedResult(null); // a fresh run supersedes the last result line
       } else if (event.kind === "users") {
         setUsersProgress(event);
@@ -360,20 +363,18 @@ export function JobsPanel() {
     onSettled: invalidateJobs,
   });
   // The stream replays nothing, so a dropped connection loses `sync.finished`. A catalogue answer
-  // newer than the last progress event that shows the job idle means the run is over.
+  // newer than the last progress event that shows the job idle means the run is over. Adjusted during
+  // render, as React asks for state that follows from newer data.
   const history = catalog.data?.find((e) => e.kind === "sync.history");
-  const missedFinish =
+  if (
     watchedProgress !== null &&
     history !== undefined &&
     history.running + history.queued === 0 &&
-    catalog.dataUpdatedAt > watchedProgress.heardAt;
-  const resetSyncWatched = syncWatched.reset;
-  useEffect(() => {
-    if (!missedFinish) return;
+    catalog.dataUpdatedAt > watchedProgress.heardAt
+  ) {
     setWatchedProgress(null);
-    // Or the row would go on saying "Sync started"; its last outcome is what to read now.
-    resetSyncWatched();
-  }, [missedFinish, resetSyncWatched]);
+    setFinishMissed(true);
+  }
   const syncUsers = useMutation({
     mutationFn: api.syncUsers,
     onSettled: () => {
@@ -561,14 +562,17 @@ export function JobsPanel() {
                 icon={RefreshCw}
                 action={{
                   label: "Run",
-                  run: () => syncWatched.mutate(),
+                  run: () => {
+                    setFinishMissed(false);
+                    syncWatched.mutate();
+                  },
                   pending: syncWatched.isPending || watchedRunning,
                 }}
                 live={
                   watchedRunning ||
                   syncWatched.isError ||
                   watchedResult ||
-                  syncWatched.isSuccess ? (
+                  (syncWatched.isSuccess && !finishMissed) ? (
                     <SyncWatchedLive
                       syncWatched={syncWatched}
                       watchedProgress={watchedProgress}
