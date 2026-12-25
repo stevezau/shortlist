@@ -259,6 +259,14 @@ describe("RowEditor — Live on Plex and the save bar", () => {
     expect(within(live).getByRole("link", { name: "See runs →" })).toHaveAttribute("href", "/runs?row=hidden-gems");
   });
 
+  it("lists no theme placeholders in an ordinary row's rename box", async () => {
+    renderEditor(row());
+    await userEvent.click(screen.getByRole("button", { name: "Rename on Plex…" }));
+    const dialog = screen.getByRole("dialog", { name: "Rename on Plex" });
+    expect(within(dialog).getByText("{user}")).toBeInTheDocument();
+    expect(within(dialog).queryByText("{theme}")).toBeNull();
+  });
+
   it("describes the row in the header as a comma list", () => {
     renderEditor(row({ build: "per_person", audience: "everyone" }));
     expect(screen.getByText(/^Per person, everyone( \(\d+\))?, /)).toBeInTheDocument();
@@ -280,7 +288,8 @@ describe("RowEditor — Live on Plex and the save bar", () => {
     };
     renderEditor(row({ build: "shared", placement: "both" }));
     const live = screen.getByRole("region", { name: "Live on Plex" });
-    expect(await within(live).findByText(/40 movies · 40 shows, one shared row/)).toBeInTheDocument();
+    expect(await within(live).findByText(/40 movies and 40 shows, one shared row/)).toBeInTheDocument();
+    expect(live.textContent).not.toContain("·");
   });
 
   it("says how many titles a single-library shared row holds", async () => {

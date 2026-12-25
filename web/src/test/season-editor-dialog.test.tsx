@@ -5,7 +5,6 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SeasonEditorDialog, type SeasonEditorTarget } from "@/components/rows/seasons/season-editor-dialog";
-import { MISSING_COLLECTION } from "@/components/rows/seasons/season-collection-picker";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import type { SeasonRow } from "@/lib/season-verdict";
@@ -111,7 +110,16 @@ describe("SeasonEditorDialog", () => {
     await userEvent.type(screen.getByLabelText("Search your Plex collections"), "thanks");
     await userEvent.click(await screen.findByRole("button", { name: "Add Thanksgiving Movies (Movies)" }));
 
-    expect(await screen.findByText(MISSING_COLLECTION)).toBeInTheDocument();
+    expect(await screen.findByText(/Not in your library now/)).toBeInTheDocument();
+  });
+
+  it("talks about shows, and searches tags for shows, on a TV row", async () => {
+    renderEditor({ kind: "create" }, { row: { size: 15, perPerson: true, media: "show", libraryKeys: [] } });
+
+    expect(screen.getByText("Add at least one tag, collection or show.")).toBeInTheDocument();
+    expect(screen.getByText(/New shows with a tag join the season/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Search TMDB tags"), "harvest");
+    await waitFor(() => expect(mocks.getTmdbTags).toHaveBeenLastCalledWith("harvest", "show"));
   });
 
   it("won't save a season with no films until one is added, then saves it and hands back its slug", async () => {

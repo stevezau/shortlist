@@ -12,6 +12,9 @@ import { makeTilesRun } from "@/test/run-fixtures";
  */
 
 
+/** Leaves every username as it is, for the tiles that name nobody. */
+const sameName = (username: string) => username;
+
 function renderFailedRun(overrides: Record<string, unknown>) {
   const run = makeTilesRun({
     id: 130,
@@ -23,7 +26,7 @@ function renderFailedRun(overrides: Record<string, unknown>) {
     stats: { error: "Shortlist could not reach Plex." },
     ...overrides,
   });
-  render(<RunStatTiles run={run} />);
+  render(<RunStatTiles run={run} displayName={sameName} />);
 }
 
 describe("the tiles of a run that failed", () => {
@@ -81,7 +84,7 @@ describe("the tiles of a run stopped before anyone's turn", () => {
 
 
 function renderTiles(stats: Record<string, unknown>) {
-  render(<RunStatTiles run={makeTilesRun({}, stats)} />);
+  render(<RunStatTiles run={makeTilesRun({}, stats)} displayName={sameName} />);
 }
 
 describe("sources that failed", () => {
@@ -221,7 +224,7 @@ describe("a run with nothing missing is not a floors problem", () => {
 
 
 function renderTokenTile(stats: Record<string, unknown>): { tile: HTMLElement; title: string } {
-  render(<RunStatTiles run={makeTilesRun({}, stats)} />);
+  render(<RunStatTiles run={makeTilesRun({}, stats)} displayName={sameName} />);
   const tile = screen.getByText("AI tokens").closest<HTMLElement>("[title]");
   if (!tile) throw new Error("the AI tokens tile did not render");
   return { tile, title: tile.getAttribute("title") ?? "" };
@@ -278,10 +281,10 @@ describe("the AI TOKENS tile", () => {
     expect(title).not.toMatch(/web search|final picks| in, /);
   });
 
-  it("answers whether cached tokens count, in every case", () => {
+  it("says nothing about vendor caching in the tooltip", () => {
     const { title } = renderTokenTile({ llm_tokens: 520088 });
 
-    expect(title).toMatch(/cached input/i);
+    expect(title).not.toMatch(/cache/i);
   });
 });
 
@@ -289,7 +292,7 @@ describe("the AI TOKENS tile", () => {
 
 
 function renderShare(web_share: unknown) {
-  render(<RunStatTiles run={makeTilesRun({ web_share })} />);
+  render(<RunStatTiles run={makeTilesRun({ web_share })} displayName={sameName} />);
 }
 
 describe("the AI-search share line", () => {
@@ -324,7 +327,7 @@ describe("the AI-search share line", () => {
   });
 
   it("is hidden on a run recorded before the figure existed", () => {
-    render(<RunStatTiles run={makeTilesRun()} />);
+    render(<RunStatTiles run={makeTilesRun()} displayName={sameName} />);
     expect(screen.queryByText("Titles from AI web search")).not.toBeInTheDocument();
   });
 });
@@ -349,5 +352,23 @@ describe("the Rows built count", () => {
     renderFailedRun({ status: "ok", error: null, users: [person("ok", [delivered]), person("error")] });
 
     expect(rowsBuilt()).toBe("Rows built 1 (1 per person)");
+  });
+});
+
+describe("the Privacy tile", () => {
+  it("names an account the run built nothing for by its display name", () => {
+    const privacy = {
+      can_see_others: [],
+      unreadable_filters: [],
+      filters_not_enforced: [],
+      unchecked: [],
+      write_failed: ["kid_7"],
+      left_alone: [],
+    };
+    const displayName = (username: string) => (username === "kid_7" ? "Robin" : username);
+
+    render(<RunStatTiles run={makeTilesRun({ privacy })} displayName={displayName} />);
+
+    expect(screen.getByText(/Couldn’t save share filters for Robin/)).toBeInTheDocument();
   });
 });

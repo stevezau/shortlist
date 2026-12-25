@@ -750,7 +750,7 @@ def titles_other_rows_build(
     for other in rows:
         if other.slug == slug or other.shared:
             continue
-        if other.audience is not None and profile.plex_account_id not in other.audience:
+        if not other.is_for(profile.plex_account_id):
             continue  # builds nothing for this person, so no title of theirs can be its collection
         # A seasonal row claims the title of EVERY season, not only tonight's: its collection wears
         # whichever season it was last built for. Claiming more only ever removes less.

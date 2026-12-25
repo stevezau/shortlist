@@ -41,6 +41,13 @@ class TestReasonGenres:
 
         assert reason_for(pick) == "Because you watched Dune: more adventure and science fiction"
 
+    def test_at_most_two_shared_genres_are_named(self, mock_tmdb):
+        _tmdb(mock_tmdb, {1: [3, 4, 6]}, {1: [6, 4, 3]})
+
+        (pick,) = gather_candidates(mock_tmdb, [_seed(1, "Dune")])
+
+        assert reason_for(pick) == "Because you watched Dune: more drama and adventure"
+
     def test_the_comparison_is_with_the_watch_the_sentence_names(self, mock_tmdb):
         _tmdb(mock_tmdb, {1: [1], 2: [5]})
         mock_tmdb.suggestions.side_effect = lambda tmdb_id, media_type: [
