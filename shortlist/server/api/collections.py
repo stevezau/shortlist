@@ -1020,7 +1020,6 @@ async def rename_collection_stream(
                 # found nothing and reported success.
                 build=build,
                 dry_run=body.dry_run,
-                holds_writer_lock=writer is not None,
             ):
                 if event.get("error"):
                     failures.append(f"{event.get('user', '?')}: {event['error']}")

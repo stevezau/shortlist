@@ -17,9 +17,11 @@ from shortlist.server.assistant.operation_models import AssistantChange, Assista
 from shortlist.server.assistant.policy import ChangeError
 from shortlist.server.assistant.row_effects import (
     convergence_effect,
+    nickname_rename_step,
     poster_reset_step,
     privacy_sync_step,
     queue_convergence_in_session,
+    row_rename_step,
     validate_convergence_steps,
     visibility_step,
 )
@@ -27,7 +29,7 @@ from shortlist.server.assistant.run_effects import paid_effect_contract
 from shortlist.server.assistant.runtime import settings_from_environment
 from shortlist.server.assistant_auth.destinations import provider_destination
 from shortlist.server.db.models import Collection, Job
-from shortlist.server.services import collection_reconcile, jobs
+from shortlist.server.services import collection_reconcile, jobs, user_sync
 from tests.db_helpers import create_schema, disposing_engine
 
 
@@ -333,3 +335,77 @@ def test_a_poster_reset_that_has_been_overtaken_leaves_plex_alone(monkeypatch, a
     )
 
     assert result["completed_steps"] == 1
+
+
+def _converge(app_sessions, job_id, payload):
+    state = SimpleNamespace(sessions=app_sessions, secrets=None)
+    return asyncio.run(jobs._HANDLERS["assistant.converge"](state, payload, job_id=job_id))
+
+
+def _rename_job(monkeypatch, app_sessions, outcomes: list, *, name: str = "Jewels"):
+    """A queued rename of the row "quiet" followed by a visibility step; each rename answers the next outcome."""
+    with app_sessions() as session:
+        session.add(Collection(slug="quiet", name=name, name_template=name))
+        session.commit()
+    ran: list[str] = []
+
+    async def rename(state, **payload):
+        ran.append("rename")
+        return outcomes.pop(0)
+
+    monkeypatch.setattr(collection_reconcile, "run_row_rename_from_plex", rename)
+    monkeypatch.setitem(jobs._HANDLERS, "rows.visibility", lambda state, payload: ran.append("visibility") or {})
+    step = row_rename_step("quiet", new_template="Jewels", old_template="Gems", scope="collection.rename")
+    job_id, payload = _queued_convergence(app_sessions, [step, visibility_step("quiet")])
+    return ran, job_id, payload
+
+
+def test_a_row_rename_plex_failed_on_runs_the_later_steps_and_is_the_only_step_retried(monkeypatch, app_sessions):
+    failed = collection_reconcile.RenameResult([], "sarah: ConnectionError", "sarah: ConnectionError")
+    ran, job_id, payload = _rename_job(monkeypatch, app_sessions, [failed, collection_reconcile.RenameResult([])])
+
+    with pytest.raises(RuntimeError, match="ConnectionError"):
+        _converge(app_sessions, job_id, payload)
+    with app_sessions() as session:
+        saved = session.get(Job, job_id).payload
+    assert saved["completed_steps"] == [1]
+
+    _converge(app_sessions, job_id, saved)
+    assert ran == ["rename", "visibility", "rename"]
+
+
+def test_a_refused_name_is_reported_and_not_retried(monkeypatch, app_sessions):
+    refused = collection_reconcile.RenameResult([], error="sarah: Plex refused 'Jewels' in Movies")
+    ran, job_id, payload = _rename_job(monkeypatch, app_sessions, [refused])
+
+    assert _converge(app_sessions, job_id, payload)["completed_steps"] == 2
+
+    with app_sessions() as session:
+        assert session.get(Job, job_id).payload["step_results"][0]["result"]["error"] == refused.error
+
+
+def test_a_rename_overtaken_by_a_later_one_leaves_plex_alone(monkeypatch, app_sessions):
+    """A retry can run after the owner renamed the row again."""
+    ran, job_id, payload = _rename_job(monkeypatch, app_sessions, [], name="Treasures")
+
+    _converge(app_sessions, job_id, payload)
+
+    assert ran == ["visibility"]
+
+
+def test_a_nickname_rename_plex_failed_on_is_retried(monkeypatch, app_sessions):
+    errors = ["sarah: ConnectionError", None]
+
+    async def rename(state, was_called):
+        return errors.pop(0)
+
+    monkeypatch.setattr(user_sync, "rename_after_nickname", rename)
+    job_id, payload = _queued_convergence(app_sessions, [nickname_rename_step({"sarah": "Sazza"})])
+
+    with pytest.raises(RuntimeError, match="ConnectionError"):
+        _converge(app_sessions, job_id, payload)
+    with app_sessions() as session:
+        saved = session.get(Job, job_id).payload
+    assert saved.get("completed_steps", []) == []
+
+    assert _converge(app_sessions, job_id, saved)["completed_steps"] == 1
