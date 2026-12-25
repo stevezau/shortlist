@@ -175,7 +175,7 @@ export function RunDetailPage() {
       />
     );
   }
-  // Keyed, because "Run again" moves to another run on the same route: the log, the Stop and Run
+  // Keyed, because "Run all rows now" moves to another run on the same route: the log, the Stop and Run
   // again results and the log filters all belong to one run and must go with it.
   return <RunDetailView key={runId} runId={runId} />;
 }
@@ -375,8 +375,8 @@ function RunDetailView({ runId }: { runId: number }) {
                         </Button>
                       </>
                     )}
-                  {/* Outline, not amber: a past run is a record, and re-running it is the same mutation
-                      the Runs page uses, then straight to the new run, as the Rows page does. */}
+                  {/* Outline, not amber: a past run is a record. This starts the same full run as the Runs page's
+                      button and says so: the run does not record the scope it was asked for. */}
                   {run.finished_at && (
                     <Button
                       variant="outline"
@@ -386,7 +386,7 @@ function RunDetailView({ runId }: { runId: number }) {
                       }
                     >
                       {!startRun.isPending && <Play aria-hidden="true" />}
-                      Run again
+                      Run all rows now
                     </Button>
                   )}
                 </>
