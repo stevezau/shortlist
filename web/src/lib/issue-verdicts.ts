@@ -1,3 +1,5 @@
+import { plural } from "@/lib/format";
+
 /** A check's finding: whether it is a fault, and the sentence that says so. */
 export type Verdict = { bad: boolean; text: string };
 
@@ -29,34 +31,65 @@ function verdictTitle(data: CheckData): Verdict | null {
       };
 }
 
+/** Why a library never read is not stated as a fault: the server cannot tell an unshared library from a refused read. */
+const UNSHARED_OR_FAILING = "That is expected if it isn't shared with them. If it is, reads are failing.";
+
 function verdictPerson(data: CheckData): Verdict | null {
-  const { list } = readers(data);
-  const never = list("never_read");
-  return never.length
-    ? {
-        bad: true,
-        text: `Shortlist has never been able to read ${never.length === 1 ? "one library" : `${never.length} libraries`} for this person, so their watches there are not counted.`,
-      }
-    : { bad: false, text: "Every library is readable for this person." };
+  const { list, count } = readers(data);
+  const never = list("never_read").length;
+  if (never === 0) return { bad: false, text: "Every library is readable for this person." };
+  if (never === count("libraries")) {
+    return {
+      bad: true,
+      text: "Shortlist has never been able to read any library for this person, so their watches are not counted.",
+    };
+  }
+  return {
+    bad: false,
+    text: `Shortlist has never read ${never === 1 ? "one library" : `${never} libraries`} for this person. ${UNSHARED_OR_FAILING}`,
+  };
 }
 
 function verdictConnection(data: CheckData): Verdict | null {
-  const { list } = readers(data);
-  const problems = list("problems");
-  return problems.length
-    ? { bad: true, text: `Not fully readable: ${problems.join(", ")}.` }
+  // Without the roster from plex.tv nobody has a token to find, so `problems` names everyone.
+  if (data.error) {
+    return { bad: true, text: `Couldn't read plex.tv, so nobody's access could be checked. ${String(data.error)}` };
+  }
+  const users = (Array.isArray(data.users) ? data.users : []) as {
+    user?: string;
+    has_token?: boolean;
+    libraries_read?: unknown[];
+    never_read?: unknown[];
+  }[];
+  const unread = users.filter((u) => u.never_read?.length);
+  const broken = users.filter((u) => !u.has_token || (u.never_read?.length && !u.libraries_read?.length));
+  if (broken.length) return { bad: true, text: `Not fully readable: ${broken.map((u) => u.user).join(", ")}.` };
+  return unread.length
+    ? {
+        bad: false,
+        text: `A library has never been read for: ${unread.map((u) => u.user).join(", ")}. ${UNSHARED_OR_FAILING}`,
+      }
     : { bad: false, text: "Everyone's history is readable." };
 }
 
 function verdictDrift(data: CheckData): Verdict | null {
   const { count } = readers(data);
   if (data.error) return { bad: true, text: String(data.error) };
+  // Ours by title marker but not by label: the rows are there and only their labels are gone, so the
+  // "missing" count below would be wrong about them.
+  const unlabelled = Number(data.marked_count ?? 0) - Number(data.plex_count ?? 0);
+  if (unlabelled > 0) {
+    return {
+      bad: true,
+      text: `${plural(unlabelled, "collection")} of ours ${unlabelled === 1 ? "has lost its" : "have lost their"} label, so Plex cannot hide ${unlabelled === 1 ? "it" : "them"}. The rows are still on Plex.`,
+    };
+  }
   const missing = count("missing_on_plex");
   const orphans = count("orphans_on_plex");
   return missing || orphans
     ? {
         bad: true,
-        text: `${missing} row(s) missing from Plex, ${orphans} unexpected collection(s) on it.`,
+        text: `${plural(missing, "row")} missing from Plex, ${plural(orphans, "unexpected collection")} on it.`,
       }
     : {
         bad: false,
@@ -80,7 +113,7 @@ function verdictJobs(data: CheckData): Verdict | null {
   return Number(data.failed ?? 0) > 0
     ? {
         bad: true,
-        text: `${String(data.failed)} background job(s) failed.`,
+        text: `${plural(Number(data.failed), "background job")} failed.`,
       }
     : { bad: false, text: "No failed background work." };
 }
@@ -111,9 +144,15 @@ function verdictSharing(data: CheckData): Verdict | null {
       text: `Couldn't read your rows from Plex, so the share filters can't be checked against them. ${String(data.rows_error)}`,
     };
   }
-  const accounts = (Array.isArray(data.accounts) ? data.accounts : []) as { manage_sharing?: boolean }[];
+  const accounts = (Array.isArray(data.accounts) ? data.accounts : []) as {
+    user?: string;
+    manage_sharing?: boolean;
+  }[];
   if (accounts.length === 0) {
     return { bad: true, text: "No Plex accounts came back from plex.tv, so nothing could be checked." };
+  }
+  if (Array.isArray(data.rows_on_plex) && data.rows_on_plex.length === 0) {
+    return { bad: false, text: "No per-person rows exist on Plex yet, so there is nothing to hide." };
   }
   // The highest-stakes verdict on the page: someone can see a row that is not theirs.
   const leaking = list("missing_excludes_for");
@@ -123,11 +162,11 @@ function verdictSharing(data: CheckData): Verdict | null {
       text: `${leaking.join(", ")} can see at least one row that isn't theirs. Run Shortlist again to re-apply the share filters, then check here again.`,
     };
   }
-  const leftAlone = accounts.some((account) => account.manage_sharing === false);
+  const leftAlone = accounts.filter((account) => account.manage_sharing === false).map((account) => account.user);
   return {
     bad: false,
-    text: leftAlone
-      ? "Every account Shortlist manages hides the rows that aren't theirs. The accounts left alone are listed below."
+    text: leftAlone.length
+      ? `Every account Shortlist manages hides the rows that aren't theirs. Set to be left alone: ${leftAlone.join(", ")}. The text below says what that means for them.`
       : "Every row is hidden from everyone it does not belong to.",
   };
 }
@@ -225,7 +264,7 @@ function verdictRows(data: CheckData): Verdict | null {
         }
       : {
           bad: false,
-          text: `${on} of ${rows.length} rows are on. Each setting shows the value in use. "global" is inherited, "row" is an override.`,
+          text: `${on} of ${plural(rows.length, "row")} ${rows.length === 1 ? "is" : "are"} on. Each setting shows the value in use. "global" is inherited, "row" is an override.`,
         };
 }
 
@@ -290,7 +329,7 @@ function verdictFunnel(data: CheckData): Verdict | null {
   if (stages.length === 0) {
     return {
       bad: true,
-      text: `Their last run recorded no candidates, so the row could only be empty. ${delivered} titles were delivered.`,
+      text: `Their last run recorded no candidates, so the row could only be empty. ${plural(delivered, "title")} ${delivered === 1 ? "was" : "were"} delivered.`,
     };
   }
   const pooled = stages.reduce((n, s) => n + Number(s.pooled ?? 0), 0);
@@ -298,8 +337,8 @@ function verdictFunnel(data: CheckData): Verdict | null {
     bad: delivered === 0,
     text:
       delivered === 0
-        ? `${pooled} candidates gathered, none reached the row. The counts below show where they dropped out.`
-        : `${pooled} candidates gathered, ${delivered} delivered.`,
+        ? `${plural(pooled, "candidate")} gathered, none reached the row. The counts below show where they dropped out.`
+        : `${plural(pooled, "candidate")} gathered, ${delivered} delivered.`,
   };
 }
 
@@ -326,7 +365,7 @@ function verdictAi(data: CheckData): Verdict | null {
       }
     : {
         bad: false,
-        text: `${provider} ran for this person and spent ${tokens} tokens. The per-step breakdown is below.`,
+        text: `${provider} ran for this person and spent ${plural(tokens, "token")}. The per-step breakdown is below.`,
       };
 }
 
@@ -363,11 +402,11 @@ function verdictErrors(data: CheckData): Verdict | null {
   return errors
     ? {
         bad: true,
-        text: `${errors} error${errors === 1 ? "" : "s"} in the recent log, out of ${total} lines at WARNING or above.`,
+        text: `${plural(errors, "error")} in the recent log, out of ${plural(total, "line")} at WARNING or above.`,
       }
     : {
         bad: false,
-        text: `${total} warning${total === 1 ? "" : "s"} and no errors.`,
+        text: `${plural(total, "warning")} and no errors.`,
       };
 }
 
@@ -451,7 +490,7 @@ function verdictTimeline(data: CheckData): Verdict | null {
   return entries
     ? {
         bad: false,
-        text: `${entries} things happened, newest first, in your local time.`,
+        text: `${plural(entries, "thing")} happened, newest first, in your local time.`,
       }
     : {
         bad: true,
@@ -461,7 +500,8 @@ function verdictTimeline(data: CheckData): Verdict | null {
 
 function verdictReadAs(data: CheckData): Verdict | null {
   const code = Number(data.status_code ?? 0);
-  if (!code) return null;
+  // The server sends 0 when the request got no reply, with the reason as the body.
+  if (!code) return { bad: true, text: "Plex gave no answer to this person's own token. The reason is below." };
   return code >= 400
     ? {
         bad: true,
@@ -476,9 +516,8 @@ function verdictReadAs(data: CheckData): Verdict | null {
 /**
  * The verdict sentence for a result, derived from the fields the server already flags.
  *
- * Every check reports its finding as DATA (`flagged`, `never_read`, `problems`, …) rather than
- * leaving the page to re-derive it from a table — so this stays a lookup, and the page and the copy
- * text can never disagree about whether something is wrong.
+ * Each sentence is worked out here from the fields a check returns, separately from the copy text the
+ * server renders. A branch added to one has to be added to the other, or the two disagree.
  */
 const VERDICTS: Record<string, (data: CheckData) => Verdict | null> = {
   "title": verdictTitle,

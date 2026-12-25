@@ -3,6 +3,7 @@ import { ArrowUp } from "lucide-react";
 import { SaveStatus } from "@/components/save-status";
 import { Switch } from "@/components/ui/switch";
 import { EVENT_GROUPS, type WebhookAlerts } from "@/components/settings/webhook-alerts";
+import { plural } from "@/lib/format";
 import type { Settings } from "@/lib/types";
 
 /** The alerts switch, for the Webhook card's header: the switch sits with the webhook it sends to. */
@@ -29,7 +30,7 @@ export function NotificationsSection({ alerts }: { settings: Settings; alerts: W
       {/* The save readout shares the status line: on a line of its own its idle (empty, fixed-height)
           slot left a blank band in the middle of the block. A failure wraps onto its own line. */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 [&>[role=alert]]:basis-full">
-        <p className="text-sm text-muted-foreground">{hasAddress ? `${events.length} events selected · webhook configured` : "Webhook address missing"}</p>
+        <p className="text-sm text-muted-foreground">{hasAddress ? `${plural(events.length, "event")} selected · webhook configured` : "Webhook address missing"}</p>
         {(save.isPending || save.isError || save.isSuccess) && (
           <SaveStatus fallback="Couldn’t save that. Try again." isPending={save.isPending} isError={save.isError} error={save.error} saved={save.isSuccess} onRetry={retry} />
         )}

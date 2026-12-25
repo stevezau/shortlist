@@ -77,6 +77,11 @@ describe("NotificationsSection", () => {
     expect(link.getAttribute("href")).toBe("#connection-notify");
   });
 
+  it("counts a single ticked event in the singular", () => {
+    renderSection({ ...on, "notify.webhook.events": ["run.failed"] });
+    expect(screen.getByText("1 event selected · webhook configured")).toBeTruthy();
+  });
+
   it("greys out the switch until there is an address, but the events can still be chosen ahead", () => {
     // The stored values stay as they are (enabled, events); only what the owner sees is honest.
     renderSection({ "notify.webhook.enabled": true, "notify.webhook.events": ["run.failed"] });
