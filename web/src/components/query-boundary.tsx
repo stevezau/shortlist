@@ -9,20 +9,19 @@ import { ApiError } from "@/lib/api";
 export function ErrorState({
   error,
   onRetry,
+  message = "Couldn’t load this. Try again, and check the server log if it keeps failing.",
 }: {
   error: unknown;
   onRetry: () => void;
+  /** Shown when the failure carries no reason of its own (no server-written message). */
+  message?: string;
 }) {
-  const message =
-    error instanceof ApiError
-      ? error.message
-      : "Couldn’t load this. Try again, and check the server log if it keeps failing.";
   return (
     <div
       role="alert"
       className="flex flex-col items-start gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-4"
     >
-      <p className="text-sm text-foreground">{message}</p>
+      <p className="text-sm text-foreground">{error instanceof ApiError ? error.message : message}</p>
       <Button variant="outline" size="sm" onClick={onRetry}>
         <RefreshCw aria-hidden="true" />
         Try again
@@ -62,6 +61,8 @@ interface QueryBoundaryProps<T> {
   /** When true for the loaded data, render `empty` instead of `children`. */
   isEmpty?: (data: T) => boolean;
   empty?: ReactNode;
+  /** What failed to load, for a failure with no reason of its own. */
+  errorMessage?: string;
   children: (data: T) => ReactNode;
 }
 
@@ -74,6 +75,7 @@ export function QueryBoundary<T>({
   skeleton,
   isEmpty,
   empty,
+  errorMessage,
   children,
 }: QueryBoundaryProps<T>) {
   if (query.isPending) return <>{skeleton}</>;
@@ -81,7 +83,7 @@ export function QueryBoundary<T>({
   // with it anything half-typed.
   if (query.data === undefined)
     return (
-      <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+      <ErrorState error={query.error} message={errorMessage} onRetry={() => void query.refetch()} />
     );
   return (
     <>
