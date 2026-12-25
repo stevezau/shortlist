@@ -1,10 +1,9 @@
 import {
   MAX_REFRESH_DAYS,
-  clampRefreshDays,
   refreshDaysDescription,
 } from "@/lib/constants";
+import { NumberInput } from "@/components/number-input";
 import { selectedClass } from "@/lib/selected";
-import { useNumberBuffer } from "@/lib/use-number-buffer";
 import { cn } from "@/lib/utils";
 
 interface RefreshDaysFieldProps {
@@ -37,11 +36,6 @@ export function RefreshDaysField({
   onChange,
   className,
 }: RefreshDaysFieldProps) {
-  const buffer = useNumberBuffer(value, (typed) => {
-    const next = typed.trim() === "" ? value : clampRefreshDays(Number(typed));
-    if (next !== value) onChange(next);
-  });
-
   const custom = !PRESETS.some((preset) => preset.days === value);
 
   return (
@@ -75,13 +69,12 @@ export function RefreshDaysField({
             custom ? cn(selectedClass, "font-medium") : "border-transparent text-muted-foreground",
           )}
         >
-          <input
+          <NumberInput
             id={id}
-            type="number"
-            inputMode="numeric"
             min={0}
             max={MAX_REFRESH_DAYS}
-            {...buffer}
+            value={value}
+            onCommit={onChange}
             aria-label="Titles refresh every, in days"
             className="h-7 w-14 rounded border border-input bg-background px-2 text-xs tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />

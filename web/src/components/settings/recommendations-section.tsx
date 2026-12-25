@@ -12,7 +12,7 @@ import { InlineKeyField } from "@/components/settings/inline-key-field";
 import { RecencySlider } from "@/components/settings/recency-slider";
 import { WatchedSlider } from "@/components/settings/watched-slider";
 import { SettingDisclosure } from "@/components/settings/setting-disclosure";
-import { SettingsNumberField } from "@/components/settings/number-field";
+import { NumberInput } from "@/components/number-input";
 import { countModified, useModifiedMarks, useReportModifiedCount } from "@/components/settings/modified-marks";
 import { ModifiedBadge, ModifiedDefault } from "@/components/settings/modified";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
@@ -429,7 +429,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
               </p>
               <ModifiedDefault modified={mMaxSeeds} name={MAX_SEEDS_LABEL} />
               <div className="flex items-center gap-2">
-                <SettingsNumberField
+                <NumberInput
                   id="max-seeds"
                   min={5}
                   max={100}
@@ -452,7 +452,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 </p>
                 <ModifiedDefault modified={mRecentCount} name={RECENT_COUNT_LABEL} />
                 <div className="flex items-center gap-2">
-                  <SettingsNumberField
+                  <NumberInput
                     id="recent-count"
                     min={1}
                     max={25}
@@ -544,7 +544,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                   </p>
                   <ModifiedDefault modified={mDislike} name="Treat as didn’t like it" />
                   <div className="flex items-center gap-2">
-                    <SettingsNumberField
+                    <NumberInput
                       id="dislike-threshold"
 
                       min={0.5}
@@ -578,7 +578,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
               </p>
               <ModifiedDefault modified={mMinHistory} name="Enough watch history" />
               <div className="flex items-center gap-2">
-                <SettingsNumberField
+                <NumberInput
                   id="min-history"
 
                   min={1}

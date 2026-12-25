@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useId, useState } from "react";
 import { Link } from "react-router";
 
+import { NumberInput } from "@/components/number-input";
 import { BasedOnField } from "@/components/rows/row-based-on-field";
 import { ColdStartFields } from "@/components/rows/row-cold-start-field";
 import { RowFillPicker } from "@/components/rows/row-kind-picker";
@@ -173,20 +174,12 @@ function WatchItAgainBlock(props: KindBlockProps) {
             <Label htmlFor="row-rewatch-cooldown">
               Skip titles finished in the last
             </Label>
-            <Input
+            <NumberInput
               id="row-rewatch-cooldown"
-              type="number"
               min={0}
               max={365}
               value={input.rewatch_cooldown_days}
-              onChange={(event) =>
-                set({
-                  rewatch_cooldown_days: Math.min(
-                    365,
-                    Math.max(0, Math.round(Number(event.target.value) || 0)),
-                  ),
-                })
-              }
+              onCommit={(rewatch_cooldown_days) => set({ rewatch_cooldown_days })}
               className="w-20"
             />
             <span className="text-sm font-medium">days</span>
@@ -381,20 +374,12 @@ export function YourRequestsBlock(props: KindBlockProps) {
             <Label htmlFor="row-requests-window">
               Show titles that landed in the last
             </Label>
-            <Input
+            <NumberInput
               id="row-requests-window"
-              type="number"
               min={0}
               max={3650}
               value={input.requests_window_days}
-              onChange={(event) =>
-                set({
-                  requests_window_days: Math.min(
-                    3650,
-                    Math.max(0, Math.round(Number(event.target.value) || 0)),
-                  ),
-                })
-              }
+              onCommit={(requests_window_days) => set({ requests_window_days })}
               className="w-24"
             />
             <span className="text-sm font-medium">days</span>

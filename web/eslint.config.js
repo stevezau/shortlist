@@ -35,6 +35,10 @@ export default tseslint.config(
           selector: "TemplateElement[value.raw=/text-destructive(?!-)/]",
           message: "text-destructive is the fill colour. Use text-destructive-text for words.",
         },
+        {
+          selector: "JSXAttribute[name.name='type'][value.value='number']",
+          message: "Use NumberInput, which holds what is typed until the box is left.",
+        },
       ],
       // Honor the `_`-prefix convention for intentionally-unused bindings — e.g. a mock's typed
       // parameter that exists only to satisfy a call signature, or a deliberately-ignored catch var.
@@ -50,6 +54,14 @@ export default tseslint.config(
         "error",
         { prefer: "type-imports" },
       ],
+    },
+  },
+  {
+    // The one number box and the hook's own test. The hold's rating box is left live: it answers a bad
+    // number with a message instead of raising it to the minimum, which would send almost every match.
+    files: ["src/components/number-input.tsx", "src/components/request-holds-field.tsx", "src/test/use-number-buffer.test.tsx"],
+    rules: {
+      "no-restricted-syntax": "off",
     },
   },
   {

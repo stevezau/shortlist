@@ -459,7 +459,7 @@ function HoldPreviewPanel({
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <p>{apiErrorMessage(preview.error, "Couldn’t check your inbox just now.")}</p>
         <Button type="button" variant="outline" size="sm" onClick={() => void preview.refetch()}>
-          Retry
+          Try again
         </Button>
       </div>
     );

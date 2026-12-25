@@ -217,7 +217,7 @@ describe("RequestHoldsField", () => {
     renderField({ movies: { genres: [37] } });
     expect(await screen.findByText(/Couldn.t check your inbox just now/i)).toBeInTheDocument();
     previewHolds.mockResolvedValue({ checked: 3, waiting: 3, held: [], unread: 0, excepted: [] });
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(/Holds none of the 3 movies/i)).toBeInTheDocument();
   });
 

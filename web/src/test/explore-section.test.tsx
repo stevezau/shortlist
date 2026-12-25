@@ -144,6 +144,7 @@ describe("ExploreSection", () => {
     const days = screen.getByLabelText("Days each theme lasts");
     await userEvent.clear(days);
     await userEvent.type(days, "14");
+    await userEvent.tab();
     expect(changes).toHaveBeenLastCalledWith({ theme_days: 14 });
     await userEvent.type(screen.getByLabelText("What kinds of lists should it pick? (optional)"), "x");
     expect(changes).toHaveBeenLastCalledWith({ explore_brief: "x" });

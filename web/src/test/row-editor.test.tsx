@@ -1927,7 +1927,7 @@ describe("RowEditor — history mix", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: overrideName(/history for ai web search/i) }),
     );
-    await userEvent.click(screen.getByRole("radio", { name: "Deep" }));
+    await userEvent.click(screen.getByRole("button", { name: "Deep" }));
     await userEvent.click(screen.getByRole("button", { name: /Save changes/i }));
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
@@ -2307,7 +2307,7 @@ describe("RowEditor — audience availability", () => {
     expect(screen.queryByText(/No users yet/)).not.toBeInTheDocument();
     const audience = within(screen.getByRole("region", { name: "Who gets it" }));
     expect(audience.getByRole("alert")).toHaveTextContent("Couldn’t load the audience. Your saved audience is unchanged.");
-    await userEvent.click(audience.getByRole("button", { name: "Retry audience" }));
+    await userEvent.click(audience.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledOnce();
   });
 });
