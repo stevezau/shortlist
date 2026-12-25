@@ -28,7 +28,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from loguru import logger
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from shortlist.engine.clients.http_retry import redact
 from shortlist.logging_config import normalize_level
@@ -36,7 +36,7 @@ from shortlist.server.auth import API_TOKEN_KEY, API_TOKEN_PREFIX, require_owner
 from shortlist.server.db.models import Collection, RestrictionSnapshotRow, User, iso_utc
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.scheduler import next_run, rebuild_schedule
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs, log_reader
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.connection_choices import read_libraries, read_library_anchor_choices
@@ -388,7 +388,7 @@ async def owned_collections_audit(request: Request) -> dict:
     return await asyncio.get_running_loop().run_in_executor(None, read)
 
 
-class UninstallRequest(BaseModel):
+class UninstallRequest(StrictRequestModel):
     confirm: str = ""
     dry_run: bool = False  # preview: report what WOULD be restored/deleted (rule 8)
 
@@ -895,7 +895,7 @@ async def create_backup(request: Request) -> dict:
     return {"name": path.name, "size_bytes": path.stat().st_size}
 
 
-class RestoreRequest(BaseModel):
+class RestoreRequest(StrictRequestModel):
     name: str
 
 
@@ -1038,13 +1038,14 @@ async def list_jobs(
     limit: int = Query(25, ge=1, le=200),
     kind: str | None = None,
     before_id: int | None = None,
-    status: JobStatus | None = None,
+    status: JobStatus | Literal["active"] | None = None,
     exclude_routine: bool = False,
 ) -> list[dict]:
     """Recent background jobs, newest first. Runs have their own page; this is everything else.
 
     `kind` narrows to one job type. `before_id` is a cursor: pass the id of the oldest job you already have
-    to get the next older page. `status` narrows to one outcome across the whole table. `exclude_routine`
+    to get the next older page. `status` narrows to one outcome across the whole table; `active` is queued or
+    running. `exclude_routine`
     drops finished jobs whose result was `quiet` (a scheduled privacy sync that found nothing to change) and
     the high-volume automatic kinds, unless they failed. A failure is never dropped.
     """
@@ -1062,7 +1063,8 @@ async def list_jobs(
         if kind:
             query = query.filter(Job.kind == kind)
         if status:
-            query = query.filter(Job.status == status)
+            wanted = ("queued", "running") if status == "active" else (status,)
+            query = query.filter(Job.status.in_(wanted))
         if exclude_routine:
             if noisy := jobs.routine_kinds():
                 query = query.filter(or_(Job.kind.notin_(noisy), Job.status == "failed"))
@@ -1098,7 +1100,9 @@ class JobCatalogEntryOut(PassthroughModel):
 async def jobs_catalog(request: Request) -> list[dict]:
     """Every job Shortlist can run: what it does, when it next runs, and how it went last time.
 
-    Each entry has enough to render a card without a second request per kind.
+    `user.hide`, `user.restore` and `row.reconcile` now run inside "Apply a change to Plex", so they are listed
+    only while the history still holds jobs of them. Each entry has enough to render a card without a second request
+    per kind.
     """
     from sqlalchemy import func
 
@@ -1121,6 +1125,8 @@ async def jobs_catalog(request: Request) -> list[dict]:
         for entry in CATALOG:
             counts = {status: n for (kind, status), n in tallies.items() if kind == entry.kind}
             last = latest.get(entry.kind)
+            if entry.step_only and last is None:
+                continue
             out.append(
                 {
                     "kind": entry.kind,
@@ -1147,9 +1153,9 @@ async def jobs_catalog(request: Request) -> list[dict]:
         return out
 
 
-class RunJobRequest(BaseModel):
+class RunJobRequest(StrictRequestModel):
     kind: str
-    payload: dict = {}
+    payload: dict = Field(default_factory=dict)
     # Return as soon as the job is queued instead of waiting out the drain. The Jobs page sets this
     # and polls: `sync.history` on a large server takes minutes, and holding an HTTP request open
     # that long only ever ends in a proxy timeout — which reads to the operator as a failed job when

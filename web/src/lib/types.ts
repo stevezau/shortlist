@@ -907,7 +907,8 @@ export type ColdOrigin = "popular" | "season" | "theme";
 /** One candidate source's contribution in a gather. */
 export interface TraceSource {
   source: string;
-  status: "ok" | "failed";
+  /** "unavailable" = it is missing its setup, so it was not asked; `detail` says what is missing. */
+  status: "ok" | "failed" | "unavailable";
   contributed: number;
   detail: string;
   /** `cold_start` only: what the cold rows were drawn from. Absent on runs that predate it. */

@@ -87,3 +87,22 @@ def test_cli_rejects_missing_or_owner_credentials_without_protocol_output(creden
     assert captured.out == ""
     assert "named local assistant credential" in captured.err
     assert credential is None or credential not in captured.err
+
+
+def test_a_failed_connection_names_the_error_type_and_never_its_text(monkeypatch, capfd):
+    monkeypatch.setenv("SHORTLIST_MCP_URL", "http://127.0.0.1:1/mcp")
+    monkeypatch.setenv("SHORTLIST_MCP_CREDENTIAL", "shla_named-secret-long-enough")
+
+    def broken(*_args):
+        raise TimeoutError("Authorization: Bearer shla_named-secret-long-enough")
+
+    monkeypatch.setattr("shortlist.server.assistant.stdio_bridge.anyio.run", broken)
+
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+
+    captured = capfd.readouterr()
+    assert exit_info.value.code == 1
+    assert captured.out == ""
+    assert "connection failed (TimeoutError)" in captured.err
+    assert "shla_named" not in captured.err

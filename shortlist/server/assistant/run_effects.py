@@ -83,18 +83,13 @@ def paid_effect_contract(config, store, intent, *, config_hash, configured: bool
     if images:
         if not configured and (intent.max_provider_calls == 0 or intent.max_images == 0):
             raise ChangeError("budget_exceeded", "AI posters require explicit provider-call and image budgets.")
-        from shortlist.server.services.poster_service import GOOGLE_IMAGE_MODEL, OPENAI_IMAGE_MODEL
+        from shortlist.server.services.poster_service import image_model
 
         if provider not in {"openai", "google"}:
             raise ChangeError("invalid_selection", "The configured provider cannot generate bounded AI posters.")
         if not store.get("curator.api_key"):
             raise ChangeError("invalid_selection", "Configure the image provider credential before a paid run.")
-        append(
-            "image",
-            provider,
-            provider_destination(store),
-            OPENAI_IMAGE_MODEL if provider == "openai" else GOOGLE_IMAGE_MODEL,
-        )
+        append("image", provider, provider_destination(store), image_model(store, provider))
 
     acquisitions = []
     queue_requests = False

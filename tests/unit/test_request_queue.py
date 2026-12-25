@@ -11,7 +11,7 @@ from sqlalchemy.orm import sessionmaker
 
 from shortlist.engine.models import MediaType, MissingTitle, RequestOutcome, RequestReport
 from shortlist.server.db.models import RequestCandidate
-from shortlist.server.services.run_service import RunService
+from shortlist.server.services.run_persistence import persist_request_queue
 
 
 def _report(
@@ -41,7 +41,7 @@ def _title(tmdb_id: int, **kw) -> MissingTitle:
 class TestPersistRequestQueue:
     def test_new_queued_titles_are_inserted_pending(self, app_sessions: sessionmaker):
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 7, _report([_title(1), _title(2)]))
+            persist_request_queue(s, 7, _report([_title(1), _title(2)]))
             s.commit()
         with app_sessions() as s:
             rows = s.query(RequestCandidate).all()
@@ -52,21 +52,21 @@ class TestPersistRequestQueue:
         # A queued title that was already requested (`sent` row) or that the library already holds
         # waits nowhere, so it must not be counted as "waiting for approval".
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 1, _report([], sent=[_title(1)], outcomes=[]))
+            persist_request_queue(s, 1, _report([], sent=[_title(1)], outcomes=[]))
             s.commit()
         with app_sessions() as s:
-            waiting = RunService._persist_request_queue(
+            waiting = persist_request_queue(
                 s, 2, _report([_title(1), _title(2), _title(3)], present={(3, MediaType.MOVIE)})
             )
             s.commit()
         assert waiting == 1, "only title 2 is new; 1 was already sent and 3 is already in the library"
         with app_sessions() as s:
             # A refreshed pending row still waits.
-            assert RunService._persist_request_queue(s, 3, _report([_title(2)])) == 1
+            assert persist_request_queue(s, 3, _report([_title(2)])) == 1
 
     def test_a_dry_run_reports_nothing_waiting(self, app_sessions: sessionmaker):
         with app_sessions() as s:
-            assert RunService._persist_request_queue(s, 1, _report([_title(1)], dry_run=True)) == 0
+            assert persist_request_queue(s, 1, _report([_title(1)], dry_run=True)) == 0
 
     def test_auto_sent_titles_persist_the_arr_slug(self, app_sessions: sessionmaker):
         # The nightly auto-send route must file the arr's titleSlug so the inbox deep-links to it —
@@ -84,18 +84,14 @@ class TestPersistRequestQueue:
 
         # Existing pending row -> a later run auto-sends it: status flips to sent and the slug lands.
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 1, _report([_title(1)]))
+            persist_request_queue(s, 1, _report([_title(1)]))
             s.commit()
         with app_sessions() as s:
-            RunService._persist_request_queue(
-                s, 2, _report([], sent=[_title(1, arr_slug="movie-1")], outcomes=[_outcome(1)])
-            )
+            persist_request_queue(s, 2, _report([], sent=[_title(1, arr_slug="movie-1")], outcomes=[_outcome(1)]))
             s.commit()
         # A never-queued title auto-sent straight in is inserted as sent WITH its slug.
         with app_sessions() as s:
-            RunService._persist_request_queue(
-                s, 3, _report([], sent=[_title(2, arr_slug="movie-2")], outcomes=[_outcome(2)])
-            )
+            persist_request_queue(s, 3, _report([], sent=[_title(2, arr_slug="movie-2")], outcomes=[_outcome(2)]))
             s.commit()
         with app_sessions() as s:
             rows = {r.tmdb_id: r for r in s.query(RequestCandidate).all()}
@@ -104,17 +100,17 @@ class TestPersistRequestQueue:
 
     def test_dry_run_persists_nothing(self, app_sessions: sessionmaker):
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 1, _report([_title(1)], dry_run=True))
+            persist_request_queue(s, 1, _report([_title(1)], dry_run=True))
             s.commit()
         with app_sessions() as s:
             assert s.query(RequestCandidate).count() == 0  # a preview must not fill the inbox
 
     def test_resurfaced_pending_refreshes_facts_without_duplicating(self, app_sessions: sessionmaker):
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 1, _report([_title(1, demand=2, rating=7.5)]))
+            persist_request_queue(s, 1, _report([_title(1, demand=2, rating=7.5)]))
             s.commit()
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 2, _report([_title(1, demand=6, rating=8.9)]))
+            persist_request_queue(s, 2, _report([_title(1, demand=6, rating=8.9)]))
             s.commit()
         with app_sessions() as s:
             rows = s.query(RequestCandidate).all()
@@ -126,7 +122,7 @@ class TestPersistRequestQueue:
         # the database — and nothing exercised it: deleting `poster_path=m.poster_path` from
         # `_candidate_row` left the whole suite green.
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 1, _report([_title(1, poster_path="/art.jpg")]))
+            persist_request_queue(s, 1, _report([_title(1, poster_path="/art.jpg")]))
             s.commit()
         with app_sessions() as s:
             assert s.query(RequestCandidate).one().poster_path == "/art.jpg"
@@ -139,10 +135,10 @@ class TestPersistRequestQueue:
         the migration relies on would never happen, because it IS this expression.
         """
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 1, _report([_title(1, poster_path="/art.jpg")]))
+            persist_request_queue(s, 1, _report([_title(1, poster_path="/art.jpg")]))
             s.commit()
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 2, _report([_title(1, poster_path="")]))
+            persist_request_queue(s, 2, _report([_title(1, poster_path="")]))
             s.commit()
         with app_sessions() as s:
             assert s.query(RequestCandidate).one().poster_path == "/art.jpg"
@@ -151,10 +147,10 @@ class TestPersistRequestQueue:
         # The backfill direction: a row stored before 0044 (or from a poster-less source) picks the
         # artwork up on the first run that re-surfaces it with one.
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 1, _report([_title(1, poster_path="")]))
+            persist_request_queue(s, 1, _report([_title(1, poster_path="")]))
             s.commit()
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 2, _report([_title(1, poster_path="/later.jpg")]))
+            persist_request_queue(s, 2, _report([_title(1, poster_path="/later.jpg")]))
             s.commit()
         with app_sessions() as s:
             assert s.query(RequestCandidate).one().poster_path == "/later.jpg"
@@ -163,7 +159,7 @@ class TestPersistRequestQueue:
         # Same gap the poster test above exists to close: the engine chain can be perfect and the
         # synopsis still never reach the database if `_candidate_row` doesn't carry it.
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 1, _report([_title(1, overview="A synopsis.")]))
+            persist_request_queue(s, 1, _report([_title(1, overview="A synopsis.")]))
             s.commit()
         with app_sessions() as s:
             assert s.query(RequestCandidate).one().overview == "A synopsis."
@@ -171,10 +167,10 @@ class TestPersistRequestQueue:
     def test_a_resurfaced_title_keeps_its_synopsis_when_the_new_pass_has_none(self, app_sessions: sessionmaker):
         """The retain rule for text, and the ONLY way rows queued before 0071 ever get a synopsis."""
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 1, _report([_title(1, overview="A synopsis.")]))
+            persist_request_queue(s, 1, _report([_title(1, overview="A synopsis.")]))
             s.commit()
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 2, _report([_title(1, overview="")]))
+            persist_request_queue(s, 2, _report([_title(1, overview="")]))
             s.commit()
         with app_sessions() as s:
             assert s.query(RequestCandidate).one().overview == "A synopsis."
@@ -182,22 +178,22 @@ class TestPersistRequestQueue:
     def test_a_resurfaced_title_gains_a_synopsis_it_did_not_have(self, app_sessions: sessionmaker):
         # The backfill direction — the whole migration note for 0071 is this expression.
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 1, _report([_title(1, overview="")]))
+            persist_request_queue(s, 1, _report([_title(1, overview="")]))
             s.commit()
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 2, _report([_title(1, overview="Filled in later.")]))
+            persist_request_queue(s, 2, _report([_title(1, overview="Filled in later.")]))
             s.commit()
         with app_sessions() as s:
             assert s.query(RequestCandidate).one().overview == "Filled in later."
 
     def test_pending_titles_now_in_the_library_are_dropped(self, app_sessions: sessionmaker):
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 1, _report([_title(1), _title(2)]))
+            persist_request_queue(s, 1, _report([_title(1), _title(2)]))
             s.commit()
         # Next run: title 1 has since arrived in the library, so it should leave the inbox; a run
         # with nothing newly queued must still prune.
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 2, _report([], present={(1, MediaType.MOVIE)}))
+            persist_request_queue(s, 2, _report([], present={(1, MediaType.MOVIE)}))
             s.commit()
         with app_sessions() as s:
             assert {r.tmdb_id for r in s.query(RequestCandidate).all()} == {2}
@@ -206,11 +202,11 @@ class TestPersistRequestQueue:
         # ONE PIECE case: added to Sonarr by hand (or by a send that predates the ledger) but
         # unaired/undownloaded, so never in Plex — only the arr-presence prune can clear the row.
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 1, _report([_title(1), _title(2, media_type=MediaType.SHOW)]))
+            persist_request_queue(s, 1, _report([_title(1), _title(2, media_type=MediaType.SHOW)]))
             s.add(RequestCandidate(tmdb_id=1, media_type="show", title="x", rating=1.0, vote_count=1, status="sent"))
             s.commit()
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 2, _report([], arr_present={(1, "movie"), (1, "show"), (2, "show")}))
+            persist_request_queue(s, 2, _report([], arr_present={(1, "movie"), (1, "show"), (2, "show")}))
             s.commit()
         with app_sessions() as s:
             rows = [(r.tmdb_id, r.media_type, r.status) for r in s.query(RequestCandidate).all()]
@@ -223,12 +219,10 @@ class TestPersistRequestQueue:
         # single flush dies with an IntegrityError, because SQLAlchemy emits the INSERT before the
         # DELETE — and the whole run's report was lost with it, not just the inbox row.
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 1, _report([_title(1, media_type=MediaType.SHOW)]))
+            persist_request_queue(s, 1, _report([_title(1, media_type=MediaType.SHOW)]))
             s.commit()
         with app_sessions() as s:
-            RunService._persist_request_queue(
-                s, 2, _report([_title(1, media_type=MediaType.SHOW)], arr_present={(1, "show")})
-            )
+            persist_request_queue(s, 2, _report([_title(1, media_type=MediaType.SHOW)], arr_present={(1, "show")}))
             s.commit()
         with app_sessions() as s:
             # The arr has it: the prune wins, and the run does not put it straight back.
@@ -238,9 +232,7 @@ class TestPersistRequestQueue:
         # Same disagreement, first sighting: nothing to prune, so the queued copy would land a row
         # for a title the arr already tracks — an inbox entry the NEXT run would only delete again.
         with app_sessions() as s:
-            RunService._persist_request_queue(
-                s, 1, _report([_title(1, media_type=MediaType.SHOW)], arr_present={(1, "show")})
-            )
+            persist_request_queue(s, 1, _report([_title(1, media_type=MediaType.SHOW)], arr_present={(1, "show")}))
             s.commit()
         with app_sessions() as s:
             assert s.query(RequestCandidate).all() == []
@@ -250,7 +242,7 @@ class TestPersistRequestQueue:
         # this guards is worth a barrier in BOTH modules: two copies of one key cost the entire run's
         # report, not the duplicate row. Registering each insert makes the second copy a refresh.
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 1, _report([_title(1, demand=2), _title(1, demand=5), _title(2)]))
+            persist_request_queue(s, 1, _report([_title(1, demand=2), _title(1, demand=5), _title(2)]))
             s.commit()
         with app_sessions() as s:
             rows = {(r.tmdb_id, r.demand) for r in s.query(RequestCandidate).all()}
@@ -259,7 +251,7 @@ class TestPersistRequestQueue:
     def test_a_sent_key_reaching_the_persist_twice_lands_one_row(self, app_sessions: sessionmaker):
         # Same barrier on the sent pass, where a fresh insert is followed by a second copy of the key.
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 1, _report([], sent=[_title(1), _title(1)]))
+            persist_request_queue(s, 1, _report([], sent=[_title(1), _title(1)]))
             s.commit()
         with app_sessions() as s:
             row = s.query(RequestCandidate).one()
@@ -270,10 +262,10 @@ class TestPersistRequestQueue:
         # title being re-requested every night. So the prune must leave its row for the sent pass,
         # rather than deleting it into the same delete-then-insert collision.
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 1, _report([_title(1, media_type=MediaType.SHOW)]))
+            persist_request_queue(s, 1, _report([_title(1, media_type=MediaType.SHOW)]))
             s.commit()
         with app_sessions() as s:
-            RunService._persist_request_queue(
+            persist_request_queue(
                 s, 2, _report([], arr_present={(1, "show")}, sent=[_title(1, media_type=MediaType.SHOW)])
             )
             s.commit()
@@ -288,7 +280,7 @@ class TestPersistRequestQueue:
             s.add(RequestCandidate(tmdb_id=1, media_type="movie", title="x", rating=1.0, vote_count=1, status=status))
             s.commit()
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 2, _report([], present={(1, MediaType.MOVIE)}))
+            persist_request_queue(s, 2, _report([], present={(1, MediaType.MOVIE)}))
             s.commit()
         with app_sessions() as s:
             # A handled title being in the library is expected. Dropping a rejected one would forget the owner's no.
@@ -304,7 +296,7 @@ class TestPersistRequestQueue:
             s.add(RequestCandidate(tmdb_id=2, media_type="movie", title="old", rating=1.0, vote_count=1, status="sent"))
             s.commit()
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 5, _report([_title(1, demand=9, rating=9.9), _title(2, demand=9)]))
+            persist_request_queue(s, 5, _report([_title(1, demand=9, rating=9.9), _title(2, demand=9)]))
             s.commit()
         with app_sessions() as s:
             by_id = {r.tmdb_id: r for r in s.query(RequestCandidate).all()}
@@ -319,7 +311,7 @@ class TestWhatALaterRunKeeps:
     def _persist_twice(self, sessions: sessionmaker, first: MissingTitle, second: MissingTitle) -> RequestCandidate:
         for run_id, title in ((1, first), (2, second)):
             with sessions() as s:
-                RunService._persist_request_queue(s, run_id, _report([title]))
+                persist_request_queue(s, run_id, _report([title]))
                 s.commit()
         with sessions() as s:
             return s.query(RequestCandidate).one()
@@ -361,7 +353,7 @@ class TestWhatALaterRunKeeps:
         stamps = []
         for run_id in (1, 2):
             with app_sessions() as s:
-                RunService._persist_request_queue(s, run_id, _report([], sent=[_title(1)]))
+                persist_request_queue(s, run_id, _report([], sent=[_title(1)]))
                 s.commit()
             with app_sessions() as s:
                 stamps.append(s.query(RequestCandidate).one().sent_at)
@@ -504,7 +496,7 @@ class TestOneRowPerTitleHolds:
             present=set(held),
         )
         with app_sessions() as s:
-            RunService._persist_request_queue(s, 1, report)
+            persist_request_queue(s, 1, report)
             s.commit()  # the assertion IS this line: a duplicate key here loses the whole report
 
         with app_sessions() as s:

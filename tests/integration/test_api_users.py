@@ -1265,6 +1265,38 @@ class TestUserSync:
         assert by_name["new-admin"]["user_type"] == "owner"
         assert by_name["steve"]["user_type"] == "shared"  # the old owner keeps their row, loses the exemption
 
+    def test_a_re_link_back_brings_a_departed_and_removed_owner_back(self, client: TestClient, plextv):
+        def link(account_id: int, username: str) -> None:
+            with client.app.state.sessions() as session:
+                session.query(Server).first().owner_account_id = account_id
+                session.commit()
+            client.cookies.set(
+                SESSION_COOKIE,
+                session_serializer(client.app.state.session_secret).dumps(
+                    {"account_id": account_id, "username": username}
+                ),
+            )
+            plextv.whoami.mock(
+                return_value=httpx.Response(200, json={**OWNER_JSON, "id": account_id, "username": username})
+            )
+
+        sync_users(client)
+        link(555000999, "new-admin")
+        sync_users(client)  # demotes steve
+        sync_users(client)  # steve is off the share, so he is marked gone
+        with client.app.state.sessions() as session:
+            old_owner = session.query(User).filter_by(plex_account_id=OWNER_ID).one()
+            assert old_owner.departed_at is not None
+            old_owner.removed_at = old_owner.departed_at
+            session.commit()
+
+        link(OWNER_ID, "steve")
+        sync_users(client)
+
+        steve = self._users(client)["steve"]
+        assert steve["user_type"] == "owner"
+        assert steve["departed"] is False
+
     @pytest.mark.parametrize(
         ("response", "why"),
         [

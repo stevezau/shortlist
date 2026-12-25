@@ -177,6 +177,9 @@ def _request(monkeypatch: pytest.MonkeyPatch, owner: int | None, *, seeded_token
         def get(self, key):
             return seeded_token if key == "plex.token" else ""
 
+        def readable_secret(self, key):
+            return self.get(key)  # every secret here decrypts
+
     monkeypatch.setattr("shortlist.server.settings_store.SettingsStore", _Store)
 
     state = SimpleNamespace(

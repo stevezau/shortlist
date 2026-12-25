@@ -53,7 +53,7 @@ class AssistantOperation(Base):
     change_id: Mapped[str] = mapped_column(String(64), unique=True)
     idempotency_key: Mapped[str] = mapped_column(String(128))
     request_hash: Mapped[str] = mapped_column(String(64))
-    status: Mapped[str] = mapped_column(String(32), default="configuration_saved")
+    status: Mapped[str] = mapped_column(String(32))
     authorization_basis: Mapped[str] = mapped_column(String(32))
     result: Mapped[dict] = mapped_column(JSON, default=dict)
     job_ids: Mapped[list] = mapped_column(JSON, default=list)

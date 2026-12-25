@@ -262,11 +262,11 @@ class TestHistoryMixEndpoint:
     def test_a_shared_row_does_not_widen(self, client: TestClient, history):
         self._assert_flat(self._no_widening(client, candidate_sources=["llm_web"], build="shared"))
 
-    def test_an_internal_lookup_error_is_502_not_404(self, client: TestClient, monkeypatch):
+    def test_an_internal_lookup_error_is_our_500_not_404(self, client: TestClient, monkeypatch):
         def boom(session, user_id):
             raise KeyError("secret-internal-key")
 
         monkeypatch.setattr(client.app.state.run_service, "profile_with_history", boom)
         uid, cid = self._ids(client)
         response = client.get(f"/api/users/{uid}/history-mix", params={"collection_id": cid})
-        assert response.status_code == 502
+        assert response.status_code == 500

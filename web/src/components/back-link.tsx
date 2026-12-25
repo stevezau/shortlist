@@ -1,7 +1,7 @@
 import { ArrowLeft } from "lucide-react";
 import { Link } from "react-router";
 
-/** The consistent "← back to the list" link used at the top of every detail page. */
+/** The consistent "← back to the list" link. */
 export function BackLink({ to, label }: { to: string; label: string }) {
   return (
     <Link

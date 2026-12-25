@@ -2,7 +2,7 @@
 title: "Where a row shows"
 description: Which Plex screens a row appears on, where it sits on the Recommended shelf next to other collections, and its poster, description and sort title.
 heading: Where a row shows
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 Each row sets where it shows: the Home screen, the library's Recommended shelf, both, or neither.
@@ -125,7 +125,8 @@ Each row can have its own artwork on Plex. Under **Row editor â†’ Name & look â†
 - **Upload**: your own image (a tall 2:3 poster looks best; up to 8 MB). It is downscaled and stored,
   then applied to the row's collections on the next run.
 - **Text**: your **Title** and **Subtitle** over a gradient. It needs no AI. Use `{user}`,
-  `{library_name}` and `{top_seed}` to personalise the text.
+  `{library_name}` and `{top_seed}` to personalise the text. **Art style** only changes a Text
+  poster's colours.
 - **AI image**: an image generated from your text and **Art style**, using your AI provider's image
   model. It is available when that provider is **OpenAI** or **Google**. Anthropic and local servers
   can't generate images, so use a Text poster or Upload there. The text and art style are sent to the

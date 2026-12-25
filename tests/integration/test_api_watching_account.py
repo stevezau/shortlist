@@ -255,9 +255,18 @@ class TestUndoEndpoint:
         r = client.post("/api/watching-account/undo", json={"snapshot_id": snapshot_id})
 
         assert r.status_code == 503
-        assert r.json()["detail"] == "Plex is busy. The change is queued and will finish on its own."
+        assert r.json() == {"detail": "Plex is busy. The change is queued and will finish on its own.", "queued": True}
         with client.app.state.sessions() as session:
             assert session.query(Job).filter(Job.kind == "watching_account.undo").one().status == "queued"
+
+    def test_a_preview_behind_a_run_asks_to_be_tried_again_rather_than_claiming_queued(self, client, monkeypatch):
+        snapshot_id = _seed_snapshot(client)
+        monkeypatch.setattr(client.app.state.run_service, "is_running", lambda: True)
+
+        r = client.post("/api/watching-account/undo", json={"snapshot_id": snapshot_id, "dry_run": True})
+
+        assert r.status_code == 503
+        assert r.json() == {"detail": "Plex is busy. Try again in a few minutes."}
 
     def test_an_unknown_snapshot_is_a_404(self, client):
         _seed_owner_and_target(client)
