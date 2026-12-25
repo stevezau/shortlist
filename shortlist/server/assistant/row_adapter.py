@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Literal
 
@@ -57,6 +58,38 @@ _COSMETIC_FIELDS = frozenset(
 
 def _affects_recurrence(changed: set[str]) -> bool:
     return bool(changed - _COSMETIC_FIELDS)
+
+
+def _generates_picks(values: dict, sources: tuple[str, ...]) -> bool:
+    """Whether building this row calls AI for its titles: an unpaused theme, or AI web search."""
+    themed = values.get("theme_id") is not None and not values.get("ai_paused", False)
+    return themed or "llm_web" in sources
+
+
+def _has_ai_poster(values: dict) -> bool:
+    return (values.get("poster") or {}).get("mode") in {"ai", "generate"}
+
+
+@dataclass(frozen=True)
+class _RowDraft:
+    """What one action would leave behind: the input to the access and spend footprint."""
+
+    row_id: int
+    build: str
+    audience_kind: str
+    audience_ids: tuple[int, ...]
+    library_keys: tuple[str, ...]
+    #: The libraries an update takes the row out of, when it moves it. None when the scope is unchanged.
+    previous_library_keys: tuple[str, ...] | None
+    #: The row as it would be saved. Empty for a delete, which builds nothing afterwards.
+    final_values: dict
+    active: bool
+    candidate_sources: tuple[str, ...]
+    steps: list[dict]
+    capabilities: set[str]
+    normalized: dict
+    description: str
+    diff: dict
 
 
 class RowIntent(StrictModel):
@@ -196,214 +229,244 @@ class RowAdapter:
         if trusted_theme is not None and body.action != "create":
             raise ValueError("A transient theme can be projected only for a new row.")
         dependencies = _row_dependencies(session)
-        library_sections = None
         if body.action == "create":
-            template = get_template_definition(body.template_id or "")
-            values = dict(template.effective_values)
-            values["enabled"] = body.values.get("enabled", False)
-            values.update(body.values)
-            from shortlist.server.services.row_editing import CollectionIn
+            draft = self._draft_create(session, body, trusted_theme)
+        elif body.action == "update":
+            draft = self._draft_update(session, body, dependencies)
+        else:
+            draft = self._draft_delete(session, body)
+        return self._plan(session, body, draft, dependencies)
 
-            create_body = CollectionIn.model_validate(
-                {key: value for key, value in values.items() if key != "ai_paused"}
-            )
-            if "ai_paused" in values and create_body.theme_id is None and trusted_theme is None:
-                raise ValueError("Only an AI row has AI to pause.")
-            final_values = {**create_body.model_dump(mode="json"), "ai_paused": values.get("ai_paused", False)}
-            if trusted_theme is not None:
-                final_values["theme_id"] = "new-theme"
-            validate_create_row_in_session(session, self.secrets, create_body, trusted_theme=trusted_theme)
-            row_id = 0
-            build = create_body.build
-            audience_kind = create_body.audience
-            active = bool(create_body.enabled)
-            candidate_sources = tuple(create_body.candidate_sources or ())
-            audience_ids = (
-                tuple(session.scalars(select(User.id).where(User.removed_at.is_(None)).order_by(User.id)))
+    def _everyone(self, session) -> tuple[int, ...]:
+        return tuple(session.scalars(select(User.id).where(User.removed_at.is_(None)).order_by(User.id)))
+
+    def _draft_create(self, session, body: RowIntent, trusted_theme: Theme | None) -> _RowDraft:
+        from shortlist.server.services.row_editing import CollectionIn
+
+        template = get_template_definition(body.template_id or "")
+        values = dict(template.effective_values)
+        values["enabled"] = body.values.get("enabled", False)
+        values.update(body.values)
+        create_body = CollectionIn.model_validate({key: value for key, value in values.items() if key != "ai_paused"})
+        if "ai_paused" in values and create_body.theme_id is None and trusted_theme is None:
+            raise ValueError("Only an AI row has AI to pause.")
+        final_values = {**create_body.model_dump(mode="json"), "ai_paused": values.get("ai_paused", False)}
+        if trusted_theme is not None:
+            final_values["theme_id"] = "new-theme"
+        validate_create_row_in_session(session, self.secrets, create_body, trusted_theme=trusted_theme)
+        candidate_sources = tuple(create_body.candidate_sources or ())
+        steps = [schedule_rebuild_step()]
+        capabilities = self._capabilities("create", values, build=create_body.build, steps=steps)
+        sources = candidate_sources or tuple(SettingsStore(session, self.secrets).get("candidates.sources") or ())
+        # A template asks for AI to write the row's list. A row whose list arrives with this plan, and which
+        # will never call AI (fixed list, paused, no AI search, no AI poster), has nothing left to ask for.
+        never_calls_ai = (
+            trusted_theme is not None
+            and final_values.get("ai_paused") is True
+            and final_values.get("theme_mode") == "fixed"
+            and not _generates_picks(final_values, sources)
+            and not _has_ai_poster(final_values)
+        )
+        capabilities.update(
+            capability.value
+            for capability in template.required_capabilities
+            if not (never_calls_ai and capability is Capability.AI_GENERATE)
+        )
+        return _RowDraft(
+            row_id=0,
+            build=create_body.build,
+            audience_kind=create_body.audience,
+            audience_ids=(
+                self._everyone(session)
                 if create_body.audience == "everyone"
                 else tuple(sorted(set(create_body.audience_user_ids)))
-            )
-            library_keys = tuple(str(key) for key in create_body.library_keys)
-            steps = [schedule_rebuild_step()]
-            capabilities = self._capabilities("create", values, build=build, steps=steps)
-            effective_sources = candidate_sources or tuple(
-                SettingsStore(session, self.secrets).get("candidates.sources") or ()
-            )
-            poster = final_values.get("poster") or {}
-            skip_static_theme_generation = (
-                template.id == "describe-a-row"
-                and trusted_theme is not None
-                and final_values.get("ai_paused") is True
-                and final_values.get("theme_mode") == "fixed"
-                and "llm_web" not in effective_sources
-                and poster.get("mode") not in {"ai", "generate"}
-            )
-            capabilities.update(
-                capability.value
-                for capability in template.required_capabilities
-                if not (skip_static_theme_generation and capability is Capability.AI_GENERATE)
-            )
-            normalized = RowIntent(action="create", template_id=template.id, values=values).model_dump(mode="json")
-            row_ids: tuple[int, ...] = ()
-            dynamic_rows = False
-            description = (
+            ),
+            library_keys=tuple(str(key) for key in create_body.library_keys),
+            previous_library_keys=None,
+            final_values=final_values,
+            active=bool(create_body.enabled),
+            candidate_sources=candidate_sources,
+            steps=steps,
+            capabilities=capabilities,
+            normalized=RowIntent(action="create", template_id=template.id, values=values).model_dump(mode="json"),
+            description=(
                 f"Create a disabled row from {template.title}."
                 if not values["enabled"]
                 else f"Create and activate a row from {template.title}."
+            ),
+            diff={key: {"before": None, "after": value} for key, value in values.items()},
+        )
+
+    def _draft_update(self, session, body: RowIntent, dependencies: dict) -> _RowDraft:
+        library_sections = None
+        mutation_values = {key: value for key, value in body.values.items() if key != "ai_paused"}
+        if mutation_values:
+            library_sections = self._library_sections(session, body.row_id or 0, mutation_values)
+            if library_sections is not None:
+                dependencies["library_sections"] = fingerprint(
+                    sorted((str(section.key), str(section.type)) for section in library_sections)
+                )
+            row, steps, diff = update_row_in_session(
+                session,
+                self.secrets,
+                body.row_id or 0,
+                mutation_values,
+                library_sections=library_sections,
+                apply=False,
             )
-            diff = {key: {"before": None, "after": value} for key, value in values.items()}
-        elif body.action == "update":
-            mutation_values = {key: value for key, value in body.values.items() if key != "ai_paused"}
-            if mutation_values:
-                library_sections = self._library_sections(session, body.row_id or 0, mutation_values)
-                if library_sections is not None:
-                    dependencies["library_sections"] = fingerprint(
-                        sorted((str(section.key), str(section.type)) for section in library_sections)
-                    )
-                row, steps, diff = update_row_in_session(
-                    session,
-                    self.secrets,
-                    body.row_id or 0,
-                    mutation_values,
-                    library_sections=library_sections,
-                    apply=False,
-                )
-            else:
-                row = session.get(Collection, body.row_id)
-                if row is None:
-                    raise ValueError("row not found")
-                steps, diff = [], {}
-            final_values = {column.name: getattr(row, column.name) for column in Collection.__table__.columns}
-            final_values.update(body.values)
-            if "ai_paused" in body.values:
-                if final_values.get("theme_id") is None:
-                    raise ValueError("Only an AI row has AI to pause.")
-                diff["ai_paused"] = {"before": bool(row.ai_paused), "after": body.values["ai_paused"]}
-            row_id = row.id
-            build = body.values.get("build", row.build)
-            audience_kind = body.values.get("audience", row.audience)
-            active = bool(body.values.get("enabled", row.enabled))
-            candidate_sources = tuple(body.values.get("candidate_sources", row.candidate_sources or ()))
-            if audience_kind == "everyone":
-                audience_ids = tuple(
-                    session.scalars(select(User.id).where(User.removed_at.is_(None)).order_by(User.id))
-                )
-            elif {"audience", "audience_user_ids"} & set(body.values):
-                audience_ids = tuple(sorted(set(body.values.get("audience_user_ids", ()))))
-            else:
-                audience_ids = saved_audience_ids(session, row)
-            library_keys = tuple(str(key) for key in body.values.get("library_keys", row.library_keys or ()))
-            capabilities = self._capabilities("update", body.values, build=build, steps=steps)
-            normalized = body.model_dump(mode="json")
-            row_ids = (row_id,)
-            dynamic_rows = False
-            description = f"Update row {row_id}."
         else:
             row = session.get(Collection, body.row_id)
             if row is None:
                 raise ValueError("row not found")
-            row_id, build, audience_kind = row.id, row.build, row.audience
+            steps, diff = [], {}
+        final_values = {column.name: getattr(row, column.name) for column in Collection.__table__.columns}
+        final_values.update(body.values)
+        if "ai_paused" in body.values:
+            if final_values.get("theme_id") is None:
+                raise ValueError("Only an AI row has AI to pause.")
+            diff["ai_paused"] = {"before": bool(row.ai_paused), "after": body.values["ai_paused"]}
+        build = body.values.get("build", row.build)
+        audience_kind = body.values.get("audience", row.audience)
+        if audience_kind == "everyone":
+            audience_ids = self._everyone(session)
+        elif {"audience", "audience_user_ids"} & set(body.values):
+            audience_ids = tuple(sorted(set(body.values.get("audience_user_ids", ()))))
+        else:
             audience_ids = saved_audience_ids(session, row)
-            library_keys = tuple(str(key) for key in (row.library_keys or []))
-            template = reconcile.row_template(session, row.slug, self.secrets)
-            steps = [reconcile_step(row.slug, build=row.build, scope="collection.delete", template=template)]
-            if row.build == "shared":
-                steps.append(privacy_sync_step(f"row '{row.slug}' was deleted"))
-            steps.append(schedule_rebuild_step())
-            capabilities = self._capabilities("delete", {}, build=build, steps=steps)
-            normalized = body.model_dump(mode="json")
-            row_ids = (row_id,)
-            dynamic_rows = False
-            description = f"Delete row {row_id} and remove its delivered collections."
-            diff = {"deleted": {"id": row.id, "slug": row.slug, "name": row.name}}
+        return _RowDraft(
+            row_id=row.id,
+            build=build,
+            audience_kind=audience_kind,
+            audience_ids=audience_ids,
+            library_keys=tuple(str(key) for key in body.values.get("library_keys", row.library_keys or ())),
+            previous_library_keys=(
+                tuple(str(key) for key in (row.library_keys or [])) if library_sections is not None else None
+            ),
+            final_values=final_values,
+            active=bool(body.values.get("enabled", row.enabled)),
+            candidate_sources=tuple(body.values.get("candidate_sources", row.candidate_sources or ())),
+            steps=steps,
+            capabilities=self._capabilities("update", body.values, build=build, steps=steps),
+            normalized=body.model_dump(mode="json"),
+            description=f"Update row {row.id}.",
+            diff=diff,
+        )
 
-        future_libraries = not library_keys
-        dynamic_libraries = future_libraries
-        if body.action == "update" and library_sections is not None:
-            # Narrowing can remove delivered collections in the old scope. The
-            # authority footprint covers both sides, including an old all-library scope.
-            previous_library_keys = tuple(str(key) for key in (row.library_keys or []))
-            library_keys = tuple(sorted(set(previous_library_keys) | set(library_keys)))
-            dynamic_libraries = dynamic_libraries or not previous_library_keys
+    def _draft_delete(self, session, body: RowIntent) -> _RowDraft:
+        row = session.get(Collection, body.row_id)
+        if row is None:
+            raise ValueError("row not found")
+        template = reconcile.row_template(session, row.slug, self.secrets)
+        steps = [reconcile_step(row.slug, build=row.build, scope="collection.delete", template=template)]
+        if row.build == "shared":
+            steps.append(privacy_sync_step(f"row '{row.slug}' was deleted"))
+        steps.append(schedule_rebuild_step())
+        return _RowDraft(
+            row_id=row.id,
+            build=row.build,
+            audience_kind=row.audience,
+            audience_ids=saved_audience_ids(session, row),
+            library_keys=tuple(str(key) for key in (row.library_keys or [])),
+            previous_library_keys=None,
+            final_values={},
+            active=False,
+            candidate_sources=(),
+            steps=steps,
+            capabilities=self._capabilities("delete", {}, build=row.build, steps=steps),
+            normalized=body.model_dump(mode="json"),
+            description=f"Delete row {row.id} and remove its delivered collections.",
+            diff={"deleted": {"id": row.id, "slug": row.slug, "name": row.name}},
+        )
 
-        destination_ids: tuple[str, ...] = ()
+    def _recurring_spend(self, session, body: RowIntent, draft: _RowDraft) -> tuple[set[str], tuple[str, ...]]:
+        """The capabilities and destinations an active row goes on using every time it builds."""
+        capabilities: set[str] = set()
+        destinations: set[str] = set()
+        if not draft.active:
+            return capabilities, ()
+        store = SettingsStore(session, self.secrets)
+        sources = draft.candidate_sources or tuple(store.get("candidates.sources") or ())
         changed = set(body.values)
         affects_recurrence = body.action == "create" or _affects_recurrence(changed)
-        if body.action != "delete" and active:
-            store = SettingsStore(session, self.secrets)
-            sources = candidate_sources or tuple(store.get("candidates.sources") or ())
-            themed_generation = final_values.get("theme_id") is not None and not final_values.get("ai_paused", False)
-            poster = final_values.get("poster") or {}
-            ai_poster = poster.get("mode") in {"ai", "generate"}
-            affects_poster = affects_recurrence or bool(changed & {"poster", "name", "name_template", "fallback_name"})
-            paid_generation = (affects_recurrence and ("llm_web" in sources or themed_generation)) or (
-                ai_poster and affects_poster
+        affects_poster = affects_recurrence or bool(changed & {"poster", "name", "name_template", "fallback_name"})
+        ai_poster = _has_ai_poster(draft.final_values)
+        if (affects_recurrence and _generates_picks(draft.final_values, sources)) or (ai_poster and affects_poster):
+            paid_capabilities, destinations = paid_generation_access(
+                store,
+                web_search="llm_web" in sources,
+                reads_history=draft.final_values.get("theme_mode") == "explore" or ai_poster,
             )
-            destinations: set[str] = set()
-            if paid_generation:
-                paid_capabilities, destinations = paid_generation_access(
-                    store,
-                    web_search="llm_web" in sources,
-                    reads_history=final_values.get("theme_mode") == "explore" or ai_poster,
+            capabilities.update(paid_capabilities)
+        request_auto_send = draft.final_values.get("req_auto_send")
+        auto_send = bool(store.get("requests.auto_send")) if request_auto_send is None else request_auto_send
+        if affects_recurrence and bool(store.get("requests.enabled")) and auto_send:
+            capabilities.add(Capability.REQUESTS_SEND.value)
+            media = draft.final_values.get("media", "both")
+            services = (
+                ("overseerr",)
+                if (store.get("requests.target") or "arr") == "overseerr"
+                else tuple(
+                    service for service, kind in (("radarr", "movie"), ("sonarr", "show")) if media in (kind, "both")
                 )
-                capabilities.update(paid_capabilities)
-            request_auto_send = final_values.get("req_auto_send")
-            auto_send = bool(store.get("requests.auto_send")) if request_auto_send is None else request_auto_send
-            if affects_recurrence and bool(store.get("requests.enabled")) and auto_send:
-                capabilities.add(Capability.REQUESTS_SEND.value)
-                target = store.get("requests.target") or "arr"
-                media = final_values.get("media", "both")
-                services = (
-                    ("overseerr",)
-                    if target == "overseerr"
-                    else tuple(
-                        service
-                        for service, kind in (("radarr", "movie"), ("sonarr", "show"))
-                        if media in (kind, "both")
-                    )
-                )
-                destinations.update(
-                    str(store.get(f"requests.{service}.url")).rstrip("/")
-                    for service in services
-                    if store.get(f"requests.{service}.url")
-                )
-            destination_ids = tuple(sorted(destinations))
+            )
+            destinations.update(
+                str(store.get(f"requests.{service}.url")).rstrip("/")
+                for service in services
+                if store.get(f"requests.{service}.url")
+            )
+        return capabilities, tuple(sorted(destinations))
 
-        effects = (convergence_effect(steps, domain="rows", effect_key=f"row-{body.action}-{row_id}"),) if steps else ()
+    def _plan(self, session, body: RowIntent, draft: _RowDraft, dependencies: dict) -> DomainPlan:
+        library_keys = draft.library_keys
+        future_libraries = not library_keys
+        dynamic_libraries = future_libraries
+        if draft.previous_library_keys is not None:
+            # Narrowing can remove delivered collections in the old scope. The
+            # authority footprint covers both sides, including an old all-library scope.
+            library_keys = tuple(sorted(set(draft.previous_library_keys) | set(library_keys)))
+            dynamic_libraries = dynamic_libraries or not draft.previous_library_keys
+
+        spend_capabilities, destination_ids = self._recurring_spend(session, body, draft)
+        capabilities = draft.capabilities | spend_capabilities
+        paid = {Capability.AI_GENERATE.value, Capability.REQUESTS_SEND.value} & capabilities
+        effects = (
+            (convergence_effect(draft.steps, domain="rows", effect_key=f"row-{body.action}-{draft.row_id}"),)
+            if draft.steps
+            else ()
+        )
         return DomainPlan(
-            normalized_intent=normalized,
+            normalized_intent=draft.normalized,
             dependencies=dependencies,
             requirements=AccessRequirements(
                 capabilities=tuple(sorted(capabilities)),
-                row_ids=row_ids,
-                person_ids=audience_ids,
+                row_ids=(draft.row_id,) if draft.row_id else (),
+                person_ids=draft.audience_ids,
                 library_keys=library_keys,
                 destination_ids=destination_ids,
-                dynamic_rows=dynamic_rows,
-                dynamic_audience=audience_kind == "everyone",
+                dynamic_audience=draft.audience_kind == "everyone",
                 dynamic_libraries=dynamic_libraries,
                 batch_size=1,
-                work_units=max(1, len(audience_ids)) * max(1, len(library_keys)),
-                requires_approval=bool({Capability.AI_GENERATE.value, Capability.REQUESTS_SEND.value} & capabilities),
+                work_units=max(1, len(draft.audience_ids)) * max(1, len(library_keys)),
+                requires_approval=bool(paid),
             ),
             effects=effects,
             summary={
-                "description": description,
-                "configuration_diff": diff,
+                "description": draft.description,
+                "configuration_diff": draft.diff,
                 "future_scope": {
-                    "includes_future_people": audience_kind == "everyone",
+                    "includes_future_people": draft.audience_kind == "everyone",
                     "includes_future_libraries": future_libraries,
-                    "recurring_schedule": normalized.get("values", {}).get("schedule"),
+                    "recurring_schedule": draft.normalized.get("values", {}).get("schedule"),
                 },
                 "future_effects": {
-                    "plex_delivery": body.action != "delete" and active,
+                    "plex_delivery": draft.active,
                     "provider_generation": Capability.AI_GENERATE.value in capabilities,
                     "request_sends": Capability.REQUESTS_SEND.value in capabilities,
                     "destinations": list(destination_ids),
                     "budget_notice": (
                         "Recurring provider and acquisition work is not capped by the one-operation generation quota; "
                         "this recurring automation change needs exact browser approval."
-                        if {Capability.AI_GENERATE.value, Capability.REQUESTS_SEND.value} & capabilities
+                        if paid
                         else None
                     ),
                 },
