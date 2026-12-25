@@ -163,31 +163,17 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
     # (it walks every item in every library, ~thousands of PMS reads). Narrate it so the activity log
     # doesn't look frozen while it runs.
     _emit(ctx, "Shortlist", "preparing", {})
-    sections = ctx.plex.sections()
-    seed_index, library_index = build_indexes(ctx, users, sections)
-    owner_in_run = any(user.user_type is UserType.OWNER for user in users)
-    if owner_in_run:
-        ctx.discover_watched = read_discover_watched(ctx, sections)
-        logger.info(
-            "Discover watch state: checked {}, answered {}, matched {}, watched {}",
-            ctx.discover_watched.checked,
-            ctx.discover_watched.answered,
-            ctx.discover_watched.matched,
-            len(ctx.discover_watched.movies) + len(ctx.discover_watched.shows),
-        )
-    else:
-        ctx.discover_watched = DiscoverWatched()
-    # What the delivery libraries now hold — so the server can drop inbox candidates that have since
-    # arrived on the server (grabbed elsewhere) instead of leaving them to linger forever.
-    report.library_present = {(tmdb_id, media_type) for media_type, idx in library_index.items() for tmdb_id in idx}
 
-    # BEFORE ANY USER WORK: delete every row on the server that Plex cannot hide. Fail closed.
+    # The library list is the one read ahead of the sweep, which needs it too.
+    sections = ctx.plex.sections()
+    # BEFORE ANY USER WORK, and before the slow reads below that can fail: delete every row on the server that
+    # Plex cannot hide. Fail closed.
     if not _sweep_phase(ctx, report):
         return report
+    seed_index, library_index, owned_at_start = _read_server(ctx, users, sections, report)
 
-    # Preload label casing + collection ids from the PMS — the source of truth survives
-    # restarts and covers users whose delivery fails this run.
-    owned_at_start = ctx.plex.owned_collections(LABEL_PREFIX)
+    # Label casing + collection ids from the PMS — the source of truth survives restarts and covers users whose
+    # delivery fails this run.
     stored_labels = {slug: row.label for slug, row in owned_at_start.items()}
     # A privacy sync (no users) claims nothing and writes no labels: claiming creates a code, and the backfill
     # and the trim write labels and filters.
@@ -473,7 +459,7 @@ def build_indexes(
     ctx.delivery_sections = [section for section in sections if str(section.key) in wanted_keys]
     # Only when there is someone to recommend to. The indexes are read only inside _run_user, so with
     # no users they are thousands of PMS reads thrown away, in front of the sweep, on the one path (a
-    # closed gate) where the sweep is the entire point and must not be preceded by anything that can fail.
+    # closed gate) where the sweep and merge are the entire point.
     index_sections = ctx.delivery_sections if users else []
     # Only tally genres when something will actually read them. An owner who has never turned
     # genre avoidance on pays nothing — not even the dict churn.
@@ -682,6 +668,29 @@ def _load_watchlist_ledger(ctx: EngineContext, users: list[UserProfile]) -> None
     ctx.watchlist_ledger = ledger
 
 
+def _read_server(
+    ctx: EngineContext, users: list[UserProfile], sections: list, report: RunReport
+) -> tuple[dict[int, int], dict[MediaType, dict[int, int]], dict[str, OwnedRow]]:
+    """The reads a run needs before it can build: the library indexes, Discover, and the rows already on the server."""
+    seed_index, library_index = build_indexes(ctx, users, sections)
+    owner_in_run = any(user.user_type is UserType.OWNER for user in users)
+    if owner_in_run:
+        ctx.discover_watched = read_discover_watched(ctx, sections)
+        logger.info(
+            "Discover watch state: checked {}, answered {}, matched {}, watched {}",
+            ctx.discover_watched.checked,
+            ctx.discover_watched.answered,
+            ctx.discover_watched.matched,
+            len(ctx.discover_watched.movies) + len(ctx.discover_watched.shows),
+        )
+    else:
+        ctx.discover_watched = DiscoverWatched()
+    # What the delivery libraries now hold — so the server can drop inbox candidates that have since
+    # arrived on the server (grabbed elsewhere) instead of leaving them to linger forever.
+    report.library_present = {(tmdb_id, media_type) for media_type, idx in library_index.items() for tmdb_id in idx}
+    return seed_index, library_index, ctx.plex.owned_collections(LABEL_PREFIX)
+
+
 def _sweep(ctx: EngineContext, deleted: dict[str, list[str]]) -> None:
     """One `sweep_broken_rows` pass over the whole server, recording every deletion in `deleted`."""
     # The accumulator is filled as the walk goes, so rows deleted before any mid-walk failure
@@ -706,7 +715,8 @@ def _sweep_phase(ctx: EngineContext, report: RunReport) -> bool:
     — turn a live leak into a permanent one, silently, with every run reporting green.
 
     It also runs before anything that can fail. TMDB rate-limits, Tautulli disappears, the PMS
-    times out; none of that may leave a row visible to everyone for another night.
+    times out; none of that may leave a row visible to everyone for another night. So it runs ahead of the
+    library indexes and the Discover read.
     """
     try:
         _sweep(ctx, report.swept_rows)
