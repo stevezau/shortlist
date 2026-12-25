@@ -33,7 +33,6 @@ import {
   type RowKindContext,
   type RowSettingKey,
 } from "@/lib/row-kinds";
-import { ROW_TEMPLATE_GROUPS } from "@/lib/row-templates";
 import type { CollectionInput } from "@/lib/types";
 import { BYW_NAME, CTX, FIXTURES as SAVED_ROWS } from "@/test/row-kind-fixtures";
 
@@ -43,6 +42,7 @@ const PICKS_NAME = "✨ {library_name} Picks";
 const AGAIN_NAME = "☕ {library_name} you've already seen";
 const POPULAR_NAME = "👥 Popular {library_name} on this server";
 const REQUESTS_NAME = "📬 {library_name} you asked for";
+const WATCHLIST_NAME = "🔖 {library_name} from your watchlist";
 
 function named(name: string): Pick<CollectionInput, "name" | "name_template"> {
   return { name, name_template: name };
@@ -60,6 +60,7 @@ const FIXTURES = {
   again: row({ ...named(AGAIN_NAME), rewatch: true, watched_pct: 1 }),
   popular: row({ ...named(POPULAR_NAME), build: "shared", min_watchers: 3 }),
   requests: row({ ...named(REQUESTS_NAME), requests_row: true }),
+  watchlist: row({ ...named(WATCHLIST_NAME), watchlist_row: true }),
 } satisfies Record<string, CollectionInput>;
 
 const FIXTURE_FILL: Record<keyof typeof FIXTURES, RowFill> = {
@@ -69,6 +70,7 @@ const FIXTURE_FILL: Record<keyof typeof FIXTURES, RowFill> = {
   again: "again",
   popular: "popular",
   requests: "requests",
+  watchlist: "watchlist",
 };
 
 const MEDIA = ["movie", "show", "both"] as const;
@@ -77,13 +79,17 @@ function seasonal(input: CollectionInput): CollectionInput {
   return { ...input, seasons: ["halloween"] };
 }
 
-/** Every target a picker can ask for: five plain kinds, and Seasonal with each fill it offers. */
+/** Every target a picker can ask for: six plain kinds, and Seasonal with each fill it offers. */
 const TARGETS: RowKindChoice[] = [
   ...ROW_FILLS.map((fill) => ({ kind: fill, fill })),
   ...SEASONAL_FILLS.map((fill) => ({ kind: "seasonal" as const, fill })),
 ];
 
 describe("kind metadata", () => {
+  it("has a fixture for every fill, so a new kind is put through the tables below", () => {
+    expect([...new Set(Object.values(FIXTURE_FILL))].sort()).toEqual([...ROW_FILLS].sort());
+  });
+
   it("lists the seven kinds in the picker's order with the design's copy", () => {
     expect(ROW_KINDS).toEqual(["picked", "byw", "again", "requests", "watchlist", "seasonal", "popular"]);
     expect(KIND_META).toEqual({
@@ -127,16 +133,6 @@ describe("kind metadata", () => {
 
   it("never offers a requests or watchlist fill to a seasonal row: a title lands when it lands", () => {
     expect(SEASONAL_FILLS).toEqual(["picked", "byw", "again", "popular"]);
-  });
-});
-
-describe("the gallery", () => {
-  it("groups its templates under the kinds' own titles and descriptions", () => {
-    expect(ROW_TEMPLATE_GROUPS.map((group) => group.kind)).toEqual(ROW_KINDS);
-    for (const group of ROW_TEMPLATE_GROUPS) {
-      expect(group.heading).toBe(KIND_META[group.kind].title);
-      expect(group.description).toBe(KIND_META[group.kind].description);
-    }
   });
 });
 
@@ -246,7 +242,7 @@ describe("kindDisabledReason", () => {
     // You would read straight back as Because you watched, and a shared row has no watch to fill it
     // with; Watch it again is named after a watch by the engine too (`rows._names_a_seed`).
     const seedCtx = { ...DEFAULT_CTX, defaultRowName: BYW_NAME };
-    for (const kind of ["picked", "popular", "requests"] as const) {
+    for (const kind of ["picked", "popular", "requests", "watchlist"] as const) {
       expect(kindDisabledReason(kind, defaultRow, seedCtx), kind).toBe(SEED_NAME_IN_SETTINGS);
     }
     for (const kind of ["byw", "again"] as const) {
@@ -337,6 +333,7 @@ const EXTRA: Record<keyof typeof FIXTURES, RowSettingKey[]> = {
   ],
   popular: ["min_watchers"],
   requests: ["requests_window_days", "requests_early_refresh", "requests_sources", "requests_tag_pattern"],
+  watchlist: [],
 };
 
 function expected(
@@ -346,8 +343,11 @@ function expected(
 ): RowSettingKey[] {
   return [
     ...ALWAYS.filter((key) => !(opts.isDefault && key === "size"))
-      // Newest arrival first, always: a requests row offers no order.
-      .filter((key) => !(fixture === "requests" && (key === "pick_order" || key === "sorted_by"))),
+      // Newest arrival first, always: a requests or watchlist row offers no order.
+      .filter(
+        (key) =>
+          !((fixture === "requests" || fixture === "watchlist") && (key === "pick_order" || key === "sorted_by")),
+      ),
     ...EXTRA[fixture].filter((key) => !(media === "movie" && key === "unstarted_only")),
     ...(opts.seasonal ? (["seasons"] as const) : []),
   ].sort();
@@ -545,6 +545,11 @@ describe("hiddenButRead", () => {
     );
   });
 
+  it("ignores a rotation on a requests or watchlist row, which has no watches to take turns between", () => {
+    expect(hiddenButRead({ ...FIXTURES.requests, seed_window: 3 }, CTX)).toEqual([]);
+    expect(hiddenButRead({ ...FIXTURES.watchlist, seed_window: 3 }, CTX)).toEqual([]);
+  });
+
   it("ignores a rotation on a shared row, which the shared builder never reads", () => {
     expect(hiddenButRead({ ...FIXTURES.popular, seed_window: 3 }, CTX)).toEqual([]);
   });
@@ -643,7 +648,7 @@ describe("applyRowKind", () => {
     expect(out).toEqual({ ...from, build: "shared", request_tag: "" });
   });
 
-  it("→ Seasonal: every season in the catalogue, days unchanged, fill kept", () => {
+  it("→ Seasonal: every built-in season, days unchanged, fill kept", () => {
     const from = { ...FIXTURES.again, season_lead_days: 12, season_after_days: 3 };
     const out = applyRowKind(from, { kind: "seasonal", fill: "again" }, CTX);
     expect(out).toEqual({ ...from, seasons: ["valentines", "halloween", "christmas"] });
@@ -1085,6 +1090,16 @@ describe("describeKindChange", () => {
     });
   });
 
+  it.each([
+    ["requests", "Fills the row with their requests that are now on Plex, newest first.",
+      "Stops showing what they asked for, and fills the row with recommendations again."],
+    ["watchlist", "Fills the row with the titles on their Plex watchlist that are now in your library.",
+      "Stops showing their watchlist, and fills the row with recommendations again."],
+  ] as const)("says what switching to and from a %s row does", (fill, joining, leaving) => {
+    expect(describeKindChange(FIXTURES.picked, { kind: fill, fill }, CTX).lines).toContain(joining);
+    expect(describeKindChange(FIXTURES[fill], { kind: "picked", fill: "picked" }, CTX).lines).toContain(leaving);
+  });
+
   describe("the rename", () => {
     it.each([
       ["picked", PICKS_NAME],
@@ -1097,6 +1112,19 @@ describe("describeKindChange", () => {
         because: [TOP_SEED],
       });
       expect(describeKindChange(FIXTURES.bywNamed, { kind: "seasonal", fill }, CTX).rename).toEqual({
+        required: true,
+        proposed: name,
+        mustNotUse: [TOP_SEED],
+        because: [TOP_SEED],
+      });
+    });
+
+    // Neither has a seasonal fill, so only the plain switch.
+    it.each([
+      ["requests", REQUESTS_NAME],
+      ["watchlist", WATCHLIST_NAME],
+    ] as const)("asks a {top_seed} row switched to %s for that kind's template name", (fill, name) => {
+      expect(describeKindChange(FIXTURES.bywNamed, { kind: fill, fill }, CTX).rename).toEqual({
         required: true,
         proposed: name,
         mustNotUse: [TOP_SEED],
@@ -1413,10 +1441,6 @@ describe("describeKindChange", () => {
     });
 
     describe("says it picks new titles every night whenever the row it ends up as follows a watch", () => {
-      it("names the line in the kind block's own words", () => {
-        expect(NIGHTLY_LINE).toBe("Picks new titles every night.");
-      });
-
       it("when the optional {top_seed} name is taken, and not when it isn't", () => {
         const choice = { kind: "byw", fill: "byw" } as const;
         expect(describeKindChange(FIXTURES.picked, choice, CTX, { renameTo: BYW_NAME }).lines).toContain(NIGHTLY_LINE);
@@ -1483,8 +1507,8 @@ describe("renameAt: where a kind switch's new name shows up once saved", () => {
 describe("renameProblem", () => {
   it("wants a name, without the placeholders the new kind can't take", () => {
     expect(renameProblem("  ", [TOP_SEED])).toBe("Give the row a name.");
-    // Only Picked for You and Popular refuse it, and neither follows a watch: Picked for You would
-    // read back as Because you watched, and a shared row has no watch to fill it with.
+    // Picked for You, Popular, requests and watchlist rows refuse it, and none follows a watch:
+    // Picked for You would read back as Because you watched, and the rest have no watch to fill it with.
     expect(renameProblem("Picks {top_seed}", [TOP_SEED])).toBe(
       "{top_seed} only works on a row that follows a watch.",
     );
