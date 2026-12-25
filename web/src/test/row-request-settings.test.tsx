@@ -62,6 +62,7 @@ function renderSection(
     media = "both",
     audienceSize = null,
     libraries = null,
+    settings = SETTINGS,
   }: {
     requestsEnabled?: boolean;
     target?: "arr" | "overseerr";
@@ -70,6 +71,7 @@ function renderSection(
     media?: "movie" | "show" | "both";
     audienceSize?: number | null;
     libraries?: PlexLibrary[] | null;
+    settings?: Settings;
   } = {},
 ) {
   const set = vi.fn();
@@ -78,7 +80,7 @@ function renderSection(
       <RowRequestSettings
         input={{ ...INHERITS, ...input }}
         set={set}
-        settings={SETTINGS}
+        settings={settings}
         requestsEnabled={requestsEnabled}
         target={target}
         radarrReady={radarrReady}
@@ -179,7 +181,10 @@ describe("RowRequestSettings", () => {
   });
 
   it("a row can opt IN to tag-by-person while the global is off", async () => {
-    const set = renderSection({ req_auto_user_tag: false });
+    const set = renderSection(
+      { req_auto_user_tag: false },
+      { settings: { ...SETTINGS, "requests.auto_user_tag": false } as Settings },
+    );
     await userEvent.click(
       screen.getByLabelText("Tag this row's requests by person"),
     );
@@ -217,7 +222,7 @@ describe("RowRequestSettings", () => {
     });
   });
 
-  it("offers the seasons override on the Overseerr route too, but not on a movie-only row", () => {
+  it("offers the seasons override on the Overseerr route too", () => {
     renderSection({}, { target: "overseerr" });
     expect(
       screen.getByLabelText(overrideName(/how much of a show/)),
@@ -232,9 +237,17 @@ describe("RowRequestSettings", () => {
   });
 
   it("names the global start and count while inheriting", () => {
-    // SETTINGS has no season count, so it reads as the 1 first/last always meant.
-    renderSection();
-    expect(screen.getByText(/Every season/)).toBeInTheDocument();
+    renderSection(
+      {},
+      {
+        settings: {
+          ...SETTINGS,
+          "requests.sonarr.monitor": "firstSeason",
+          "requests.season_count": 2,
+        } as Settings,
+      },
+    );
+    expect(screen.getByText(/First seasons · 2/)).toBeInTheDocument();
   });
 
   it("returning to the global clears both the mode and the count", async () => {
@@ -263,12 +276,6 @@ describe("RowRequestSettings", () => {
     });
   });
 
-  it("warns when requests are switched off entirely", () => {
-    // Otherwise the whole section reads as live configuration that does nothing.
-    renderSection({}, { requestsEnabled: false });
-    expect(screen.getByText(/Requests are turned off/)).toBeInTheDocument();
-  });
-
   it("shows only that note when requests are off, and keeps every stored value", () => {
     // Fields that cannot take effect promise a behaviour; hiding them never clears what they hold.
     const set = renderSection(
@@ -279,7 +286,8 @@ describe("RowRequestSettings", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("spinbutton")).toBeNull();
     expect(screen.queryByText("How many this row may ask for")).toBeNull();
-    expect(screen.getByRole("link", { name: /Settings.*Requests/ })).toBeInTheDocument();
+    expect(screen.getByText(/Requests are turned off/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Settings.*Requests/ })).toHaveAttribute("href", "/settings#requests");
     expect(set).not.toHaveBeenCalled();
   });
 
@@ -443,15 +451,6 @@ describe("RowRequestSettings", () => {
     });
   });
 
-  describe("linking to Settings when requests are off", () => {
-    it("links the off-note to Settings › Requests", () => {
-      renderSection({}, { requestsEnabled: false });
-      expect(
-        screen.getByRole("link", { name: /Settings.*Requests/ }),
-      ).toHaveAttribute("href", "/settings#requests");
-    });
-  });
-
   describe("visibility by target, readiness and media", () => {
     it("hides Radarr, Sonarr and the tag switch entirely when the target is Overseerr", () => {
       renderSection(
@@ -575,7 +574,7 @@ describe("RowRequestSettings", () => {
       expect(sonarrShown()).toBe(true);
     });
 
-    it("writes the skipped key when a library is turned off, and null when it is turned back on", async () => {
+    it("writes the skipped key when a library is turned off", async () => {
       const user = userEvent.setup();
       const set = renderSection({}, { libraries: [MOVIES, SHOWS] });
       await user.click(screen.getByRole("switch", { name: /TV Shows/ }));
