@@ -1541,6 +1541,7 @@ class TestSyncWatched:
                     )
                 ],
                 covers_window=True,
+                dropped_keys=frozenset(),
             )
 
         plex.watched_titles.side_effect = read

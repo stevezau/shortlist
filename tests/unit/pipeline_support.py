@@ -50,7 +50,7 @@ def label_collections(ctx: EngineContext) -> None:
     privacy sync — which enumerate a person's rows by label — find the rows a run creates."""
     by_label: dict[str, object] = {}
 
-    def stored_label(collection, label, *, extra=None):
+    def stored_label(collection, label, *, extra=None, required=()):
         by_label[label.lower()] = collection
         if extra is not None:
             # The constant label goes on in the same write on a new row; dropping it would show fewer
@@ -121,7 +121,9 @@ def ctx(engine_config: EngineConfig, mock_plextv, mock_tmdb, mock_curator) -> En
     plex.find_owned_collections.return_value = []  # delivery finds by title; promotion enumerates rows
     # `extra` is the constant `shortlist` label, which now rides along in the SAME write on a
     # newly created row (one PUT instead of two).
-    plex.stored_label.side_effect = lambda collection, label, *, extra=None: label.replace("shortlist", "Shortlist", 1)
+    plex.stored_label.side_effect = lambda collection, label, *, extra=None, required=(): label.replace(
+        "shortlist", "Shortlist", 1
+    )
     # (items, missing) — the real client reports what Plex no longer has, because a partial batch
     # omits dead keys silently and delivery must not claim it delivered them.
     plex.fetch_items.side_effect = lambda keys: ([fake_media_item(k, f"item{k}") for k in keys], [])

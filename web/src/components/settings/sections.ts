@@ -22,8 +22,9 @@ export const DEFAULTS_SECTIONS = [
 
 /**
  * Where a known anchor lives now, for the addresses that were in use before Settings was split
- * into tabs. They are in bookmarks, the docs, other screens' links (`/settings#defaults` from a
- * row's "Global row defaults"), and the `action_url` of notifications already stored.
+ * into tabs. They are in bookmarks, the docs, webhook messages already sent, and other screens'
+ * links (`/settings#defaults` from a row's "Global row defaults"). The server's notifications
+ * write this form too (`/settings#pause-all`).
  *
  * An id renamed by the split maps to its new one (`recommendations` was the "Finding titles"
  * section, which is now Title sources + Refresh & variety); every other entry keeps its id.

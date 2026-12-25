@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import ConfigDict, Field
 from sqlalchemy.orm import Session
 
+from shortlist.engine.curator import provider_configured
 from shortlist.engine.models import MediaType
 from shortlist.server.api.offload import off_loop
 from shortlist.server.auth import require_owner
@@ -25,7 +26,6 @@ from shortlist.server.services.library_index import library_index
 from shortlist.server.services.theme_author import (
     BUILD_SYSTEM_GUIDANCE,
     BUILD_SYSTEM_MECHANICS,
-    NO_PROVIDERS,
     PREVIEW_MAX_DETAILS,
     ThemeAuthorError,
     author_theme,
@@ -140,7 +140,7 @@ async def capabilities(request: Request) -> dict:
     state = request.app.state
     with state.sessions() as session:
         provider = _provider(SettingsStore(session, state.secrets))
-    return {"ai": provider not in NO_PROVIDERS}
+    return {"ai": provider_configured(provider)}
 
 
 @router.get("/prompts", response_model=PromptsOut)

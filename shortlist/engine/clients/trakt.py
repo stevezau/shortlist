@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import json
 
+import httpx
 from loguru import logger
 
+from shortlist.engine.breaker import TRIP_AFTER, Breaker
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.tmdb import Cache, NullCache
 from shortlist.engine.models import MediaType
@@ -21,6 +23,11 @@ CACHE_TTL_S = 7 * 24 * 3600  # a seed's related graph moves slowly — cache it 
 
 class TraktError(RuntimeError):
     """A Trakt call failed (connection, auth, or bad response). Never carries the client id."""
+
+    def __init__(self, message: str, *, refused: bool = False, answered: bool = False):
+        super().__init__(message)
+        self.refused = refused  # the key or subscription was turned away: asking again cannot help
+        self.answered = answered  # Trakt is up and answered about this one title
 
 
 class TraktClient:
@@ -35,14 +42,44 @@ class TraktClient:
         self._client_id = client_id
         self._cache = cache or NullCache()
         self._timeout = timeout
+        # Once open the client stops calling Trakt for the rest of its life, which is one run: without it every
+        # person waits out the retries of the same outage again.
+        self._breaker = Breaker()
+        self._gave_up = ""  # why the breaker opened
 
     def _headers(self) -> dict[str, str]:
         return {"Content-Type": "application/json", "trakt-api-version": "2", "trakt-api-key": self._client_id}
 
     def _get(self, path: str) -> object:
-        r = http_retry.get_reply(
-            f"{TRAKT_API}{path}", app="Trakt", error=TraktError, headers=self._headers(), timeout=self._timeout
-        )
+        """One read. Raises TraktError, at once and without a request when Trakt has been given up on."""
+        if self._breaker.open:
+            raise TraktError(f"Trakt is not being asked again this run. {self._gave_up}")
+        try:
+            r = http_retry.get_reply(
+                f"{TRAKT_API}{path}", app="Trakt", error=TraktError, headers=self._headers(), timeout=self._timeout
+            )
+            data = self._read(r, path)
+        except TraktError as e:
+            self._failed(e)
+            raise
+        self._breaker.succeeded()
+        return data
+
+    def _failed(self, error: TraktError) -> None:
+        """Count a failed read, saying once when Trakt is given up on."""
+        if error.refused:
+            opened = self._breaker.trip()
+        elif error.answered:
+            self._breaker.succeeded()
+            return
+        else:
+            opened = self._breaker.failed()
+        if opened:
+            self._gave_up = str(error)
+            after = "" if error.refused else f" after {TRIP_AFTER} failures in a row"
+            logger.warning("Giving up on Trakt for the rest of this run{}: {}", after, error)
+
+    def _read(self, r: httpx.Response, path: str) -> object:
         if r.status_code == 426:
             # Trakt's own "you are not a VIP" signal — its docs define 426 as exactly that
             # (docs.trakt.tv/docs/vip-methods). This is the ONLY authoritative VIP answer available
@@ -50,7 +87,8 @@ class TraktClient:
             # token, and Shortlist is deliberately client-id-only, so it cannot be asked.
             raise TraktError(
                 "Trakt says this needs a paid VIP subscription (HTTP 426). Renew Trakt VIP, or "
-                "switch the Trakt source off under Finding titles."
+                "switch the Trakt source off under Finding titles.",
+                refused=True,
             )
         if r.status_code in (401, 403):
             # Trakt made API keys VIP-only, and a lapsed subscription takes an existing key with it —
@@ -58,10 +96,12 @@ class TraktClient:
             # alone sent someone checking a key that was fine.
             raise TraktError(
                 "Trakt rejected the API key. Creating a Trakt API key now needs a paid VIP "
-                "subscription, so check yours is still active, or switch the Trakt source off under Finding titles."
+                "subscription, so check yours is still active, or switch the Trakt source off under Finding titles.",
+                refused=True,
             )
         if r.status_code != 200:
-            raise TraktError(f"Trakt GET {path} returned HTTP {r.status_code}")
+            # A 404 is Trakt answering about one title, not Trakt being down.
+            raise TraktError(f"Trakt GET {path} returned HTTP {r.status_code}", answered=r.status_code == 404)
         return http_retry.json_body(r, app="Trakt", error=TraktError)
 
     def ping(self) -> str:

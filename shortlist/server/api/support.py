@@ -42,7 +42,8 @@ from sqlalchemy.orm import defer
 import shortlist
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.plex_pms import watched_page_request
-from shortlist.engine.models import SHARED_LABEL_PREFIX, EngineConfig, RowSpec
+from shortlist.engine.curator import make_curator, provider_configured
+from shortlist.engine.models import EngineConfig, RowSpec, is_shared_label
 from shortlist.engine.rows import effective_idle_hold_days, effective_refresh_days, follows_a_watch
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.api.offload import MAX_SEARCH_CHARS
@@ -64,7 +65,7 @@ from shortlist.server.db.models import (
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import plex_reachability, privacy_status
 from shortlist.server.services.audit import actor_of, add_audit
-from shortlist.server.services.context_builder import BUILT_FOR
+from shortlist.server.services.context_builder import BUILT_FOR, curator_kwargs
 from shortlist.server.services.redaction import known_identifiers, redact_all
 from shortlist.server.services.run_persistence import live_pick_ids
 from shortlist.server.settings_store import SettingsStore
@@ -697,13 +698,16 @@ def _probe_tokens(session) -> tuple[bool, str]:
 
 def _probe_tmdb(store: SettingsStore) -> tuple[bool, str]:
     """Ask TMDB whether the saved key works: a revoked key looks the same as a good one in the settings."""
-    from shortlist.engine.clients.tmdb import TmdbClient
+    from shortlist.engine.clients.tmdb import TmdbClient, TmdbError
 
     key = store.get("tmdb.apikey")
     if not key:
         return False, "not set"
-    ok = TmdbClient(key, timeout=_PROBE_TIMEOUT_S).ping()
-    return ok, "key works" if ok else "TMDB rejected the key"
+    try:
+        TmdbClient(key, timeout=_PROBE_TIMEOUT_S).ping()
+    except TmdbError as e:
+        return False, str(e)  # written for the owner, and never carries the key
+    return True, "key works"
 
 
 #: Providers that run on the owner's own server, where an API key is optional.
@@ -713,10 +717,16 @@ _KEYLESS_PROVIDERS = frozenset({"openai_compatible", "ollama"})
 def _probe_curator(store: SettingsStore) -> tuple[bool, str]:
     """AI is optional, so no provider is healthy. A hosted provider with no saved key cannot be called."""
     provider = str(store.get("curator.provider") or "none")
-    if provider == "none":
+    if not provider_configured(provider):
         return True, "built-in picker, no AI"
     if provider not in _KEYLESS_PROVIDERS and not store.get("curator.api_key"):
         return False, f"{provider}: no API key saved"
+    try:
+        # Listing models is free and is refused for a dead key. No retries: the page waits on this.
+        make_curator(provider, **curator_kwargs(store.get), timeout=_PROBE_TIMEOUT_S, max_retries=0).list_models()
+    except Exception as e:
+        # The type only: an SDK's message can carry part of the key.
+        return False, f"{provider}: the model list could not be read ({type(e).__name__})"
     return True, provider
 
 
@@ -1931,7 +1941,7 @@ def ai_decisions(request: Request, user: str = Query(min_length=1)) -> dict:
     block.rule()
     for step, tokens in sorted(payload["by_step"].items(), key=lambda kv: -kv[1]):
         block.line(f"  {step:<26}{tokens}")
-    if provider == "none":
+    if not provider_configured(provider):
         block.line("No AI curator configured. Picks are chosen by ranking alone.")
     if payload["error"]:
         block.line(f"ERROR: {payload['error']}")
@@ -2547,13 +2557,11 @@ def surfaces(request: Request) -> dict:
             error = _fail(e)
         _audit(session, "surfaces", {"rows": len(rows)})
 
-    shared_prefix = SHARED_LABEL_PREFIX.lower()
-
     def is_someone_elses(row: dict) -> bool:
         """A per-person row belonging to anyone but the owner. A SHARED row is public and may sit on
         the owner's Home legitimately, so it is not a violation."""
         label = (row.get("label") or "").lower()
-        if owner_label is None or not label or label.startswith(shared_prefix):
+        if owner_label is None or not label or is_shared_label(label):
             return False
         return label != owner_label
 
@@ -2622,7 +2630,7 @@ def surfaces(request: Request) -> dict:
         # did read Plex, and an unlabelled collection is a finding whoever the owner is.
         error = (
             "No owner is recorded yet, so this cannot say whose row is on your Home screen. "
-            "Sync users on the Users page, then check again."
+            "Press Add people on the Users page, then check again."
         )
     return {
         "rows": rows,

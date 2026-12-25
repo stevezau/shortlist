@@ -20,6 +20,7 @@ import pytest
 from shortlist.engine.candidates import KNOWN_SOURCES as CANDIDATE_SOURCES
 from shortlist.engine.clients.mdblist import KNOWN_SOURCES as RATING_SOURCES
 from shortlist.engine.clients.search import EXA_SEARCH_TYPES
+from shortlist.engine.curator import supports_native_web_search
 from shortlist.engine.models import (
     LANGUAGE_MODES,
     MAX_MAX_SEEDS,
@@ -168,3 +169,10 @@ def test_the_spa_offers_exactly_the_engines_options(
 ) -> None:
     """A value only the SPA has is one the server refuses or ignores; one only the server has cannot be chosen."""
     assert sorted(_strings(file, ts_name, key)) == sorted(python_values)
+
+
+def test_the_web_app_lists_the_providers_the_engine_can_search_with() -> None:
+    providers = ("anthropic", "openai", "openai_compatible", "google", "ollama", "none")
+    native = {provider for provider in providers if supports_native_web_search(provider)}
+
+    assert set(_strings("lib/sources.ts", "NATIVE_WEB_SEARCH_PROVIDERS")) == native

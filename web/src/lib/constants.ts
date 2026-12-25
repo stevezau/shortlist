@@ -26,6 +26,10 @@ export const MIN_TITLE_YEAR = 1850;
 export const MAX_TITLE_YEAR = 2200;
 export const MAX_REQUESTS_PER_RUN = 100;
 
+/** The longest row name and request tag pattern the server takes (`row_editing.py`'s `max_length`). */
+export const ROW_NAME_MAX = 255;
+export const TAG_PATTERN_MAX = 128;
+
 /**
  * What the row editor seeds a row's own counts with before settings load. MUST equal
  * `recommendations.recent_count` and `recommendations.max_seeds` in settings_store.py, pinned by

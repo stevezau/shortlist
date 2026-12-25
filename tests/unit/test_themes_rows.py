@@ -84,7 +84,7 @@ def ctx(engine_config: EngineConfig, mock_plextv, mock_tmdb, mock_curator) -> En
     plex.build_library_index.return_value = {900: 999, 10: 1010, 20: 1020, 30: 1030, 31: 1031}
     plex.owned_collections.return_value = {}
     plex.find_owned_collections.return_value = []
-    plex.stored_label.side_effect = lambda collection, label, *, extra=None: label
+    plex.stored_label.side_effect = lambda collection, label, *, extra=None, required=(): label
     plex.fetch_items.side_effect = lambda keys: ([fake_media_item(k, f"item{k}") for k in keys], [])
 
     history = MagicMock()
@@ -1127,7 +1127,7 @@ class TestAnAiRowLeavesLibrariesItsThemeDropped:
         def removes_the_tv_copy(*_args, **kwargs):
             if any(section.key == "2" for section in kwargs["sections"]):
                 kwargs["removed_in"].append("2")
-            return kwargs["removed_in"]
+            return kwargs["removed_in"]  # `remove_row` hands back the list it was given
 
         with patch("shortlist.engine.rows.remove_row", side_effect=removes_the_tv_copy) as removal:
             report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
@@ -1145,6 +1145,21 @@ class TestAnAiRowLeavesLibrariesItsThemeDropped:
         person = next(u for u in report.users if u.username == "sarah")
         assert {"row_slug": "ai-twists", "library_key": "2"} in person.removed_deliveries
         assert {p.section_key for p in _picks(report, "sarah", "ai-twists")} == {"1"}
+
+    def test_the_dropped_librarys_collection_is_deleted_from_plex(self, both):
+        both.config.rows = [theme_row(media="both")]
+        both.delivered_keys[("sarah", "ai-twists", "2")] = 555
+        stale = SimpleNamespace(title="Twist endings" + row_marker(100), ratingKey=555, labels=[])
+        both.plex.find_owned_collections.side_effect = lambda section, label: (
+            [stale] if section.key == "2" and label == "shortlist_sarah" else []
+        )
+
+        report = pipeline_mod.run(both, [make_profile("sarah", account_id=100)])
+
+        both.plex.delete_owned_collection.assert_called_once_with(stale)
+        person = next(u for u in report.users if u.username == "sarah")
+        assert person.status == "ok"
+        assert {"row_slug": "ai-twists", "library_key": "2"} in person.removed_deliveries
 
     def test_a_dropped_kind_with_no_delivery_is_left_alone(self, both):
         _, removal = self._run(both, theme_row(media="both"), tv_ledger=False)

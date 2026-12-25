@@ -323,7 +323,7 @@ export function RowRequestSettings({
             to="/settings#requests"
             className="underline underline-offset-2 hover:text-foreground"
           >
-            Settings &rsaquo; Requests
+            Settings → Requests
           </Link>{" "}
           to choose what it asks for.
         </p>

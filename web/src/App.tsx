@@ -171,7 +171,7 @@ export function AppRoutes() {
         <Route path="assistant/consent" element={<AssistantConsentPage />} />
         <Route path="assistant/changes/:changeId" element={<AssistantChangePage />} />
         {/* Old addresses, redirected rather than removed: they are in bookmarks, in the docs, and in
-            the `action_url` of notifications already stored in the database. Outside the auth gate on
+            webhook messages already sent. Outside the auth gate on
             purpose — the gate applies to wherever they land. */}
         <Route path="sharing" element={<Navigate to="/privacy" replace />} />
         <Route path="jobs" element={<LegacyJobsRedirect />} />

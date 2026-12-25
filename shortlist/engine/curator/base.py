@@ -303,29 +303,36 @@ def build_web_prompt(
     a row.
 
     Args:
-        profile: The person being recommended for — used only when no seeds carry a title.
+        profile: The person being recommended for — used only when no seeds carry a title and no taste is given.
         seeds: Their weighted recent watches; the first 20 titles anchor the request.
         k: How many titles to ask for.
         year: The current year, injected into the prompt because a model cannot be trusted to know
             it. Defaults to today's. Tests pin it so the prompt is deterministic.
         guidance: The owner's guidance (#138). None or ``BUILTIN`` sends the built-in prompt.
         taste: The history text to send (#152). A wide one replaces the recent-watches list and makes the
-            built-in guidance speak of the viewing history; a recent-list one is ignored here, as the
-            seeds already are that list. None sends exactly the text sent before.
+            built-in guidance speak of the viewing history; a recent-list one is used only when no seed
+            carries a title.
 
     Returns:
         ``(system, user)`` — the system prompt carrying the rules, and the user prompt carrying the
         watch list.
     """
     liked = [getattr(s, "title", "") for s in seeds if getattr(s, "title", "")][:RECENT_TITLES_MAX]
-    if not liked:
-        liked = [w.title for w in sorted(profile.history, key=lambda w: w.watched_at, reverse=True)[:RECENT_TITLES_MAX]]
-    body = "\n".join(f"- {t}" for t in liked) or NO_HISTORY_LINE
     now = year if year is not None else datetime.now(UTC).year
     wide = taste is not None and taste.wide
     system = _web_system(_WEB, k=k, year=now, guidance=guidance, wide=wide)
-    # A recent-list taste is ignored here: the seeds above are already scoped to the row.
-    watched = taste.text if wide else f"They recently enjoyed:\n{body}"
+    if wide:
+        watched = taste.text
+    elif liked:
+        # A recent-list taste is ignored here: the seeds are already scoped to the row.
+        watched = "They recently enjoyed:\n" + "\n".join(f"- {t}" for t in liked)
+    elif taste:
+        # With no seeds, the taste is the history with the blocked and disliked titles taken out.
+        watched = taste.text
+    elif profile.history:
+        watched = taste_summary(profile)
+    else:
+        watched = f"They recently enjoyed:\n{NO_HISTORY_LINE}"
     user = f"{watched}\n\nSearch the web for what to watch next, then recommend up to {k} titles."
     # The release window repeats the built-in guidance, so it goes when an owner's text replaces that guidance.
     g = guidance or BUILTIN
@@ -547,6 +554,13 @@ def _salvage_entries(decoded: str) -> tuple[list[dict], int]:
     return entries, len(found)
 
 
+def _year(value: object) -> int | None:
+    """A release year a model gave, as a number or as a string of four digits; anything else is no year."""
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{4}", value):
+        return int(value)
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
 def try_parse_web_titles(text: str, limit: int) -> list[dict] | None:
     """`parse_web_titles`, but ``None`` means the reply was unparseable (and was logged), so a caller can
     tell that from a reply that legitimately held an empty list."""
@@ -619,8 +633,7 @@ def try_parse_web_titles(text: str, limit: int) -> list[dict] | None:
         if not title:
             continue
         media = "show" if str(item.get("media") or "").lower() in ("show", "tv", "series") else "movie"
-        year = item.get("year")
-        rec = {"title": title, "year": int(year) if isinstance(year, int) else None, "media": media}
+        rec = {"title": title, "year": _year(item.get("year")), "media": media}
         if isinstance(item.get("because"), str):
             rec["because"] = item["because"]
         out.append(rec)

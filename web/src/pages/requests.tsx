@@ -36,6 +36,7 @@ import { RequestPager } from "@/components/requests/request-pager";
 import { readPageSize, savePageSize } from "@/lib/request-page-size";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
+import { TabPanel } from "@/components/ui/tabs";
 import { settingBool, settingString } from "@/lib/format";
 import { languageName } from "@/lib/request-language";
 import {
@@ -414,12 +415,7 @@ export function RequestsPage() {
                           clearFilters();
                         }}
                       />
-                      <div
-                        role="tabpanel"
-                        id={`${tabsId}-panel`}
-                        aria-labelledby={`${tabsId}-${active}`}
-                        className="space-y-3"
-                      >
+                      <TabPanel id={tabsId} value={active} className="space-y-3">
                       {(showMediaFilter || total > 1 || filtered) && (
                         <div className="flex flex-wrap items-center gap-2">
                           {(showMediaFilter || media !== "all") && (
@@ -634,7 +630,7 @@ export function RequestsPage() {
                         setPageSizeState(size);
                       }}
                     />}
-                      </div>
+                      </TabPanel>
                     </div>
                   </div>
                 );

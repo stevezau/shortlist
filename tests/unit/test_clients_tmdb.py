@@ -8,12 +8,14 @@ import httpx
 import pytest
 import respx
 
+from shortlist.engine.breaker import TRIP_AFTER
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.tautulli import TautulliClient
-from shortlist.engine.clients.tmdb import TmdbClient
+from shortlist.engine.clients.tmdb import TmdbClient, TmdbError, release_year
 from shortlist.engine.clients.trakt import TraktClient, TraktError
 from shortlist.engine.models import MediaType
 from tests.unit.clients_support import FIXTURES
+from tests.unit.log_support import captured_logs
 
 
 class _MemoryCache:
@@ -448,6 +450,48 @@ class TestTmdbClient:
         assert TmdbClient("k").list_item(999999, MediaType.MOVIE) is None
 
     @respx.mock
+    def test_ping_says_the_key_works(self):
+        respx.get("https://api.themoviedb.org/3/configuration").mock(
+            return_value=httpx.Response(200, json={"images": {}})
+        )
+        assert TmdbClient("k").ping() == "TMDB key works"
+
+    @respx.mock
+    def test_a_refused_key_is_named_as_the_key(self):
+        respx.get("https://api.themoviedb.org/3/configuration").mock(return_value=httpx.Response(401))
+        with pytest.raises(TmdbError, match=r"^TMDB rejected the API key$"):
+            TmdbClient("secret-key").ping()
+
+    @respx.mock
+    def test_ping_fails_when_the_address_has_no_configuration(self):
+        respx.get("https://api.themoviedb.org/3/configuration").mock(return_value=httpx.Response(404))
+        with pytest.raises(TmdbError, match="returned nothing"):
+            TmdbClient("k").ping()
+
+    @respx.mock
+    def test_matching_tags_makes_no_count_reads(self):
+        respx.get("https://api.themoviedb.org/3/search/keyword").mock(
+            return_value=httpx.Response(200, json={"results": [{"id": 4543, "name": "thanksgiving"}]})
+        )
+        counts = respx.get("https://api.themoviedb.org/3/discover/movie")
+
+        assert TmdbClient("k").match_keywords("thanksgiving") == [{"id": 4543, "name": "thanksgiving"}]
+        assert not counts.called
+
+    @pytest.mark.parametrize(
+        "item,year",
+        [
+            ({"release_date": "2021-10-22"}, 2021),
+            ({"release_date": "", "first_air_date": "2011-04-17"}, 2011),
+            ({"release_date": "soon"}, None),
+            ({"release_date": "202"}, None),
+            ({}, None),
+        ],
+    )
+    def test_release_year(self, item, year):
+        assert release_year(item) == year
+
+    @respx.mock
     def test_search_keywords_counts_each_tags_films_from_discover(self):
         """The editor shows how many films each tag holds; page 1 of discover carries ``total_results``. The
         keyword search answers what TMDB really answered (`tmdb_search_keyword.json`, rule 11); the counts are
@@ -678,3 +722,41 @@ class TestTraktClient:
         with pytest.raises(TraktError):
             TraktClient("cid", cache=cache).related(550, MediaType.MOVIE)
         assert cache.store == {}
+
+    @respx.mock
+    @pytest.mark.parametrize("status", [401, 403, 426])
+    def test_a_refused_key_stops_every_later_call_without_a_request(self, status):
+        route = respx.get(url__startswith="https://api.trakt.tv/").mock(return_value=httpx.Response(status))
+        client = TraktClient("cid")
+
+        with pytest.raises(TraktError) as first:
+            client.related(550, MediaType.MOVIE)
+        with pytest.raises(TraktError, match="not being asked again") as second:
+            client.related(551, MediaType.MOVIE)
+
+        assert route.call_count == 1
+        assert str(first.value) in str(second.value)
+
+    @respx.mock
+    def test_an_outage_is_given_up_on_after_five_failures_in_a_row_and_said_once(self):
+        route = respx.get(url__startswith="https://api.trakt.tv/").mock(return_value=httpx.Response(501))
+        client = TraktClient("cid")
+
+        with captured_logs("WARNING") as records:
+            for seed in range(8):
+                with pytest.raises(TraktError):
+                    client.related(seed, MediaType.MOVIE)
+
+        assert route.call_count == TRIP_AFTER
+        assert sum("Giving up on Trakt" in r["message"] for r in records) == 1
+
+    @respx.mock
+    def test_a_404_about_one_title_is_not_counted_as_an_outage(self):
+        route = respx.get(url__startswith="https://api.trakt.tv/").mock(return_value=httpx.Response(404))
+        client = TraktClient("cid")
+
+        for seed in range(TRIP_AFTER + 1):
+            with pytest.raises(TraktError, match="HTTP 404"):
+                client.related(seed, MediaType.MOVIE)
+
+        assert route.call_count == TRIP_AFTER + 1

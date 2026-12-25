@@ -1,4 +1,5 @@
 import { ExternalLink, RefreshCw } from "lucide-react";
+import { useId } from "react";
 import { Link } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
@@ -17,6 +18,8 @@ import { personName } from "@/lib/user-names";
 export function UserDetailHeader({ user }: { user: User }) {
   const patchUser = usePatchUser();
   const startRun = useStartRun();
+  const activeId = useId();
+  const pausedId = useId();
   // The same state the Users list shows. `enabled` (does this person get a Shortlist row at all) and
   // `paused` (temporarily skipped on runs) are different switches; Off makes Paused moot, so an Off
   // person never shows an "Active" control that lies.
@@ -59,24 +62,27 @@ export function UserDetailHeader({ user }: { user: User }) {
         </div>
         <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
           {!off && (
-            <label className="flex items-center gap-3 text-sm">
-              <span className="font-medium">Active</span>
-              <Switch
-                checked={!paused}
-                onCheckedChange={(active) =>
-                  patchUser.mutate({
-                    id: user.id,
-                    patch: { prefs: { paused: !active } },
-                  })
-                }
-                aria-label={`Pause or resume ${name}`}
-              />
+            <div className="flex items-center gap-3 text-sm">
+              <label className="flex items-center gap-3">
+                <span id={activeId} className="font-medium">Active</span>
+                <Switch
+                  checked={!paused}
+                  onCheckedChange={(active) =>
+                    patchUser.mutate({
+                      id: user.id,
+                      patch: { prefs: { paused: !active } },
+                    })
+                  }
+                  aria-labelledby={activeId}
+                  aria-describedby={paused ? pausedId : undefined}
+                />
+              </label>
               {paused && (
-                <span className="text-muted-foreground">
+                <span id={pausedId} className="text-muted-foreground">
                   Their rows are off Home and runs skip them until you resume.
                 </span>
               )}
-            </label>
+            </div>
           )}
           <div className="text-right">
             <Button

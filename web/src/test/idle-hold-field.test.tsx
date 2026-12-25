@@ -25,6 +25,16 @@ describe("IdleHoldField no-effect line", () => {
   });
 });
 
+describe("IdleHoldField counts of one", () => {
+  it("says day, not days", () => {
+    render(<IdleHoldField id="hold" value={1} cadence={1} onChange={() => {}} />);
+    expect(screen.getByText("The row refreshes anyway after 1 day.")).toBeInTheDocument();
+    expect(
+      screen.getByText("No effect: this row already refreshes every 1 day, before a 1-day hold can apply. Set the hold above 1 day."),
+    ).toBeInTheDocument();
+  });
+});
+
 describe("IdleHoldField typed number", () => {
   it("is committed on Enter, like the other number boxes", async () => {
     const onChange = vi.fn();

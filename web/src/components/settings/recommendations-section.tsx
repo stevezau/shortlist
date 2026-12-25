@@ -13,7 +13,7 @@ import { RecencySlider } from "@/components/settings/recency-slider";
 import { WatchedSlider } from "@/components/settings/watched-slider";
 import { SettingDisclosure } from "@/components/settings/setting-disclosure";
 import { NumberInput } from "@/components/number-input";
-import { countModified, useModifiedMarks, useReportModifiedCount } from "@/components/settings/modified-marks";
+import { countModified, useModifiedMarks } from "@/components/settings/modified-marks";
 import { ModifiedBadge, ModifiedDefault } from "@/components/settings/modified";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import {
@@ -123,7 +123,6 @@ function InlineFix({
     return (
       <InlineKeyField
         settingKey="trakt.client_id"
-        service="trakt"
         label="Trakt API key"
         placeholder="Trakt app client id"
         hint="Paste your Trakt app client ID to turn this source on."
@@ -267,7 +266,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
   });
   const mIdle = mark("recommendations.idle_hold_days", idleHoldDays, {
     fromDefault: Number,
-    label: (days) => (days === 0 ? "off" : `${days} days`),
+    label: (days) => (days === 0 ? "off" : plural(days, "day")),
     reset: setIdleHoldDays,
   });
   const mMaxSeeds = mark("recommendations.max_seeds", maxSeeds, {
@@ -323,7 +322,6 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
     label: (source) => RATING_LABELS[source],
     reset: setRatingSource,
   });
-  // Each count is shown twice, on the section's heading and in the jump list.
   const sourcesModified = countModified([mSources]);
   const refreshModified = countModified([
     mRefresh,
@@ -340,8 +338,6 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
     mColdStart,
     mRatingSource,
   ]);
-  useReportModifiedCount("sources", sourcesModified);
-  useReportModifiedCount("refresh", refreshModified);
 
   return (
     <>

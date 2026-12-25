@@ -31,6 +31,7 @@ describe("plainTestMessage", () => {
     "MdbListError: MDBList rejected the API key",
     "TraktError: Trakt refused the request (HTTP 403). API keys now need a Trakt VIP subscription.",
     "RuntimeError: TMDB rejected the key",
+    "TmdbError: TMDB rejected the API key",
     "RuntimeError: SearXNG refused the JSON format (403). Add json to search.formats and restart it.",
   ])("shows a sentence our server wrote without its class name: %s", (raw) => {
     expect(plainTestMessage(fail(raw), "Service")).toBe(raw.slice(raw.indexOf(": ") + 2));

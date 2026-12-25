@@ -2,7 +2,7 @@ import { ChevronRight } from "lucide-react";
 import { useId } from "react";
 
 import { RowSizeField } from "@/components/row-size-field";
-import { countModified, useModifiedMarks, useReportModifiedCount } from "@/components/settings/modified-marks";
+import { countModified, useModifiedMarks } from "@/components/settings/modified-marks";
 import { ModifiedBadge, ModifiedDefault } from "@/components/settings/modified";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import { SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
@@ -38,7 +38,6 @@ export function DefaultsSection({ settings }: { settings: Settings }) {
     label: (count) => `${count} titles`,
     reset: setRowSize,
   });
-  useReportModifiedCount("row-defaults", countModified([mName, mSize]));
 
   return (
     <SettingsSection

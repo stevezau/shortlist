@@ -101,7 +101,7 @@ export function SharingPage() {
 
 /**
  * Server-wide rules for who sees what. The switch saves the moment it is flipped (the same key and
- * the same save it had under Settings › Advanced), and applies on the next run.
+ * the same save it had under Settings → Advanced), and applies on the next run.
  */
 function PolicyPanel() {
   const settings = useSettings();

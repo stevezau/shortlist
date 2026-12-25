@@ -152,8 +152,11 @@ ledger's ratingKey (`delivered_key`); then `sole_row`, a count that is only safe
   schedule, so nearly every run is scoped. Deriving `sole_row` from the run's rows once rebuilt row B's collection as
   row A.
 - **Count muted rows too.** A muted row whose title cannot be rendered keeps its collection.
-- **Never remove by a title that renders to the bare default.** Muting one `{top_seed}` row deleted whichever row
+- **Never remove by a title that cannot be rendered.** Muting one `{top_seed}` row deleted whichever row
   held that name. The guard is in `remove_row`, per library.
+- **Another row's collection is never a match**, even when it wears this row's title: `_deliver_one` leaves out the
+  keys the ledger and this run give the person's other rows. A row with no collection of its own is then skipped in
+  that library, because creating a second collection under the title would share its Plex tag.
 - **A key two rows claim is dropped**, and a key this run already delivered to is withheld, because Plex reuses
   ratingKeys.
 

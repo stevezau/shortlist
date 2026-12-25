@@ -33,9 +33,7 @@ def probe_read_only_connection(service: str, get: Callable[[str], object]) -> st
     if service == "tmdb":
         from shortlist.engine.clients.tmdb import TmdbClient
 
-        if not TmdbClient(get("tmdb.apikey")).ping():
-            raise RuntimeError("TMDB rejected the key")
-        return "TMDB key works"
+        return TmdbClient(get("tmdb.apikey")).ping()
     if service in ("radarr", "sonarr"):
         from shortlist.engine.clients.arr import make_arr_client
         from shortlist.engine.models import ArrTarget

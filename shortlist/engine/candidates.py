@@ -31,6 +31,7 @@ from loguru import logger
 from shortlist.engine.breaker import TRIP_AFTER, Breaker
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.search import (
+    SearchAnswerUnreadable,
     SearchResult,
     SearchServerError,
     SearchUnavailable,
@@ -38,7 +39,7 @@ from shortlist.engine.clients.search import (
     WebSearchProvider,
     extracts_titles,
 )
-from shortlist.engine.clients.tmdb import Cache, NullCache, TmdbClient
+from shortlist.engine.clients.tmdb import Cache, NullCache, TmdbClient, release_year
 from shortlist.engine.clients.trakt import TraktClient
 from shortlist.engine.curator.base import (
     Curator,
@@ -712,13 +713,12 @@ def _dedupe_by_url(items: list[dict], seen_urls: set[str]) -> list[SearchResult]
 
 
 def _is_unusable_answer(error: Exception) -> bool:
-    """Did Exa answer 200 with a body that does not parse (a bare ``ValueError``)?
+    """Did the backend answer 200 with a body that cannot be read (only Exa says so)?
 
-    Timeouts and HTTP errors are ``httpx`` errors and do not match. SearXNG's "not SearXNG JSON"
-    ``RuntimeError`` deliberately does not match either: it means a wrong address or an expired
-    login page, a config fault the owner will fix, so it must never be remembered.
+    SearXNG's "not SearXNG JSON" ``RuntimeError`` deliberately does not match: it means a wrong address or
+    an expired login page, a config fault the owner will fix, so it must never be remembered.
     """
-    return isinstance(error, ValueError)
+    return isinstance(error, SearchAnswerUnreadable)
 
 
 def _is_no_answer(error: Exception) -> bool:
@@ -1205,9 +1205,8 @@ class _SourceGuard(LookupGuard):
 def _describe(candidate: Candidate, item: dict, genre_names: dict[int, str]) -> None:
     """Fill in a candidate from TMDB's own item for it. TMDB's genre names, year, rating and votes replace any
     another source gave: they are what exclusions, genre avoidance, a pick's reason and the request gate read."""
-    date = item.get("release_date") or item.get("first_air_date") or ""
     candidate.genres = [genre_names[g] for g in item.get("genre_ids", []) if g in genre_names]
-    candidate.year = int(date[:4]) if len(date) >= 4 and date[:4].isdigit() else candidate.year
+    candidate.year = release_year(item) or candidate.year
     candidate.rating = float(item.get("vote_average") or 0.0)
     candidate.vote_count = int(item.get("vote_count") or 0)
     candidate.poster_path = candidate.poster_path or (item.get("poster_path") or "")

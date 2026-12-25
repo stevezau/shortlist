@@ -100,8 +100,8 @@ class TagNames:
         self._tmdb = tmdb
         self.seen: dict[int, str] = {}
 
-    def search_keywords(self, query: str, limit: int = 10) -> list[dict]:
-        found = self._tmdb.search_keywords(query, limit=limit)
+    def match_keywords(self, query: str, limit: int = 10) -> list[dict]:
+        found = self._tmdb.match_keywords(query, limit=limit)
         self.seen.update({int(t["id"]): str(t["name"]) for t in found})
         return found
 
