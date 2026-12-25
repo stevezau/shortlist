@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta, tzinfo
 from functools import partial
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from sqlalchemy import event
@@ -329,14 +329,9 @@ def mock_plextv():
 
 @pytest.fixture
 def mock_plex():
-    """PlexClient built without a real PlexServer connection; ._server is a MagicMock."""
-    client = PlexClient.__new__(PlexClient)
-    client._server = MagicMock()
-    # __new__ skips __init__, so replicate its per-run read caches (sections + collections + top_rated).
-    client._sections_cache = None
-    client._collections_cache = {}
-    client._top_rated_cache = {}
-    return client
+    """A real PlexClient whose PlexServer connection (``._server``) is a MagicMock."""
+    with patch("shortlist.engine.clients.plex_pms.PlexServer"):
+        return PlexClient("http://pms:32400", "token")
 
 
 @pytest.fixture
