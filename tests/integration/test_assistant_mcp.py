@@ -1,7 +1,5 @@
 """Real ASGI lifespan and legacy MCP wire contracts with no external service calls."""
 
-import base64
-import hashlib
 import json
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta, timezone
@@ -16,7 +14,7 @@ from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serialize
 from shortlist.server.db.models import Server
 from shortlist.server.main import create_app
 from tests.assistant_grants import find_grant_for_client
-from tests.assistant_oauth import issue_pair
+from tests.assistant_oauth import issue_pair, pkce_challenge
 from tests.integration.assistant_wire_support import assert_refusal
 from tests.shared_app import app_for
 from tests.uvicorn_thread import UvicornThread
@@ -60,6 +58,14 @@ def _client(tmp_path, monkeypatch, *, prefix="", enabled=True, capabilities=None
 
 def _rpc(client, path, method, params=None, *, message_id=1):
     return client.post(path, json={"jsonrpc": "2.0", "id": message_id, "method": method, "params": params or {}})
+
+
+def _sign_in_as_owner(client: TestClient, app) -> None:
+    """Give the client the signed session cookie of the owner the tests' server is linked to (account 42)."""
+    client.cookies.set(
+        SESSION_COOKIE,
+        session_serializer(app.state.session_secret).dumps({"account_id": 42, "username": "owner"}),
+    )
 
 
 @pytest.mark.parametrize("prefix", ["", "/shortlist"])
@@ -174,10 +180,7 @@ def test_browser_owner_can_remove_only_already_revoked_grants_idempotently(tmp_p
             constraints=GrantConstraints(),
         )
         repository.revoke_grant(foreign.grant_id)
-        client.cookies.set(
-            SESSION_COOKIE,
-            session_serializer(app.state.session_secret).dumps({"account_id": 42, "username": "owner"}),
-        )
+        _sign_in_as_owner(client, app)
         path = f"/assistant/grants/{target.grant_id}"
         browser_headers = {CSRF_HEADER: "1"}
 
@@ -256,10 +259,7 @@ def test_browser_owner_can_patch_only_explicit_grant_constraints_without_reconne
             scopes={capability.value for capability in grant.capabilities},
         ).access_token
 
-        client.cookies.set(
-            SESSION_COOKIE,
-            session_serializer(app.state.session_secret).dumps({"account_id": 42, "username": "owner"}),
-        )
+        _sign_in_as_owner(client, app)
         path = f"/assistant/grants/{grant.grant_id}"
         browser_headers = {CSRF_HEADER: "1"}
         client.headers["Authorization"] = f"Bearer {local_credential}"
@@ -395,10 +395,7 @@ def test_browser_grant_patch_refuses_bad_bodies_and_grants_it_may_not_change(tmp
     with _client(tmp_path, monkeypatch) as (client, app):
         repository = app.state.assistant_auth.repository
         client.headers.pop("Authorization")
-        client.cookies.set(
-            SESSION_COOKIE,
-            session_serializer(app.state.session_secret).dumps({"account_id": 42, "username": "owner"}),
-        )
+        _sign_in_as_owner(client, app)
 
         def patch(grant_id, body):
             return client.patch(f"/assistant/grants/{grant_id}", headers={CSRF_HEADER: "1"}, json=body).status_code
@@ -462,10 +459,7 @@ def test_owner_create_grant_defaults_only_unselected_resource_types_to_future_ac
 ):
     with _client(tmp_path, monkeypatch) as (client, app):
         client.headers.pop("Authorization")
-        client.cookies.set(
-            SESSION_COOKIE,
-            session_serializer(app.state.session_secret).dumps({"account_id": 42, "username": "owner"}),
-        )
+        _sign_in_as_owner(client, app)
         response = client.post(
             "/assistant/grants",
             headers={CSRF_HEADER: "1"},
@@ -591,7 +585,7 @@ def test_dynamic_registration_requires_explicit_consent_before_narrow_oauth_mcp_
     requested_scopes = {Capability.INSTANCE_READ.value, Capability.CATALOG_READ.value, Capability.CONFIG_READ.value}
     redirect_uri = "http://127.0.0.1:49152/callback"
     code_verifier = "v" * 64
-    challenge = base64.urlsafe_b64encode(hashlib.sha256(code_verifier.encode()).digest()).rstrip(b"=").decode()
+    challenge = pkce_challenge(code_verifier)
     monkeypatch.setenv("SHORTLIST_MCP_URL", "http://localhost/mcp")
     monkeypatch.delenv("APP_BASE_PATH", raising=False)
     app = create_app(config_dir=tmp_path)
@@ -621,10 +615,7 @@ def test_dynamic_registration_requires_explicit_consent_before_narrow_oauth_mcp_
         assert set(registered).isdisjoint({"scope", "application_type"})
         assert repository.list_grant_summaries(42) == []
 
-        client.cookies.set(
-            SESSION_COOKIE,
-            session_serializer(app.state.session_secret).dumps({"account_id": 42, "username": "owner"}),
-        )
+        _sign_in_as_owner(client, app)
         owner_headers = {CSRF_HEADER: "1"}
         authorization = client.post(
             "/assistant/oauth/authorize",
