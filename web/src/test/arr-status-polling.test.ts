@@ -15,7 +15,7 @@ import type { ArrStatus } from "@/lib/types";
  * here rather than passing against a duplicate.
  */
 function state(patch: Partial<ArrStatus> = {}): ArrStatus {
-  return { statuses: {}, radarr: "ok", sonarr: "ok", ...patch } as ArrStatus;
+  return { statuses: {}, radarr: "ok", sonarr: "ok", overseerr: "off", ...patch };
 }
 
 describe("arr status polling", () => {
