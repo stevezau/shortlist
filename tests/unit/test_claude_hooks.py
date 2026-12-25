@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -19,6 +21,9 @@ FROZEN_FILE = "0029_run_user_reason.py"
 
 BIN_DIR = str(Path(sys.executable).parent)
 RUFF = shutil.which("ruff", path=os.pathsep.join([BIN_DIR, os.environ.get("PATH", "")]))
+
+sys.path.insert(0, str(HOOKS))
+import stop_gate  # noqa: E402  (the hooks folder joins the path just above)
 
 needs_ruff = pytest.mark.skipif(RUFF is None, reason="ruff is not installed")
 
@@ -403,6 +408,69 @@ class TestStopGate:
         assert result.returncode == 2
         assert "pytest failed" in result.stderr
 
+    def add(self, repo: Path, path: str, text: str) -> Path:
+        file = repo / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text)
+        return file
+
+    @pytest.mark.parametrize(
+        ("module", "test_name"),
+        [
+            ("shortlist/mod.py", "test_mod_splits.py"),
+            ("shortlist/clients/tmdb.py", "test_clients.py"),
+            ("shortlist/clients/tmdb.py", "test_clients_tmdb.py"),
+            ("shortlist/clients/tmdb.py", "test_clients_tmdb_paging.py"),
+        ],
+    )
+    def test_split_and_package_named_test_files_are_run(self, repo, tmp_path, module, test_name):
+        (repo / "tests" / "unit" / "test_mod.py").unlink()
+        edited = self.add(repo, module, MODULE)
+        self.add(repo, f"tests/unit/{test_name}", "def test_value():\n    assert False\n")
+
+        result = self.stop(repo, tmp_path, edited)
+
+        assert result.returncode == 2
+        assert "pytest failed" in result.stderr
+
+    @pytest.mark.parametrize("script", ["scripts/build_thing.py", ".claude/hooks/thing_guard.py"])
+    def test_a_script_or_hook_runs_the_tests_that_name_it(self, repo, tmp_path, script):
+        edited = self.add(repo, script, MODULE)
+        self.add(
+            repo,
+            "tests/unit/test_other.py",
+            f"SCRIPT = '{edited.stem}.py'\n\n\ndef test_value():\n    assert False\n",
+        )
+
+        result = self.stop(repo, tmp_path, edited)
+
+        assert result.returncode == 2
+        assert "test_other.py" in result.stderr
+
+    def test_an_edited_module_with_no_test_file_is_reported(self, repo, tmp_path):
+        edited = self.add(repo, "shortlist/lonely.py", MODULE)
+
+        result = self.stop(repo, tmp_path, edited)
+
+        assert result.returncode == 0, result.stderr
+        assert "shortlist/lonely.py" in json.loads(result.stdout)["systemMessage"]
+
+    def test_an_interpreter_without_pytest_skips_the_tests_and_says_so(self, repo, tmp_path):
+        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
+        python = self.add(repo, ".venv/bin/python", f'#!/bin/sh\nexec "{sys.executable}" -I -S "$@"\n')
+        python.chmod(0o755)
+
+        result = self.stop(repo, tmp_path, repo / "shortlist" / "mod.py")
+
+        assert result.returncode == 0, result.stderr
+        assert "pytest is not installed" in json.loads(result.stdout)["systemMessage"]
+
+    def test_an_edit_to_the_hook_library_runs_the_hook_tests(self):
+        tests, unmatched = stop_gate.tests_for([HOOKS / "_hooklib.py"], REPO)
+
+        assert Path(__file__).resolve() in tests
+        assert unmatched == []
+
     @needs_ruff
     def test_a_ruff_failure_blocks_the_stop(self, repo, tmp_path):
         (repo / "shortlist" / "mod.py").write_text("VALUE   = 1\n")
@@ -780,50 +848,89 @@ class TestNoMergeGuard:
 
 
 class TestPytestSerialize:
-    """A pytest run is refused only while another pytest process works in the same repo."""
+    """A pytest run is refused only while another pytest process works on the same project."""
 
-    PAYLOAD = json.dumps({"tool_name": "Bash", "tool_input": {"command": "pytest tests/unit/test_x.py"}})
+    SLEEPER = (sys.executable, "-c", "import time; time.sleep(30)", "pytest")
 
-    def _hook(self, project: Path) -> str:
-        env = {**os.environ, "CLAUDE_PROJECT_DIR": str(project)}
-        done = subprocess.run(
-            ["bash", str(HOOKS / "pytest-serialize.sh")],
-            input=self.PAYLOAD,
-            capture_output=True,
-            text=True,
-            env=env,
-            cwd=project,
-            timeout=30,
-        )
+    def _hook(self, project: Path, tmp_path: Path, command: str = "pytest tests/unit/test_x.py") -> str:
+        payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+        done = run_hook("pytest_serialize", payload, project, tmp_path, timeout=30)
+        assert done.returncode == 0, done.stderr
         return done.stdout
 
-    def _start(self, project: Path, argv: list[str]) -> subprocess.Popen[bytes]:
-        return subprocess.Popen(argv, cwd=project)
-
-    def test_a_python_pytest_in_the_repo_blocks(self, project: Path) -> None:
-        proc = self._start(project, [sys.executable, "-c", "import time; time.sleep(30)", "pytest"])
+    @contextlib.contextmanager
+    def _running(self, folder: Path, argv: tuple[str, ...] = SLEEPER) -> Iterator[None]:
+        folder.mkdir(parents=True, exist_ok=True)
+        proc = subprocess.Popen(argv, cwd=folder)
         try:
-            assert '"deny"' in self._hook(project)
+            yield
         finally:
             proc.kill()
             proc.wait()
 
-    def test_a_non_python_process_naming_pytest_does_not_block(self, project: Path) -> None:
+    def _name(self, folder: Path, name: str) -> Path:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "pyproject.toml").write_text(f'[project]\nname = "{name}"\n')
+        return folder
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "pytest tests/unit/test_x.py",
+            "python -m pytest x",
+            ".venv/bin/pytest tests",
+            "pytest; echo done",
+            "cd web && pytest&& echo",
+            "(cd sub; pytest)",
+        ],
+    )
+    def test_a_python_pytest_in_the_repo_blocks(self, project: Path, tmp_path: Path, command: str) -> None:
+        with self._running(project):
+            decision = json.loads(self._hook(project, tmp_path, command))["hookSpecificOutput"]
+
+        assert decision["permissionDecision"] == "deny"
+        assert "plex" not in decision["permissionDecisionReason"]
+
+    @pytest.mark.parametrize("command", ["cat .claude/hooks/pytest_serialize.py", "ls tests/pytest-serialize"])
+    def test_a_command_that_only_names_a_pytest_file_is_not_a_run(
+        self, project: Path, tmp_path: Path, command: str
+    ) -> None:
+        with self._running(project):
+            assert self._hook(project, tmp_path, command) == ""
+
+    def test_a_non_python_process_naming_pytest_does_not_block(self, project: Path, tmp_path: Path) -> None:
         # The Claude CLI on GitHub carries `--allowedTools "Bash(pytest *)"` in its argv; it is not a test run.
         # `; :` stops bash from exec'ing into sleep, which would drop that argv.
-        proc = self._start(project, ["bash", "-c", "sleep 30; :", "claude", "--allowedTools", "Bash(pytest *)"])
-        try:
-            assert self._hook(project) == ""
-        finally:
-            proc.kill()
-            proc.wait()
+        with self._running(project, ("bash", "-c", "sleep 30; :", "claude", "--allowedTools", "Bash(pytest *)")):
+            assert self._hook(project, tmp_path) == ""
 
-    def test_a_pytest_in_another_repo_does_not_block(self, project: Path, tmp_path: Path) -> None:
-        other = tmp_path / "other"
-        other.mkdir()
-        proc = self._start(other, [sys.executable, "-c", "import time; time.sleep(30)", "pytest"])
-        try:
-            assert self._hook(project) == ""
-        finally:
-            proc.kill()
-            proc.wait()
+    def test_a_pytest_in_another_checkout_of_this_project_blocks(self, project: Path, tmp_path: Path) -> None:
+        """A worktree or a clone: another folder whose pyproject.toml names the same project."""
+        self._name(project, tmp_path.name)
+        clone = self._name(tmp_path / "clone", tmp_path.name)
+
+        with self._running(clone / "sub"):
+            assert '"deny"' in self._hook(project, tmp_path)
+
+    @pytest.mark.parametrize("name", [None, "something-else"])
+    def test_a_pytest_in_another_repo_does_not_block(self, project: Path, tmp_path: Path, name: str | None) -> None:
+        """The other folder's name starts like the repo's, which a string prefix test would count."""
+        self._name(project, tmp_path.name)
+        other = tmp_path / f"{project.name}-2"
+        if name:
+            self._name(other, name)
+
+        with self._running(other):
+            assert self._hook(project, tmp_path) == ""
+
+
+def test_every_hook_command_quotes_the_project_folder():
+    """Unquoted, a checkout under a path with a space splits the command and the hook never runs."""
+    hooks = json.loads((REPO / ".claude" / "settings.json").read_text())["hooks"]
+    commands = [hook["command"] for entries in hooks.values() for entry in entries for hook in entry["hooks"]]
+
+    assert commands
+    for command in commands:
+        quoted = re.search(r'"\$CLAUDE_PROJECT_DIR/([^"]+)"', command)
+        assert quoted, command
+        assert (REPO / quoted.group(1)).is_file(), command

@@ -36,7 +36,6 @@ MANIFEST = VERSIONS_DIR.parent / "frozen_migrations.txt"
 #: Counted over LETTERS, not characters: "..............................." is 31 characters and
 #: explains nothing, and padding is the obvious way past a length gate.
 MIN_REASON_LETTERS = 30
-PLACEHOLDER_REASONS = frozenset({"fix", "wip", "n/a", "na", "todo", "tbd", "-", "."})
 
 #: Below this many frozen migrations, "every line mismatches" is not evidence of anything.
 SYSTEMIC_MISMATCH_FLOOR = 5
@@ -285,7 +284,7 @@ def _amend(
         return 2
     reason = " ".join(reason.split())
     letters = sum(character.isalpha() for character in reason)
-    if letters < MIN_REASON_LETTERS or reason.lower().rstrip(".") in PLACEHOLDER_REASONS:
+    if letters < MIN_REASON_LETTERS:
         print(
             f"--amend needs a --reason of at least {MIN_REASON_LETTERS} letters (this one has "
             f"{letters}) saying why every database already stamped {revision} is fine without this "

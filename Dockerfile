@@ -30,7 +30,7 @@ WORKDIR /app
 # pyproject's floor pins (`fastapi>=0.115`) instead meant two builds of the SAME commit could ship
 # different dependency versions — the image was not reproducible, and a dependency could break
 # production without a single line of our code changing. Regenerate with the command in
-# .claude/CLAUDE.md whenever pyproject's dependencies change.
+# AGENTS.md whenever pyproject's dependencies change.
 #
 # The lock bundles every LLM provider SDK — the container is the whole product, so the curator must
 # work for whichever provider the owner picks in setup without them shelling in to pip install

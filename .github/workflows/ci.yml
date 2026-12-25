@@ -88,9 +88,9 @@ jobs:
           touches() { if grep -qE "$1|$ci" <<<"$files"; then echo true; else echo false; fi; }
           {
             echo "web=$(touches '^web/')"
-            echo "e2e=$(touches '^(shortlist|web)/|^tests/(e2e|fakes)/|^tests/(conftest|uvicorn_thread)\.py$|^(pyproject\.toml|requirements\.lock)$')"
+            echo "e2e=$(touches '^(shortlist|web)/|^tests/(e2e|fakes)/|^tests/[^/]+$|^(pyproject\.toml|requirements\.lock)$')"
             # What the Dockerfile copies into the image.
-            echo "docker=$(touches '^(Dockerfile|\.dockerignore|docker/|shortlist/|web/)|^(pyproject\.toml|requirements\.lock|README\.md|LICENSE)$')"
+            echo "docker=$(touches '^(Dockerfile|\.dockerignore|docker/|shortlist/|web/)|^scripts/ci_boot_image\.sh$|^(pyproject\.toml|requirements\.lock|README\.md|LICENSE)$')"
             echo "website=$(touches '^docs/|^scripts/check_docs_site\.py$')"
           } >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
@@ -107,7 +107,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - run: pip install ruff packaging
+      # The same version as the ruff-pre-commit rev in .pre-commit-config.yaml (a test holds them equal). A newer
+      # ruff can add a rule or reformat, which would fail every run with no change in the repo.
+      - run: pip install ruff==0.16.6 packaging
       - run: ruff check .
       - run: ruff format --check .
       # A migration already applied to a database is never replayed there, so an edit to one reaches
@@ -135,7 +137,7 @@ jobs:
         run: pip install actionlint-py==1.7.12.25 && actionlint
       # A ratchet: .basedpyright/baseline.json holds the errors that existed when this was added, so only a
       # new error in shortlist/engine fails. It resolves imports from the lock, the versions the image ships.
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.0 # zizmor: ignore[cache-poisoning] lint job, publishes nothing
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2 # zizmor: ignore[cache-poisoning] lint job, publishes nothing
         with:
           enable-cache: true
           cache-dependency-glob: requirements.lock
@@ -162,7 +164,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - run: pip install playwright
+      - run: pip install playwright==1.62.0
       # Browser cache keyed on the resolved playwright version, as in e2e-shard.
       - id: pw
         run: |
@@ -207,7 +209,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.0 # zizmor: ignore[cache-poisoning] test job, publishes nothing
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2 # zizmor: ignore[cache-poisoning] test job, publishes nothing
         with:
           enable-cache: true
           cache-dependency-glob: requirements.lock
@@ -221,9 +223,10 @@ jobs:
       # shard failing on its own partial coverage.
       # least_duration bin-packs by recorded cost; the default contiguous-chunk algorithm piles most
       # of the work into one shard.
-      # tests/.test_durations only affects BALANCE — a stale entry makes a shard uneven, never skips a
-      # test. Refresh it after adding, splitting or speeding up slow tests:
-      # pytest -n 4 --no-cov --store-durations --durations-path tests/.test_durations
+      # tests/.test_durations only affects BALANCE and never skips a test: pytest-split ignores the entry of a
+      # removed test and gives a test with none the average. Refresh it after adding, splitting or speeding up slow
+      # tests (without --clean-durations the new times are merged over the old file, keeping removed tests):
+      # pytest -n 4 --no-cov --store-durations --clean-durations --durations-path tests/.test_durations
       # --durations=25 costs nothing and makes every run self-diagnosing: when this job creeps up
       # again, the log already says which tests did it. Local wall-clock is too noisy to judge this
       # job by; read the CI timings.
@@ -231,7 +234,7 @@ jobs:
       - run: >-
           pytest -n 4 --splits 3 --group ${{ matrix.shard }}
           --splitting-algorithm least_duration --durations-path tests/.test_durations
-          --cov-fail-under=0 --durations=25
+          --cov=shortlist --cov-report=term-missing --cov-fail-under=0 --durations=25
         env:
           # PEP 669 sys.monitoring instead of sys.settrace for coverage — 3.12+ and coverage>=7.4,
           # both of which this job pins. It changes how coverage observes the interpreter, not what
@@ -260,7 +263,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - run: pip install coverage
+      - run: pip install coverage==7.16.0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: coverage-data-*
@@ -355,14 +358,17 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Every web shard and the lint and build passed
+        env:
+          SHARDS: ${{ needs.test-web-shard.result }}
+          CHECK: ${{ needs.test-web-check.result }}
+          GREEN: ${{ needs.already-green.outputs.green }}
+          WEB: ${{ needs.changes.outputs.web }}
         run: |
-          shards="${{ needs.test-web-shard.result }}"
-          check="${{ needs.test-web-check.result }}"
-          echo "shards: $shards, lint and build: $check"
-          [[ "$shards" == success && "$check" == success ]] && exit 0
-          [[ "$shards" == skipped && "$check" == skipped && "${{ needs.already-green.outputs.green }}" == true ]] \
+          echo "shards: $SHARDS, lint and build: $CHECK"
+          [[ "$SHARDS" == success && "$CHECK" == success ]] && exit 0
+          [[ "$SHARDS" == skipped && "$CHECK" == skipped && "$GREEN" == true ]] \
             && { echo "skipped: this commit already passed CI"; exit 0; }
-          [[ "$shards" == skipped && "$check" == skipped && "${{ needs.changes.outputs.web }}" == false ]] \
+          [[ "$SHARDS" == skipped && "$CHECK" == skipped && "$WEB" == false ]] \
             && { echo "skipped: this pull request does not touch web/"; exit 0; }
           exit 1
 
@@ -388,7 +394,7 @@ jobs:
         with:
           python-version: "3.12"
       # uv, matching test-python: much faster than pip for the same pinned dependencies.
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.0 # zizmor: ignore[cache-poisoning] test job, publishes nothing
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2 # zizmor: ignore[cache-poisoning] test job, publishes nothing
         with:
           enable-cache: true
           cache-dependency-glob: requirements.lock
@@ -425,53 +431,70 @@ jobs:
           python -c "from playwright.sync_api import sync_playwright as s; p = s().start(); p.chromium.launch().close(); p.stop()" \
             || { playwright install-deps chromium && playwright install chromium; }
       # Its own durations file: tests/.test_durations covers the unit suite, which is collected under
-      # `-m 'not e2e'` and so has no entry for any of these.
+      # `-m 'not e2e'` and so has no entry for any of these. Refresh it with:
+      # pytest -m e2e --no-cov --store-durations --clean-durations --durations-path tests/.test_durations_e2e
       - run: >-
           pytest -m e2e --no-cov --reruns 2 --reruns-delay 5
           --splits 2 --group ${{ matrix.shard }}
           --splitting-algorithm least_duration --durations-path tests/.test_durations_e2e
           --durations=15
 
-  # A status context whose NAME does not change when the shard count does. `master` requires
-  # `test-python` and `e2e`; sharding renamed those jobs to `test-python (1..3)` / `e2e (1..2)`, so
-  # the required contexts stopped existing and the v1.7.0 release PR could not merge with all 11
-  # checks green — protection was waiting on two checks that could never report again. Nothing
-  # caught it earlier because `dev` requires no checks on purpose, so a release PR is the first
-  # thing to notice. Keep these two jobs whatever the matrix does.
+  # A status context whose NAME does not change when the shard count does. `dev` and `master` require
+  # `test-python` and `e2e` (.claude/docs/release-and-branching.md); sharding renamed those jobs to
+  # `test-python (1..3)` / `e2e (1..2)`, so the required contexts stopped existing and the v1.7.0 release PR could
+  # not merge with all 11 checks green — protection was waiting on two checks that could never report again. Keep
+  # these two jobs whatever the matrix does.
+  #
+  # They also carry the jobs no ruleset names, so that those block a merge too: `coverage` here, the image and
+  # website builds under `e2e`.
   #
   # `always()` so a failed shard produces a FAILING gate rather than a skipped one: GitHub can treat
   # a skipped required check as satisfied, which would turn this from protection into decoration.
   test-python:
-    needs: [already-green, test-python-shard]
+    needs: [already-green, test-python-shard, coverage]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Every python shard passed
+      - name: Every python shard and the coverage gate passed
+        env:
+          SHARDS: ${{ needs.test-python-shard.result }}
+          COVERAGE: ${{ needs.coverage.result }}
+          GREEN: ${{ needs.already-green.outputs.green }}
         run: |
-          result="${{ needs.test-python-shard.result }}"
-          echo "shards: $result"
-          [[ "$result" == success ]] && exit 0
-          [[ "$result" == skipped && "${{ needs.already-green.outputs.green }}" == true ]] \
+          echo "shards: $SHARDS, coverage: $COVERAGE"
+          [[ "$SHARDS" == success && "$COVERAGE" == success ]] && exit 0
+          [[ "$SHARDS" == skipped && "$COVERAGE" == skipped && "$GREEN" == true ]] \
             && { echo "skipped: this commit already passed CI"; exit 0; }
           exit 1
 
   e2e:
-    needs: [already-green, changes, e2e-shard]
+    needs: [already-green, changes, e2e-shard, docker-smoke, docs]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Every e2e shard passed
+      - name: Every e2e shard, the image smoke test and the website build passed
+        env:
+          EVENT: ${{ github.event_name }}
+          GREEN: ${{ needs.already-green.outputs.green }}
+          SHARDS: ${{ needs.e2e-shard.result }}
+          E2E: ${{ needs.changes.outputs.e2e }}
+          SMOKE: ${{ needs.docker-smoke.result }}
+          DOCKER: ${{ needs.changes.outputs.docker }}
+          SITE: ${{ needs.docs.result }}
+          WEBSITE: ${{ needs.changes.outputs.website }}
         run: |
-          result="${{ needs.e2e-shard.result }}"
-          echo "shards: $result"
-          [[ "$result" == success ]] && exit 0
-          [[ "$result" == skipped && "${{ needs.already-green.outputs.green }}" == true ]] \
-            && { echo "skipped: this commit already passed CI"; exit 0; }
-          [[ "$result" == skipped && "${{ needs.changes.outputs.e2e }}" == false ]] \
-            && { echo "skipped: this pull request touches nothing e2e covers"; exit 0; }
-          exit 1
+          # A job passes, or is skipped because the commit already passed or its area is untouched.
+          ok() {
+            echo "$1: $2"
+            [[ "$2" == success ]] && return 0
+            [[ "$2" == skipped && ( "$GREEN" == true || "$3" == false ) ]]
+          }
+          ok "e2e shards" "$SHARDS" "$E2E" || exit 1
+          ok "image smoke test" "$SMOKE" "$DOCKER" || exit 1
+          # The website is not in the image, so it blocks a merge and never holds back a publish.
+          [[ "$EVENT" != pull_request ]] || ok "website build" "$SITE" "$WEBSITE" || exit 1
 
   docker-smoke:
     needs: [already-green, changes]
@@ -510,23 +533,34 @@ jobs:
           cache-from: type=gha,scope=smoke
           cache-to: type=gha,mode=max,scope=smoke
       - name: Boot the image and wait for it to report healthy
+        run: bash scripts/ci_boot_image.sh shortlist:smoke smoke
+      # A skipped drop still reports healthy, with the app running as root and writing /config as root.
+      - name: The server runs as the PUID and PGID it was given
         run: |
           set -euo pipefail
-          # A named volume, not a bind mount: /config must be writable by the dropped-to UID, and
-          # a bind mount would be root-owned and mask exactly the permission bug this job exists
-          # to catch.
-          docker run -d --name smoke -e PUID=1000 -e PGID=1000 -p 5959:5959 \
-            -v shortlist-smoke:/config shortlist:smoke
-          for _ in $(seq 1 60); do
-            state=$(docker inspect smoke --format '{{.State.Health.Status}}' 2>/dev/null || echo gone)
-            [ "$state" = healthy ] && echo "healthy" && exit 0
-            [ "$state" = gone ] && break
-            sleep 2
-          done
-          echo "::error::the image never reported healthy"
-          docker inspect smoke --format 'state={{.State.Status}} exit={{.State.ExitCode}}' || true
-          docker logs smoke 2>&1 | tail -50
-          exit 1
+          docker exec smoke python -c "
+          import os, pathlib, sys
+          def cmdline(proc):
+              try:
+                  return (proc / 'cmdline').read_bytes()
+              except OSError:  # it exited since the listing
+                  return b''
+
+          servers = [p for p in pathlib.Path('/proc').glob('[0-9]*')
+                     if int(p.name) != os.getpid() and b'uvicorn' in cmdline(p)
+                     and b'shortlist.server.main:app' in cmdline(p)]
+          if not servers:
+              sys.exit('::error::no uvicorn process found')
+          for server in servers:
+              status = dict(line.split(':', 1) for line in (server / 'status').read_text().splitlines())
+              ids = (status['Uid'].split()[0], status['Gid'].split()[0])
+              if ids != ('99', '100'):
+                  sys.exit('::error::the server runs as uid:gid %s:%s, not 99:100' % ids)
+          db = os.stat('/config/shortlist.db')
+          if (db.st_uid, db.st_gid) != (99, 100):
+              sys.exit('::error::/config/shortlist.db belongs to %s:%s, not 99:100' % (db.st_uid, db.st_gid))
+          print('server and database belong to 99:100')
+          "
       - name: Serve the built SPA, not just the API
         run: |
           set -euo pipefail
@@ -545,14 +579,42 @@ jobs:
           # this has to import them on purpose. Extras are declared in pyproject's
           # [project.optional-dependencies]; keep this list in step with what the wizard offers.
           docker exec smoke python -c "
-          import importlib.util, sys
-          missing = [m for m in ('anthropic', 'openai', 'google.genai', 'PIL') if not importlib.util.find_spec(m)]
-          if missing:
-              sys.exit('::error::the image is missing provider SDK(s): ' + ', '.join(missing))
-          print('all provider SDKs present')
+          import importlib, sys, traceback
+          broken = []
+          for module in ('anthropic', 'openai', 'google.genai', 'PIL.Image'):
+              try:
+                  importlib.import_module(module)
+              except Exception:
+                  traceback.print_exc()
+                  broken.append(module)
+          if broken:
+              sys.exit('::error::the image cannot import provider SDK(s): ' + ', '.join(broken))
+          print('all provider SDKs import')
           "
       - if: always()
         run: docker rm -f smoke >/dev/null 2>&1 || true
+
+  # Whether this run's commit may still publish. Its own job, after the tests, because `docker` needs the answer to
+  # pick its concurrency group before any of its steps run. It runs on every push because `docker` refuses to publish
+  # when a job it needs was skipped.
+  dev-tip:
+    needs: [already-green, lint, test-python, coverage, test-web, e2e, docker-smoke]
+    if: "!cancelled() && github.event_name == 'push'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      current: ${{ steps.tip.outputs.current }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          bash scripts/ci_is_dev_tip.sh "${{ github.repository }}" "${{ github.sha }}" "${{ github.ref }}"
+          >> "$GITHUB_OUTPUT"
 
   docker:
     # Publish gate: build + push the image ONLY after lint, test-python (3.12 only — see that
@@ -563,7 +625,10 @@ jobs:
     # never on master. The ref test is load-bearing, not belt-and-braces: every
     # `type=raw`/`type=semver` rule below is gated on dev-or-tag, so any other ref would reach
     # build-push-action with `push: true` and an EMPTY tag list.
-    # dev push -> :dev; tag push -> :latest + :<version> + :dev.
+    # dev push -> :dev; tag push -> :latest + :<version>.
+    #
+    # :dev never moves backwards: a tag build does not push it (the dev push of the same tree already has), and a
+    # dev run publishes only while its commit is still dev's tip (`dev-tip`).
     #
     # A skipped need blocks publishing unless already-green says this commit passed before; any
     # failed or cancelled need always blocks it. `!cancelled()` replaces the implicit success() so
@@ -572,7 +637,7 @@ jobs:
     # Only the owner's pushes publish. `dev` takes pull requests without a bypass, so a token with write
     # access (the Claude app's, which sits in .git/config during an @claude run) could merge one; that merge
     # must not deploy. `owner-pushes-only` below fails loudly when it happens.
-    needs: [already-green, lint, test-python, coverage, test-web, e2e, docker-smoke]
+    needs: [already-green, lint, test-python, coverage, test-web, e2e, docker-smoke, dev-tip]
     if: >-
       !cancelled()
       && github.event_name == 'push'
@@ -586,8 +651,10 @@ jobs:
     # Publishes must not overlap: two in-flight builds pushing the same tag can
     # interleave a partial manifest. This is the ONLY thing that needs serialising,
     # which is why the workflow-level group no longer queues pushes.
+    # A run a newer push has overtaken gets a group of its own: GitHub keeps one pending job per group, so it would
+    # otherwise take the newer run's place in the queue and then publish nothing itself.
     concurrency:
-      group: publish-${{ github.ref }}
+      group: publish-${{ github.ref }}${{ needs.dev-tip.outputs.current == 'false' && '-superseded' || '' }}
       cancel-in-progress: false
     permissions:
       contents: read
@@ -596,6 +663,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      # Asked again here: "Re-run failed jobs" on an old run keeps the `dev-tip` job's earlier answer.
+      - id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          bash scripts/ci_is_dev_tip.sh "${{ github.repository }}" "${{ github.sha }}" "${{ github.ref }}"
+          >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
@@ -603,10 +677,9 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # Docker Hub is what the docs tell people to pull from (owner decision 2026-08-12): its
-      # repository pages get indexed by Google where ghcr.io pages don't, and it reports a pull
-      # count, which GHCR doesn't expose. GHCR keeps publishing the identical manifest and is
-      # documented as the alternative for anyone avoiding Docker Hub's anonymous pull limits.
+      # The docs tell people to pull from GHCR, which has no anonymous pull limits. Docker Hub gets
+      # the identical manifest for those who prefer it: Google indexes its repository pages where
+      # ghcr.io pages aren't, and it reports a pull count, which GHCR doesn't expose.
       # The namespace is `stevezzau` (two z's) — it is NOT the GitHub username, which is stevezau.
       # The old single-z account was lost; do not "correct" this to match GitHub.
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
@@ -623,16 +696,32 @@ jobs:
             ghcr.io/${{ github.repository }}
             docker.io/stevezzau/shortlist
           tags: |
-            # `dev` on a dev push AND on a release tag. Tags are cut from master after a
-            # dev -> master promotion PR, at which point the two branches are identical, so
-            # :dev must move too — otherwise the newest code sits on :latest but not on the
-            # tag pre-release testers are actually pulling.
-            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/tags/v') }}
+            # Dev pushes only. A release tag's tree was already published as :dev by its dev push, and a
+            # second build of it would report the tag as its branch and could land over a newer dev image.
+            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/dev' }}
             type=semver,pattern={{version}}
             # :latest follows stable tags only: a prerelease such as v1.11.0-rc1 (any tag with a
             # hyphen) must not take it from the release people are running.
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+      # Boot what is about to be pushed. docker-smoke's image is a separate build, and is skipped for a commit
+      # that already passed, while the base images and apt packages can have changed since. The amd64 layers built
+      # here are reused by the push below. No cache-to: see docker-smoke's note on sharing a cache between
+      # platform sets. arm64 is not booted.
+      - if: steps.tip.outputs.current == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: shortlist:boot
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            GIT_BRANCH=${{ github.ref_name }}
+          cache-from: type=gha,scope=publish
+      - if: steps.tip.outputs.current == 'true'
+        run: bash scripts/ci_boot_image.sh shortlist:boot publish-boot
+      - if: steps.tip.outputs.current == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -653,10 +742,6 @@ jobs:
       # so that editing the prose doesn't require cutting a release, and so a description failure
       # can never mark a successful image publish as failed.
 
-  # A tag published the image but never announced it: v1.0.0 through v1.2.1 all exist as tags with
-  # no GitHub Release, because the beta ones were created by hand and nothing replaced that habit.
-  # The changelog already carries the notes, so the release is cut from the section for this version
-  # rather than from the commit log — which is what a reader of the Releases page actually wants.
   owner-pushes-only:
     # A push to dev or a v* tag by anyone but the owner publishes nothing (see `docker`). Fail, so the owner
     # gets the failure email and can look at what landed.
@@ -674,6 +759,10 @@ jobs:
           echo "::error::$ACTOR pushed $REF. Only the repository owner's pushes publish an image. Check what landed."
           exit 1
 
+  # A tag published the image but never announced it: v1.0.0 through v1.2.1 all exist as tags with
+  # no GitHub Release, because the beta ones were created by hand and nothing replaced that habit.
+  # The changelog already carries the notes, so the release is cut from the section for this version
+  # rather than from the commit log — which is what a reader of the Releases page actually wants.
   release:
     name: release
     needs: [docker]
@@ -702,8 +791,8 @@ jobs:
             found && /^## \[/ { exit }
             found { print }
           ' CHANGELOG.md > notes.md
-          if [ ! -s notes.md ]; then
-            echo "::error::CHANGELOG.md has no section for $version — add one before tagging."
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no notes for $version. Add them before tagging; this tag's image is already published."
             exit 1
           fi
           echo "wrote $(wc -l < notes.md) lines of notes"
@@ -712,7 +801,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # A hyphenated tag (v1.19.0-rc1) is a pre-release, as for `latest` in the docker job. Unmarked, GitHub
+          # calls it the latest release and every install offers it as an update.
+          prerelease=()
+          [[ "$GITHUB_REF_NAME" != *-* ]] || prerelease=(--prerelease)
           gh release create "$GITHUB_REF_NAME" \
             --title "$GITHUB_REF_NAME" \
             --notes-file notes.md \
-            --verify-tag
+            --verify-tag "${prerelease[@]}"

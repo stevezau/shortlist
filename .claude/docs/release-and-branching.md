@@ -4,7 +4,7 @@ Read before pushing to `master`, cutting a release, or touching branch protectio
 
 - **Branch model**: `dev` is the default branch; it moves only when the owner merges a pull request, and every
   green `dev` push publishes `ghcr.io/stevezau/shortlist:dev`. `master` advances only by a `dev` → `master` PR at release time;
-  release tags `vX.Y.Z` go on `master` (CI builds `:latest` + `:X.Y.Z` + `:dev`).
+  release tags `vX.Y.Z` go on `master` (CI builds `:latest` + `:X.Y.Z`).
 - **One full CI run per tree.** The suite runs on the branch run that comes before a `dev` push. A release's
   merge commit has dev's tree, so the tag build is the same code that already passed. A push (dev or tag) whose
   tree already has a green push or `workflow_dispatch` run (matched on `head_commit.tree_id`) skips the tests and only
@@ -33,17 +33,20 @@ Read before pushing to `master`, cutting a release, or touching branch protectio
   publishes to a tag that already exists, so the tag ruleset doesn't block it. The one exception is the release
   tag: an agent pushes it over SSH with the owner's key, so the tag ruleset and `owner-pushes-only` both see the
   owner. That key is all that stands between an agent and a `:latest` deploy.
-  `enforce_admins` is off on both for emergencies.
 
   `ai-review (dev)` (`.github/workflows/ai-review.yml`) runs every reviewer the changed paths need on a `dev` PR's final
   diff and fails on a HIGH finding. On a `dev` → `master` PR it runs one architecture review of the whole release
-  and fails on a HIGH. The owner passes one `dev` or `master` push with the `ai-review-override` label, added after that push,
+  and fails on a HIGH. Each reviewer also lists the files it did not read; a `dev` PR fails when one of them is under
+  `shortlist/`, `web/src/`, `.github/` or `scripts/`, and a release only shows them. The owner passes one `dev` or `master` push with the `ai-review-override` label, added after that push,
   then "Re-run failed jobs". It can't stop an agent that holds the owner's GitHub login from adding the
   label (release pull requests included) or merging; the guard hook and deny rules block only the usual forms.
   Retargeting a pull request's base starts no run: close and reopen it. The Dependabot pip lock commit
   (`dependabot-lock.yml`, pushed with `GITHUB_TOKEN`) starts no `pull_request` run either, so `ai-review (dev)` has no
   result on that head; the owner closes and reopens the PR to run it. Dependabot runs see only Dependabot
   secrets, so the owner adds `CLAUDE_CODE_OAUTH_TOKEN` there too, or reads the change and adds the override label.
+  A Dependabot PR that touches only dependency files passes without a review. Draft PRs are skipped until they leave
+  draft. A fork PR that needs a reviewer fails, because fork runs get no secrets: the owner comments `@claude review`
+  (`claude.yml` posts a read-only review), reads it, adds the label and re-runs the job.
   A pull request that changes the files defining the review or instructing agents (`.github/workflows/`,
   `.github/issue-bot/`, `.github/copilot-instructions.md`, `.github/instructions/`, `.claude/` except `.claude/docs/`,
   `.agents/`, `.mcp.json`, `.pre-commit-config.yaml`,
@@ -65,7 +68,7 @@ Read before pushing to `master`, cutting a release, or touching branch protectio
 Only the owner decides to release. The checklist, in order:
 
 1. On `dev`: add a dated `## [X.Y.Z]` section to `CHANGELOG.md`. The `release` CI job extracts it for the
-   GitHub Release notes and fails the tag build if it is missing.
+   GitHub Release notes. A missing or blank section fails the tag build, but only after the image is published.
 2. Bump `__version__` in `shortlist/__init__.py` (`pyproject.toml` reads it).
 3. Regenerate `web/openapi.snapshot.json` (command in `tests/unit/test_openapi_snapshot.py`) and the two
    generated website files, `python scripts/build_feed.py` and `python scripts/build_llms_full.py`.
@@ -73,6 +76,4 @@ Only the owner decides to release. The checklist, in order:
    BEFORE the release commit's branch run, so its fixes land ahead of the one CI run. Merge the release commit into
    `dev` by pull request; an agent opens the `dev` → `master` PR, and the owner merges it once its checks show green.
 5. Tag `vX.Y.Z` on `master`. An agent does this once the owner has merged the release PR, pushing over SSH with
-   the owner's key, which passes the tag ruleset. Wait for the tag build to finish before pushing anything to
-   `dev`: a push of the same SHA shares the tag build's concurrency group and can displace it, so `:latest` never
-   publishes.
+   the owner's key, which passes the tag ruleset.

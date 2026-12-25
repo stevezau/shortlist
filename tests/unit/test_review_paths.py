@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import os
 import subprocess
@@ -18,6 +19,33 @@ spec = importlib.util.spec_from_file_location("review_paths", SCRIPT)
 review_paths = importlib.util.module_from_spec(spec)
 sys.modules["review_paths"] = review_paths
 spec.loader.exec_module(review_paths)
+
+# The PMS and plex.tv client methods that write, or hand out another account's token.
+PLEX_WRITES_AND_TOKENS = {
+    "apply_watch_op",
+    "create_collection",
+    "create_smart_collection",
+    "delete_owned_collection",
+    "delete_privacy_sentinel",
+    "demote_all",
+    "demote_own_home",
+    "edit_collection_fields",
+    "edit_labels_batch",
+    "hide_from_browse",
+    "home_user_server_token",
+    "order_collection",
+    "place_rows",
+    "promote",
+    "reset_poster",
+    "scrobble_as",
+    "set_items",
+    "set_progress_as",
+    "set_smart_items",
+    "shared_server_tokens",
+    "unscrobble_as",
+    "update_user_filters",
+    "upload_poster",
+}
 
 
 @pytest.fixture
@@ -277,11 +305,50 @@ class TestNeedsOpusSafety:
     def test_no_paths_do_not(self):
         assert not review_paths.needs_opus_safety([])
 
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "shortlist/engine/discover_watched.py",
+            "shortlist/engine/watch_replica.py",
+            "shortlist/server/oidc.py",
+            "shortlist/server/sso_store.py",
+            "shortlist/server/api/setup.py",
+            "shortlist/server/api/sso.py",
+            "shortlist/server/api/watching_account.py",
+            "shortlist/server/services/user_sync.py",
+            "shortlist/server/services/watch_cache.py",
+            "shortlist/server/services/watch_events.py",
+            "shortlist/server/services/watch_identity.py",
+            "shortlist/server/services/watch_stream.py",
+            "shortlist/server/services/watch_sync.py",
+        ],
+    )
+    def test_auth_identity_and_watch_history_modules_need_opus(self, path):
+        """No write-method name gives these away, so the scan below cannot find them."""
+        assert review_paths.needs_opus_safety([path])
+
+    def test_every_module_that_writes_to_plex_or_takes_a_token_needs_opus(self):
+        """A new caller of one of these fails here until OPUS_SAFETY_PATHS lists its module."""
+        users = {}
+        for file in sorted((REPO / "shortlist").rglob("*.py")):
+            names = {n.attr for n in ast.walk(ast.parse(file.read_text())) if isinstance(n, ast.Attribute)}
+            if used := names & PLEX_WRITES_AND_TOKENS:
+                users[file.relative_to(REPO).as_posix()] = sorted(used)
+
+        assert users, "the scan found no caller at all"
+        assert {path: used for path, used in users.items() if not review_paths.needs_opus_safety([path])} == {}
+
+    def test_the_scanned_names_are_still_client_methods(self):
+        defined = set()
+        for client in ("plex_pms.py", "plextv.py"):
+            tree = ast.parse((REPO / "shortlist" / "engine" / "clients" / client).read_text())
+            defined |= {n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+
+        assert PLEX_WRITES_AND_TOKENS - defined == set()
+
     def test_every_listed_path_exists(self):
         # A renamed or split module would otherwise drop to the cheaper review without a word.
-        missing = [path for path in review_paths.OPUS_SAFETY_PATHS if not (REPO / path).exists()]
-
-        assert missing == []
+        assert [path for path in review_paths.OPUS_SAFETY_PATHS if not (REPO / path).exists()] == []
 
 
 class TestCli:
@@ -333,3 +400,28 @@ class TestCli:
 
         assert review_paths.main(["origin/nope"]) == 1
         assert "origin/nope" in capsys.readouterr().err
+
+    def test_a_range_lists_another_branch_without_checking_it_out(self, repo, monkeypatch, capsys):
+        """review-pr's case: the pull request is fetched as a ref while something else is checked out."""
+
+        def git(*args: str) -> None:
+            subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
+        (repo / "shortlist" / "engine").mkdir(parents=True)
+        (repo / "shortlist" / "engine" / "privacy.py").write_text("X = 1\n")
+        git("add", ".")
+        git("commit", "-qm", "their change")
+        git("switch", "-q", "dev")
+        (repo / "mine.md").write_text("an untracked local file\n")
+        monkeypatch.chdir(repo)
+
+        assert review_paths.main(["dev...agent/x"]) == 0
+
+        assert capsys.readouterr().out.splitlines() == ["code-review", "safety-review (opus)"]
+        assert review_paths.diff_stats(repo, "dev", "agent/x") == {"shortlist/engine/privacy.py": 1}
+
+    def test_a_range_with_an_unknown_head_fails(self, repo, monkeypatch, capsys):
+        monkeypatch.chdir(repo)
+
+        assert review_paths.main(["dev...pr-404"]) == 1
+        assert "dev...pr-404" in capsys.readouterr().err

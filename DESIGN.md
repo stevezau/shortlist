@@ -24,6 +24,7 @@ colors:
   destructive-text: "hsl(0 72% 63%)"
   plex: "hsl(40 96% 47%)"
   support: "hsl(330 70% 68%)"
+  chart: "hsl(205 75% 62%)"
 typography:
   headline:
     fontFamily: "\"Source Sans 3 Variable\", \"Segoe UI\", system-ui, sans-serif"
@@ -141,7 +142,7 @@ Scope: the authenticated admin app in `web/src`. The public website in `docs/` i
 
 Shortlist is an operator's console read a few minutes at a time, usually the morning after a nightly run. The world is a near-black, faintly cool canvas with warm off-white text, and one amber voice. Every screen opens on the run and its privacy state, stated as a strip of plain facts, and everything below it is quieter. Density is moderate: 14px body text, tabular numerals everywhere, hairlines rather than boxes inside a panel.
 
-Amber means "do this". It never marks decoration, selection or hover. Choice is shown by lifting a neutral surface one step and drawing a 2px amber edge on it. Depth is a single card layer on the canvas; the content inside a card is divided by 1px hairlines, never by another card. Colour beyond amber is status only: green OK, amber-orange warning, red error, and one pink reserved for the coffee link because it carries no status meaning.
+Amber means "do this". It never marks decoration, selection or hover. Choice is shown by lifting a neutral surface one step and drawing a 2px amber edge on it. Depth is a single card layer on the canvas; the content inside a card is divided by 1px hairlines, never by another card. Colour beyond amber is status (green OK, amber-orange warning, red error), one sky blue for the dashboard's data series, and one pink reserved for the coffee link. Neither blue nor pink carries a status meaning.
 
 User-authored emoji in row names (the literal Plex collection titles, such as "âœ¨ Movies Picked for You") are data and render as typed. They are never used as chrome.
 
@@ -155,7 +156,7 @@ User-authored emoji in row names (the literal Plex collection titles, such as "â
 
 ## Colors
 
-A monochrome stack of five near-black steps, warm neutral text in three strengths, one amber action colour, and status hues used only to report state.
+A monochrome stack of five near-black steps, warm neutral text in three strengths, one amber action colour, status hues used only to report state, and one data colour for charts.
 
 ### Primary
 - **Run-Now Amber** (`primary`): the fill of the single primary action on a screen ("Run now", "Save"), the focus ring, the text caret, the 2px selected edge, and text links. Its paired dark brown (`primary-foreground`) is the only text colour allowed on it.
@@ -173,6 +174,9 @@ A monochrome stack of five near-black steps, warm neutral text in three strength
 - **OK Green** (`success`), **Warning Amber** (`warning`), **Error Red** (`destructive`): status dots, tinted badges (15% fill), solid destructive buttons. **Error Red for words** (`destructive-text`) is the AA-safe red for text; the fill red fails AA as text.
 - **Plex Gold** (`plex`): only the "Sign in with Plex" affordance, so it reads as Plex's button.
 - **Coffee Pink** (`support`): only the coffee link's cup icon.
+
+### Data
+- **Sky Blue** (`chart`): the dashboard's data series (bars and count lines). It is the one hue with no status meaning besides pink.
 
 ### Named Rules
 **The One Amber Rule.** Exactly one filled-amber control per screen. A second action on the same screen is an outline button. Hover on neutral controls stays neutral.
@@ -203,7 +207,7 @@ A monochrome stack of five near-black steps, warm neutral text in three strength
 
 ## Layout
 
-Desktop-first, verified down to 320px. From 768px (`md`) a fixed 240px left rail holds the nav and the main column scrolls beside it, padded 32px; below 768px the rail becomes a sticky top bar (blurred card at 80%) with a slide-in drawer, and the main column is padded 16px. Content is centred and capped at 1800px; pages stay full width, including form pages.
+Desktop-first, verified down to 320px. From 768px (`md`) a sticky left rail holds the nav and the main column scrolls beside it, padded 32px. The rail is 240px and folds to 64px. Below 768px it becomes a sticky top bar (opaque Card) with a slide-in drawer, and the main column is padded 16px. Content is centred and capped at 1800px; pages stay full width, including form pages.
 
 Every screen starts with the page header: title, one line under it, actions on the right, 24px below it. Actions wrap onto their own line instead of squeezing the subtitle. Spacing runs on a 4px base, with 8px and 12px the common gaps inside components, 16px between related blocks and 24px between sections and as card padding.
 
@@ -257,7 +261,7 @@ Compact, and labelled with what they do.
 - **Disabled:** 50% opacity, not-allowed cursor. Secrets are redacted after save.
 
 ### Navigation
-- **Rail:** 240px, translucent card fill with backdrop blur, a hairline on its right edge. Items are 14px medium, 12px by 8px padding, 10px radius, a 16px line icon and 10px gap, Quiet Text at rest, Elevated on hover.
+- **Rail:** 240px, folding to 64px, opaque Card fill, a hairline on its right edge. Items are 14px medium, 12px by 8px padding, 10px radius, a 16px line icon and 10px gap, Quiet Text at rest, Elevated on hover.
 - **Active:** Raised fill, Paper Text, 2px amber edge down the left. A warning dot or a count may sit at the right end of an item.
 - **Footer block:** help, issue, GitHub and coffee links and the signed-in identity, separated from the main list by a hairline.
 - **Mobile:** a sticky top bar with the wordmark, and the same list in a drawer that slides in from the left (0.2s).

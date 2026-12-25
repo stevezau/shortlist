@@ -36,5 +36,5 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
           repository: stevezzau/shortlist
           # Hardcoded because Docker Hub caps this at 100 chars and the repo description is 200+.
-          short-description: "Per-user movie & TV recommendations for Plex — a private Picked for You row for everyone"
+          short-description: "Per-user movie & TV recommendations for Plex: a private Picked for You row for everyone"
           readme-filepath: ./.github/dockerhub-overview.md

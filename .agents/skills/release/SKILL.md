@@ -23,7 +23,7 @@ split by who does what.
 2. In `CHANGELOG.md`, rename `## [Unreleased]` content into a new `## [X.Y.Z] - YYYY-MM-DD` section above the
    last release, and leave an empty `## [Unreleased]`. Groups are `### Added`, `### Changed`, `### Fixed`.
    Write for the person running the server: what changed and what they do about it
-   (`.claude/rules/writing.md`). The tag build fails if the section is missing.
+   (`.claude/rules/writing.md`). Without it the tag build fails, but only after the image is published.
 3. Set `__version__` in `shortlist/__init__.py`. `pyproject.toml` reads it.
 4. Regenerate the derived files: `web/openapi.snapshot.json` (command in
    `tests/unit/test_openapi_snapshot.py`), `python scripts/build_feed.py`, `python scripts/build_llms_full.py`.
@@ -45,13 +45,12 @@ split by who does what.
 2. Merge the `dev` to `master` PR with the bypass tick. `master` allows only the admin to update it. Its checks come
    from the `dev` tip, plus `ai-review (master)`. If the others show as expected, not passed, run
    `gh workflow run ci.yml --ref dev`.
-3. Merge nothing into `dev` until the agent's tag build finishes: the same SHA shares its concurrency group and can
-   displace it, so `:latest` never publishes.
 
 ## What CI publishes
 
-- A `v*` tag publishes `ghcr.io/stevezau/shortlist` as `:latest` (not for a hyphenated pre-release tag),
-  `:X.Y.Z` and `:dev`. The `release` job creates the GitHub Release from the CHANGELOG section.
+- A `v*` tag publishes `ghcr.io/stevezau/shortlist` as `:latest` (not for a hyphenated pre-release tag) and
+  `:X.Y.Z`. The `release` job creates the GitHub Release from the CHANGELOG section.
+- Only a `dev` push publishes `:dev`, and only while its commit is still `dev`'s tip.
 - A tree that already passed CI skips the tests and only publishes. A `master` push publishes nothing.
 
 ## Verify
