@@ -76,7 +76,7 @@ dev = [
     # Local commit guard: runs the same ruff check + ruff format CI enforces, so a format slip is
     # caught at `git commit`, not in GitHub. Activate once per clone with `pre-commit install`.
     "pre-commit>=3.7",
-    # scripts/build_llms_full.py and build_feed.py read the docs' YAML data files.
+    # scripts/build_llms_full.py reads the docs' YAML and tests/unit/test_workflow_policy.py the workflows'.
     "pyyaml>=6.0",
     # Type-check ratchet on shortlist/engine (see [tool.basedpyright] and ci.yml's lint job).
     "basedpyright>=1.40",
