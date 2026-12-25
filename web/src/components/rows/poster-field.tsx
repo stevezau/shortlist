@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { TemplateVarsHint } from "@/components/rows/template-vars-hint";
@@ -6,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, apiErrorMessage } from "@/lib/api";
-import { useImageProvider } from "@/lib/queries";
+import { queryKeys, useImageProvider } from "@/lib/queries";
 import type { PosterInput } from "@/lib/types";
 
 /**
@@ -29,6 +30,7 @@ export function PosterField({
   seasonal?: boolean;
 }) {
   const provider = useImageProvider();
+  const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploadedNow, setUploadedNow] = useState(false);
   const [imageVersion, setImageVersion] = useState(0);
@@ -53,6 +55,15 @@ export function PosterField({
   const previewable =
     collectionId !== null && (isTextMode || (isAiMode && aiCapable));
 
+  // Upload and remove save the row on the server at once, so the draft and the cached row list (where
+  // `hasImage` comes from) have to follow, or a later Save writes the old mode back.
+  const imageSaved = async (mode: PosterInput["mode"]) => {
+    set({ mode });
+    setUploadedNow(mode === "upload");
+    setImageVersion((v) => v + 1);
+    await queryClient.invalidateQueries({ queryKey: queryKeys.collections });
+  };
+
   const onFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file || collectionId === null) return;
@@ -60,9 +71,7 @@ export function PosterField({
     setUploadError(null);
     try {
       await api.uploadPosterImage(collectionId, file);
-      set({ mode: "upload" });
-      setUploadedNow(true);
-      setImageVersion((v) => v + 1);
+      await imageSaved("upload");
     } catch (error) {
       setUploadError(apiErrorMessage(error, "Couldn't upload that image."));
     } finally {
@@ -73,10 +82,10 @@ export function PosterField({
 
   const removeImage = async () => {
     if (collectionId === null) return;
+    setUploadError(null);
     try {
       await api.deletePosterImage(collectionId);
-      setUploadedNow(false);
-      setImageVersion((v) => v + 1);
+      await imageSaved("");
     } catch (error) {
       setUploadError(apiErrorMessage(error, "Couldn't remove that image."));
     }
