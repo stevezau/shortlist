@@ -1,5 +1,6 @@
 import { joinList } from "@/lib/format";
 import type { CollectionInput, Placement, PlexLibrary, User } from "@/lib/types";
+import { personName } from "@/lib/user-names";
 
 /** A row targets a library when it lists it, or (when it lists none) any library of its media type. */
 export function targetsLibrary(
@@ -24,7 +25,7 @@ export function placementLabel(placement: Placement): string {
       return "Library";
     case "off":
       return "Nowhere";
-    default:
+    case "both":
       return "Home & Library";
   }
 }
@@ -51,8 +52,7 @@ export function encode(library: boolean, home: boolean): Placement {
  *  than flashing a wrong name. */
 export function ownerName(users: User[]): string | null {
   const owner = users.find((user) => user.user_type === "owner");
-  if (!owner) return null;
-  return owner.display_name || owner.nickname || owner.username || null;
+  return owner ? personName(owner) || null : null;
 }
 
 /** Everyone who isn't the owner. Counts the whole roster, enabled or not — this labels who the

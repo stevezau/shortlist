@@ -1,10 +1,11 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Check, Loader2 } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 
 import { PageHeader } from "@/components/page-header";
 import { MutationAlert } from "@/components/mutation-alert";
+import { SafeModeNotice } from "@/components/safe-mode-notice";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -20,20 +21,20 @@ const CONFIRM_PHRASE = "uninstall shortlist";
 
 /** A monospace, auto-scrolling log — the same shape as the run activity feed. */
 function LogBox({ lines }: { lines: string[] }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    box.current?.scrollTo?.({ top: box.current.scrollHeight });
+  }, [lines]);
   return (
     <div
+      ref={box}
       role="log"
       aria-live="polite"
       className="max-h-64 space-y-1 overflow-y-auto rounded-md bg-muted/40 p-3 font-mono text-xs"
     >
+      {/* The server's own lines carry a tick or a cross where one applies. */}
       {lines.map((line, i) => (
-        <p key={i} className="flex items-start gap-2">
-          <Check
-            className="mt-0.5 h-3 w-3 shrink-0 text-success"
-            aria-hidden="true"
-          />
-          <span>{line}</span>
-        </p>
+        <p key={i}>{line}</p>
       ))}
     </div>
   );
@@ -45,9 +46,7 @@ function LogBox({ lines }: { lines: string[] }) {
  */
 function PlanSummary({ result }: { result: UninstallResult }) {
   const filters =
-    result.filters_restored === 1
-      ? "1 share filter from its snapshot"
-      : `${result.filters_restored} share filters from their snapshots`;
+    plural(result.filters_restored, "share filter from its snapshot", "share filters from their snapshots");
   return (
     <p className="font-medium">
       Restores {filters}, deletes {plural(result.collections_deleted.length, "collection")} and
@@ -138,6 +137,19 @@ function AccountsNotRestored({
   );
 }
 
+function DoneLinks() {
+  return (
+    <div className="flex flex-wrap gap-2 pt-1">
+      <Button asChild>
+        <Link to="/">Go to dashboard</Link>
+      </Button>
+      <Button asChild variant="outline">
+        <Link to="/settings">Back to settings</Link>
+      </Button>
+    </div>
+  );
+}
+
 /**
  * The full Uninstall flow on its own page (not a modal), with a live per-step log streamed over SSE
  * so the owner sees exactly what's happening — restoring each user's filter, deleting each
@@ -182,7 +194,16 @@ export function UninstallPage() {
         subtitle="Remove Shortlist from this server and restore your original sharing settings."
       />
 
-      {done ? (
+      {done?.dry_run ? (
+        <Card>
+          <CardContent className="space-y-3 pt-6">
+            <SafeModeNotice />
+            <AccountsNotRestored result={done} preview />
+            {log.length > 0 && <LogBox lines={log} />}
+            <DoneLinks />
+          </CardContent>
+        </Card>
+      ) : done ? (
         <Card>
           <CardContent className="space-y-3 pt-6">
             {done.filters_failed.length > 0 ||
@@ -198,23 +219,13 @@ export function UninstallPage() {
               </p>
             )}
             <p className="text-sm text-muted-foreground">
-              {done.filters_restored} share filter
-              {done.filters_restored === 1 ? "" : "s"} restored ·{" "}
-              {done.collections_deleted.length} collection
-              {done.collections_deleted.length === 1 ? "" : "s"} deleted ·{" "}
-              {done.rows_disabled} row{done.rows_disabled === 1 ? "" : "s"}{" "}
-              switched off. {done.message} Set Shortlist up again later to start fresh.
+              {plural(done.filters_restored, "share filter")} restored ·{" "}
+              {plural(done.collections_deleted.length, "collection")} deleted ·{" "}
+              {plural(done.rows_disabled, "row")} switched off. {done.message} Set Shortlist up again later to start fresh.
             </p>
             <AccountsNotRestored result={done} />
             {log.length > 0 && <LogBox lines={log} />}
-            <div className="flex flex-wrap gap-2 pt-1">
-              <Button asChild>
-                <Link to="/">Go to dashboard</Link>
-              </Button>
-              <Button asChild variant="outline">
-                <Link to="/settings">Back to settings</Link>
-              </Button>
-            </div>
+            <DoneLinks />
           </CardContent>
         </Card>
       ) : (
@@ -306,9 +317,12 @@ export function UninstallPage() {
             )}
 
             <div className="flex flex-wrap gap-2 pt-1">
-              <Button asChild variant="outline" disabled={running}>
-                <Link to="/settings">Keep Shortlist</Link>
-              </Button>
+              {/* A link can't be disabled, and leaving now would lose the log and the retry list. */}
+              {!running && (
+                <Button asChild variant="outline">
+                  <Link to="/settings">Keep Shortlist</Link>
+                </Button>
+              )}
               <Button
                 variant="destructive"
                 disabled={!confirmed || !preview.isSuccess || running}

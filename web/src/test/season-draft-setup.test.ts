@@ -1,0 +1,18 @@
+import { describe, expect, it } from "vitest";
+
+import { ApiError } from "@/lib/api";
+import { needsSetup } from "@/lib/season-draft";
+
+describe("needsSetup", () => {
+  it.each(["Add a TMDB API key in Settings first.", "Plex isn't connected yet. Finish setup first."])(
+    "treats a 503 saying %j as a missing setup step",
+    (message) => {
+      expect(needsSetup(new ApiError(503, message))).toBe(true);
+    },
+  );
+
+  it("leaves any other failure to Retry", () => {
+    expect(needsSetup(new ApiError(503, "Plex didn't answer."))).toBe(false);
+    expect(needsSetup(new ApiError(500, "Add a TMDB API key in Settings first."))).toBe(false);
+  });
+});

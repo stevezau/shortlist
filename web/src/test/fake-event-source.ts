@@ -1,3 +1,5 @@
+type Listener = (event: MessageEvent<string>) => void;
+
 /**
  * A stand-in for the browser's EventSource that a test can push events through. jsdom ships none, and
  * the stub in setup.ts only keeps pages that never expect an event from crashing.
@@ -6,7 +8,7 @@
  */
 export class FakeEventSource {
   static instances: FakeEventSource[] = [];
-  private listeners: Record<string, ((event: MessageEvent<string>) => void)[]> = {};
+  listeners: Record<string, Listener[]> = {};
   onopen: (() => void) | null = null;
   onerror: (() => void) | null = null;
   closed = false;
@@ -15,8 +17,12 @@ export class FakeEventSource {
     FakeEventSource.instances.push(this);
   }
 
-  addEventListener(type: string, handler: (event: MessageEvent<string>) => void) {
-    (this.listeners[type] ??= []).push(handler);
+  addEventListener(type: string, listener: Listener) {
+    (this.listeners[type] ??= []).push(listener);
+  }
+
+  removeEventListener(type: string, listener: Listener) {
+    this.listeners[type] = (this.listeners[type] ?? []).filter((known) => known !== listener);
   }
 
   close() {
@@ -30,8 +36,6 @@ export class FakeEventSource {
 
   /** Deliver a body as it stands, for the cases where it is not valid JSON. */
   emitRaw(type: string, data: string) {
-    for (const handler of this.listeners[type] ?? []) {
-      handler({ data } as MessageEvent<string>);
-    }
+    for (const listener of this.listeners[type] ?? []) listener({ data } as MessageEvent<string>);
   }
 }

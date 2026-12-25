@@ -2,13 +2,17 @@ import { useMutation } from "@tanstack/react-query";
 import { Check, Plus, Search, X } from "lucide-react";
 import { useState } from "react";
 
+import { DisabledReason } from "@/components/disabled-reason";
+import { MutationAlert } from "@/components/mutation-alert";
+import { ErrorState } from "@/components/query-boundary";
 import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { api, apiErrorMessage } from "@/lib/api";
 import { useBlockSeed, useUnblockSeed, useUserHistory } from "@/lib/queries";
 import { blockedSeeds } from "@/lib/types";
-import type { BlockedSeed, TitleMatch, User } from "@/lib/types";
+import type { BlockedSeed, TitleMatch, User, WatchItem } from "@/lib/types";
 
 function seedLabel(seed: TitleMatch): string {
   if (!seed.title) return `TMDB ${seed.tmdb_id}`;
@@ -20,6 +24,13 @@ function seedLabel(seed: TitleMatch): string {
         : "";
   const parts = [kind, seed.year ? String(seed.year) : ""].filter(Boolean);
   return parts.length ? `${seed.title} · ${parts.join(" · ")}` : seed.title;
+}
+
+const BLOCK_FAILED = "Couldn’t block that title. Try again.";
+
+/** Recent watches a block can key on: one with no tmdb:// GUID has nothing to key on. */
+function blockable(history: WatchItem[] | undefined) {
+  return (history ?? []).filter((item) => item.tmdb_id !== null);
 }
 
 /**
@@ -46,12 +57,13 @@ function RecentWatchPicker({
   const block = useBlockSeed(userId);
 
   const alreadyBlocked = new Set(blocked.map((seed) => seed.tmdb_id));
-  // A watch with no tmdb:// GUID has nothing a block can key on, so it is not offered at all.
-  const candidates = (history.data ?? []).filter(
-    (item) => item.tmdb_id !== null,
-  );
-  const shown = expanded ? candidates.slice(0, 24) : candidates.slice(0, 8);
+  const candidates = blockable(history.data);
+  const shown = expanded ? candidates : candidates.slice(0, 8);
 
+  if (history.isPending) return <Skeleton className="h-16 w-full" />;
+  if (history.isLoadingError) {
+    return <ErrorState error={history.error} onRetry={() => void history.refetch()} />;
+  }
   if (candidates.length === 0) return null;
 
   return (
@@ -63,36 +75,43 @@ function RecentWatchPicker({
         {shown.map((item) => {
           const isBlocked = alreadyBlocked.has(item.tmdb_id as number);
           return (
-            <Button
+            <DisabledReason
               key={`${item.tmdb_id}-${item.watched_at}`}
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={isBlocked || block.isPending}
-              className={`max-w-full ${isBlocked ? "opacity-50" : ""}`}
-              title={isBlocked ? "Already blocked" : `Block ${item.title}`}
-              onClick={() =>
-                block.mutate({
-                  tmdbId: item.tmdb_id as number,
-                  title: item.title,
-                  mediaType: item.media_type,
-                  year: item.year ?? undefined,
-                })
-              }
+              reason={isBlocked ? "Already blocked" : undefined}
             >
-              {isBlocked ? (
-                <Check className="h-3 w-3" aria-hidden />
-              ) : (
-                <Plus className="h-3 w-3" aria-hidden />
-              )}
-              <span className="min-w-0 truncate" title={item.title}>{item.title}</span>
-              {item.year && (
-                <span className="text-muted-foreground">{item.year}</span>
-              )}
-            </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={isBlocked || block.isPending}
+                className={`max-w-full ${isBlocked ? "opacity-50" : ""}`}
+                title={isBlocked ? undefined : `Block ${item.title}`}
+                onClick={() =>
+                  block.mutate({
+                    tmdbId: item.tmdb_id as number,
+                    title: item.title,
+                    mediaType: item.media_type,
+                    year: item.year ?? undefined,
+                  })
+                }
+              >
+                {isBlocked ? (
+                  <Check className="h-3 w-3" aria-hidden />
+                ) : (
+                  <Plus className="h-3 w-3" aria-hidden />
+                )}
+                <span className="min-w-0 truncate" title={item.title}>{item.title}</span>
+                {item.year && (
+                  <span className="text-muted-foreground">{item.year}</span>
+                )}
+              </Button>
+            </DisabledReason>
           );
         })}
       </div>
+      {block.isError && (
+        <MutationAlert error={block.error} fallback={BLOCK_FAILED} onRetry={() => block.mutate(block.variables)} />
+      )}
       {candidates.length > 8 && (
         <Button
           type="button"
@@ -117,7 +136,8 @@ function AddBlockedSeed({ userId }: { userId: number }) {
   const block = useBlockSeed(userId);
 
   const search = useMutation({
-    mutationFn: () => api.searchTitles(query.trim(), mediaType),
+    mutationFn: (searched: { q: string; mediaType: "movie" | "show" }) =>
+      api.searchTitles(searched.q, searched.mediaType),
     onSuccess: (results) => {
       // TMDB can answer without an id. There is nothing a block could key on, and POSTing null
       // would 422 — so those matches are simply not offered, the same rule the recent-watch picker
@@ -138,6 +158,15 @@ function AddBlockedSeed({ userId }: { userId: number }) {
       ),
   });
 
+  const runSearch = () => search.mutate({ q: query.trim(), mediaType });
+  const addBlock = (seed: Parameters<typeof block.mutate>[0]) =>
+    block.mutate(seed, {
+      onSuccess: () => {
+        setFound(null);
+        setQuery("");
+      },
+    });
+
   return (
     <div className="space-y-2 rounded-md border border-dashed p-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -147,7 +176,7 @@ function AddBlockedSeed({ userId }: { userId: number }) {
           onKeyDown={(event) => {
             if (event.key === "Enter" && query.trim()) {
               event.preventDefault();
-              search.mutate();
+              runSearch();
             }
           }}
           placeholder="Search a title to block…"
@@ -167,7 +196,7 @@ function AddBlockedSeed({ userId }: { userId: number }) {
           variant="secondary"
           size="sm"
           disabled={!query.trim() || search.isPending}
-          onClick={() => search.mutate()}
+          onClick={runSearch}
         >
           <Search className="h-3.5 w-3.5" aria-hidden />
           Search
@@ -182,7 +211,7 @@ function AddBlockedSeed({ userId }: { userId: number }) {
 
       {found !== null && found.length === 0 && !error && (
         <p className="text-sm text-muted-foreground">
-          TMDB has no {mediaType === "show" ? "show" : "film"} by that name.
+          TMDB has no {search.variables?.mediaType === "show" ? "show" : "film"} by that name.
         </p>
       )}
 
@@ -198,20 +227,12 @@ function AddBlockedSeed({ userId }: { userId: number }) {
             className="shrink-0"
             disabled={block.isPending}
             onClick={() =>
-              block.mutate(
-                {
-                  tmdbId: result.tmdb_id,
-                  title: result.title,
-                  mediaType: result.media_type,
-                  year: result.year ?? undefined,
-                },
-                {
-                  onSuccess: () => {
-                    setFound(null);
-                    setQuery("");
-                  },
-                },
-              )
+              addBlock({
+                tmdbId: result.tmdb_id,
+                title: result.title,
+                mediaType: result.media_type,
+                year: result.year ?? undefined,
+              })
             }
           >
             <Plus className="h-3.5 w-3.5" aria-hidden />
@@ -219,6 +240,9 @@ function AddBlockedSeed({ userId }: { userId: number }) {
           </Button>
         </div>
       ))}
+      {block.isError && (
+        <MutationAlert error={block.error} fallback={BLOCK_FAILED} onRetry={() => addBlock(block.variables)} />
+      )}
     </div>
   );
 }
@@ -232,6 +256,7 @@ function AddBlockedSeed({ userId }: { userId: number }) {
 export function BlockedSeedsList({ user }: { user: User }) {
   const blocked = blockedSeeds(user.prefs);
   const unblock = useUnblockSeed(user.id);
+  const hasRecentWatches = blockable(useUserHistory(user.id).data).length > 0;
 
   return (
     <div className="space-y-4">
@@ -240,9 +265,8 @@ export function BlockedSeedsList({ user }: { user: User }) {
 
       {blocked.length === 0 ? (
         <p className="text-sm text-muted-foreground/70">
-          Nothing blocked. Pick one of their recent watches above, search for an
-          older title, or use <strong>Block title</strong> on the
-          &ldquo;How we picked&rdquo; page of any run.
+          Nothing blocked. {hasRecentWatches ? "Pick one of their recent watches above, search for an older title" : "Search for a title above"}, or use{" "}
+          <strong>Block title</strong> on the &ldquo;How we picked&rdquo; page of any run.
         </p>
       ) : (
         <ul className="space-y-1">
@@ -265,6 +289,13 @@ export function BlockedSeedsList({ user }: { user: User }) {
             </li>
           ))}
         </ul>
+      )}
+      {unblock.isError && (
+        <MutationAlert
+          error={unblock.error}
+          fallback="Couldn’t unblock that title. Try again."
+          onRetry={() => unblock.mutate(unblock.variables)}
+        />
       )}
     </div>
   );

@@ -1,11 +1,10 @@
 import { AlertTriangle, RotateCw, ShieldCheck } from "lucide-react";
-import { useState } from "react";
-
 import { MutationAlert } from "@/components/mutation-alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { plural } from "@/lib/format";
 import { useOwnedCollections } from "@/lib/queries";
 import type { OwnedCollection } from "@/lib/types";
 
@@ -33,8 +32,9 @@ function CollectionRow({ row }: { row: OwnedCollection }) {
 /** Read-only audit: lists every Shortlist collection actually on Plex (not from the database), so the
  *  owner can confirm nothing has drifted out of sync and see exactly what a cleanup would remove. */
 export function CleanupAuditCard() {
-  const [checked, setChecked] = useState(false);
-  const audit = useOwnedCollections(checked);
+  // Never enabled: it scans every Plex collection, so only the button may run it. An enabled query would
+  // scan again each time the tab regains focus.
+  const audit = useOwnedCollections();
 
   return (
     <Card>
@@ -48,15 +48,15 @@ export function CleanupAuditCard() {
           </div>
           <Button
             variant="outline"
-            onClick={() => (checked ? audit.refetch() : setChecked(true))}
+            onClick={() => void audit.refetch()}
             loading={audit.isFetching}
           >
             {!audit.isFetching && <RotateCw aria-hidden="true" />}
-            {checked ? "Re-check" : "Check Plex"}
+            {audit.data || audit.isError ? "Re-check" : "Check Plex"}
           </Button>
         </div>
 
-        {checked && audit.isPending && <Skeleton className="h-24 w-full" />}
+        {audit.isFetching && !audit.data && <Skeleton className="h-24 w-full" />}
 
         {audit.isError && (
           <MutationAlert
@@ -65,7 +65,9 @@ export function CleanupAuditCard() {
           />
         )}
 
-        {audit.data &&
+        {/* A failed re-check keeps the last answer in the cache, and showing it would read as current. */}
+        {!audit.isError &&
+          audit.data &&
           (audit.data.total === 0 ? (
             <p className="text-sm text-muted-foreground">
               Shortlist has no rows on your Plex right now.
@@ -76,10 +78,10 @@ export function CleanupAuditCard() {
                 {audit.data.orphans > 0 ? (
                   <span className="flex items-center gap-1.5 font-medium text-foreground">
                     <AlertTriangle
-                      className="h-4 w-4 text-amber-500"
+                      className="h-4 w-4 text-warning"
                       aria-hidden="true"
                     />
-                    {audit.data.total} rows on Plex, {audit.data.orphans} whose
+                    {plural(audit.data.total, "row")} on Plex, {audit.data.orphans} whose
                     person or shared row is gone from the app (safe to remove).
                   </span>
                 ) : (
@@ -88,7 +90,7 @@ export function CleanupAuditCard() {
                       className="h-4 w-4 text-success"
                       aria-hidden="true"
                     />
-                    {audit.data.total} rows on Plex, all in sync with the app.
+                    {plural(audit.data.total, "row")} on Plex, all in sync with the app.
                   </span>
                 )}
               </div>

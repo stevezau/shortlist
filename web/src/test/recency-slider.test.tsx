@@ -1,9 +1,13 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { RecencySlider } from "@/components/settings/recency-slider";
 
 const THIS_YEAR = new Date().getFullYear();
+
+/** The bar strip itself: the slider's readout and end labels sit outside it. */
+const bars = () => screen.getByText("this year").closest('[aria-hidden="true"]') as HTMLElement | null;
+const barPercentages = () => within(bars()!).getAllByText(/^\d+%$/).map((n) => n.textContent);
 
 describe("RecencySlider", () => {
   it("names the newest bar instead of printing a 100% that can never move", () => {
@@ -26,9 +30,10 @@ describe("RecencySlider", () => {
     const { rerender } = render(
       <RecencySlider value={90} onChange={() => {}} />,
     );
-    const strong = screen.getAllByText(/^\d+%$/).map((n) => n.textContent);
+    const strong = barPercentages();
     rerender(<RecencySlider value={10} onChange={() => {}} />);
-    const weak = screen.getAllByText(/^\d+%$/).map((n) => n.textContent);
+    const weak = barPercentages();
+    expect(strong).toHaveLength(4);
     expect(strong).not.toEqual(weak);
   });
 
@@ -77,10 +82,8 @@ describe("RecencySlider", () => {
   it("keeps the bars out of the accessibility tree, since the sentence already says it", () => {
     // Otherwise a screen reader reads ten bare numbers ("2026 100% 2016 42%…") before the sentence
     // that explains them.
-    const { container } = render(
-      <RecencySlider value={50} onChange={() => {}} />,
-    );
-    expect(container.querySelector('[aria-hidden="true"]')).not.toBeNull();
+    render(<RecencySlider value={50} onChange={() => {}} />);
+    expect(bars()).not.toBeNull();
   });
 
   describe("older side (#174)", () => {

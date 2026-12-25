@@ -15,6 +15,7 @@ describe("RowPlexCard", () => {
   it("fills the name and description in for the sample person, keeping the description's line breaks", () => {
     render(
       <RowPlexCard
+        compact
         input={input({
           name_template: "{user}'s {library_name} picks",
           description: "Picked for {user}.\nFrom {library_name}.",
@@ -34,6 +35,7 @@ describe("RowPlexCard", () => {
   it("fills the season into the description as it does the name", () => {
     render(
       <RowPlexCard
+        compact
         input={input({ name_template: "{season} picks", description: "{season_emoji} {season} favourites", seasons: ["halloween"] })}
         collectionId={null}
         hasImage={false}
@@ -45,26 +47,26 @@ describe("RowPlexCard", () => {
   });
 
   it("says a seasonal name follows the season rather than the person", () => {
-    render(<RowPlexCard input={input({ name_template: "{season} for {user}" })} collectionId={null} hasImage={false} />);
+    render(<RowPlexCard compact input={input({ name_template: "{season} for {user}" })} collectionId={null} hasImage={false} />);
 
     expect(screen.getByText(/the name follows the season/i)).toBeInTheDocument();
     expect(screen.queryByText(/each person gets their own name/i)).not.toBeInTheDocument();
   });
 
-  it("says Plex keeps its own artwork when the row sets no poster", () => {
-    render(<RowPlexCard input={input()} collectionId={1} hasImage />);
+  it("says Plex draws the artwork when the row sets no poster", () => {
+    render(<RowPlexCard compact input={input()} collectionId={1} hasImage />);
 
-    expect(screen.getByText("Plex’s own artwork")).toBeInTheDocument();
+    expect(screen.getByText("Plex draws the artwork from the row’s titles.")).toBeInTheDocument();
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
   });
 
   it("shows the uploaded image only once there is one", () => {
     const upload = input({ poster: { mode: "upload", title: "", subtitle: "", style: "" } });
-    const { unmount } = render(<RowPlexCard input={upload} collectionId={7} hasImage={false} />);
+    const { unmount } = render(<RowPlexCard compact input={upload} collectionId={7} hasImage={false} />);
     expect(screen.getByText("No image uploaded yet")).toBeInTheDocument();
     unmount();
 
-    render(<RowPlexCard input={upload} collectionId={7} hasImage />);
+    render(<RowPlexCard compact input={upload} collectionId={7} hasImage />);
     expect(screen.getByRole("img", { name: "This row's poster" })).toHaveAttribute(
       "src",
       expect.stringContaining("/collections/7/poster/image"),
@@ -74,6 +76,7 @@ describe("RowPlexCard", () => {
   it("shows a text poster's own words, filled in, rather than inventing a picture", () => {
     render(
       <RowPlexCard
+        compact
         input={input({ poster: { mode: "text", title: "{user}'s Picks", subtitle: "From {library_name}", style: "" } })}
         collectionId={null}
         hasImage={false}

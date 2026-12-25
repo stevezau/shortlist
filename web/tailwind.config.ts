@@ -39,10 +39,7 @@ export default {
           // colour cannot serve both jobs.
           text: "hsl(var(--destructive-text))",
         },
-        success: {
-          DEFAULT: "hsl(var(--success))",
-          foreground: "hsl(var(--success-foreground))",
-        },
+        success: "hsl(var(--success))",
         warning: {
           DEFAULT: "hsl(var(--warning))",
           foreground: "hsl(var(--warning-foreground))",
@@ -53,10 +50,7 @@ export default {
         },
         support: "hsl(var(--support))",
         chart: "hsl(var(--chart))",
-        elevated: {
-          DEFAULT: "hsl(var(--elevated))",
-          foreground: "hsl(var(--elevated-foreground))",
-        },
+        elevated: "hsl(var(--elevated))",
         // The selected-state surface (`lib/selected.ts`): one step above `elevated`, so a chosen
         // nav item, tab or chip reads as raised rather than filled amber.
         raised: "hsl(var(--raised))",

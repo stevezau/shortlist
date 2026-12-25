@@ -5,18 +5,20 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RecommendationsSection } from "@/components/settings/recommendations-section";
+import type * as ApiModule from "@/lib/api";
 import type { Settings } from "@/lib/types";
 
-const { putSettings, previewWebPrompt } = vi.hoisted(() => ({
+const { putSettings, previewWebPrompt, getSettingDefaults } = vi.hoisted(() => ({
+  // Never answers unless a test says otherwise: these render with no defaults loaded.
+  getSettingDefaults: vi.fn((): Promise<Settings> => new Promise(() => {})),
   putSettings: vi.fn((values: Settings) => Promise.resolve(values)),
   previewWebPrompt: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => ({
-  apiErrorMessage: (_error: unknown, fallback: string) => fallback,
-  // Never answers: these tests render with no defaults loaded, as they did before the call was mocked.
-  api: { putSettings, previewWebPrompt, testConnection: vi.fn(), getSettingDefaults: () => new Promise(() => {}) },
-}));
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof ApiModule>();
+  return { ...actual, api: { putSettings, previewWebPrompt, testConnection: vi.fn(), getSettingDefaults } };
+});
 
 function renderSection(settings: Settings, expand = true) {
   const client = new QueryClient({
@@ -59,6 +61,13 @@ describe("RecommendationsSection", () => {
     expect(screen.getByText("Already-watched titles").closest("details")).toBeNull();
     expect(screen.getByText("More recommendation controls").closest("details")).not.toHaveAttribute("open");
     expect(screen.getByText(/the search runs inside it/i)).toBeVisible();
+  });
+
+  it("prints each slider's value once, beside the slider", () => {
+    renderSection({ "recommendations.watched_pct": 0.35, "recommendations.recency": -0.4 }, false);
+    expect(screen.getByText("35%")).toBeInTheDocument();
+    expect(screen.getByText("40% older")).toBeInTheDocument();
+    expect(screen.queryByText("Up to 35%")).not.toBeInTheDocument();
   });
 
   // The model is "intent + inline fix": a source's toggle is never disabled; when it's on but its
@@ -457,11 +466,11 @@ describe("RecommendationsSection", () => {
     );
   });
 
-  it("says so, with a Retry, when the built-in instructions won't load", async () => {
+  it("says so, with a Try again, when the built-in instructions won't load", async () => {
     previewWebPrompt.mockRejectedValue(new Error("boom"));
     renderSection({ "llm_web.instructions": "", "candidates.sources": ["llm_web"] });
     expect(await screen.findByText("Couldn't load Shortlist's default instructions.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
   it("keeps the textarea, focused, when the owner clears it", async () => {
@@ -496,5 +505,31 @@ describe("RecommendationsSection", () => {
   it("does not fetch the built-in instructions while web search is off", () => {
     renderSection({ "llm_web.instructions": "", "candidates.sources": ["tmdb_similar"] });
     expect(previewWebPrompt).not.toHaveBeenCalled();
+  });
+});
+
+describe("RecommendationsSection history mix reset", () => {
+  beforeEach(() => {
+    putSettings.mockClear();
+    previewWebPrompt.mockResolvedValue({ backend: "native", system: "", builtin_guidance: "", inert: false });
+    getSettingDefaults.mockResolvedValue({
+      "recommendations.favourite_count": 6,
+      "recommendations.older_count": 2,
+    });
+  });
+
+  it("puts both halves back with one press, and counts the control once", async () => {
+    renderSection({ "recommendations.favourite_count": 9, "recommendations.older_count": 5 });
+
+    expect(await screen.findByText("· 1 modified")).toBeInTheDocument();
+    expect(screen.getByText(/default: 6 favourites, 2 older watches/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Reset .* to default$/ }));
+
+    await waitFor(() =>
+      expect(putSettings).toHaveBeenCalledWith(
+        expect.objectContaining({ "recommendations.favourite_count": 6, "recommendations.older_count": 2 }),
+      ),
+    );
+    expect(screen.queryByText("Modified")).not.toBeInTheDocument();
   });
 });

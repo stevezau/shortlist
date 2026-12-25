@@ -78,6 +78,18 @@ describe("rowDisplayName", () => {
   });
 });
 
+describe("rowDisplayName with season, theme and the owner's own braces", () => {
+  it("never leaves an AI or seasonal row's name blank", () => {
+    expect(rowDisplayName("{theme_emoji} {theme}")).toBe("AI row");
+    expect(rowDisplayName("{season_emoji} {season} picks")).toBe("Seasonal picks");
+    expect(resolveRowName("{season_emoji} {season} picks")).toBe("Seasonal picks");
+  });
+
+  it("keeps braces that are not one of the engine's placeholders", () => {
+    expect(rowDisplayName("Best of {genre}")).toBe("Best of {genre}");
+  });
+});
+
 describe("resolveRowName", () => {
   it("fills the library and the lead seed where they are known", () => {
     expect(resolveRowName(CONFIG_NAMES.picked, { library: "Movies" })).toBe("✨ Movies Picked for You");
@@ -103,6 +115,26 @@ describe("resolveRowName", () => {
 });
 
 describe("groupRunByRow", () => {
+  it("keeps one row's picks out of a row the person was due for and did not get", () => {
+    const picks = [{ title: "Sicario" }] as unknown as RunUserResult["picks"];
+    const { groups } = groupRunByRow(
+      run({
+        users: [
+          user({
+            picks,
+            breakdown: breakdown({ row_slug: "picked" }),
+            rows_considered: { picked: "due", because: "due" },
+          }),
+        ],
+      }),
+      CONFIG_NAMES,
+    );
+    const picksUnder = (slug: string) => groups.find((g) => g.slug === slug)?.people[0]?.result.picks;
+
+    expect(picksUnder("picked")).toEqual(picks);
+    expect(picksUnder("because")).toEqual([]);
+  });
+
   it("shows only the rows the run actually ran", () => {
     // Live run 41: one row selected. The engine scoped correctly, but listing every row that merely
     // EXISTS made a scoped run look like it had touched rows the operator never selected.
@@ -384,14 +416,62 @@ describe("row progress wording", () => {
   });
 });
 
+/** The entry the API sends for someone the run has not reached yet. */
+function waiting(slug: string, display_name = slug) {
+  return user({ slug, display_name, username: slug, status: "pending", breakdown: [], picks: [] });
+}
+
 describe("a run that is still going", () => {
+  it("lists a row that is out of season as not run, while the run is still going", () => {
+    const { groups, notInRun } = groupRunByRow(
+      run({
+        users: [
+          user({ slug: "a", rows_considered: { picked: "due", because: "out_of_season" }, breakdown: [] }),
+          // A muted or out-of-audience person is reported as that, ahead of the season.
+          user({ slug: "b", rows_considered: { picked: "due", because: "muted" }, breakdown: [] }),
+          waiting("c"),
+        ],
+        stats: {
+          expected_rows: [
+            { slug: "picked", title: CONFIG_NAMES.picked, build: "per_person" },
+            { slug: "because", title: CONFIG_NAMES.because, build: "per_person" },
+          ],
+          expected_users: [{ slug: "a" }, { slug: "b" }, { slug: "c" }],
+        },
+      } as unknown as Partial<RunDetail>),
+      CONFIG_NAMES,
+    );
+
+    expect(groups.map((g) => g.slug)).toEqual(["picked"]);
+    expect(notInRun).toEqual([expect.objectContaining({ slug: "because", outOfSeason: true })]);
+  });
+
+  it("keeps someone who finished before the first audience member on a small row", () => {
+    const { groups } = groupRunByRow(
+      run({
+        users: [user({ slug: "a", rows_considered: { picked: "not_in_audience" }, breakdown: [] }), waiting("b")],
+        stats: {
+          expected_rows: [{ slug: "picked", title: CONFIG_NAMES.picked, build: "per_person" }],
+          expected_users: [{ slug: "a" }, { slug: "b" }],
+        },
+      } as unknown as Partial<RunDetail>),
+      CONFIG_NAMES,
+    );
+
+    expect(groups[0]!.people.map((p) => [p.result.slug, p.decision])).toEqual([
+      ["a", "not_in_audience"],
+      ["b", null],
+    ]);
+    expect(rowSummary(groups[0]!)).toBe("1 of 2 people done");
+  });
+
   it("draws every row the run said it would build, before anyone has finished", () => {
     // The blocker this fixes: scope only exists in `rows_considered`, which lands per user AS EACH
     // COMPLETES — so before the first person finished there was nothing to draw and the page said
     // "this run built no rows" about a run seconds old.
     const { groups } = groupRunByRow(
       run({
-        users: [],
+        users: [waiting("a"), waiting("b"), waiting("c")],
         stats: {
           expected_rows: [
             { slug: "picked", title: CONFIG_NAMES.picked, build: "per_person" },
@@ -415,7 +495,7 @@ describe("a run that is still going", () => {
   it("counts down as people finish, then reports the finished summary", () => {
     const { groups } = groupRunByRow(
       run({
-        users: [user({ slug: "a", rows_considered: { picked: "due" } })],
+        users: [user({ slug: "a", rows_considered: { picked: "due" } }), waiting("b"), waiting("c")],
         stats: {
           expected_rows: [
             { slug: "picked", title: CONFIG_NAMES.picked, build: "per_person" },
@@ -437,7 +517,7 @@ describe("people are visible before they finish", () => {
     // before any of them report.
     const { groups } = groupRunByRow(
       run({
-        users: [],
+        users: [waiting("a", "Alex"), waiting("b", "Bea")],
         stats: {
           expected_rows: [
             { slug: "picked", title: CONFIG_NAMES.picked, build: "per_person" },
@@ -464,7 +544,7 @@ describe("people are visible before they finish", () => {
   it("replaces a person's pending entry with their real result as it lands", () => {
     const { groups } = groupRunByRow(
       run({
-        users: [user({ slug: "a", rows_considered: { picked: "due" } })],
+        users: [user({ slug: "a", rows_considered: { picked: "due" } }), waiting("b", "Bea")],
         stats: {
           expected_rows: [
             { slug: "picked", title: CONFIG_NAMES.picked, build: "per_person" },

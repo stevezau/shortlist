@@ -7,16 +7,18 @@ const user = (patch: Partial<User>) =>
   ({ enabled: true, restricted: false, restriction_profile: "", prefs: {}, ...patch }) as User;
 
 describe("userState", () => {
-  it("is Off for a restricted account with a profile, as the engine skips it", () => {
-    expect(userState(user({ restricted: true, restriction_profile: "older_kid" }))).toBe("off");
-  });
-
-  it("is not Off for a profile on an account plex.tv does not report restricted: the engine still builds its rows", () => {
-    expect(userState(user({ restricted: false, restriction_profile: "older_kid" }))).toBe("on");
-  });
-
-  it("is Off when switched off, and Paused only while enabled", () => {
-    expect(userState(user({ enabled: false }))).toBe("off");
-    expect(userState(user({ prefs: { paused: true } }))).toBe("paused");
+  it.each([
+    ["switched on", {}, "on"],
+    ["switched off", { enabled: false }, "off"],
+    ["paused", { prefs: { paused: true } }, "paused"],
+    ["off and paused", { enabled: false, prefs: { paused: true } }, "off"],
+    // The engine skips a restricted account with a profile.
+    ["restricted with a profile", { restricted: true, restriction_profile: "older_kid" }, "off"],
+    ["restricted with a profile and paused", { restricted: true, restriction_profile: "older_kid", prefs: { paused: true } }, "off"],
+    ["restricted without a profile", { restricted: true }, "on"],
+    // The engine still builds rows for a profile on an account plex.tv does not report restricted.
+    ["a profile on an unrestricted account", { restriction_profile: "older_kid" }, "on"],
+  ])("%s", (_name, patch, state) => {
+    expect(userState(user(patch))).toBe(state);
   });
 });

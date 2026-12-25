@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { QueryBoundary } from "@/components/query-boundary";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -10,6 +11,7 @@ import {
   useLibraryCollections,
 } from "@/lib/queries";
 import type { CollectionInput, HubAnchorMap, PlexLibrary } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 const selectClass =
   "h-9 w-full rounded-md border bg-elevated px-3 text-sm focus-visible:outline-none " +
@@ -17,6 +19,9 @@ const selectClass =
 
 type Entry = HubAnchorMap[string];
 type Mode = "top" | "after" | "before" | "off";
+
+/** The option's words, shared with the note that tells the owner to look for it. */
+const OFF_LABEL = "Don’t place this row";
 
 /** No entry = the default, which is the top of the shelf. `enabled: false` = never positioned.
  *
@@ -104,14 +109,14 @@ function LibraryAnchor({
           <Label htmlFor={`row-mode-${library.key}`}>Position</Label>
           <select
             id={`row-mode-${library.key}`}
-            className={selectClass + " w-52"}
+            className={cn(selectClass, "w-52")}
             value={mode}
             onChange={(event) => setMode(event.target.value as Mode)}
           >
             <option value="top">Top of the shelf</option>
             <option value="after">Right after…</option>
             <option value="before">Right before…</option>
-            <option value="off">Don’t place this row</option>
+            <option value="off">{OFF_LABEL}</option>
           </select>
         </div>
         {relative && (
@@ -120,13 +125,15 @@ function LibraryAnchor({
               {mode === "before" ? "Before" : "After"}
             </Label>
             {collections.isError ? (
-              <p className="text-sm text-destructive-text">
-                Couldn’t load this library’s collections.
-              </p>
+              <MutationAlert
+                error={collections.error}
+                fallback="Couldn’t load this library’s collections."
+                onRetry={() => void collections.refetch()}
+              />
             ) : (
               <select
                 id={`row-anchor-${library.key}`}
-                className={selectClass + " w-64"}
+                className={cn(selectClass, "w-64")}
                 disabled={collections.isPending}
                 value={chosen}
                 onChange={(event) => setAnchor(event.target.value)}
@@ -183,19 +190,15 @@ function LibraryAnchor({
       {relative && !chosen && (
         <p className="text-sm text-muted-foreground">
           Pick a row or collection to sit{" "}
-          {mode === "before" ? "before" : "after"}, or nothing moves.
+          {mode === "before" ? "before" : "after"}. Until you do, this row goes to the top of the shelf.
         </p>
       )}
-      {/* The engine's rule, the right way round and for BOTH directions. `_shelf_sequence` resolves
-          a row-to-row relation by walking to the head of the chain, and gives up to "top of the
-          shelf" whenever the named row is not one Shortlist places — which is direction-agnostic, so
-          gating this note on `before` left "right after <row>" with no warning at all. The earlier
-          wording was also inverted ("only works if Shortlist isn't also positioning that row") and
-          named a library default that no longer exists. */}
+      {/* For BOTH directions: `_shelf_sequence` walks a row-to-row relation to the head of its chain,
+          and gives up to "top of the shelf" whenever the named row is not one Shortlist places. */}
       {entry?.row && (
         <p className="text-sm text-muted-foreground">
           The other row must be placed by Shortlist in this library too. If it is
-          set to <strong>Don’t position</strong> or has nothing here yet, this
+          set to <strong>{OFF_LABEL}</strong> or has nothing here yet, this
           row goes to the top of the shelf.
         </p>
       )}
@@ -218,9 +221,8 @@ function LibraryAnchor({
 
 /** Per-library placement of THIS row in the Recommended shelf. Each targeted library sits at the Top
  *  (the default when nothing is set), anchors after/before a collection or another row, or is left
- *  unpositioned. There is no global default to inherit any more — it was a second place to set the
- *  same thing and disagreed with its own screen. `pinnedTop` carries a legacy row-level pin over into
- *  per-library "Top" once, then `onConsumePin` lets the editor clear it. */
+ *  unpositioned. `pinnedTop` carries a legacy row-level pin over into per-library "Top" once, then
+ *  `onConsumePin` lets the editor clear it. */
 export function RowShelfPlacement({
   value,
   libraryKeys,

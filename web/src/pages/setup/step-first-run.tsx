@@ -29,11 +29,12 @@ import { cn } from "@/lib/utils";
 
 import type { StepProps } from "./step-props";
 import { personName } from "@/lib/user-names";
+import { plural } from "@/lib/format";
 
 function durationInWords(seconds: number): string {
-  if (seconds < 60) return `${seconds} seconds`;
+  if (seconds < 60) return plural(seconds, "second");
   const minutes = Math.round(seconds / 60);
-  return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+  return plural(minutes, "minute");
 }
 
 /** What each stage's counts mean, phrased for humans. The queue position is left out. */
@@ -198,6 +199,14 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
     },
     onSuccess: (result) => update({ first_run_id: result.run_id }),
   });
+  // Every way out of the wizard goes through this: a server that refuses to finish setup says why here,
+  // and nothing navigates away.
+  const finish = useMutation({
+    mutationFn: async (to?: string) => {
+      await complete();
+      if (to) navigate(to);
+    },
+  });
   const runId = run.data?.run_id ?? data.first_run_id;
   const savedRun = useRun(runId ?? 0, runId !== undefined);
   const storedStatus = savedRun.data?.status;
@@ -259,7 +268,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
   const builtFor = (savedRun.data?.users ?? []).filter((person) => person.status === "ok" || person.status === "cold_start").length;
   const builtLine =
     builtFor > 0 && seconds !== null
-      ? `Built for ${builtFor} ${builtFor === 1 ? "person" : "people"} in ${durationInWords(seconds)}. `
+      ? `Built for ${plural(builtFor, "person", "people")} in ${durationInWords(seconds)}. `
       : "";
   const headerTitle = failed
     ? "The run needs attention"
@@ -306,7 +315,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
                   ? "Checking who gets a row…"
                   : willGetRow.length === 0
                     ? "No one is switched on yet"
-                    : `${willGetRow.length} ${willGetRow.length === 1 ? "person gets" : "people get"} a row`}
+                    : `${plural(willGetRow.length, "person gets", "people get")} a row`}
               </p>
               {willGetRow.length > 0 && (
                 <p className="text-sm text-muted-foreground">
@@ -338,21 +347,19 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
             <button
               type="button"
               className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline disabled:opacity-50"
-              onClick={() => void complete()}
-              disabled={run.isPending}
+              onClick={() => finish.mutate(undefined)}
+              disabled={run.isPending || finish.isPending}
             >
               Skip for now
             </button>
           </div>
-          {run.isError && (
-            <p role="alert" className="text-sm text-destructive-text">
-              {apiErrorMessage(
-                run.error,
-                "Couldn’t start the run. Check the server log, then try again.",
-              )}
-            </p>
-          )}
         </div>
+      )}
+
+      {run.isError && (
+        <p role="alert" className="text-sm text-destructive-text">
+          {apiErrorMessage(run.error, "Couldn’t start the run. Check the server log, then try again.")}
+        </p>
       )}
 
       {started && (
@@ -404,7 +411,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
                   <div className="flex items-center gap-3 pt-2">
                     {/* Nothing after this step needs the run to have finished — it keeps
                         going server-side, and the Runs page streams the same progress. */}
-                    <Button variant="ghost" onClick={() => void complete()}>
+                    <Button variant="ghost" onClick={() => finish.mutate(undefined)} disabled={finish.isPending}>
                       <ArrowRight aria-hidden="true" />
                       Continue
                     </Button>
@@ -436,7 +443,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
               <RunPrivacyCallout
                 run={savedRun.data}
                 displayName={nameOf}
-                onFix={() => void complete().then(() => navigate("/privacy"))}
+                onFix={() => finish.mutate("/privacy")}
               />
               {(writeFailed.length > 0 || unchecked.length > 0) && (
                 <p className="rounded-lg border border-warning/40 bg-warning/10 px-3.5 py-3 text-sm">
@@ -447,7 +454,14 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
             </div>
           )}
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t pt-6">
-            <Button onClick={() => void complete()}>
+            {/* The saved run id keeps the start block away, so this is the only way to try again here. */}
+            {(failed || stopped) && (
+              <Button variant="outline" onClick={() => run.mutate()} loading={run.isPending} disabled={finish.isPending}>
+                {!run.isPending && <Play aria-hidden="true" />}
+                Run again
+              </Button>
+            )}
+            <Button onClick={() => finish.mutate(undefined)} disabled={finish.isPending}>
               {failed ? "Finish setup anyway" : "Go to dashboard"}
             </Button>
             {!failed && (
@@ -455,14 +469,16 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
                 <button
                   type="button"
                   className="text-sm text-muted-foreground hover:text-foreground"
-                  onClick={() => void complete().then(() => navigate("/rows/new"))}
+                  disabled={finish.isPending}
+                  onClick={() => finish.mutate("/rows/new")}
                 >
                   Add more rows
                 </button>
                 <button
                   type="button"
                   className="text-sm text-muted-foreground hover:text-foreground"
-                  onClick={() => void complete().then(() => navigate("/settings#requests"))}
+                  disabled={finish.isPending}
+                  onClick={() => finish.mutate("/settings#requests")}
                 >
                   Set up requests
                 </button>
@@ -470,6 +486,12 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
             )}
           </div>
         </div>
+      )}
+
+      {finish.isError && (
+        <p role="alert" className="text-sm text-destructive-text">
+          {apiErrorMessage(finish.error, "Couldn’t finish setup. Try again.")}
+        </p>
       )}
     </div>
   );
