@@ -13,7 +13,6 @@ import type {
   AssistantChangeReview,
   AssistantCredentialCreated,
   AssistantGrant,
-  AssistantDestination,
   AssistantGrantCreate,
   AssistantGrantUpdate,
   AssistantStatus,
@@ -142,15 +141,11 @@ function trimTrailingSlash(value: string): string {
 }
 
 // Base path is configurable for subpath deployments (APP_BASE_PATH behind a
-// reverse proxy). Defaults to same-origin root; override at build time with
-// VITE_API_BASE or at runtime with configureApiBase().
-let apiBase = trimTrailingSlash(
+// reverse proxy). Defaults to the path the server injected; override at build time
+// with VITE_API_BASE.
+const apiBase = trimTrailingSlash(
   (import.meta.env.VITE_API_BASE as string | undefined) ?? basePath,
 );
-
-export function configureApiBase(base: string): void {
-  apiBase = trimTrailingSlash(base);
-}
 
 export function apiUrl(path: string): string {
   return `${apiBase}${path}`;
@@ -164,12 +159,31 @@ function proxyErrorMessage(status: number): string {
   return `A proxy between your browser and Shortlist returned ${status}. Try again, and check your reverse proxy if it keeps happening.`;
 }
 
+/** FastAPI's own body validation sends a list, one entry per bad field. Its `input` is the value that was
+ *  sent, which can be a key or a token, so only the field and the reason are shown. */
+function validationMessage(detail: unknown[]): string {
+  return detail
+    .flatMap((entry) => {
+      const { loc, msg } = (entry ?? {}) as { loc?: unknown; msg?: unknown };
+      if (typeof msg !== "string" || !msg) return [];
+      const field = Array.isArray(loc)
+        ? loc.filter((part): part is string => typeof part === "string" && part !== "body").at(-1)
+        : undefined;
+      return [field ? `${field}: ${msg}` : msg];
+    })
+    .join("; ");
+}
+
 async function errorMessageFrom(response: Response): Promise<string> {
   try {
     const body: unknown = await response.clone().json();
     if (typeof body === "object" && body !== null) {
       const detail = (body as Record<string, unknown>).detail;
       if (typeof detail === "string" && detail.length > 0) return detail;
+      if (Array.isArray(detail)) {
+        const message = validationMessage(detail);
+        if (message) return message;
+      }
     }
   } catch {
     // Not JSON — fall through to text.
@@ -191,7 +205,11 @@ async function errorMessageFrom(response: Response): Promise<string> {
   return `The server responded with ${response.status} ${response.statusText}`.trim();
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+const UNREADABLE = "The server returned a response Shortlist could not read.";
+
+/** The one `fetch` to our API: adds the CSRF header, and turns a refusal or an unreachable server into an
+ *  {@link ApiError}. */
+async function send(path: string, init?: RequestInit): Promise<Response> {
   const method = (init?.method ?? "GET").toUpperCase();
   const mutating =
     method !== "GET" && method !== "HEAD" && method !== "OPTIONS";
@@ -199,15 +217,19 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
     response = await fetch(apiUrl(path), {
+      ...init,
       headers: {
         Accept: "application/json",
         // Backend rejects any mutation without this header (CSRF guard).
         ...(mutating ? { "x-shortlist-csrf": "1" } : {}),
-        ...(init?.body ? { "Content-Type": "application/json" } : {}),
+        // Only for a JSON body: the browser sets a FormData upload's own multipart boundary.
+        ...(typeof init?.body === "string" ? { "Content-Type": "application/json" } : {}),
+        ...init?.headers,
       },
-      ...init,
     });
-  } catch {
+  } catch (error) {
+    // `fetch` rejects with a TypeError when the request never got an answer.
+    if (!(error instanceof TypeError)) throw error;
     throw new ApiError(
       0,
       "Couldn't reach the Shortlist server. Check that it is running.",
@@ -217,6 +239,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     throw new ApiError(response.status, await errorMessageFrom(response));
   }
+  return response;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await send(path, init);
 
   if (response.status === 204) {
     return undefined as T;
@@ -225,10 +252,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     return (await response.json()) as T;
   } catch {
-    throw new ApiError(
-      response.status,
-      "The server returned a response Shortlist could not read.",
-    );
+    throw new ApiError(response.status, UNREADABLE);
   }
 }
 
@@ -275,9 +299,6 @@ export const api = {
 
   getAssistantGrants: (): Promise<AssistantGrant[]> =>
     request("/assistant/grants"),
-
-  getAssistantDestinations: (): Promise<AssistantDestination[]> =>
-    request("/assistant/destinations"),
 
   createAssistantGrant: (body: AssistantGrantCreate): Promise<AssistantGrant> =>
     request("/assistant/grants", {
@@ -882,24 +903,13 @@ export const api = {
     apiUrl(`/api/collections/${id}/poster/image`),
 
   /** Store an uploaded poster image and switch the row into upload mode. */
-  uploadPosterImage: async (
+  uploadPosterImage: (
     id: number,
     file: File,
   ): Promise<{ ok: boolean; mode: string }> => {
     const form = new FormData();
     form.append("file", file);
-    // No Content-Type header: the browser sets the multipart boundary itself.
-    const response = await fetch(
-      apiUrl(`/api/collections/${id}/poster/upload`),
-      {
-        method: "POST",
-        headers: { "x-shortlist-csrf": "1" },
-        body: form,
-      },
-    );
-    if (!response.ok)
-      throw new ApiError(response.status, await errorMessageFrom(response));
-    return response.json();
+    return request(`/api/collections/${id}/poster/upload`, { method: "POST", body: form });
   },
 
   /** Remove a row's uploaded poster image. */
@@ -908,19 +918,10 @@ export const api = {
 
   /** Generate a sample poster from the given text/style; returns the image as a Blob. */
   previewPoster: async (id: number, body: PosterInput): Promise<Blob> => {
-    const response = await fetch(
-      apiUrl(`/api/collections/${id}/poster/preview`),
-      {
-        method: "POST",
-        headers: {
-          "x-shortlist-csrf": "1",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
-      },
-    );
-    if (!response.ok)
-      throw new ApiError(response.status, await errorMessageFrom(response));
+    const response = await send(`/api/collections/${id}/poster/preview`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
     return response.blob();
   },
 
@@ -1126,12 +1127,7 @@ export const api = {
 
   /** The pasteable report. Not `request()`: the response is text/plain. */
   getSupportBundle: async (): Promise<string> => {
-    const response = await fetch(apiUrl("/api/support/bundle.txt"), {
-      headers: { Accept: "text/plain" },
-    });
-    if (!response.ok) {
-      throw new ApiError(response.status, await errorMessageFrom(response));
-    }
+    const response = await send("/api/support/bundle.txt", { headers: { Accept: "text/plain" } });
     return response.text();
   },
 };
@@ -1162,21 +1158,22 @@ export async function streamRename(
   body: { name_template: string; old_template: string },
   onEvent: (event: RenameEvent) => boolean | void,
 ): Promise<void> {
-  const response = await fetch(apiUrl(`/api/collections/${collectionId}/rename`), {
+  const response = await send(`/api/collections/${collectionId}/rename`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-shortlist-csrf": "1",
-    },
-    credentials: "include",
     body: JSON.stringify(body),
   });
-  if (!response.ok || !response.body) throw new Error(`Server returned ${response.status}`);
+  if (!response.body) throw new ApiError(response.status, UNREADABLE);
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   while (true) {
-    const { done, value } = await reader.read();
+    const { done, value } = await reader.read().catch(() => {
+      // The server renames on its own thread, so a lost stream says nothing about the rename itself.
+      throw new ApiError(
+        0,
+        "Lost the connection to Shortlist during the rename. It may still be running, so check the row in Plex.",
+      );
+    });
     if (done) return;
     buffer += decoder.decode(value, { stream: true });
     const chunks = buffer.split("\n\n");
