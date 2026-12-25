@@ -45,6 +45,7 @@ from shortlist.server.db.models import (
     iso_utc,
 )
 from shortlist.server.prefs import blocked_entries
+from shortlist.server.run_measurements import newest_run_with
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import jobs, report_service
 from shortlist.server.services.audit import add_audit
@@ -294,17 +295,7 @@ def _unhidden_row_counts(session) -> dict[str, int]:
     Keyed by username because that is the identifier the engine has at run time: the slug is ours, and
     a nickname can change between the run and this request.
     """
-    # The latest run that MEASURED, not merely the latest that finished — see `_rows_we_cannot_hide`
-    # in notifications.py. An errored or aborted run carries no measurement, and reading it as "nobody
-    # is exposed" would wipe the badge off the Users list while the exposure is still there.
-    run = next(
-        (
-            r
-            for r in session.query(Run).filter(Run.finished_at.isnot(None)).order_by(Run.finished_at.desc()).limit(50)
-            if "unhideable_rows" in (r.stats or {})
-        ),
-        None,
-    )
+    run = newest_run_with(session, "unhideable_rows")
     exposed = ((run.stats or {}).get("unhideable_rows") or {}) if run else {}
     return {name: len(keys) for name, keys in exposed.items()}
 
