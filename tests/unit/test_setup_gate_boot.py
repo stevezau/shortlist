@@ -9,6 +9,7 @@ real. It is the layer that would have caught the seeded-Tautulli hole.
 from __future__ import annotations
 
 import logging
+import os
 import stat
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -138,6 +139,23 @@ class TestTheSigningSecretFile:
         assert secret_file.read_text() == secret
         assert len(secret) >= 32
         assert stat.S_IMODE(secret_file.stat().st_mode) == 0o600
+
+    def test_a_write_that_dies_leaves_the_old_file_and_nothing_half_written(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        secret_file = tmp_path / "session.secret"
+        secret_file.write_text("short")
+
+        def disk_full(fd: int) -> None:
+            raise OSError("no space left on device")
+
+        monkeypatch.setattr(os, "fsync", disk_full)
+
+        with pytest.raises(OSError, match="no space"):
+            _instance_secret(tmp_path, "session.secret")
+
+        assert secret_file.read_text() == "short"
+        assert list(tmp_path.glob("*.partial")) == []
 
 
 class TestANonAsciiApiToken:
