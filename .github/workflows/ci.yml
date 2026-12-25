@@ -88,7 +88,7 @@ jobs:
           touches() { if grep -qE "$1|$ci" <<<"$files"; then echo true; else echo false; fi; }
           {
             echo "web=$(touches '^web/')"
-            echo "e2e=$(touches '^(shortlist|web)/|^tests/(e2e|fakes)/|^tests/(conftest|uvicorn_thread)\.py$|^(pyproject\.toml|requirements\.lock)$')"
+            echo "e2e=$(touches '^(shortlist|web)/|^tests/(e2e|fakes)/|^tests/[^/]+$|^(pyproject\.toml|requirements\.lock)$')"
             # What the Dockerfile copies into the image.
             echo "docker=$(touches '^(Dockerfile|\.dockerignore|docker/|shortlist/|web/)|^(pyproject\.toml|requirements\.lock|README\.md|LICENSE)$')"
             echo "website=$(touches '^docs/|^scripts/check_docs_site\.py$')"
