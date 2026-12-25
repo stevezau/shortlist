@@ -1,20 +1,13 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as ApiModule from "@/lib/api";
 import { plexAuthUrl, resolveArea, usePlexPin } from "@/lib/auth";
 
-vi.mock("@/lib/api", () => {
-  class ApiError extends Error {
-    status: number;
-    constructor(status: number, message: string) {
-      super(message);
-      this.status = status;
-    }
-  }
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof ApiModule>();
   return {
-    ApiError,
-    apiErrorMessage: (error: unknown, fallback: string) =>
-      error instanceof ApiError ? error.message : fallback,
+    ...actual,
     api: { createPin: vi.fn(), getPin: vi.fn() },
   };
 });

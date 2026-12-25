@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import shutil
 import sqlite3
@@ -429,6 +430,30 @@ class TestWhatsNew:
         app = create_app(config_dir=client.app.state.config_dir)
         with TestClient(app, cookies=dict(client.cookies), headers=dict(client.headers)) as restarted:
             yield restarted
+
+
+class TestTheReleaseCheckRunsOffTheEventLoop:
+    """It asks GitHub with a blocking client. On the event loop a slow answer stalls every other request."""
+
+    @pytest.mark.parametrize("path", ["/api/notifications", "/api/system/version"])
+    def test_a_fetch_of_the_newest_release(self, client: TestClient, monkeypatch, path: str):
+        from shortlist.server import version_check
+
+        on_the_loop: list[bool] = []
+
+        def fetch() -> None:
+            # A worker thread has no running loop; the event loop's thread does.
+            try:
+                asyncio.get_running_loop()
+                on_the_loop.append(True)
+            except RuntimeError:
+                on_the_loop.append(False)
+
+        monkeypatch.setattr(version_check, "_fetch_latest", fetch)
+        monkeypatch.setattr(version_check, "_cache", {"at": None, "value": None})
+
+        assert client.get(path).status_code == 200
+        assert on_the_loop == [False]
 
 
 class TestSystemResponseShapes:

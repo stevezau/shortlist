@@ -1,6 +1,6 @@
 """Shared descriptive catalogs for REST and assistant integrations."""
 
-from .models import (
+from shortlist.server.catalogs.models import (
     EFFECT_CAPABILITIES,
     Capability,
     Effect,
@@ -15,12 +15,8 @@ from .models import (
     SettingPrerequisite,
     ValueType,
 )
-from .settings import get_setting_definition, get_settings_catalog
-from .templates import (
-    ROW_INPUT_DEFAULTS,
-    get_template_catalog,
-    get_template_definition,
-)
+from shortlist.server.catalogs.settings import get_setting_definition, get_settings_catalog
+from shortlist.server.catalogs.templates import ROW_INPUT_DEFAULTS, get_template_catalog, get_template_definition
 
 __all__ = [
     "EFFECT_CAPABILITIES",

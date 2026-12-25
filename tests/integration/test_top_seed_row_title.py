@@ -31,7 +31,12 @@ from shortlist.engine.delivery import strip_marker
 from shortlist.engine.models import EngineConfig, MediaType, RowSpec, UserProfile, UserType, WatchedItem
 from shortlist.engine.pipeline import run as engine_run
 from tests.conftest import NOW
-from tests.fakes.fake_plex import make_fake_plex, make_fake_plextv, seed_state
+from tests.fakes.fake_plex import (
+    make_fake_plex,
+    make_fake_plextv,
+    redirect_plextv,
+    seed_state,
+)
 from tests.fakes.file_stores import FileSnapshotStore
 from tests.uvicorn_thread import UvicornThread
 
@@ -120,7 +125,7 @@ class Harness:
             UvicornThread(_tmdb(similar)).start(),
         ]
         pms, plextv, tmdb = self.servers
-        monkeypatch.setattr("shortlist.engine.clients.plextv.PLEXTV", plextv.url)
+        redirect_plextv(monkeypatch, plextv.url)
         monkeypatch.setattr("shortlist.engine.clients.tmdb.API", tmdb.url)
         self.history = _History()
         plex = PlexClient(pms.url, self.state.owner_token)

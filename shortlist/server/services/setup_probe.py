@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import httpx
 
+from shortlist.engine.clients import plextv
 from shortlist.engine.clients.plex_pms import MIN_PMS_VERSION, PlexClient, parse_pms_version
-from shortlist.engine.clients.plextv import PLEXTV
 from shortlist.server.net_guard import check_url
 
 
@@ -19,7 +19,7 @@ def plextv_account(token: str, client_id: str) -> dict:
     Used by the setup check and the people sync.
     """
     r = httpx.get(
-        f"{PLEXTV}/api/v2/user",
+        f"{plextv.PLEXTV}/api/v2/user",
         headers={"X-Plex-Token": token, "Accept": "application/json", "X-Plex-Client-Identifier": client_id},
         timeout=15,
     )

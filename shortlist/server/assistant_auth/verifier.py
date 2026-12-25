@@ -10,11 +10,10 @@ from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken, TokenVerifier
 
 from shortlist.engine.timestamps import as_utc
-
-from .oauth import OAuthService
-from .policy import AuthorizationDenied
-from .repository import AssistantAuthRepository
-from .types import GrantContext
+from shortlist.server.assistant_auth.oauth import OAuthService
+from shortlist.server.assistant_auth.policy import AuthorizationDenied
+from shortlist.server.assistant_auth.repository import AssistantAuthRepository
+from shortlist.server.assistant_auth.types import GrantContext
 
 
 class AssistantTokenVerifier(TokenVerifier):

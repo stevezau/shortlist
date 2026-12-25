@@ -1,5 +1,8 @@
 import { SEARCH_BACKENDS } from "@/lib/sources";
 
+/** The Privacy page's switch: one name for it on the page, in the settings search and in the docs. */
+export const DISABLED_SEE_NOTHING_LABEL = "Disabled people see no rows at all";
+
 /** The four Settings tabs, in display order. Each is its own address: `/settings/<value>`. */
 export const SETTINGS_TABS = [
   { value: "connections", label: "Connections" },
@@ -164,8 +167,8 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "Pause all people", keywords: "pause resume stop", to: at("system", "pause-all"), where: "System" },
   { label: "Full uninstall", keywords: "uninstall remove restore danger", to: at("system", "danger"), where: "System" },
   {
-    label: "Disabled users see nothing",
-    keywords: "privacy disabled hide shared rows",
+    label: DISABLED_SEE_NOTHING_LABEL,
+    keywords: "privacy disabled users hide shared rows",
     to: "/privacy",
     where: "Moved to Privacy",
     moved: true,

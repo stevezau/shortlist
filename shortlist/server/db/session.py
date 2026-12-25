@@ -7,11 +7,12 @@ import sqlite3
 import sys
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
 from alembic import command
 from alembic.config import Config as AlembicConfig
 from loguru import logger
-from sqlalchemy import create_engine, event
+from sqlalchemy import ColumnElement, create_engine, event, func
 from sqlalchemy.orm import Session, sessionmaker
 
 ALEMBIC_DIR = Path(__file__).parent / "alembic"
@@ -37,6 +38,11 @@ def db_url(config_dir: Path) -> str:
 def _fold(value: str | None) -> str | None:
     """Python's lowercase, for SQL: SQLite's own `lower()` folds ASCII only, so "Élite" would not match "élite"."""
     return None if value is None else str(value).lower()
+
+
+def title_contains(column: Any, needle: str) -> ColumnElement[bool]:
+    """Case-insensitive "column contains needle", with a typed `%` or `_` matching only itself."""
+    return func.py_lower(column).contains(needle.lower(), autoescape=True)
 
 
 def install_connection_pragmas(dbapi_conn) -> None:

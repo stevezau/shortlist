@@ -1,10 +1,10 @@
-import type { RunDetail } from "@/lib/types";
+import type { RunDetail, RunUserResult } from "@/lib/types";
 
 /**
- * A finished, successful run with no people and no rows, for the tests that only vary `stats` (the
- * RunStatTiles files). Cast once here: a RunDetail has far more fields than the tiles read.
+ * A finished, successful run with no people and no rows. Both builders spell out every field with no
+ * cast, so a field the server adds fails the type check here rather than going missing in each file.
  */
-export function makeTilesRun(patch: Record<string, unknown> = {}, stats: Record<string, unknown> = {}): RunDetail {
+export function makeRun(patch: Partial<RunDetail> = {}): RunDetail {
   return {
     id: 1,
     trigger: "manual",
@@ -13,10 +13,45 @@ export function makeTilesRun(patch: Record<string, unknown> = {}, stats: Record<
     started_at: "2026-08-18T04:18:00Z",
     began_at: "2026-08-18T04:18:00Z",
     finished_at: "2026-08-18T04:24:00Z",
+    stats: { users_ok: 0, users_error: 0 },
     users: [],
     shared_rows: [],
     error: null,
     promotion_blockers: [],
+    privacy: null,
+    ...patch,
+  };
+}
+
+/** One person's successful result in a run, with nothing gathered and nothing delivered. */
+export function makeRunUser(patch: Partial<RunUserResult> = {}): RunUserResult {
+  return {
+    username: "sarah",
+    slug: "sarah",
+    display_name: "Sarah",
+    status: "ok",
+    error: null,
+    reason: null,
+    rows_considered: {},
+    duration_ms: 100,
+    llm_tokens: 0,
+    llm_tokens_by_step: {},
+    exa_searches: 0,
+    has_trace: false,
+    diff: {},
+    cost: null,
+    picks: [],
+    breakdown: [],
+    ...patch,
+  };
+}
+
+/**
+ * A run for the RunStatTiles files, which vary `stats` and top-level fields with what a historic or
+ * broken run really stored (missing counts, odd shapes), so those two are taken untyped.
+ */
+export function makeTilesRun(patch: Record<string, unknown> = {}, stats: Record<string, unknown> = {}): RunDetail {
+  return makeRun({
     stats: {
       users_ok: 1,
       users_error: 0,
@@ -26,6 +61,6 @@ export function makeTilesRun(patch: Record<string, unknown> = {}, stats: Record<
       requests_queued: 0,
       ...stats,
     },
-    ...patch,
-  } as unknown as RunDetail;
+    ...(patch as Partial<RunDetail>),
+  });
 }

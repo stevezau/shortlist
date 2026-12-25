@@ -46,6 +46,7 @@ from shortlist.engine.delivery import (
     sections_for_keys,
     seed_source,
     target_sections,
+    titles_only_others_build,
 )
 from shortlist.engine.discover_watched import DiscoverWatched
 from shortlist.engine.history import (
@@ -2153,6 +2154,20 @@ def _other_rows_keys(
     return {section_key: frozenset(found) for section_key, found in keys.items()}
 
 
+def _names_without_a_record(
+    ctx: EngineContext, user: UserProfile, cfg: EngineConfig, spec: RowSpec
+) -> set[tuple[str, str]]:
+    """{(section key, title)} of this user's other rows that the ledger records no collection for in that library."""
+    recorded = {(row_slug, section_key) for row_slug, section_key, _ in _ledger_entries(ctx, user)}
+    return {
+        (section_key, name)
+        for other in _rows_as_seen_by(cfg, user)
+        if other.slug != spec.slug
+        for section_key, name in titles_only_others_build(ctx.delivery_sections, user, cfg, [other], spec)
+        if (other.slug, section_key) not in recorded
+    }
+
+
 def _own_titles_tonight(ctx: EngineContext, spec: RowSpec) -> frozenset[TitleKey]:
     """The theme's own titles as loaded tonight; empty when it names none, could not be read, or lost a collection.
 
@@ -4084,6 +4099,7 @@ def _deliver_row(
             other_rows_keys=_other_rows_keys(
                 ctx, user, spec, claimed_this_run=_claimed_this_run(user_report, other_than=spec.slug)
             ),
+            other_rows_names=_names_without_a_record(ctx, user, cfg, spec),
             dry_run=cfg.dry_run,
             stored_labels=stored_labels,
             diff=user_report.diff,

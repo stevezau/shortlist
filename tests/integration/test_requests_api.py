@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from shortlist.engine import requests as requests_mod
 from shortlist.engine.models import ArrTarget, MediaType, RequestConfig, SeerrTarget
 from shortlist.server.auth import SESSION_COOKIE
-from shortlist.server.db.models import Collection, RequestCandidate
+from shortlist.server.db.models import Collection, Event, RequestCandidate
 from tests.integration.requests_support import _RADARR, FakeArr, FakeTmdb, _fake_requests_ctx
 from tests.integration.requests_support import client as client
 
@@ -77,6 +77,14 @@ class TestRequestsApi:
         assert body["rejected"] == 1
         rows = {r["tmdb_id"]: r for r in _inbox(client)}
         assert rows[30]["status"] == "sent" and rows[10]["status"] == "rejected"
+
+    def test_an_inbox_action_records_the_ids_it_changed_not_the_ids_it_was_sent(self, client: TestClient):
+        """A partly skipped batch has to be readable from the log: id 3 is sent, so reject leaves it alone."""
+        client.post("/api/requests/reject", json={"ids": [1, 3, 99]})
+
+        with client.app.state.sessions() as session:
+            message = session.query(Event).filter_by(scope="requests.reject").one().message
+        assert (message["ids"], message["count"]) == ([1], 1)
 
     def test_every_inbox_action_returns_its_own_count_and_nothing_else(self, client: TestClient):
         """One assertion per action, because each names its count differently and the UI reads the
@@ -151,6 +159,16 @@ class TestRequestsApi:
         rows = {r["tmdb_id"]: r for r in _inbox(client)}
         assert rows[10]["wanters"] == ["Sarah", "Mike"]  # the "who" behind the demand count
         assert rows[20]["wanters"] == []  # a pre-wanters row (or none recorded) carries none
+
+    def test_list_says_why_the_request_filter_held_a_title(self, client: TestClient):
+        with client.app.state.sessions() as session:
+            session.get(RequestCandidate, 1).detail = "held by your request filter: genre Music"
+            session.commit()
+
+        rows = {r["id"]: r for r in _inbox(client)}
+
+        assert rows[1]["held_by"] == "genre Music"
+        assert [row["held_by"] for key, row in rows.items() if key != 1] == [""] * (len(rows) - 1)
 
     def test_send_marks_the_title_sent_and_applies_stored_tags(self, client: TestClient, monkeypatch):
         fake = FakeArr()

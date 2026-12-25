@@ -30,7 +30,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   };
 });
 
-function privacy(states: string[]): PrivacyStatus {
+function privacy(states: AccountPrivacy["state"][]): PrivacyStatus {
   return {
     accounts: states.map(
       (state, i) =>

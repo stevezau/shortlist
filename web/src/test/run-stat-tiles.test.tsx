@@ -35,7 +35,6 @@ describe("the tiles of a run that failed", () => {
 
     expect(screen.getByText("(none were built)")).toBeInTheDocument();
     expect(screen.getByText("nobody was built")).toBeInTheDocument();
-    expect(screen.queryByText("nothing was due")).toBeNull();
     expect(screen.queryByText("built, but not promoted")).toBeNull();
   });
 
@@ -48,8 +47,6 @@ describe("the tiles of a run that failed", () => {
   it("leave a clean run that had nothing due without a caption", () => {
     renderFailedRun({ status: "ok", error: null, stats: { users_ok: 0 } });
 
-    expect(screen.queryByText("nothing was due")).toBeNull();
-    expect(screen.queryByText("none were built")).toBeNull();
     expect(screen.getByText("Rows built").closest("p")?.textContent).toBe("Rows built 0");
   });
 });
@@ -67,8 +64,6 @@ describe("the tiles of a run stopped before anyone's turn", () => {
 
     expect(screen.getByText("(stopped before any were built)")).toBeInTheDocument();
     expect(screen.getByText("(the run was stopped)")).toBeInTheDocument();
-    expect(screen.queryByText("nothing was due")).toBeNull();
-    expect(screen.queryByText(/nothing new was missing/)).toBeNull();
   });
 });
 
@@ -202,7 +197,6 @@ describe("a run with nothing missing is not a floors problem", () => {
     // and those titles are still missing — just already dealt with.
     renderTiles({ requests_wanted: 0, requests_pool: 0 });
     expect(screen.queryByText(/nothing cleared the demand or year limits/)).toBeNull();
-    expect(screen.queryByText(/nothing new was missing/)).toBeNull();
     expect(screen.getByText("Requested").closest("p")?.textContent).toBe("Requested 0");
   });
 
@@ -260,8 +254,7 @@ describe("the AI TOKENS tile", () => {
   it("shows only input and output when the run recorded the split but no steps", () => {
     const { title } = renderTokenTile({ llm_tokens: 520088, llm_output_tokens: 20088 });
 
-    expect(title).toContain("500,000 in, 20,088 out");
-    expect(title).not.toMatch(/web search|final picks/);
+    expect(title).toBe("500,000 in, 20,088 out.");
   });
 
   it("keeps the steps without a split for a run recorded before the split", () => {
@@ -277,14 +270,7 @@ describe("the AI TOKENS tile", () => {
   it("says input plus output for a run recorded before either was measured", () => {
     const { title } = renderTokenTile({ llm_tokens: 520088 });
 
-    expect(title).toContain("Input plus output tokens");
-    expect(title).not.toMatch(/web search|final picks| in, /);
-  });
-
-  it("says nothing about vendor caching in the tooltip", () => {
-    const { title } = renderTokenTile({ llm_tokens: 520088 });
-
-    expect(title).not.toMatch(/cache/i);
+    expect(title).toBe("Input plus output tokens.");
   });
 });
 
@@ -370,5 +356,19 @@ describe("the Privacy tile", () => {
     render(<RunStatTiles run={makeTilesRun({ privacy })} displayName={displayName} />);
 
     expect(screen.getByText(/Couldn’t save share filters for Robin/)).toBeInTheDocument();
+  });
+});
+
+describe("the AI poster count", () => {
+  it("shows what was drawn and what failed beside the tokens", () => {
+    renderFailedRun({ status: "ok", error: null, stats: { users_ok: 1, ai_posters_made: 3, ai_posters_failed: 1 } });
+
+    expect(screen.getByText("AI posters").closest("p")?.textContent).toBe("AI posters 3 (1 failed)");
+  });
+
+  it("is left out of a run that asked for none", () => {
+    renderFailedRun({ status: "ok", error: null, stats: { users_ok: 1, ai_posters_made: 0, ai_posters_failed: 0 } });
+
+    expect(screen.queryByText("AI posters")).toBeNull();
   });
 });

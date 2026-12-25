@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -45,6 +45,29 @@ def sync_users(client: TestClient, timeout_s: float = 30):
             raise AssertionError("a job drain was still running")
         time.sleep(0.02)
     return client.post("/api/users/sync")
+
+
+@pytest.fixture
+def answering_pms(monkeypatch) -> Callable[[str | None], list[tuple[str, str, bool]]]:
+    """Every PMS address answers as the given machine, or not at all when it is None.
+
+    Returns the list each read is recorded in, as (address, token, follow_redirects).
+    """
+
+    def answer(machine_id: str | None) -> list[tuple[str, str, bool]]:
+        asked: list[tuple[str, str, bool]] = []
+
+        class Pms:
+            def __init__(self, url: str, token: str, *, follow_redirects: bool = True, **_: object) -> None:
+                if machine_id is None:
+                    raise RuntimeError("no answer")
+                asked.append((url, token, follow_redirects))
+                self.machine_id = machine_id
+
+        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", Pms)
+        return asked
+
+    return answer
 
 
 @pytest.fixture(autouse=True)

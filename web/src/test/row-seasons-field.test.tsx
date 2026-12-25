@@ -1,7 +1,5 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RowSeasonsField } from "@/components/rows/row-seasons-field";
@@ -23,6 +21,7 @@ import {
   VALENTINES,
   preview,
 } from "./season-fixtures";
+import { renderWithProviders } from "@/test/render-app";
 
 const mocks = vi.hoisted(() => ({
   getSeasons: vi.fn(),
@@ -57,22 +56,19 @@ function renderField(
   } = {},
 ) {
   const onChange = vi.fn();
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <MemoryRouter>
-      <QueryClientProvider client={client}>
-        <RowSeasonsField
-          value={value}
-          onChange={onChange}
-          schedule={schedule}
-          name={name}
-          status={status}
-          row={row}
-          savedRow={null}
-        />
-        {withRowsList && <RowsList />}
-      </QueryClientProvider>
-    </MemoryRouter>,
+  renderWithProviders(
+    <>
+      <RowSeasonsField
+        value={value}
+        onChange={onChange}
+        schedule={schedule}
+        name={name}
+        status={status}
+        row={row}
+        savedRow={null}
+      />
+      {withRowsList && <RowsList />}
+    </>,
   );
   return onChange;
 }

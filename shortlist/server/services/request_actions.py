@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from urllib.parse import urlsplit
+from typing import Literal
 
-from sqlalchemy import or_, select, text
+from sqlalchemy import ColumnElement, or_, select, text
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import without_url_credentials
@@ -16,7 +17,8 @@ from shortlist.engine.models import MediaType, MissingTitle, RequestConfig, Titl
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.requests import STANDING_REFUSALS, Refusal, SendSetup
 from shortlist.engine.timestamps import as_utc
-from shortlist.server.db.models import Collection, RequestCandidate, User
+from shortlist.server.db.models import Collection, Job, RequestCandidate, User
+from shortlist.server.net_guard import is_plain_http_url
 from shortlist.server.services.audit import add_audit
 
 MAX_ASSISTANT_REQUESTS = 25
@@ -25,31 +27,35 @@ __all__ = [
     "MAX_ASSISTANT_REQUESTS",
     "UNSETTLED_CLAIM_STATUSES",
     "AutomaticRequestGuard",
+    "InboxOutcome",
+    "abandon_claim",
     "acquisition_review_token",
+    "apply_inbox_action",
     "apply_request_action_in_session",
     "build_request_send_payload",
     "candidate_resources",
-    "changed_by_action",
-    "clear_candidates",
-    "delete_candidates",
+    "claim_acquisition",
+    "config_for_row",
     "durable_handled_requests",
     "ensure_request_claims_available",
     "ensure_request_entries_available",
     "finish_candidate_in_session",
     "finish_request_dispatch",
+    "inbox_outcome",
     "missing_title",
     "normalize_candidate_ids",
     "recently_refused_requests",
     "recover_abandoned_request_dispatches",
-    "reject_candidates",
     "request_candidates_in_session",
+    "request_configs_by_row",
     "request_entry_claim_statuses",
     "request_send_entry",
     "reserve_request_dispatches",
-    "restore_candidates",
     "service_destination",
+    "settle_unfinished_claims",
     "start_manual_request_dispatch",
     "target_snapshot",
+    "title_body",
 ]
 
 
@@ -71,83 +77,49 @@ def request_candidates_in_session(session: Session, ids: list[int] | tuple[int, 
     return [by_id[candidate_id] for candidate_id in wanted]
 
 
-# The inbox's status rules, one per action: which of the rows already loaded it owns.
+#: What an inbox action leaves of a row: its new status, hidden from the send log, or deleted.
+InboxOutcome = Literal["pending", "rejected", "hidden", "deleted"]
 
 
-def _rejectable(rows: list[RequestCandidate]) -> list[RequestCandidate]:
-    """Only a waiting title can be rejected: rejecting a sent one would lose the record that it was requested."""
-    return [row for row in rows if row.status == "pending"]
-
-
-def _restorable(rows: list[RequestCandidate]) -> list[RequestCandidate]:
-    return [row for row in rows if row.status == "rejected"]
-
-
-def _deletable(rows: list[RequestCandidate]) -> list[RequestCandidate]:
-    """Sent rows are kept: the record stops a title that is still downloading from being requested again."""
-    return [row for row in rows if row.status != "sent"]
-
-
-def _clearable(rows: list[RequestCandidate]) -> list[RequestCandidate]:
-    return [row for row in rows if row.status == "sent" and not row.hidden]
-
-
-def changed_by_action(action: str, rows: list[RequestCandidate]) -> list[RequestCandidate]:
-    """The rows an inbox action would change, without changing them."""
+def inbox_outcome(action: str, row: RequestCandidate) -> InboxOutcome | None:
+    """The inbox's status rules: what ``action`` does to this row, or None when it leaves the row alone."""
     if action == "reject":
-        return _rejectable(rows)
+        # Only a waiting title: rejecting a sent one would lose the record that it was requested.
+        return "rejected" if row.status == "pending" else None
     if action == "restore":
-        return _restorable(rows)
-    if action == "archive":
-        return _deletable(rows) + _clearable(rows)
+        return "pending" if row.status == "rejected" else None
+    if action == "delete":
+        # Sent rows are kept: the record stops a title that is still downloading from being requested again.
+        return "deleted" if row.status != "sent" else None
+    if action in ("clear", "archive"):
+        return "hidden" if row.status == "sent" and not row.hidden else None
     raise ValueError(f"unknown request action {action!r}")
 
 
-# Each of these skips the rows its action does not own and returns how many it changed.
-
-
-def reject_candidates(rows: list[RequestCandidate]) -> int:
-    waiting = _rejectable(rows)
-    for row in waiting:
-        row.status = "rejected"
-    return len(waiting)
-
-
-def restore_candidates(rows: list[RequestCandidate]) -> int:
-    rejected = _restorable(rows)
-    for row in rejected:
-        row.status = "pending"
-    return len(rejected)
-
-
-def delete_candidates(session: Session, rows: list[RequestCandidate]) -> int:
-    unsent = _deletable(rows)
-    for row in unsent:
-        session.delete(row)
-    return len(unsent)
-
-
-def clear_candidates(rows: list[RequestCandidate]) -> int:
-    """Hide sent titles from the send log."""
-    shown = _clearable(rows)
-    for row in shown:
-        row.hidden = True
-    return len(shown)
+def apply_inbox_action(
+    session: Session, action: str, rows: list[RequestCandidate], *, dry_run: bool = False
+) -> list[int]:
+    """Do ``action`` to the rows it owns and return their ids. A dry run returns them and changes nothing."""
+    outcomes = [(row, outcome) for row in rows if (outcome := inbox_outcome(action, row)) is not None]
+    changed = [row.id for row, _ in outcomes]
+    if dry_run:
+        return changed
+    for row, outcome in outcomes:
+        if outcome == "deleted":
+            session.delete(row)
+        elif outcome == "hidden":
+            row.hidden = True
+        else:
+            row.status = outcome
+    return changed
 
 
 def apply_request_action_in_session(session: Session, action: str, ids: list[int]) -> dict:
     """Apply a local inbox decision without committing."""
     rows = request_candidates_in_session(session, ids)
-    if action == "reject":
-        changed = reject_candidates(rows)
-    elif action == "restore":
-        changed = restore_candidates(rows)
-    elif action == "archive":
-        # Clear first: a deleted row must not be read again.
-        changed = clear_candidates(rows) + delete_candidates(session, rows)
-    else:
-        raise ValueError(f"unknown request action {action!r}")
-    add_audit(session, f"requests.{action}", "info", ids=list(ids), count=changed)
+    changed_ids = apply_inbox_action(session, action, rows)
+    changed = len(changed_ids)
+    add_audit(session, f"requests.{action}", "info", ids=changed_ids, count=changed)
     session.flush()
     return {"action": action, "changed": changed, "candidate_ids": list(ids)}
 
@@ -175,15 +147,7 @@ def target_snapshot(cfg: RequestConfig, media_type: str) -> dict:
 
 
 def service_destination(url: str) -> str:
-    parsed = urlsplit(url)
-    if (
-        parsed.scheme not in {"http", "https"}
-        or not parsed.netloc
-        or parsed.username
-        or parsed.password
-        or parsed.query
-        or parsed.fragment
-    ):
+    if not is_plain_http_url(url):
         raise ValueError("Request destinations must be configured as credential-free HTTP service URLs.")
     return url.rstrip("/")
 
@@ -294,11 +258,17 @@ def ensure_request_entries_available(session: Session, entries: list[dict]) -> N
         )
 
 
-def _effective_config(session: Session, base: RequestConfig, row_slug: str | None) -> RequestConfig:
+def request_configs_by_row(session: Session, base: RequestConfig) -> dict[str, RequestConfig]:
+    """Each row's effective request config by slug. ``""``, and any slug with no row left, is ``base``."""
     from shortlist.server.services.context_builder import row_request_overrides
 
-    row = session.query(Collection).filter_by(slug=row_slug).first() if row_slug else None
-    return resolve_request_config(base, row_request_overrides(row)) if row is not None else base
+    configs = {row.slug: resolve_request_config(base, row_request_overrides(row)) for row in session.query(Collection)}
+    return {"": base} | configs
+
+
+def config_for_row(configs: dict[str, RequestConfig], row_slug: str | None) -> RequestConfig:
+    """The config a title queued by ``row_slug`` is sent under."""
+    return configs.get(row_slug or "", configs[""])
 
 
 def build_request_send_payload(session: Session, ids: list[int], base: RequestConfig) -> tuple[dict, dict]:
@@ -310,37 +280,46 @@ def build_request_send_payload(session: Session, ids: list[int], base: RequestCo
     if not_pending:
         raise ValueError(f"only pending candidates may be sent: {not_pending}")
     resources = candidate_resources(session, rows)
+    configs = request_configs_by_row(session, base)
     entries = []
     destinations: set[str] = set()
     for row in rows:
-        cfg = _effective_config(session, base, row.row_slug)
-        target = target_snapshot(cfg, row.media_type)
+        entry = request_send_entry(row, config_for_row(configs, row.row_slug))
+        target = entry["target"]
         if not target["configured"]:
             raise ValueError(f"request candidate {row.id} has no configured {target['service']} destination")
         destinations.add(target["destination"])
-        entries.append(request_send_entry(session, row, base))
+        entries.append(entry)
     payload = {"entries": entries, "count": len(entries), "destinations": sorted(destinations)}
     resources["destination_ids"] = tuple(sorted(destinations))
     return payload, resources
 
 
-def request_send_entry(session: Session, row: RequestCandidate, base: RequestConfig) -> dict:
-    """Freeze the non-secret request body for either owner or assistant dispatch."""
+def title_body(title: MissingTitle | RequestCandidate) -> dict:
+    """A title as an acquisition claim records it; :func:`missing_title` reads it back."""
+    return {
+        "tmdb_id": title.tmdb_id,
+        "title": title.title,
+        "media_type": str(title.media_type),
+        "year": title.year,
+        "rating": title.rating,
+        "vote_count": title.vote_count,
+        "language": title.language or "",
+        "demand": title.demand,
+        "tags": sorted(title.tags or []),
+    }
+
+
+def request_send_entry(row: RequestCandidate, cfg: RequestConfig) -> dict:
+    """Freeze the non-secret request body for either owner or assistant dispatch.
+
+    ``cfg`` is the queuing row's effective config (:func:`config_for_row`).
+    """
     return {
         "candidate_id": row.id,
         "row_slug": row.row_slug,
-        "title": {
-            "tmdb_id": row.tmdb_id,
-            "title": row.title,
-            "media_type": row.media_type,
-            "year": row.year,
-            "rating": row.rating,
-            "vote_count": row.vote_count,
-            "language": row.language or "",
-            "demand": row.demand,
-            "tags": sorted(row.tags or []),
-        },
-        "target": target_snapshot(_effective_config(session, base, row.row_slug), row.media_type),
+        "title": title_body(row),
+        "target": target_snapshot(cfg, row.media_type),
     }
 
 
@@ -422,6 +401,62 @@ def finish_request_dispatch(session: Session, dispatch_id: int, outcome) -> None
     finish_candidate_in_session(session, claim.candidate_id, outcome)
 
 
+def claim_acquisition(
+    session: Session,
+    row_slug: str,
+    title: MissingTitle,
+    target: dict,
+    *,
+    origin: str,
+    operation_id: str | None = None,
+    check: Callable[[], None] | None = None,
+):
+    """Claim one title for an immediate send, under the caller's BEGIN IMMEDIATE transaction.
+
+    Returns the claim, or None when the title may not be sent: it already has a blocking claim, or the inbox
+    has it sent or rejected. ``check`` runs only for a title that may be sent, before its claim is written,
+    and raises to refuse it.
+    """
+    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+
+    body = {"candidate_id": None, "row_slug": row_slug, "title": title_body(title), "target": target}
+    if request_entry_claim_statuses(session, [body]):
+        return None
+    row = session.scalar(
+        select(RequestCandidate).where(
+            RequestCandidate.tmdb_id == title.tmdb_id, RequestCandidate.media_type == title.media_type.value
+        )
+    )
+    if row is not None and row.status in {"sent", "rejected"}:
+        return None
+    if check is not None:
+        check()
+    body["candidate_id"] = row.id if row is not None else None
+    claim = AssistantRequestDispatch(
+        operation_id=operation_id,
+        origin=origin,
+        candidate_id=body["candidate_id"],
+        destination=target["destination"],
+        request_body=body,
+        status="external_started",
+        external_started_at=datetime.now(UTC),
+    )
+    session.add(claim)
+    session.flush()
+    return claim
+
+
+def abandon_claim(session: Session, claim_id: int) -> None:
+    """Close a started claim whose outcome was never recorded: it may have been sent."""
+    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+
+    settle_unfinished_claims(
+        session,
+        AssistantRequestDispatch.id == claim_id,
+        detail="The acquisition outcome is uncertain; it will not be repeated.",
+    )
+
+
 class AutomaticRequestGuard:
     """A live durable acquisition gate injected into engine contexts by the server.
 
@@ -433,57 +468,15 @@ class AutomaticRequestGuard:
         self.sessions = sessions
 
     def __call__(self, row_slug: str, title: MissingTitle, cfg: RequestConfig):
-        from shortlist.server.assistant.operation_models import AssistantRequestDispatch
-
         @contextmanager
         def claim():
-            body = {
-                "candidate_id": None,
-                "row_slug": row_slug,
-                "title": {
-                    "tmdb_id": title.tmdb_id,
-                    "media_type": title.media_type.value,
-                    "title": title.title,
-                    "year": title.year,
-                    "rating": title.rating,
-                    "vote_count": title.vote_count,
-                    "language": title.language,
-                    "demand": title.demand,
-                    "tags": sorted(title.tags),
-                },
-                "target": target_snapshot(cfg, title.media_type.value),
-            }
-            blocked = False
+            target = target_snapshot(cfg, title.media_type.value)
             with self.sessions() as session:
                 session.execute(text("BEGIN IMMEDIATE"))
-                try:
-                    ensure_request_entries_available(session, [body])
-                except ValueError:
-                    blocked = True
-                if not blocked:
-                    row = session.scalar(
-                        select(RequestCandidate).where(
-                            RequestCandidate.tmdb_id == title.tmdb_id,
-                            RequestCandidate.media_type == title.media_type.value,
-                        )
-                    )
-                    if row is not None and row.status in {"sent", "rejected"}:
-                        blocked = True
-                    else:
-                        body["candidate_id"] = row.id if row is not None else None
-                        dispatch = AssistantRequestDispatch(
-                            origin="automatic",
-                            candidate_id=body["candidate_id"],
-                            destination=body["target"]["destination"],
-                            request_body=body,
-                            status="external_started",
-                            external_started_at=datetime.now(UTC),
-                        )
-                        session.add(dispatch)
-                        session.flush()
-                        dispatch_id = dispatch.id
-                        session.commit()
-            if blocked:
+                dispatch = claim_acquisition(session, row_slug, title, target, origin="automatic")
+                dispatch_id = None if dispatch is None else dispatch.id
+                session.commit()
+            if dispatch_id is None:
                 yield None
                 return
             recorded = False
@@ -502,10 +495,7 @@ class AutomaticRequestGuard:
             finally:
                 if not recorded:
                     with self.sessions() as session:
-                        dispatch = session.get(AssistantRequestDispatch, dispatch_id)
-                        dispatch.status = "outcome_unknown"
-                        dispatch.finished_at = datetime.now(UTC)
-                        dispatch.result = {"detail": "The acquisition outcome is uncertain; it will not be repeated."}
+                        abandon_claim(session, dispatch_id)
                         session.commit()
 
         return claim()
@@ -514,10 +504,13 @@ class AutomaticRequestGuard:
 def durable_handled_requests(session: Session) -> set[TitleKey]:
     from shortlist.server.assistant.operation_models import AssistantRequestDispatch
 
-    bodies = session.scalars(
-        select(AssistantRequestDispatch.request_body).where(AssistantRequestDispatch.status.in_(_CLAIM_STATUS_PRIORITY))
+    titles = session.execute(
+        select(
+            AssistantRequestDispatch.request_body["title"]["tmdb_id"].as_integer(),
+            AssistantRequestDispatch.request_body["title"]["media_type"].as_string(),
+        ).where(AssistantRequestDispatch.status.in_(_CLAIM_STATUS_PRIORITY))
     )
-    return {TitleKey(body["title"]["tmdb_id"], MediaType(body["title"]["media_type"])) for body in bodies}
+    return {TitleKey(tmdb_id, MediaType(media_type)) for tmdb_id, media_type in titles}
 
 
 REFUSAL_HOLD = timedelta(days=7)
@@ -527,9 +520,12 @@ def recently_refused_requests(session: Session) -> dict[TitleKey, Refusal]:
     """Titles whose latest send in the last week was refused in a way that will repeat, with the reason.
 
     A refused claim releases the title, which is right for a blip; but a refusal that will say the same
-    tomorrow (Sonarr/Radarr "could not find this title", a mode Overseerr cannot take, no seasons yet) won an
-    auto-send slot every night and starved every title below it (release review, 2026-10-12). These sit
-    out auto-send until a week has passed, and stay in the inbox for the owner to send by hand.
+    tomorrow (Sonarr/Radarr "could not find this title", a mode Overseerr cannot take, no seasons yet) would
+    win an auto-send slot every night and starve every title below it. These sit out auto-send until a week
+    has passed, and stay in the inbox for the owner to send by hand.
+
+    A claim refused before it reached the app (it records no ``outcome``) says nothing about the title, so it
+    neither sets nor lifts a hold.
     """
     from shortlist.server.assistant.operation_models import AssistantRequestDispatch
 
@@ -542,7 +538,8 @@ def recently_refused_requests(session: Session) -> dict[TitleKey, Refusal]:
     )
     latest: dict[TitleKey, AssistantRequestDispatch] = {}
     for claim in claims:
-        if as_utc(claim.finished_at) >= cutoff:
+        never_sent = claim.status == "refused" and "outcome" not in (claim.result or {})
+        if as_utc(claim.finished_at) >= cutoff and not never_sent:
             title = claim.request_body["title"]
             latest[TitleKey(title["tmdb_id"], MediaType(title["media_type"]))] = claim
     return {
@@ -581,24 +578,47 @@ def finish_candidate_in_session(session: Session, candidate_id: int, outcome) ->
         row.sent_at = datetime.now(UTC)
 
 
-def recover_abandoned_request_dispatches(sessions) -> int:
-    """Run once during startup, before workers: an old process cannot still finish these calls."""
+def settle_unfinished_claims(session: Session, *conditions: ColumnElement[bool], detail: str) -> int:
+    """Close the matching claims that have no final outcome, so they stop blocking their titles. Returns how many.
+
+    A claim never started was not sent. One that started may have been, so only the owner can clear it.
+    """
     from shortlist.server.assistant.operation_models import AssistantRequestDispatch
 
-    changed = 0
+    claims = session.scalars(
+        select(AssistantRequestDispatch).where(
+            AssistantRequestDispatch.status.in_(("reserved", "external_started")), *conditions
+        )
+    ).all()
+    for claim in claims:
+        claim.status = "outcome_unknown" if claim.status == "external_started" else "refused"
+        claim.finished_at = datetime.now(UTC)
+        claim.result = {"detail": detail}
+    return len(claims)
+
+
+def recover_abandoned_request_dispatches(sessions) -> int:
+    """Run once during startup, before workers: an old process cannot still finish these calls.
+
+    A claim whose send job is still queued or running is left alone, because that job comes back to it.
+    Run this after the stale jobs were requeued or failed, so their state is final.
+    """
+    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+
     with sessions() as session:
         session.execute(text("BEGIN IMMEDIATE"))
-        claims = session.scalars(
-            select(AssistantRequestDispatch).where(
-                AssistantRequestDispatch.origin.in_(("manual", "automatic")),
-                AssistantRequestDispatch.status.in_(("reserved", "external_started")),
-            )
+        open_jobs = select(Job.operation_id).where(
+            Job.kind == "assistant.request_send",
+            Job.status.in_(("queued", "running")),
+            Job.operation_id.is_not(None),
         )
-        for claim in claims:
-            claim.status = "outcome_unknown" if claim.status == "external_started" else "refused"
-            claim.finished_at = datetime.now(UTC)
-            claim.result = {"detail": "The previous server stopped before a final acquisition outcome was recorded."}
-            changed += 1
+        operation = AssistantRequestDispatch.operation_id
+        changed = settle_unfinished_claims(
+            session,
+            # `NOT IN` is neither true nor false for a NULL, and manual and automatic claims have no operation.
+            or_(operation.is_(None), operation.not_in(open_jobs)),
+            detail="The previous server stopped before a final acquisition outcome was recorded.",
+        )
         session.commit()
     return changed
 

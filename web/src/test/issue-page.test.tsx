@@ -516,6 +516,13 @@ describe("IssuePage — filing the report", () => {
     ).toBeTruthy();
   });
 
+  it("sends a privacy problem to the private route, not the public bug form", async () => {
+    renderPage();
+
+    const link = await screen.findByRole("link", { name: /report it privately/i });
+    expect(link).toHaveAttribute("href", "https://github.com/stevezau/shortlist/security/policy");
+  });
+
   it("offers a place to ask, so a question is not filed as a bug", async () => {
     // Everyone who reaches the bottom of this page is stuck; only some of them are looking at a bug.
     // With "Report a bug" as the only button, the rest file one anyway — it is the only door there.
@@ -597,6 +604,20 @@ describe("IssuePage — the report copy can fail two ways", () => {
       ),
     );
     expect(await screen.findByText(/paste it into the issue/i)).toBeTruthy();
+  });
+
+  it("holds the button while the report is being built, so a second press starts no second report", async () => {
+    let finish: (text: string) => void = () => {};
+    getSupportBundle.mockReturnValue(new Promise<string>((resolve) => (finish = resolve)));
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: /copy the summary/i }));
+
+    const pending = screen.getByRole("button", { name: /building the report/i });
+    expect(pending).toBeDisabled();
+    finish("report");
+    expect(await screen.findByRole("button", { name: /paste it into the issue/i })).toBeEnabled();
+    expect(getSupportBundle).toHaveBeenCalledOnce();
   });
 
   it("says so when the report itself could not be built", async () => {

@@ -1,30 +1,27 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { screen } from "@testing-library/react";
+import { Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, ApiError } from "@/lib/api";
 import type { RunDetail } from "@/lib/types";
 import { RunUserTracePage } from "@/pages/run-user-trace";
+import { renderWithProviders } from "@/test/render-app";
+import { makeRun } from "@/test/run-fixtures";
 
 function renderTrace(path: string) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[path]}>
-        <Routes>
-          <Route path="/runs/:id/trace/row/:rowSlug" element={<RunUserTracePage />} />
-          <Route path="/runs/:id/trace/:userId" element={<RunUserTracePage />} />
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>,
+  renderWithProviders(
+    <Routes>
+      <Route path="/runs/:id/trace/row/:rowSlug" element={<RunUserTracePage />} />
+      <Route path="/runs/:id/trace/:userId" element={<RunUserTracePage />} />
+    </Routes>,
+    { at: path },
   );
 }
 
 const renderRowTrace = () => renderTrace("/runs/12/trace/row/popular");
 
 function run(sharedRows: RunDetail["shared_rows"]): RunDetail {
-  return { id: 12, status: "ok", shared_rows: sharedRows, users: [] } as unknown as RunDetail;
+  return makeRun({ id: 12, shared_rows: sharedRows });
 }
 
 describe("Row trace — a row the run never built", () => {

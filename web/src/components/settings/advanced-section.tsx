@@ -30,7 +30,7 @@ const TIMEOUTS = [20, 30, 45, 60, 90].map((n) => ({
  * System knobs: history kept, console log detail, run concurrency and the Plex timeout. Each change
  * saves on its own and applies live — no restart.
  *
- * "Disabled users see nothing" is not here: it decides who can see which rows, so it lives on the
+ * "Disabled people see no rows at all" is not here: it decides who can see which rows, so it lives on the
  * Privacy page.
  */
 export function AdvancedSection({ settings }: { settings: Settings }) {

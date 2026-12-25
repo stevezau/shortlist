@@ -76,7 +76,6 @@ from shortlist.server.db.models import (
     Delivery,
     PickRow,
     RequestCandidate,
-    Server,
     Theme,
     ThemeHistory,
     User,
@@ -85,9 +84,11 @@ from shortlist.server.db.models import (
     iso_utc,
     utcnow,
 )
+from shortlist.server.db.session import title_contains
 from shortlist.server.prefs import blocked_keys, blocked_list_keys
 from shortlist.server.services.delivery_snapshots import current_pick_ids
 from shortlist.server.services.group_codes import claim_group_code
+from shortlist.server.services.linked_server import SWITCH_SERVERS_HELP, linked_server
 from shortlist.server.services.pick_history import DbPickHistory
 from shortlist.server.services.plex_reachability import explained
 from shortlist.server.services.poster_service import load_upload, make_studio
@@ -229,12 +230,12 @@ def _refuse_a_different_server(session, machine_id: str) -> None:
     when the new server ANSWERS at save time; a box that is down then, and up later, slips past. This
     is the check at the point of use, where it cannot be skipped.
     """
-    server = session.query(Server).first()
+    server = linked_server(session)
     if server is None or not server.machine_id or server.machine_id == machine_id:
         return
     raise RuntimeError(
         f"Plex at this URL reports machine {machine_id}, but Shortlist is linked to {server.machine_id}. "
-        "Refusing to run against a different server. Re-link from setup if the move is intentional."
+        f"Refusing to run against a different server. {SWITCH_SERVERS_HELP}"
     )
 
 
@@ -858,11 +859,9 @@ class ContextBuilder:
                 return None
             query = session.query(WatchedTitle).filter(WatchedTitle.user_id == user_id)
             if q.strip():
-                # `ilike` over one person's rows only — the (user_id, viewed_at) index keeps the scan
-                # inside their few thousand, so no separate title index is needed. `%`/`_` are escaped
-                # so a title containing them searches literally rather than as a wildcard.
-                pattern = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-                query = query.filter(WatchedTitle.title.ilike(f"%{pattern}%", escape="\\"))
+                # A scan of one person's rows only: the (user_id, viewed_at) index keeps it inside their few
+                # thousand, so no separate title index is needed.
+                query = query.filter(title_contains(WatchedTitle.title, q.strip()))
             if media_type in ("movie", "show"):
                 query = query.filter(WatchedTitle.media_type == media_type)
             if library:
@@ -1023,7 +1022,7 @@ class ContextBuilder:
                     # Carried, or provenance would survive exactly one night: on a non-refresh night
                     # the pick comes back through here, and rebuilding it without these would blank
                     # the UI's "suggested by …" line and re-persist it as "not recorded".
-                    sources=[part for part in (r.sources or "").split(",") if part],
+                    sources=r.source_list,
                     affinity=r.affinity,
                     seed_tmdb_id=r.seed_tmdb_id,
                     seed_title=r.seed_title,

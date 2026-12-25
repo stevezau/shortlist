@@ -175,6 +175,7 @@ function candidate(
     why: [],
     status: "pending",
     detail: "",
+    held_by: "",
     excluded: false,
     arr_slug: null,
     updated_at: null,
@@ -272,22 +273,13 @@ describe("RequestsPage", () => {
 
   it("says a waiting movie was held by the owner's request filter, and how to send it anyway", async () => {
     listRequests.mockResolvedValue([
-      candidate({ id: 1, title: "BTS: Permission to Dance on Stage", detail: "held by your request filter: tag “concert film”" }),
+      candidate({ id: 1, title: "BTS: Permission to Dance on Stage", held_by: "tag “concert film”" }),
       candidate({ id: 2, title: "A drama", detail: "demand below auto_min_demand (4)" }),
     ]);
     renderPage();
     expect(await screen.findByText("BTS: Permission to Dance on Stage")).toBeTruthy();
     expect(screen.getAllByText(/Held by your request filter \(tag “concert film”\)/)).toHaveLength(1);
     expect(screen.getByText(/Send it yourself if you want it/i)).toBeTruthy();
-  });
-
-  it("reads the held reason on a row saved by an older version, which used an em dash", async () => {
-    listRequests.mockResolvedValue([
-      candidate({ id: 1, title: "Concert", detail: "held by your request filter \u2014 tag “concert film”" }),
-    ]);
-    renderPage();
-    expect(await screen.findByText("Concert")).toBeTruthy();
-    expect(screen.getAllByText(/Held by your request filter \(tag “concert film”\)/)).toHaveLength(1);
   });
 
   it("warns when a waiting title is on the arr's exclusion list, naming the right app", async () => {

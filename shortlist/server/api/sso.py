@@ -22,6 +22,7 @@ from shortlist.server.auth import (
     rate_limit_pin,
     require_browser_owner,
     require_plex_sign_in,
+    set_private_cookie,
     set_session_cookie,
 )
 from shortlist.server.rate_limit import SlidingWindow
@@ -127,15 +128,27 @@ async def put_settings(
                 raise HTTPException(
                     status_code=422, detail="Enter the client ID and client secret for this provider address."
                 )
+            before = {"issuer": store.get("sso.issuer", ""), "client_id": store.get("sso.client_id", "")}
+            after = {"issuer": issuer, "client_id": client_id}
+            # The audit row says only that the secret changed, never what it was or is.
+            secret_changed = bool(secret) and secret != store.readable_secret("sso.client_secret")
             # An account ID means nothing at another provider or application.
-            if (issuer, client_id) != (store.get("sso.issuer", ""), store.get("sso.client_id", "")):
+            if after != before:
                 sso_store.disconnect(store)
             store.set_in_transaction("sso.name", body.name.strip())
             store.set_in_transaction("sso.issuer", issuer)
             store.set_in_transaction("sso.client_id", client_id)
             if secret:
                 store.set_in_transaction("sso.client_secret", secret)
-            add_audit(session, "sso.settings", "info", actor=actor_of({"account_id": owner.account_id}, request))
+            add_audit(
+                session,
+                "sso.settings",
+                "info",
+                before=before,
+                after=after,
+                secret_changed=secret_changed,
+                actor=actor_of({"account_id": owner.account_id}, request),
+            )
             session.commit()
 
     await asyncio.to_thread(save)
@@ -149,15 +162,8 @@ async def _start_flow(request: Request, response: Response, config: sso_store.Ss
     redirect_uri = _callback_url(request)
     authorize = await app.create_authorization_url(redirect_uri)
     await app.save_authorize_data(request, redirect_uri=redirect_uri, **authorize)
-    response.set_cookie(
-        FLOW_COOKIE,
-        _flow_serializer(request).dumps({**flow, "state": state}),
-        max_age=FLOW_MAX_AGE_S,
-        httponly=True,
-        samesite="lax",
-        secure=request.url.scheme == "https",
-        path=_flow_path(request),
-    )
+    signed = _flow_serializer(request).dumps({**flow, "state": state})
+    set_private_cookie(request, response, FLOW_COOKIE, signed, max_age=FLOW_MAX_AGE_S, path=_flow_path(request))
     response.headers["Cache-Control"] = "no-store"
     return {"url": authorize["url"]}
 

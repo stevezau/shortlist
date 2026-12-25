@@ -1459,7 +1459,7 @@ class TestLimitsAndRequestDemand:
         """A title already requested or turned down is not wanted, on the progress line or in the record."""
         emitted = []
         ctx.progress = lambda slug, stage, counts, reason: emitted.append((stage, counts))
-        ctx.handled_requests = {(30, "movie")}
+        ctx.handled_requests = {(30, MediaType.MOVIE)}
         real = pipeline_mod.requests_mod.request_missing
         recorded = []
 

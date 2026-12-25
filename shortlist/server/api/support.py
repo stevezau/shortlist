@@ -37,7 +37,6 @@ from fastapi.responses import PlainTextResponse
 from loguru import logger
 from sqlalchemy import func, or_
 from sqlalchemy import text as sa_text
-from sqlalchemy.orm import defer
 
 import shortlist
 from shortlist.engine.clients.http_retry import redact
@@ -67,12 +66,14 @@ from shortlist.server.db.models import (
     WatchSyncState,
     iso_utc,
 )
+from shortlist.server.db.session import title_contains
 from shortlist.server.notifications import unresolved_run_problem
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import plex_reachability, privacy_status
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.context_builder import BUILT_FOR, curator_kwargs
+from shortlist.server.services.linked_server import linked_server
 
 # Under these names because the tools' tests replace them on this module.
 from shortlist.server.services.privacy_status import PROBE_TIMEOUT_S, _plex_client, _plextv_client
@@ -539,11 +540,6 @@ def _counts_as_watched(
     return (1, MediaType.SHOW) in finished
 
 
-def _title_contains(column: Any, needle: str) -> Any:
-    """Case-insensitive "title contains", with a typed `%` or `_` matching only itself."""
-    return func.py_lower(column).contains(needle.lower(), autoescape=True)
-
-
 def _user_picks(session, user_id: int, title: str) -> tuple[list[PickRow], list[PickRow]]:
     """One person's picks whose title contains `title`, split into what is on Plex now and what is not.
 
@@ -552,7 +548,7 @@ def _user_picks(session, user_id: int, title: str) -> tuple[list[PickRow], list[
         longer in any of their rows.
     """
     live = live_pick_ids(session, user_id=user_id).get(user_id, set())
-    matches = session.query(PickRow).filter(PickRow.user_id == user_id, _title_contains(PickRow.title, title))
+    matches = session.query(PickRow).filter(PickRow.user_id == user_id, title_contains(PickRow.title, title))
     current = matches.filter(PickRow.id.in_(live)).order_by(PickRow.collection_slug, PickRow.rank).all()
     held = {(p.tmdb_id, p.media_type) for p in current}
     past: dict[tuple[int, str, str], PickRow] = {}
@@ -784,13 +780,11 @@ def title_lookup(request: Request, q: str = Query(min_length=1, max_length=MAX_S
         # Capped, and the cap is reported. A one-character query against a deep watched cache would
         # otherwise materialise hundreds of thousands of ORM objects, on the page whose whole premise
         # is that the server may already be struggling.
-        watched = (
-            session.query(WatchedTitle).filter(_title_contains(WatchedTitle.title, needle)).limit(_MATCH_CAP).all()
-        )
+        watched = session.query(WatchedTitle).filter(title_contains(WatchedTitle.title, needle)).limit(_MATCH_CAP).all()
         # Newest first, so the cap drops history before it drops what is on Plex now.
         picks = (
             session.query(PickRow)
-            .filter(_title_contains(PickRow.title, needle))
+            .filter(title_contains(PickRow.title, needle))
             .order_by(PickRow.id.desc())
             .limit(_MATCH_CAP)
             .all()
@@ -2199,9 +2193,8 @@ _MEDIA_PATH_ATTR = re.compile(r"\b(path|file)=\"[^\"]*\"", re.IGNORECASE)
 
 
 def _machine_id(session) -> str:
-    from shortlist.server.db.models import Server
 
-    server = session.query(Server).first()
+    server = linked_server(session)
     return server.machine_id if server else ""
 
 
@@ -2845,7 +2838,7 @@ def recent_runs(request: Request) -> dict:
         users = {u.id: u.slug for u in session.query(User).all()}
         out: list[dict] = []
         for run in session.query(Run).order_by(Run.id.desc()).limit(5).all():
-            per_user = session.query(RunUser).options(defer(RunUser.trace)).filter(RunUser.run_id == run.id).all()
+            per_user = session.query(RunUser).filter(RunUser.run_id == run.id).all()
             failed = [
                 {"user": users.get(ru.user_id, str(ru.user_id)), "error": _scrub(ru.error or "")[:200]}
                 for ru in per_user

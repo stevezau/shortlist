@@ -154,6 +154,24 @@ class TestRequestMissing:
         assert [c[0] for c in fake.movie_calls] == [3]  # the slot went to the NEW title
         assert report.considered == 1
 
+    def test_a_missing_title_keeps_one_key_from_the_pool_to_the_claim(self, monkeypatch):
+        """Demand, the handled set, `wanted_count` and the claim all join on one key. A side that spells the pair
+        the other way round matches nothing and fails silently: titles requested twice, or credited to nobody.
+        """
+        fake = FakeArr()
+        monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: fake)
+        demand: requests_mod.DemandMap = {}
+        requests_mod.accumulate(demand, [_cand(1, MediaType.MOVIE), _cand(2, MediaType.MOVIE)], wanter="Sarah")
+        cfg = _cfg(radarr=RADARR, auto_min_demand=1)
+
+        # Spelled as the server reads it from its ledger, with plain values: the id, then the media string.
+        report = _request_missing(cfg, FakeTmdb(), demand, dry_run=False, already_handled={(1, "movie")})
+
+        assert report.wanted == 1
+        assert [c[0] for c in fake.movie_calls] == [2]
+        assert report.claimed_by_row == {demand[(2, MediaType.MOVIE)].row_slug: 1}
+        assert demand[(2, MediaType.MOVIE)].row_slug
+
     def test_a_rejected_title_is_never_auto_sent(self, monkeypatch):
         """The owner said no in the inbox. The engine's auto-send never consulted that ledger, so a
         rejected title came back the moment its demand and rating cleared the bar."""
