@@ -145,6 +145,22 @@ const EXAMPLES: {
     change: "Share filter merged: `label!=shortlist_kid` added",
   },
   {
+    scope: "requests.failed",
+    source: "run_persistence.py:_emit_request_events",
+    event: event("requests.failed", { run_id: 12, dry_run: false, detail: "RuntimeError: no client" }),
+    who: "Requests",
+    what: "Request pass",
+    change: "The request pass failed: RuntimeError: no client",
+  },
+  {
+    scope: "run.converge_incomplete",
+    source: "run_persistence.py:audit_converge_failures",
+    event: event("run.converge_incomplete", { run_id: 12, dry_run: false, failed: 2 }),
+    who: "Shortlist",
+    what: "Stranded rows check",
+    change: "2 reads or writes failed, so a row may still be showing where it should not",
+  },
+  {
     scope: "run.demote",
     source: "run_persistence.py:audit_demotions",
     event: event("run.demote", {

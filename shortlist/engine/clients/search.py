@@ -35,7 +35,8 @@ from loguru import logger
 from shortlist.engine.clients import http_retry
 from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, ProviderCallRefused, provider_call
 
-EXA_SEARCH_URL = "https://api.exa.ai/search"
+EXA_DESTINATION = "https://api.exa.ai"
+EXA_SEARCH_URL = f"{EXA_DESTINATION}/search"
 KEENABLE_DESTINATION = "https://api.keenable.ai"
 KEENABLE_SEARCH_URL = f"{KEENABLE_DESTINATION}/v1/search"
 KEENABLE_PUBLIC_SEARCH_URL = f"{KEENABLE_DESTINATION}/v1/search/public"
@@ -279,7 +280,7 @@ class ExaClient:
             ProviderCall(
                 kind="external_search",
                 provider=self.name,
-                destination="https://api.exa.ai",
+                destination=EXA_DESTINATION,
                 model=self._search_type,
             ),
         ):

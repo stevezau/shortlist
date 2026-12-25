@@ -15,6 +15,7 @@ from shortlist.server.services import collection_reconcile as reconcile
 from shortlist.server.services.setup_workflow import (
     PLEX_READ_FAILED,
     complete_setup_in_session,
+    read_setup_libraries,
     setup_readiness_in_session,
 )
 
@@ -22,6 +23,8 @@ from .changes import AccessRequirements, ChangeError, DomainPlan, DomainResult, 
 from .contracts import StrictModel
 from .row_effects import cache_invalidate_step, convergence_effect, reconcile_step
 from .snapshots import people_snapshot, settings_revision, snapshot, table_snapshot
+
+_LIBRARIES = "assistant_setup_libraries"
 
 
 class MaintenanceIntent(StrictModel):
@@ -41,6 +44,12 @@ class MaintenanceAdapter:
 
     def __init__(self, state) -> None:
         self.state = state
+
+    def gather(self, session, intent: dict) -> dict:
+        """Read Plex's libraries for a setup completion, the one task whose plan depends on them."""
+        if MaintenanceIntent.model_validate(intent).task != "setup.complete":
+            return {}
+        return {_LIBRARIES: read_setup_libraries(session, self.state.secrets)}
 
     def prepare(self, session, intent: dict) -> DomainPlan:
         body = MaintenanceIntent.model_validate(intent)
@@ -100,7 +109,7 @@ class MaintenanceAdapter:
             )
         elif body.task == "setup.complete":
             try:
-                readiness = setup_readiness_in_session(session, self.state.secrets)
+                readiness = setup_readiness_in_session(session, self.state.secrets, session.info.get(_LIBRARIES))
             except Exception as exc:
                 logger.warning("assistant setup.complete readiness check failed ({})", type(exc).__name__)
                 raise ChangeError("invalid_selection", "Shortlist could not validate setup readiness.") from exc
@@ -181,7 +190,7 @@ class MaintenanceAdapter:
             raise ChangeError("browser_required", "Uninstall must be completed in the owner browser.")
         if body.task == "setup.complete":
             try:
-                complete_setup_in_session(session, self.state.secrets)
+                complete_setup_in_session(session, self.state.secrets, session.info.get(_LIBRARIES))
             except ChangeError:
                 raise
             except Exception as exc:

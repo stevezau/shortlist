@@ -821,6 +821,7 @@ class TestConverge:
 
         report = self._run(ctx, [exploding], promoted=set())  # must not raise
         assert report.converged == []
+        assert report.converge_failures == 1, "the run has to say the row was not checked"
 
 
 class TestOrphanDeletion:

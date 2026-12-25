@@ -265,6 +265,7 @@ class TestRatingSource:
         pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=101)])
 
         assert ctx.mdblist_off_for_run, "the run latched the spent quota"
+        assert ctx.mdblist_quota_spent, "so the run can tell the owner it was the quota"
         assert mdblist.calls == 1, f"one failed call for the whole run, not one per row per user, got {mdblist.calls}"
 
 
