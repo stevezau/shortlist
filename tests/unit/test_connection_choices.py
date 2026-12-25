@@ -4,8 +4,16 @@ from __future__ import annotations
 
 import threading
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
-from shortlist.server.services.connection_choices import cached_plex_read
+import pytest
+
+from shortlist.server.services.connection_choices import (
+    AppNotConfigured,
+    cached_plex_read,
+    configured_seerr_connection,
+)
+from shortlist.server.settings_store import SettingsStore
 
 
 def test_two_reads_arriving_together_call_plex_once():
@@ -35,3 +43,19 @@ def test_two_reads_arriving_together_call_plex_once():
 
     assert len(calls) == 1
     assert results == ["libraries", "libraries"]
+
+
+def test_the_saved_overseerr_connection_is_normalised_like_the_arrs(app_sessions):
+    secrets = MagicMock(encrypt=lambda value: value, decrypt=lambda value: value)
+    state = SimpleNamespace(sessions=app_sessions, secrets=secrets)
+    with pytest.raises(AppNotConfigured, match="Overseerr isn't connected yet"):
+        configured_seerr_connection(state)
+
+    with app_sessions() as session:
+        store = SettingsStore(session, secrets)
+        store.set("requests.overseerr.url", " http://seerr.example/ ")
+        store.set("requests.overseerr.apikey", "seerr-key")
+
+    connection = configured_seerr_connection(state)
+
+    assert (connection.url, connection.api_key) == ("http://seerr.example", "seerr-key")

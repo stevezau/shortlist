@@ -411,3 +411,29 @@ def test_cancelling_without_the_permission_says_so(run_env, monkeypatch):
 
     with pytest.raises(ToolError, match="missing_permission"):
         _cancel_through_the_tool(run_env, monkeypatch, lost_capability="jobs.cancel")
+
+
+def test_the_dispatch_job_says_what_it_did(run_env, monkeypatch):
+    """The Jobs page prints `detail`; without it the job's history shows a dash."""
+    import asyncio
+
+    from shortlist.server.db.models import Run
+
+    async def engine(*_args):
+        return None
+
+    monkeypatch.setattr(run_env.run_service, "_execute", engine)
+    _principal, _service, receipt = _authorized_run(run_env)
+    run_id = receipt["result"]["run_id"]
+
+    async def dispatch_twice():
+        first = await run_env.run_service.dispatch_queued_assistant_run(run_id)
+        with run_env.sessions() as session:
+            session.get(Run, run_id).status = "ok"
+            session.commit()
+        return first, await run_env.run_service.dispatch_queued_assistant_run(run_id)
+
+    started, finished = asyncio.run(dispatch_twice())
+
+    assert started["detail"] == f"Started run {run_id}"
+    assert finished["detail"] == f"Run {run_id} has already finished"

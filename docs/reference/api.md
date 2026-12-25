@@ -68,7 +68,8 @@ POST   /api/users/set-enabled {enabled}
 - `requested_by_tag` (string, max 64, default "") is a Radarr/Sonarr tag a "Your requests" row credits to this person when it fits no row's tag pattern. "" clears it. A tag two people both claim credits neither, and so does one whose leading number is the Overseerr user ID of an account chosen for someone else.
 - A `prefs` key sent as `null` clears that preference. Omitted keys keep their stored value.
 - `DELETE` only works for someone plex.tv no longer lists (409 for anyone still on the share). It drops their picks and run history and hides them from the list. The users row and their saved share-filter snapshot stay, because uninstall restores from the snapshot.
-- `sync` pulls shared and Home users from plex.tv, plus the server owner, whom that list never returns. It answers `{added, updated, total, queued}`, and 502 with the reason when the read fails.
+- `PATCH` with `enabled: true` returns 409 for someone who has left the server or been removed. Switching them off still works.
+- `sync` pulls shared and Home users from plex.tv, plus the server owner, whom that list never returns. It answers `{added, updated, total, queued}`, 502 with the reason when the read fails, and 409 when Plex is not connected.
 - `set-enabled` enables or disables every user at once. It answers `{updated, cleaned, enabled, queued}`.
 - `queued` is true while the change is still waiting, because a run holds Plex or Plex could not be reached. For `sync` the counts are then zero. `PATCH` answers with the person plus `queued`.
 
@@ -137,6 +138,8 @@ Rendered at /privacy. It reports what can be verified about row hiding right now
 - each exclude sits in the filter where Plex applies it (an exclude stored behind a `|` is ignored by Plex)
 - the rows exist on the PMS now
 - Plex was applying the excludes on Home for the accounts a run spot-checked (naming the run and when)
+
+For accounts with a Restriction Profile, `enforcement.unhideable` lists who a run saw other people's rows for, and `enforcement.unchecked` lists who that run could not look through. `unchecked` is null when the run did not record it.
 
 It claims nothing outside Home, for a parental-profile account (plex.tv refuses the write), or for the owner (no share exists). It never says "all clear" from a check that didn't run or a read that failed. Every cell is a live read or "not checked".
 
@@ -315,7 +318,7 @@ POST /api/collections/{id}/up-next/regenerate {user_id}
   `theme_mode` (`"fixed"` default, or `"explore"`), `explore_brief` (up to 500 characters, default `""`),
   `theme_days` (1-90, null for 7), `refresh_share` (share of picks swapped on a refresh, above 0 and up to 1; null keeps two thirds, so a third is swapped),
   `repeat_cooldown_days` (1-365; null is off), `avoid_rows` (slugs of other per-person rows to keep out; null is none).
-- `theme-rotation` -> `{mode, days, targets: [{user_id, name, current, next, started_at, next_due_at, history}]}`. Where each person's Explore rotation stands. `current` and `next` are `{theme_id, name, emoji, started_at}` or null. `next_due_at` is when the current theme ends and the next one starts. `history` is their last six earlier themes, newest first. 404 for a row that is not an AI row.
+- `theme-rotation` -> `{mode, days, targets: [{user_id, name, muted, current, next, started_at, next_due_at, history}]}`. Where each person's Explore rotation stands. `current` and `next` are `{theme_id, name, emoji, started_at}` or null. `next_due_at` is when the current theme ends and the next one starts. `history` is their last six earlier themes, newest first. `muted` is true for someone who muted the row: no theme is written for them, and `up-next` and `up-next/regenerate` refuse them with a 422. 404 for a row that is not an AI row.
 - `up-next` returns a theme ref. It points a person's Up next at a saved theme, replacing any queued, and changes nothing on Plex. 422 unless the row is on Explore.
 - `up-next/regenerate` returns a theme ref. It writes a new Up next theme for one person now, with one AI call. 409 while the row's AI is paused, 422 without an AI provider or when the row is not on Explore.
 
@@ -323,7 +326,7 @@ POST /api/collections/{id}/up-next/regenerate {user_id}
 
 - `GET /api/system/version` -> `{current_version, latest_version, update_available, install_type, git_sha, git_branch}`. Owner only. `git_sha` and `git_branch` identify which build a `:dev` image is, and are empty on a source checkout.
 - `GET /api/system/image-provider` -> `{capable, provider, reason}`. Whether the AI provider can generate poster images. The row editor uses it for the Generate option.
-- `GET /api/system/logs?level=&q=&limit=` returns parsed, redacted log lines. `GET /api/system/logs/download` returns all log files as a zip with credentials, addresses and this server's machine id removed. The live view strips credentials only.
+- `GET /api/system/logs?level=&q=&limit=&context=` returns parsed, redacted log lines. `level` means that level or louder, and `q` is matched against the message and its source. `context` (0 to 20, default 0) also returns that many lines either side of each match, taken from INFO and louder. `GET /api/system/logs/download` returns all log files as a zip with credentials, addresses and this server's machine id removed. The live view strips credentials only.
 - `GET /api/system/libraries` -> `[{key, title, type}]`. The server's Plex libraries, for the row editor.
 - `GET /api/system/libraries/{key}/collections` -> `[{title, on_shelf}]`. A library's foreign managed collections: the title-anchor choices for row placement. Shortlist's own are excluded, since a row is anchored to another row by slug via `hub_anchor[library].row`. `on_shelf` is false only for a collection Plex reports as promoted nowhere. It has no position to sit next to, so it can't anchor anything and the editor greys it out. Plex's own built-in hubs are always true.
 - `GET /api/system/owned-collections` -> `{collections: [{library, title, label, rating_key, kind, slug, orphan}], total, orphans}`. Cleanup audit: every Shortlist collection on Plex, found by its label or its title marker. The list is read from Plex; `orphan` means Shortlist's records no longer have that person or shared row. A collection with no label has `label: ""`; its title marker names the person, but not which shared row, so `slug` is `""` for a shared one.
@@ -340,6 +343,7 @@ POST /api/collections/{id}/up-next/regenerate {user_id}
 
 - Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme when one is due; changes nothing on Plex).
 - Every other kind is queued by Shortlist itself and is refused here with 422. `GET /api/system/jobs/catalog` lists the kinds and says which are `manual`.
+- `payload: {"dry_run": true}` previews without changing anything on `sync.check`, `privacy.sync`, `rows.visibility` and `themes.rotate`. The other kinds have no preview, and a dry run of one is refused with 422.
 - Queued work waits for any run in progress, is retried with backoff, survives a restart, and raises a notification if it gives up.
 
 ## Runs
@@ -442,7 +446,7 @@ GET  /api/requests/row-sources?pattern=
   - `servers` is each Radarr/Sonarr server Overseerr sends to and whether its Tag Requests option is on.
   - `complete` is false when a configured source could not be read, with the reason in `problems` and that source reported `unreachable`, never a 500.
 
-A request candidate carries the Arr's `titleSlug` once sent (`arr_slug` on `GET /api/requests`), which the Sent log deep-links to. It also carries TMDB's `poster_path` (such as `"/abc.jpg"`, or `""` when TMDB has no artwork) and `overview` (`""` when TMDB has none or the row predates the field). Both backfill on the next run that re-surfaces the title. A title on an Arr import-exclusion list is flagged `excluded` and never auto-sent. `clear` sets a `hidden` flag on a sent entry and keeps the record that stops a still-downloading title being re-requested.
+A request candidate carries the Arr's `titleSlug` once sent (`arr_slug` on `GET /api/requests`), which the Sent log deep-links to. `sent_via` (`radarr`, `sonarr` or `overseerr`) names the app the newest successful send of a sent title went to, and is null when no send was recorded. It also carries TMDB's `poster_path` (such as `"/abc.jpg"`, or `""` when TMDB has no artwork) and `overview` (`""` when TMDB has none or the row predates the field). Both backfill on the next run that re-surfaces the title. A title on an Arr import-exclusion list is flagged `excluded` and never auto-sent. `clear` sets a `hidden` flag on a sent entry and keeps the record that stops a still-downloading title being re-requested.
 
 Manual sends, scheduled acquisition and assistant sends share durable title reservations. A reserved or uncertain title cannot be sent again through a different path or by deleting its inbox entry. Conflicting manual sends return `409`. The owner can list the claims whose outcome is unknown and release one after checking the destination service:
 
@@ -467,6 +471,8 @@ Two notifications:
 
 The audit feed records each skip as `schedule.missed` (warning) with `job` (the job id), `name` (its label on the Activity → Jobs tab, when it has one), `scheduled_for` (when it was due, UTC) and `late_by_s`.
 
+A scheduled run or job that could not be started at all, for example because the database stayed locked, is recorded as `schedule.failed` (warning) with `job`, `name` and `scheduled_for`. The bell shows "A scheduled job didn't start", and the webhook sends it as `job.skipped`.
+
 These scopes describe what a pass did to Plex. Each can come from a run (carrying its `run_id`) or from a background job, which carries `job` (`privacy.sync`, `user.restore`, `rows.visibility` or `sync.check`) and a null `run_id`.
 
 - `run.privacy_sync` (info): one per share filter written, with the account and each field's before and after.
@@ -480,7 +486,8 @@ Set up in Settings → Connections → Webhook (`notify.webhook.url`, `notify.we
 
 Each event in `notify.webhook.events` POSTs JSON `{source, version, id, severity, title, message, event, path, sent_at}` to one webhook, plus `content` and `text` carrying "title\nmessage" for Discord and Slack.
 
-- Events: `run.started`, `run.finished`, `run.partial`, `run.failed`, `run.stopped`, `job.started`, `job.finished`, `job.failed`, `job.skipped`, `privacy.exposure`, `requests.waiting`, `update.available` (and `test` for the button). Default `["run.failed", "privacy.exposure"]`. An unknown name is a 422.
+- Events: `run.started`, `run.finished`, `run.partial`, `run.failed`, `run.stopped`, `job.started`, `job.finished`, `job.failed`, `job.skipped`, `privacy.exposure`, `requests.waiting`, `update.available` (and `test` for the button). Default `["run.partial", "run.failed", "privacy.exposure"]`. An unknown name is a 422.
+- `run.failed` is a run that recorded an error of its own, or in which nobody succeeded. `run.partial` is a run where some people failed and others succeeded.
 - Dry runs and dry-run jobs send nothing.
 - `job.started` and `job.finished` skip routine jobs (`watch.reconcile`) and retries. A scheduled `privacy.sync` never sends `job.started`, and one that changed nothing never sends `job.finished`.
 - `job.failed` means out of retries. `job.skipped` is a scheduled job that did not run: APScheduler dropped it for starting too late, or Shortlist could not start it. `notify.send` never reports on itself.

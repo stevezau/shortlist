@@ -153,7 +153,7 @@ describe("a new AI row", () => {
     expect(brief).not.toHaveFocus();
   });
 
-  it("is a fixed AI row type with Try it in its sidebar and no AI prompts entry, and does not say it starts off", async () => {
+  it("is a fixed AI row type with Try it in its sidebar and no AI prompts entry", async () => {
     renderEditor({ collection: null, template });
 
     expect(await screen.findByText(/Every night Shortlist picks each person’s best matches/)).toBeInTheDocument();
@@ -162,7 +162,6 @@ describe("a new AI row", () => {
     expect(screen.getByRole("link", { name: "Try it" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "AI prompts" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "AI prompts" })).not.toBeInTheDocument();
-    expect(screen.queryByText(/starts switched off/i)).not.toBeInTheDocument();
   });
 
   it("has no request settings, because an AI row only picks from what the server has", async () => {

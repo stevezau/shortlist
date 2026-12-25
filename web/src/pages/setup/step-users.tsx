@@ -27,12 +27,13 @@ import {
   useUsers,
 } from "@/lib/queries";
 import { personName } from "@/lib/user-names";
+import { profileBlocksRows } from "@/lib/user-state";
 import type { StepProps } from "@/pages/setup/step-props";
 
 /** Why this person has no row, said under their name so a switched-off switch is never a mystery. */
 function offReason(user: User): string {
   if (user.user_type === "owner") return "This is you. Switch on to get a row of your own.";
-  if (user.restricted) {
+  if (profileBlocksRows(user)) {
     return "Has a Plex restriction profile, so Shortlist can't hide other rows from them.";
   }
   return "Off: no row.";

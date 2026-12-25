@@ -25,8 +25,6 @@ from shortlist.server.assistant_auth import (
 from shortlist.server.services.connection_choices import read_curator_models
 from shortlist.server.settings_store import SettingsStore
 
-pytestmark = pytest.mark.integration
-
 
 def _principal(
     *,

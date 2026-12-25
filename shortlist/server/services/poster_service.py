@@ -32,7 +32,12 @@ from sqlalchemy.orm import Session, sessionmaker
 from shortlist.engine.clients.poster import PosterArtist
 from shortlist.engine.curator.google import BASE_URL as GOOGLE_API
 from shortlist.engine.curator.openai import BASE_URL as OPENAI_API
-from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, provider_call
+from shortlist.engine.provider_calls import (
+    PROVIDER_MAX_RETRIES,
+    ProviderCall,
+    ProviderCallControls,
+    provider_call,
+)
 from shortlist.server.db.models import PosterAsset, utcnow
 from shortlist.server.settings_store import SettingsStore
 
@@ -228,7 +233,7 @@ class _OpenAIArtist:
         client = openai.OpenAI(
             api_key=self._api_key,
             timeout=120.0,
-            max_retries=0 if controls is not None else 2,
+            max_retries=0 if controls is not None else PROVIDER_MAX_RETRIES,
             **(
                 {
                     "base_url": OPENAI_API,
@@ -290,10 +295,10 @@ class _GoogleArtist:
             http_options=http_options,
             **({"vertexai": False} if controls is not None else {}),
         )
-        # The OpenAI artist's two retries, and none in a controlled run. Set here because the client's
+        # The OpenAI artist's retries, and none in a controlled run. Set here because the client's
         # `retry_options` cannot ask the Interactions API for none: it turns 0 attempts into 1, which this API
         # reads as one retry.
-        client.interactions.sdk_configuration.retry_config.max_retries = 2 if controls is None else 0
+        client.interactions.sdk_configuration.retry_config.max_retries = PROVIDER_MAX_RETRIES if controls is None else 0
         with (
             _naming_a_missing_model("Google", self._model),
             provider_call(
@@ -369,7 +374,7 @@ def _palette(seed: str) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
     hue = int(hashlib.sha256(seed.encode("utf-8")).hexdigest(), 16) % 360
     top = tuple(int(c * 255) for c in colorsys.hls_to_rgb(hue / 360, 0.24, 0.55))
     bottom = tuple(int(c * 255) for c in colorsys.hls_to_rgb(((hue + 35) % 360) / 360, 0.07, 0.5))
-    return top, bottom  # type: ignore[return-value]
+    return top, bottom
 
 
 def _gradient(w: int, h: int, top: tuple, bottom: tuple):
@@ -411,9 +416,6 @@ def _centered_line(draw, text: str, font, y: int, width: int, fill: tuple) -> No
     x = (width - draw.textlength(text, font=font)) / 2
     draw.text((x + 2, y + 2), text, font=font, fill=(0, 0, 0))  # shadow for legibility
     draw.text((x, y), text, font=font, fill=fill)
-
-
-# ---- storage + cache -------------------------------------------------------------------------------
 
 
 def poster_seed(engine: str, title: str, subtitle: str, style: str) -> str:
@@ -555,8 +557,6 @@ def normalize_upload(raw: bytes) -> tuple[bytes, str]:
     logger.debug("normalized uploaded poster to {} bytes JPEG", out.tell())
     return out.getvalue(), "image/jpeg"
 
-
-# ---- preview (editor) ------------------------------------------------------------------------------
 
 # Sample values the editor preview substitutes for {user}/{library_name} so the owner sees a real poster.
 _SAMPLE_USER = "Alex"

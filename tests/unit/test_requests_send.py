@@ -54,7 +54,7 @@ def test_a_rate_limit_falls_back_on_the_tmdb_scores_the_titles_arrived_with(monk
     fake = FakeArr()
     monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: fake)
     mdblist = FakeMdbList({1: (9.0, 0)}, rate_limit_after=1)
-    cfg = _cfg(radarr=RADARR, rating_source="tomatoes", mdblist_api_key="k", min_votes=100)
+    cfg = _cfg(radarr=RADARR, rating_source="tomatoes", min_votes=100)
 
     report = _request_missing(cfg, FakeTmdb(), _movies(1, 2), dry_run=False, mdblist=mdblist)
 

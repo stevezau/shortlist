@@ -1,18 +1,13 @@
-"""What recurring paid AI work needs approved, and the cancelling of jobs left from retired assistant generation."""
+"""What recurring paid AI work needs approved, and where the saved AI choices send data."""
 
 from __future__ import annotations
 
 from contextlib import suppress
-from datetime import UTC, datetime
-
-from sqlalchemy import text
 
 from shortlist.engine.clients.search import EXA_DESTINATION, KEENABLE_DESTINATION
 from shortlist.engine.curator import provider_configured
-from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.destinations import provider_destination
-from shortlist.server.db.models import Job
 
 
 def _search_destination(settings) -> str | None:
@@ -63,31 +58,3 @@ def paid_generation_access(settings, *, web_search: bool, reads_history: bool = 
     if web_search and (search := _search_destination(settings)):
         destinations.add(search)
     return capabilities, destinations
-
-
-def dispatch_generation(state, payload: dict, *, job_id: int) -> dict:
-    """Cancel historical queued MCP generation before any provider or metadata I/O."""
-    del payload
-    with state.sessions() as session:
-        session.execute(text("BEGIN IMMEDIATE"))
-        job = session.get(Job, job_id)
-        if job is None or not job.operation_id:
-            raise RuntimeError("Generation requires a correlated approved operation.")
-        operation = session.get(AssistantOperation, job.operation_id)
-        change = session.get(AssistantChange, operation.change_id) if operation else None
-        if operation is None or change is None or change.kind != "generation":
-            raise RuntimeError("Generation has no valid saved plan.")
-        if operation.status in {"completed", "failed", "cancelled", "outcome_unknown"}:
-            return {"status": operation.status, "detail": "Generation already reached a terminal outcome"}
-        prior_stage = operation.result.get("generation_stage")
-        if prior_stage in {"external_started", "provider_returned"}:
-            operation.status = "outcome_unknown"
-            operation.result = {**operation.result, "generation_retired": True}
-            detail = "Historical provider dispatch may have occurred; no replay is allowed"
-        else:
-            operation.status = "cancelled"
-            operation.result = {**operation.result, "generation_stage": "cancelled_before_dispatch"}
-            detail = "Standalone assistant generation is no longer available"
-        operation.finished_at = datetime.now(UTC)
-        session.commit()
-        return {"status": operation.status, "detail": detail}

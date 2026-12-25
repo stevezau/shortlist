@@ -8,8 +8,6 @@ from fastapi.testclient import TestClient
 from shortlist.server.auth import SESSION_COOKIE
 from shortlist.server.settings_store import SettingsStore
 
-pytestmark = pytest.mark.integration
-
 URL = "/api/ai/web-prompt-preview"
 
 

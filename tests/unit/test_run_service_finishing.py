@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy.exc import OperationalError
 
 from shortlist.server.api.schemas_events import RunFinishedEvent, RunProgressEvent
-from shortlist.server.db.models import DEFAULT_SLUG, Collection, Run, User
+from shortlist.server.db.models import DEFAULT_SLUG, Collection, Job, Run, User
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services import run_service as run_service_mod
 from shortlist.server.services.run_service import RunService
@@ -173,6 +173,10 @@ def test_a_failed_run_is_announced_even_when_recording_it_meets_a_locked_databas
         raise RuntimeError("Plex is away")
 
     monkeypatch.setattr(service, "build_context", build_context)
+    with service._sessions() as session:
+        store = SettingsStore(session, service._secrets)
+        store.set("notify.webhook.enabled", True)
+        store.set("notify.webhook.url", "https://hooks.example.test/T0/B0")
 
     async def scenario() -> int:
         run_id = await service.start_run(trigger="manual", dry_run=False)
@@ -187,3 +191,34 @@ def test_a_failed_run_is_announced_even_when_recording_it_meets_a_locked_databas
     with service._sessions() as session:
         run = session.get(Run, run_id)
         assert run.status == stored
+        alerts = session.query(Job).filter(Job.kind == "notify.send").all()
+        assert [alert.payload["item"]["event"] for alert in alerts] == ["run.failed"]
+
+
+def test_the_sweep_closes_a_run_left_running_by_a_failure_that_could_not_be_saved(service: RunService) -> None:
+    abandoned = _queued_run(service)
+    executing = _queued_run(service)
+    waiting = _queued_run(service)
+    service._mark_started(abandoned)
+    service._mark_started(executing)
+    service._cancels[executing] = threading.Event()
+
+    assert service.close_unrecorded_runs() == [abandoned]
+
+    with service._sessions() as session:
+        closed = session.get(Run, abandoned)
+        assert (closed.status, closed.finished_at is not None) == ("error", True)
+        assert closed.stats["error"]
+        assert session.get(Run, executing).status == "running"
+        # A queued assistant run belongs to its durable job, which holds no cancel flag here.
+        assert session.get(Run, waiting).status == "queued"
+    assert ("run.finished", abandoned) in [(event, data["run_id"]) for event, data in service._bus.published]
+
+
+def test_the_sweep_leaves_runs_alone_while_shutting_down(service: RunService) -> None:
+    """A run cut short by shutdown stays "running" on purpose, so the next boot resumes it."""
+    run_id = _queued_run(service)
+    service._mark_started(run_id)
+    service.request_stop()
+
+    assert service.close_unrecorded_runs() == []

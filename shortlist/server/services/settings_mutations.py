@@ -37,7 +37,7 @@ class SettingsMutation:
 
 def _ai_key_destination(get: Callable[[str], object]) -> tuple[str, str]:
     """Where the saved AI key may be sent: the provider, plus the server address for a self-hosted one."""
-    provider = str(get("curator.provider") or "none").lower()
+    provider = str(get("curator.provider") or DEFAULTS["curator.provider"]).lower()
     if provider not in ("openai_compatible", "ollama"):
         return provider, ""
     url = str(get("curator.openai_base_url") or get("curator.ollama_url") or "")

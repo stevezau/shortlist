@@ -22,7 +22,7 @@ from sqlalchemy import ColumnElement, and_, func, or_, select, text, true
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.models import HoldFilter, MediaType
+from shortlist.engine.models import HoldFilter, MediaType, TitleKey
 from shortlist.engine.request_holds import held_by, is_story_film, match_exception, match_hold
 from shortlist.engine.requests import RequestBatch, request_titles_by_row
 from shortlist.engine.threads import map_in_context
@@ -33,7 +33,11 @@ from shortlist.server.db.session import title_contains
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
-from shortlist.server.services.request_actions import UNSETTLED_CLAIM_STATUSES, apply_inbox_action
+from shortlist.server.services.request_actions import (
+    UNSETTLED_CLAIM_STATUSES,
+    apply_inbox_action,
+    sent_services,
+)
 from shortlist.server.services.row_views import row_display_name
 
 router = APIRouter(prefix="/requests", tags=["requests"], dependencies=[Depends(require_owner)])
@@ -72,6 +76,8 @@ class RequestCandidateOut(PassthroughModel):
     excluded: bool = False  # on a Sonarr/Radarr exclusion list — the inbox warns approving is a no-op
     arr_slug: str | None = None  # the arr titleSlug -> the sent log deep-links straight to its page
     updated_at: str | None  # when this row last changed state (the "sent at" for a sent item)
+    # The app the newest successful send went to. Null for a title not sent, or sent with no record of it.
+    sent_via: Literal["radarr", "sonarr", "overseerr"] | None = None
     # Live Arr download status is fetched separately via GET /requests/status (one round-trip for the
     # whole inbox) and merged in the UI — it is NOT carried on the list payload, which would force an
     # Arr call per row on every list fetch.
@@ -250,7 +256,9 @@ def _facet_counts(session: Session, conditions: dict[str, ColumnElement], column
     return session.execute(query).all()
 
 
-def _candidate_out(r: RequestCandidate, row_names: dict[str, str]) -> RequestCandidateOut:
+def _candidate_out(
+    r: RequestCandidate, row_names: dict[str, str], sent_via: dict[TitleKey, str]
+) -> RequestCandidateOut:
     """``row_names`` is what each row is called now, by slug. The stored name is the fallback for a row that has
     since been deleted, or a title queued before its row's slug was stored."""
     return RequestCandidateOut(
@@ -276,7 +284,12 @@ def _candidate_out(r: RequestCandidate, row_names: dict[str, str]) -> RequestCan
         arr_slug=r.arr_slug,
         row_slug=r.row_slug,
         updated_at=iso_utc(r.updated_at),
+        sent_via=sent_via.get(_title_key(r)) if r.status == "sent" else None,
     )
+
+
+def _title_key(r: RequestCandidate) -> TitleKey:
+    return TitleKey(r.tmdb_id, MediaType(r.media_type))
 
 
 @router.get("", response_model=RequestPageOut)
@@ -315,8 +328,9 @@ def list_requests(
             .group_by(entries.c.value)
         ).all()
         row_names = {row.slug: row_display_name(session, row) for row in session.scalars(select(Collection))}
+        sent_via = sent_services(session, [_title_key(r) for r in page if r.status == "sent"])
     return RequestPageOut(
-        items=[_candidate_out(r, row_names) for r in page],
+        items=[_candidate_out(r, row_names, sent_via) for r in page],
         total=total or 0,
         counts=StatusCounts(
             pending=by_status.get("pending", 0), sent=by_status.get("sent", 0), rejected=by_status.get("rejected", 0)
@@ -482,7 +496,7 @@ async def get_arr_status(request: Request) -> dict:
                 state_by_key, reach = {}, "unreachable"
                 logger.warning("request status: Overseerr lookup failed ({})", e)
             return {
-                "statuses": {r.id: state_by_key.get((r.media_type, r.tmdb_id)) for r in rows},
+                "statuses": {r.id: state_by_key.get(TitleKey(r.tmdb_id, MediaType(r.media_type))) for r in rows},
                 "radarr": "off",
                 "sonarr": "off",
                 "overseerr": reach,

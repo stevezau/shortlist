@@ -11,8 +11,6 @@ from shortlist.server.db.models import User
 from shortlist.server.services.report_cache import invalidate_report_cache
 from tests.integration.api_runs_support import add_run, pick_row
 
-pytestmark = pytest.mark.integration
-
 REPORT_KEYS = {
     "window",
     "window_days",

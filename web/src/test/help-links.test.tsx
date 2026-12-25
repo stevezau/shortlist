@@ -19,11 +19,12 @@ import type * as ApiModule from "@/lib/api";
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
+  const { versionInfo } = await import("@/test/report-builders");
   return {
     ...actual,
     api: {
       ...actual.api,
-      getVersion: vi.fn().mockResolvedValue({ version: "1.2.3" }),
+      getVersion: vi.fn<typeof ApiModule.api.getVersion>().mockResolvedValue(versionInfo({ current_version: "1.2.3" })),
     },
   };
 });

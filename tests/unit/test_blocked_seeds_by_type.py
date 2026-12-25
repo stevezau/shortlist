@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from shortlist.engine.history import derive_seeds
 from shortlist.engine.models import MediaType, WatchedItem
 from shortlist.engine.taste import build_taste, history_mix, recent_taste
-from shortlist.server.prefs import blocked_keys
+from shortlist.server.prefs import blocked_keys, blocked_list_keys
 
 MOVIE = WatchedItem("The Film", MediaType.MOVIE, datetime(2026, 3, 1, tzinfo=UTC), tmdb_id=5)
 SHOW = WatchedItem("The Series", MediaType.SHOW, datetime(2026, 3, 2, tzinfo=UTC), tmdb_id=5)
@@ -49,3 +49,8 @@ def test_stored_prefs_keep_the_type_and_read_a_blank_one_as_either():
     prefs = {"blocked_seeds": [1, {"tmdb_id": 2, "media_type": "show"}, {"tmdb_id": 3, "media_type": ""}]}
 
     assert blocked_keys(prefs) == {1, (2, MediaType.SHOW), 3}
+
+
+def test_the_shared_block_list_reads_a_bare_id_and_a_typed_entry():
+    assert blocked_list_keys([1, {"tmdb_id": 2, "media_type": "show"}]) == {1, (2, MediaType.SHOW)}
+    assert blocked_list_keys(None) == set()

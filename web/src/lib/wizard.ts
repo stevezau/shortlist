@@ -115,9 +115,9 @@ export interface WizardApi {
   next: () => void;
   back: () => void;
   update: (patch: Partial<WizardData>) => void;
-  /** Marks setup completed on the server, then calls onComplete. Rejects, without calling it, when the
-   *  server refuses or the save never arrives. */
-  complete: () => Promise<void>;
+  /** Marks setup completed on the server, then hands onComplete the address to leave for. Rejects,
+   *  without calling it, when the server refuses or the save never arrives. */
+  complete: (to?: string) => Promise<void>;
 }
 
 /** Where the wizard is: what a save stores, and what a refresh resumes from. */
@@ -141,7 +141,7 @@ function toSetupState({ step, data }: Position, completed: boolean): SetupState 
  * It reads that state from the query the setup page has already loaded and shows errors for, so there is
  * no second read to fail and leave a blank wizard saving over the stored progress.
  */
-export function useWizard(onComplete?: () => void): WizardApi {
+export function useWizard(onComplete?: (to: string) => void): WizardApi {
   const queryClient = useQueryClient();
   const saved = useSetupState();
   const [position, setPosition] = useState<Position | null>(() => (saved.data ? resume(saved.data) : null));
@@ -197,12 +197,12 @@ export function useWizard(onComplete?: () => void): WizardApi {
   const next = useCallback(() => goTo(1), [goTo]);
   const back = useCallback(() => goTo(-1), [goTo]);
 
-  const complete = useCallback(async () => {
+  const complete = useCallback(async (to = "/") => {
     const current = positionRef.current;
     if (!current) return;
-    // Not written to the cache: `completed` there would redirect before the caller navigates.
+    // The cache is left to onComplete: `completed` there redirects, so it has to go in with the navigation.
     await saveAndWait(toSetupState(current, true));
-    onCompleteRef.current?.();
+    onCompleteRef.current?.(to);
   }, [saveAndWait]);
 
   const step = position?.step ?? 0;

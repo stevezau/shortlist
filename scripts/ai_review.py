@@ -416,7 +416,7 @@ def aggregate(
 
 def _counts(result: dict | None) -> tuple[int, int, int]:
     findings = validate(result) or []
-    return tuple(sum(1 for f in findings if f["severity"] == s) for s in SEVERITIES)  # type: ignore[return-value]
+    return tuple(sum(1 for f in findings if f["severity"] == s) for s in SEVERITIES)
 
 
 def _coverage_lines(reviewers: list[str], results: dict[str, dict | None], diff_size: str) -> list[str]:

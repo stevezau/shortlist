@@ -1,6 +1,7 @@
-import { rowsNotHidden } from "@/lib/privacy-attention";
+import { exposureSentence, rowsNotHidden } from "@/lib/privacy-attention";
 import { usePrivacyStatus } from "@/lib/queries";
 import type { User } from "@/lib/types";
+import { personName } from "@/lib/user-names";
 
 /**
  * How many rows this account can see that are not theirs, with the evidence it rests on.
@@ -13,5 +14,7 @@ export function useAccountExposure(user: User) {
   const account = privacy.data?.accounts?.find((a) => a.user_id === user.id);
   const live = Boolean(account && privacy.data && !privacy.data.error && !privacy.data.rows_error);
   const exposed = account && privacy.data && live ? rowsNotHidden(account, privacy.data) : 0;
-  return { live, exposed, lastRun: user.unhidden_rows, isPending: privacy.isPending };
+  const sentence =
+    account && privacy.data && exposed > 0 ? exposureSentence(personName(user), account, privacy.data) : "";
+  return { live, exposed, sentence, lastRun: user.unhidden_rows, isPending: privacy.isPending };
 }

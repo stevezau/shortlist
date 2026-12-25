@@ -377,10 +377,10 @@ class RunService:
             if run is None or run.trigger != "assistant":
                 raise ChangeError("invalid_selection", "The assistant run does not exist.")
             if run.status not in {"queued", "running"}:
-                return {"run_id": run_id, "status": run.status}
+                return {"run_id": run_id, "status": run.status, "detail": f"Run {run_id} has already finished"}
             if (run.stats or {}).get("assistant_handoff_at"):
                 if run_id in self._cancels:
-                    return {"run_id": run_id, "status": "handed_off"}
+                    return {"run_id": run_id, "status": "handed_off", "detail": f"Run {run_id} is already running"}
                 run.status = "error"
                 run.finished_at = datetime.now(UTC)
                 run.stats = {
@@ -406,7 +406,7 @@ class RunService:
         task = asyncio.create_task(self._execute(run_id, dry_run, intent["person_ids"], intent["row_ids"]))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
-        return {"run_id": run_id, "status": "handed_off"}
+        return {"run_id": run_id, "status": "handed_off", "detail": f"Started run {run_id}"}
 
     def _build_assistant_context(self, run_id: int, *, dry_run: bool, loop, log_sink):
         """Pin credentials and config in an explicit SQLite read snapshot before network I/O."""
@@ -657,7 +657,7 @@ class RunService:
                 # engine returning a not-ok report, and it raising. Hooking only the tidy one would
                 # stay silent for exactly the failures worth waking up for.
                 if not assistant_run or assistant_authorized:
-                    notify.enqueue_run_outcome(self._sessions, run_id)
+                    notify.enqueue_run_outcome(self._sessions, run_id, status="error")
                     await loop.run_in_executor(None, notify.after_run, self._sessions, run_id, shortlist.__version__)
                 self._bus.publish("run.finished", {"run_id": run_id, "status": "error", "error": error})
                 return
@@ -920,6 +920,29 @@ class RunService:
                     return
                 logger.warning("run {}: recording the failure failed, retrying ({})", run_id, type(e).__name__)
                 time.sleep(wait)
+
+    def close_unrecorded_runs(self) -> list[int]:
+        """Fail any run that reads "running" though nothing here is executing it: the write of how it ended
+        never landed. It would otherwise block clearing history and early requests runs until a restart.
+
+        A "queued" run is left alone: a queued assistant run is owned by its durable job and has no cancel
+        flag here. Call it on the event loop, which is where `_cancels` is dropped, so a run cannot finish
+        between the read and the write.
+
+        Returns:
+            The ids of the runs closed.
+        """
+        if self._closing:
+            return []  # a run cut short by shutdown stays "running" for the next boot to resume
+        with self._sessions() as session:
+            ids = [run_id for (run_id,) in session.query(Run.id).filter(Run.status == "running")]
+        closed = [run_id for run_id in ids if run_id not in self._cancels]
+        for run_id in closed:
+            logger.warning("run {}: not executing but still marked running — marking it failed", run_id)
+            self._mark_run_error(run_id, {"error": "Shortlist could not record how this run ended."})
+            invalidate_report_cache()
+            self._bus.publish("run.finished", {"run_id": run_id, "status": "error"})
+        return closed
 
     def _mark_run_error(self, run_id: int, stats: dict) -> None:
         """Force a run to a finished error state with the given stats (a build failure)."""

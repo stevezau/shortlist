@@ -28,8 +28,6 @@ from tests.db_helpers import disposing_engine
 from tests.fakes.fake_plex import FakeHistoryEntry, FakeMovie, FakePlexState, make_fake_plex, seed_state
 from tests.uvicorn_thread import UvicornThread
 
-pytestmark = pytest.mark.integration
-
 SARAH = UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED)
 REAL_FILM = 120  # seeded, and nobody has watched it
 TRAILER = 6001

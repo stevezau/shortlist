@@ -4,12 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
 from starlette.testclient import TestClient
 
 from tests.shared_app import app_for, reset_shared_apps
-
-pytestmark = pytest.mark.integration
 
 
 class TestTheSharedAppIsResetBetweenTests:

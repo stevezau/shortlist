@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
@@ -24,7 +25,7 @@ from sqlalchemy.orm import Session
 from shortlist.engine.placeholders import names_a_seed
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Event, Job, PickRow, Run, RunSharedRow, User
-from shortlist.server.run_measurements import newest_run_with
+from shortlist.server.run_measurements import newest_run_with, privacy_findings
 from shortlist.server.schedule_defaults import SCHEDULE_FAILED_SCOPE, SCHEDULE_MISSED_SCOPE
 from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE
 from shortlist.server.services.watch_stream import STREAM_DOWN_ALERT_MINUTES, STREAM_DOWN_SINCE_KEY
@@ -217,6 +218,23 @@ def run_failed_alert(run: Run) -> dict:
     }
 
 
+def run_outcome(status: str, stats: dict | None) -> Literal["ok", "partial", "failed"]:
+    """What a finished run amounted to, for the bell and the webhook alike.
+
+    A run is stored as `error` when anybody failed, so the status alone cannot tell "one person failed" from
+    "the run failed". It failed outright when it recorded an error of its own, or when nobody succeeded.
+
+    Args:
+        status: The run's finished status, `ok` or `error`.
+        stats: `Run.stats`.
+    """
+    stats = stats or {}
+    failed_people = stats.get("users_error")
+    if status == "error" and (stats.get("error") or not stats.get("users_ok") or not failed_people):
+        return "failed"
+    return "partial" if failed_people else "ok"
+
+
 def run_partial_alert(run: Run) -> dict:
     """The alert for a run that finished with some people failing. Shared by the bell and the webhook.
 
@@ -390,7 +408,7 @@ def job_start_failed_alert(job_key: str, label: str, scheduled_for: str) -> dict
     )
 
 
-def exposed_accounts(session: Session) -> set[str]:
+def exposed_accounts(session: Session) -> set[int | str]:
     """Every account the newest measurement says can see rows that aren't theirs.
 
     The union of the three privacy findings a run records, each read from the newest run that measured
@@ -401,14 +419,15 @@ def exposed_accounts(session: Session) -> set[str]:
         session: A database session.
 
     Returns:
-        Account names, possibly empty.
+        One entry per account, possibly none: its Plex account id, or its name on a run recorded without one.
     """
-    names: set[str] = set()
+    accounts: set[int | str] = set()
     for key in ("unhideable_rows", "filters_not_enforced", "unreadable_filters"):
         newest = newest_run_with(session, key)
         if newest is not None:
-            names.update((newest.stats or {}).get(key) or {})
-    return names
+            found = privacy_findings((newest.stats or {}).get(key))
+            accounts.update(f.username if f.account_id is None else f.account_id for f in found)
+    return accounts
 
 
 def privacy_exposure_alert(accounts: int) -> dict:
@@ -504,12 +523,13 @@ def _last_run_problem(session: Session) -> dict | None:
     problem = unresolved_run_problem(session)
     if problem is None:
         return None
-    alert = run_failed_alert(problem) if problem.status == "error" else run_partial_alert(problem)
+    failed = run_outcome(problem.status, problem.stats) == "failed"
+    alert = run_failed_alert(problem) if failed else run_partial_alert(problem)
     later = session.query(Run.id).filter(Run.id > problem.id, Run.dry_run.is_(False), Run.status == "ok").first()
     if later is None:
         return alert
     # Runs since then did not cover the same people and rows, so this one is no longer "the last run".
-    if problem.status == "error":
+    if failed:
         alert["title"] = "A run failed"
         alert["body"] = "It ended in an error, and no run since has rebuilt everything it covered."
     else:
@@ -641,7 +661,7 @@ def _error_in_words(session: Session, event: Event) -> str | None:
     if event.scope == "theme.topped_up":
         return f"Adding titles to a theme failed{where}."
     person = session.get(User, message.get("user_id") or 0)
-    who = f" ({person.nickname or person.username})" if person else ""
+    who = f" ({person.display_name})" if person else ""
     return f"A theme change failed{where}{who}."
 
 
@@ -1028,16 +1048,16 @@ def _rows_we_cannot_hide(session: Session) -> dict | None:
     # key at all; treating that as "{}" would let one bad run clear a real finding from the alert while
     # the exposure is untouched. That silence is the thing this whole check exists to end.
     run = newest_run_with(session, "unhideable_rows")
-    exposed = ((run.stats or {}).get("unhideable_rows") or {}) if run else {}
+    exposed = privacy_findings((run.stats or {}).get("unhideable_rows")) if run else []
     if not exposed:
         return None
 
     # One paragraph, no markup: the bell renders `body` as a single unformatted <p>. So the order has
     # to carry the meaning — who, how much, why nobody here can fix it, what the owner does instead.
-    names = sorted(exposed)
+    names = [f.username for f in exposed]
     if len(names) == 1:
         who = names[0]
-        count = len(exposed[who])
+        count = len(exposed[0].found)
         title = f"{who} can see other people's rows"
         lead = f"{who} can see {count} {'row that belongs' if count == 1 else 'rows that belong'} to other people."
         fix = who
@@ -1208,11 +1228,10 @@ def _filters_not_enforced(session: Session) -> dict | None:
     filter, and the only look-through-their-eyes check was gated on the account having a profile.
     """
     run = newest_run_with(session, "filters_not_enforced")
-    exposed = ((run.stats or {}).get("filters_not_enforced") or {}) if run else {}
+    exposed = privacy_findings((run.stats or {}).get("filters_not_enforced")) if run else []
     if not exposed:
         return None
-    names = sorted(exposed)
-    who = join_names(names)
+    who = join_names([f.username for f in exposed])
     return {
         "id": f"filters-not-enforced-{run.id}",
         "severity": "error",
@@ -1241,10 +1260,10 @@ def _filters_plex_cannot_read(session: Session) -> dict | None:
     is the whole warning. Error, undismissable, and cleared by the next run that looked and found none.
     """
     run = newest_run_with(session, "unreadable_filters")
-    unreadable = ((run.stats or {}).get("unreadable_filters") or {}) if run else {}
+    unreadable = privacy_findings((run.stats or {}).get("unreadable_filters")) if run else []
     if not unreadable:
         return None
-    lines = "\n".join(f"• {name}: {why}" for name, why in sorted(unreadable.items()))
+    lines = "\n".join(f"• {name}: {why}" for _, name, why in unreadable)
     return {
         "id": f"filters-unreadable-{run.id}",
         "severity": "error",

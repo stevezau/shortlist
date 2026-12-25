@@ -5,12 +5,9 @@
 
 from __future__ import annotations
 
-import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.services.audit import PLEX_WRITE_SCOPES, add_audit
-
-pytestmark = pytest.mark.integration
 
 
 def _seed(client: TestClient, *scopes: str) -> None:

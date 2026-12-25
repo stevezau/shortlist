@@ -4,6 +4,7 @@ by mutations, the job kind catalogue, the schedule API, and backup/restore."""
 from __future__ import annotations
 
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 import respx
@@ -11,12 +12,11 @@ from fastapi.testclient import TestClient
 
 from shortlist.server.auth import SESSION_COOKIE
 from shortlist.server.db.models import Job, User
+from shortlist.server.services import jobs
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.api_collections_support import _plex_jobs
 from tests.integration.api_plex_support import mock_plextv_reads
 from tests.integration.conftest import sync_users
-
-pytestmark = pytest.mark.integration
 
 
 class TestJobsApi:
@@ -129,6 +129,39 @@ class TestJobsApi:
         body = r.json()
         assert body["status"] == "queued"  # the first of several attempts: the worker retries it
         assert "Plex is down" in (body["error"] or "")
+
+
+class TestDryRunIsRefusedWhereItWouldBeIgnored:
+    """A caller asking for a preview must never get the real thing."""
+
+    #: Every kind a button or the API can start. A new one has to be added here, saying which it is.
+    PREVIEWABLE: ClassVar[dict[str, bool]] = {
+        "sync.check": True,
+        "privacy.sync": True,
+        "rows.visibility": True,
+        "themes.rotate": True,
+        "sync.users": False,
+        "sync.history": False,
+        "backup.take": False,
+        "maintenance.prune": False,
+    }
+
+    def test_every_manual_kind_says_whether_it_can_preview(self):
+        assert {kind: jobs.BY_KIND[kind].supports_dry_run for kind in jobs.KINDS} == self.PREVIEWABLE
+
+    @pytest.mark.parametrize("kind", [kind for kind, previews in PREVIEWABLE.items() if not previews])
+    def test_a_dry_run_of_a_kind_that_cannot_preview_queues_nothing(self, client: TestClient, kind: str):
+        r = client.post("/api/system/jobs", json={"kind": kind, "payload": {"dry_run": True}})
+
+        assert r.status_code == 422
+        assert "sync.check" in r.json()["detail"], "says which kinds can"
+        with client.app.state.sessions() as session:
+            assert session.query(Job).filter(Job.kind == kind).count() == 0
+
+    def test_asking_for_a_real_run_by_name_is_not_refused(self, client: TestClient):
+        r = client.post("/api/system/jobs", json={"kind": "backup.take", "payload": {"dry_run": False}})
+
+        assert r.status_code == 200, r.text
 
 
 class TestFailedJobNotifications:
@@ -649,7 +682,7 @@ class TestScheduleApi:
         """Saving the setting is not enough — the running scheduler has to lose the job.
 
         `PUT /api/settings` rebuilt the schedule for a hardcoded four-key set that covered the
-        watch/user/backup crons only. So the one schedule the UI offers to switch OFF saved its blank
+        watch/user/backup crons only. So a schedule the UI offers to switch OFF saved its blank
         and went on firing at 05:45 until the container restarted: an owner who turned off a job that
         writes corrections to Plex got no such thing that night.
         """

@@ -5,18 +5,15 @@ from __future__ import annotations
 import json
 
 import httpx
-import pytest
 import respx
 from fastapi.testclient import TestClient
 
 from shortlist.engine import requests as requests_mod
-from shortlist.engine.models import ArrTarget, MediaType, RequestConfig, SeerrTarget
+from shortlist.engine.models import ArrTarget, MediaType, RequestConfig, SeerrTarget, TitleKey
 from shortlist.server.auth import SESSION_COOKIE
 from shortlist.server.db.models import Collection, Event, RequestCandidate
 from tests.integration.requests_support import _RADARR, FakeArr, FakeTmdb, _fake_requests_ctx
 from tests.integration.requests_support import client as client
-
-pytestmark = pytest.mark.integration
 
 
 def _inbox(client: TestClient) -> list[dict]:
@@ -240,6 +237,25 @@ class TestArrStatusEndpoint:
 
         # Row id 2 is the pending SHOW (tmdb_id 20) from the fixture.
         assert self._statuses(client)["2"] == "downloading"
+
+    def test_overseerr_statuses_join_rows_on_the_titles_key(self, client: TestClient, monkeypatch):
+        """The row and the client's map meet on `TitleKey`; spelled the other way round, every badge is blank."""
+        from shortlist.engine.clients.seerr import SeerrClient
+
+        monkeypatch.setattr(
+            SeerrClient,
+            "media_state",
+            lambda self: {
+                TitleKey(20, MediaType.SHOW): "downloading",
+                TitleKey(10, MediaType.SHOW): "downloaded",  # row 1 is the FILM with this id
+            },
+        )
+        cfg = RequestConfig(enabled=True, overseerr=SeerrTarget(url="http://seerr", api_key="k"))
+        monkeypatch.setattr(client.app.state.run_service, "build_requests_context", lambda: _fake_requests_ctx(cfg))
+
+        statuses = self._statuses(client)
+
+        assert (statuses["2"], statuses["1"]) == ("downloading", None)
 
     def test_covers_waiting_rows_not_only_sent_ones(self, client: TestClient, monkeypatch):
         """A waiting title someone added to the Arr by hand is exactly the "why is this still here?"
