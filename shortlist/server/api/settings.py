@@ -3,19 +3,15 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Annotated
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from loguru import logger
 from pydantic import BaseModel
 
-from shortlist.engine.clients.arr import ArrError
-from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.search import EXA_SEARCH_TYPES
-from shortlist.engine.clients.seerr import SeerrError
+from shortlist.server.api.offload import service_error_detail
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import Server
 from shortlist.server.net_guard import BlockedUrl, check_url
@@ -29,14 +25,15 @@ from shortlist.server.services.connection_choices import (
     read_arr_choices,
     read_curator_models,
 )
+from shortlist.server.services.local_effects import apply_local_steps
 from shortlist.server.services.plex_reachability import error_text
-from shortlist.server.services.settings_validation import (
-    KNOWN_KEYS,
-    REDACTED_PLACEHOLDER,
-    reject_blocked_urls,
-    validate_values,
+from shortlist.server.services.settings_mutations import (
+    ai_key_moves,
+    apply_settings_in_session,
+    plan_settings_in_session,
 )
-from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, SECRET_KEYS, SettingsStore
+from shortlist.server.services.settings_validation import check_settings_change
+from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, REDACTED_PLACEHOLDER, SECRET_KEYS, SettingsStore
 
 router = APIRouter(prefix="/settings", tags=["settings"], dependencies=[Depends(require_owner)])
 
@@ -49,8 +46,9 @@ class CuratorModelsRequest(BaseModel):
     """Optional live overrides from the settings form, so the model picker can list the provider being edited
     before it is saved.
 
-    A blank field falls back to the saved setting. A redacted API key ("•••••") means use the saved key. The
-    key is used only to build the client in memory and is never logged.
+    A blank field falls back to the saved setting. A redacted API key ("•••••") means use the saved key, which
+    happens only for the saved provider and server address. The key is used only to build the client in memory
+    and is never logged.
     """
 
     provider: str | None = None
@@ -77,11 +75,14 @@ async def _reject_a_different_server(state, values: dict[str, object]) -> None:
         if server is None:
             return  # not linked yet — this IS the link, and setup owns that path
         store = SettingsStore(session, state.secrets)
-        # Trimmed as it will be stored: with a trailing space the probe cannot parse the address, reads
-        # that as "unreachable" and lets a different server through.
-        url = str(values.get("plex.url") or store.get("plex.url") or "").strip()
+        # ``values`` are already trimmed: with a trailing space the probe cannot parse the address, reads that
+        # as "unreachable" and lets a different server through.
+        url = str(values.get("plex.url") or store.get("plex.url") or "")
         token = values.get("plex.token")
-        token = str(store.get("plex.token") or "") if token in (None, REDACTED_PLACEHOLDER) else str(token)
+        if token in (None, REDACTED_PLACEHOLDER):
+            # One this secret.key cannot read can't be probed with, and must not stop a new address being saved.
+            token = store.readable_secret("plex.token")
+        token = str(token or "")
     if not url or not token:
         return
 
@@ -110,9 +111,8 @@ class SettingsOut(PassthroughModel):
     redacted to "•••••".
     """
 
-    # Declares no fields on purpose: the key set is open (settings_store.DEFAULTS plus database rows, minus
-    # PRIVATE_KEYS), so listing it here would be a second copy of DEFAULTS that goes stale. extra="allow" passes
-    # every key through.
+    # Declares no fields on purpose: the keys are settings_store.KNOWN_KEYS, and listing them here would be a
+    # second copy that goes stale. extra="allow" passes every key through.
 
 
 @router.get("", response_model=SettingsOut)
@@ -131,28 +131,6 @@ async def get_setting_defaults() -> dict:
     return {key: value for key, value in DEFAULTS.items() if key not in PRIVATE_KEYS and key not in SECRET_KEYS}
 
 
-def _ai_key_destination(get: Callable[[str], object]) -> tuple[str, str]:
-    """Where the saved AI key may be sent: the provider, plus the server address for a self-hosted one."""
-    provider = str(get("curator.provider") or "none").lower()
-    if provider not in ("openai_compatible", "ollama"):
-        return provider, ""
-    url = str(get("curator.openai_base_url") or get("curator.ollama_url") or "")
-    # "ollama" is the pre-merge name of the same provider.
-    return "openai_compatible", url.strip().rstrip("/")
-
-
-def _drop_an_ai_key_bound_elsewhere(saved: Callable[[str], object], values: dict) -> dict:
-    """``values``, clearing the saved AI key when they move the provider or address without bringing a key."""
-
-    def after(key: str) -> object:
-        return values[key] if key in values else saved(key)
-
-    brings_a_key = values.get("curator.api_key") not in (None, "", REDACTED_PLACEHOLDER)
-    if brings_a_key or _ai_key_destination(after) == _ai_key_destination(saved) or not saved("curator.api_key"):
-        return values
-    return {**values, "curator.api_key": ""}
-
-
 @router.put("", response_model=SettingsOut)
 async def put_settings(
     update: SettingsUpdate,
@@ -162,32 +140,33 @@ async def put_settings(
     # authenticates once and this just receives what it returned.
     auth: Annotated[dict, Depends(require_owner)],
 ) -> dict:
-    unknown = set(update.values) - KNOWN_KEYS
-    if unknown:
-        raise HTTPException(status_code=422, detail=f"unknown settings: {sorted(unknown)}")
-    validate_values(update.values)
-    # The address guard resolves host names, so it runs in a thread: a slow resolver must not stall the loop.
-    await asyncio.to_thread(reject_blocked_urls, update.values)
-    await _reject_a_different_server(request.app.state, update.values)
     from shortlist.server.assistant.row_effects import queue_convergence_in_session
-    from shortlist.server.services.settings_mutations import apply_settings_in_session, prepare_settings_in_session
 
     state = request.app.state
 
-    def save() -> tuple[bool, dict]:
+    def checked() -> dict:
         with state.sessions() as session:
-            values = _drop_an_ai_key_bound_elsewhere(SettingsStore(session, state.secrets).get, update.values)
-            mutation = prepare_settings_in_session(session, state.secrets, values)
+            return check_settings_change(SettingsStore(session, state.secrets), update.values)
+
+    # In a thread: the address guard resolves host names, and a slow resolver must not stall the loop. Checked
+    # before the probe below, which fetches the address.
+    values = await asyncio.to_thread(checked)
+    await _reject_a_different_server(state, values)
+
+    def save() -> tuple[bool, tuple[dict, ...], dict]:
+        with state.sessions() as session:
+            mutation = plan_settings_in_session(session, state.secrets, values)
             apply_settings_in_session(session, state.secrets, mutation)
             if mutation.changed:
                 add_audit(session, "settings.change", "info", changed=mutation.changed, actor=actor_of(auth, request))
+            job = None
             if mutation.steps:
-                queue_convergence_in_session(session, list(mutation.steps), domain="settings")
+                job = queue_convergence_in_session(session, list(mutation.steps), domain="settings")
             session.commit()
-            return bool(mutation.steps), SettingsStore(session, state.secrets).all_public()
+            return job is not None, mutation.steps, SettingsStore(session, state.secrets).all_public()
 
-    # In a thread too: preparing the change runs the address guard again.
-    needs_drain, result = await asyncio.to_thread(save)
+    needs_drain, steps, result = await asyncio.to_thread(save)
+    apply_local_steps(state, steps)
     if needs_drain:
         await jobs.drain_now(state, "settings changed")
     return result
@@ -321,31 +300,6 @@ class ArrOptionsOut(PassthroughModel):
     root_folders: list[RootFolderOut]
 
 
-def _origin_of(url: str) -> str:
-    """``scheme://host[:port]`` of a configured address: no credentials, path or query string."""
-    try:
-        parsed = urlsplit(url)
-        host = parsed.hostname or ""
-        port = f":{parsed.port}" if parsed.port else ""
-    except ValueError:  # a stored port can be out of range or not a number
-        host = ""
-    return f"{parsed.scheme}://{host}{port}" if host and parsed.scheme else "the address you entered"
-
-
-def service_error_detail(app: str, url: str, error: Exception) -> str:
-    """Plain-English reason a Sonarr/Radarr/Overseerr call failed, safe to show in the UI.
-
-    The clients' own messages ("Radarr rejected the API key") already read well and carry no secret,
-    so they pass through; an "unreachable (ConnectError)" and anything unexpected become a sentence
-    naming the address. The exception type and text go to the server log only.
-    """
-    logger.warning("{} request failed ({}): {}", app, type(error).__name__, redact(str(error)))
-    text = redact(str(error))
-    if isinstance(error, ArrError | SeerrError) and "unreachable" not in text:
-        return text
-    return f"{app} didn't answer at {_origin_of(url)}. Check the address and that it's running."
-
-
 @router.get("/arr/{service}/options", response_model=ArrOptionsOut)
 async def arr_options(service: str, request: Request) -> dict:
     """Quality profiles + root folders for a connected Sonarr/Radarr, so the UI offers dropdowns
@@ -428,15 +382,13 @@ async def curator_models(request: Request, body: CuratorModelsRequest | None = N
 
     Lists the provider being edited. The request may carry the unsaved provider and key or URL from the
     settings form, so the dropdown updates as the form changes. A blank field falls back to the saved
-    setting, and a redacted key means use the saved key. The key builds the client in memory only and is
-    never logged.
+    setting, and a redacted key means use the saved key. The saved key is used only for the saved provider and
+    server address. The key builds the client in memory only and is never logged.
 
     Best effort: no key yet, an offline Ollama, or a provider without a models endpoint returns an empty
     list, and the UI falls back to a free-text field.
     """
     # Only the exception class is logged, since an SDK can embed the key in error text.
-    # The saved key is used only for the saved provider and server address, whatever the form is editing.
-
     from shortlist.server.services.context_builder import curator_kwargs
 
     body = body or CuratorModelsRequest()
@@ -468,7 +420,7 @@ async def curator_models(request: Request, body: CuratorModelsRequest | None = N
             return saved(key)
 
         typed_key = body.api_key if body.api_key != REDACTED_PLACEHOLDER else ""
-        key_moved = not typed_key and _ai_key_destination(typed_or_saved) != _ai_key_destination(saved)
+        key_moved = not typed_key and ai_key_moves(saved, typed_or_saved)
 
         def get(key: str) -> object:
             return None if key == "curator.api_key" and key_moved else typed_or_saved(key)

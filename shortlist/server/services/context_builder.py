@@ -91,6 +91,7 @@ from shortlist.server.services.plex_reachability import explained
 from shortlist.server.services.poster_service import load_upload, make_studio
 from shortlist.server.services.request_actions import (
     AutomaticRequestGuard,
+    app_destination,
     durable_handled_requests,
     recently_refused_requests,
 )
@@ -433,6 +434,12 @@ def _app_address(store: SettingsStore, prefix: str) -> tuple[str, str]:
     return (store.get(f"{prefix}.url") or "").strip(), store.get(f"{prefix}.apikey") or ""
 
 
+def _require_complete_read(profile: UserProfile) -> None:
+    """Refuse to show, or author from, part of someone's watch history as if it were all of it."""
+    if profile.history_read_failed:
+        raise RuntimeError("Plex could not return their whole watch history")
+
+
 @dataclass(frozen=True)
 class _PlexConnection:
     """One connection to the linked server, with what a second client (as another user) is built from."""
@@ -756,7 +763,8 @@ class ContextBuilder:
     def profile_with_history(self, session: Session, user_id: int) -> UserProfile:
         """One person's profile with their watch history read the way a run reads it — for authoring a theme.
 
-        Raises RuntimeError if Plex isn't configured yet, LookupError if the person is gone.
+        Raises RuntimeError if Plex isn't configured yet or their history could not be read, LookupError if the
+        person is gone.
         """
         user = session.get(User, user_id)
         if user is None:
@@ -765,12 +773,14 @@ class ContextBuilder:
         profile = self._profile(user, {})
         history = ShareTokenWatchSource(connection.plex, connection.plextv, owner_token=connection.token)
         profile.take_history(history.fetch(profile))
+        _require_complete_read(profile)
         return profile
 
     def user_history(self, user_id: int, *, limit: int = 25) -> list[dict] | None:
         """Recent watches for one user, newest first — the same source that feeds recommendations.
 
-        Returns None if the user doesn't exist. Raises RuntimeError if Plex isn't configured yet.
+        Returns None if the user doesn't exist. Raises RuntimeError if Plex isn't configured yet or their history
+        could not be read.
         """
         with self._sessions() as session:
             store = SettingsStore(session, self._secrets)
@@ -789,6 +799,7 @@ class ContextBuilder:
         # recent episode's detail), so a binge shows as one entry and the list reflects real variety —
         # looking back through the whole history to fill `limit` distinct titles.
         items = history.fetch(profile)
+        _require_complete_read(profile)
         return [
             {
                 "title": w.title,
@@ -1610,6 +1621,17 @@ class ContextBuilder:
 
         incomplete: list[str] = []
 
+        def unusable(app: str, url: str) -> bool:
+            """A stored address a send cannot be recorded against, which saving now refuses."""
+            try:
+                app_destination(url)
+            except ValueError:
+                msg = f"{app}'s address is not a plain http address. Re-enter it in Settings without any ? or # part"
+                logger.warning("{} — nothing will be requested from it", msg)
+                incomplete.append(msg)
+                return True
+            return False
+
         def seerr_target() -> SeerrTarget | None:
             """The Overseerr/Jellyseerr target, or None when it isn't fully connected.
 
@@ -1622,6 +1644,8 @@ class ContextBuilder:
                 logger.warning("{} — nothing will be requested", msg)
                 incomplete.append(msg)
                 return None
+            if unusable("Overseerr", url):
+                return None
             return SeerrTarget(
                 url=url,
                 api_key=api_key,
@@ -1630,7 +1654,7 @@ class ContextBuilder:
 
         def target(prefix: str) -> ArrTarget | None:
             url, api_key = _app_address(store, prefix)
-            if not url or not api_key:
+            if not url or not api_key or unusable(prefix.split(".")[-1].title(), url):
                 return None
             quality_profile_id = int(store.get(f"{prefix}.quality_profile_id") or 0)
             root_folder = (store.get(f"{prefix}.root_folder") or "").strip()

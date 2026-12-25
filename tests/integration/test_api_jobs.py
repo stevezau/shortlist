@@ -724,6 +724,22 @@ class TestScheduleApi:
             trigger = str(client.app.state.scheduler.get_job(job_id).trigger)
             assert "hour='2'" in trigger and "minute='7'" in trigger, f"{key} still on its boot-time trigger"
 
+    def test_a_cron_and_a_log_level_take_effect_while_a_run_is_in_progress(self, client: TestClient, monkeypatch):
+        """Queued with the Plex steps they waited for the run to end, so a schedule just switched off still fired."""
+        from shortlist.server.services.jobs import CATALOG
+
+        applied: list[str] = []
+        monkeypatch.setattr("shortlist.logging_config.configure_logging", lambda level, **kw: applied.append(level))
+        monkeypatch.setattr(client.app.state.run_service, "is_running", lambda: True)
+
+        r = client.put("/api/settings", json={"values": {"sync.check_cron": "7 2 * * *", "log.level": "TRACE"}})
+
+        assert r.status_code == 200, r.text
+        job_ids = {e.schedule_setting: e.schedule_job_id for e in CATALOG if e.schedule_setting}
+        trigger = str(client.app.state.scheduler.get_job(job_ids["sync.check_cron"]).trigger)
+        assert "hour='2'" in trigger and "minute='7'" in trigger
+        assert applied == ["TRACE"]
+
     def test_the_jobs_page_calls_a_cron_off_able_exactly_when_the_scheduler_does(self):
         """Two sets, maintained apart, decide the same thing — so pin them together.
 
@@ -942,3 +958,35 @@ class TestRoutineJobsCanBeExcluded:
         from shortlist.server.services import jobs as jobs_service
 
         assert jobs_service.routine_kinds() == ("watch.reconcile",)
+
+
+class TestStepsAreNotListedAsJobs:
+    def test_a_step_only_kind_is_listed_only_while_its_history_remains(self, client: TestClient):
+        from shortlist.server.db.models import Job
+
+        def listed() -> set[str]:
+            return {entry["kind"] for entry in client.get("/api/system/jobs/catalog").json()}
+
+        assert not {"user.hide", "user.restore", "row.reconcile"} & listed()
+        assert "user.cleanup" in listed()
+
+        with client.app.state.sessions() as session:
+            session.add(Job(kind="user.hide", status="failed"))
+            session.commit()
+
+        assert "user.hide" in listed()
+
+
+class TestInFlightJobs:
+    def test_active_is_queued_and_running_across_the_whole_table(self, client: TestClient):
+        from shortlist.server.db.models import Job
+
+        with client.app.state.sessions() as session:
+            session.query(Job).delete()
+            for status in ("queued", "running", "done", "failed"):
+                session.add(Job(kind="sync.users", status=status))
+            session.commit()
+
+        found = client.get("/api/system/jobs?status=active").json()
+
+        assert sorted(job["status"] for job in found) == ["queued", "running"]

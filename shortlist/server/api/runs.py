@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
@@ -574,7 +574,7 @@ async def get_run_log(
     run_id: int,
     request: Request,
     after_seq: int | None = None,
-    format: str = "json",
+    format: Literal["json", "text"] = "json",
 ) -> list[dict] | PlainTextResponse:
     """The run's activity log: per-person stages, then the server-wide phases after them.
 
@@ -613,7 +613,8 @@ async def trigger_run(body: RunRequest, request: Request) -> dict:
 @router.post("/{run_id}/cancel", response_model=RunCancelledOut)
 async def cancel_run(run_id: int, request: Request) -> dict:
     """Ask the in-flight run to stop. It finishes the person it is on, then stops, and still merges the share
-    filters and promotes every row delivered so far.
+    filters and promotes every row delivered so far. It sends no requests to Radarr, Sonarr or Overseerr
+    from then on.
 
     Asking twice succeeds. Answers 409 only when this server is not executing that run.
     """

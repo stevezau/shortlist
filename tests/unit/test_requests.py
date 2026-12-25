@@ -340,16 +340,6 @@ class TestRequestMissing:
         report = _request_missing(_cfg(radarr=RADARR), FakeTmdb(), demand, dry_run=False)
         assert fake.movie_calls == [(5, False)] and report.requested == 1
 
-    def test_a_non_arr_error_on_the_state_fetch_also_fails_open(self, monkeypatch):
-        # A 200-with-HTML proxy response makes r.json() raise ValueError, not ArrError — still must
-        # fail open (request as if the Arr held nothing), never abort the whole pass.
-        fake = FakeArr(present={5})
-        fake.library_tmdb_ids = lambda: (_ for _ in ()).throw(ValueError("expecting value"))
-        monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: fake)
-        demand = demand_of(MissingTitle(5, "film", MediaType.MOVIE, 2020, rating=8.0, vote_count=500))
-        report = _request_missing(_cfg(radarr=RADARR), FakeTmdb(), demand, dry_run=False)
-        assert fake.movie_calls == [(5, False)] and report.requested == 1
-
     def test_an_excluded_show_is_flagged_via_tvdb_never_auto_sent(self, monkeypatch):
         # The one cell that exercises TVDB crossing AND the exclusion flag together.
         sonarr = FakeArr(excluded={55555})
@@ -1711,6 +1701,10 @@ class TestLanguagePreference:
 OVERSEERR = SeerrTarget(url="http://overseerr.test", api_key="ok")
 
 
+def _refusal(detail: str, snapshot: dict) -> requests_mod.Refusal:
+    return requests_mod.Refusal(detail, requests_mod.SendSetup.from_snapshot(snapshot))
+
+
 class FakeSeerr:
     """A stand-in Overseerr/Jellyseerr client that records requests and can be told to fail.
 
@@ -1736,6 +1730,7 @@ class FakeSeerr:
         self.state_calls = 0
         self.requests: list[tuple[int, MediaType, bool]] = []
         self.season_calls: list[list[int] | None] = []  # the seasons each request named; None = all
+        self.blocklist_error: str | None = None
 
     def blocklisted(self) -> set[tuple[str, int]]:
         return self.blocked
@@ -1875,15 +1870,49 @@ class TestOverseerrTarget:
         demand = demand_of(MissingTitle(603, "a movie", MediaType.MOVIE, 1999, rating=8.7, vote_count=900, demand=3))
         cfg = _cfg(target="overseerr")  # chosen, but no target resolved
         report = _request_missing(cfg, FakeTmdb(), demand, dry_run=False)
-        assert [o.status for o in report.outcomes] == ["skipped_no_target"]
-        assert "Overseerr" in report.outcomes[0].detail
-        assert "Radarr" not in report.outcomes[0].detail
+        assert report.outcomes == []
+        [held] = report.queued
+        assert held.tmdb_id == 603
+        assert held.detail.startswith("Overseerr isn't connected")
+        assert "Radarr" not in held.detail
+
+        # Only a hand-approved title reaches the send.
+        sent = requests_mod.request_titles_by_row({"r": cfg}, FakeTmdb(), [("r", held)], dry_run=False)
+        assert [o.status for o in sent.outcomes] == ["skipped_no_target"]
+        assert "Overseerr" in sent.outcomes[0].detail
+        assert "Radarr" not in sent.outcomes[0].detail
+
+    def test_a_run_stopped_between_sends_queues_the_rest(self, monkeypatch):
+        fake = FakeSeerr()
+        demand = demand_of(
+            MissingTitle(603, "first", MediaType.MOVIE, 1999, rating=8.7, vote_count=900, demand=5),
+            MissingTitle(604, "second", MediaType.MOVIE, 1999, rating=8.6, vote_count=900, demand=3),
+        )
+
+        _, report = self._run(monkeypatch, fake, demand, cancelled=lambda: bool(fake.requests))
+
+        assert [t for t, _, _ in fake.requests] == [603]
+        assert [m.tmdb_id for m in report.sent] == [603]
+        [held] = report.queued
+        assert held.tmdb_id == 604
+        assert held.detail.startswith("the run was stopped")
+        assert held.detail.startswith(requests_mod.QUEUE_REASON_PREFIXES)
 
     def test_a_resolved_target_settles_the_route_on_its_own(self):
         """The inverse state is nonsense, so it is made unreachable rather than merely avoided: an
         `overseerr` target the route ignores is only ever a way to send to the wrong app."""
         cfg = RequestConfig(enabled=True, overseerr=OVERSEERR)
         assert cfg.target == "overseerr"
+
+    def test_a_blocklist_that_could_not_be_read_is_a_warning_on_the_run(self, monkeypatch):
+        fake = FakeSeerr()
+        fake.blocklist_error = "it needs View Blocklist"
+        demand = demand_of(MissingTitle(603, "a movie", MediaType.MOVIE, 1999, rating=8.7, vote_count=900, demand=3))
+
+        _, report = self._run(monkeypatch, fake, demand)
+
+        [warning] = report.warnings
+        assert "blocklist" in warning and "View Blocklist" in warning
 
     def test_a_blocklisted_title_is_flagged_rather_than_asked_for_again(self, monkeypatch):
         """The gap this closes. This route was documented as having no "never fetch this" list — it
@@ -1937,7 +1966,7 @@ class TestATitleThatCannotBeSentNeverHoldsASlot:
 
     def test_a_title_refused_lately_waits_in_the_inbox_and_frees_its_slot(self, monkeypatch):
         cfg = _cfg(overseerr=OVERSEERR, target="overseerr", max_per_run=1)
-        refused = {(1399, "show"): requests_mod.Refusal("TMDB lists no seasons for this show yet", self.SEERR_ALL)}
+        refused = {(1399, "show"): _refusal("TMDB lists no seasons for this show yet", self.SEERR_ALL)}
         report, sent = self._night(monkeypatch, cfg, recently_refused=refused)
         assert sent == [550]
         [held] = [m for m in report.queued if m.tmdb_id == 1399]
@@ -1953,7 +1982,7 @@ class TestATitleThatCannotBeSentNeverHoldsASlot:
     )
     def test_a_change_of_setup_lifts_the_hold(self, monkeypatch, target):
         cfg = _cfg(overseerr=OVERSEERR, target="overseerr", max_per_run=1)
-        refused = {(1399, "show"): requests_mod.Refusal("Sonarr could not find this title", target)}
+        refused = {(1399, "show"): _refusal("Sonarr could not find this title", target)}
         _, sent = self._night(monkeypatch, cfg, recently_refused=refused)
         assert sent == [1399]
 
@@ -1987,7 +2016,7 @@ class TestATitleThatCannotBeSentNeverHoldsASlot:
             "season_mode": ("monitor", "lastSeason"),
         }[change]
         title = MissingTitle(1399, "a title", media, 2011, rating=9.2, vote_count=900, demand=3)
-        refused = {(1399, media.value): requests_mod.Refusal("could not find this title", target | {key: value})}
+        refused = {(1399, media.value): _refusal("could not find this title", target | {key: value})}
 
         report = _request_missing(
             cfg, FakeTmdb({1399: 81189}), demand_of(title), dry_run=False, recently_refused=refused

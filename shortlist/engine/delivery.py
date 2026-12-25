@@ -960,9 +960,8 @@ def deliver_rows(
             delivered_key=(delivered_keys or {}).get(str(section.key)),
             claimed_keys=(other_rows_keys or {}).get(str(section.key), frozenset()),
             dry_run=dry_run,
-            # Filled as each delete lands rather than merged from `one` below: a shared row has no retry
-            # wrapper, so if this library's own write then raises, `one` never comes back and a delete that
-            # happened would reach no events row (rule 10).
+            # Filled as each delete lands rather than merged from `one` below: if this library's own write then
+            # raises, `one` never comes back and a delete that happened would reach no events row (rule 10).
             duplicates_audit=combined.duplicates_removed,
             poster=season_poster(spec),
             artist=poster_artist,

@@ -82,7 +82,7 @@ class User(Base):
     * ``ondelete="RESTRICT"`` — the ONLY copy of something. `picks`, `run_users`, `row_delivery_snapshots`
       and `shared_row_watches` record what happened, and every lifetime dashboard metric is built on them.
       `restriction_snapshots` and `watch_state_snapshots` hold an account as it was BEFORE Shortlist changed
-      it: the share filters uninstall restores from (plex-safety rule 2), and the watch history an undone
+      it: the share filters uninstall reads (plex-safety rule 2), and the watch history an undone
       transfer restores from. Cascading those away would silently destroy an irreplaceable record.
 
     So a `DELETE FROM users` fails loudly for anyone with such a row, by design: nothing in the codebase
@@ -135,7 +135,7 @@ class User(Base):
     departed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     # The owner filed them away: picks and run history dropped, row hidden from the Users list. Never
     # a DELETE — `restriction_snapshots` is RESTRICT-keyed here and holds the only copy of their
-    # pre-Shortlist filters, which uninstall restores from (plex-safety rule 2).
+    # pre-Shortlist filters, which uninstall reads (plex-safety rule 2).
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     cold_start: Mapped[bool] = mapped_column(Boolean, default=False)
     label: Mapped[str] = mapped_column(String(255), default="")  # as stored by Plex (title-cased)
@@ -742,7 +742,7 @@ class RestrictionSnapshotRow(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     # RESTRICT, and this is the one that must never become a cascade: these are the person's share
-    # filters as they were BEFORE Shortlist, and uninstall restores from them (plex-safety rule 2).
+    # filters as they were BEFORE Shortlist, and uninstall reads them (plex-safety rule 2).
     # There is no second copy anywhere. See User's cascade policy.
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
     taken_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -940,21 +940,20 @@ class WatchedTitle(Base):
 
 
 class WatchSyncState(Base):
-    """When one (person, library) was last read into the watched-title cache, and how far.
+    """When one (person, library) was last read into the watched-title cache.
 
-    `last_full_at` is stamped only by a read that proved it covered the whole library, and `cursor_viewed_at`
-    is left slightly behind the newest thing seen — see `WatchCache` for why. Every sync reads in full
-    whatever the cursor says; an incremental read, which resumes from it, sees no un-watch and deletes nothing.
+    `last_full_at` is stamped by a read that proved it covered the whole library and `last_incremental_at`
+    by one that could not (the name predates that). `cursor_viewed_at` is no longer read or written; dropping
+    it needs a migration.
     """
 
     __tablename__ = "watch_sync_state"
     __table_args__ = (UniqueConstraint("user_id", "section_key", name="uq_watch_sync_state"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    # CASCADE: this is a cursor into a cache, rebuilt by one full read. See User's cascade policy.
+    # CASCADE: this describes a cache, rebuilt by one full read. See User's cascade policy.
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     section_key: Mapped[str] = mapped_column(String(64))
-    # None means "never read" — which forces a full read, never a guess at where to resume.
     cursor_viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_full_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_incremental_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

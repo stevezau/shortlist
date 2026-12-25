@@ -52,6 +52,7 @@ from shortlist.engine.history import (
     group_watches,
     ratings_policy,
 )
+from shortlist.engine.ledger_rows import record_selection
 from shortlist.engine.models import (
     SHARED_SLUG_PREFIX,
     Candidate,
@@ -192,6 +193,28 @@ def effective_seed_window(spec: RowSpec) -> int:
     No global to inherit, unlike `max_seeds`: whether a row rotates is part of what that row is.
     """
     return max(1, spec.seed_window or 1)
+
+
+def follows_a_watch(spec: RowSpec, template: str) -> bool:
+    """Whether this row is about one watch: its title names it (``{top_seed}``), or it cycles between
+    several. ``template`` is the title template the row resolves to."""
+    return names_a_seed(template) or effective_seed_window(spec) > 1
+
+
+def effective_refresh_days(spec: RowSpec, template: str, cfg: EngineConfig) -> int:
+    """How often this row re-selects its titles, in days — forced to nightly for a row that follows a watch.
+
+    Such a row is ABOUT recency: at the default of 8 days it re-checks its seed barely once a week, so it goes
+    on claiming "Because you watched X" long after the person moved on, and a cycling row advances a step a
+    fortnight instead of a day.
+
+    Forced rather than merely defaulted, and forced over an explicit stored value too, because the row editor
+    HIDES the cadence control for these rows — honouring a slow value someone saved before that would leave a
+    row stuck with nothing in the UI to explain it or undo it.
+    """
+    if follows_a_watch(spec, template):
+        return 1
+    return spec.refresh_days if spec.refresh_days is not None else cfg.refresh_days
 
 
 def effective_idle_hold_days(spec: RowSpec, cfg: EngineConfig) -> int:
@@ -386,7 +409,7 @@ def _apply_watched_cap(
 
     The row shows unwatched titles first, however high a finished one ranked, and lets at most ``pct`` of it
     be things the person has already finished. Only used when ``pct`` > 0 — at 0 the pool already excludes
-    finished titles. Backfill prefers fresh candidates the curator didn't pick; it re-admits finished ones only
+    finished titles. Backfill prefers candidates not already in the row; it re-admits finished ones only
     if the row still can't reach ``k`` and the cap has room.
     """
     max_watched = int(k * pct)  # floor: 20% of a 15-row is 3
@@ -898,9 +921,8 @@ def _rated_by_source(picks: list[Pick], ctx: EngineContext) -> dict[tuple[int, M
         try:
             found = ctx.mdblist.rating(pick.tmdb_id, pick.media_type, source)
         except (MdbListRateLimitError, MdbListUnavailableError) as e:
-            # Latched for the whole run: without this every remaining rating-ordered row for every
-            # user re-attempts, and each 429 is retried three times honouring Retry-After (up to
-            # 60s) — minutes of stall for a result that is discarded anyway.
+            # Latched for the whole run: without this every remaining rating-ordered row for every user
+            # asks again, for an answer that is discarded.
             ctx.mdblist_off_for_run = True
             logger.warning("{}; ordering rows by TMDB score instead of {} for the rest of this run", e, source)
             return None
@@ -1118,7 +1140,7 @@ def _rank_against_pool(picks: list[Pick], sub: list[Candidate]) -> list[Pick]:
     ORDERING ONLY. It must not decide MEMBERSHIP: sorting the merged list by pool index and then
     truncating to `k` evicts exactly the picks `diversify_by_seed` fought for, because pool order is
     pure score and a heavily-watched title's look-alikes dominate it. The caller therefore chooses
-    its `k` first and hands only those here — see the refresh branch in `_build_section_picks`.
+    its `k` first and hands only those here — see the refresh branch in `_warm_section_picks`.
     """
     order = {(c.tmdb_id, c.media_type): i for i, c in enumerate(sub)}
     return sorted(picks, key=lambda p: order.get((p.tmdb_id, p.media_type), len(order)))
@@ -1679,7 +1701,16 @@ def _library_resolvers(ctx: EngineContext) -> tuple[Callable[[WatchedItem], str]
     return library_of_watch, library_of_seed
 
 
-def _record_cold_start_trace(report: UserRunReport, built: dict[tuple[MediaType, str], set[int]]) -> None:
+def _cold_origin(spec: RowSpec) -> str:
+    """What a cold-start row is drawn from: "theme", "season" or "popular". The run page words itself from it."""
+    if spec.theme is not None:
+        return "theme"
+    return "season" if spec.season is not None else "popular"
+
+
+def _record_cold_start_trace(
+    report: UserRunReport, built: dict[tuple[MediaType, str], set[int]], origins: dict[MediaType, set[str]]
+) -> None:
     """File a minimal search stage for a COLD-START user: no TMDB/Trakt search ran, so the trace has
     no gathers, and without at least one the run page shows no "How we picked" button and a cold user
     reads as skipped. One synthetic ``cold_start`` source per media kind, so each library tab shows its
@@ -1689,17 +1720,20 @@ def _record_cold_start_trace(report: UserRunReport, built: dict[tuple[MediaType,
         report: The person's report.
         built: (media type, library key) -> the titles their rows were built with in that library. The
             source counts the fullest library of its kind.
+        origins: media type -> what those rows were drawn from (`_cold_origin`).
     """
     counts: dict[MediaType, int] = {}
     for (kind, _section_key), titles in built.items():
         counts[kind] = max(counts.get(kind, 0), len(titles))
     for kind, count in counts.items():
-        report.trace.setdefault("gathers", []).append(
-            {
-                "pool": f"{kind.value} · cold_start",
-                "sources": [{"source": "cold_start", "status": "ok", "contributed": count, "detail": ""}],
-            }
-        )
+        source = {
+            "source": "cold_start",
+            "status": "ok",
+            "contributed": count,
+            "detail": "",
+            "drawn_from": sorted(origins.get(kind, ())),
+        }
+        report.trace.setdefault("gathers", []).append({"pool": f"{kind.value} · cold_start", "sources": [source]})
 
 
 _TRACE_HISTORY_SAMPLE = 40  # most recent watches to record in the trace (display only — full count is in counts)
@@ -2147,6 +2181,14 @@ def _leave_uncovered_libraries(
     return covered
 
 
+def _has_history_row(ctx: EngineContext, user: UserProfile, specs: list[RowSpec]) -> bool:
+    """Whether an earlier run delivered this person one of the ``specs`` that are built from their history."""
+    slugs = {spec.slug for spec in specs if not spec.ledger_row}
+    return any(
+        person == user.slug and row in slugs for person, row, _library in (*ctx.previous_picks, *ctx.delivered_keys)
+    )
+
+
 def _drop_cold_skipped_rows(
     ctx: EngineContext,
     user: UserProfile,
@@ -2212,7 +2254,8 @@ def _remove_row_and_forget(
     removed_in: list[str] = []
     try:
         with _timed_lock(ctx, report):
-            remove_row(
+            # The same list as `removed_in`, which is what is left to read when a later library fails.
+            removed_in = remove_row(
                 ctx.plex,
                 user,
                 cfg,
@@ -2525,30 +2568,15 @@ class RowPolicy:
         `max()` and can never read as recent activity.
 
         Both directions of being wrong matter, and they cost differently. Reading too NEW costs one
-        unnecessary rebuild. Reading too OLD — a watch the incremental read missed (the bug class of
-        #108), or a library that failed to read for this person — holds a row that should have
-        rebuilt, for up to the ceiling. That is the direction to worry about, and the ceiling is what
-        bounds it.
+        unnecessary rebuild. Reading too OLD — a watch a read missed (#108), or a library that failed to read
+        for this person — holds a row that should have rebuilt, for up to the ceiling. That is the direction
+        to worry about, and the ceiling is what bounds it.
         """
         return max((w.watched_at for w in self.user.history if w.watched_at), default=None)
 
     def effective_refresh_days(self, spec: RowSpec) -> int:
-        """How often this row re-selects its titles, in days — forced to nightly for a row that
-        follows a watch.
-
-        A row whose title names a watch (or that cycles between several) is ABOUT recency: at the
-        default of 8 days it re-checks its seed barely once a week, so it goes on claiming "Because
-        you watched X" long after the person moved on, and a cycling row advances a step a fortnight
-        instead of a day. Reported as broken twice on issue #57, because from the outside it is
-        indistinguishable from broken.
-
-        Forced rather than merely defaulted, and forced over an explicit stored value too, because the
-        row editor HIDES the cadence control for these rows — honouring a slow value someone saved
-        before that would leave a row stuck with nothing in the UI to explain it or undo it.
-        """
-        if _names_a_seed(spec, self.user, self.cfg) or effective_seed_window(spec) > 1:
-            return 1
-        return spec.refresh_days if spec.refresh_days is not None else self.cfg.refresh_days
+        """`effective_refresh_days` for this person's title of the row."""
+        return effective_refresh_days(spec, resolve_row_template(spec, self.user, self.cfg), self.cfg)
 
     def effective_recency(self, spec: RowSpec) -> float:
         """How much this row weights a title's release date. Row's own value, else the global.
@@ -3527,26 +3555,26 @@ def _cold_section_picks(
     ordered = _apply_order(ranked_cold, spec.pick_order, row_slug=spec.slug, user_slug=user.slug, run_day=ctx.run_day)
     # Recorded here too: the cold branch returns early, and a row missing from the trace
     # reads as "not built" rather than "built from the server's top-rated".
-    policy.report.trace.setdefault("selection", []).append(
-        {
-            "row": spec.slug,
-            "library": getattr(section, "title", str(section.key)),
-            "decision": "cold_start",
-            "size": k,
-            "delivered": len(ranked_cold),
-            "candidates": len(cands),
-            "pick_order": spec.pick_order,
-            **(
-                {
-                    "rewatch": True,
-                    "rewatches": rewatches,
-                    "cooling": library_cooling,
-                    "rewatch_cooldown_days": spec.rewatch_cooldown_days,
-                }
-                if spec.rewatch
-                else {}
-            ),
-        }
+    record_selection(
+        policy,
+        spec,
+        section,
+        decision="cold_start",
+        size=k,
+        delivered=len(ranked_cold),
+        candidates=len(cands),
+        pick_order=spec.pick_order,
+        drawn_from=[_cold_origin(spec)],
+        **(
+            {
+                "rewatch": True,
+                "rewatches": rewatches,
+                "cooling": library_cooling,
+                "rewatch_cooldown_days": spec.rewatch_cooldown_days,
+            }
+            if spec.rewatch
+            else {}
+        ),
     )
     return ordered
 
@@ -3860,37 +3888,36 @@ def _warm_section_picks(
     # anywhere: most nights a row is redelivered untouched and the report looked identical to a
     # rebuild. Cheap to write (a dict per row per library) and read straight from the values the
     # branch above already computed, so it cannot drift from what actually happened.
-    policy.report.trace.setdefault("selection", []).append(
-        {
-            "row": spec.slug,
-            "library": getattr(section, "title", str(section.key)),
-            "decision": decision,
-            "size": k,
-            "delivered": len(ranked),
-            "candidates": len(sub),
-            "cut_cap": ctx.config.candidates_pre_rank,
-            "carried": len(prior_valid),
-            "new": len(new_keys),
-            "refresh_night": due,  # the CADENCE's answer; `decision` says whether we acted on it
-            "rebuild_every_days": refresh_days or None,  # 0 = frozen, never rebuilt
-            "idle_hold_days": hold_days or None,  # 0/None = the hold is off for this row
-            "recency": policy.effective_recency(spec),
-            "watched_pct": pct,
-            "pick_order": spec.pick_order,
-            "rewatch": bool(spec.rewatch),
-            "unstarted_only": bool(spec.unstarted_only),
-            # How many finished titles this library could offer a rewatch row tonight, and how
-            # many the cooldown held back — the two numbers behind "why is it topped up?".
-            **(
-                {
-                    "rewatches": len(rewatch_reasons),
-                    "rewatch_cooldown_days": spec.rewatch_cooldown_days,
-                    "cooling": sum(1 for tid, media in cooling if media is kind and tid in sec_idx),
-                }
-                if spec.rewatch
-                else {}
-            ),
-        }
+    record_selection(
+        policy,
+        spec,
+        section,
+        decision=decision,
+        size=k,
+        delivered=len(ranked),
+        candidates=len(sub),
+        pick_order=spec.pick_order,
+        cut_cap=ctx.config.candidates_pre_rank,
+        carried=len(prior_valid),
+        new=len(new_keys),
+        refresh_night=due,  # the CADENCE's answer; `decision` says whether we acted on it
+        rebuild_every_days=refresh_days or None,  # 0 = frozen, never rebuilt
+        idle_hold_days=hold_days or None,  # 0/None = the hold is off for this row
+        recency=policy.effective_recency(spec),
+        watched_pct=pct,
+        rewatch=bool(spec.rewatch),
+        unstarted_only=bool(spec.unstarted_only),
+        # How many finished titles this library could offer a rewatch row tonight, and how
+        # many the cooldown held back — the two numbers behind "why is it topped up?".
+        **(
+            {
+                "rewatches": len(rewatch_reasons),
+                "rewatch_cooldown_days": spec.rewatch_cooldown_days,
+                "cooling": sum(1 for tid, media in cooling if media is kind and tid in sec_idx),
+            }
+            if spec.rewatch
+            else {}
+        ),
     )
     # "best" is a no-op, which is what keeps the rewatch/watched-cap orderings above intact
     # unless the owner explicitly asked for a different one.
@@ -4181,7 +4208,20 @@ def run_user(
     # Decided BEFORE the policy is built, because a row set to skip a cold start is not this person's
     # row tonight at all: it must not seed a pool or appear in the trace.
     cold = len(user.history) < cfg.min_history
-    if cold:
+    # A read that failed cannot show someone is new. Where they already have a row built from their history,
+    # leave it: a cold start would rewrite it as popular titles, or delete it where the row skips one.
+    unread = cold and user.history_read_failed and _has_history_row(ctx, user, specs)
+    if unread:
+        user_report.status = "error"
+        user_report.error = (
+            "Their watch history could not be read, so their rows were left as they were. "
+            "The next run that can read it rebuilds them."
+        )
+        logger.warning("{}: {}", user.username, user_report.error)
+        specs = [spec for spec in specs if spec.ledger_row]
+        if not specs:
+            return owes_hiding
+    elif cold:
         due = specs
         # A DELTA, not a total: `_remove_muted_and_retired` above appends to this same diff, so a
         # total would credit the skip with a muted row's deletion and tell the owner the skip removed
@@ -4214,11 +4254,13 @@ def run_user(
 
     # (media type, library key) -> the titles a cold-start person's rows were built with there.
     cold_built: dict[tuple[MediaType, str], set[int]] = {}
+    cold_origins: dict[MediaType, set[str]] = {}
     try:
         if all(spec.ledger_row for spec in specs):
             # A requests or watchlist row is built from a ledger, not a pool: no seeds, no TMDB, no cold-start
             # fallback. A person whose only rows are ledger rows gathers nothing at all.
-            user_report.status = "cold_start" if cold else "ok"
+            if not unread:
+                user_report.status = "cold_start" if cold else "ok"
         elif cold:
             _cold_start(policy, library_of_watch, library_of_seed)
         else:
@@ -4276,6 +4318,7 @@ def run_user(
             if cold and not spec.ledger_row:
                 # Counted per library, and filed even when nothing was built: see `_record_cold_start_trace`.
                 for section in targets:
+                    cold_origins.setdefault(section_kind(section), set()).add(_cold_origin(spec))
                     built = cold_built.setdefault((section_kind(section), str(section.key)), set())
                     built.update(p.tmdb_id for p in (section_picks or {}).get(section.key, []))
             if section_picks is None:
@@ -4312,7 +4355,7 @@ def run_user(
             all_picks.extend(picks)
             delivered_any = delivered_any or bool(picks)
 
-    _record_cold_start_trace(user_report, cold_built)
+    _record_cold_start_trace(user_report, cold_built, cold_origins)
 
     # Resolve the ratingKey of every pick before it is RECORDED, not just before it is delivered.
     #
@@ -4565,7 +4608,6 @@ def run_shared(
     spec: RowSpec,
     users: list[UserProfile],
     seed_index: dict[int, int],
-    library_index: dict[MediaType, dict[int, int]],
     stored_labels: dict[str, str],
     report,
     order_work: list[tuple] | None = None,
@@ -4586,9 +4628,7 @@ def run_shared(
     user_report = UserRunReport(username=f"Shared · {spec.slug}", slug=slug)
     report.users.append(user_report)
     try:
-        agg = _shared_row(
-            ctx, spec, users, seed_index, library_index, stored_labels, user_report, slug, order_work, on_first_row
-        )
+        agg = _shared_row(ctx, spec, users, seed_index, stored_labels, user_report, slug, order_work, on_first_row)
     except Exception as e:  # one shared row's failure never stops the next (rule 6 resume-safety)
         user_report.status = "error"
         user_report.error = describe_error(e)
@@ -4609,7 +4649,6 @@ def _shared_row(
     spec: RowSpec,
     users: list[UserProfile],
     seed_index: dict[int, int],
-    library_index: dict[MediaType, dict[int, int]],
     stored_labels: dict[str, str],
     user_report: UserRunReport,
     slug: str,

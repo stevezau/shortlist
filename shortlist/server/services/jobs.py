@@ -104,6 +104,9 @@ class JobKind:
     # — running those on a timer is a choice to make, not a default to inherit.
     schedule_optional: bool = False
     trigger: str = ""  # what causes it, for the kinds no button can start
+    # Runs as a step of `assistant.converge` and is no longer queued on its own, so the catalogue lists it only
+    # while the history still holds jobs of it (they need its label, and a failed one its card).
+    step_only: bool = False
     # Queued so often that a SUCCESSFUL one carries no news. Measured on a 46-user server: 165
     # `watch.reconcile` in 24 hours, 84% of every job queued — enough to own all five slots of the
     # header's "Recent" list permanently, so a privacy sync or a nightly run was never visible
@@ -324,6 +327,7 @@ CATALOG: tuple[JobKind, ...] = (
             "rebuild."
         ),
         manual=False,
+        step_only=True,
         trigger="Queued when you pause somebody.",
     ),
     JobKind(
@@ -350,6 +354,7 @@ CATALOG: tuple[JobKind, ...] = (
             "a row never reappears before the filters that hide it from other people."
         ),
         manual=False,
+        step_only=True,
         trigger="Queued when you un-pause somebody.",
     ),
     JobKind(
@@ -391,6 +396,7 @@ CATALOG: tuple[JobKind, ...] = (
             "library it had built in. It only removes collections."
         ),
         manual=False,
+        step_only=True,
         trigger=(
             "Queued when you delete a row, switch one off, change how it is built, narrow who gets "
             "it, or drop one of its libraries."

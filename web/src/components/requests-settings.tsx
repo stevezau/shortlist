@@ -56,7 +56,7 @@ const MAX_PER_RUN_LIMIT = 100;
 const MAX_RATING = 10;
 const MAX_DEMAND = 1000;
 const MAX_VOTES = 1_000_000;
-const MAX_YEAR = 2100;
+const MAX_YEAR = 2999;
 
 type ArrForm = {
   qualityProfileId: number;
@@ -689,23 +689,27 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
               </div>
             )}
 
-            <div className="space-y-3 border-t pt-5">
-              <div className="space-y-1">
-                <p className="font-medium">How much of a show to grab</p>
-                <p className="text-sm text-muted-foreground">
-                  A long-running show can arrive whole, season after season.
-                  Choose how much of one to ask for.
-                </p>
+            {/* The row editor's rule (`hideShowSeasons`): on the Radarr/Sonarr route there are no seasons to
+                choose until Sonarr is set up. */}
+            {(viaSeerr || sonarrConnected) && (
+              <div className="space-y-3 border-t pt-5">
+                <div className="space-y-1">
+                  <p className="font-medium">How much of a show to grab</p>
+                  <p className="text-sm text-muted-foreground">
+                    A long-running show can arrive whole, season after season.
+                    Choose how much of one to ask for.
+                  </p>
+                </div>
+                <ShowSeasonsControl
+                  mode={form.sonarrMonitor}
+                  count={form.seasonCount}
+                  target={form.target}
+                  onChange={({ mode, count }) =>
+                    set({ sonarrMonitor: mode, seasonCount: count })
+                  }
+                />
               </div>
-              <ShowSeasonsControl
-                mode={form.sonarrMonitor}
-                count={form.seasonCount}
-                target={form.target}
-                onChange={({ mode, count }) =>
-                  set({ sonarrMonitor: mode, seasonCount: count })
-                }
-              />
-            </div>
+            )}
 
             {/* Both tag controls are Arr-only, and hidden rather than disabled on the *seerr route.
                 Overseerr's POST /request body carries no tags field at all, so leaving them on

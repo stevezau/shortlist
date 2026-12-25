@@ -829,7 +829,7 @@ def _deliver_phase(
     def first_row_hider(who: str) -> Callable[[], None]:
         """Hide `who`'s first row once, from inside the delivery that wrote it. Never raises.
 
-        A person's row calls this under the write lock; a shared row is delivered alone, after the pool joins.
+        Every row's delivery calls this under the write lock.
         """
         done = False
 
@@ -985,7 +985,6 @@ def _deliver_phase(
             spec,
             users,
             seed_index,
-            library_index,
             stored_labels,
             report,
             order_work,
@@ -2781,7 +2780,7 @@ def _request_phase(ctx: EngineContext, requests_on: bool, demand: requests_mod.R
     no-users run gathers no demand — and respects dry_run itself.
 
     A stopped run skips it: an add cannot be undone, and the demand covers only the people reached so far. The
-    next run finds the same missing titles again.
+    next run finds the same missing titles again. A stop during the sends leaves the rest in the inbox.
     """
     if requests_on and demand and ctx.cancelled():
         logger.info("the run was stopped — no requests are sent")
@@ -2796,6 +2795,7 @@ def _request_phase(ctx: EngineContext, requests_on: bool, demand: requests_mod.R
                 mdblist=ctx.mdblist,
                 acquisition_guard=ctx.acquisition_guard,
                 recently_refused=ctx.refused_requests,
+                cancelled=ctx.cancelled,
             )
         except Exception as e:
             # A wholesale request-pass failure (e.g. building a client) is a footnote, never a run

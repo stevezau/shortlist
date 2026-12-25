@@ -129,7 +129,7 @@ export const queryKeys = {
   jobsActivity: ["jobs", "activity"] as const,
   runsActive: ["runs", "active"] as const,
   jobsOfKind: (kind: string) => ["jobs", kind] as const,
-  jobsActivityFeed: (limit: number, filter: string) => ["jobs", "activity", limit, filter] as const,
+  jobsActivityFeed: (filter: string) => ["jobs", "activity", filter] as const,
   webPromptPreviewBuiltin: (backend: string) => ["web-prompt-preview", "builtin", backend] as const,
   webPromptPreview: (backend: string, mode: string, text: string) =>
     ["web-prompt-preview", backend, mode, text] as const,

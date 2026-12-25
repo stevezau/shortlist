@@ -42,7 +42,10 @@ is where this codebase's recurring bug lives.
      person still removes their row until the next run; that is accepted.
 
 2. **Snapshot first.** Before the first restriction mutation for a user, persist a `restriction_snapshots` row
-   with their current filters. Uninstall restores from these.
+   with their current filters. It is the record of what was there before. Uninstall does not write it back: it
+   takes our excludes and our allow labels out of each account's current filter (`restore_user_restrictions`),
+   leaves every other condition byte-identical, and uses the snapshot only to decide whether an allow value was
+   ours. A filter that cannot be read is reported, never overwritten.
 
 3. **Merge, never rebuild.** Share-filter writes are read-modify-write: parse the account's current
    `filterMovies`/`filterTelevision`, add our `shortlist_*` excludes, and leave every other condition
@@ -80,9 +83,9 @@ is where this codebase's recurring bug lives.
      collections enumeration. A renamed person's old label stays in their allow list; it shows them nothing.
    - `users.manage_sharing=0` ("leave this account's sharing alone") makes the run remove our excludes from that
      one account with `privacy.clear_our_excludes`: it takes out exactly our `shortlist_*` exclude values,
-     leaves allow values (our own label included) alone, and byte-preserves everything else. It is one of the two
-     writes that widen what an account sees (the other is the trim, above); it is per-account, owner-chosen, and never touches another
-     account's filter. It takes no snapshot, because by then the filter holds our labels and a snapshot would
+     leaves allow values (our own label included) alone, and byte-preserves everything else. While Shortlist is
+     installed it is one of the two writes that widen what an account sees (the other is the trim, above); it is
+     per-account, owner-chosen, and never touches another account's filter. It takes no snapshot, because by then the filter holds our labels and a snapshot would
      record them as the user's original setting.
 
 4. **Touch only what we own.** Only collections labelled by Shortlist (`shortlist_*`) may be modified or deleted.
@@ -105,6 +108,9 @@ is where this codebase's recurring bug lives.
      `delete_owned_collection` accepts the title marker alone as ownership. So: per collection, confirm with a
      fresh read (`PlexClient.confirm_unlabelled`) before deleting, and leave it alone if that read fails; in
      aggregate, if rows of ours exist and not one reads as labelled, treat it as a failed read and delete nothing.
+   - Uninstall removes every row of ours, so there the title marker alone authorises the delete, whatever the
+     labels say. After deleting it lists the collections again, and restores no share filter while a labelled or
+     marked row remains.
 
 5. **Owner and managed users.** Never restrict the server owner (Plex can't; skip, don't error). Never modify a
    managed user's restriction profile (parental controls).

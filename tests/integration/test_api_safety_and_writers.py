@@ -14,6 +14,7 @@ from shortlist.server.db.models import Collection, CollectionUserOverride, Job, 
 from shortlist.server.services import collection_reconcile as rec
 from shortlist.server.services import jobs
 from shortlist.server.services.connection_choices import CuratorModelChoices
+from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.conftest import client  # noqa: F401  (the shared app + owner-session fixture)
 from tests.integration.test_api_collections_ai_row import (  # noqa: F401
@@ -142,15 +143,32 @@ class TestSendingFromTheInbox:
         with client.app.state.sessions() as session:
             assert session.get(RequestCandidate, row_id).status == "pending"
 
-    def test_an_address_with_a_login_is_refused_with_a_reason(self, client: TestClient, monkeypatch):
-        fake = _requests_to(client, monkeypatch, "http://someone:secret@192.168.1.60:7878")
+    def test_an_address_nothing_can_be_recorded_against_is_skipped_not_a_500(self, client: TestClient, monkeypatch):
+        monkeypatch.setenv("SHORTLIST_DRY_RUN", "0")
+        store_values = {
+            "requests.enabled": True,
+            "requests.radarr.url": "http://192.168.1.60:7878/?token=secret",
+            "requests.radarr.apikey": "k",
+            "requests.radarr.quality_profile_id": 1,
+            "requests.radarr.root_folder": "/movies",
+        }
+        with client.app.state.sessions() as session:
+            store = SettingsStore(session, client.app.state.secrets)
+            for key, value in store_values.items():
+                store.set(key, value)
+            session.commit()
+
+        def build() -> tuple:
+            with client.app.state.sessions() as session:
+                return ContextBuilder.build_requests(SettingsStore(session, client.app.state.secrets)), FakeTmdb()
+
+        monkeypatch.setattr(client.app.state.run_service, "build_requests_context", build)
         row_id = _wanted(client)
 
         r = client.post("/api/requests/send", json={"ids": [row_id]})
 
-        assert r.status_code == 409, r.text
-        assert "credential-free" in r.json()["detail"] and "secret" not in r.text
-        assert fake.movie_calls == []
+        assert r.status_code == 200, r.text
+        assert r.json()["sent"] == 0 and "secret" not in r.text
 
 
 def _queued_steps(client: TestClient, kind: str) -> list[dict]:
@@ -211,10 +229,24 @@ class TestTheRenameStreamIsTheOneWriter:
         assert "queued" in r.text
         assert rename_calls == []
         assert _queued_steps(client, "row.rename") == [
-            {"slug": row["slug"], "new_template": "Jewels", "old_template": "Gems", "scope": "collection.rename"}
+            {
+                "slug": row["slug"],
+                "build": "per_person",
+                "new_template": "Jewels",
+                "old_template": "Gems",
+                "scope": "collection.rename",
+            }
         ]
         with client.app.state.sessions() as session:
             assert session.get(Collection, row["id"]).name_template == "Jewels"
+
+    def test_a_shared_rows_queued_rename_stays_a_shared_rename(self, client: TestClient, monkeypatch, rename_calls):
+        row = plain_row(client, "Gems", build="shared")
+        _RunInProgress(client, monkeypatch)
+
+        client.post(f"/api/collections/{row['id']}/rename", json={"name_template": "Jewels", "old_template": "Gems"})
+
+        assert [step["build"] for step in _queued_steps(client, "row.rename")] == ["shared"]
 
     def test_a_refused_name_lets_go_of_the_lock(self, client: TestClient, rename_calls):
         plain_row(client, "Jewels")

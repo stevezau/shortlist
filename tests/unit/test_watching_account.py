@@ -107,8 +107,8 @@ class TestTransferredRowsSurviveTheSync:
 
     def test_a_full_sync_does_not_erase_a_scrobbled_transfer(self, session):
         """The complete read rewrites what Plex reports, stamped today, and must not take the true
-        date with it: `needs_full` is True for a brand-new watching account, so this is the very first
-        sync after a transfer."""
+        date with it: this is what the very first sync after a transfer
+        does."""
         watched(session, 2, "Dune", key=100, viewed_at=utcnow(), source=OLD)
         reported = WatchedItem(
             title="Dune", media_type=MediaType.MOVIE, watched_at=utcnow(), tmdb_id=100, rating_key=100
@@ -120,8 +120,7 @@ class TestTransferredRowsSurviveTheSync:
             2,
             "1",
             MediaType.MOVIE,
-            lambda since: WatchedRead(items=[reported], covers_window=True),
-            force_full=True,
+            lambda: WatchedRead(items=[reported], covers_window=True),
             reconcile=True,
             on_server=OnServer(frozenset({100}), frozenset()),
         )
@@ -145,8 +144,7 @@ class TestTransferredRowsSurviveTheSync:
             2,
             "1",
             MediaType.MOVIE,
-            lambda since: WatchedRead(items=[], covers_window=True),
-            force_full=True,
+            lambda: WatchedRead(items=[], covers_window=True),
             reconcile=True,
             on_server=OnServer(frozenset({100, 101, 102}), frozenset()),
         )
@@ -169,8 +167,7 @@ class TestTransferredRowsSurviveTheSync:
             2,
             "1",
             MediaType.MOVIE,
-            lambda since: WatchedRead(items=[], covers_window=True),
-            force_full=True,
+            lambda: WatchedRead(items=[], covers_window=True),
             reconcile=True,
             on_server=OnServer(frozenset({100}), frozenset()),
         )

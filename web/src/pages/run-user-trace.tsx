@@ -56,6 +56,7 @@ import {
 import { ApiError } from "@/lib/api";
 import { scrollBehavior } from "@/lib/scroll-behavior";
 import {
+  coldPool,
   buildLibraries,
   fateLabel,
   orderingRows,
@@ -586,10 +587,12 @@ function cadenceLine(entry: TraceSelection): string {
       return "Rebuilt from scratch because the watch it was named after changed.";
     case "refreshed":
       return "Refresh night: the strongest picks stayed, the weakest were swapped for new ones.";
-    case "cold_start":
+    case "cold_start": {
+      const pool = coldPool(entry.drawn_from, "the server's top-rated titles");
       return entry.rewatch
-        ? "Too little watch history to search from, so the server's top-rated titles stand in for new suggestions."
-        : "Too little watch history, so it was filled from the server's top-rated titles.";
+        ? `Too little watch history to search from, so ${pool} stand in for new suggestions.`
+        : `Too little watch history, so it was filled from ${pool}.`;
+    }
     case "requests":
       return "Their own requests that have landed, newest first. Nothing is searched for or ranked. “What they asked for” above lists every one.";
     case "watchlist":
@@ -759,7 +762,11 @@ function LibraryFlow({
   // Cold start pulls the highest-rated titles on the server, so there's no seed, no search fan-out, and
   // no taste-based ranking to explain — the flow says that plainly instead of implying a search that
   // never ran. Detected from the only source being `cold_start`.
-  const isCold = lib.sources.some((s) => s.source === "cold_start");
+  const coldSource = lib.sources.find((s) => s.source === "cold_start");
+  const isCold = coldSource !== undefined;
+  const coldFrom = coldSource?.drawn_from;
+  // "Popular titles" only when popularity is all these rows drew on.
+  const popularOnly = !coldFrom?.some((origin) => origin !== "popular");
   // A requests or watchlist row searches nothing: its titles come from a list. So each gets one step
   // of its own, and when this library holds only such rows the watched/searched/shortlisted/ordered
   // steps are dropped — they would narrate a search that never ran. A library holding both kinds
@@ -834,7 +841,7 @@ function LibraryFlow({
       ) : (
         <Muted>
           {isCold
-            ? "Too little watch history here to search from, so Shortlist used what's popular on the server (below)."
+            ? `Too little watch history here to search from, so Shortlist used ${coldPool(coldFrom, "what's popular on the server")} (below).`
             : sharedRow
               ? "Pooled across everyone in this row's audience. No single person's history is read for a shared row."
               : "No recent watches recorded here. Searches may use another media type."}
@@ -893,13 +900,13 @@ function LibraryFlow({
           {
             id: `${lib.key}-searched`,
             icon: Search,
-            rail: isCold ? "Popular titles" : "Searched",
+            rail: isCold ? (popularOnly ? "Popular titles" : "Cold start") : "Searched",
             ...searchedCount,
             title: isCold
               ? `What Shortlist pulled for ${lib.label}`
               : "Where Shortlist searched, and every title in and out",
             subtitle: isCold
-              ? "Too little history to search from, so Shortlist pulled the highest-rated titles on this server."
+              ? `Too little history to search from, so Shortlist pulled ${coldPool(coldFrom)}.`
               : lib.sharedSearch
                 ? `Searched in every source for ${prose?.titles}, and shared across your ${prose?.libraries}.`
                 : `Each title is searched in every source.${
@@ -1549,7 +1556,7 @@ function SourceCard({
               {/* Say plainly what we handed this source and what it gave back — the reported
                   confusion was "what does 40 · 4 kept · 4 dropped even mean". */}
               <p className="text-xs text-muted-foreground">
-                {sourceRole(src.source)} It added{" "}
+                {sourceRole(src.source, src.drawn_from)} It added{" "}
                 {src.contributed.toLocaleString()} new title
                 {src.contributed === 1 ? "" : "s"} to the pool.
               </p>

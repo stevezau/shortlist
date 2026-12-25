@@ -442,6 +442,10 @@ class UserProfile:
     #: must not be able to get it wrong by omission. A fail-soft read that skipped one unreadable
     #: library still returns the other libraries' titles, which is non-empty and looks complete.
     history_complete: bool = False
+    #: Whether the watch source's last read of this person failed, in part or whole, for a reason that may
+    #: pass (plex.tv or a library not answering). A thin `history` then says nothing about them. Set by
+    #: `HistorySource.fetch`; an account that can never be read is not a failed read.
+    history_read_failed: bool = False
     excluded_genres: set[str] = field(default_factory=set)
     blocked_seeds: set[int] = field(default_factory=set)
     row_name_template: str | None = None
@@ -1330,7 +1334,7 @@ class RequestOutcome:
     title: str
     media_type: MediaType
     # requested | would_request | skipped_present | skipped_no_tvdb | skipped_no_target | skipped_unsupported
-    # | skipped_no_seasons | skipped_not_sent | skipped_not_found | error
+    # | skipped_no_seasons | skipped_not_sent | skipped_not_found | skipped_refused | error
     status: str
     detail: str = ""
     # The arr's own titleSlug (Sonarr/Radarr) for the resolved title, so the inbox can deep-link
@@ -1452,6 +1456,8 @@ MAX_ROW_SIZE = 40
 
 # The slowest refresh cadence a row may be set to, in days. A VALIDATION bound (reject nonsense),
 # not a behaviour cap: the engine handles any period.
+#: The latest release year a request window may name, globally and on a row.
+MAX_REQUEST_YEAR = 2999
 MAX_REFRESH_DAYS = 365
 
 

@@ -84,18 +84,14 @@ class PlayEvent:
 
 @dataclass(frozen=True)
 class WatchedRead:
-    """One library's watched titles, and whether the read can be trusted to be COMPLETE for its window.
+    """One library's watched titles, and whether the read can be trusted to be COMPLETE.
 
     `covers_window` exists because absence has two very different meanings. When the walk provably
-    returned everything at or after the cutoff, a cached title missing from `items` was un-watched.
-    When the walk was truncated — a server that omits `totalSize` and caps the container, a sort that
-    was not honoured — the same absence means only "we did not read that far". Deleting on the second
-    is data loss, so the flag travels with the items rather than being assumed by the caller.
-
-    For a complete (`since=None`) read the window is the WHOLE library, and the flag is earned the
-    same way: the server gave a `totalSize` and the walk reached it. The cache's periodic reconcile
-    replaces a section outright from such a read, so an unproven one is the most destructive shape
-    available — a single short page would drop every title behind it and report success.
+    reached the end of the library, a cached title missing from `items` was un-watched. When the walk
+    was truncated — a server that omits `totalSize` and caps the container — the same absence means
+    only "we did not read that far". Deleting on the second is data loss, so the flag travels with the
+    items rather than being assumed by the caller. It is earned one way: the server gave a `totalSize`
+    and the walk reached it.
     """
 
     items: list[WatchedItem]
@@ -103,8 +99,8 @@ class WatchedRead:
     #: Rows the server returned that carry no `tmdb://` guid, so nothing here could ever match them.
     #: Zero on a healthy library; a whole library's worth when it is matched with a legacy agent.
     dropped_no_guid: int = 0
-    #: The ratingKeys of those rows — on EVERY read, incremental included, unlike the count — so a
-    #: run's summary can count one title once across the people it was dropped for.
+    #: The ratingKeys of those rows, so a run's summary can count one title once across the people it was
+    #: dropped for.
     dropped_keys: frozenset[str] = frozenset()
 
 
@@ -764,6 +760,42 @@ def plex_status(error: BaseException) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def watched_page_request(
+    section_key: str | int, plex_type: int, *, start: int, size: int
+) -> tuple[str, str, dict[str, str]]:
+    """The request for one page of a library's watched titles: its path, query string and paging headers.
+
+    The one definition of the question, asked by `PlexClient.watched_titles` and by the support page's
+    read-as check, which must show what a run sees. ``plex_type`` is 1 for movies and 2 for shows.
+    """
+    # includeGuids inlines the TMDB id so no library index is consulted.
+    query = str(httpx.QueryParams({"type": plex_type, "includeGuids": 1}))
+    if plex_type == 2:
+        # Shows with a watched episode in the library, OR shows Plex records as played. Each half
+        # alone misses shows, measured on real servers:
+        #
+        # * `unwatched=0` filters on the show's own watch-state row, which marking a series or a
+        #   season never establishes. `unwatched=0` returned 533 shows where `viewedLeafCount!=0`
+        #   returned 491, and 20 shows with watched episodes were missing from it (issue #108).
+        # * `viewedLeafCount!=0` counts only the episodes still in the library. Delete the watched
+        #   ones and the show keeps its own `viewCount`/`lastViewedAt` but reads 0 here, so a show
+        #   someone has watched looked untouched to a 0% row (issue #173: 62 of one owner's shows).
+        #
+        # `push`/`or`/`pop` group the two into one OR. On a 5,012-show library it returned exactly the
+        # 547-show union, for the owner and for each of ten shared tokens, and the sort still holds
+        # (`pms_watched_shows_either.xml.txt`). Without the brackets, `or=1` returned 5,953 rows.
+        #
+        # URL text, not an `httpx` param, because Plex's filter OPERATOR lives in the key and httpx
+        # percent-encodes a key: `params={"viewedLeafCount!": 0}` goes on the wire as
+        # `viewedLeafCount%21=0`. plexapi's own `joinArgs` encodes only the VALUE for exactly this
+        # reason, and a server that did not decode it would fall back to the whole library.
+        query += "&push=1&viewedLeafCount!=0&or=1&unwatched=0&pop=1"
+    else:
+        query += "&unwatched=0"
+    paging = {"X-Plex-Container-Start": str(start), "X-Plex-Container-Size": str(size)}
+    return f"/library/sections/{section_key}/all", query, paging
+
+
 def failure_summary(error: BaseException) -> str:
     """An exception for a log line: its type and HTTP status, never its message.
 
@@ -963,15 +995,6 @@ def _forbid_redirects(session) -> None:
     session.request = request
 
 
-def _is_newest_first(entries: list) -> bool:
-    """Are this page's `lastViewedAt` stamps in non-increasing order?
-
-    Rows without the attribute are ignored rather than treated as 1970 — a data gap is not evidence
-    that the sort broke, and treating it as such would throw away the incremental read for everyone.
-    """
-    return all(a >= b for a, b in pairwise(_stamps(entries)))
-
-
 def _merge_leaf(prior: ItemState, later: ItemState) -> ItemState:
     """Combine the two reads that can both return one item.
 
@@ -1002,20 +1025,6 @@ def _float_or_none(raw: str | None) -> float | None:
         return float(raw)
     except (TypeError, ValueError):
         return None
-
-
-def _stamps(entries: list) -> list[int]:
-    """This page's parseable `lastViewedAt` values, in the order the server returned them."""
-    stamps: list[int] = []
-    for el in entries:
-        raw = el.get("lastViewedAt")
-        if raw is None:
-            continue
-        try:
-            stamps.append(int(raw))
-        except (TypeError, ValueError):
-            continue
-    return stamps
 
 
 class PlexClient:
@@ -1503,14 +1512,15 @@ class PlexClient:
 
     def list_owned_collections(self, label_prefix: str = "shortlist") -> list[dict]:
         """Every shortlist-owned collection currently on the server — one entry each (NOT collapsed by
-        slug), for a cleanup audit. Read-only and label-based, so it lists rows even for users or rows
+        slug), for a cleanup audit. Read-only, and read from Plex, so it lists rows even for users or rows
         no longer in the database (exactly the drift a cleanup needs to catch). Returns one
-        ``{library, title, label, rating_key}`` per collection."""
+        ``{library, title, label, rating_key}`` per collection. A collection is ours by label or by title
+        marker (rule 4), so it agrees with what an uninstall removes; ``label`` is "" for a marker-only one."""
         out: list[dict] = []
         for section in self.sections():
             for collection in self._section_collections(section):
-                label = next(iter(owner_labels(_label_names(collection), label_prefix)), None)
-                if label is None:
+                label = next(iter(owner_labels(_label_names(collection), label_prefix)), "")
+                if not label and not has_marker(collection.title):
                     continue
                 out.append(
                     {
@@ -2885,8 +2895,6 @@ class PlexClient:
         section_key: str | int,
         media_type: MediaType,
         token: str,
-        *,
-        since: datetime | None = None,
     ) -> WatchedRead:
         """Every title in one library this user has watched, read from the PMS AS that user.
 
@@ -2916,33 +2924,14 @@ class PlexClient:
             media_type: Which type the section holds — selects Plex's ``type`` (1=movie, 2=show).
             token: The server-scoped ``X-Plex-Token`` to read as (this user's, not the owner's) — a
                 live per-user credential, never logged (rule 9).
-            since: Return only titles last viewed at or after this moment — an INCREMENTAL read.
-
-                Done by ORDERING, not filtering: the read is sorted ``lastViewedAt:desc`` and stops at
-                the first title older than the cutoff. A `lastViewedAt>=` query filter was tried first
-                and is **silently ignored** by PMS 1.43.3 (live-probed 2026-07-30 against a large production server:
-                unfiltered, `>=` and `>>=` all returned the same totalSize of 1077 — as did a `year>>=`
-                control, so param filtering on this endpoint does not work at all). Ignoring a filter
-                is the worst failure mode available: it returns everything while looking like it
-                worked. Sorting IS honoured, so the cutoff is applied client-side against an order the
-                server guarantees.
-
-                Still a partial answer by construction — it cannot see a title that was un-watched or
-                deleted — so callers must keep doing a periodic full read. ``None`` (the default) reads
-                everything, unsorted, exactly as before.
 
         Returns:
             A `WatchedRead`: one WatchedItem per distinct watched title (newest watch first is NOT
             guaranteed — callers sort; titles with no ``tmdb://`` GUID are dropped, they can never
             match a candidate), plus `covers_window`, which says whether this read can be trusted to
-            have returned EVERYTHING at or after ``since``. See `WatchedRead` — a caller that deletes
-            on absence must check it.
+            have returned EVERYTHING. See `WatchedRead` — a caller that deletes on absence must check it.
         """
         plex_type = 1 if media_type is MediaType.MOVIE else 2
-        # Captured BEFORE the walk: the sort fallback below sets `since = None` mid-read, so by the
-        # end `since is None` no longer distinguishes "asked for everything" from "asked for a window
-        # and gave up on the sort". Only the first earns the complete-read coverage rule.
-        full_read = since is None
         rejected = _FutureStamps()
         items: list[WatchedItem] = []
         # Rows Plex DID return that we then threw away for want of a `tmdb://` guid. Counted because
@@ -2957,36 +2946,10 @@ class PlexClient:
         # client-side filter hides completely — the answer stays right, the cost silently multiplies.
         filtered_out = 0
         start = 0
-        reached_cutoff = False
         read_whole_library = False
-        # Only ever set False. The cutoff stop is sound only while the server sorts newest-first, and
-        # the fallback below abandons the sort MID-WALK — the pages already read stay in whatever
-        # order they arrived, so one failure taints the whole read, not just the page that failed.
-        sort_honoured = True
-        # `_is_newest_first` is vacuously true on a page carrying fewer than two comparable stamps,
-        # so "the sort didn't visibly break" is not the same as "the sort was observed working". The
-        # cutoff stop trusts the ORDER, so it may only prove coverage once the order has actually
-        # been seen holding. Reaching a reported total needs no such evidence — it counts rows.
-        order_observed = False
         for _ in range(self._EPISODE_PAGE_LIMIT):
-            root = self._read_watched_page(section_key, plex_type, token, start, since=since)
+            root = self._read_watched_page(section_key, plex_type, token, start)
             entries = list(root)
-            # Validate the ORDER before trusting the early stop, not while walking it. The stop is
-            # only sound while the server honours `sort=lastViewedAt:desc` — and `lastViewedAt>=` was
-            # also documented as supported and is silently ignored by this PMS, so the sort earns the
-            # same suspicion. Checked up front because an ascending page puts its OLDEST row first:
-            # detecting mid-walk is too late, the stop has already fired and truncated the read to
-            # something that looks exactly like a quiet night.
-            if since is not None and not _is_newest_first(entries):
-                logger.warning(
-                    "PMS returned watched items out of order for section {} — the incremental sort "
-                    "was not honoured, so this read falls back to a complete one",
-                    section_key,
-                )
-                since = None
-                sort_honoured = False
-            elif since is not None and len(_stamps(entries)) >= 2:
-                order_observed = True
             for el in entries:
                 # Apply the filter OURSELVES rather than trusting the server to have applied it.
                 # Query-param filtering on this endpoint is silently ignored by some responses — a
@@ -2999,34 +2962,10 @@ class PlexClient:
                     continue
                 item = self._watched_item(el, media_type, rejected)
                 if item is None:
-                    # Only on a complete read. An incremental walk stops at a cutoff, so a row it
-                    # skipped may simply be outside the window — counting it would report a match
-                    # problem that isn't one. Every sync reads complete now, so nothing is lost.
-                    dropped += full_read
-                    # Named on any read: the title is missing from this person's watched set whichever
-                    # read met it, and a row past the cutoff is still one they watched.
+                    dropped += 1
                     if rating_key := el.get("ratingKey"):
                         dropped_keys.add(rating_key)
                     continue
-                if since is not None and item.watched_at < since:
-                    # An item with NO believable `lastViewedAt` — none at all, or one in the future —
-                    # is stamped 1970 by `_watched_item`, so it looks older than any cutoff. Treating
-                    # that as "everything after this is older" would end the walk on a data gap and
-                    # silently drop every title behind it — a future row sorts FIRST — and the read
-                    # would look like a quiet night rather than a truncation. Skip it and keep going;
-                    # only a real timestamp may end the walk.
-                    if is_undated(item.watched_at):
-                        # Returned, not just stepped over. The `continue` only has to stop the walk
-                        # ENDING here; dropping the row as well made an incremental read report a
-                        # show the full read had dated from its episodes as absent, which is
-                        # indistinguishable from an un-watch and let a delete judge it gone.
-                        # The show filter already proved it watched, so returning it is right.
-                        items.append(item)
-                        continue
-                    # Sorted newest-first, so everything from here on is older. Stop reading — this
-                    # is where the saving actually comes from, since the server ignores the filter.
-                    reached_cutoff = True
-                    break
                 items.append(item)
             # NEVER fall back to `size`: on a paged response that is the size of THIS PAGE, so a
             # server omitting `totalSize` made `total` equal the page length and the walk stopped
@@ -3051,7 +2990,7 @@ class PlexClient:
                 # The server told us a total and we reached it, so the library was read end to end.
                 # A short page WITHOUT a total proves nothing — see `covers_window` below.
                 read_whole_library = True
-            if reached_cutoff or not entries or done:
+            if not entries or done:
                 break
             if total is None:
                 logger.warning(
@@ -3063,32 +3002,6 @@ class PlexClient:
             logger.warning(
                 "watched read: section {} did not finish paging in {} pages", section_key, self._EPISODE_PAGE_LIMIT
             )
-        # Did this read definitely return everything at or after `since`?
-        #
-        # This is the difference between an under-read and DELETED WATCH HISTORY. The cache drops
-        # cached titles the read did not return, so a caller that assumes coverage turns every
-        # truncated walk into "they un-watched all of it". Two ways to have earned the claim:
-        #
-        # * `reached_cutoff` + `order_observed` — we saw a real timestamp older than the cutoff, so
-        #   everything newer had already been emitted. Paired with `order_observed` because that stop
-        #   is only as good as the sort, and a page with fewer than two comparable stamps passes the
-        #   order check without demonstrating anything;
-        # * `read_whole_library` — the server gave a `totalSize` and we walked to it, so there was
-        #   nothing left to miss.
-        #
-        # Everything else is unproven, and the unproven cases are real: a server that omits
-        # `totalSize` AND caps the container below our page size ends the walk on a short page having
-        # read only part of the window. `sort_honoured` gates both, because the fallback drops the
-        # sort mid-walk and leaves the earlier pages in an order nothing verified.
-        #
-        # A COMPLETE read (`since is None`) has no cutoff to stop at, so `read_whole_library` is the
-        # only proof available — and it is the one the cache's reconcile pass checks before replacing
-        # a section wholesale.
-        covers_window = (
-            read_whole_library
-            if full_read
-            else (sort_honoured and ((reached_cutoff and order_observed) or read_whole_library))
-        )
         if filtered_out > len(items) and filtered_out > 10 and str(section_key) not in self._warned_unmatched:
             # More thrown away than kept: the server is not applying the show filter, so every
             # sync pages the whole library instead of the watched part of it. Correctness is
@@ -3124,22 +3037,21 @@ class PlexClient:
                 agent,
             )
         logger.debug(
-            "watched read: section {} ({}) -> {} titles{}{}{}",
+            "watched read: section {} ({}) -> {} titles{}{}",
             section_key,
             media_type.value,
             len(items),
             f" ({dropped} dropped — no tmdb:// guid)" if dropped else "",
-            f" since {since.isoformat()}" if since else "",
-            "" if covers_window else " (INCOMPLETE — coverage unproven)",
+            "" if read_whole_library else " (INCOMPLETE — coverage unproven)",
         )
-        if media_type is MediaType.SHOW and full_read:
+        if media_type is MediaType.SHOW:
             items = self._dates_from_episodes(section_key, token, items, rejected)
         # Once per library per client, like the no-guid warning above: a host whose clock runs ahead
         # refuses stamps for every person in every library, so unguarded this is one line per person
         # per library every night. The count and newest are those of the read that logged it.
         rejected.warn(self._warned_future_stamps, str(section_key), f"section {section_key}")
         return WatchedRead(
-            items=items, covers_window=covers_window, dropped_no_guid=dropped, dropped_keys=frozenset(dropped_keys)
+            items=items, covers_window=read_whole_library, dropped_no_guid=dropped, dropped_keys=frozenset(dropped_keys)
         )
 
     def _dates_from_episodes(
@@ -3402,62 +3314,16 @@ class PlexClient:
         )
         return None
 
-    def _read_watched_page(
-        self,
-        section_key: str | int,
-        plex_type: int,
-        token: str,
-        start: int,
-        *,
-        since: datetime | None = None,
-    ) -> ET.Element:
+    def _read_watched_page(self, section_key: str | int, plex_type: int, token: str, start: int) -> ET.Element:
         """One page of a section's watched titles as XML, read as ``token``. Retries transient reads."""
         # Query params rather than plexapi: we need the raw per-user response as a specific token, and
         # includeGuids inlines the TMDB id so no library index is consulted. includeToken=False keeps
         # the OWNER's token out of the URL — we set the per-user token in the header instead (rule 9).
-        url = self._server.url(f"/library/sections/{section_key}/all", includeToken=False)
-        params: dict[str, object] = {"type": plex_type, "includeGuids": 1}
-        show_filter = ""
-        if plex_type == 2:  # a show library
-            # Shows with a watched episode in the library, OR shows Plex records as played. Each half
-            # alone misses shows, measured on real servers:
-            #
-            # * `unwatched=0` filters on the show's own watch-state row, which marking a series or a
-            #   season never establishes. `unwatched=0` returned 533 shows where `viewedLeafCount!=0`
-            #   returned 491, and 20 shows with watched episodes were missing from it (issue #108).
-            # * `viewedLeafCount!=0` counts only the episodes still in the library. Delete the watched
-            #   ones and the show keeps its own `viewCount`/`lastViewedAt` but reads 0 here, so a show
-            #   someone has watched looked untouched to a 0% row (issue #173: 62 of one owner's shows).
-            #
-            # `push`/`or`/`pop` group the two into one OR. On a 5,012-show library it returned exactly the
-            # 547-show union, for the owner and for each of ten shared tokens, and the sort still holds
-            # (`pms_watched_shows_either.xml.txt`). Without the brackets, `or=1` returned 5,953 rows.
-            #
-            # APPENDED to the URL, not passed through `params`, because Plex's filter OPERATOR lives
-            # in the key and httpx percent-encodes a key: `params={"viewedLeafCount!": 0}` goes on the
-            # wire as `viewedLeafCount%21=0`. plexapi's own `joinArgs` encodes only the VALUE for exactly
-            # this reason, and a server that did not decode it would fall back to the whole library.
-            show_filter = "push=1&viewedLeafCount!=0&or=1&unwatched=0&pop=1"
-        else:
-            params["unwatched"] = 0
-        if since is not None:
-            # SORT, not filter. `lastViewedAt>=` (and `>>=`) are silently ignored by PMS 1.43.3 —
-            # live-probed 2026-07-30, see `watched_titles`. Sorting newest-first IS honoured, and the
-            # caller stops at the first title older than the cutoff.
-            params["sort"] = "lastViewedAt:desc"
-        # The query is assembled here rather than handed to httpx as `params`, because httpx REPLACES
-        # a URL's existing query with `params` — so the show filter has to travel with the rest, and
-        # it has to keep its literal `!` (see above).
-        query = str(httpx.QueryParams(params))
-        if show_filter:
-            query = f"{query}&{show_filter}"
+        path, query, paging = watched_page_request(section_key, plex_type, start=start, size=self._WATCHED_PAGE)
+        url = self._server.url(path, includeToken=False)
         r = http_retry.get(
             f"{url}{'&' if '?' in url else '?'}{query}",
-            headers={
-                "X-Plex-Token": token,
-                "X-Plex-Container-Start": str(start),
-                "X-Plex-Container-Size": str(self._WATCHED_PAGE),
-            },
+            headers={"X-Plex-Token": token, **paging},
             timeout=self._timeout,
         )
         # 403 here is the PMS saying this token cannot see this library — an unshared library, not a

@@ -109,6 +109,7 @@ async def rename_after_nickname(state: Any, was_called: dict[str, str]) -> str |
         result = await run_row_rename_from_plex(
             state,
             slug=slug,
+            build="per_person",
             new_template=template,
             old_template=template,
             scope="user.nickname",
@@ -306,7 +307,11 @@ def _sweep_departed(session: Session, roster: list[PlexTvUser], owner_account_id
     # read as a departure any sync where `owner_account_id` came back empty.
     known = session.query(User).filter(User.removed_at.is_(None), User.user_type != UserType.OWNER.value).all()
     gone = [u for u in known if u.plex_account_id not in on_roster] if roster else []
-    enabled = session.query(User).filter(User.enabled).all()
+    enabled = session.query(User).filter(User.enabled, User.removed_at.is_(None)).all()
+    # Removed by the owner yet still switched on: an older bulk enable could do that. The departure is already
+    # confirmed, so the partial-read guard below does not apply to them.
+    stranded = session.query(User).filter(User.enabled, User.removed_at.is_not(None)).all() if roster else []
+    stranded = [u for u in stranded if u.plex_account_id not in on_roster]
     # The two halves, decided SEPARATELY. Folded into one `or`-ed guard, the marking ratio could
     # veto the destructive half — the one that actually matters, because a genuinely departed
     # account left enabled keeps every run trying their dead share token while their collection
@@ -348,6 +353,7 @@ def _sweep_departed(session: Session, roster: list[PlexTvUser], owner_account_id
             )
             _refusal_event(session, "disable", [u.slug for u in to_disable], len(enabled))
             to_disable = []
+    to_disable += stranded
     departed = [u.slug for u in to_disable]
     for user in to_disable:
         logger.warning("{} no longer shares this server — turning them off and removing their rows", user.username)

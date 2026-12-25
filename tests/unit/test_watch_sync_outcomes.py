@@ -17,7 +17,6 @@ from shortlist.engine.clients.plex_pms import PlayEvent
 from shortlist.server.db.models import Setting, User, WatchedTitle, WatchEvent
 from shortlist.server.services import watch_cache
 from shortlist.server.services.sse import EventBus
-from shortlist.server.services.watch_cache import WatchCache
 from shortlist.server.services.watch_sync import WatchSync
 from shortlist.server.settings_store import SettingsStore
 from tests.unit.test_watch_sync import FakePms, _ctx, _history_of, _people, _sync, sessions
@@ -26,7 +25,7 @@ __all__ = ["sessions"]
 
 
 def _refresh(sessions, profile, pms: FakePms):
-    return WatchSync(sessions, EventBus()).refresh_watched(_ctx(pms, concurrency=1), profile, force_full=True)
+    return WatchSync(sessions, EventBus()).refresh_watched(_ctx(pms, concurrency=1), profile)
 
 
 def _cached_keys(sessions, section_key: str) -> set[int]:
@@ -79,19 +78,6 @@ class TestAFailedLibraryWrite:
         _refresh(sessions, profile, FakePms([1]))
 
         assert _cached_keys(sessions, "1") == set()
-        assert _cached_keys(sessions, "2") == _keys_of(1, "2")
-
-    def test_a_still_locked_database_cannot_stop_the_other_libraries(self, sessions, monkeypatch):
-        [profile] = _people(sessions, 1)
-        _lock_the_first_library(sessions)
-
-        def locked(*args, **kwargs):
-            raise RuntimeError("database is locked")
-
-        monkeypatch.setattr(WatchCache, "force_full_next_time", locked)
-
-        _refresh(sessions, profile, FakePms([1]))
-
         assert _cached_keys(sessions, "2") == _keys_of(1, "2")
 
 
@@ -174,10 +160,10 @@ class UnreadablePms(FakePms):
         super().__init__(accounts, gate_timeout=0)
         self.refused = refused
 
-    def watched_titles(self, section_key, media_type, token: str, *, since=None):
+    def watched_titles(self, section_key, media_type, token: str):
         if self._account_by_token[token] in self.refused:
             raise ConnectionError("Plex is unreachable")
-        return super().watched_titles(section_key, media_type, token, since=since)
+        return super().watched_titles(section_key, media_type, token)
 
 
 def _connect_plex(sessions) -> None:

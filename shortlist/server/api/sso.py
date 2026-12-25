@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import deque
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
@@ -17,6 +18,7 @@ from loguru import logger
 
 from shortlist.server import oidc, sso_store
 from shortlist.server.auth import (
+    BrowserOwner,
     BrowserOwnerDep,
     check_csrf,
     rate_limit_pin,
@@ -103,8 +105,10 @@ def get_settings(request: Request) -> dict:
     return _settings_out(request)
 
 
-@router.put("/settings", response_model=SsoSettingsOut, dependencies=[Depends(require_plex_sign_in)])
-async def put_settings(body: SsoSettingsIn, request: Request) -> dict:
+@router.put("/settings", response_model=SsoSettingsOut)
+async def put_settings(
+    body: SsoSettingsIn, request: Request, owner: Annotated[BrowserOwner, Depends(require_plex_sign_in)]
+) -> dict:
     """Save the provider once its discovery document passes. A blank secret keeps the one stored for that address."""
     client_id = body.client_id.strip()
     secret = body.client_secret.strip()
@@ -132,8 +136,7 @@ async def put_settings(body: SsoSettingsIn, request: Request) -> dict:
             store.set_in_transaction("sso.client_id", client_id)
             if secret:
                 store.set_in_transaction("sso.client_secret", secret)
-            # TODO: record who changed what, as settings.change does.
-            add_audit(session, "sso.settings", "info")
+            add_audit(session, "sso.settings", "info", actor=actor_of({"account_id": owner.account_id}, request))
             session.commit()
 
     await asyncio.to_thread(save)

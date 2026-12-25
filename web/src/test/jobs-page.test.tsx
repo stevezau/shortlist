@@ -1013,7 +1013,7 @@ describe("JobsPage — sync check", () => {
 
     // The third argument is the status filter, and `undefined` is load-bearing: the unfiltered
     // feed must ask the server for everything, not quietly narrow itself.
-    expect(getJobs).toHaveBeenCalledWith(undefined, 100, undefined);
+    expect(getJobs).toHaveBeenCalledWith(undefined, 100, undefined, false, undefined);
     // The feed names the JOB, not the raw kind — `privacy.sync` means nothing to an operator.
     expect(await screen.findByText("Privacy sync")).toBeInTheDocument();
     expect(
@@ -1410,7 +1410,7 @@ describe("JobsPage — the failure count has to lead somewhere", () => {
     // Asks the SERVER for failures rather than filtering whatever page it happened to hold: on the
     // real server all eight sat past the newest hundred jobs.
     await waitFor(() =>
-      expect(getJobs).toHaveBeenCalledWith(undefined, 100, "failed"),
+      expect(getJobs).toHaveBeenCalledWith(undefined, 100, "failed", false, undefined),
     );
     // And the reason is on screen, which is the whole point of following the badge.
     expect(await screen.findByText(/No route to host/i)).toBeInTheDocument();

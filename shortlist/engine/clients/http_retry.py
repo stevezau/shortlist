@@ -32,6 +32,7 @@ import re
 import time
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 from loguru import logger
@@ -76,7 +77,7 @@ _EXTRA_SECRETS: tuple[tuple[re.Pattern[str], str], ...] = (
     # for `searxng.url`, but a URL reaches logs and `events` rows from plenty of other places, so the
     # password is stripped here too. Only the secret half goes — the user and host stay readable, so
     # the line still says which service failed.
-    (re.compile(r"\b(https?://[^/\s:@]+):[^/\s@]+@", re.I), r"\1:REDACTED@"),
+    (re.compile(r"\b(https?://[^/\s:@]*):[^/\s@]+@", re.I), r"\1:REDACTED@"),
     # A labelled value: `?token=…`, `secret: …`, `api-key=…`, `client_secret=…`. The label must be the WHOLE
     # name, so `rating_key=123` and `monkey: …` stay readable.
     (
@@ -105,6 +106,13 @@ def redact(text: str) -> str:
     for pattern, replacement in _EXTRA_SECRETS:
         cleaned = pattern.sub(replacement, cleaned)
     return cleaned
+
+
+def without_url_credentials(url: str) -> str:
+    """``url`` without any `user:password@`, for publishing an address that was stored with one (rule 9)."""
+    parts = urlsplit(url.strip())
+    host = parts.netloc.rpartition("@")[2]
+    return urlunsplit(parts._replace(netloc=host)) if host != parts.netloc else url
 
 
 def describe_error(exc: BaseException) -> str:
@@ -151,6 +159,8 @@ SERVER_ERROR_STATUS = frozenset({500, 502, 503, 504})  # for a caller that handl
 _GET_RETRY_STATUS = SERVER_ERROR_STATUS | {429}
 # Mutations: only errors that prove the request never landed, plus an explicit 429.
 _WRITE_RETRY_EXC: tuple[type[Exception], ...] = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+# Every error that proves nothing was sent: the above, and an address or header that cannot be sent at all.
+NEVER_SENT_ERRORS = (*_WRITE_RETRY_EXC, httpx.UnsupportedProtocol)
 _WRITE_RETRY_STATUS = frozenset({429})
 
 
@@ -232,6 +242,12 @@ def _send(
             # Not an HTTPError, so it would pass every client's handler (a mistyped port does it). Re-raised as
             # one that reads as unreachable. A fixed message: httpx's own can repeat part of the address.
             raise httpx.UnsupportedProtocol("the server address is not a valid URL") from None
+        except UnicodeEncodeError:
+            # A header that HTTP cannot carry (a non-ASCII character in an API key). Not an HTTPError either,
+            # and its message quotes the value, so it is replaced.
+            raise httpx.UnsupportedProtocol(
+                "the request holds a character that cannot be sent. Check the API key"
+            ) from None
         except retry_exc as exc:
             elapsed = time.monotonic() - started
             if attempt >= attempts:  # the expensive budget

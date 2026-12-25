@@ -277,10 +277,8 @@ class RunService:
 
     # -- watch-cache orchestration (delegated to WatchSync) -------------------------------
 
-    def refresh_watched(
-        self, ctx: EngineContext, profile: UserProfile, *, force_full: bool = False, sweep_dead: bool = False
-    ) -> list:
-        return self._watch.refresh_watched(ctx, profile, force_full=force_full, sweep_dead=sweep_dead)
+    def refresh_watched(self, ctx: EngineContext, profile: UserProfile, *, sweep_dead: bool = False) -> list:
+        return self._watch.refresh_watched(ctx, profile, sweep_dead=sweep_dead)
 
     async def sync_watched(self) -> None:
         """Run a watch sweep owned by this service, even if its scheduler caller is cancelled."""
@@ -825,7 +823,8 @@ class RunService:
         run isn't currently executing here (already finished, never ran, or a stale id).
 
         Cooperative: the engine stops before the next user, so a user already being built finishes and
-        the privacy merge + promote still run for everyone delivered — the server stays consistent.
+        the privacy merge + promote still run for everyone delivered — the server stays consistent. No
+        requests are sent after the stop.
         """
         event = self._cancels.get(run_id)
         if event is None:

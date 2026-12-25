@@ -982,10 +982,7 @@ async def send_requests(body: RequestAction, request: Request, auth: Annotated[d
                 .filter(RequestCandidate.id.in_(body.ids), RequestCandidate.status == "pending")
                 .all()
             )
-            try:
-                entries = [request_send_entry(session, row, cfg) for row in rows]
-            except ValueError as error:  # an app address saved with a login or a query string
-                raise HTTPException(status_code=409, detail=str(error)) from None
+            entries = [request_send_entry(session, row, cfg) for row in rows]
             # One claimed title must not stall the batch: report it and send the rest.
             claimed = {
                 entry["candidate_id"]: status for entry, status in request_entry_claim_statuses(session, entries)
@@ -1067,7 +1064,8 @@ async def send_requests(body: RequestAction, request: Request, auth: Annotated[d
                         finish_request_dispatch(session, dispatch_id, outcome)
                         session.commit()
         finally:
-            failed = any(outcome["status"] == "error" for outcome in outcomes)
+            failed_statuses = ("error", "skipped_not_sent", "skipped_refused")
+            failed = any(outcome["status"] in failed_statuses for outcome in outcomes)
             with state.sessions() as session:
                 _settle_unfinished_claims(session, list(dispatch_ids.values()))
                 add_audit(

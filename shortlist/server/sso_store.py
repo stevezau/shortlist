@@ -5,8 +5,6 @@ from __future__ import annotations
 import secrets
 from dataclasses import asdict, dataclass
 
-from cryptography.fernet import InvalidToken
-
 from shortlist.server.settings_store import SettingsStore
 
 
@@ -44,10 +42,8 @@ def has_secret_for(store: SettingsStore, issuer: str) -> bool:
 
 
 def _client_secret(store: SettingsStore) -> str:
-    try:
-        return store.get("sso.client_secret", "")
-    except InvalidToken:  # /config/secret.key was replaced, so the owner has to enter it again
-        return ""
+    # Unreadable when /config/secret.key was replaced, so the owner has to enter it again.
+    return store.readable_secret("sso.client_secret") or ""
 
 
 def button_name(store: SettingsStore) -> str:
