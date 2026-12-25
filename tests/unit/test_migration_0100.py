@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 
-from tests.migration_helpers import alembic_config, not_null, run_migrations, upgrade_to
+from tests.migration_helpers import alembic_config, columns, not_null, run_migrations, upgrade_to
 
 pytestmark = pytest.mark.real_migrations
 
