@@ -380,7 +380,7 @@ def _apply_watched_cap(
 
     The row shows unwatched titles first, however high a finished one ranked, and lets at most ``pct`` of it
     be things the person has already finished. Only used when ``pct`` > 0 — at 0 the pool already excludes
-    finished titles. Backfill prefers fresh candidates the curator didn't pick; it re-admits finished ones only
+    finished titles. Backfill prefers candidates not already in the row; it re-admits finished ones only
     if the row still can't reach ``k`` and the cap has room.
     """
     max_watched = int(k * pct)  # floor: 20% of a 15-row is 3
@@ -891,9 +891,8 @@ def _rated_by_source(picks: list[Pick], ctx: EngineContext) -> dict[tuple[int, M
         try:
             found = ctx.mdblist.rating(pick.tmdb_id, pick.media_type, source)
         except MdbListRateLimitError:
-            # Latched for the whole run: without this every remaining rating-ordered row for every
-            # user re-attempts, and each attempt is retried three times honouring Retry-After (up to
-            # 60s) — minutes of stall for a result that is discarded anyway.
+            # Latched for the whole run: without this every remaining rating-ordered row for every user
+            # asks again, for an answer that is discarded.
             ctx.mdblist_rate_limited = True
             logger.warning(
                 "MDBList daily quota spent — ordering rows by TMDB score instead of {} for the rest of "
@@ -1113,7 +1112,7 @@ def _rank_against_pool(picks: list[Pick], sub: list[Candidate]) -> list[Pick]:
     ORDERING ONLY. It must not decide MEMBERSHIP: sorting the merged list by pool index and then
     truncating to `k` evicts exactly the picks `diversify_by_seed` fought for, because pool order is
     pure score and a heavily-watched title's look-alikes dominate it. The caller therefore chooses
-    its `k` first and hands only those here — see the refresh branch in `_build_section_picks`.
+    its `k` first and hands only those here — see the refresh branch in `_warm_section_picks`.
     """
     order = {(c.tmdb_id, c.media_type): i for i, c in enumerate(sub)}
     return sorted(picks, key=lambda p: order.get((p.tmdb_id, p.media_type), len(order)))
