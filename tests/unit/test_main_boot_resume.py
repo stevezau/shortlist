@@ -3,7 +3,6 @@ importing `main` builds no app of its own."""
 
 from __future__ import annotations
 
-import asyncio
 import os
 import subprocess
 import sys
@@ -94,10 +93,9 @@ class TestTheOwedPrivacyPassRunsBeforeTheResumeRun:
         _restart(tmp_path, resumed)
 
         assert order == ["privacy.sync", "run:resume"]
-        with TestClient(app_for(tmp_path)) as client:
-            with client.app.state.sessions() as session:
-                job = session.query(jobs.Job).filter(jobs.Job.kind == "privacy.sync").one()
-                assert (job.status, job.attempts) == ("queued", 1)
+        with TestClient(app_for(tmp_path)) as client, client.app.state.sessions() as session:
+            job = session.query(jobs.Job).filter(jobs.Job.kind == "privacy.sync").one()
+            assert (job.status, job.attempts) == ("queued", 1)
 
 
 class TestImportingMainBuildsNoApp:
