@@ -5,10 +5,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit
 
 import httpx
-from cryptography.fernet import InvalidToken
 from fastapi import HTTPException
 
 from shortlist.engine.candidates import EXTERNAL_SEARCH_MODES
@@ -17,6 +16,7 @@ from shortlist.engine.clients.search import EXA_SEARCH_TYPES
 from shortlist.engine.models import (
     LANGUAGE_MODES,
     MAX_REFRESH_DAYS,
+    MAX_REQUEST_YEAR,
     MAX_ROW_SIZE,
     MIN_ROW_SIZE,
     REQUEST_TARGETS,
@@ -24,17 +24,23 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.placeholders import refusal
 from shortlist.engine.web_guidance import MAX_INSTRUCTIONS_CHARS
-from shortlist.server.net_guard import BlockedUrl, check_url
-from shortlist.server.scheduler import DEFAULT_CRONS, crontab_trigger
-from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, SECRET_KEYS, SettingsStore
+from shortlist.logging_config import LOG_LEVELS
+from shortlist.server.net_guard import BlockedUrl, check_url, without_url_credentials
+from shortlist.server.schedule_defaults import DEFAULT_CRONS
+from shortlist.server.scheduler import crontab_trigger
+from shortlist.server.services.backup import MAX_BACKUPS_CEILING
+from shortlist.server.settings_store import (
+    DEFAULTS,
+    PRIVATE_KEYS,
+    REDACTED_PLACEHOLDER,
+    SECRET_KEYS,
+    SettingsStore,
+)
 
 # Private keys (e.g. the API token) are managed only via their own endpoints — never settable here,
 # even though the token is a SECRET_KEY (which would otherwise make it PUT-able).
 KNOWN_KEYS = (set(DEFAULTS) | SECRET_KEYS) - PRIVATE_KEYS
 
-
-# The UI round-trips this in place of a secret it never received, so it means "leave it alone".
-REDACTED_PLACEHOLDER = "•••••"
 
 # What a secret's before/after reads as in the audit trail. The FACT of the change is auditable
 # (rule 10); the value never is, in either direction (rule 9).
@@ -55,13 +61,6 @@ def _audit_value(key: str, value: object) -> object:
     return value if len(text) <= _MAX_AUDIT_VALUE_CHARS else f"{text[:_MAX_AUDIT_VALUE_CHARS]}… ({len(text)} chars)"
 
 
-def without_url_credentials(url: str) -> str:
-    """``url`` without any `user:password@`, for publishing an address that was stored with one (rule 9)."""
-    parts = urlsplit(url.strip())
-    host = parts.netloc.rpartition("@")[2]
-    return urlunsplit(parts._replace(netloc=host)) if host != parts.netloc else url
-
-
 def audit_change(key: str, old: object, new: object) -> dict[str, object]:
     """The `{from, to}` entry a `settings.change` audit event carries for one key."""
     return {"from": _audit_value(key, old), "to": _audit_value(key, new)}
@@ -76,10 +75,10 @@ def stored_value(store: SettingsStore, key: str) -> object:
 
     Saving a replacement is how the owner recovers from that, so reading the old one must not stop it.
     """
-    try:
+    if key not in SECRET_KEYS:
         return store.get(key)
-    except InvalidToken:
-        return _UNREADABLE_SECRET
+    value = store.readable_secret(key)
+    return _UNREADABLE_SECRET if value is None else value
 
 
 def settings_diff(store: SettingsStore, values: dict[str, object]) -> dict[str, dict[str, object]]:
@@ -152,6 +151,16 @@ def _url_without_credentials(value: object) -> str | None:
             "must not contain a username or password. Put those in the SearXNG username and "
             "password fields, where they are encrypted"
         )
+    return None
+
+
+def _app_address(value: object) -> str | None:
+    """A Sonarr, Radarr or Overseerr address: what `service_destination` can name, so a send can be recorded."""
+    if not isinstance(value, str):
+        return "must be text"
+    parts = urlsplit(value.strip())
+    if parts.query or parts.fragment:
+        return "must not have a ? or # part. Enter the app's address only, for example http://192.168.1.10:7878"
     return None
 
 
@@ -413,11 +422,8 @@ _TEXT_KEYS = (
     "curator.openai_base_url",
     "notify.webhook.url",
     "plex.url",
-    "requests.overseerr.url",
     "requests.radarr.root_folder",
-    "requests.radarr.url",
     "requests.sonarr.root_folder",
-    "requests.sonarr.url",
     "requests.tag",
     "searxng.username",
     "tautulli.url",
@@ -428,8 +434,8 @@ VALIDATORS = {
     **dict.fromkeys(SECRET_KEYS, _is_text),
     **dict.fromkeys(_TEXT_KEYS, _is_text),
     **dict.fromkeys(DEFAULT_CRONS, _cron),
-    # The scheduler and the backups page ignore a value outside this range and keep 10.
-    "backup.max_keep": _bounded_int(1, 100),
+    # A stored value outside this range is ignored and the default kept (`services/backup.py`).
+    "backup.max_keep": _bounded_int(1, MAX_BACKUPS_CEILING),
     "notifications.dismissed": _text_list,
     "notify.webhook.enabled": _is_bool,
     "privacy.hide_shared_from_disabled": _is_bool,
@@ -471,6 +477,9 @@ VALIDATORS = {
     # be a 400 from Exa on every seed of every run, and the owner would see an empty row, not a bad
     # setting. The client's fallback is the second line of defence, for a value written before this.
     "exa.search_type": _one_of(*EXA_SEARCH_TYPES),
+    "requests.overseerr.url": _app_address,
+    "requests.radarr.url": _app_address,
+    "requests.sonarr.url": _app_address,
     "searxng.url": _url_without_credentials,
     "recommendations.watched_pct": _bounded_float(0.0, 1.0),
     "recommendations.genre_avoidance": _bounded_float(0.0, 1.0),
@@ -505,7 +514,7 @@ VALIDATORS = {
     # Above 1 only affects READ-ONLY jobs — Plex writers stay exclusive whatever this says.
     "jobs.max_parallel_readonly": _bounded_int(1, 8),
     "privacy.group_labels": _one_of("auto", "off"),
-    "log.level": _one_of("TRACE", "DEBUG", "INFO", "WARNING", "ERROR"),
+    "log.level": _one_of(*LOG_LEVELS),
     # "ollama" stays accepted: it is the pre-merge name for openai_compatible, and an instance
     # configured before the merge still has it stored.
     "curator.provider": _one_of("anthropic", "openai", "openai_compatible", "google", "ollama", "none", ""),
@@ -519,8 +528,8 @@ VALIDATORS = {
     "requests.min_votes": _bounded_int(0, 1_000_000),
     "requests.min_demand": _bounded_int(1, 1000),
     "requests.auto_min_demand": _bounded_int(1, 1000),
-    "requests.min_year": _bounded_int(0, 2100),
-    "requests.max_year": _bounded_int(0, 2100),
+    "requests.min_year": _bounded_int(0, MAX_REQUEST_YEAR),
+    "requests.max_year": _bounded_int(0, MAX_REQUEST_YEAR),
     "requests.max_per_run": _bounded_int(0, 100),
     "requests.overseerr.request_as_user_id": _bounded_int(0, 1_000_000),
     "requests.radarr.quality_profile_id": _bounded_int(0, 1_000_000),
@@ -601,3 +610,28 @@ def reject_blocked_urls(values: dict[str, object]) -> None:
             check_url(value, what=f"{key}")
         except BlockedUrl as e:
             raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+def check_settings_change(
+    store: SettingsStore, values: Mapping[str, object], resets: tuple[str, ...] = ()
+) -> dict[str, object]:
+    """Refuse a change that may not be saved, and return its values as they will be stored.
+
+    Writes nothing. Resolves host names (`reject_blocked_urls`), so call it off the event loop.
+
+    Raises:
+        HTTPException: 422 for an unknown key, a key both set and reset, a value a setting may not hold or an
+            address the server must not fetch.
+    """
+    unknown = (set(values) | set(resets)) - KNOWN_KEYS
+    if unknown:
+        raise HTTPException(status_code=422, detail=f"unknown settings: {sorted(unknown)}")
+    if set(values) & set(resets):
+        raise HTTPException(status_code=422, detail="A setting cannot be assigned and reset in the same change.")
+    stored = {key: store.get(key) for key in values if key not in SECRET_KEYS and store.has_row(key)}
+    validate_values(dict(values), stored=stored)
+    reject_blocked_urls(dict(values))
+    return {
+        key: value.strip() if key in FETCHED_URL_KEYS and isinstance(value, str) else value
+        for key, value in values.items()
+    }

@@ -2,13 +2,9 @@ import { ArrowRight } from "lucide-react";
 import { Link } from "react-router";
 
 /**
- * The one link out of "the owner sees everyone's rows" and into something you can DO about it.
- *
- * Three places already explain the limitation correctly — the row editor's placement grid, the
- * Users page's owner note, and the setup wizard. All three ended at "watch on a second account",
- * which is advice with no next step, and the question kept coming back. This is that next step,
- * and it is deliberately the SAME component in all three so they can never drift apart or offer
- * different wording for the same escape hatch.
+ * The link from a note about the owner seeing every row to the steps that change it. Reuse it wherever that
+ * note appears, so the wording stays the same. The setup wizard can't: every route redirects to /setup until
+ * setup is complete.
  */
 export function WatchingAccountLink({ className }: { className?: string }) {
   return (

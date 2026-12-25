@@ -37,6 +37,7 @@ from urllib.parse import unquote
 
 from loguru import logger
 
+from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.plextv import FilterWriteRefused
 from shortlist.engine.models import (
     GROUP_BITS,
@@ -668,7 +669,8 @@ def admit_own_rows(raw: str, own_label: str, *, show: bool, label_prefix: str = 
     Under a `label=` list, a row holding titles the list does not admit therefore shows none of them.
 
     Touches `own_label` and nothing else. Every other allow value is the owner's (rule 3), a shared row's or a
-    sibling's row's label included, and stays byte-identical; the excludes still decide which rows show. Of `own_label`, it converges: added
+    sibling's row's label included, and stays byte-identical; the excludes still decide which rows show.
+    Of `own_label`, it converges: added
     where a group needs it, taken out of a clause where no allow condition of the owner's is left beside
     it (Plex Web re-saves what its form shows, so an owner who removes "Kids" but not our label would
     otherwise leave "allow only this person's rows" — the whole library hidden), and taken out entirely
@@ -881,7 +883,7 @@ def put_filters(plextv: PlexTvClient, account_id: int, diff: Mapping[str, tuple[
             held = plextv.get_user(account_id).filters
         except Exception:
             raise FilterWriteUnconfirmed(
-                f"the filter write may or may not be stored: it raised {type(e).__name__} ({e}) "
+                f"the filter write may or may not be stored: it raised {describe_error(e)}, "
                 "and plex.tv could not be read back"
             ) from e
         if not all(held.get(name, "") == after for name, (_before, after) in diff.items()):
@@ -1652,7 +1654,7 @@ def restore_user_restrictions(
         raise
     except Exception as e:
         raise RestoreVerificationError(
-            f"{snapshot.username}: the restore may have applied but could not be confirmed ({type(e).__name__}: {e})",
+            f"{snapshot.username}: the restore may have applied but could not be confirmed ({describe_error(e)})",
             changed,
         ) from e
     logger.info("{}: Shortlist's entries removed from the share filters", snapshot.username)

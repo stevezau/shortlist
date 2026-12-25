@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from shortlist.engine import delivery
-from shortlist.engine.clients.title_marker import has_marker, log_title, marker_account, row_marker, strip_marker
+from shortlist.engine.marker import has_marker, log_title, marker_account, row_marker, strip_marker
 
 
 @pytest.mark.parametrize("account", [0, 1, 218833, 2**63 + 5])

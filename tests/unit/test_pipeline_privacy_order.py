@@ -30,6 +30,7 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.privacy import PAIR_CODE, group_excludes, row_group_labels
 from tests.conftest import make_profile, plextv_user
+from tests.plex_doubles import placement
 from tests.unit.pipeline_support import ctx  # noqa: F401
 
 
@@ -601,7 +602,7 @@ class TestCollectionOrderPhase:
         ctx.config.rows = [RowSpec(slug="gems", name_template="Gems", size=5, media="movie", hub_anchors=anchors)]
         ctx.delivery_sections = [MagicMock(key="1", type="movie", title="Movies")]
         ctx.delivered_keys = {("sarah", "gems", "1"): 501}
-        ctx.plex.place_rows.return_value = {"skipped": True}
+        ctx.plex.place_rows.return_value = placement(skipped=True)
 
         order_phase(ctx, RunReport(started_at=datetime.now(UTC)))
         ctx.plex.place_rows.assert_called_once()  # there is something here to reorder

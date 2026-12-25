@@ -5,6 +5,7 @@ labelled collections are returned, foreign (Kometa) and unlabelled ones are skip
 """
 
 from shortlist.engine.clients.plex_pms import PlexClient, owner_labels
+from tests.plex_doubles import plex_client
 from tests.unit.plex_fakes import FakeColl
 
 
@@ -14,7 +15,7 @@ class FakeSection:
 
 
 def _client(sections_map: dict) -> PlexClient:
-    client = PlexClient.__new__(PlexClient)  # bypass __init__ (no real PlexServer)
+    client = plex_client()
     client.sections = lambda: list(sections_map.keys())
     client._section_collections = lambda section: sections_map[section]
     return client

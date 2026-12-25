@@ -95,6 +95,12 @@ class TestUninstall:
             assert user.filters["filterMovies"] == "", f"{user.username}'s share filter was not restored"
             assert user.filters["filterTelevision"] == ""
 
+        # The privacy sync stays scheduled. It must leave the restored filters alone.
+        app.api_ok("POST", "/api/system/jobs", json={"kind": "privacy.sync"})
+        for user in state.users.values():
+            assert user.filters["filterMovies"] == "", f"{user.username}'s share filter was written again"
+            assert user.filters["filterTelevision"] == ""
+
     def test_uninstall_finishes_when_an_account_has_left_plex(self, page: Page, app: ShortlistApp, reset_fake_plex):
         """Issue #96, reproduced end to end: a user with a snapshot who is gone from plex.tv.
 

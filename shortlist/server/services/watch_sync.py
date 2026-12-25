@@ -26,13 +26,13 @@ from shortlist.engine.clients.plex_pms import SectionNotShared
 from shortlist.engine.delivery import section_kind
 from shortlist.engine.models import MediaType, UserProfile, UserType
 from shortlist.engine.rows import builds_anything_for
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import Setting, User
-from shortlist.server.services.delivery_snapshots import utc
 from shortlist.server.services.on_server import OnServer, on_server
 from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.user_profiles import user_profile
-from shortlist.server.services.watch_cache import DEFAULT_FULL_EVERY, WatchCache
+from shortlist.server.services.watch_cache import WatchCache
 from shortlist.server.services.watch_events import ingest_play_history
 from shortlist.server.services.watching_account import stamp_true_dates
 from shortlist.server.settings_store import SettingsStore
@@ -65,10 +65,14 @@ def _with_owner(session: Session, profiles: list) -> list:
     return [*profiles, user_profile(owner)]
 
 
-def _full_read_every(store: SettingsStore) -> timedelta:
-    """`sync.watch_full_days` as an interval, falling back to the cache's own default."""
+#: How often the dead-library sweep runs when `sync.watch_full_days` holds nothing usable.
+_DEFAULT_SWEEP_EVERY = timedelta(days=7)
+
+
+def _sweep_every(store: SettingsStore) -> timedelta:
+    """`sync.watch_full_days` as an interval."""
     days = store.get("sync.watch_full_days")
-    return timedelta(days=days) if isinstance(days, int) and days > 0 else DEFAULT_FULL_EVERY
+    return timedelta(days=days) if isinstance(days, int) and days > 0 else _DEFAULT_SWEEP_EVERY
 
 
 def plex_is_connected(sessions) -> bool:
@@ -127,7 +131,7 @@ class WatchSync:
     def _dead_sweep_due(self, store: SettingsStore) -> bool:
         """Is this the periodic pass?
 
-        Not "is a complete read due" — every sync reads the whole library now (issue #108). Gates ONE
+        Every sync reads the whole library (issue #108), so this gates ONE
         thing, which must stay rare because it acts on ABSENCE from a single response and does not
         self-heal: the dead-library sweep, which believes one `/library/sections` answer for every
         user. Never having run counts as due.
@@ -147,25 +151,13 @@ class WatchSync:
             last = datetime.fromisoformat(stamp)
         except ValueError:
             return True
-        return datetime.now(UTC) - utc(last) >= _full_read_every(store)
-
-    def _watch_cache(self) -> WatchCache:
-        """The cache, honouring `sync.watch_full_days`.
-
-        The setting has to reach `WatchCache` itself, not just the global `force_full` decision:
-        `needs_full` independently re-reads a section whose `last_full_at` is older than this, so
-        leaving the constructor on its 7-day default silently capped the setting at 7.
-        """
-        with self._sessions() as session:
-            every = _full_read_every(SettingsStore(session))
-        return WatchCache(self._sessions, full_every=every)
+        return datetime.now(UTC) - as_utc(last) >= _sweep_every(store)
 
     def refresh_watched(
         self,
         ctx,
         profile,
         *,
-        force_full: bool = False,
         sweep_dead: bool = False,
         on_unread: Callable[[], None] | None = None,
     ) -> list:
@@ -180,17 +172,12 @@ class WatchSync:
         swallows an unreadable library as "nothing watched there" and hands back the OTHER libraries'
         titles — non-empty, and indistinguishable from a complete read unless someone says so.
 
-        There is no longer a switch to bypass the cache. `sync.watch_incremental=false` used to send
-        this straight to the PMS instead — which also meant nothing refreshed `watched_titles`, so
-        the user page's watched list silently went stale while the setting sounded like it was making
-        reads MORE thorough. With every sync now reading each library in full (issue #108) the switch
-        had nothing left to turn off, so it is gone rather than left as a trap.
+        Every read is of the whole library; there is no setting that changes that (issue #108).
 
         Args:
             ctx: The run context.
             profile: Whose watched set.
-            force_full: Read every library in full rather than since the last sync.
-            sweep_dead: Also forget libraries gone from the server. Runs only together with ``force_full``.
+            sweep_dead: Also forget libraries gone from the server.
             on_unread: Called when a library failed and the direct read returned nothing either, so
                 an empty answer means "not read" rather than "has watched nothing".
         """
@@ -200,9 +187,9 @@ class WatchSync:
         if user_id is None:
             # A profile with no DB row — there is nothing to cache against.
             profile.history_complete = False
-            return ctx.history_source.fetch(profile, min_completion=ctx.config.min_completion)
+            return ctx.history_source.fetch(profile)
 
-        cache = self._watch_cache()
+        cache = WatchCache(self._sessions)
         token_source = ctx.history_source
         outcomes = []
         failed: list[str] = []
@@ -210,31 +197,28 @@ class WatchSync:
         # twice risks sweeping against a different answer than the one just synced against.
         sections = list(ctx.plex.sections())
         # The PMS reads happen before taking `_cache_writes`, so people read in parallel overlap on the
-        # slow part and queue only for the write. Only a complete read can be taken ahead: an
-        # incremental one starts from the cursor, which is in the DB.
-        read_ahead = self._read_ahead(token_source, profile, sections) if force_full else {}
-        # Also before the lock: the library scan must not run while others wait to write. Only for a
-        # complete pass, which has shown which libraries this person can read; an incremental one has not,
-        # so `on_server` is None and it deletes nothing at all, un-watches included.
-        on_server_by_media: dict[MediaType, OnServer | None] = {}
-        if force_full:
-            readable = [x for x in sections if not isinstance(read_ahead[str(x.key)], Exception)]
-            for media_type in {section_kind(section) for section in sections}:
-                on_server_by_media[media_type] = on_server(ctx.plex, self._sessions, readable, media_type)
+        # slow part and queue only for the write.
+        read_ahead = self._read_ahead(token_source, profile, sections)
+        # Also before the lock: the library scan must not run while others wait to write.
+        readable = [x for x in sections if not isinstance(read_ahead[str(x.key)], Exception)]
+        on_server_by_media: dict[MediaType, OnServer | None] = {
+            media_type: on_server(ctx.plex, self._sessions, readable, media_type)
+            for media_type in {section_kind(section) for section in sections}
+        }
         with self._cache_writes, self._sessions() as session:
             for section in sections:
                 media_type = section_kind(section)
 
-                def read(since, _section=section, _media=media_type):
+                def read(_section=section, _media=media_type):
                     key = str(_section.key)
                     # Once only: `_confirm_shrink` calls this a second time to ask the server AGAIN,
                     # and handing it the same answer would have it agree with itself.
-                    if since is None and key in read_ahead:
+                    if key in read_ahead:
                         answer = read_ahead.pop(key)
                         if isinstance(answer, Exception):
                             raise answer
                         return answer
-                    return token_source.fetch_section(profile, _section, _media, since=since)
+                    return token_source.fetch_section(profile, _section, _media)
 
                 # Only ever called for shows Plex re-counted without re-dating, so a quiet night
                 # makes no request at all. Movies have no episodes to ask about.
@@ -259,10 +243,7 @@ class WatchSync:
                         library=getattr(section, "title", "") or "",
                         repair_dates=repair,
                         on_server=on_server_by_media.get(media_type),
-                        force_full=force_full,
-                        # Production callers always pass force_full, so every sync is a complete read
-                        # and an un-watch lands on the next sync. An incremental pass gets no
-                        # on-server answer and deletes nothing.
+                        # Every sync is a complete read, so an un-watch lands on the next one.
                         #
                         # The reads must PROVE they saw the whole library, and a pass that would drop
                         # more than half a library asks the server a second time first. What is left
@@ -270,12 +251,12 @@ class WatchSync:
                         # the next sync if it was wrong.
                         reconcile=True,
                     )
-                    # Per library, not once at the end. Every sync writes (the cursor and `last_full_at`
-                    # at least), and SQLite holds its one write lock from the first write to the commit —
-                    # so a single commit held it through every later library's PMS read, 12-18s for a TV
-                    # library, and every other writer waited out `busy_timeout` and failed. Nothing is
-                    # lost to a crash between commits: each library's rows are complete on their own, and
-                    # `stamp_true_dates` below re-stamps whatever is still undated on the next sync.
+                    # Per library, not once at the end. Every sync writes (`last_full_at` at least), and SQLite
+                    # holds its one write lock from the first write to the commit — so a single commit held it
+                    # through every later library's PMS read, 12-18s for a TV library, and every other writer
+                    # waited out `busy_timeout` and failed. Nothing is lost to a crash between commits: each
+                    # library's rows are complete on their own, and `stamp_true_dates` below re-stamps whatever
+                    # is still undated on the next sync.
                     session.commit()
                     outcomes.append(outcome)
                 except SectionNotShared:
@@ -283,8 +264,7 @@ class WatchSync:
                     # OWNER's library list walked for every person, so any library someone isn't
                     # given 403s here on every sync — and counting that as unreadable threw away
                     # their whole cache and forced an uncached complete re-read of every library,
-                    # hourly, for ever. Skipping also leaves the cursor alone: there is nothing to
-                    # self-heal, and a forced full read would 403 exactly the same way.
+                    # hourly, for ever.
                     logger.debug("watch cache: {} section {} not shared — skipped", profile.username, section.key)
                     session.rollback()
                 except Exception as e:
@@ -296,7 +276,6 @@ class WatchSync:
                     logger.warning(
                         "watch cache: {} section {} failed ({})", profile.username, section.key, type(e).__name__
                     )
-                    self._force_full_next_time(cache, session, user_id, str(section.key))
             # A library REMOVED from the server is swept here and nowhere else: `sync_section` only
             # ever replaces sections it read, so rows for one that is gone would otherwise be counted
             # as watched for ever. A section that merely 403'd above is still in `sections`, so an
@@ -307,7 +286,7 @@ class WatchSync:
             # would be applied to every user in the sync. A dead library lingering a few days matches
             # the latency the full read already has; running it hourly buys nothing and multiplies the
             # exposure to a bad response by ~168.
-            if sweep_dead and force_full:
+            if sweep_dead:
                 cache.forget_dead_sections(
                     session, user_id, {str(section.key) for section in sections}, on_server_by_media
                 )
@@ -337,42 +316,22 @@ class WatchSync:
             # would let credit withdrawal read "absent" as "un-watched" and permanently clear the credit on
             # every pick in the unreadable library.
             profile.history_complete = False
-            history = ctx.history_source.fetch(profile, min_completion=ctx.config.min_completion)
+            cached, history = history, ctx.history_source.fetch(profile)
+            if profile.history_read_failed and cached:
+                # The direct read failed too. The cache holds what each library last answered, which is a
+                # history to build from; a short one is not.
+                profile.history_read_failed = False
+                return cached
             if not history and on_unread is not None:
                 on_unread()
             return history
 
         fetched = sum(o.fetched for o in outcomes)
-        full = any(o.full for o in outcomes)
-        logger.info(
-            "watch cache: {} {} -> {} fetched, {} cached",
-            profile.username,
-            "FULL" if full else "incremental",
-            fetched,
-            len(history),
-        )
+        logger.info("watch cache: {} -> {} fetched, {} cached", profile.username, fetched, len(history))
         # Every section read succeeded and the cache owns the answer. The cache only deletes on
         # absence once a read has proven it covered the window, so absence from this set is evidence.
         profile.history_complete = True
         return history
-
-    @staticmethod
-    def _force_full_next_time(cache: WatchCache, session: Session, user_id: int, section_key: str) -> None:
-        """Self-heal a failed library. The commonest failure is the PMS refusing the incremental
-        `lastViewedAt>=` filter, and a full read sends no filter at all, so without this the cursor never
-        advances and the cache silently goes stale.
-
-        Guarded: the database that failed the library's write may still be locked, and that must not
-        end the other libraries' sync.
-        """
-        try:
-            cache.force_full_next_time(session, user_id, section_key)
-            session.commit()
-        except Exception as e:
-            session.rollback()
-            logger.warning(
-                "watch cache: section {} could not be marked for a full re-read ({})", section_key, type(e).__name__
-            )
 
     @staticmethod
     def _read_ahead(token_source, profile, sections: list) -> dict[str, object]:
@@ -381,9 +340,7 @@ class WatchSync:
         answers: dict[str, object] = {}
         for section in sections:
             try:
-                answers[str(section.key)] = token_source.fetch_section(
-                    profile, section, section_kind(section), since=None
-                )
+                answers[str(section.key)] = token_source.fetch_section(profile, section, section_kind(section))
             except Exception as e:
                 answers[str(section.key)] = e
         return answers
@@ -420,13 +377,7 @@ class WatchSync:
                     except Exception:  # a broken listener must never fail the run
                         logger.exception("progress callback failed during history pre-fill")
             try:
-                # force_full, like the sync job. Without it this fell through to `needs_full()`,
-                # which is False as soon as a section has one proven complete read on record — so
-                # from the second night onward a RUN topped up incrementally and walked straight past
-                # a series whose show date lags its episodes. That is issue #108's own mechanism,
-                # left live on the path an owner reaches by pressing "Run now". The measured cost of
-                # reading complete is 27.4s against 27.3s, so there was nothing here to protect.
-                profile.take_history(self.refresh_watched(ctx, profile, force_full=True))
+                profile.take_history(self.refresh_watched(ctx, profile))
             except Exception as e:
                 logger.warning(
                     "run: could not pre-fill history for {} ({}) — the engine will read it directly",
@@ -503,7 +454,7 @@ class WatchSync:
                 profiles = enabled_profiles(session)
                 store = SettingsStore(session)
                 # The periodic reconcile: the dead-library sweep, dropping titles Plex no longer
-                # reports, and credit withdrawal. The READ below is always complete regardless.
+                # reports, and credit withdrawal. The READ below is always complete.
                 sweep_dead = self._dead_sweep_due(store)
                 # After the pause check, not before it: `enabled_profiles` returns nothing at all
                 # while "pause all" is on, and topping the owner back up would quietly make the
@@ -524,17 +475,8 @@ class WatchSync:
                     nothing_read = True
 
                 try:
-                    # ALWAYS a complete read. Measured on a live 47-user, 3-library server: 27.4s
-                    # complete against 27.3s incremental, because every read fetches a 500-row page
-                    # per library either way and only 7 of 93 (person, library) pairs hold more than
-                    # one page. The incremental path bought 0.1s and cost correctness — Plex's own
-                    # "mark as played" on a series leaves the show row with no `lastViewedAt`, which
-                    # an incremental walk sorts behind its cutoff and drops, so a marked series was
-                    # invisible until the weekly complete read (issue #108).
                     profile.take_history(
-                        self.refresh_watched(
-                            ctx, profile, force_full=True, sweep_dead=sweep_dead, on_unread=mark_unread
-                        )
+                        self.refresh_watched(ctx, profile, sweep_dead=sweep_dead, on_unread=mark_unread)
                     )
                 except Exception as e:
                     mark_unread()
@@ -569,8 +511,8 @@ class WatchSync:
             #
             # Withdrawal is not gated on the WEEKLY sweep: that would keep a pick's credit for up to
             # seven days after the person un-marked it in Plex (#108), with the dashboard calling a
-            # title "finished" that Plex no longer has as watched. Reads are always full, so there is
-            # no incremental read to protect against.
+            # title "finished" that Plex no longer has as watched. Every read is of the whole library,
+            # so there is no partial read to protect against.
             reconcile_watched(profiles)
             if unread or partly:
                 logger.warning(

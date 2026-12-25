@@ -1,8 +1,8 @@
 """The in-app Logs view's reader: parsing, filtering, and — above all — redaction.
 
 This view exists so logs can be COPIED AND SHARED (a beta user pasted theirs straight into a public
-GitHub issue). Every credential shape that could reach a log line therefore gets its own row here:
-a miss is a token in someone's issue tracker, not a cosmetic bug.
+GitHub issue), so what it serves and zips is checked here. `scrub` is `http_retry.redact`, whose table of
+credential shapes is in `test_http_retry.py`.
 """
 
 from __future__ import annotations
@@ -24,49 +24,6 @@ def write_log(config_dir: Path, *lines: str, name: str = "shortlist.log") -> Pat
     path = logs / name
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
-
-
-class TestRedaction:
-    @pytest.mark.parametrize(
-        ("secret", "line"),
-        [
-            ("abc123SECRET", "GET https://plex.tv/api/users?X-Plex-Token=abc123SECRET -> 200"),
-            ("abc123SECRET", "GET http://pms:32400/library?api_key=abc123SECRET"),
-            ("tok_SUPERSECRET", "headers {'X-Plex-Token': 'tok_SUPERSECRET'}"),
-            ("tok_SUPERSECRET", "X-Plex-Token: tok_SUPERSECRET"),
-            ("bearer_tok_12345678", "Authorization: Bearer bearer_tok_12345678"),
-            ("json_tok_value", 'payload {"token": "json_tok_value"}'),
-            ("json_key_value", "payload {'apikey': 'json_key_value'}"),
-            ("sk-ant-api03-AAAABBBBCCCCDDDDEEEE", "curator key sk-ant-api03-AAAABBBBCCCCDDDDEEEE rejected"),
-            # Real wire shapes, hyphens and all — an alnum-only pattern matches NEITHER of these,
-            # and the fixture that used to stand in for them (`sk-proj0123…`, no hyphen) was written
-            # to the regex rather than to any key OpenAI has issued since 2024.
-            (
-                "sk-proj-AbCdEf0123456789GhIjKlMnOpQrStUvWxYz012345",
-                "openai key sk-proj-AbCdEf0123456789GhIjKlMnOpQrStUvWxYz012345 rejected",
-            ),
-            (
-                "sk-or-v1-0123456789abcdef0123456789abcdef",
-                "openrouter rejected sk-or-v1-0123456789abcdef0123456789abcdef",
-            ),
-            ("AIzaSyA0123456789abcdefghijklmnop", "google key AIzaSyA0123456789abcdefghijklmnop rejected"),
-            ("xai-0123456789abcdefghijklmnop", "xai key xai-0123456789abcdefghijklmnop rejected"),
-            ("gsk_0123456789abcdefghijklmnop", "groq key gsk_0123456789abcdefghijklmnop rejected"),
-        ],
-    )
-    def test_every_known_credential_shape_is_stripped(self, secret: str, line: str):
-        scrubbed = log_reader.scrub(line)
-        assert secret not in scrubbed, f"{secret!r} survived redaction in {scrubbed!r}"
-        assert "REDACTED" in scrubbed
-
-    def test_the_line_still_reads_sensibly_afterwards(self):
-        """Redaction replaces the secret, not the context — a log you can't read is no use."""
-        scrubbed = log_reader.scrub("GET https://plex.tv/api/users?X-Plex-Token=abc123SECRET -> 200")
-        assert scrubbed == "GET https://plex.tv/api/users?X-Plex-Token=REDACTED -> 200"
-
-    def test_ordinary_text_is_left_alone(self):
-        line = "moviefan42: promotion skipped — a share filter was refused for account 12345"
-        assert log_reader.scrub(line) == line
 
 
 class TestParsing:

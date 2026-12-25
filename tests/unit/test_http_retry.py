@@ -6,6 +6,7 @@ import httpx
 import pytest
 
 from shortlist.engine.clients import http_retry
+from shortlist.engine.clients.http_retry import redact
 
 
 @pytest.fixture(autouse=True)
@@ -104,63 +105,78 @@ class TestAnAddressThatIsNotAUrl:
 
 
 class TestRedact:
-    def test_strips_a_plex_token_from_error_text(self):
-        from shortlist.engine.clients.http_retry import redact
-
-        raw = "HTTPError 401 for http://pms:32400/library?X-Plex-Token=abc123SECRETxyz&foo=1"
-        out = redact(raw)
-        assert "abc123SECRETxyz" not in out
-        assert "X-Plex-Token=REDACTED" in out
-        assert "foo=1" in out  # only the token is scrubbed
-
-    def test_strips_service_api_keys_from_error_text(self):
-        from shortlist.engine.clients.http_retry import redact
-
-        # Tautulli/MDBList carry `apikey=` in the URL; TMDB carries `api_key=` — both must be scrubbed,
-        # not just the Plex token, or a client that doesn't suppress raise_for_status could leak one.
-        tautulli = redact("HTTPError for http://tautulli:8181/api/v2?apikey=DEADBEEFsecret&cmd=x")
-        assert "DEADBEEFsecret" not in tautulli
-        assert "apikey=REDACTED" in tautulli
-        assert "cmd=x" in tautulli
-        tmdb = redact("500 for https://api.themoviedb.org/3/movie/1?api_key=TMDBsecretKEY")
-        assert "TMDBsecretKEY" not in tmdb
-        assert "api_key=REDACTED" in tmdb
-
-    def test_leaves_token_free_text_unchanged(self):
-        from shortlist.engine.clients.http_retry import redact
-
-        assert redact("ConnectTimeout: pms unreachable") == "ConnectTimeout: pms unreachable"
+    """The one table of credential shapes. `redact` guards events rows, API error details, the Logs view
+    and the support report, so a miss is a token in someone's issue tracker."""
 
     @pytest.mark.parametrize(
         ("secret", "text"),
         [
-            # Header form — not a query parameter, so the original `_SECRET_RE` alone missed it.
+            # Query parameters.
+            ("abc123SECRET", "GET https://plex.tv/api/users?X-Plex-Token=abc123SECRET -> 200"),
+            ("abc123SECRET", "GET http://pms:32400/library?api_key=abc123SECRET"),
+            ("DEADBEEFsecret", "HTTPError for http://tautulli:8181/api/v2?apikey=DEADBEEFsecret&cmd=x"),
+            ("deadbeef", "http://pms:32400/x?token=deadbeef"),
+            # Labelled values.
+            ("deadbeef", "api-key=deadbeef"),
+            ("deadbeef", "secret=deadbeef"),
+            ("deadbeef", "token: deadbeef"),
+            ("deadbeef", "refused: key=deadbeef"),
+            ("deadbeef", "client_secret=deadbeef&grant_type=refresh"),
+            ("deadbeef", "POST /token access_token=deadbeef"),
+            # Header form.
             ("abc123", "X-Plex-Token: abc123"),
-            # JSON/dict form, single-quoted.
+            ("tok_SUPERSECRET", "headers {'X-Plex-Token': 'tok_SUPERSECRET'}"),
             ("SECRET", "{'X-Api-Key': 'SECRET'}"),
-            # JSON form with a different credential field name.
-            ("SECRETVALUE", '{"accessToken": "SECRETVALUE"}'),
-            # HTTP Basic — the reverse-proxy credential a SearXNG connection can carry. The ladder
-            # knew `Bearer` but not `Basic`, so a proxied instance's password probed through intact.
+            ("bearer_tok_12345678", "Authorization: Bearer bearer_tok_12345678"),
+            # HTTP Basic: the reverse-proxy credential a SearXNG connection can carry.
             ("YWRtaW46aHVudGVyMg==", "Authorization: Basic YWRtaW46aHVudGVyMg=="),
-            # Credentials inline in a URL. The settings boundary now refuses this shape for
-            # `searxng.url`, but redaction is the backstop for every OTHER path a URL can travel —
-            # a client's exception text, a logged request line, an `events` row.
+            # JSON/dict form.
+            ("json_tok_value", 'payload {"token": "json_tok_value"}'),
+            ("json_key_value", "payload {'apikey': 'json_key_value'}"),
+            ("SECRETVALUE", '{"accessToken": "SECRETVALUE"}'),
+            # Bare provider keys, in the real wire shapes, hyphens and all.
+            ("sk-ant-api03-AAAABBBBCCCCDDDDEEEE", "curator key sk-ant-api03-AAAABBBBCCCCDDDDEEEE rejected"),
+            (
+                "sk-proj-AbCdEf0123456789GhIjKlMnOpQrStUvWxYz012345",
+                "openai key sk-proj-AbCdEf0123456789GhIjKlMnOpQrStUvWxYz012345 rejected",
+            ),
+            (
+                "sk-or-v1-0123456789abcdef0123456789abcdef",
+                "openrouter rejected sk-or-v1-0123456789abcdef0123456789abcdef",
+            ),
+            ("AIzaSyA0123456789abcdefghijklmnop", "google key AIzaSyA0123456789abcdefghijklmnop rejected"),
+            ("xai-0123456789abcdefghijklmnop", "xai key xai-0123456789abcdefghijklmnop rejected"),
+            ("gsk_0123456789abcdefghijklmnop", "groq key gsk_0123456789abcdefghijklmnop rejected"),
+            # Credentials inline in a URL, in whatever case the owner typed it.
             ("hunter2", "ConnectError for http://admin:hunter2@searx.local:8080/search"),
-            # Scheme/host case is whatever the owner typed — every sibling pattern uses re.I, and
-            # this one silently did not, so an uppercased URL walked straight through.
             ("Hunter2", "HTTPS://Admin:Hunter2@Searx.local/search"),
         ],
     )
-    def test_redacts_shapes_that_are_not_query_params(self, secret: str, text: str):
-        """These probed unchanged before `_EXTRA_SECRETS` was merged in from `log_reader.scrub`
-        — and `redact()` is what guards API 502 details and `events` rows (plex-safety rule 9), so it
-        must be at least as strong as the log view's own redaction."""
-        from shortlist.engine.clients.http_retry import redact
-
+    def test_every_known_credential_shape_is_stripped(self, secret: str, text: str):
         out = redact(text)
         assert secret not in out
         assert "REDACTED" in out
+
+    def test_the_line_still_reads_sensibly_afterwards(self):
+        """The secret is replaced, not the context."""
+        raw = "GET https://plex.tv/api/users?X-Plex-Token=abc123SECRET&foo=1 -> 200"
+        assert redact(raw) == "GET https://plex.tv/api/users?X-Plex-Token=REDACTED&foo=1 -> 200"
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "ConnectTimeout: pms unreachable",
+            "moviefan42: promotion skipped, a share filter was refused for account 12345",
+            "no item with rating_key=123",
+            "monkey: banana",
+        ],
+    )
+    def test_ordinary_text_is_left_alone(self, text: str):
+        assert redact(text) == text
+
+    def test_an_exception_is_described_with_its_type_and_masked_text(self):
+        error = RuntimeError("GET /x?X-Plex-Token=abc123SECRET failed")
+        assert http_retry.describe_error(error) == "RuntimeError: GET /x?X-Plex-Token=REDACTED failed"
 
 
 class TestErrorText:

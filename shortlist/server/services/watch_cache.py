@@ -3,9 +3,6 @@
 The watched set drives every recommendation and the dashboard's hit rate. Every sync and every run reads each
 library in full (issue #108); the cache lets the pages that show the set answer without asking Plex.
 
-`sync_section` also has an incremental mode (top up from a cursor, delete nothing) for `force_full=False`. No
-production caller asks for it. The PMS ignores a `lastViewedAt>=` filter, so such a read is cut off client-side.
-
 **Un-watching.** Only a complete read deletes, and only when it PROVES it covered the whole library
 (`WatchedRead.covers_window`): a truncated walk looks identical to one that finished. Two more limits:
 
@@ -21,33 +18,17 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 
 from loguru import logger
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from shortlist.engine.clients.plex_pms import FUTURE_WATCH_TOLERANCE
+from shortlist.engine.clients.plex_pms import FUTURE_WATCH_TOLERANCE, UNDATED, WatchedRead, is_undated
 from shortlist.engine.models import MediaType, UserProfile, WatchedItem
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import WatchedTitle, WatchSyncState, utcnow
-from shortlist.server.services.delivery_snapshots import utc
 from shortlist.server.services.on_server import OnServer
-
-#: What the reader dates a row it can find no watch date for — a show marked watched rather than
-#: played carries no `lastViewedAt`, and when its episodes cannot date it either this is the honest
-#: answer. A real and common value, so it is compared against, never treated as corrupt.
-_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
-
-#: How far BEHIND the newest thing seen the cursor is left.
-#:
-#: A page walk takes time, and Plex stamps `lastViewedAt` from its own clock, not ours. Resuming from
-#: exactly the newest timestamp would skip anything written during the walk, or a second late by a
-#: clock a few seconds ahead. Re-reading a small overlap is free — the upsert is keyed on rating_key,
-#: so re-seeing a title is a no-op — and skipping a watch is not.
-CURSOR_OVERLAP = timedelta(minutes=5)
-
-#: In incremental mode, how old the last full read may be before the next one is full again.
-DEFAULT_FULL_EVERY = timedelta(days=7)
 
 
 @dataclass
@@ -55,7 +36,6 @@ class SyncOutcome:
     """What one section's sync actually cost, for the run log."""
 
     section_key: str
-    full: bool
     fetched: int
     total: int
 
@@ -63,9 +43,8 @@ class SyncOutcome:
 class WatchCache:
     """Reads the PMS into `watched_titles`, and answers "what has this person watched?" from it."""
 
-    def __init__(self, sessions, *, full_every: timedelta = DEFAULT_FULL_EVERY):
+    def __init__(self, sessions):
         self._sessions = sessions
-        self._full_every = full_every
 
     # -- reading ------------------------------------------------------------------------
 
@@ -87,30 +66,6 @@ class WatchCache:
 
     # -- writing ------------------------------------------------------------------------
 
-    def needs_full(self, session: Session, user_id: int, section_key: str, *, now: datetime | None = None) -> bool:
-        """Should this (person, library) be read in FULL rather than incrementally?
-
-        True whenever there is nothing to be incremental against — no state, no cursor, no record of
-        a completed full read — and whenever the last full read is older than `full_every`. Never a
-        guess: "I don't know where to resume" always means a complete read.
-
-        Note it does NOT test the row count. Zero cached titles is a perfectly good answer for
-        someone who has watched nothing in that library, and treating it as "the cache is broken"
-        would read that library in full every single night for ever.
-        """
-        now = now or utcnow()
-        state = _state(session, user_id, section_key)
-        if state is None or state.cursor_viewed_at is None or state.last_full_at is None:
-            return True
-        return utc(state.last_full_at) <= now - self._full_every
-
-    def force_full_next_time(self, session: Session, user_id: int, section_key: str) -> None:
-        """Drop the cursor, so an incremental pass reads this (person, library) in full next time."""
-        state = _state(session, user_id, section_key)
-        if state is not None:
-            state.cursor_viewed_at = None
-            session.flush()
-
     def sync_section(
         self,
         session: Session,
@@ -118,19 +73,15 @@ class WatchCache:
         user_id: int,
         section_key: str,
         media_type: MediaType,
-        read,
+        read: Callable[[], WatchedRead | list[WatchedItem]],
         *,
         library: str = "",
-        force_full: bool = False,
         reconcile: bool = False,
         repair_dates=None,
         on_server: OnServer | None = None,
         now: datetime | None = None,
     ) -> SyncOutcome:
-        """Bring one (person, library) up to date. `read(since)` performs the PMS call.
-
-        The cursor is advanced only after `read` returns — a read that raises leaves the cursor
-        exactly where it was, so the next attempt re-covers the same ground rather than skipping it.
+        """Bring one (person, library) up to date. `read()` performs the PMS call, a read of the whole library.
 
         `read` may return a `WatchedRead` (what the PMS client gives back) or a bare list of items.
         A bare list carries no coverage claim, so it never deletes — see `_read_items`.
@@ -139,12 +90,8 @@ class WatchCache:
             library: The library's display name, for the watched page to group and filter on. Blank
                 from a caller that doesn't know it, which never CLEARS a name already on record —
                 see `_upsert`.
-            force_full: Read the whole library rather than resuming from the cursor. Every sync sets
-                this (issue #108); it says nothing about whether anything may be DELETED.
-            reconcile: May this pass drop cached titles the read did not return? Separate from
-                `force_full` because reading completely and deleting are different risks; the sync
-                sets both, `prefill_history` sets both, and the guards on the replace branch below
-                are what make deleting at that cadence safe.
+            reconcile: May this pass drop cached titles the read did not return? The guards on the
+                replace branch below are what make deleting at sync cadence safe.
             repair_dates: ``f(show_keys) -> {rating_key: datetime}`` — the real watch date for shows
                 Plex re-counted without re-dating (see `_shows_plex_recounted_but_did_not_redate`).
                 Optional: without it those shows keep their stale date, which is what happened before
@@ -155,11 +102,9 @@ class WatchCache:
                 still on the server, or a trailer play (see `_unwatched`). Without it nothing is deleted.
         """
         now = now or utcnow()
-        full = force_full or self.needs_full(session, user_id, section_key, now=now)
         state = _state(session, user_id, section_key)
-        since = None if full else utc(state.cursor_viewed_at) if state else None
 
-        items, covers_window = _read_items(read(since))
+        items, covers_window = _read_items(read())
         # Loaded once, after the HTTP read: a query per title would hold the cache's write lock for as many
         # round trips as the library has watched titles. Kept in step with every insert and delete below.
         rows = _section_rows(session, user_id, section_key)
@@ -184,7 +129,7 @@ class WatchCache:
         #   that would drop half a library, is the same shape as plex-safety rule 4's second read
         #   before an orphan delete. A server lying CONSISTENTLY still defeats it; a transient short
         #   answer, which is the realistic failure, does not.
-        replace = full and reconcile and covers_window
+        replace = reconcile and covers_window
         refused_by_confirm = False
         if replace:
             candidates = _unreturned(rows, items)
@@ -208,8 +153,7 @@ class WatchCache:
             # TRANSFERRED rows are exempt (`source_viewed_at IS NOT NULL`). They did not come from
             # this read and Plex may not know them at all: a watch-history transfer that did not
             # scrobble leaves rows the PMS has never heard of, so a blind replace deletes the entire
-            # transfer on the first sync — and `needs_full` is True for a brand-new watching account,
-            # so that is the FIRST sync, every time.
+            # transfer on the first sync.
             if on_server is None:
                 logger.warning(
                     "watch cache: {} section {}: could not tell which titles are still on the server, so {} "
@@ -222,7 +166,7 @@ class WatchCache:
                 _delete(session, deletable, user.username, section_key)
                 for row in deletable:
                     del rows[row.rating_key]
-        elif full and reconcile and not refused_by_confirm:
+        elif reconcile and not refused_by_confirm:
             # Only for genuine unproven coverage. `_confirm_shrink` has already said its piece, and
             # adding this line after it sent the operator hunting a `totalSize` problem that isn't
             # there — the read DID prove coverage; a second read disagreed with it.
@@ -232,48 +176,32 @@ class WatchCache:
                 user.username,
                 section_key,
             )
-        elif since is not None:
-            # An incremental read cannot tell an un-watch from a title it never reached, so it tops up and
-            # deletes nothing. The complete read reconciles.
-            logger.debug(
-                "watch cache: {} section {}: incremental read, topping up without deleting",
-                user.username,
-                section_key,
-            )
 
         for item in items:
             _upsert(session, user_id, section_key, media_type, item, library, rows=rows)
         session.flush()
 
         total = len(rows)
-        newest = max((item.watched_at for item in items if item.watched_at), default=None)
         if state is None:
             state = WatchSyncState(user_id=user_id, section_key=section_key)
             session.add(state)
-        # Only a PROVEN complete read stamps `last_full_at` — `needs_full` asks "was this library read
-        # end to end?", and an unproven walk cannot answer yes. Not gated on `reconcile`: this records
-        # the READ, not the deletion.
-        if full and covers_window:
+        # Only a PROVEN complete read stamps `last_full_at`. Not gated on `reconcile`: this records the
+        # READ, not the deletion.
+        if covers_window:
             state.last_full_at = now
-            # A full read that returned nothing still establishes a cursor — otherwise a person with
-            # an empty library would be read in full for ever.
-            state.cursor_viewed_at = (utc(newest) if newest else now) - CURSOR_OVERLAP
         else:
             state.last_incremental_at = now
-            if newest is not None:
-                state.cursor_viewed_at = utc(newest) - CURSOR_OVERLAP
         state.item_count = total
         session.flush()
 
         logger.debug(
-            "watch cache: {} section {} {} -> {} fetched, {} cached",
+            "watch cache: {} section {} -> {} fetched, {} cached",
             user.username,
             section_key,
-            "FULL" if full else "incremental",
             len(items),
             total,
         )
-        return SyncOutcome(section_key=section_key, full=full, fetched=len(items), total=total)
+        return SyncOutcome(section_key=section_key, fetched=len(items), total=total)
 
     def forget_dead_sections(
         self,
@@ -292,9 +220,7 @@ class WatchCache:
         expected on every sync for every library a person doesn't have, and their history for it is
         still true — so it is deliberately left alone. Only libraries gone SERVER-wide are swept.
 
-        The cursor goes with the titles: dropping rows but keeping `WatchSyncState` would leave
-        `needs_full` answering False against an empty cache, so a section that came back would stay
-        thin until its next scheduled full read instead of self-healing on the very next sync.
+        The `WatchSyncState` goes with the titles, so nothing still claims the library was read.
 
         A watch is dropped with its library only when its title is a real item in a library this person
         can read, since the normal sync reads that copy. A row with a ``source_viewed_at`` is copied watch
@@ -378,7 +304,7 @@ def _confirm_shrink(
     against a PMS that just answered short, and that is evidence against the first answer.
     """
     try:
-        second, second_covers = _read_items(read(None))
+        second, second_covers = _read_items(read())
     except Exception as e:
         logger.warning(
             "watch cache: {} section {} — the read returned {} of {} cached titles and the confirming "
@@ -418,7 +344,7 @@ def _confirm_shrink(
 
 
 def _read_items(result) -> tuple[list[WatchedItem], bool]:
-    """Normalise what `read(since)` handed back into (items, covers_window).
+    """Normalise what `read()` handed back into (items, covers_window).
 
     A bare list is treated as NOT covering its window. That is the safe default and it is the honest
     one: a caller that returns a plain list has made no claim about how much of the window it read,
@@ -518,7 +444,7 @@ def _shows_plex_recounted_but_did_not_redate(rows: Mapping[int, WatchedTitle], i
         # true every pass and a transferred account's marked-watched shows were silently never
         # repaired. `_to_item` still prefers `source_viewed_at`, so the transfer's true date keeps
         # winning everywhere it should.
-        cached_date = utc(row.viewed_at)
+        cached_date = as_utc(row.viewed_at)
         if cached_date is None or item.watched_at > cached_date:
             continue  # Plex moved the date too, so they PLAYED it and Plex is already right
         stale.add(row.rating_key)
@@ -656,13 +582,13 @@ def _upsert(
     # believing such stamps (#162), and keeping it would pin that title as the newest watch for ever.
     # A first insert still records whatever it has, epoch included — it is all that is known.
     incoming = item.watched_at or utcnow()
-    cached = utc(row.viewed_at)
+    cached = as_utc(row.viewed_at)
     keep_cached = (
         cached is not None
         and incoming < cached
         and cached <= utcnow() + FUTURE_WATCH_TOLERANCE
         and (
-            incoming <= _EPOCH
+            is_undated(incoming)
             or (
                 media_type is MediaType.SHOW
                 and previous_leaf_count is not None
@@ -682,7 +608,7 @@ def _to_item(row: WatchedTitle) -> WatchedItem:
         media_type=MediaType(row.media_type),
         # The true date, not the scrobble date — same reason `watched_set` orders on it. Everything
         # downstream (recency windows, "because you recently watched X") reads this field.
-        watched_at=utc(row.source_viewed_at) or utc(row.viewed_at) or _EPOCH,
+        watched_at=as_utc(row.source_viewed_at) or as_utc(row.viewed_at) or UNDATED,
         tmdb_id=row.tmdb_id,
         year=row.year,
         # The negative fallback key is ours, not Plex's — hand back None rather than a rating key

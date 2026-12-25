@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from loguru import logger
@@ -19,6 +20,8 @@ from sqlalchemy.orm import Session, defer
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE
 from shortlist.engine.placeholders import refusal
+from shortlist.engine.timestamps import as_utc
+from shortlist.server.api.offload import MAX_SEARCH_CHARS
 from shortlist.server.api.serializers import UserOut, UserPickOut, pick_dict, user_dict
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
@@ -45,7 +48,6 @@ from shortlist.server.prefs import blocked_entries
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import jobs, report_service
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.delivery_snapshots import utc
 from shortlist.server.services.history_mix import NotFoundError, row_history_mix
 from shortlist.server.settings_store import SettingsStore
 
@@ -564,14 +566,16 @@ def unblock_seed(user_id: int, tmdb_id: int, request: Request) -> dict:
 
 
 @router.get("/search/titles", response_model=list[TitleMatchOut])
-async def search_titles(request: Request, q: str, media_type: str = "movie") -> list[dict]:
+async def search_titles(
+    request: Request,
+    q: str = Query(..., max_length=MAX_SEARCH_CHARS),
+    media_type: Literal["movie", "show"] = "movie",
+) -> list[dict]:
     """Look a title up on TMDB, for the "block a seed" picker.
 
     Owner only. Returns at most one match per query, TMDB's best guess, since the caller only needs a
     tmdb_id.
     """
-    if media_type not in ("movie", "show"):
-        raise HTTPException(status_code=422, detail="media_type must be 'movie' or 'show'")
     query = q.strip()
     if not query:
         return []
@@ -649,7 +653,7 @@ def user_outcomes(user_id: int, request: Request) -> list[dict]:
         # reversed it sorted to the very top: an untimestamped row from any era announced as the most
         # recent thing they watched.
         floor = datetime.min.replace(tzinfo=UTC)
-        mine.sort(key=lambda kv: utc(kv[1]["watched_at"] or kv[1]["finished_at"] or floor), reverse=True)
+        mine.sort(key=lambda kv: as_utc(kv[1]["watched_at"] or kv[1]["finished_at"] or floor), reverse=True)
         return [
             {
                 "tmdb_id": key[1],

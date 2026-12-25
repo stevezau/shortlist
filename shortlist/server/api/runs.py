@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
@@ -574,7 +574,7 @@ async def get_run_log(
     run_id: int,
     request: Request,
     after_seq: int | None = None,
-    format: str = "json",
+    format: Literal["json", "text"] = "json",
 ) -> list[dict] | PlainTextResponse:
     """The run's activity log: per-person stages, then the server-wide phases after them.
 

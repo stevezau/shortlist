@@ -14,7 +14,9 @@ from sqlalchemy.orm import Session
 from shortlist.engine.models import MediaType, MissingTitle, RequestConfig
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.requests import STANDING_REFUSALS, Refusal
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import Collection, RequestCandidate, User
+from shortlist.server.net_guard import without_url_credentials
 from shortlist.server.services.audit import add_audit
 
 MAX_ASSISTANT_REQUESTS = 25
@@ -125,7 +127,7 @@ def target_snapshot(cfg: RequestConfig, media_type: str) -> dict:
         target = cfg.overseerr
         return {
             "service": "overseerr",
-            "destination": service_destination(target.url) if target else "",
+            "destination": app_destination(target.url) if target else "",
             "configured": target is not None,
             "request_as_user_id": target.request_as_user_id if target else 0,
             **_show_scope(cfg, media_type),
@@ -133,7 +135,7 @@ def target_snapshot(cfg: RequestConfig, media_type: str) -> dict:
     target = cfg.radarr if media_type == "movie" else cfg.sonarr
     return {
         "service": "radarr" if media_type == "movie" else "sonarr",
-        "destination": service_destination(target.url) if target else "",
+        "destination": app_destination(target.url) if target else "",
         "configured": target is not None,
         "quality_profile_id": target.quality_profile_id if target else None,
         "root_folder": target.root_folder if target else None,
@@ -163,6 +165,17 @@ def service_destination(url: str) -> str:
     ):
         raise ValueError("Request destinations must be configured as credential-free HTTP service URLs.")
     return url.rstrip("/")
+
+
+def app_destination(url: str) -> str:
+    """What a send to a Sonarr, Radarr or Overseerr address is recorded as: the address without any password.
+
+    The send itself uses the address as configured, login included (rule 9 keeps it out of the record).
+
+    Raises:
+        ValueError: not an HTTP address, or one with a query or fragment.
+    """
+    return service_destination(without_url_credentials(url))
 
 
 def candidate_resources(session: Session, rows: list[RequestCandidate]) -> dict:
@@ -498,18 +511,17 @@ def recently_refused_requests(session: Session) -> dict[tuple[int, str], Refusal
     out auto-send until a week has passed, and stay in the inbox for the owner to send by hand.
     """
     from shortlist.server.assistant.operation_models import AssistantRequestDispatch
-    from shortlist.server.services.delivery_snapshots import utc
 
     cutoff = datetime.now(UTC) - REFUSAL_HOLD
     claims = session.scalars(
         select(AssistantRequestDispatch)
-        # A day of slack in SQL covers a stored time with no zone; `utc()` below makes the exact cut.
+        # A day of slack in SQL covers a stored time with no zone; `as_utc()` below makes the exact cut.
         .where(AssistantRequestDispatch.finished_at >= cutoff - timedelta(days=1))
         .order_by(AssistantRequestDispatch.finished_at)
     )
     latest: dict[tuple[int, str], AssistantRequestDispatch] = {}
     for claim in claims:
-        if utc(claim.finished_at) >= cutoff:
+        if as_utc(claim.finished_at) >= cutoff:
             title = claim.request_body["title"]
             latest[(title["tmdb_id"], title["media_type"])] = claim
     return {

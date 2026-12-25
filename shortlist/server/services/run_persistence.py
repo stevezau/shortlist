@@ -25,6 +25,7 @@ from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.delivery import FREED_NAME_HELPER_KEY
 from shortlist.engine.models import SHARED_SLUG_PREFIX, RunReport
 from shortlist.engine.requests import QUEUE_REASON_PREFIXES
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import (
     Collection,
     CollectionAudience,
@@ -51,7 +52,6 @@ from shortlist.server.services.delivery_snapshots import (
     record_delivery_boundaries,
     record_snapshots,
 )
-from shortlist.server.services.delivery_snapshots import utc as _as_utc
 from shortlist.server.services.plex_reachability import log_failure
 from shortlist.server.services.watch_events import (
     RowMembership,
@@ -392,7 +392,7 @@ def _apply_outcomes(session: Session, user: User, desired: dict[tuple[int, str],
             before = (pick.watched_at, pick.finished_at, pick.max_percent)
             eligible = (
                 out.watched_at is not None
-                and _as_utc(pick.created_at) <= out.watched_at
+                and as_utc(pick.created_at) <= out.watched_at
                 and (not out.slugs or pick.collection_slug in out.slugs)
             )
             if eligible and pick.watched_at is None:
@@ -401,7 +401,7 @@ def _apply_outcomes(session: Session, user: User, desired: dict[tuple[int, str],
             # one — a series finished months after the row dropped it still finished.
             if out.finished_at is not None and pick.finished_at is None and (eligible or pick.watched_at is not None):
                 # Never before this row's own credit.
-                pick.finished_at = max(out.finished_at, _as_utc(pick.watched_at or out.finished_at))
+                pick.finished_at = max(out.finished_at, as_utc(pick.watched_at or out.finished_at))
             # Progress is monotonic and applies to any row of the title, credited or not: retention
             # deletes old sessions, so the maximum a session can report SHRINKS over time, and a fresh
             # short session must never overwrite a real earlier one.
@@ -512,7 +512,7 @@ def _apply_shared(
             row.watched_at = out.watched_at
         # Only onto a credited watch, and never before its own credit.
         if out.finished_at is not None and row.finished_at is None and row.watched_at is not None:
-            row.finished_at = max(out.finished_at, _as_utc(row.watched_at))
+            row.finished_at = max(out.finished_at, as_utc(row.watched_at))
         # Monotonic, same as `picks.max_percent`: retention deletes old sessions, so the maximum a
         # session can report shrinks over time and a fresh short one must not overwrite a real
         # earlier one.
@@ -808,7 +808,7 @@ def reconcile_watched(
                 if item.tmdb_id is None:
                     continue
                 key = (item.tmdb_id, str(item.media_type))
-                when = _as_utc(item.watched_at)
+                when = as_utc(item.watched_at)
                 if key not in latest_watch or when > latest_watch[key]:
                     latest_watch[key] = when
                 if item.is_finished:
@@ -1658,6 +1658,8 @@ def _emit_request_events(session: Session, run_id: int, report, waiting: int = 0
             _add_event(session, "requests.incomplete_config", "warning", run_id, dry_run=report.dry_run, detail=msg)
     if report.requests is not None and report.requests.ratings_rate_limited:
         _add_event(session, "requests.rate_limited", "warning", run_id, dry_run=report.dry_run)
+    if report.requests is not None and report.requests.ratings_unavailable:
+        _add_event(session, "requests.ratings_unavailable", "warning", run_id, dry_run=report.dry_run)
     # A run that asked for nothing still emits an event: otherwise "Shortlist has sent Radarr nothing
     # for five days" leaves no trace in the app beyond one INFO line in the
     # container log. Record the shape of the zero: how many titles cleared the base floors, how many
@@ -1691,6 +1693,7 @@ def _emit_request_events(session: Session, run_id: int, report, waiting: int = 0
             users=population,
             demand_floor=report.requests.demand_floor,
             demand_unreachable=unreachable,
+            ratings_unavailable=report.requests.ratings_unavailable,
         )
     # Written when the pass queued OR sent anything. `outcomes` holds only what was asked of an Arr, so
     # gating on it alone left a night that queued 51 titles for approval with no audit record at all.
@@ -1886,6 +1889,7 @@ def _finalize_run(
         "requests_pool": report.requests.pool_size if report.requests else 0,
         "requests_examined": report.requests.examined if report.requests else 0,
         "requests_lookups": report.requests.lookups_spent if report.requests else 0,
+        "requests_ratings_unavailable": bool(report.requests and report.requests.ratings_unavailable),
         "llm_tokens": sum(u.llm_tokens for u in report.users),
         # The output share of that total, which the provider bills at a higher rate. Absent on runs
         # recorded before it was measured — the UI then shows the total alone.

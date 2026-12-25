@@ -680,6 +680,8 @@ export interface RunStats {
   requests_examined?: number;
   /** Live rating-API calls that cost quota; cached ratings are free and not counted. */
   requests_lookups?: number;
+  /** MDBList stopped answering, so titles it had not already rated were not requested. */
+  requests_ratings_unavailable?: boolean;
   /** Titles the pass held back instead of auto-sending. Includes ones already requested or already
    *  in the library, which wait nowhere; `requests_waiting` is the inbox count. */
   requests_queued?: number;
@@ -869,12 +871,17 @@ export interface TraceSeedQuery {
   total: number;
 }
 
+/** What a cold-start row is drawn from, instead of searching. */
+export type ColdOrigin = "popular" | "season" | "theme";
+
 /** One candidate source's contribution in a gather. */
 export interface TraceSource {
   source: string;
   status: "ok" | "failed";
   contributed: number;
   detail: string;
+  /** `cold_start` only: what the cold rows were drawn from. Absent on runs that predate it. */
+  drawn_from?: ColdOrigin[];
   /** Per-seed query sample (seeded TMDB/Trakt sources only; empty for discover/llm_web). */
   queries?: TraceSeedQuery[];
   /** Fate tally across this source's returned sample: {kept, already_watched, ...} counts. */
@@ -1001,6 +1008,8 @@ export interface TraceSelection {
   rewatches?: number;
   cooling?: number;
   rewatch_cooldown_days?: number;
+  /** `cold_start` only: what this row was drawn from. Absent on runs that predate it. */
+  drawn_from?: ColdOrigin[];
   unstarted_only?: boolean;
   /** `requests` rows only: every request of theirs the run looked at for this library, and what
    *  became of each. Nothing is searched for a requests row, so this is the whole story. */

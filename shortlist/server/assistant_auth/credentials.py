@@ -7,6 +7,8 @@ import hmac
 import secrets
 from datetime import UTC, datetime
 
+from shortlist.engine.timestamps import as_utc
+
 
 class SecretAlreadyTaken(RuntimeError):
     """A one-time credential body has already been delivered."""
@@ -53,11 +55,6 @@ class CredentialHasher:
     def matches(self, credential: str, digest: str) -> bool:
         """Compare a credential with a stored digest in constant time."""
         return hmac.compare_digest(self.digest(credential), digest)
-
-
-def as_utc(value: datetime) -> datetime:
-    """Interpret SQLite's naive timezone-aware columns as UTC."""
-    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def credential_is_active(

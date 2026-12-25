@@ -34,6 +34,7 @@ from shortlist.engine.models import EngineConfig, RequestConfig, RequestSources,
 from shortlist.engine.pipeline import run as engine_run
 from shortlist.engine.provider_calls import ProviderCallControls
 from shortlist.engine.requests import AcquisitionGuard
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import Collection, Run, RunUser, User
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services import jobs, notify, run_persistence
@@ -84,7 +85,7 @@ def missed_by_restart(session: Session, run: Run, now: datetime) -> tuple[list[i
     """
     if run.trigger != "schedule" or run.dry_run or run.started_at is None:
         return None
-    started = run.started_at if run.started_at.tzinfo else run.started_at.replace(tzinfo=UTC)
+    started = as_utc(run.started_at)
     if now - started > RESUME_WITHIN:
         return None
     stats = run.stats if isinstance(run.stats, dict) else {}
@@ -276,10 +277,8 @@ class RunService:
 
     # -- watch-cache orchestration (delegated to WatchSync) -------------------------------
 
-    def refresh_watched(
-        self, ctx: EngineContext, profile: UserProfile, *, force_full: bool = False, sweep_dead: bool = False
-    ) -> list:
-        return self._watch.refresh_watched(ctx, profile, force_full=force_full, sweep_dead=sweep_dead)
+    def refresh_watched(self, ctx: EngineContext, profile: UserProfile, *, sweep_dead: bool = False) -> list:
+        return self._watch.refresh_watched(ctx, profile, sweep_dead=sweep_dead)
 
     async def sync_watched(self) -> None:
         """Run a watch sweep owned by this service, even if its scheduler caller is cancelled."""

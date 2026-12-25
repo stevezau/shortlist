@@ -35,12 +35,12 @@ from shortlist.logging_config import normalize_level
 from shortlist.server.auth import API_TOKEN_KEY, API_TOKEN_PREFIX, require_owner
 from shortlist.server.db.models import Collection, RestrictionSnapshotRow, User, iso_utc
 from shortlist.server.safe_mode import force_dry_run
-from shortlist.server.scheduler import rebuild_schedule
+from shortlist.server.scheduler import next_run, rebuild_schedule
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import jobs, log_reader
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.connection_choices import read_libraries, read_library_anchor_choices
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import UNINSTALLED_AT_KEY, SettingsStore
 
 _TOKEN_CREATED_KEY = "api.token_created_at"
 
@@ -108,7 +108,8 @@ async def api_token_status(request: Request) -> dict:
     """
     with request.app.state.sessions() as session:
         store = SettingsStore(session, request.app.state.secrets)
-        token = store.get(API_TOKEN_KEY)
+        # One this secret.key cannot read no longer works, so the card offers a new one.
+        token = store.readable_secret(API_TOKEN_KEY)
         return {
             "enabled": bool(token),
             "created_at": store.get(_TOKEN_CREATED_KEY) or None,
@@ -190,8 +191,17 @@ class LogsOut(PassthroughModel):
     file: str | None  # None when there is no log file yet
 
 
+#: Longer than the name searches: people paste part of an error line in.
+_MAX_LOG_SEARCH = 1000
+
+
 @_authed.get("/logs", response_model=LogsOut)
-async def logs(request: Request, level: str = "DEBUG", q: str = "", limit: int = 1000) -> dict:
+async def logs(
+    request: Request,
+    level: str = "DEBUG",
+    q: str = Query("", max_length=_MAX_LOG_SEARCH),
+    limit: int = Query(1000, ge=1, le=5000),
+) -> dict:
     """The rotating log file, parsed and filtered, so a problem can be diagnosed without `docker logs`.
 
     Every line is redacted before it leaves the server.
@@ -202,7 +212,7 @@ async def logs(request: Request, level: str = "DEBUG", q: str = "", limit: int =
             request.app.state.config_dir,
             level=normalize_level(level),
             query=q,
-            limit=max(1, min(limit, 5000)),
+            limit=limit,
         ),
     )
 
@@ -324,7 +334,7 @@ async def owned_collections_audit(request: Request) -> dict:
     # Per-person rows share one label per user, so orphaning is user-level. Shared collections are 1:1 with their
     # slug (rule 10).
     from shortlist.engine.clients.plex_pms import PlexClient
-    from shortlist.engine.delivery import strip_marker
+    from shortlist.engine.marker import strip_marker
     from shortlist.engine.models import SHARED_LABEL_PREFIX
 
     state = request.app.state
@@ -531,6 +541,7 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
         if not body.dry_run:
             for row in enabled_rows:
                 row.enabled = False
+            SettingsStore(session).set(UNINSTALLED_AT_KEY, datetime.now(UTC).isoformat())
             session.commit()
     if not body.dry_run:
         rebuild_schedule(request.app)
@@ -538,7 +549,7 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
 
     def do_uninstall() -> tuple[dict, list[dict], Exception | None]:
         from shortlist.engine import filter_flush
-        from shortlist.engine.delivery import has_marker, marker_account
+        from shortlist.engine.marker import has_marker, marker_account
         from shortlist.engine.models import SHARED_LABEL_PREFIX, FilterSnapshot, RunReport, UserProfile, UserType
         from shortlist.engine.privacy import (
             RESTRICTED_FILTER_FIELDS,
@@ -867,10 +878,7 @@ async def create_backup(request: Request) -> dict:
     from shortlist.server.services.backup import take_backup
 
     state = request.app.state
-    max_keep = _backup_limit(state)
-    path = await asyncio.get_running_loop().run_in_executor(
-        None, lambda: take_backup(state.config_dir, label="manual", max_keep=max_keep)
-    )
+    path = await asyncio.get_running_loop().run_in_executor(None, lambda: take_backup(state.config_dir, label="manual"))
     if path is None:
         raise HTTPException(status_code=500, detail="backup failed")
     return {"name": path.name, "size_bytes": path.stat().st_size}
@@ -903,13 +911,16 @@ async def restore_backup_endpoint(
     # let the shutdown checkpoint write the old database back over the restored one. backups.apply_pending_restore
     # swaps it in at boot, takes the pre-restore copy there, and audits it in the restored database. The shared-
     # exclude prune is the only un-hiding path Shortlist has (rule 10).
-    from shortlist.server.services.backup import request_restore
+    from shortlist.server.services.backup import BackupFromNewerVersion, request_restore
 
     state = request.app.state
-    max_keep = _backup_limit(state)
-    ok = await asyncio.get_running_loop().run_in_executor(
-        None, lambda: request_restore(state.config_dir, body.name, max_keep=max_keep)
-    )
+    try:
+        ok = await asyncio.get_running_loop().run_in_executor(None, request_restore, state.config_dir, body.name)
+    except BackupFromNewerVersion:
+        raise HTTPException(
+            status_code=409,
+            detail="This backup was made by a newer Shortlist. Update Shortlist, then restore it.",
+        ) from None
     if not ok:
         raise HTTPException(status_code=404, detail="backup not found")
     with state.sessions() as session:
@@ -963,15 +974,6 @@ async def cancel_restore_endpoint(request: Request, auth: Annotated[dict, Depend
             )
             session.commit()
     return {"pending": None}
-
-
-def _backup_limit(state) -> int:
-    """The owner's backup limit, as the scheduled backup reads it, for the rotation a backup or restore triggers."""
-    from shortlist.server.services.backup import DEFAULT_MAX_BACKUPS
-
-    with state.sessions() as session:
-        keep = SettingsStore(session).get("backup.max_keep")
-    return keep if isinstance(keep, int) and 1 <= keep <= 100 else DEFAULT_MAX_BACKUPS
 
 
 #: A job's whole lifecycle: queued -> running -> done | failed, plus the boot recovery that puts a
@@ -1092,14 +1094,6 @@ async def jobs_catalog(request: Request) -> list[dict]:
     from shortlist.server.db.models import Job
     from shortlist.server.services.jobs import CATALOG
 
-    scheduler = getattr(request.app.state, "scheduler", None)
-
-    def next_run(job_id: str | None) -> str | None:
-        if not (scheduler and job_id):
-            return None
-        scheduled = scheduler.get_job(job_id)
-        return iso_utc(scheduled.next_run_time) if scheduled and scheduled.next_run_time else None
-
     with request.app.state.sessions() as session:
         # One grouped scan for the counts, rather than a query per kind per status.
         tallies: dict[tuple[str, str], int] = {
@@ -1131,7 +1125,7 @@ async def jobs_catalog(request: Request) -> list[dict]:
                     # schedulable job rather than each being wired by hand — which is how privacy sync
                     # and the drift check ended up with no way to set a schedule at all.
                     "schedule_setting": entry.schedule_setting or "",
-                    "next_run": next_run(entry.schedule_job_id),
+                    "next_run": next_run(request.app, entry.schedule_job_id),
                     "last": _job_dict(last) if last else None,
                     "total": sum(counts.values()),
                     "queued": counts.get("queued", 0),

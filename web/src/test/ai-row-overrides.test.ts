@@ -1,39 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { rowOverrides } from "@/lib/collections";
-import type { Collection } from "@/lib/types";
-
-/** Only what `rowOverrides` reads; every other field of a row is irrelevant to its badges. */
-function row(patch: Partial<Collection> = {}): Collection {
-  return {
-    candidate_sources: [],
-    library_keys: [],
-    watched_pct: null,
-    rewatch: false,
-    unstarted_only: false,
-    refresh_days: null,
-    recency: null,
-    max_seeds: null,
-    recent_count: null,
-    ai_instructions: { mode: "default", text: "" },
-    max_runtime: null,
-    min_year: null,
-    max_year: null,
-    min_rating: null,
-    cold_start: null,
-    seed_window: 1,
-    show_days: [],
-    placement: "both",
-    placement_friends: "both",
-    pin_top: false,
-    hub_anchor: {},
-    seasons: [],
-    theme_id: null,
-    ai_paused: false,
-    ai_tokens: 0,
-    ...patch,
-  } as unknown as Collection;
-}
+import { fullCollection as row } from "@/test/collection-builders";
 
 describe("rowOverrides on an AI row", () => {
   const own = { mode: "own", text: "Only films before 2000." } as const;

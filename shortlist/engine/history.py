@@ -3,8 +3,7 @@
 ``ShareTokenWatchSource`` is the one source. plex.tv mints a per-user server token for every shared
 invite; passed to the PMS it reads the library with that user's own ``viewCount``/``viewedLeafCount``
 — so a mark-as-watched (which the playback-history API never returns, issue #12) is seen, and no PMS
-database mount is needed. It supersedes the old Tautulli / Plex-history-API sources, which saw only
-playback sessions and capped at ~200 rows.
+database mount is needed.
 """
 
 from __future__ import annotations
@@ -12,20 +11,26 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
-from typing import Protocol, overload
+from datetime import datetime
+from typing import Protocol
 
 from loguru import logger
 from plexapi.library import LibrarySection
 
 from shortlist.engine.clients.plex_pms import (
     FUTURE_WATCH_TOLERANCE,
+    UNDATED,
     PlexClient,
     SectionNotShared,
     WatchedRead,
+    section_kind,
 )
 from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.models import MediaType, Seed, UserProfile, UserType, WatchedItem, is_human_rating
+from shortlist.engine.timestamps import as_utc
+
+#: A Plex rating (0..10) at or above this marks a favourite: four stars or more.
+FAVOURITE_RATING = 8.0
 
 # Seed weight halves every ~6 weeks since the watch: a title seen today weighs ~2x one from 6 weeks
 # ago, ~4x one from 3 months ago. Long enough that a season finished last month still seeds strongly,
@@ -45,7 +50,7 @@ class NoWatchToken(RuntimeError):
 class HistorySource(Protocol):
     """What a run and the server's watch sync ask of a source of watched titles."""
 
-    def fetch(self, user: UserProfile, *, min_completion: float) -> list[WatchedItem]: ...
+    def fetch(self, user: UserProfile) -> list[WatchedItem]: ...
 
     def fetch_section(
         self, user: UserProfile, section: LibrarySection, media_type: MediaType, *, since: datetime | None = None
@@ -61,8 +66,8 @@ class ShareTokenWatchSource:
 
     plex.tv mints a per-user server ``accessToken`` for every shared invite; passed to the PMS it
     reads the library AS that user — with their ``viewCount``/``viewedLeafCount``, which INCLUDE a
-    mark-as-watched. The playback-history API never returns a mark (issue #12) and capped at ~200
-    rows; this returns everything, marks and all, in one read per library, with no PMS database mount.
+    mark-as-watched. The playback-history API never returns a mark (issue #12); this returns everything,
+    marks and all, in one read per library.
 
     Token per user (rule 9 — a live per-user credential, kept in memory for the run, never logged):
       * OWNER  — the owner is not shared to their own server, so read with the admin token.
@@ -96,26 +101,26 @@ class ShareTokenWatchSource:
     def server_token_for(self, user: UserProfile) -> str | None:
         """The server token to read this user's watched state with, or None if none can be obtained.
 
-        Public because the watching-account transfer needs exactly this and must not reimplement it:
-        the three cases below are the whole reason a shared account can be a transfer SOURCE at all,
-        and a second copy of them would be a second place to get the owner/shared/managed split
-        wrong. See `plex-safety` rule 9 — the token is live and per-user, never logged.
+        The one place the owner/shared/managed split is made (see the class docstring); the watching-account
+        transfer and the privacy checks read Plex as an account through it too. The token is live and
+        per-user: never logged (`plex-safety` rule 9).
         """
-        return self._token_for(user)
+        return self._lookup_token(user)[0]
 
-    def _token_for(self, user: UserProfile) -> str | None:
-        """The server token to read this user's watched state with, or None if none can be obtained."""
+    def _lookup_token(self, user: UserProfile) -> tuple[str | None, bool]:
+        """(`server_token_for`, whether there is none only because plex.tv did not answer)."""
         if user.user_type is UserType.OWNER:
-            return self._owner_token
+            return self._owner_token, False
         token = self._tokens().get(user.plex_account_id)
         if token is not None:
-            return token
+            return token, False
         # Not in the shared list: a managed Home profile with no invite of its own. Switch + exchange.
         try:
-            return self._plextv.home_user_server_token(user.plex_account_id)
+            return self._plextv.home_user_server_token(user.plex_account_id), False
         except Exception as e:
             logger.warning("{}: no server token available ({})", user.username, type(e).__name__)
-            return None
+            # PIN-protected, not a Home user, or given no access to this server: asking again changes nothing.
+            return None, not isinstance(e, PermissionError | LookupError)
 
     def episode_dates(self, user: UserProfile, section: LibrarySection, show_keys: set[int]) -> dict[int, datetime]:
         """When each of these shows was last watched, read from its episodes AS this user.
@@ -130,46 +135,35 @@ class ShareTokenWatchSource:
         Raises:
             NoWatchToken: no server token could be obtained for this user.
         """
-        token = self._token_for(user)
+        token = self.server_token_for(user)
         if token is None:
             raise NoWatchToken(f"no server token for {user.username}")
         return self._plex.newest_episode_dates(section.key, token, show_keys)
 
-    def fetch_section(
-        self,
-        user: UserProfile,
-        section: LibrarySection,
-        media_type: MediaType,
-        *,
-        since: datetime | None = None,
-    ) -> WatchedRead:
+    def fetch_section(self, user: UserProfile, section: LibrarySection, media_type: MediaType) -> WatchedRead:
         """One library's watched titles for this user — the unit the server's cache syncs.
 
-        Separate from `fetch` because the cache tracks a cursor PER (person, library): a single
-        section can legitimately be mid-way through a full re-read while its neighbour is already
-        incremental, and one cursor spanning both would have to take the older of the two for ever.
+        Separate from `fetch` because the cache records each (person, library) on its own.
 
         Raises rather than swallowing: the caller decides whether one unreadable library is fatal,
-        and for the cache it must be — advancing a cursor past a read that failed would silently
-        skip whatever it missed.
+        and for the cache it must be, since it deletes cached titles a read did not return.
 
-        That includes a missing token, which used to return `[]` here in flat contradiction of the
-        line above. The cache treats what a read returns as the truth for the window it covers and
-        deletes the rest, so "plex.tv would not mint a token just now" arriving as "they have watched
-        nothing" wiped a person's cached history and stamped the sync a success.
+        That includes a missing token: the cache treats what a complete read returns as the truth and
+        deletes the rest, so an empty list for "plex.tv would not mint a token just now" would wipe the
+        person's cached history and stamp the sync a success.
 
         Returns:
-            A `WatchedRead` — the titles PLUS whether the read provably covered its window. The
+            A `WatchedRead` — the titles PLUS whether the read provably saw the whole library. The
             cache deletes cached titles the read did not return, so it needs to know the difference
             between "not watched any more" and "we did not read that far".
 
         Raises:
             NoWatchToken: No server token could be obtained for this user.
         """
-        token = self._token_for(user)
+        token = self.server_token_for(user)
         if token is None:
             raise NoWatchToken(f"no server token for {user.username}")
-        read = self._plex.watched_titles(section.key, media_type, token, since=since)
+        read = self._plex.watched_titles(section.key, media_type, token)
         return self._note_unmatched(user, section, self._without_trailers(user, section, media_type, read))
 
     def _without_trailers(self, user: UserProfile, section, media_type: MediaType, read: WatchedRead) -> WatchedRead:
@@ -231,19 +225,20 @@ class ShareTokenWatchSource:
                 len(people),
             )
 
-    def fetch(self, user: UserProfile, *, min_completion: float) -> list[WatchedItem]:
+    def fetch(self, user: UserProfile) -> list[WatchedItem]:
         """Watched titles across every movie/show library, as this user. Always the complete read.
 
-        ``min_completion`` needs no reconstruction here: ``unwatched=0`` already excludes a
-        partially-watched movie (Plex counts a title watched only at ``viewCount>0``).
+        What counts as watched is Plex's own rule: a partly-watched movie is not. A read that could not
+        finish returns what it got and sets ``user.history_read_failed``.
         """
-        token = self._token_for(user)
+        token, user.history_read_failed = self._lookup_token(user)
         if token is None:
-            logger.warning("{}: treating them as having watched nothing", user.username)
+            if not user.history_read_failed:
+                logger.warning("{}: treating them as having watched nothing", user.username)
             return []
         items: list[WatchedItem] = []
         for section in self._plex.sections():
-            media_type = MediaType.MOVIE if section.type == "movie" else MediaType.SHOW
+            media_type = section_kind(section)
             try:
                 read = self._plex.watched_titles(section.key, media_type, token)
                 read = self._without_trailers(user, section, media_type, read)
@@ -254,13 +249,48 @@ class ShareTokenWatchSource:
                 # every library a person isn't given is expected to land here on every single read.
                 logger.debug("{}: section {} not shared — skipped", user.username, section.key)
             except Exception as e:
-                # One unreadable library degrades to "nothing watched there" (it may re-surface a title
-                # they've seen), never a failed run — the same fail-soft stance the old sources took.
+                # The rest is still returned: a history long enough to build from is used as it is.
+                user.history_read_failed = True
                 logger.warning(
                     "{}: watched read failed for section {} ({})", user.username, section.key, type(e).__name__
                 )
         logger.debug("{}: {} watched titles via share token", user.username, len(items))
         return items
+
+
+#: What makes two watches the same title: its media type and TMDB id, or for a watch no id is known for, its
+#: media type, title and year.
+WatchKey = tuple[MediaType, int] | tuple[MediaType, str, int | None]
+
+
+def group_watches(
+    history: list[WatchedItem], resolve_tmdb_id: Callable[[WatchedItem], int | None] | None = None
+) -> dict[WatchKey, list[WatchedItem]]:
+    """The watches of each title together, in the order each title first appears in ``history``.
+
+    The name alone does not identify a title (a film and its remake share it), and one title can carry two
+    names across libraries, so the TMDB id decides. A copy with no id joins the copy of the same title and
+    year that has one, else is resolved, else is grouped by title and year.
+
+    Args:
+        history: Watched titles, any order.
+        resolve_tmdb_id: Asked once per title and year that no copy gives an id for.
+    """
+    own_ids: dict[tuple[MediaType, str, int | None], int] = {}
+    for item in history:
+        if item.tmdb_id is not None:
+            own_ids.setdefault((item.media_type, item.title, item.year), item.tmdb_id)
+    resolved: dict[tuple[MediaType, str, int | None], int | None] = {}
+    groups: dict[WatchKey, list[WatchedItem]] = {}
+    for item in history:
+        name = (item.media_type, item.title, item.year)
+        tmdb_id = item.tmdb_id if item.tmdb_id is not None else own_ids.get(name)
+        if tmdb_id is None and resolve_tmdb_id is not None:
+            if name not in resolved:
+                resolved[name] = resolve_tmdb_id(item)
+            tmdb_id = resolved[name]
+        groups.setdefault(name if tmdb_id is None else (item.media_type, tmdb_id), []).append(item)
+    return groups
 
 
 def distinct_recent(history: list[WatchedItem], limit: int) -> list[WatchedItem]:
@@ -275,17 +305,8 @@ def distinct_recent(history: list[WatchedItem], limit: int) -> list[WatchedItem]
         history: Meaningful watches, any order.
         limit: Max distinct titles to return.
     """
-    seen: set[tuple[str, MediaType]] = set()
-    out: list[WatchedItem] = []
-    for item in sorted(history, key=lambda w: w.watched_at, reverse=True):
-        key = (item.title, item.media_type)
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(item)
-        if len(out) >= limit:
-            break
-    return out
+    newest_first = sorted(history, key=lambda w: w.watched_at, reverse=True)
+    return [copies[0] for copies in group_watches(newest_first).values()][:limit]
 
 
 def _cycle_window(seeds: list[Seed], window: int, offset: int) -> list[Seed]:
@@ -441,20 +462,6 @@ def ratings_policy(history: list[WatchedItem], threshold: float | None) -> Ratin
     )
 
 
-_UNDATED = datetime(1970, 1, 1, tzinfo=UTC)
-
-
-@overload
-def as_utc(value: datetime) -> datetime: ...
-@overload
-def as_utc(value: None) -> None: ...
-def as_utc(value: datetime | None) -> datetime | None:
-    """``value`` with UTC named where it carries no zone; an aware value and None pass through unchanged."""
-    if value is None or value.tzinfo is not None:
-        return value
-    return value.replace(tzinfo=UTC)
-
-
 def _without_future_date(item: WatchedItem, now: datetime) -> WatchedItem:
     """The item, redated to the epoch when it is dated more than a day after `now`.
 
@@ -463,7 +470,7 @@ def _without_future_date(item: WatchedItem, now: datetime) -> WatchedItem:
     """
     if as_utc(item.watched_at) > now + FUTURE_WATCH_TOLERANCE:
         # Keep the original's timezone (or lack of one): the caller's max() can't compare naive with aware.
-        return replace(item, watched_at=_UNDATED.replace(tzinfo=item.watched_at.tzinfo))
+        return replace(item, watched_at=UNDATED.replace(tzinfo=item.watched_at.tzinfo))
     return item
 
 
@@ -478,21 +485,20 @@ def derive_seeds(
     disliked: set[tuple[int, MediaType]] | None = None,
     now: datetime | None = None,
 ) -> list[Seed]:
-    """Collapse history into weighted seeds: distinct titles, weighted purely by RECENCY.
+    """Collapse history into weighted seeds: distinct titles (`group_watches`), weighted purely by RECENCY.
 
-    Weight is ``0.5 ** (recency_days / RECENCY_HALF_LIFE_DAYS)`` — an exponential decay off the
-    person's most-recent watch, with NO frequency term. What someone reached for lately is the honest
-    signal of what to recommend tonight; watch_count is deliberately excluded from the weight because
-    an old favourite rewatched many times years ago (a guest account: The Girl on the Train, 18x but
-    ~8.7 years ago) would otherwise dominate the seeds over a title watched once yesterday. Because
-    the weight is strictly monotonic in recency, the seed ORDER now matches the "recent watches" panel
-    exactly. ``watch_count`` is still carried on each Seed for display ("watched 4x"), just not scored.
+    Weight is ``0.5 ** (recency_days / RECENCY_HALF_LIFE_DAYS)``, an exponential decay off the
+    person's most-recent watch, with no frequency term: what someone reached for lately is the signal
+    of what to recommend tonight, and counting plays would let an old favourite rewatched many times
+    years ago outweigh a title watched yesterday. ``watch_count`` is carried on each Seed for display,
+    not scored. Seeds come back heaviest first, except that cycling (``window``) and the share reserved
+    for each media type can reorder them.
 
     Args:
         history: Watched titles, any order.
-        resolve_tmdb_id: Callable (WatchedItem) -> int | None, used only when an item carries no
-            ``tmdb_id`` of its own (adapters resolve via the library index or TMDB search). Items that
-            resolve to None are skipped.
+        resolve_tmdb_id: Callable (WatchedItem) -> int | None, used only for a title no copy of which carries
+            a ``tmdb_id`` (adapters resolve via the library index or TMDB search). One that resolves to None
+            is skipped.
         max_seeds: Cap (the most recently watched titles win).
         window: How many of the most recent watches this row may be built from, of which
             ``cycle_offset`` selects one per media type. 1 (the default) always takes the most recent,
@@ -514,17 +520,12 @@ def derive_seeds(
     if now is not None:
         history = [_without_future_date(item, now) for item in history]
     newest = max(item.watched_at for item in history)
-    by_title: dict[tuple[str, MediaType], list[WatchedItem]] = {}
-    for item in history:
-        by_title.setdefault((item.title, item.media_type), []).append(item)
-
     seeds = []
-    for (title, media_type), items in by_title.items():
-        # The item's own tmdb_id (the share-token source inlines it from the PMS GUID) wins; only
-        # fall back to the resolver for a source that didn't set one.
-        tmdb_id = items[0].tmdb_id if items[0].tmdb_id is not None else resolve_tmdb_id(items[0])
-        if tmdb_id is None:
-            continue
+    for key, items in group_watches(history, resolve_tmdb_id).items():
+        if len(key) != 2:
+            continue  # no TMDB id, so nothing to search from
+        media_type, tmdb_id = key
+        title = max(items, key=lambda i: i.watched_at).title
         if blocked and tmdb_id in blocked:
             continue
         # Checked HERE rather than unioned into `blocked`, because only here is the media type in
@@ -547,9 +548,8 @@ def derive_seeds(
     seeds.sort(key=lambda s: s.weight, reverse=True)
 
     # Guarantee each media type the person watches a share of the seed budget. Otherwise the global
-    # top-N by weight can be entirely one type — a TV-heavy watcher's 30 seeds are all shows, so the
-    # movie half of a `media=both` row gets no candidates and never builds (a guest account: 58 of her
-    # last 60 watches were TV, so her Movies row stayed empty despite 598 movie watches; 2026-07-20).
+    # top-N by weight can be entirely one type: a TV-heavy watcher's seeds are then all shows, so the
+    # movie half of a `media=both` row gets no candidates and never builds.
     movies = [s for s in seeds if s.media_type is MediaType.MOVIE]
     shows = [s for s in seeds if s.media_type is MediaType.SHOW]
     if window > 1:
@@ -570,9 +570,7 @@ def derive_seeds(
     if not (movies and shows):
         return seeds[:max_seeds]  # single media type — nothing to balance
     per_type = max(1, max_seeds // 3)  # each present type keeps >= a third of the budget (if it has that many)
-    # Keyed on (tmdb_id, media_type) — the identity every other module uses — not object identity
-    # (`id(s)`): correct either way today since `by_title` already yields one Seed per title, but a
-    # stable key survives a future refactor that rebuilds equivalent Seeds rather than reusing them.
+    # Keyed on (tmdb_id, media_type), the identity every other module uses, not object identity.
     reserved = {(s.tmdb_id, s.media_type) for s in movies[:per_type]} | {
         (s.tmdb_id, s.media_type) for s in shows[:per_type]
     }

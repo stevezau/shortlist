@@ -6,6 +6,7 @@
  *  library tab is assembled here: its watches/seeds by name, the sources for its media type, and the
  *  delivered picks whose breakdown targets it. */
 import type {
+  ColdOrigin,
   Pick,
   RunLibraryBreakdown,
   RunUserTrace,
@@ -77,6 +78,9 @@ function mergeSourcesForMedia(
       existing.contributed += src.contributed;
       if (src.searched) existing.searched = addCounts(existing.searched ?? {}, src.searched);
       existing.detail = existing.detail || src.detail;
+      if (src.drawn_from) {
+        existing.drawn_from = [...new Set([...(existing.drawn_from ?? []), ...src.drawn_from])];
+      }
       if (src.status === "ok") existing.status = "ok";
     } else {
       byName.set(src.source, { ...src, queries });
@@ -223,11 +227,22 @@ export function buildLibraries(data: RunUserTraceResponse): LibraryView[] {
 
 // ── Plain-English helpers ─────────────────────────────────────────────────────
 
+/** The titles a cold start was filled from, in words. A run that recorded no origin was popularity.
+ *  Each sentence passes its own wording of the popular titles. */
+export function coldPool(
+  drawnFrom: ColdOrigin[] | undefined,
+  popular = "the highest-rated titles on this server",
+): string {
+  const words = { popular, season: "the season's titles", theme: "the theme's titles" };
+  const origins: ColdOrigin[] = drawnFrom?.length ? drawnFrom : ["popular"];
+  return origins.map((origin) => words[origin]).join(" and ");
+}
+
 /** One sentence saying what we sent a source and what it does — so "TMDB (your genres) · 40 · 4 kept
  * · 4 dropped" reads as a story, not a code. Each source is fed something different: TMDB-similar and
  * Trakt take each recent watch and return look-alikes; TMDB-discover takes the person's top genres
  * (not a title) and returns what's popular in them. */
-export function sourceRole(source: string): string {
+export function sourceRole(source: string, drawnFrom?: ColdOrigin[]): string {
   switch (source) {
     case "tmdb_similar":
       return "TMDB titles similar to each recent watch above.";
@@ -236,7 +251,7 @@ export function sourceRole(source: string): string {
     case "trakt":
       return "Trakt titles that people who watched the same titles also watched.";
     case "cold_start":
-      return "Little watch history, so the highest-rated titles on this server were used.";
+      return `Little watch history, so ${coldPool(drawnFrom)} were used.`;
     case "season":
       return "The season's titles in your libraries, each weighed by how well it fits what they watch.";
     case "theme":

@@ -63,6 +63,7 @@ from shortlist.engine.provider_calls import ProviderCallControls
 from shortlist.engine.requests import AcquisitionGuard
 from shortlist.engine.rows import row_shown_today
 from shortlist.engine.themes import ThemeSpec
+from shortlist.engine.timestamps import as_utc
 from shortlist.engine.web_guidance import AiInstructions
 from shortlist.server.db.adapters import DbCache, DbSnapshotStore
 from shortlist.server.db.models import (
@@ -83,20 +84,21 @@ from shortlist.server.db.models import (
     utcnow,
 )
 from shortlist.server.prefs import blocked_ids
-from shortlist.server.services.delivery_snapshots import current_pick_ids, utc
+from shortlist.server.services.delivery_snapshots import current_pick_ids
 from shortlist.server.services.group_codes import claim_group_code
 from shortlist.server.services.pick_history import DbPickHistory
 from shortlist.server.services.plex_reachability import explained
 from shortlist.server.services.poster_service import load_upload, make_studio
 from shortlist.server.services.request_actions import (
     AutomaticRequestGuard,
+    app_destination,
     durable_handled_requests,
     recently_refused_requests,
 )
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.theme_store import spec_from_row
-from shortlist.server.settings_store import DEFAULTS, SettingsStore
+from shortlist.server.settings_store import DEFAULTS, UNINSTALLED_AT_KEY, SettingsStore
 
 #: The season editor's PMS reads (#137). A page waits on them, so a stalled server fails in seconds rather
 #: than holding the tab for a run's `plex.timeout_s` — `connection_choices.INTERACTIVE_TIMEOUT_S`'s reasoning.
@@ -389,9 +391,8 @@ def _merge_watched_copies(rows: list[WatchedTitle]) -> dict:
 
     * date, title, year — from the most recent copy; that is the watch the person remembers.
     * `watch_count` — SUMMED: two plays of the HD file and one of the 4K file is three plays of the
-      film. The same sum `history.derive_seeds` makes for copies sharing a title, which is the normal
-      case — it groups on the title where this groups on the TMDB id, so two copies whose titles have
-      drifted are one row here and two seeds there.
+      film. The same sum `history.derive_seeds` makes, which groups on the TMDB id as this does
+      (`history.group_watches`).
     * progress — taken as a PAIR from the copy furthest through, never as two independent maxima:
       `max(viewed)` from a 10-episode copy beside `max(total)` from a 28-episode one would render
       a "10 of 28" that no copy on the server supports.
@@ -431,6 +432,12 @@ def _merge_watched_copies(rows: list[WatchedTitle]) -> dict:
 def _app_address(store: SettingsStore, prefix: str) -> tuple[str, str]:
     """The ``(url, api key)`` stored under a ``requests.*`` app prefix; empty strings when unset."""
     return (store.get(f"{prefix}.url") or "").strip(), store.get(f"{prefix}.apikey") or ""
+
+
+def _require_complete_read(profile: UserProfile) -> None:
+    """Refuse to show, or author from, part of someone's watch history as if it were all of it."""
+    if profile.history_read_failed:
+        raise RuntimeError("Plex could not return their whole watch history")
 
 
 @dataclass(frozen=True)
@@ -756,7 +763,8 @@ class ContextBuilder:
     def profile_with_history(self, session: Session, user_id: int) -> UserProfile:
         """One person's profile with their watch history read the way a run reads it — for authoring a theme.
 
-        Raises RuntimeError if Plex isn't configured yet, LookupError if the person is gone.
+        Raises RuntimeError if Plex isn't configured yet or their history could not be read, LookupError if the
+        person is gone.
         """
         user = session.get(User, user_id)
         if user is None:
@@ -764,13 +772,15 @@ class ContextBuilder:
         connection = self._connect(session, SettingsStore(session, self._secrets))
         profile = self._profile(user, {})
         history = ShareTokenWatchSource(connection.plex, connection.plextv, owner_token=connection.token)
-        profile.take_history(history.fetch(profile, min_completion=EngineConfig().min_completion))
+        profile.take_history(history.fetch(profile))
+        _require_complete_read(profile)
         return profile
 
     def user_history(self, user_id: int, *, limit: int = 25) -> list[dict] | None:
         """Recent watches for one user, newest first — the same source that feeds recommendations.
 
-        Returns None if the user doesn't exist. Raises RuntimeError if Plex isn't configured yet.
+        Returns None if the user doesn't exist. Raises RuntimeError if Plex isn't configured yet or their history
+        could not be read.
         """
         with self._sessions() as session:
             store = SettingsStore(session, self._secrets)
@@ -785,11 +795,11 @@ class ContextBuilder:
             )
             connection = self._connect(session, store)
             history = ShareTokenWatchSource(connection.plex, connection.plextv, owner_token=connection.token)
-        # A lower completion bar than a run uses: this is "what they've been watching", not seeds.
         # Distinct titles, newest first: a show's episodes collapse to the one show (keeping its most
         # recent episode's detail), so a binge shows as one entry and the list reflects real variety —
         # looking back through the whole history to fill `limit` distinct titles.
-        items = history.fetch(profile, min_completion=0.5)
+        items = history.fetch(profile)
+        _require_complete_read(profile)
         return [
             {
                 "title": w.title,
@@ -1032,7 +1042,7 @@ class ContextBuilder:
                     # Dropped here and the engine sees every carried row as unstamped, which reads as
                     # "unknown" and silently falls back to the plain cadence: the feature goes inert
                     # on a live server with nothing failing.
-                    built_at=utc(r.built_at),
+                    built_at=as_utc(r.built_at),
                     # The watch a `{top_seed}` row was built from. `_seed_moved` compares it with tonight's
                     # for a row whose picks carried no seed; dropped here, such a row never sees its watch
                     # move on and carries the old watch's picks forward under the new name (issue #133).
@@ -1247,6 +1257,9 @@ class ContextBuilder:
             dislike_threshold=(dislike_threshold(store) if store.get("recommendations.use_plex_ratings") else None),
             hide_shared_from_disabled=bool(store.get("privacy.hide_shared_from_disabled")),
             group_labels=store.get("privacy.group_labels") == "auto",
+            # A row switched on ends it: there is something to hide again.
+            uninstalled=bool(store.get(UNINSTALLED_AT_KEY))
+            and session.query(Collection.id).filter_by(enabled=True).first() is None,
             dry_run=dry_run,
             rows=self._build_rows(
                 session, store, catalogue=catalogue, include_ids=self._dry_run_rows(collection_ids, dry_run)
@@ -1608,6 +1621,17 @@ class ContextBuilder:
 
         incomplete: list[str] = []
 
+        def unusable(app: str, url: str) -> bool:
+            """A stored address a send cannot be recorded against, which saving now refuses."""
+            try:
+                app_destination(url)
+            except ValueError:
+                msg = f"{app}'s address is not a plain http address. Re-enter it in Settings without any ? or # part"
+                logger.warning("{} — nothing will be requested from it", msg)
+                incomplete.append(msg)
+                return True
+            return False
+
         def seerr_target() -> SeerrTarget | None:
             """The Overseerr/Jellyseerr target, or None when it isn't fully connected.
 
@@ -1620,6 +1644,8 @@ class ContextBuilder:
                 logger.warning("{} — nothing will be requested", msg)
                 incomplete.append(msg)
                 return None
+            if unusable("Overseerr", url):
+                return None
             return SeerrTarget(
                 url=url,
                 api_key=api_key,
@@ -1628,7 +1654,7 @@ class ContextBuilder:
 
         def target(prefix: str) -> ArrTarget | None:
             url, api_key = _app_address(store, prefix)
-            if not url or not api_key:
+            if not url or not api_key or unusable(prefix.split(".")[-1].title(), url):
                 return None
             quality_profile_id = int(store.get(f"{prefix}.quality_profile_id") or 0)
             root_folder = (store.get(f"{prefix}.root_folder") or "").strip()

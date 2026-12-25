@@ -15,8 +15,10 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from sqlalchemy.orm import Session
 
+from shortlist.logging_config import LogLevel
 from shortlist.server.db.models import Collection, Job
 from shortlist.server.services import jobs
+from shortlist.server.services.local_effects import LOCAL_STEP_KINDS, apply_local_step, without_local_steps
 
 from .changes import EffectIntent
 
@@ -71,7 +73,7 @@ class _PosterPayload(_StrictModel):
 
 
 class _LogPayload(_StrictModel):
-    level: Literal["TRACE", "DEBUG", "INFO", "WARNING", "ERROR"]
+    level: LogLevel
 
 
 class _PrivacySyncStep(_StrictModel):
@@ -261,13 +263,21 @@ def queue_convergence_in_session(
     operation_id: str | None = None,
     effect_key: str = "converge",
     max_attempts: int = 3,
-) -> Job:
-    """Queue one convergence job without committing the caller's transaction."""
+) -> Job | None:
+    """Queue one convergence job for the Plex steps without committing the caller's transaction.
+
+    Local steps are left out: the caller applies them after its commit (`local_effects.apply_local_steps`).
+    Returns None when that leaves nothing to queue.
+    """
+    payload = _payload(steps, domain)
+    payload["steps"] = without_local_steps(payload["steps"])
+    if not payload["steps"]:
+        return None
     correlation = {"operation_id": operation_id, "effect_key": effect_key} if operation_id else {}
     return jobs.enqueue_in_session(
         session,
         "assistant.converge",
-        _payload(steps, domain),
+        payload,
         max_attempts=max_attempts,
         **correlation,
     )
@@ -340,23 +350,8 @@ async def _run_step(state, step: dict) -> dict:
             # No run puts Plex's own artwork back, so only a retry of this step can.
             raise _RetryLater(error)
         return {"reset": reset, "error": None}
-    if kind == "schedule.rebuild":
-        from types import SimpleNamespace
-
-        from shortlist.server.scheduler import rebuild_schedule
-
-        rebuild_schedule(SimpleNamespace(state=state))
-        return {"rebuilt": True}
-    if kind == "log.configure":
-        from shortlist.logging_config import configure_logging
-
-        configure_logging(payload["level"])
-        return {"level": payload["level"]}
-    if kind == "cache.invalidate":
-        from shortlist.server.services.connection_choices import invalidate_plex_reads
-
-        invalidate_plex_reads(state)
-        return {"invalidated": True}
+    if kind in LOCAL_STEP_KINDS:
+        return apply_local_step(state, step)
     raise AssertionError(f"validated unsupported convergence step {kind!r}")
 
 

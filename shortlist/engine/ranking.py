@@ -303,7 +303,8 @@ def pre_rank(
 def diversify_by_seed(candidates: list[Candidate], keep: int) -> list[Candidate]:
     """Top `keep` candidates spread across the tastes that seeded them (best-first within each seed).
 
-    This is the final row-selection step. `pre_rank` gives each *source* a fair share; this gives each *seed* one. Without it a single heavily-watched title
+    This is the final row-selection step. `pre_rank` gives each *source* a fair share; this gives each
+    *seed* one. Without it a single heavily-watched title
     dominates the row: a person with 30 Breaking Bad look-alikes and a handful of everything else got
     a row of nothing but Breaking Bad, and their other tastes dropped off entirely (measured: 2 of 4
     tastes survived to an 8-slot row; with this step, all 4 do). The single best-scoring title is

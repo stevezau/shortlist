@@ -25,6 +25,7 @@ from shortlist.engine.delivery import target_sections
 from shortlist.engine.models import (
     LANGUAGE_MODES,
     MAX_REFRESH_DAYS,
+    MAX_REQUEST_YEAR,
     MAX_ROW_SIZE,
     MIN_ROW_SIZE,
     PLEX_SORTS,
@@ -263,8 +264,8 @@ class CollectionIn(StrictRequestModel):
     req_min_rating: float | None = Field(default=None, ge=0.0, le=10.0)
     req_min_votes: int | None = Field(default=None, ge=0)
     req_min_demand: int | None = Field(default=None, ge=1)
-    req_min_year: int | None = Field(default=None, ge=0, le=2999)
-    req_max_year: int | None = Field(default=None, ge=0, le=2999)
+    req_min_year: int | None = Field(default=None, ge=0, le=MAX_REQUEST_YEAR)
+    req_max_year: int | None = Field(default=None, ge=0, le=MAX_REQUEST_YEAR)
     req_auto_send: bool | None = None
     req_auto_min_demand: int | None = Field(default=None, ge=1)
     req_auto_min_rating: float | None = Field(default=None, ge=0.0, le=10.0)
