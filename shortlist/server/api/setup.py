@@ -23,20 +23,17 @@ from pydantic import Field
 
 from shortlist.server.auth import (
     UnreadableResources,
-    owned_machine_ids,
     plex_resources,
     require_setup_access,
 )
-from shortlist.server.db.models import Server
 from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
-from shortlist.server.services.linked_server import SWITCH_SERVERS_HELP, linked_server, read_machine_id
 from shortlist.server.services.plex_reachability import (
     address_kind,
-    describe_address,
     explain_unreachable,
     failure_reason,
 )
+from shortlist.server.services.server_link import LinkRefusal, LinkRefused, link_chosen_server
 from shortlist.server.services.setup_probe import run_capability_probe
 from shortlist.server.services.setup_workflow import complete_setup_in_session, read_setup_libraries
 from shortlist.server.settings_store import SettingsStore
@@ -269,6 +266,15 @@ class LinkedOut(PassthroughModel):
     server_name: str
 
 
+_LINK_REFUSAL_STATUS: dict[LinkRefusal, int] = {
+    "plextv_unreachable": 502,
+    "not_owned": 403,
+    "server_unreachable": 502,
+    "other_server": 409,
+    "already_linked": 409,
+}
+
+
 @router.post("/link", response_model=LinkedOut)
 async def link_server(body: LinkRequest, request: Request, session: SetupSession) -> dict:
     """Persist the chosen server; the authenticated account must be its owner, and the address must answer as it."""
@@ -286,62 +292,11 @@ async def link_server(body: LinkRequest, request: Request, session: SetupSession
     state = request.app.state
     token = _plex_token(request, session)
 
-    # `owner_account_id` above is the caller asserting they own it, checked only against their own
-    # session — which is circular and passes for anyone. plex.tv is the authority: `/servers` lists
-    # shared servers alongside owned ones, so without this a friend with a share on the owner's PMS
-    # could link it, become this instance's owner, and have Shortlist write collections and share
-    # filters on a server that isn't theirs.
     try:
-        owned = await owned_machine_ids(state.client_id, token)
-    except httpx.HTTPError as e:
-        raise HTTPException(
-            status_code=502, detail="Couldn't reach plex.tv to confirm you own that server. Try again."
-        ) from e
-    if body.machine_id not in owned:
-        logger.warning("link rejected: account {} does not own server {}", session["account_id"], body.machine_id)
-        raise HTTPException(status_code=403, detail="you can only link a Plex server your own account owns")
-
-    # `machine_id` is what plex.tv vouched for. The address is only the caller's word until the server there says
-    # which machine it is. No redirects: the caller is not yet the owner (see `net_guard`).
-    try:
-        answering = await asyncio.to_thread(read_machine_id, body.plex_url, token, follow_redirects=False)
-    except Exception as e:
-        detail = explain_unreachable(body.plex_url, e) or f"could not reach that server: {type(e).__name__}"
-        raise HTTPException(status_code=502, detail=detail) from e
-    if answering != body.machine_id:
-        raise HTTPException(
-            status_code=409,
-            detail="That address answers as a different Plex server from the one chosen. Check it and try again.",
-        )
-
-    def save_link() -> None:
-        with state.sessions() as db:
-            _save_link(db, state.secrets, body, token)
-
-    await asyncio.to_thread(save_link)
-    # After the commit, so a failed save can be retried. There is an owner now: no other account's token can be
-    # used again, and the owner's is stored encrypted.
-    state.pending_plex_tokens.clear()
-    logger.info("setup: linked Plex at {}", describe_address(body.plex_url))
+        await link_chosen_server(state, body, token=token)
+    except LinkRefused as refused:
+        raise HTTPException(status_code=_LINK_REFUSAL_STATUS[refused.reason], detail=str(refused)) from refused
     return {"linked": True, "server_name": body.server_name}
-
-
-def _save_link(db, secrets, body: LinkRequest, token: str) -> None:
-    store = SettingsStore(db, secrets)
-    server = linked_server(db)
-    if server is not None and server.machine_id != body.machine_id:
-        raise HTTPException(
-            status_code=409, detail=f"Shortlist is already linked to another Plex server. {SWITCH_SERVERS_HELP}"
-        )
-    # One commit with the server row: a stored token with no owner is a half-linked instance.
-    store.set_in_transaction("plex.url", body.plex_url)
-    store.set_in_transaction("plex.token", token)
-    if server is None:
-        db.add(Server(machine_id=body.machine_id, url=body.plex_url, owner_account_id=body.owner_account_id))
-    else:
-        server.url = body.plex_url
-        server.owner_account_id = body.owner_account_id
-    db.commit()
 
 
 class WizardState(StrictRequestModel):
