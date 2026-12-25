@@ -2,7 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { NotificationsSection } from "@/components/settings/notifications-section";
+import { NotificationsSection, WebhookAlertsSwitch } from "@/components/settings/notifications-section";
+import { useWebhookAlerts } from "@/components/settings/webhook-alerts";
 import type { Settings } from "@/lib/types";
 
 const { putSettings } = vi.hoisted(() => ({
@@ -14,13 +15,24 @@ vi.mock("@/lib/api", () => ({
   api: { putSettings },
 }));
 
+/** The switch and the section sharing one state, as the Webhook card mounts them. */
+function WebhookCard({ settings }: { settings: Settings }) {
+  const alerts = useWebhookAlerts(settings);
+  return (
+    <>
+      <WebhookAlertsSwitch alerts={alerts} />
+      <NotificationsSection settings={settings} alerts={alerts} />
+    </>
+  );
+}
+
 function renderSection(settings: Settings) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   render(
     <QueryClientProvider client={client}>
-      <NotificationsSection settings={settings} />
+      <WebhookCard settings={settings} />
     </QueryClientProvider>,
   );
 }
