@@ -104,6 +104,15 @@ from shortlist.server.settings_store import DEFAULTS, SettingsStore
 EDITOR_PLEX_TIMEOUT_S = 8
 
 
+#: Still on the server, as far as our records say: plex.tv stopped listing a `departed_at` person, and the
+#: owner filed a `removed_at` one away.
+ON_SERVER = (User.departed_at.is_(None), User.removed_at.is_(None))
+
+#: The people a run builds rows for. Departed and removed people are excluded even when switched on (bulk
+#: enable could switch them on): no token can be read for them, so a run would build them a cold-start row.
+BUILT_FOR = (User.enabled.is_(True), *ON_SERVER)
+
+
 def curator_kwargs(get: Callable[[str], object], *, provider_controls: ProviderCallControls | None = None) -> dict:
     """Assemble ``make_curator`` kwargs from settings. A local/OpenAI-compatible server takes a
     base_url and an OPTIONAL key; every other provider takes an api_key; an optional model applies
@@ -741,10 +750,7 @@ class ContextBuilder:
             # one person's that the run will read as ambiguous. A disabled person is still on the
             # Users page, and their cell should not read "No account" because they are off.
             profiles = self.all_profiles(session)
-            db_ids = {
-                u.plex_account_id: u.id
-                for u in session.query(User).filter(User.departed_at.is_(None), User.removed_at.is_(None)).all()
-            }
+            db_ids = {u.plex_account_id: u.id for u in session.query(User).filter(*ON_SERVER).all()}
             return self.build_request_sources(store), profiles, db_ids
 
     def profile_with_history(self, session: Session, user_id: int) -> UserProfile:
@@ -1049,7 +1055,7 @@ class ContextBuilder:
         return {key: picks[0].recipe for key, picks in previous.items() if picks and picks[0].recipe}
 
     def enabled_profiles(self, session: Session, user_ids: list[int] | None = None) -> list[UserProfile]:
-        """Enabled users, optionally narrowed to user_ids — never widened past enabled=True.
+        """The people a run builds for (`BUILT_FOR`), optionally narrowed to user_ids — never widened past it.
 
         The Danger Zone's "pause all" switch stops every run without disabling anyone, so the
         user list survives a pause/unpause round trip.
@@ -1058,7 +1064,7 @@ class ContextBuilder:
         if store.get("paused_all"):
             logger.info("all runs are paused (Settings → Danger Zone) — no users will be processed")
             return []
-        query = session.query(User).filter_by(enabled=True)
+        query = session.query(User).filter(*BUILT_FOR)
         if user_ids is not None:
             if not user_ids:
                 return []
@@ -1099,8 +1105,7 @@ class ContextBuilder:
         asks the ledger for the people it builds for.
         """
         overrides = self._row_overrides(session)
-        query = session.query(User).filter(User.departed_at.is_(None), User.removed_at.is_(None))
-        return [self._profile(user, overrides) for user in query.all()]
+        return [self._profile(user, overrides) for user in session.query(User).filter(*ON_SERVER).all()]
 
     @staticmethod
     def _profile(user: User, overrides: dict[int, dict[str, RowOverride]]) -> UserProfile:
@@ -1419,7 +1424,7 @@ class ContextBuilder:
             .join(Theme, Theme.id == ThemeHistory.theme_id)
             .filter(ThemeHistory.collection_id == collection.id, ThemeHistory.state == "current")
             # Someone the run no longer builds for must not cost it a TMDB read of their theme.
-            .filter(User.enabled.is_(True), User.departed_at.is_(None), User.removed_at.is_(None))
+            .filter(*BUILT_FOR)
             .order_by(User.id, ThemeHistory.started_at.desc(), ThemeHistory.id.desc())
         )
         if collection.audience == "subset":
