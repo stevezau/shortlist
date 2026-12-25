@@ -1,9 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type * as WizardModule from "@/lib/wizard";
 import { SetupPage } from "@/pages/setup";
+import { renderWithProviders } from "@/test/render-app";
 vi.mock("@/lib/queries", () => ({
   queryKeys: {}, useSession: () => ({ data: { authenticated: true, login_required: true } }),
   useSetupState: () => ({ data: { completed: false } }),
@@ -14,7 +13,7 @@ vi.mock("@/lib/wizard", async (importOriginal) => ({
 }));
 vi.mock("@/pages/setup/step-customize", () => ({ StepCustomize: ({ back }: { back: () => void }) => <><button onClick={back}>Back</button><button>Save &amp; continue</button></> }));
 it("has one forward action on customization so Next cannot discard the draft", () => {
-  render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><SetupPage /></MemoryRouter></QueryClientProvider>);
+  renderWithProviders(<SetupPage />);
   expect(screen.getByRole("button", { name: "Save & continue" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
