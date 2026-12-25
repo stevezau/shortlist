@@ -102,7 +102,13 @@ export function SyncUsersLive({
           onRetry={() => syncUsers.mutate()}
         />
       )}
-      {syncUsers.data && !syncUsers.isPending && (
+      {/* Queued means nothing was read: the counts are zeros, waiting on a run or a retry. */}
+      {syncUsers.data?.queued && !syncUsers.isPending && (
+        <p className="text-sm text-muted-foreground">
+          Not refreshed yet. The refresh is queued and Shortlist will run it.
+        </p>
+      )}
+      {syncUsers.data && !syncUsers.data.queued && !syncUsers.isPending && (
         <Succeeded>
           {syncUsers.data.added > 0 ||
           syncUsers.data.updated > 0
@@ -178,6 +184,35 @@ export function SyncWatchedLive({
   );
 }
 
+/**
+ * How a queued job ended up, as `POST /api/system/jobs` reports it. A failed attempt comes back as a
+ * 200 with `error` set, and `status` stays `queued` while attempts remain; a job still waiting has no
+ * result to report yet.
+ */
+function JobOutcome({
+  job,
+  failed,
+  waiting,
+  children,
+}: {
+  job: Awaited<ReturnType<typeof api.runJob>> | undefined;
+  failed: string;
+  waiting: string;
+  /** What to say once it is done. */
+  children: React.ReactNode;
+}) {
+  if (!job) return null;
+  if (job.error) {
+    return (
+      <p role="alert" className="text-sm text-destructive-text">
+        {failed} ({job.error}).{job.status === "queued" ? " Shortlist will try again." : ""}
+      </p>
+    );
+  }
+  if (job.status !== "done") return <p className="text-sm text-muted-foreground">{waiting}</p>;
+  return <>{children}</>;
+}
+
 export function DriftLive({
   driftPreview,
   driftFix,
@@ -219,23 +254,17 @@ export function DriftLive({
       {/* `status` matters: the queue skips a drain while a run is writing to Plex,
         which is exactly when someone presses this. Reporting "everything is in
         sync" for a check that never ran would be a lie. */}
-      {driftPreview.data &&
-        !driftPreview.data.error &&
-        driftPreview.data.status !== "done" && (
-          <p className="text-sm text-muted-foreground">
-            Waiting for the current run to finish. The check
-            runs after it.
-          </p>
-        )}
-      {driftPreview.data &&
-        !driftPreview.data.error &&
-        driftPreview.data.status === "done" && (
-          <p className="text-sm text-muted-foreground">
-            {drifted.length === 0 && orphans.length === 0
-              ? "Everything is in sync."
-              : `${drifted.length} row${drifted.length === 1 ? "" : "s"} drifted onto your Home screen: ${drifted.join(", ")}`}
-          </p>
-        )}
+      <JobOutcome
+        job={driftPreview.data}
+        failed="Couldn’t run the sync check"
+        waiting="Waiting for the current run to finish. The check runs after it."
+      >
+        <p className="text-sm text-muted-foreground">
+          {drifted.length === 0 && orphans.length === 0
+            ? "Everything is in sync."
+            : `${drifted.length} row${drifted.length === 1 ? "" : "s"} drifted onto your Home screen: ${drifted.join(", ")}`}
+        </p>
+      </JobOutcome>
       {drifted.length + orphans.length > 0 && (
         <div>
           <Button
@@ -261,11 +290,13 @@ export function DriftLive({
           </Button>
         </div>
       )}
-      {driftFix.data && !driftFix.data.error && (
-        <p className="text-sm text-muted-foreground">
-          {driftFix.data.detail}
-        </p>
-      )}
+      <JobOutcome
+        job={driftFix.data}
+        failed="Couldn’t fix those rows"
+        waiting="Waiting for the current run to finish. The fix runs after it."
+      >
+        <p className="text-sm text-muted-foreground">{driftFix.data?.detail}</p>
+      </JobOutcome>
     </div>
   );
 }
@@ -335,27 +366,13 @@ export function PruneLive({ pruneNow }: { pruneNow: Result<typeof api.runJob> })
       {/* `status` matters here for the same reason it does on the check above: the
           job can come back still queued, and reporting a tidy-up that never ran
           would be a lie. */}
-      {pruneNow.data &&
-        !pruneNow.data.error &&
-        pruneNow.data.status !== "done" && (
-          <p className="text-sm text-muted-foreground">
-            Queued. It runs when a job slot is free.
-          </p>
-        )}
-      {pruneNow.data?.status === "done" && (
-        <Succeeded>
-          {pruneNow.data.detail ||
-            "Nothing old enough to clear."}
-        </Succeeded>
-      )}
-      {pruneNow.data?.error && (
-        <p
-          role="alert"
-          className="text-sm text-destructive-text"
-        >
-          {pruneNow.data.error}
-        </p>
-      )}
+      <JobOutcome
+        job={pruneNow.data}
+        failed="Couldn’t clear old records"
+        waiting="Queued. It runs when a job slot is free."
+      >
+        <Succeeded>{pruneNow.data?.detail || "Nothing old enough to clear."}</Succeeded>
+      </JobOutcome>
     </div>
   );
 }
