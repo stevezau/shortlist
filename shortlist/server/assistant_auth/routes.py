@@ -42,6 +42,7 @@ from shortlist.server.assistant_auth.types import (
     GrantSummary,
 )
 from shortlist.server.auth import BrowserOwnerDep
+from shortlist.server.net_guard import has_unsafe_characters
 from shortlist.server.rate_limit import SlidingWindow
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 
@@ -855,6 +856,8 @@ _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 
 
 def _safe_redirect_uri(value: str) -> bool:
+    if has_unsafe_characters(value):
+        return False
     try:
         parsed = urlsplit(value)
         if parsed.fragment or parsed.username or parsed.password or not parsed.hostname:
