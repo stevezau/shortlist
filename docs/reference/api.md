@@ -121,8 +121,8 @@ Per-person, per-row settings. `recent_count` (1-25) overrides how many recent wa
 - A snapshot of the target is taken before the first write. `snapshot_id` is what `/undo` needs.
 - `unreachable` counts titles in libraries that account can't see (PMS 404). Normal. `failed` counts writes that raised (a timeout, a 500) and still hadn't landed after the account was read again and they were retried once. `errors` then starts with a sentence to show the owner.
 - `verify_mismatched` comes from re-reading the target afterwards, so it shows what landed.
-- If writes failed because Plex didn't answer, the call answers `502` and the job is tried again.
-- `source_empty` means the source has nothing watched. `planned: 0` means the two already match.
+- If writes failed because Plex didn't answer, the call answers `502` and the job is tried again. A copy or undo stops early after five writes in a row that Plex does not answer.
+- `source_empty` means the source has nothing watched, and nothing is written. `planned: 0` means the two already match.
 - `shows_cleared` counts show rows un-scrobbled because every episode was removed. `target_unreadable` lists libraries the target can't see. That isn't a failure, but it makes the snapshot partial, so undo is refused for it.
 
 `POST /api/watching-account/undo {snapshot_id, dry_run?}` returns the shape of `/transfer`. It restores the watching account exactly as the transfer found it, counts and positions included. A second undo of the same snapshot is refused. Undo mirrors too, so it removes anything watched on that account since the copy: dry-run it and read `removals_preview`. It takes its own snapshot, so an undo is itself undoable.
