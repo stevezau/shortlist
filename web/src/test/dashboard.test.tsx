@@ -13,7 +13,7 @@ import { MemoryRouter, Route, Routes, useParams } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
-import { ApiError } from "@/lib/api";
+import { ApiError, type api } from "@/lib/api";
 import { DashboardPage } from "@/pages/dashboard";
 import type {
   AccountPrivacy,
@@ -23,9 +23,10 @@ import type {
   ScheduleResponse,
   User,
 } from "@/lib/types";
+import { effectivenessReport } from "@/test/report-builders";
 
 const { getReport, getRuns, getSchedule, getPrivacyStatus, getUsers, startRun } = vi.hoisted(() => ({
-  getReport: vi.fn(),
+  getReport: vi.fn<typeof api.getReport>(),
   getRuns: vi.fn(),
   getSchedule: vi.fn(),
   getPrivacyStatus: vi.fn(),
@@ -66,7 +67,7 @@ vi.mock("@/components/dashboard/impact-report", async () => {
 });
 
 function report(runs: Partial<EffectivenessReport["runs"]> = {}, firstPick: string | null = "2026-09-01T00:00:00Z") {
-  return {
+  return effectivenessReport({
     first_pick: firstPick,
     runs: {
       total: 1,
@@ -77,23 +78,7 @@ function report(runs: Partial<EffectivenessReport["runs"]> = {}, firstPick: stri
       errors_last: 0,
       ...runs,
     },
-  } as unknown as EffectivenessReport;
-}
-
-// What the browser cache accepts: every object and array field the report body reads.
-function cachedReport() {
-  return {
-    ...report(),
-    overall: {},
-    coverage: {},
-    requests: {},
-    watch_sync: {},
-    trend: [],
-    per_user: [],
-    per_row: [],
-    top_titles: [],
-    recent: [],
-  };
+  });
 }
 
 const NO_RUN = report({ total: 0, in_window: 0, last_finished: null, last_status: null }, null);
@@ -584,7 +569,7 @@ describe("the dashboard while the report loads", () => {
   });
 
   it("shows the remembered report at once, then lets the real one replace it", async () => {
-    localStorage.setItem("shortlist.report.v1.30", JSON.stringify(cachedReport()));
+    localStorage.setItem("shortlist.report.v1.30", JSON.stringify(report()));
     let resolve!: (value: EffectivenessReport) => void;
     getReport.mockReturnValue(new Promise<EffectivenessReport>((r) => (resolve = r)));
 
@@ -599,7 +584,7 @@ describe("the dashboard while the report loads", () => {
   });
 
   it("drops a cached normal report for the first-run panel once the real report says nothing has run", async () => {
-    localStorage.setItem("shortlist.report.v1.30", JSON.stringify(cachedReport()));
+    localStorage.setItem("shortlist.report.v1.30", JSON.stringify(report()));
     let resolve!: (value: EffectivenessReport) => void;
     getReport.mockReturnValue(new Promise<EffectivenessReport>((r) => (resolve = r)));
 

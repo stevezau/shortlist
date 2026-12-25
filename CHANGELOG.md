@@ -79,6 +79,7 @@ All notable changes to this project are documented here. This project follows
 - Schedules that can't be read as typed are refused instead of saving something different, and leaving a schedule box unchanged no longer saves it.
 - Failed actions across the dashboard, rows, requests, users and jobs now show why and offer a retry, instead of looking done or loading for ever.
 - Setup no longer loses saved progress, re-enables people you switched off, or offers a server that was only shared with you, and it says when Plex or plex.tv can't be read.
+- Pressing **Override** on a row's person tag, amount of a show or language now starts on your server's setting, so saving changes nothing until you do.
 - The row editor and row cards no longer show or save wrong values for libraries, placement, shared-row audiences or overrides.
 - The **Have an issue?** checks and support report no longer blame the wrong thing or give an all-clear when something couldn't be read.
 - The app no longer shows a blank page after an update or a release notes error, and several open tabs no longer stall it.

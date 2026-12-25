@@ -12,11 +12,13 @@ import {
   asLanguageMode,
   languageName,
   otherLanguageBar,
+  type LanguageMode,
 } from "@/lib/request-language";
 import {
   asSeasonCount,
   asSonarrMonitor,
   sonarrMonitorSummary,
+  type SonarrMonitor,
 } from "@/lib/sonarr-monitor";
 import { mixName } from "@/lib/history-mix";
 import type { Settings } from "@/lib/types";
@@ -180,6 +182,29 @@ export function requestAutoSendSeed(settings: Settings | undefined): boolean {
   return typeof raw === "boolean" ? raw : true;
 }
 
+export function requestAutoUserTagSeed(settings: Settings | undefined): boolean {
+  const raw = settings?.["requests.auto_user_tag"];
+  return typeof raw === "boolean" ? raw : false;
+}
+
+export function requestSonarrMonitorSeed(settings: Settings | undefined): { mode: SonarrMonitor; count: number } {
+  return {
+    mode: asSonarrMonitor(settings?.["requests.sonarr.monitor"]),
+    count: asSeasonCount(settings?.["requests.season_count"]),
+  };
+}
+
+export function requestLanguageSeed(settings: Settings | undefined): { mode: LanguageMode; languages: string[] } {
+  return {
+    mode: asLanguageMode(settings?.["requests.language_mode"]),
+    languages: languageCodes(settings?.["requests.preferred_languages"]) ?? ["en"],
+  };
+}
+
+function languageCodes(raw: unknown): string[] | null {
+  return Array.isArray(raw) ? raw.filter((c): c is string => typeof c === "string") : null;
+}
+
 /** The request globals a row can inherit, phrased for the caption under its inherit toggle.
  *
  * Same contract as the recommendation getters above: `null` while settings are loading, so the UI
@@ -273,10 +298,7 @@ export function requestLanguageGlobal(
   const mode = asLanguageMode(settings["requests.language_mode"]);
   if (mode === "any") return "any language";
 
-  const raw = settings["requests.preferred_languages"];
-  const codes = Array.isArray(raw)
-    ? raw.filter((c): c is string => typeof c === "string")
-    : [];
+  const codes = languageCodes(settings["requests.preferred_languages"]) ?? [];
   const names = codes.map(languageName).join(", ") || "no languages";
   if (mode === "only") return `only ${names}`;
 

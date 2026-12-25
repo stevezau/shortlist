@@ -33,6 +33,9 @@ import {
   requestAutoSendGlobal,
   requestAutoSendSeed,
   requestAutoUserTagGlobal,
+  requestAutoUserTagSeed,
+  requestLanguageSeed,
+  requestSonarrMonitorSeed,
   requestDemandGlobal,
   requestDemandSeed,
   requestMaxPerRunGlobal,
@@ -470,7 +473,8 @@ export function RowRequestSettings({
         description="For this row only, such as English for a kids row."
         inheriting={input.req_language_mode === null}
         globalValue={requestLanguageGlobal(settings)}
-        onToggle={(on) =>
+        onToggle={(on) => {
+          const seed = requestLanguageSeed(settings);
           set(
             on
               ? {
@@ -478,11 +482,9 @@ export function RowRequestSettings({
                   req_preferred_languages: null,
                   req_min_rating_other: null,
                 }
-              : // "prefer", not "only": flipping a toggle to see what a control does should not
-                // land on the one mode that DISCARDS titles rather than queueing them for you.
-                { req_language_mode: "prefer", req_preferred_languages: ["en"] },
-          )
-        }
+              : { req_language_mode: seed.mode, req_preferred_languages: seed.languages },
+          );
+        }}
       >
         <Select
           id="row-req-language-mode"
@@ -589,7 +591,7 @@ export function RowRequestSettings({
           description="Tags each request with the person's name. A tag set on their user page wins."
           inheriting={input.req_auto_user_tag === null}
           globalValue={requestAutoUserTagGlobal(settings)}
-          onToggle={(on) => set({ req_auto_user_tag: on ? null : false })}
+          onToggle={(on) => set({ req_auto_user_tag: on ? null : requestAutoUserTagSeed(settings) })}
         >
           <div className="flex items-center justify-between gap-4">
             <span className="text-sm">Tag by person</span>
@@ -642,13 +644,14 @@ export function RowRequestSettings({
           label="How much of a show this row grabs"
           inheriting={input.req_sonarr_monitor === null}
           globalValue={requestSonarrMonitorGlobal(settings)}
-          onToggle={(on) =>
+          onToggle={(on) => {
+            const seed = requestSonarrMonitorSeed(settings);
             set(
               on
                 ? { req_sonarr_monitor: null, req_season_count: null }
-                : { req_sonarr_monitor: "firstSeason", req_season_count: 1 },
-            )
-          }
+                : { req_sonarr_monitor: seed.mode, req_season_count: seed.count },
+            );
+          }}
         >
           <ShowSeasonsControl
             mode={input.req_sonarr_monitor ?? "all"}
