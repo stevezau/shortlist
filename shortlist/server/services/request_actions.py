@@ -138,6 +138,7 @@ def clear_candidates(rows: list[RequestCandidate]) -> int:
 def apply_request_action_in_session(session: Session, action: str, ids: list[int]) -> dict:
     """Apply a local inbox decision without committing."""
     rows = request_candidates_in_session(session, ids)
+    changed_ids = [row.id for row in changed_by_action(action, rows)]  # before the change moves them on
     if action == "reject":
         changed = reject_candidates(rows)
     elif action == "restore":
@@ -147,7 +148,7 @@ def apply_request_action_in_session(session: Session, action: str, ids: list[int
         changed = clear_candidates(rows) + delete_candidates(session, rows)
     else:
         raise ValueError(f"unknown request action {action!r}")
-    add_audit(session, f"requests.{action}", "info", ids=list(ids), count=changed)
+    add_audit(session, f"requests.{action}", "info", ids=changed_ids, count=changed)
     session.flush()
     return {"action": action, "changed": changed, "candidate_ids": list(ids)}
 

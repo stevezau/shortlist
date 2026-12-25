@@ -363,6 +363,7 @@ def _change_inbox(
     and changes nothing."""
     with request.app.state.sessions() as session:
         rows = session.query(RequestCandidate).filter(RequestCandidate.id.in_(body.ids), changeable).all()
+        changed_ids = [row.id for row in rows]  # read before the change: a deleted row is not read again
         if not body.dry_run:
             for row in rows:
                 change(session, row)
@@ -370,13 +371,13 @@ def _change_inbox(
             session,
             f"requests.{action}",
             "info",
-            ids=body.ids,
-            count=len(rows),
+            ids=changed_ids,
+            count=len(changed_ids),
             dry_run=body.dry_run,
             actor=actor_of(auth, request),
         )
         session.commit()
-    return len(rows)
+    return len(changed_ids)
 
 
 def _set_status(status: InboxStatus) -> Callable[[Session, RequestCandidate], None]:
