@@ -187,10 +187,7 @@ export function StepCustomize({ update, next, back }: StepProps) {
         </div>
         <div className="space-y-3 px-5 pb-5 pt-6">
         <p className="text-xs uppercase tracking-wide text-muted-foreground">Home · Movies</p>
-        <FakePlexRow
-          title={nameMissing ? "Your row name" : renderRowName(template)}
-          illustrative
-        />
+        <FakePlexRow title={nameMissing ? "Your row name" : renderRowName(template)} />
         <p className="text-xs text-muted-foreground">Showing 4 of {rowSize} titles</p>
         </div>
         <p className="border-t bg-background/60 px-5 py-4 text-xs leading-relaxed text-muted-foreground">

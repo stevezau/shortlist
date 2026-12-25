@@ -7,6 +7,8 @@ key first — means the engine adapter and the API share one definition, and nei
 
 from __future__ import annotations
 
+from shortlist.engine.models import BlockedSeed, MediaType
+
 
 def blocked_entries(prefs: dict | None) -> list[dict]:
     """`prefs["blocked_seeds"]` as a list of records, whatever shape it is stored in.
@@ -34,6 +36,9 @@ def blocked_entries(prefs: dict | None) -> list[dict]:
     return out
 
 
-def blocked_ids(prefs: dict | None) -> set[int]:
-    """Just the TMDB ids — what the engine filters on, unchanged by the richer storage shape."""
-    return {entry["tmdb_id"] for entry in blocked_entries(prefs)}
+def blocked_keys(prefs: dict | None) -> set[BlockedSeed]:
+    """What the engine filters on: ``(tmdb_id, media_type)``, or the bare id where no type was stored."""
+    return {
+        (entry["tmdb_id"], MediaType(entry["media_type"])) if entry["media_type"] in MediaType else entry["tmdb_id"]
+        for entry in blocked_entries(prefs)
+    }

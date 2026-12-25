@@ -290,7 +290,7 @@ class TestPerRowOverrides:
 
         Reported 2026-08-04: a show the person had started kept appearing in a row set to 0%
         already-watched. It was doing what it was told — until 1.2, "already-watched" for a SHOW meant
-        finished (>=80%, or a length-scaled floor of ~3 episodes), so one episode in was, to the row,
+        finished (a length-scaled floor of ~3 episodes), so one episode in was, to the row,
         a fresh discovery. Plex disagrees: its own watched filter returns a show from episode one.
         """
         show_section = MagicMock()
@@ -385,8 +385,8 @@ class TestPerRowOverrides:
         assert ctx.tmdb.suggestions.call_count == 1, "a 0% row and a 0% unstarted-only row must share one pool"
 
     def test_rewatch_works_for_shows_where_finished_is_a_different_predicate(self, ctx: EngineContext, mock_plextv):
-        """For movies "finished" is any watch; for shows it is the `watched_show_pct` fraction plus a
-        length-scaled floor (`watched_titles`) — a different predicate, so a different cell."""
+        """For movies "finished" is any watch; for shows it is the length-scaled
+        floor in `watched_titles` — a different predicate, so a different cell."""
         show_section = MagicMock()
         show_section.type = "show"
         show_section.title = "TV Shows"

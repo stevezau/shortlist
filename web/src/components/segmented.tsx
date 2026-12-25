@@ -5,11 +5,20 @@ import { scrollStrip, useScrollStrip } from "@/lib/use-scroll-strip";
 import { selectedClass, unselectedClass } from "@/lib/selected";
 import { cn } from "@/lib/utils";
 
+/** A group of buttons has no name of its own, so it takes one of the three. */
+type SegmentedName =
+  /** Visible caption; when set, the buttons are wrapped in a labelled fieldset. */
+  | { legend: string; ariaLabel?: undefined; ariaLabelledBy?: undefined }
+  /** Screen-reader label when there is no visible legend. */
+  | { ariaLabel: string; legend?: undefined; ariaLabelledBy?: undefined }
+  /** The id of a visible caption that names the group, where text sits between it and the buttons. */
+  | { ariaLabelledBy: string; legend?: undefined; ariaLabel?: undefined };
+
 /**
  * A single-select segmented control — a row of chip buttons where exactly one is active. Used for
  * every "pick one" choice in the app (cadence, row size, media, tone, built-how) so they all look
  * and behave identically. Pass `legend` to wrap the group in a `<fieldset>` with an accessible
- * caption; omit it when the control already sits under its own label.
+ * caption, or `ariaLabel` when the control already sits under its own label.
  */
 export function Segmented<T extends string>({
   value,
@@ -19,7 +28,7 @@ export function Segmented<T extends string>({
   ariaLabel,
   ariaLabelledBy,
   joined = false,
-}: {
+}: SegmentedName & {
   /** `null` when nothing is selected yet. */
   value: T | null;
   options: {
@@ -29,12 +38,6 @@ export function Segmented<T extends string>({
     reason?: string;
   }[];
   onChange: (value: T) => void;
-  /** Visible caption; when set, the buttons are wrapped in a labelled fieldset. */
-  legend?: string;
-  /** Screen-reader label when there is no visible legend. */
-  ariaLabel?: string;
-  /** The id of a visible caption that names the group, where text sits between it and the buttons. */
-  ariaLabelledBy?: string;
   /** One bordered bar with hairlines between the options, rather than a row of separate chips — for
    *  a filter or a window that sits in a header row beside other controls. */
   joined?: boolean;

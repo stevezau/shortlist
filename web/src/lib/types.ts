@@ -299,6 +299,12 @@ export type WatchedFilters = {
 
 /** `prefs.blocked_seeds` as records, whatever shape it is stored in. Mirrors the server's
  *  `blocked_entries` — an old install's bare-int list is valid data and keeps working. */
+/** Whether a block covers this title. A movie and a show can share a TMDB number; a block stored
+ *  without a type covers both. */
+export function isSeedBlocked(blocked: BlockedSeed[], tmdbId: number, mediaType: string): boolean {
+  return blocked.some((seed) => seed.tmdb_id === tmdbId && (!seed.media_type || seed.media_type === mediaType));
+}
+
 export function blockedSeeds(prefs: UserPrefs | undefined): BlockedSeed[] {
   return (prefs?.blocked_seeds ?? []).map((entry) =>
     typeof entry === "number"
@@ -689,7 +695,7 @@ export interface RunStats {
    *  REQUEST rather than per token — that is what Exa bills and what SearXNG rate-limits — so it is
    *  shown separately. The key keeps its original `exa_` name so historic runs stay readable. */
   exa_searches?: number;
-  /** Searches served from the shared 14-day cache instead of billed — "1 searched · N from cache". */
+  /** Searches served from the shared cache (`WEB_SEARCH_CACHE_TTL_S`) instead of billed — "1 searched · N from cache". */
   exa_cache_hits?: number;
   /** Candidate source id to how many people it failed for. Absent when the run searched for nobody. */
   failed_sources?: Record<string, number>;

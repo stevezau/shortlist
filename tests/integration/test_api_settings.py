@@ -511,6 +511,35 @@ class TestSettingsApi:
         assert r.json()["row.size"] == 20
         assert client.put("/api/settings", json={"values": {"evil.key": 1}}).status_code == 422
 
+    def test_resetting_a_connection_deletes_its_secrets_and_brings_its_defaults_back(self, client: TestClient):
+        """What Remove on a connection card sends. Blanks would be refused for a choice, and a blank header
+        name would be stored over the default one."""
+        saved = {
+            "llm_web.search_provider": "searxng",
+            "exa.apikey": "made-up-exa-key",
+            "exa.search_type": "auto",
+            "searxng.username": "maya",
+            "searxng.password": "made-up-password",
+            "notify.webhook.auth_header_name": "X-Api-Key",
+            "notify.webhook.auth_header_value": "made-up-header",
+        }
+        assert client.put("/api/settings", json={"values": saved}).status_code == 200
+
+        resp = client.put("/api/settings", json={"values": {}, "resets": list(saved)})
+
+        assert resp.status_code == 200, resp.text
+        defaults = client.get("/api/settings/defaults").json()
+        for key in ("llm_web.search_provider", "exa.search_type", "notify.webhook.auth_header_name"):
+            assert resp.json()[key] == defaults[key]
+        with client.app.state.sessions() as session:
+            store = SettingsStore(session, client.app.state.secrets)
+            assert not [key for key in saved if store.has_row(key)]
+
+    def test_a_reset_of_an_unknown_or_also_assigned_key_is_refused(self, client: TestClient):
+        assert client.put("/api/settings", json={"values": {}, "resets": ["evil.key"]}).status_code == 422
+        both = {"values": {"row.size": 20}, "resets": ["row.size"]}
+        assert client.put("/api/settings", json=both).status_code == 422
+
     def test_defaults_are_served_unchanged_by_what_has_been_saved_and_never_carry_a_secret(self, client: TestClient):
         """The Settings page marks a value that differs from its default, so these must be the
         built-in ones even after the owner has changed them, and nothing secret may ride along."""
