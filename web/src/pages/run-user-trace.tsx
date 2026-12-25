@@ -46,7 +46,7 @@ import {
 import { formatDate, plural } from "@/lib/format";
 import { provenanceLabel, sourceLabel } from "@/lib/pick-provenance";
 import { Button } from "@/components/ui/button";
-import { TabPanel } from "@/components/ui/tabs";
+import { Tabs, TabPanel } from "@/components/ui/tabs";
 import {
   useBlockSeed,
   useCollections,
@@ -87,21 +87,11 @@ import type {
   TraceWatch,
   TraceWeb,
   TraceSelection,
+  TraceWatchlistTitle,
 } from "@/lib/types";
 import { coarseHitArea } from "@/lib/hit-area";
 import { cn } from "@/lib/utils";
 import { personName } from "@/lib/user-names";
-
-/** One saved title a watchlist row considered (`engine/watchlist_row.py`). */
-interface TraceWatchlistTitle {
-  tmdb_id: number;
-  media_type: "movie" | "show";
-  title: string;
-  /** A requests row's vocabulary — see {@link requestResultLabel}. */
-  result: string;
-}
-
-type SelectionEntry = TraceSelection & { watchlist?: TraceWatchlistTitle[] };
 
 /** Rows filled from a list Shortlist already holds. Nothing is searched for or ranked for them. */
 const LEDGER_DECISIONS: ReadonlySet<TraceSelection["decision"]> = new Set(["requests", "watchlist"]);
@@ -328,7 +318,7 @@ export function TraceView({
           <>
             <LibraryTabs
               libraries={libraries}
-              active={current?.key ?? ""}
+              value={currentTab}
               onSelect={setActive}
             />
             {current && (
@@ -640,66 +630,31 @@ const LIBRARY_TABS_ID = "trace-library";
 
 function LibraryTabs({
   libraries,
-  active,
+  value,
   onSelect,
 }: {
   libraries: LibraryView[];
-  active: string;
+  /** The open library's position, which is also each tab's value. */
+  value: string;
   onSelect: (key: string) => void;
 }) {
   return (
-    <div
-      role="tablist"
-      aria-label="Libraries"
-      className="flex flex-wrap gap-2 border-b pb-px"
-    >
-      {libraries.map((lib, position) => {
-        const selected = lib.key === active;
-        return (
-          <button
-            key={lib.key}
-            type="button"
-            role="tab"
-            id={`${LIBRARY_TABS_ID}-tab-${position}`}
-            // Only the open library has a panel to name.
-            aria-controls={selected ? `${LIBRARY_TABS_ID}-panel-${position}` : undefined}
-            aria-selected={selected}
-            tabIndex={selected ? 0 : -1}
-            onKeyDown={(event) => {
-              if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(event.key)) return;
-              event.preventDefault();
-              const index = libraries.findIndex((item) => item.key === lib.key);
-              const next = event.key === "Home" ? 0 : event.key === "End" ? libraries.length - 1 : (index + (event.key === "ArrowRight" ? 1 : -1) + libraries.length) % libraries.length;
-              const target = libraries[next];
-              if (target) onSelect(target.key);
-              const buttons = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("[role=tab]");
-              buttons?.[next]?.focus();
-            }}
-            onClick={() => onSelect(lib.key)}
-            // The run page lists one row at a time ("30"); this adds up every row built in the library.
-            title={`Titles delivered in ${lib.label}, across every row`}
-            className={cn(
-              "-mb-px flex items-center gap-2 rounded-t-md border-b-2 px-4 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              selected
-                ? "border-primary text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {lib.label}
-            <span
-              className={cn(
-                "rounded-full px-1.5 py-0.5 text-xs font-medium tabular-nums",
-                selected
-                  ? "bg-raised text-foreground"
-                  : "bg-muted text-muted-foreground",
-              )}
-            >
-              {lib.delivered.reduce((n, b) => n + b.picks.length, 0) || "—"}
-            </span>
-          </button>
-        );
-      })}
-    </div>
+    <Tabs
+      id={LIBRARY_TABS_ID}
+      ariaLabel="Libraries"
+      value={value}
+      onChange={(position) => {
+        const library = libraries[Number(position)];
+        if (library) onSelect(library.key);
+      }}
+      options={libraries.map((lib, position) => ({
+        value: String(position),
+        label: lib.label,
+        // The run page lists one row at a time ("30"); this adds up every row built in the library.
+        title: `Titles delivered in ${lib.label}, across every row`,
+        count: lib.delivered.reduce((n, b) => n + b.picks.length, 0) || "—",
+      }))}
+    />
   );
 }
 
@@ -746,7 +701,7 @@ function LibraryFlow({
   lib: LibraryView;
   userId?: number;
   ratings?: TraceRatings;
-  selection?: SelectionEntry[];
+  selection?: TraceSelection[];
   rowWindows?: Record<string, number>;
   /** Row slug → the row's configured name, so the shortlist and delivery lines can name a row the
    *  way the owner does rather than by its slug. Empty is safe: the slug is the fallback. */
@@ -980,7 +935,8 @@ function LibraryFlow({
   const steps: FlowStepDef[] = defs.map((def, i) => ({ ...def, n: i + 1 }));
 
   const stepPicker = useRef<HTMLLabelElement>(null);
-  const active = useScrollSpy(steps.map((s) => s.id), stepPicker);
+  // A pixel of slack: a jump lands on the line, give or take a fraction.
+  const active = useScrollSpy(steps.map((s) => s.id), () => traceReadingLine(stepPicker.current) + 1);
   const highlight = useRef<{ section: HTMLElement; timer: ReturnType<typeof setTimeout> } | null>(null);
   useEffect(() => () => {
     if (highlight.current) {

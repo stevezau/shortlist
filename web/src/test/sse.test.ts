@@ -102,6 +102,29 @@ describe("useSSE", () => {
     expect(onSyncFinished).toHaveBeenCalledExactlyOnceWith(finished);
   });
 
+  it("tells subscribers of a reconnect on every hello after the first", () => {
+    const onReconnect = vi.fn();
+    renderHook(() => useSSE({ onReconnect }));
+
+    act(() => latestSource().emit("hello", "{}"));
+    expect(onReconnect).not.toHaveBeenCalled();
+
+    act(() => latestSource().onerror?.());
+    act(() => vi.advanceTimersByTime(1000));
+    act(() => latestSource().emit("hello", "{}"));
+    expect(onReconnect).toHaveBeenCalledOnce();
+  });
+
+  it("dispatches run.progress to its handler", () => {
+    const onRunProgress = vi.fn();
+    renderHook(() => useSSE({ onRunProgress }));
+
+    const progress = { run_id: 3, status: "running" };
+    act(() => latestSource().emit("run.progress", JSON.stringify(progress)));
+
+    expect(onRunProgress).toHaveBeenCalledExactlyOnceWith(progress);
+  });
+
   it("uses the latest handlers without reopening the connection", () => {
     const first = vi.fn();
     const second = vi.fn();

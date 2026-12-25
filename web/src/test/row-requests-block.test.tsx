@@ -16,6 +16,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { YourRequestsBlock } from "@/components/rows/row-kind-settings";
 import type * as ApiModule from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import { blankInput } from "@/lib/collections";
 import { visibleSettings } from "@/lib/row-kinds";
 import type { CollectionInput, RowSources } from "@/lib/types";
@@ -248,6 +249,13 @@ describe("YourRequestsBlock", () => {
     await userEvent.click(screen.getByRole("button", { name: "Check again" }));
     await waitFor(() => expect(getRequestRowSources).toHaveBeenCalledTimes(2));
     expect(getRequestRowSources).toHaveBeenLastCalledWith("req-{username}", null);
+  });
+
+  it("shows the server's reason for a failed check as text, not as a hover title", async () => {
+    getRequestRowSources.mockRejectedValueOnce(new ApiError(502, "Overseerr didn't answer."));
+    renderBlock(requestsRow());
+
+    expect(await screen.findByText(/Overseerr didn't answer\./)).not.toHaveAttribute("title");
   });
 
   it("says when the check itself failed, and Check tries again", async () => {

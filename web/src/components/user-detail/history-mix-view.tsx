@@ -115,7 +115,11 @@ export function HistoryMixView({
 
   const recent = showAllRecent ? mix.recent : mix.recent.slice(0, RECENT_SHOWN);
   const hidden = mix.recent.length - recent.length;
-  const failed = block.isError ? block : unblock.isError ? unblock : null;
+  const failed = block.isError
+    ? { error: block.error, retry: () => block.mutate(block.variables) }
+    : unblock.isError
+      ? { error: unblock.error, retry: () => unblock.mutate(unblock.variables) }
+      : null;
 
   const list = (items: HistoryMixItem[]) => (
     <ul className="divide-y">
@@ -158,7 +162,7 @@ export function HistoryMixView({
         </MixGroup>
       )}
       {failed && (
-        <MutationAlert error={failed.error} fallback="Couldn’t change that. Try again." />
+        <MutationAlert error={failed.error} fallback="Couldn’t change that. Try again." onRetry={failed.retry} />
       )}
     </div>
   );

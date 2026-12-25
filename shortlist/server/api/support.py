@@ -2630,7 +2630,7 @@ def surfaces(request: Request) -> dict:
         # did read Plex, and an unlabelled collection is a finding whoever the owner is.
         error = (
             "No owner is recorded yet, so this cannot say whose row is on your Home screen. "
-            "Sync users on the Users page, then check again."
+            "Press Add people on the Users page, then check again."
         )
     return {
         "rows": rows,

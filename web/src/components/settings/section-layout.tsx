@@ -1,7 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 
-import { useActiveSection } from "@/components/settings/active-section";
 import { type Modified, ModifiedCountContext, useReportModifiedCount } from "@/components/settings/modified-marks";
 import { ModifiedBadge, ModifiedDefault } from "@/components/settings/modified";
 import {
@@ -14,7 +13,13 @@ import {
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { scrollBehavior } from "@/lib/scroll-behavior";
 import { selectedClass, unselectedClass } from "@/lib/selected";
+import { useScrollSpy } from "@/lib/use-scroll-spy";
 import { cn } from "@/lib/utils";
+
+/** Below the sticky "Jump to" bar on a phone, or near the top of the window beside the jump list. */
+function settingsReadingLine(): number {
+  return window.matchMedia?.("(max-width: 767px)").matches ? 200 : 140;
+}
 
 /** The tab the address names, or — for `/settings` and old `/settings#…` links — the one it means. */
 function useSettingsTab(): SettingsTab {
@@ -116,7 +121,8 @@ export function SectionsWithJumps({
   const navigate = useNavigate();
   const ids = sections.map((section) => section.id);
   const fromHash = hash.slice(1);
-  const active = useActiveSection(ids, ids.includes(fromHash) ? fromHash : (ids[0] ?? ""));
+  // The section being read, even when the address still names a previously clicked anchor.
+  const active = useScrollSpy(ids, settingsReadingLine, ids.includes(fromHash) ? fromHash : ids[0]);
   const [modifiedCounts, setModifiedCounts] = useState<Record<string, number>>({});
   const reportModified = useCallback(
     (id: string, count: number) => setModifiedCounts((current) => (current[id] === count ? current : { ...current, [id]: count })),

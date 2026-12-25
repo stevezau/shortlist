@@ -122,6 +122,17 @@ describe("ActivityPill", () => {
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
+  // The stream replays nothing, so what the pill shows may be over by the time it is back.
+  it("clears its step when the stream reconnects", () => {
+    renderPill();
+    emit("hello", {});
+    emit("run.user.stage", STAGE);
+
+    emit("hello", {});
+
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
   it("stays for the next run when that starts before the last one has faded", () => {
     vi.useFakeTimers();
     renderPill();

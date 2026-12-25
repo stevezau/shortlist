@@ -51,12 +51,12 @@ const LABELS: Record<string, string> = {
  *  bookkeeping for the notification bell. */
 const HIDDEN = new Set(["detail", "quiet"]);
 
-export function humanizeKey(key: string): string {
+function humanizeKey(key: string): string {
   const spaced = key.replace(/[_.]+/g, " ").trim();
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
-export function fieldLabel(key: string): string {
+function fieldLabel(key: string): string {
   return LABELS[key] ?? humanizeKey(key);
 }
 

@@ -39,6 +39,9 @@ interface WizardData {
    */
   curator_ready?: boolean;
   customized?: boolean;
+  /** Step 5 has had its say on who is on (everyone pre-selected, or the owner's own choice), so a
+   *  return to it must not switch anyone on again. */
+  users_preselected?: boolean;
   /** Resume the exact first run after refresh; do not offer another build while it is running. */
   first_run_id?: number;
 }

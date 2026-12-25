@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiErrorMessage, streamRename, type RenameEvent } from "@/lib/api";
+import { ROW_NAME_MAX } from "@/lib/constants";
 import { toInput } from "@/lib/collections";
 import { TOP_SEED } from "@/lib/placeholders";
 import {
@@ -266,6 +267,7 @@ export function RowRenamePage() {
             <Input
               id="rename-input"
               value={newName}
+              maxLength={ROW_NAME_MAX}
               onChange={(e) => setNewName(e.target.value)}
               placeholder="e.g. ✨ {library_name} Picked for You"
             />

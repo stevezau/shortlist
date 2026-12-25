@@ -69,6 +69,13 @@ describe("RecentRuns", () => {
     ).toHaveAttribute("href", "/runs/42?user=casey");
   });
 
+  it("counts one pick as one pick", async () => {
+    getUserRuns.mockResolvedValue([run({ picks: [{}] as UserRunSummary["picks"] })]);
+    renderRuns();
+
+    expect(await screen.findByText(/1 pick$/)).toBeInTheDocument();
+  });
+
   it("reads a skip as a deliberate outcome with its reason, not as a failure", async () => {
     getUserRuns.mockResolvedValue([
       run({ status: "skipped", reason: "no watch history yet", diff: {} }),

@@ -91,7 +91,7 @@ row (Rows → Edit) to override:
 | **Titles refresh every**, **Already-watched titles** | How often it refreshes, and how much already-watched it allows                            |
 | **Hold for inactive people**                         | How long it waits when its owner has watched nothing since it was built                   |
 | **Recent releases**                                  | How much release date counts for this row                                                |
-| **Row size**, **Audience**                           | How many titles, and who gets it                                                          |
+| **How many titles**, **Audience**                    | How many titles, and who gets it                                                          |
 | **Recent watches for AI web search**                 | How many recent watches AI web search looks up for this row (shown only on rows using it) |
 | **History for AI web search**                        | How many long-time favourites and older watches AI web search adds (shown only on rows using it) |
 | **Request tag (optional)**                           | The Radarr or Sonarr tag on titles requested for this row's audience                      |
@@ -99,7 +99,7 @@ row (Rows → Edit) to override:
 A setting marked **server default** (for sources, **Use global default**) follows Settings. The Rows list shows each row's overrides on its
 card.
 
-Row size and recent-watches depth can also be set for a single person on a single row. Open that
+How many titles and recent-watches depth can also be set for a single person on a single row. Open that
 person (Users → click them), find the row, and use **Customize for this person**. Their value wins
 over the row's, which wins over the global default.
 
