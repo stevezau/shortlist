@@ -1538,8 +1538,10 @@ def _themes_rotate(state, payload: dict) -> dict:
         return {"targets": 0}
     now = datetime.now(UTC)
     tools = call_once(lambda: authoring_tools(state))
+    dry_run = bool(payload.get("dry_run", False))
     outcomes = rotate_themes(
         state.sessions,
+        dry_run=dry_run,
         now=now,
         secrets=state.secrets,
         tools=tools,
@@ -1554,7 +1556,7 @@ def _themes_rotate(state, payload: dict) -> dict:
         now=now,
         secrets=state.secrets,
         tools=tools,
-        dry_run=bool(payload.get("dry_run", False)),
+        dry_run=dry_run,
     )
     return {"targets": len(outcomes), **counts, "topped_up": topped_up}
 

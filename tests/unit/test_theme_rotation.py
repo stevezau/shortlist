@@ -858,3 +858,28 @@ class TestFallbackNamesCountInRotation:
         assert [o.action for o in outcomes] == ["failed"]
         assert history_of(sessions, row_id, uid) == [("current", "Cosy")]
         assert events(sessions, "error")[0].message["clash"] == "Theme 1"
+
+
+class TestDryRun:
+    def test_a_dry_run_reports_who_is_due_and_calls_and_changes_nothing(self, sessions):
+        row_id, (ann, bob) = seed(sessions, people=2, theme_days=7)
+        started = NAIVE_NOW - timedelta(days=8)
+        add_history(sessions, row_id, bob, "current", started=started, name="Old")
+        add_history(sessions, row_id, bob, "next", started=started, name="Queued")
+        author, tools = FakeAuthor(), _Tools()
+
+        outcomes = rotate_themes(
+            sessions,
+            now=NOW,
+            secrets=object(),
+            author=author,
+            tools=tools,
+            profile_for=profile_for,
+            dry_run=True,
+        )
+
+        assert sorted((o.user_id, o.action) for o in outcomes) == [(ann, "authored_current"), (bob, "promoted")]
+        assert (author.calls, tools.built) == ([], 0)
+        assert history_of(sessions, row_id, ann) == []
+        assert history_of(sessions, row_id, bob) == [("current", "Old"), ("next", "Queued")]
+        assert events(sessions) == []

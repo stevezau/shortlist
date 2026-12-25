@@ -90,11 +90,14 @@ def rotate_themes(
     author=author_theme,
     tools: Callable[[], AuthoringTools],
     profile_for: Callable[[Session, int], UserProfile],
+    dry_run: bool = False,
 ) -> list[RotationOutcome]:
     """Run one pass over every enabled explore row and each person in its audience.
 
     ``tools`` builds the AI provider, TMDB client and Plex reader the first time a person actually needs a theme
     written. A pass that only promotes, or finds nothing to do, never connects to anything.
+
+    A ``dry_run`` reports what each person is due, with no AI call and nothing saved or promoted.
     """
     moment = _naive_utc(now)
     targets = rotation_targets(sessions)
@@ -115,8 +118,10 @@ def rotate_themes(
                     tools=tools,
                     profile_for=profile_for,
                     spent=spent,
+                    dry_run=dry_run,
                 )
-                session.commit()
+                if not dry_run:  # leaving the session discards whatever the pass staged
+                    session.commit()
         except Exception as e:
             action = "failed"
             _log_failure(sessions, collection_id, user_id, e, tokens=sum(spent))
@@ -372,6 +377,7 @@ def _rotate_one(
     tools: Callable[[], AuthoringTools],
     profile_for: Callable[[Session, int], UserProfile],
     spent: list[int],
+    dry_run: bool,
 ) -> Action:
     collection = session.get(Collection, collection_id)
     rows = _history(session, collection_id, user_id)
@@ -383,6 +389,7 @@ def _rotate_one(
         "tools": tools,
         "profile_for": profile_for,
         "spent": spent,
+        "dry_run": dry_run,
     }
     days = _theme_days(collection)
     has_next = upcoming is not None and upcoming.theme_id is not None
@@ -433,6 +440,8 @@ def _author(
     state: str,
     now: datetime,
     current: ThemeHistory | None,
+    *,
+    dry_run: bool,
     **deps,
 ) -> Action:
     # The owner may have switched the row off, or off Explore, while earlier people were being written.
@@ -450,6 +459,8 @@ def _author(
             detail="AI is paused for this row, so its theme was not changed.",
         )
         return "skipped_paused"
+    if dry_run:
+        return "authored_current" if state == "current" else "authored_next"
     built = deps.pop("tools")()
     deps.update(unavailable=built.unavailable, curator=built.curator, tmdb=built.tmdb, plex=built.plex)
     try:
