@@ -385,23 +385,30 @@ def sanitize(text: str, limit: int) -> str:
     return MENTION.sub("@\u200b", text[:limit])
 
 
+def _finding_lines(reviewers: list[str], results: dict[str, dict | None], dropped: Dropped) -> list[str]:
+    """One sanitised list line per finding, most severe first."""
+    listed = []
+    for reviewer in reviewers:
+        for index, finding in enumerate(validate(results.get(reviewer)) or []):
+            listed.append((SEVERITIES.index(finding["severity"]), reviewer, finding, dropped.get((reviewer, index))))
+    listed.sort(key=lambda item: item[0])
+    lines = []
+    for _, reviewer, finding, reason in listed:
+        where = sanitize(finding["file"], 200) + (f":{finding['line']}" if finding["line"] is not None else "")
+        summary = sanitize(finding["summary"], COMMENT_SUMMARY_CHARS)
+        unconfirmed = f" (not confirmed: {sanitize(reason, MAX_REASON_CHARS)})" if reason is not None else ""
+        lines.append(f"- {finding['severity'].upper()} ({reviewer}) `{where.replace('`', '')}`: {summary}{unconfirmed}")
+    return lines
+
+
 def render_comment(
     reviewers: list[str], results: dict[str, dict | None], verdict: Verdict, dropped: Dropped | None = None
 ) -> str:
     """The sticky pull request comment: the verdict, then at most 30 findings, most severe first."""
     status = "passed" if verdict.passed else "failed"
     lines = [COMMENT_MARKER, f"**{CHECK} {status}.** {sanitize(verdict.message, 400)}", ""]
-    listed = []
-    for reviewer in reviewers:
-        for index, finding in enumerate(validate(results.get(reviewer)) or []):
-            reason = (dropped or {}).get((reviewer, index))
-            listed.append((SEVERITIES.index(finding["severity"]), reviewer, finding, reason))
-    listed.sort(key=lambda item: item[0])
-    for _, reviewer, finding, reason in listed[:MAX_COMMENT_FINDINGS]:
-        where = sanitize(finding["file"], 200) + (f":{finding['line']}" if finding["line"] is not None else "")
-        summary = sanitize(finding["summary"], COMMENT_SUMMARY_CHARS)
-        unconfirmed = f" (not confirmed: {sanitize(reason, MAX_REASON_CHARS)})" if reason is not None else ""
-        lines.append(f"- {finding['severity'].upper()} ({reviewer}) `{where.replace('`', '')}`: {summary}{unconfirmed}")
+    listed = _finding_lines(reviewers, results, dropped or {})
+    lines += listed[:MAX_COMMENT_FINDINGS]
     if len(listed) > MAX_COMMENT_FINDINGS:
         lines.append(f"- ... and {len(listed) - MAX_COMMENT_FINDINGS} more in the job log.")
     return "\n".join(lines) + "\n"
@@ -434,6 +441,9 @@ def _write_comment(
     out: Path, verdict: Verdict, reviewers: list[str], results: dict, dropped: Dropped | None = None
 ) -> None:
     (out / f"{CHECK}.md").write_text(render_comment(reviewers, results, verdict, dropped), encoding="utf-8")
+    # What the comment leaves out. Each line starts "- ", so reviewer text can't issue a workflow command.
+    for line in _finding_lines(reviewers, results, dropped or {})[MAX_COMMENT_FINDINGS:]:
+        print(line)
 
 
 def gate(head: Path, out: Path) -> int:
