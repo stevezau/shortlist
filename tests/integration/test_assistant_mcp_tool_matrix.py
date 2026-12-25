@@ -39,7 +39,6 @@ from shortlist.server.db.models import (
 from shortlist.server.services.watch_stream import STREAM_CONNECTED_KEY, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import SettingsStore
 from tests.assistant_grants import find_grant_for_client
-from tests.e2e.conftest import OWNER_ACCOUNT_ID
 from tests.fakes.fake_plex import FakeCollection, make_fake_plex
 from tests.integration.assistant_wire_support import (
     CLIENT_ID,
@@ -54,6 +53,7 @@ from tests.integration.assistant_wire_support import (
     replace_wire_authority,
 )
 from tests.integration.conftest import _wait_for_idle_jobs
+from tests.seeded_install import OWNER_ACCOUNT_ID
 from tests.uvicorn_thread import UvicornThread
 
 # Every entry is invoked through ``McpWire.call`` below.  Keeping this inventory beside
@@ -1478,7 +1478,7 @@ def test_mcp_sdk_seasonal_run_reports_zero_picks_and_delivers_only_qualifying_ti
     """A real seasonal worker distinguishes empty content from a qualifying Halloween delivery."""
     from fastapi.responses import Response
 
-    from tests.e2e.conftest import FAKE_TMDB_TAGS, FakeTmdbTag
+    from tests.fakes.fake_tmdb import FAKE_TMDB_TAGS, FakeTmdbTag
 
     monkeypatch.setattr(
         "shortlist.server.services.context_builder.local_now", lambda: datetime(2026, 10, 15, tzinfo=UTC)

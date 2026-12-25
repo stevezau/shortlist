@@ -26,12 +26,11 @@ from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantP
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES, GrantContext
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.catalogs.settings import get_settings_catalog
-from shortlist.server.db.models import Collection, CollectionAudience, Server, Theme, User
+from shortlist.server.db.models import Collection, CollectionAudience, Theme, User
 from shortlist.server.main import create_app
 from shortlist.server.services.watch_stream import WatchStream
 from shortlist.server.settings_store import SettingsStore
 from tests.assistant_grants import find_grant_for_client, replace_grant_authority
-from tests.e2e.conftest import OWNER_ACCOUNT_ID, _make_fake_tmdb
 from tests.fakes.fake_plex import (
     FakePlexState,
     make_fake_plex,
@@ -39,6 +38,8 @@ from tests.fakes.fake_plex import (
     redirect_plextv,
     seed_state,
 )
+from tests.fakes.fake_tmdb import make_fake_tmdb
+from tests.seeded_install import OWNER_ACCOUNT_ID, seed_install
 from tests.uvicorn_thread import UvicornThread
 
 CLIENT_ID = "mcp-wire-matrix"
@@ -208,6 +209,44 @@ def _idle_watch_stream(app: FastAPI) -> tuple[WatchStream, asyncio.Task]:
 
 
 @contextmanager
+def loopback_app(tmp_path: Path, monkeypatch) -> Iterator[tuple[FastAPI, str, FakePlexState]]:
+    """A new, never set up app serving MCP, with only loopback fakes around it.
+
+    Its scheduler is paused and its playback listener never runs, so no job or setting changes under a test.
+
+    Yields:
+        The app, its base URL, and the state behind the fake Plex and TMDB.
+    """
+    assert Path(shortlist.__file__).resolve().is_relative_to(Path(__file__).resolve().parents[2])
+    servers: list[UvicornThread] = []
+    # Bound now and handed to the app's server: the port is in the app's environment before the app exists, and a
+    # port that was only looked up could be taken by another worker in between.
+    sock = socket.socket()
+    try:
+        sock.bind(("127.0.0.1", 0))
+        url = f"http://127.0.0.1:{sock.getsockname()[1]}"
+        state = seed_state()
+        for fake in (make_fake_plex(state), make_fake_plextv(state), make_fake_tmdb(state)):
+            servers.append(UvicornThread(fake).start())
+        pms, plex_tv, tmdb = servers
+        state.pms_url = pms.url
+        redirect_plextv(monkeypatch, plex_tv.url)
+        monkeypatch.setattr("shortlist.engine.clients.tmdb.API", tmdb.url)
+        monkeypatch.setenv("SHORTLIST_MCP_URL", f"{url}/mcp")
+        monkeypatch.delenv("APP_BASE_PATH", raising=False)
+        monkeypatch.setattr("shortlist.server.main._start_watch_stream", _idle_watch_stream)
+        app = create_app(config_dir=tmp_path)
+        servers.append(UvicornThread(app, sock=sock, log_level="error", access_log=False).start())
+        # The half-hourly privacy sync queued a Job mid-test on dev CI (00:30 UTC), breaking the job-count asserts.
+        app.state.scheduler.pause()
+        yield app, url, state
+    finally:
+        for server in reversed(servers):
+            server.stop()
+        sock.close()
+
+
+@contextmanager
 def _wire_app(
     tmp_path: Path,
     monkeypatch,
@@ -215,88 +254,31 @@ def _wire_app(
     configured_provider: bool = True,
     capabilities: frozenset[Capability] = ASSISTANT_CAPABILITIES,
 ) -> Iterator[tuple[McpWire, object, FakePlexState]]:
-    """Boot a fresh real app with loopback-only service boundaries."""
+    """A set-up app with one row and theme, and an SDK connection holding `capabilities`."""
+    provider_calls: list[ProviderCall] = []
 
-    assert Path(shortlist.__file__).resolve().is_relative_to(Path(__file__).resolve().parents[2])
-    servers: list[UvicornThread] = []
-    sock = None
-    sock_owned_by_server = False
-    try:
-        state = seed_state()
-        pms = UvicornThread(make_fake_plex(state), _port())
-        servers.append(pms)
-        plex_tv = UvicornThread(make_fake_plextv(state), _port())
-        servers.append(plex_tv)
-        tmdb = UvicornThread(_make_fake_tmdb(state), _port())
-        servers.append(tmdb)
-        for server, health in ((pms, "/identity"), (plex_tv, "/api/users"), (tmdb, "/configuration")):
-            server.start()
-            server.wait_until_up(health)
-        pms_url = f"http://127.0.0.1:{pms.port}"
-        plex_tv_url = f"http://127.0.0.1:{plex_tv.port}"
-        tmdb_url = f"http://127.0.0.1:{tmdb.port}"
-        state.pms_url = pms_url
-        redirect_plextv(monkeypatch, plex_tv_url)
-        monkeypatch.setattr("shortlist.engine.clients.tmdb.API", tmdb_url)
-        provider_calls: list[ProviderCall] = []
+    def record_provider_call(_controls, call: ProviderCall) -> None:
+        provider_calls.append(call)
+        raise AssertionError(f"a paid provider request was about to be sent: {call}")
 
-        def record_provider_call(_controls, call: ProviderCall) -> None:
-            provider_calls.append(call)
-            raise AssertionError(f"a paid provider request was about to be sent: {call}")
+    # Every module that sends a billable request imports provider_call by name.
+    for module in (
+        "shortlist.engine.clients.search",
+        "shortlist.engine.curator.anthropic",
+        "shortlist.engine.curator.google",
+        "shortlist.engine.curator.openai",
+        "shortlist.server.services.poster_service",
+    ):
+        monkeypatch.setattr(f"{module}.provider_call", record_provider_call)
 
-        # Every module that sends a billable request imports provider_call by name.
-        for module in (
-            "shortlist.engine.clients.search",
-            "shortlist.engine.curator.anthropic",
-            "shortlist.engine.curator.google",
-            "shortlist.engine.curator.openai",
-            "shortlist.server.services.poster_service",
-        ):
-            monkeypatch.setattr(f"{module}.provider_call", record_provider_call)
-
-        sock = socket.socket()
-        sock.bind(("127.0.0.1", 0))
-        port = int(sock.getsockname()[1])
-        url = f"http://127.0.0.1:{port}/mcp"
-        monkeypatch.setenv("SHORTLIST_MCP_URL", url)
-        monkeypatch.delenv("APP_BASE_PATH", raising=False)
-        monkeypatch.setattr("shortlist.server.main._start_watch_stream", _idle_watch_stream)
-        app = create_app(config_dir=tmp_path)
+    with loopback_app(tmp_path, monkeypatch) as (app, url, state):
         app.state.matrix_provider_calls = provider_calls
-        app_server = UvicornThread(app, sock=sock, log_level="error", access_log=False)
-        servers.append(app_server)
-        sock_owned_by_server = True
-        app_server.start()
-        # The half-hourly privacy sync queued a Job mid-test on dev CI (00:30 UTC), breaking the job-count asserts.
-        app.state.scheduler.pause()
         with app.state.sessions() as session:
             store = SettingsStore(session, app.state.secrets)
-            store.set("plex.url", pms_url)
-            store.set("plex.token", "synthetic-owner-token")
-            store.set("tmdb.apikey", "synthetic-tmdb-key")
+            seed_install(session, store, state, plex_token="synthetic-owner-token", tmdb_key="synthetic-tmdb-key")
             if configured_provider:
                 store.set("curator.provider", "openai")
                 store.set("curator.api_key", "synthetic-provider-key")
-            store.set("setup.completed", True)
-            session.add(
-                Server(
-                    machine_id=state.machine_id,
-                    url=pms_url,
-                    owner_account_id=OWNER_ACCOUNT_ID,
-                )
-            )
-            for fake_user in state.users.values():
-                session.add(
-                    User(
-                        plex_account_id=fake_user.id,
-                        username=fake_user.username,
-                        slug=fake_user.username.lower(),
-                        user_type="managed" if fake_user.home else "shared",
-                        restricted=fake_user.home,
-                        restriction_profile=fake_user.restriction_profile,
-                        enabled=True,
-                    )
-                )
             session.flush()
             first_person = session.query(User).order_by(User.id).first()
             session.add(Theme(id=20, slug="matrix-theme", name="Matrix theme", media=["movie"], genres=["Drama"]))
@@ -331,12 +313,7 @@ def _wire_app(
             ),
         )
         credential = repository.issue_local_credential(grant.grant_id).take()
-        yield McpWire(url=url, credential=credential), app, state
-    finally:
-        for server in reversed(servers):
-            server.stop()
-        if sock is not None and not sock_owned_by_server:
-            sock.close()
+        yield McpWire(url=f"{url}/mcp", credential=credential), app, state
 
 
 def _idempotency(name: str) -> str:

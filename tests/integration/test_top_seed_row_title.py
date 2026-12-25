@@ -20,7 +20,6 @@ from dataclasses import dataclass, field, replace
 from datetime import timedelta
 
 import pytest
-from fastapi import FastAPI
 
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import PlexTvClient
@@ -37,6 +36,7 @@ from tests.fakes.fake_plex import (
     redirect_plextv,
     seed_state,
 )
+from tests.fakes.fake_tmdb import make_fake_tmdb
 from tests.fakes.file_stores import FileSnapshotStore
 from tests.uvicorn_thread import UvicornThread
 
@@ -57,41 +57,6 @@ NOT_IN_LIBRARY = {
     ("tv", SHOW_T2): list(range(70011, 70016)),
 }
 DISCOVER = {"movie": list(range(9019, 9029)), "tv": list(range(7019, 7029))}
-
-
-def _tmdb(similar: dict[tuple[str, int], list[int]]) -> FastAPI:
-    app = FastAPI()
-
-    def item(kind: str, tmdb_id: int) -> dict:
-        key, date = ("title", "release_date") if kind == "movie" else ("name", "first_air_date")
-        return {
-            "id": tmdb_id,
-            key: f"{kind}-{tmdb_id}",
-            "vote_average": 7.5,
-            "vote_count": 5000,
-            "genre_ids": [1],
-            date: "2015-06-01",
-        }
-
-    @app.get("/genre/{kind}/list")
-    def genres(kind: str) -> dict:
-        return {"genres": [{"id": 1, "name": "Drama"}]}
-
-    @app.get("/discover/{kind}")
-    def discover(kind: str) -> dict:
-        return {"results": [item(kind, i) for i in DISCOVER[kind]]}
-
-    @app.get("/{kind}/{tmdb_id}")
-    def details(kind: str, tmdb_id: int) -> dict:
-        return {"id": tmdb_id, "genres": [{"id": 1, "name": "Drama"}], "credits": {"cast": []}}
-
-    @app.get("/{kind}/{tmdb_id}/{endpoint}")
-    def suggestions(kind: str, tmdb_id: int, endpoint: str) -> dict:
-        if endpoint not in ("recommendations", "similar"):
-            return {}
-        return {"results": [item(kind, i) for i in similar.get((kind, tmdb_id), [])]}
-
-    return app
 
 
 class _History:
@@ -120,7 +85,7 @@ class Harness:
         self.servers = [
             UvicornThread(make_fake_plex(self.state)).start(),
             UvicornThread(make_fake_plextv(self.state)).start(),
-            UvicornThread(_tmdb(similar)).start(),
+            UvicornThread(make_fake_tmdb(self.state, similar=similar, discover=DISCOVER)).start(),
         ]
         pms, plextv, tmdb = self.servers
         redirect_plextv(monkeypatch, plextv.url)
