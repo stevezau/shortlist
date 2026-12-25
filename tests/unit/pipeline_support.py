@@ -49,13 +49,14 @@ def spy_build_picks(monkeypatch) -> list[list]:
     return calls
 
 
-def _policy(ctx: EngineContext, user: UserProfile) -> RowPolicy:
-    """A `RowPolicy` with no rows and an empty library, for calling one policy method directly."""
+def _policy(ctx: EngineContext, user: UserProfile, *, specs: list[RowSpec] | None = None) -> RowPolicy:
+    """A `RowPolicy` over an empty library, with no rows unless `specs` names them, for calling one policy
+    method directly."""
     return RowPolicy(
         ctx=ctx,
         user=user,
         cfg=ctx.config,
-        specs=[],
+        specs=specs or [],
         library_index={},
         report=MagicMock(),
         resolve=_rating_key_resolver({}),

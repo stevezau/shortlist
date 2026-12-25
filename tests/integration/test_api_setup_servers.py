@@ -10,8 +10,9 @@ import respx
 from fastapi.testclient import TestClient
 from sqlalchemy import event
 
-from shortlist.server.api.setup import LinkRequest, _save_link
+from shortlist.server.api.setup import LinkRequest
 from shortlist.server.db.models import Server
+from shortlist.server.services.server_link import save_link
 from shortlist.server.settings_store import SettingsStore
 
 SERVERS = "/api/setup/servers"
@@ -111,7 +112,7 @@ class TestLinkIsOneCommit:
         event.listen(Server, "before_insert", refuse)
         try:
             with client.app.state.sessions() as session, pytest.raises(RuntimeError):
-                _save_link(session, client.app.state.secrets, body, "new-token")
+                save_link(session, client.app.state.secrets, body, "new-token")
         finally:
             event.remove(Server, "before_insert", refuse)
 

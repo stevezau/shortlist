@@ -221,7 +221,7 @@ async def delete_season(slug: str, request: Request) -> Response:
 
 
 async def _save_season(state, action: str, *, slug: str | None = None, body=None) -> dict | None:
-    from shortlist.server.assistant.row_effects import queue_convergence_in_session
+    from shortlist.server.services.convergence import queue_convergence_in_session
     from shortlist.server.services.season_changes import (
         SeasonMutation,
         apply_season_in_session,

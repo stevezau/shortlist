@@ -2,8 +2,8 @@
 
 A pull request into `dev` may merge only after every reviewer its changed paths need has run on the diff and found
 nothing HIGH, or after the owner's `ai-review-override` label (added after the last push; it passes one `dev` or
-`master` push) says it may. A release pull request into `master` gets one architecture review of everything the
-release carries, and fails on a HIGH.
+`master` push) says it may. A release pull request (`dev` into `master`) gets one architecture review of everything
+the release carries, and fails on a HIGH; any other pull request into `master` is reviewed like one into `dev`.
 
 The reviewers read a diff written by someone else, so they get only Read, Grep and Glob, and anything but a valid
 findings list counts as a failure. The workflow runs this script from the BASE branch, with the base branch's agent
@@ -62,6 +62,7 @@ from review_paths import (
 CHECK = "ai-review"
 COMMENT_MARKER = f"<!-- {CHECK} -->"
 RELEASE_BRANCH = "master"
+WORKING_BRANCH = "dev"  # the only branch a release comes from
 RELEASE_REVIEWERS = ["architecture-review"]
 TOOLS = "Read,Grep,Glob"
 DEFAULT_MAX_TURNS = 30
@@ -187,6 +188,13 @@ def _is_fork(event: dict) -> bool:
     return head_repo is None or head_repo["full_name"] != event["repository"]["full_name"]
 
 
+def _is_release(event: dict) -> bool:
+    """Whether this is `dev` going into `master`. Any other branch into `master` carries code that may never have
+    been reviewed, so it gets the path-based review."""
+    pull = event["pull_request"]
+    return pull["base"]["ref"] == RELEASE_BRANCH and pull["head"]["ref"] == WORKING_BRANCH and not _is_fork(event)
+
+
 DEPENDENCY_FILES = ("pyproject.toml", "requirements.lock", "web/package.json", "web/pnpm-lock.yaml")
 
 
@@ -224,13 +232,13 @@ def decide(
     """Whether the pull request passes now, fails now, or needs `reviewers` to run first.
 
     `reviewers` are the ones the path rules need, `review_changes` the changed files that define this review and
-    `paths` every changed file; a release ignores all three, since everything it carries already passed into `dev`.
+    `paths` every changed file; a release (`_is_release`) ignores all three,
+    since everything it carries already passed into `dev`.
     """
-    pull = event["pull_request"]
     if override_valid(event, label_events, owner):
         when = max(e["created_at"] for e in label_events if (e.get("label") or {}).get("name") == OVERRIDE_LABEL)
         return Verdict(True, [], f"Passed by the {OVERRIDE_LABEL} label, added by {owner} at {when}.")
-    if pull["base"]["ref"] == RELEASE_BRANCH:
+    if _is_release(event):
         reviewers = list(RELEASE_REVIEWERS)
     elif _dependency_bump(event, paths):
         return Verdict(True, [], "Dependabot bump of dependency files only; no AI review needed.")
@@ -392,7 +400,7 @@ def aggregate(
 ) -> Verdict:
     """Fail unless every reviewer returned a valid list with no HIGH finding the verifier left standing.
 
-    A `dev` pull request also fails when a reviewer left an app file unread. A release does not: what it carries was
+    Any other pull request also fails when a reviewer left an app file unread. A release does not: what it carries was
     reviewed on the way into `dev`, and its reviewer is not asked to read every line.
     """
     dropped = dropped or {}
@@ -539,7 +547,7 @@ def gate(head: Path, out: Path) -> int:
     out.mkdir(parents=True, exist_ok=True)
     reviewers: list[str] = []
     stats = None
-    if pull["base"]["ref"] != RELEASE_BRANCH:  # a release's reviewer does not depend on the paths
+    if not _is_release(event):  # a release's reviewer does not depend on the paths
         stats = diff_stats(head, f"origin/{pull['base']['ref']}")
         if stats is None:
             verdict = Verdict(
@@ -547,7 +555,7 @@ def gate(head: Path, out: Path) -> int:
             )
         else:
             reviewers = reviewers_for(stats)
-    if pull["base"]["ref"] == RELEASE_BRANCH or stats is not None:
+    if _is_release(event) or stats is not None:
         verdict = decide(
             event,
             _label_events(os.environ["GITHUB_REPOSITORY"], pull["number"]),
@@ -783,7 +791,7 @@ def review(head: Path, out: Path) -> int:
                 print(f"::warning::{reviewer} failed while running: {type(error).__name__}: {str(error)[:200]}")
 
     dropped = verify_highs(reviewers, results, models, head, review_dir)
-    verdict = aggregate(reviewers, results, dropped, release=base == RELEASE_BRANCH)
+    verdict = aggregate(reviewers, results, dropped, release=_is_release(event))
     _append("GITHUB_STEP_SUMMARY", render_summary(reviewers, models, results, scope.size_text()))
     if dropped:
         _append("GITHUB_STEP_SUMMARY", f"\n{len(dropped)} HIGH finding(s) not confirmed on verification and dropped.\n")

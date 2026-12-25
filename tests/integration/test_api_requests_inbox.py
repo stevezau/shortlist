@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+from shortlist.server.db.assistant_models import AssistantRequestDispatch
 from shortlist.server.db.models import Collection, RequestCandidate, User
 
 _EPOCH = datetime(2026, 1, 1, tzinfo=UTC)

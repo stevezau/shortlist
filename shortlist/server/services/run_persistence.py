@@ -27,6 +27,7 @@ from shortlist.engine.delivery import FREED_NAME_HELPER_KEY
 from shortlist.engine.models import SHARED_SLUG_PREFIX, RunReport
 from shortlist.engine.requests import QUEUE_REASON_PREFIXES
 from shortlist.engine.timestamps import as_utc
+from shortlist.server.db.assistant_models import AssistantOperation
 from shortlist.server.db.models import (
     Delivery,
     Event,
@@ -51,6 +52,7 @@ from shortlist.server.services.delivery_snapshots import (
     record_snapshots,
 )
 from shortlist.server.services.plex_reachability import log_failure
+from shortlist.server.services.run_outcomes import run_outcome_status, run_usages
 from shortlist.server.services.watch_events import (
     RowMembership,
     attribution_floor,
@@ -1152,10 +1154,6 @@ def _keep_assistant_outcomes(session: Session, runs: list[Run]) -> None:
     """
     if not runs:
         return
-    # Imported here: the assistant package imports this module.
-    from shortlist.server.assistant.operation_models import AssistantOperation
-    from shortlist.server.assistant.run_spend import run_outcome_status, run_usages
-
     operation_ids = {run.id: (run.stats or {}).get("assistant_actor", {}).get("operation_id") for run in runs}
     usages = run_usages(session, operation_ids)
     for run in runs:

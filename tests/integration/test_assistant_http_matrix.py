@@ -20,12 +20,12 @@ from httpx2 import Response
 from sqlalchemy import select
 
 from shortlist.server.assistant.changes import ChangeError
-from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
 from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
 from shortlist.server.assistant_auth.models import AssistantLocalCredential, AssistantOAuthCode
 from shortlist.server.assistant_auth.policy import basic_role_capabilities, owner_managed_capabilities
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
+from shortlist.server.db.assistant_models import AssistantChange, AssistantOperation
 from shortlist.server.db.models import Event, Server, Setting
 from tests.assistant_oauth import pkce_challenge
 from tests.shared_app import app_for

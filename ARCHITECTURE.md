@@ -68,7 +68,7 @@ Server, `shortlist/server/`:
 - `main.py`: app factory; serves the built SPA from `web/dist` and registers the `/api` routers.
 - `api/`: one router module per area (users, collections, runs, settings, setup and so on).
 - `services/`: the logic behind the routes. `run_service.py` adapts the engine and emits SSE events;
-  `jobs.py` is the durable job queue.
+  `jobs.py` is the durable job queue, and `convergence.py` the ordered job that carries each edit to Plex.
 - `db/`: `models.py`, the session factory and Alembic migrations in `db/alembic/versions/`.
 - `scheduler.py`: APScheduler cron triggers (each job's built-in cron, plus a cron on each row).
 - `schedule_defaults.py`: those built-in crons (`DEFAULT_CRONS`), importable without loading APScheduler.
@@ -76,7 +76,8 @@ Server, `shortlist/server/`:
 - `auth.py`: Login with Plex (PIN), owner-only session, API token.
 - `oidc.py`, `sso_store.py`, `api/sso.py`: single sign-on through an OpenID Connect provider.
 - `safe_mode.py`: the `SHORTLIST_DRY_RUN` switch.
-- `assistant/`, `assistant_auth/`: optional MCP assistant access, off unless `SHORTLIST_MCP_URL` is set.
+- `assistant/`, `assistant_auth/`: optional MCP assistant access, off unless `SHORTLIST_MCP_URL` is set. The core
+  doesn't import `assistant/` (`shortlist/server/ruff.toml` bans it, with the hand-off points listed there).
 
 Tests and scripts:
 

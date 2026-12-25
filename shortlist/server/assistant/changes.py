@@ -15,7 +15,6 @@ from sqlalchemy import event, func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine.timestamps import as_utc
-from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation, AssistantOperationKey
 from shortlist.server.assistant.policy import (
     AccessRequirements,
     AuthGrantPolicy,
@@ -25,8 +24,10 @@ from shortlist.server.assistant.policy import (
     owns,
 )
 from shortlist.server.assistant_auth import Capability, StoredGrantIdentity
+from shortlist.server.db.assistant_models import AssistantChange, AssistantOperation, AssistantOperationKey
 from shortlist.server.db.models import Collection, Job, Run, iso_utc
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.convergence import CONVERGE_JOB, convergence_payload
 from shortlist.server.services.local_effects import LOCAL_STEP_KINDS, without_local_steps
 
 __all__ = [
@@ -38,6 +39,7 @@ __all__ = [
     "DomainResult",
     "EffectIntent",
     "OperationStager",
+    "convergence_effect",
     "fingerprint",
 ]
 
@@ -100,6 +102,17 @@ class EffectIntent:
     payload: dict
     effect_key: str
     max_attempts: int = 3
+
+
+def convergence_effect(
+    steps: list[dict] | tuple[dict, ...],
+    *,
+    domain: str,
+    effect_key: str = "converge",
+    max_attempts: int = 3,
+) -> EffectIntent:
+    """Describe one ordered durable job for a domain plan."""
+    return EffectIntent(CONVERGE_JOB, convergence_payload(steps, domain), effect_key, max_attempts)
 
 
 @dataclass(frozen=True)
@@ -670,7 +683,7 @@ class ChangeService:
                     receipt["status"] = "partially_applied"
             run_id = operation.result.get("run_id")
             if isinstance(run_id, int):
-                from shortlist.server.assistant.run_spend import run_outcome_status, run_usage
+                from shortlist.server.services.run_outcomes import run_outcome_status, run_usage
 
                 run = session.get(Run, run_id)
                 usage = run_usage(session, run_id, operation.id)

@@ -12,10 +12,9 @@ import pytest
 from playwright.sync_api import Browser, Page, expect
 from sqlalchemy import func, select
 
-from shortlist.server.assistant.budgets import AssistantBudget
-from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
 from shortlist.server.assistant_auth.destinations import ConfiguredDestination
 from shortlist.server.assistant_auth.models import AssistantGrant
+from shortlist.server.db.assistant_models import AssistantBudget, AssistantChange, AssistantOperation
 from shortlist.server.db.models import Job, Run
 from shortlist.server.db.session import make_engine, make_session_factory
 from tests.assistant_oauth import pkce_challenge
