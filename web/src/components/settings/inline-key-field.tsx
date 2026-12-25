@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { ExternalLink, PlugZap } from "lucide-react";
 import { useId, useState } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { TestResult } from "@/components/test-result";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -132,9 +133,7 @@ export function InlineKeyField({
         </Button>
       </div>
       {save.isError && (
-        <p role="alert" className="text-sm text-destructive-text">
-          Couldn’t save. Try again.
-        </p>
+        <MutationAlert error={save.error} fallback="Couldn’t save. Try again." onRetry={commit} />
       )}
       {test.isSuccess && <TestResult result={test.data} />}
       {test.isError && <TestResult error={test.error} />}

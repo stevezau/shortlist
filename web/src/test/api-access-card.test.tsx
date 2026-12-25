@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiAccessCard } from "@/components/settings/api-access-card";
 import type * as ApiModule from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import type { ApiTokenStatus } from "@/lib/types";
 
 const { getApiToken, createApiToken, revokeApiToken } = vi.hoisted(() => ({
@@ -145,5 +146,40 @@ describe("ApiAccessCard when the status fetch fails", () => {
     expect(
       await screen.findByRole("button", { name: /generate token/i }),
     ).toBeInTheDocument();
+  });
+
+  it("shows and copies an example with a full address, so pasting it reaches this server", async () => {
+    getApiToken.mockResolvedValue(ACTIVE);
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    renderCard();
+    const command = `curl -H "Authorization: Bearer <token>" ${window.location.origin}/api/runs`;
+
+    expect(screen.getByText(command)).toBeInTheDocument();
+    const example = screen.getByText(command).parentElement as HTMLElement;
+    await userEvent.click(within(example).getByRole("button", { name: /copy/i }));
+
+    expect(writeText).toHaveBeenCalledWith(command);
+    vi.unstubAllGlobals();
+  });
+
+  it("drops a failed replace's message once the token is revoked, and can try the replace again", async () => {
+    getApiToken.mockResolvedValue(ACTIVE);
+    createApiToken.mockRejectedValue(new ApiError(500, "The token could not be replaced."));
+    revokeApiToken.mockResolvedValue(OFF);
+    renderCard();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Regenerate" }));
+    await userEvent.click(screen.getByRole("button", { name: "Replace token" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The token could not be replaced.");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(createApiToken).toHaveBeenCalledTimes(2));
+
+    getApiToken.mockResolvedValue(OFF);
+    await userEvent.click(screen.getByRole("button", { name: "Revoke" }));
+    await userEvent.click(screen.getByRole("button", { name: "Revoke token" }));
+
+    expect(await screen.findByRole("button", { name: /generate token/i })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

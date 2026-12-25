@@ -1,5 +1,6 @@
 import { type ReactNode, useId, useState } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -174,12 +175,12 @@ export function UserSeerrAccount({ user }: { user: User }) {
           Only needed for a local Overseerr account, a managed profile, or when you request as one account and watch on another.
         </p>
         {patchUser.isError && (
-          <p role="alert" className="text-sm text-destructive-text">
-            {apiErrorMessage(
-              patchUser.error,
-              "Couldn’t save this account. Try again.",
-            )}
-          </p>
+          <MutationAlert
+            error={patchUser.error}
+            fallback="Couldn’t save this account. Try again."
+            // Through `save`, whose own callbacks say "Saved" and close the picker.
+            onRetry={() => save(patchUser.variables?.patch.seerr_user_id ?? chosenId)}
+          />
         )}
       </CardContent>
     </Card>,

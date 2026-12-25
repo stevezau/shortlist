@@ -11,7 +11,7 @@ const { putSettings, testConnection } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/api", () => ({
-  apiErrorMessage: (_e: unknown, f: string) => f,
+  apiErrorMessage: (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback),
   api: { putSettings, testConnection },
 }));
 
@@ -48,6 +48,20 @@ describe("InlineKeyField", () => {
     expect(putSettings.mock.calls.at(-1)?.[0]).toEqual({
       "exa.apikey": "exa-secret",
     });
+  });
+
+  it("says why a save failed, and tries again with what is in the box", async () => {
+    putSettings.mockRejectedValueOnce(new Error("That key is too long."));
+    renderField({});
+    fireEvent.change(screen.getByLabelText(/Exa API key/i), { target: { value: "exa-first" } });
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("That key is too long.");
+
+    fireEvent.change(screen.getByLabelText(/Exa API key/i), { target: { value: "exa-second" } });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(putSettings).toHaveBeenCalledTimes(2));
+    expect(putSettings.mock.calls.at(-1)?.[0]).toEqual({ "exa.apikey": "exa-second" });
   });
 
   it("won't save (or wipe) when nothing was typed — Save is disabled", () => {

@@ -120,6 +120,22 @@ describe("SingleSignOnCard", () => {
     expect(assign).not.toHaveBeenCalled();
   });
 
+  it("tries a refused save again with what is in the form now", async () => {
+    getSsoSettings.mockResolvedValue(SAVED);
+    putSsoSettings.mockRejectedValueOnce(new ApiError(422, "Check the provider address."));
+    putSsoSettings.mockReturnValue(new Promise(() => {}));
+    renderCard();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Save and connect my account" }));
+    await screen.findByRole("alert");
+    await userEvent.clear(field("Button name"));
+    await userEvent.type(field("Button name"), "Authelia");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(putSsoSettings).toHaveBeenCalledTimes(2));
+    expect(putSsoSettings.mock.calls[1]?.[0]).toMatchObject({ name: "Authelia" });
+  });
+
   it("shows why connecting could not start", async () => {
     getSsoSettings.mockResolvedValue(SAVED);
     putSsoSettings.mockResolvedValue(SAVED);
