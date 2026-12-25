@@ -26,6 +26,7 @@ from shortlist.engine.clients.plex_pms import SectionNotShared
 from shortlist.engine.delivery import section_kind
 from shortlist.engine.models import MediaType, UserProfile, UserType
 from shortlist.server.db.models import User
+from shortlist.server.services.delivery_snapshots import utc
 from shortlist.server.services.on_server import OnServer, on_server
 from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.sse import EventBus
@@ -133,11 +134,9 @@ class WatchSync:
             last = datetime.fromisoformat(stamp)
         except ValueError:
             return True
-        if last.tzinfo is None:
-            last = last.replace(tzinfo=UTC)
         days = store.get("sync.watch_full_days")
         every = days if isinstance(days, int) and days > 0 else 7
-        return datetime.now(UTC) - last >= timedelta(days=every)
+        return datetime.now(UTC) - utc(last) >= timedelta(days=every)
 
     def _watch_cache(self) -> WatchCache:
         """The cache, honouring `sync.watch_full_days`.
