@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import type { PlexServer, ProbeResult } from "@/lib/types";
 import { StepConnect } from "@/pages/setup/step-connect";
@@ -32,18 +33,10 @@ vi.mock("@/components/plex-pin-button", () => ({
   ),
 }));
 
-vi.mock("@/lib/api", () => {
-  class ApiError extends Error {
-    status: number;
-    constructor(status: number, message: string) {
-      super(message);
-      this.status = status;
-    }
-  }
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof ApiModule>();
   return {
-    ApiError,
-    apiErrorMessage: (error: unknown, fallback: string) =>
-      error instanceof ApiError ? error.message : fallback,
+    ...actual,
     api: {
       getSession: () => getSession(),
       getServers: () => getServers(),
@@ -63,6 +56,17 @@ function serverWith(connections: PlexServer["connections"]): PlexServer {
   };
 }
 
+const RESULT: ProbeResult = {
+  checks: {
+    pms_version: { ok: true, message: "1.43.3", value: "1.43.3" },
+    plex_pass: { ok: true, message: "Plex Pass is active" },
+    libraries: { ok: true, message: "1 library found" },
+  },
+  machine_id: "m1",
+  server_name: "Home Server",
+  owner_account_id: 42,
+  libraries: [{ key: 1, title: "Movies", type: "movie", count: 120 }],
+};
 function renderStep() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -84,7 +88,8 @@ function renderStep() {
 describe("StepConnect", () => {
   beforeEach(() => {
     getServers.mockReset();
-    setupProbe.mockClear();
+    // Reset, not clear: a `mockResolvedValue` from one test must not answer the next one's probe.
+    setupProbe.mockReset();
   });
 
   it("lets the owner select an unreachable address, which fills the URL and runs one check", async () => {
@@ -127,28 +132,13 @@ describe("StepConnect", () => {
     // plexapi casts a Plex section's key to an int, and the probe passes it through unstringified —
     // `key: 1`, not `key: "1"`. Nothing rendered a resolved ProbeResult before this test; it's the
     // regression guard for that shape (types.ts's LibrarySection used to claim `key: string`).
-    const probeResult: ProbeResult = {
-      checks: {
-        pms_version: {
-          ok: true,
-          message: "1.43.3 (≥ required)",
-          value: "1.43.3",
-        },
-        plex_pass: { ok: true, message: "Plex Pass is active" },
-        libraries: { ok: true, message: "2 libraries found" },
-      },
-      machine_id: "m1",
-      server_name: "Home Server",
-      owner_account_id: 42,
-      libraries: [
-        { key: 1, title: "Movies", type: "movie", count: 120 },
-        { key: 2, title: "TV Shows", type: "show", count: 30 },
-      ],
-    };
     getServers.mockResolvedValue([
       serverWith([{ uri: UNREACHABLE, local: true, relay: false, ok: true }]),
     ]);
-    setupProbe.mockResolvedValue(probeResult);
+    setupProbe.mockResolvedValue({
+      ...RESULT,
+      libraries: [...RESULT.libraries, { key: 2, title: "TV Shows", type: "show", count: 30 }],
+    });
     renderStep();
 
     // The discovered address is reachable, so the deep check auto-runs.
@@ -177,12 +167,16 @@ describe("StepConnect", () => {
     getServers.mockResolvedValue([
       serverWith([{ uri: UNREACHABLE, local: true, relay: false, ok: true }]),
     ]);
+    setupProbe.mockResolvedValue(RESULT);
     renderStep();
-    await waitFor(() => expect(setupProbe).toHaveBeenCalledTimes(1));
+    const link = await screen.findByRole("button", { name: /Link this server/i });
 
     const advanced = screen.getByText("Server address").closest("details");
     expect(advanced).not.toHaveAttribute("open");
     expect(advanced).toContainElement(screen.getByLabelText(/Plex server URL/i));
+    // `hidden`: the section is closed, so what it holds is not in the accessible tree.
+    expect(advanced).toContainElement(screen.getByRole("button", { name: "Run checks", hidden: true }));
+    expect(advanced).not.toContainElement(link);
   });
 
   it("opens Server address by itself when no discovered address answered", async () => {
@@ -195,17 +189,6 @@ describe("StepConnect", () => {
   });
 });
 
-const RESULT: ProbeResult = {
-  checks: {
-    pms_version: { ok: true, message: "1.43.3", value: "1.43.3" },
-    plex_pass: { ok: true, message: "Plex Pass is active" },
-    libraries: { ok: true, message: "1 library found" },
-  },
-  machine_id: "m1",
-  server_name: "Home Server",
-  owner_account_id: 42,
-  libraries: [{ key: 1, title: "Movies", type: "movie", count: 120 }],
-};
 const OWN = "http://10.0.0.2:32400";
 const SHARED = "http://10.0.0.9:32400";
 const TYPED = "http://10.0.0.7:32400";
