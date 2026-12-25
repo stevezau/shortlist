@@ -24,6 +24,7 @@ from tests.unit.pipeline_support import (
     _ranked,
     ctx,  # noqa: F401
 )
+from tests.unit.test_pipeline_requests_row import _ledger, _requests_spec
 
 
 def _policy(ctx: EngineContext, user: UserProfile) -> RowPolicy:
@@ -1576,3 +1577,20 @@ class TestSharedGatherIsRankedSafelyTwice:
         shared = self._run(ctx, mock_plextv, self._rows(order))
 
         assert sorted(p.tmdb_id for p in shared.picks if p.collection_slug == "all") == alone_ids
+
+
+class TestAHalfReadRequestLedger:
+    """One request source failing leaves a partial list. Written over the row it would drop every title the
+    failed source knows about, so the row is left exactly as it was until every source reads again."""
+
+    def test_the_row_is_not_rewritten_with_only_the_titles_that_survived(self, ctx: EngineContext, mock_plextv):
+        ctx.config = replace(ctx.config, rows=[_requests_spec()], rows_defined=True)
+        ctx.request_ledger = _ledger(10, complete=False)
+        mock_plextv.users = [plextv_user(100, "sarah")]
+
+        report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
+
+        assert report.users[0].picks == []
+        ctx.plex.create_collection.assert_not_called()
+        ctx.plex.set_items.assert_not_called()
+        ctx.plex.delete_owned_collection.assert_not_called()

@@ -4282,8 +4282,15 @@ def _row_section_picks(
         ledger = ctx.request_ledger
         if ledger is None:
             return None  # no source configured — the Rows page says so; nothing to build or remove
+        if not ledger.complete:
+            # A source that failed reads as "nothing there", so a partial ledger would rewrite the row with
+            # only the titles that survived. Neither written nor removed; the run already logs each problem.
+            logger.info(
+                "{}: row '{}' left as it was — not every request source could be read", user.username, spec.slug
+            )
+            return None
         section_picks = build_requests_picks(policy, spec, targets, k, ledger, now=_run_now(ctx))
-        return _picks_or_remove_empty(policy, spec, targets, section_picks, complete=ledger.complete)
+        return _picks_or_remove_empty(policy, spec, targets, section_picks, complete=True)
     if spec.watchlist_row:
         watchlist = ctx.watchlist_ledger
         if watchlist is None:
