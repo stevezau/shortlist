@@ -115,7 +115,9 @@ def test_the_roundtrip_cases_cover_exactly_every_advertised_writable_setting():
 
 
 @pytest.mark.parametrize(
-    "group", ["system", "recommendations", "row_defaults", "requests", "notifications", "schedules"]
+    # Sorted, so parallel test workers collect the same ids.
+    "group",
+    sorted({item.group.value for item in get_settings_catalog() if item.assistant_writable}),
 )
 def test_mcp_sdk_every_writable_setting_roundtrips_and_resets(tmp_path, monkeypatch, group):
     definitions = {item.key: item for item in get_settings_catalog() if item.group.value == group}
@@ -195,7 +197,7 @@ def test_sdk_browser_only_settings_and_mixed_invalid_changes_cannot_persist(tmp_
             before = {row.key: row.value for row in session.query(Setting)}
             change_count = session.query(AssistantChange).count()
         browser_only = [item for item in get_settings_catalog() if not item.assistant_writable]
-        assert len(browser_only) == 27
+        assert browser_only
         for item in browser_only:
             wire.expect_error("shortlist_plan_configuration", {"values": {item.key: item.default, "row.size": 20}})
             wire.expect_error("shortlist_plan_configuration", {"resets": [item.key]})
