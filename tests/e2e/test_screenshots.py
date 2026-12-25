@@ -91,8 +91,9 @@ def _crop(page: Page, path: str, name: str, size: tuple[int, int], *, width: int
     """
     page.set_viewport_size({"width": width, "height": 950})
     page.goto(path)
-    with contextlib.suppress(Exception):
-        expect(page.locator("main").get_by_text(re.compile(wait, re.I)).first).to_be_visible(timeout=LOAD)
+    expect(page.locator("main").get_by_text(re.compile(wait, re.I)).locator("visible=true").first).to_be_visible(
+        timeout=LOAD
+    )
     page.wait_for_timeout(1200)
     png = page.screenshot() if width < 640 else page.locator("main").screenshot()
     image = Image.open(io.BytesIO(png)).convert("RGB")
@@ -161,8 +162,9 @@ def _readme_shot(page: Page, path: str, name: str, *, wait: str, start_at: str |
     """
     page.set_viewport_size({"width": 1280, "height": 1700})
     page.goto(path)
-    with contextlib.suppress(Exception):
-        expect(page.locator("main").get_by_text(re.compile(wait, re.I)).first).to_be_visible(timeout=LOAD)
+    expect(page.locator("main").get_by_text(re.compile(wait, re.I)).locator("visible=true").first).to_be_visible(
+        timeout=LOAD
+    )
     with contextlib.suppress(Exception):  # a dismissible tip would push the content down
         page.locator("main").get_by_role("button", name="Dismiss this note").click(timeout=1000)
     page.wait_for_timeout(1500)
@@ -183,7 +185,7 @@ def _readme_shot(page: Page, path: str, name: str, *, wait: str, start_at: str |
 def _fit_viewport(page: Page, *, tight: bool = False) -> None:
     """Shrink the viewport to the height of the page's own content.
 
-    The fake harness has three users and one row, so most screens fill well under the 950px design
+    The fake harness has four people and one row, so most screens fill well under the 950px design
     height. Captured at a fixed height they come out 40% empty, which reads as an empty *product*
     rather than a small test fixture. Measuring `<main>` and cropping to it fixes that for every
     page at once, instead of hand-tuning a height per shot.
@@ -222,13 +224,14 @@ def _capture(page: Page, path: str, *names: str, wait: str | None = None) -> Non
     preview" gallery — and the two must be the same picture, so they come from one capture.
     """
     page.set_viewport_size(VIEWPORT)  # reset: the previous shot may have resized to fit its content
-    page.goto(path)  # no networkidle: the app holds an SSE stream open, so it never goes idle
+    page.goto(path)
     if wait is not None:
-        # Best-effort: capture whatever rendered; this is a screenshot tool, not a correctness test.
-        # Scoped to <main>: the nav rail's own links ("Runs", "Requests") would otherwise satisfy a
-        # wait meant for the page's content.
-        with contextlib.suppress(Exception):
-            expect(page.locator("main").get_by_text(re.compile(wait, re.I)).first).to_be_visible(timeout=LOAD)
+        # A wait that never matches stops the capture: the alternative is saving whatever is on screen
+        # over a committed docs image. Scoped to <main>: the nav rail's own links ("Runs", "Requests")
+        # would otherwise satisfy a wait meant for the page's content.
+        expect(page.locator("main").get_by_text(re.compile(wait, re.I)).locator("visible=true").first).to_be_visible(
+            timeout=LOAD
+        )
     page.wait_for_timeout(1200)
     main_only = [name for name in names if _is_main_only(name)]
     if main_only:
@@ -418,9 +421,9 @@ def test_capture_app_screenshots(shot_page: Page, app: ShortlistApp) -> None:
     _capture(shot_page, f"/users/{sarah}", "user-detail.webp", wait="Because you watched")
     _capture(shot_page, "/users", "users.webp", "preview-users.webp", wait="sarah")
     _capture(shot_page, "/runs", "runs.webp", wait="succeeded|ok")
-    _capture(shot_page, f"/runs/{run_id}", "run-detail.webp", "preview-run-live.webp", wait="with warnings")
+    _capture(shot_page, f"/runs/{run_id}", "run-detail.webp", "preview-run-live.webp", wait="can see everyone else")
     _capture(shot_page, f"/rows/{default_row['id']}", "preview-row-editor.webp", wait="Live on Plex")
-    _capture(shot_page, "/privacy", "preview-privacy.webp", wait="Read from plex.tv at")
+    _capture(shot_page, "/privacy", "preview-privacy.webp", wait="Read from plex.tv")
     _capture(shot_page, "/activity?tab=changes", "preview-activity.webp", wait="share|filter")
     _capture(shot_page, "/settings/connections", "settings.webp", "preview-settings.webp", wait="Plex")
     _seed_requests(app)
