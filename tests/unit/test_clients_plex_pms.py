@@ -1365,7 +1365,7 @@ class TestADeleteRefreshesItsOwnLibrary:
 
 
 class TestResetPosterFailures:
-    """A failed artwork change is retried and said out loud; the unlock still happens."""
+    """A failed artwork change is retried, then raised for the caller to record."""
 
     @pytest.fixture(autouse=True)
     def _no_backoff(self, monkeypatch):
@@ -1382,19 +1382,14 @@ class TestResetPosterFailures:
         assert collection.setPoster.call_args_list == [call(default), call(default)]
         collection.unlockPoster.assert_called_once_with()
 
-    def test_a_selection_that_keeps_failing_is_warned_about(self, mock_plex: PlexClient):
+    def test_a_selection_that_keeps_failing_reaches_the_caller_and_leaves_the_poster_locked(
+        self, mock_plex: PlexClient
+    ):
         collection = _doomed()
         collection.posters.side_effect = _overloaded()
-        lines: list[str] = []
-        sink = logger.add(lambda m: lines.append(m.record["message"]), level="WARNING")
-        try:
+
+        with pytest.raises(BadRequest):
             mock_plex.reset_poster(collection)
-        finally:
-            logger.remove(sink)
 
         assert collection.posters.call_count == 4
-        assert (
-            lines[-1]
-            == "Picked for You: could not put Plex's own artwork back, so the custom poster may stay (BadRequest)"
-        )
-        collection.unlockPoster.assert_called_once_with()
+        collection.unlockPoster.assert_not_called()

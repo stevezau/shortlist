@@ -52,6 +52,13 @@ class TestTheLedgerReaders:
 
         assert found == {"1": frozenset({2, 3})}
 
+    def test_other_rows_keys_include_what_this_run_has_already_written(self):
+        ctx = SimpleNamespace(delivered_keys=_ledger(gems=1, other=2))
+
+        found = rows._other_rows_keys(ctx, make_profile(slug="sarah"), _spec(), claimed_this_run={("1", 8), ("2", 9)})
+
+        assert found == {"1": frozenset({2, 8}), "2": frozenset({9})}
+
     def test_ledger_keys_are_this_row_for_this_person(self):
         ctx = SimpleNamespace(delivered_keys=_ledger(gems=1, other=2))
 

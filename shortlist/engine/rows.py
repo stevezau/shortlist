@@ -914,6 +914,7 @@ def _rated_by_source(picks: list[Pick], ctx: EngineContext) -> dict[tuple[int, M
             # Latched for the whole run: without this every remaining rating-ordered row for every user
             # asks again, for an answer that is discarded.
             ctx.mdblist_off_for_run = True
+            ctx.mdblist_quota_spent |= isinstance(e, MdbListRateLimitError)
             logger.warning("{}; ordering rows by TMDB score instead of {} for the rest of this run", e, source)
             return None
         except Exception as e:  # an order is cosmetic: this row goes by TMDB, and the run carries on
@@ -1877,10 +1878,6 @@ def _record_history_trace(
     ]
 
 
-def _in_audience(user: UserProfile, spec: RowSpec) -> bool:
-    return spec.audience is None or user.plex_account_id in spec.audience
-
-
 def _kept_and_fresh(
     policy: RowPolicy,
     spec: RowSpec,
@@ -1912,7 +1909,7 @@ def _is_muted(user: UserProfile, spec: RowSpec) -> bool:
 
 def wants_row(user: UserProfile, spec: RowSpec) -> bool:
     """Whether this person gets this row at all: in its audience and not muted. Scope and season are separate."""
-    return _in_audience(user, spec) and not _is_muted(user, spec)
+    return spec.is_for(user.plex_account_id) and not _is_muted(user, spec)
 
 
 def builds_anything_for(user: UserProfile, cfg: EngineConfig) -> bool:
@@ -1947,11 +1944,11 @@ def _why_no_rows(user: UserProfile, cfg: EngineConfig) -> str:
             if shared
             else "No rows are enabled, so there was nothing to build."
         )
-    if not any(_in_audience(user, spec) for spec in per_person):
+    if not any(spec.is_for(user.plex_account_id) for spec in per_person):
         return "This person isn't in the audience of any per-person row."
-    if all(_is_muted(user, spec) for spec in per_person if _in_audience(user, spec)):
+    if all(_is_muted(user, spec) for spec in per_person if spec.is_for(user.plex_account_id)):
         return "Every per-person row they're in is muted for this person."
-    if all(spec.dormant for spec in per_person if _in_audience(user, spec) and not _is_muted(user, spec)):
+    if all(spec.dormant for spec in per_person if spec.is_for(user.plex_account_id) and not _is_muted(user, spec)):
         return "Their rows are out of season, so they stay hidden until their next season starts."
     return "None of this person's rows were due to rebuild in this run."
 
@@ -2112,16 +2109,21 @@ def _ledger_keys(
     }
 
 
-def _other_rows_keys(ctx: EngineContext, user: UserProfile, spec: RowSpec) -> dict[str, frozenset[int]]:
-    """{section key -> ratingKeys} the delivery ledger gives this user's OTHER rows.
+def _other_rows_keys(
+    ctx: EngineContext, user: UserProfile, spec: RowSpec, *, claimed_this_run: set[tuple[str, int]] | None = None
+) -> dict[str, frozenset[int]]:
+    """{section key -> ratingKeys} of this user's OTHER rows: the delivery ledger's, and what this run has
+    already written for them (`_claimed_this_run`), which the ledger does not hold yet.
 
-    Delivery's duplicate cleanup never deletes one of these: two rows rendering one title in a library look
-    like each other's strays, and deleting would make them rebuild each other every night.
+    Delivery never writes, rebuilds or deletes one of these: two rows rendering one title in a library look
+    like each other's collection.
     """
     keys: dict[str, set[int]] = {}
     for row_slug, section_key, key in _ledger_entries(ctx, user):
         if row_slug != spec.slug:
             keys.setdefault(section_key, set()).add(key)
+    for section_key, key in claimed_this_run or ():
+        keys.setdefault(section_key, set()).add(key)
     return {section_key: frozenset(found) for section_key, found in keys.items()}
 
 
@@ -2281,8 +2283,8 @@ def _remove_muted_and_retired(ctx: EngineContext, user: UserProfile, cfg: Engine
     whose every row was switched off is still cleaned up, and only ever makes the server MORE private,
     so it happens regardless of whether the user has any row this time.
     """
-    muted = [s for s in cfg.per_person_rows() if _in_audience(user, s) and _is_muted(user, s)]
-    retired = [s for s in cfg.retired_rows if not s.shared and _in_audience(user, s)]
+    muted = [s for s in cfg.per_person_rows() if s.is_for(user.plex_account_id) and _is_muted(user, s)]
+    retired = [s for s in cfg.retired_rows if not s.shared and s.is_for(user.plex_account_id)]
     for spec in (*muted, *retired):
         # EVERY library, not the run's (targeting-scoped) delivery_sections: a muted row whose library_keys
         # later dropped a library can still have a stale copy there. The ledger ratingKey is what reaches a
@@ -3998,7 +4000,9 @@ def _deliver_row(
             # breakdown is the record of what this run has already written, so excluding it
             # closes that window outright.
             delivered_keys=_ledger_keys(ctx, user, spec, claimed_this_run=claimed_this_run),
-            other_rows_keys=_other_rows_keys(ctx, user, spec),
+            other_rows_keys=_other_rows_keys(
+                ctx, user, spec, claimed_this_run=_claimed_this_run(user_report, other_than=spec.slug)
+            ),
             dry_run=cfg.dry_run,
             stored_labels=stored_labels,
             diff=user_report.diff,
@@ -4169,7 +4173,7 @@ def run_user(
     #     the ledger existed, or one whose entry two rows both claim (dropped as ambiguous), is still
     #     left alone by design. Its collection is then still on the server, and excluding it here
     #     re-opens the same takeover through a different door.
-    owned = [spec for spec in cfg.per_person_rows() if _in_audience(user, spec)]
+    owned = [spec for spec in cfg.per_person_rows() if spec.is_for(user.plex_account_id)]
     specs = [s for s in owned if not _is_muted(user, s) and cfg.should_build(s) and not s.dormant]
     # Each AI row as THIS person sees it, so the recipe, pool key and theme reads all see their theme (#138).
     specs = [s.for_person(user.slug) for s in specs]
@@ -4191,7 +4195,7 @@ def run_user(
     user_report.rows_considered = {
         spec.slug: (
             "not_in_audience"
-            if not _in_audience(user, spec)
+            if not spec.is_for(user.plex_account_id)
             else "muted"
             if _is_muted(user, spec)
             else "out_of_season"
@@ -4601,8 +4605,9 @@ def _explain_empty_user(
         )
 
 
-def _claimed_this_run(user_report) -> set[tuple[str, int]]:
-    """(library_key, ratingKey) pairs this run has already delivered to for this user.
+def _claimed_this_run(user_report, *, other_than: str | None = None) -> set[tuple[str, int]]:
+    """(library_key, ratingKey) pairs this run has already delivered to for this user, for any row or, with
+    ``other_than``, for every row but that one.
 
     Delivery may retitle a collection the ledger names — so a key that has ALREADY been written this
     run must not be offered to a second row, or the later row takes over the earlier one's brand-new
@@ -4611,7 +4616,7 @@ def _claimed_this_run(user_report) -> set[tuple[str, int]]:
     return {
         (str(entry.get("library_key") or ""), int(entry.get("rating_key") or 0))
         for entry in (user_report.breakdown or [])
-        if entry.get("rating_key")
+        if entry.get("rating_key") and (other_than is None or entry.get("row_slug") != other_than)
     }
 
 
@@ -4681,7 +4686,7 @@ def _shared_row(
         user_report.reason = SHARED_AI_ROW_REASON
         return None
     cfg = ctx.config
-    audience = [u for u in users if spec.audience is None or u.plex_account_id in spec.audience]
+    audience = [u for u in users if spec.is_for(u.plex_account_id)]
     if not audience:
         user_report.status = "skipped"
         user_report.reason = "Nobody in this row's audience is enabled, so there was no history to build it from."

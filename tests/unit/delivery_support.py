@@ -7,7 +7,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from shortlist.engine.models import MediaType, Pick
+from shortlist.engine import delivery
+from shortlist.engine.clients.plex_pms import section_kind
+from shortlist.engine.models import CollectionDiff, MediaType, Pick
 
 
 def picks(n: int = 2, media_type: MediaType = MediaType.MOVIE, start: int = 1) -> list[Pick]:
@@ -25,6 +27,49 @@ def picks(n: int = 2, media_type: MediaType = MediaType.MOVIE, start: int = 1) -
         )
         for i in range(start, start + n)
     ]
+
+
+def deliver_rows(
+    plex,
+    profile,
+    row_picks: list[Pick],
+    config,
+    spec=None,
+    *,
+    sections: list | None = None,
+    section_index: dict | None = None,
+    section_picks: dict | None = None,
+    diff: CollectionDiff | None = None,
+    stored_labels: dict[str, str] | None = None,
+    **kwargs,
+) -> tuple[CollectionDiff, str | None]:
+    """Call `delivery.deliver_rows` with the arguments `rows.py` builds; returns the diff and the stored label.
+
+    A test names only what it is about: the default row, the mock's one library per type, each library
+    given the picks of its type under their own ratingKeys.
+    """
+    spec = spec if spec is not None else config.default_row_spec()
+    sections = sections if sections is not None else list(plex.sections_by_type().values())
+    if section_picks is None:
+        section_picks = {s.key: [p for p in row_picks if p.media_type is section_kind(s)] for s in sections}
+    if section_index is None:
+        section_index = {key: {p.tmdb_id: p.rating_key for p in own} for key, own in section_picks.items()}
+    diff = diff if diff is not None else CollectionDiff()
+    stored_labels = stored_labels if stored_labels is not None else {}
+    delivery.deliver_rows(
+        plex,
+        profile,
+        row_picks,
+        config,
+        spec,
+        sections=sections,
+        section_index=section_index,
+        section_picks=section_picks,
+        diff=diff,
+        stored_labels=stored_labels,
+        **kwargs,
+    )
+    return diff, next(reversed(stored_labels.values()), None)
 
 
 def _section(title: str, kind: str, key: int) -> MagicMock:

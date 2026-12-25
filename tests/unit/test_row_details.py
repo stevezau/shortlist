@@ -11,10 +11,11 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.delivery import apply_row_details, deliver_rows
+from shortlist.engine.delivery import apply_row_details
 from shortlist.engine.models import EngineConfig, MediaType, Pick, RowSpec, WrittenDetails
 from tests.conftest import make_profile
 from tests.plex_doubles import plex_client
+from tests.unit.delivery_support import deliver_rows
 
 DISPLAY = "✨ Hidden Gems"
 NOTHING_WRITTEN = WrittenDetails()
