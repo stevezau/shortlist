@@ -284,6 +284,20 @@ def test_local_action_is_transaction_owned(app_sessions):
         assert session.get(RequestCandidate, 1).status == "pending"
 
 
+def test_an_archive_plan_says_that_archiving_can_delete(app_sessions):
+    """Archiving a rejected title deletes it, which lifts the owner's rejection."""
+    with app_sessions() as session:
+        request = candidate()
+        request.status = "rejected"
+        session.add(request)
+        session.commit()
+        plan = RequestAdapter(SimpleNamespace(secrets=None)).prepare(
+            session, {"action": "archive", "candidate_ids": [request.id]}
+        )
+
+    assert "deletes a waiting or rejected one" in plan.summary["description"]
+
+
 def test_send_plan_freezes_destination_body_and_resource_scope(monkeypatch, app_sessions):
     cfg = RequestConfig(
         enabled=True,
