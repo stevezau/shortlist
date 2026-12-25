@@ -63,6 +63,13 @@ describe("RecommendationsSection", () => {
     expect(screen.getByText(/the search runs inside it/i)).toBeVisible();
   });
 
+  it("prints each slider's value once, beside the slider", () => {
+    renderSection({ "recommendations.watched_pct": 0.35, "recommendations.recency": -0.4 }, false);
+    expect(screen.getByText("35%")).toBeInTheDocument();
+    expect(screen.getByText("40% older")).toBeInTheDocument();
+    expect(screen.queryByText("Up to 35%")).not.toBeInTheDocument();
+  });
+
   // The model is "intent + inline fix": a source's toggle is never disabled; when it's on but its
   // dependency is missing, the card shows exactly how to satisfy it right there.
 

@@ -394,10 +394,10 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
           >
             <RefreshDaysField id="refresh-days" value={refreshDays} onChange={setRefreshDays} />
           </SettingBlock>
-          <SettingBlock title="Already-watched titles" htmlFor="watched-pct" modified={mWatched} description="How much of a row may be familiar." value={`Up to ${watchedPct}%`}>
+          <SettingBlock title="Already-watched titles" htmlFor="watched-pct" modified={mWatched} description="How much of a row may be familiar.">
             <WatchedSlider id="watched-pct" value={watchedPct} onChange={setWatchedPct} />
           </SettingBlock>
-          <SettingBlock title="Recent releases" htmlFor="recency" modified={mRecency} description="Lean towards newer or older releases without filtering anything out." value={recency < 0 ? `${-recency}% older` : `${recency}% preference`}>
+          <SettingBlock title="Recent releases" htmlFor="recency" modified={mRecency} description="Lean towards newer or older releases without filtering anything out.">
             <RecencySlider id="recency" value={recency} onChange={setRecency} />
           </SettingBlock>
           <SettingDisclosure title="More recommendation controls" value="Show" description="Watch history, ratings and inactive people.">
