@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { DiffCard } from "@/components/rows/ai-diff-card";
 import { DaysInput } from "@/components/rows/over-time-fields";
@@ -11,15 +11,13 @@ import { apiErrorMessage } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import {
   toSaveBody,
-  themeGuidance,
   useRegenerateUpNext,
   useSaveTheme,
   useSetUpNext,
   useThemeCapabilities,
-  useThemePreview,
-  useThemePrompts,
   useThemeRotation,
 } from "@/lib/themes";
+import { MAX_BRIEF, themeBuildError, useThemeBuild } from "@/lib/theme-build";
 import type { Collection, CollectionInput, RotationTarget, ThemePreview, ThemeRef } from "@/lib/types";
 
 /** The API's limits on how long a theme lasts (`theme_days`) and on an Explore brief. */
@@ -257,49 +255,57 @@ function ChangeIt({
   onDone: () => void;
 }) {
   const changeId = useId();
-  const builder = useThemePreview();
-  const prompts = useThemePrompts();
+  const [spent, setSpent] = useState(0);
+  const builder = useThemeBuild({
+    input,
+    collectionId: collection.id,
+    onSpent: (tokens) => setSpent((total) => total + tokens),
+  });
   const saveTheme = useSaveTheme();
   const setUpNext = useSetUpNext();
   const [change, setChange] = useState("");
   const [shown, setShown] = useState<ThemePreview | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const mode = input.ai_instructions.mode;
-  const guidanceReady = mode !== "add" || prompts.isSuccess;
-  const guidance = guidanceReady ? themeGuidance(input.ai_instructions, prompts.data?.guidance ?? "") : "";
-  const [spent, setSpent] = useState(0);
+  // Refs, because a second press arrives before a render can disable the button.
+  const keeping = useRef(false);
+  // The preview already saved, and the theme it became: saving it again would count its tokens twice.
+  const savedChange = useRef<{ preview: ThemePreview; themeId: number } | null>(null);
 
   const preview = async () => {
     setProblem(null);
     try {
-      const { preview: built, cached } = await builder.build({
-        change,
-        current_theme_id: themeId,
-        collection_id: collection.id,
-        media: input.media,
-        guidance,
-      });
-      if (!cached) setSpent((total) => total + built.tokens);
-      setShown(built);
+      setShown(await builder.build({ change, current_theme_id: themeId }));
     } catch (error) {
-      setProblem(apiErrorMessage(error, "Couldn’t reach the AI provider. Check it in Settings, then try again."));
+      setProblem(themeBuildError(error));
     }
   };
 
   const keep = async (built: ThemePreview) => {
+    if (keeping.current) return;
+    keeping.current = true;
     setProblem(null);
     try {
-      const saved = await saveTheme.mutateAsync({
-        id: themeId,
-        body: toSaveBody(
-          { draft: built.draft, stats: built.stats, origin: "ai" },
-          { tokens: spent, collectionId: collection.id },
-        ),
+      if (savedChange.current?.preview !== built) {
+        const saved = await saveTheme.mutateAsync({
+          id: themeId,
+          body: toSaveBody(
+            { draft: built.draft, stats: built.stats, origin: "ai" },
+            { tokens: spent, collectionId: collection.id },
+          ),
+        });
+        savedChange.current = { preview: built, themeId: saved.id ?? themeId };
+        setSpent(0);
+      }
+      await setUpNext.mutateAsync({
+        collectionId: collection.id,
+        userId: target.user_id,
+        themeId: savedChange.current.themeId,
       });
-      await setUpNext.mutateAsync({ collectionId: collection.id, userId: target.user_id, themeId: saved.id ?? themeId });
       onDone();
     } catch (error) {
       setProblem(apiErrorMessage(error, "Couldn’t save the change. Try again."));
+    } finally {
+      keeping.current = false;
     }
   };
 
@@ -310,7 +316,7 @@ function ChangeIt({
         <Textarea
           id={changeId}
           rows={2}
-          maxLength={1000}
+          maxLength={MAX_BRIEF}
           value={change}
           onChange={(event) => setChange(event.target.value)}
           placeholder="e.g. Shorter films, and nothing before 2000"
@@ -320,7 +326,7 @@ function ChangeIt({
           variant="outline"
           size="sm"
           loading={builder.isPending}
-          disabled={!change.trim() || !guidanceReady}
+          disabled={!change.trim() || !builder.guidanceReady}
           onClick={() => void preview()}
         >
           Preview the change
