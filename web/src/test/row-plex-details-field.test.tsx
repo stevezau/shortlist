@@ -40,6 +40,21 @@ describe("RowSortPrefixField — the sorts-as example", () => {
     expect(screen.getByText(/for Sarah, browsing Movies/)).toBeInTheDocument();
   });
 
+  it("fills {season} and {theme} with the row's own, as the Plex card does", () => {
+    render(
+      <RowSortPrefixField
+        value="!010_"
+        rowName="{season} {theme} picks"
+        media="movie"
+        season={{ name: "Halloween", emoji: "🎃" }}
+        theme={{ name: "Heists", emoji: "💰" }}
+        onChange={() => {}}
+      />,
+    );
+
+    expect(screen.getByText("!010_Halloween Heists picks")).toBeInTheDocument();
+  });
+
   it("names no sample person or library when the name has no placeholders", () => {
     renderField("Hidden Gems", "show");
 
