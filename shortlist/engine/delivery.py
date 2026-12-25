@@ -1806,9 +1806,15 @@ def _deliver_one(
             profile.username,
             getattr(section, "title", "?"),
         )
+        library = getattr(section, "title", "?")
+        if is_shared_label(wanted_label):
+            return (
+                f"The row was not built in {library} because its name needs a watched title, and a shared row has "
+                "none. Give it a name without one."
+            )
         return (
-            f"A row was not built in {getattr(section, 'title', '?')} because its name needs something they have "
-            "watched. Fill in Name for new people on the row to build it for them."
+            f"A row was not built in {library} because its name needs something they have watched. "
+            "Fill in Name for new people on the row to build it for them."
         )
     # What Plex is told to call it: the same thing, plus an invisible marker that makes it unique
     # in this library. Without it, every user's row is the same collection tag and holds everyone's

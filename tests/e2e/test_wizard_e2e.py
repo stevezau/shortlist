@@ -201,13 +201,13 @@ def test_full_wizard_builds_real_rows(fresh_page: Page, fresh_app: ShortlistApp,
     expect(page.get_by_text("OK · 1 warning", exact=True)).to_be_visible()
     expect(page.get_by_test_id("first-run-privacy")).to_contain_text("kid can see everyone else\u2019s rows.")
 
-    # Every person's final counts remain visible, including the cold-start picks. A candidate set
-    # is not proof of delivery: Jess has no watched seed for this row's name, so the existing Plex
-    # assertions below require that only Sarah and Mike receive rows.
+    # Everyone's result stays visible. Jess has watched nothing, so this row has no name for them: the page
+    # says why, and the Plex assertions below require that only Sarah and Mike receive rows.
     for username in ("sarah", "mike", "jess"):
         expect(page.get_by_text(username, exact=True)).to_be_visible()
     expect(page.get_by_text(re.compile(r"^row built: \d+ picks"))).to_have_count(2)
-    expect(page.get_by_text(re.compile(r"^popular-title picks: 20 found"))).to_have_count(1)
+    expect(page.get_by_text(re.compile(r"its name needs something they have watched"))).to_have_count(1)
+    expect(page.get_by_text(re.compile(r"^popular-title picks"))).to_have_count(0)
 
     page.get_by_role("button", name="Go to dashboard").click()
     expect(page.get_by_role("heading", name="Dashboard")).to_be_visible(timeout=LOAD)

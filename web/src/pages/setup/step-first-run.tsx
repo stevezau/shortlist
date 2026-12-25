@@ -96,7 +96,7 @@ function ProgressCard({
   } else if (stage === "done" || stage === "cold_start") {
     const picks = progress.counts.picks ?? 0;
     const seconds = progress.counts.seconds;
-    detail = `${stage === "cold_start" ? `popular-title picks: ${picks} found` : `row built: ${plural(Number(picks), "pick")}`}${seconds ? ` in ${seconds}s` : ""}`;
+    detail = !picks && progress.reason ? progress.reason : `${stage === "cold_start" ? `popular-title picks: ${picks} found` : `row built: ${plural(Number(picks), "pick")}`}${seconds ? ` in ${seconds}s` : ""}`;
   } else if (stage === "skipped") {
     // The engine says WHY (no per-person row enabled, not in an audience, muted…). The old copy
     // hardcoded one of those reasons and stated it as fact for all of them (issue #3).

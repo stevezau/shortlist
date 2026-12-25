@@ -102,6 +102,14 @@ it("describes cold-start picks without claiming they were delivered", () => {
   expect(state.header).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Your rows are on Plex" }));
 });
 
+it("says why someone new got no row instead of counting picks", () => {
+  const reason = "A row was not built in Movies because its name needs something they have watched.";
+  state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "cold_start", picks: [], reason }] };
+  mount(42);
+  expect(screen.getByText(reason)).toBeInTheDocument();
+  expect(screen.queryByText(/popular-title picks/)).toBeNull();
+});
+
 it("claims live rows only when the recorded result contains delivered or retained titles", () => {
   state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "cold_start", picks: [{ id: 1 }], diff: { added: ["A film"] } }] };
   mount(42);

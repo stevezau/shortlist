@@ -279,6 +279,7 @@ def _shared_row(
     user_report.diff = CollectionDiff()
     emit(ctx, slug, "delivering", {"picks": len(picks)})
     artist = drawn_posters(ctx, agg, picks, cfg, spec, section_picks)
+    unwritten: dict[str, str] = {}
 
     def deliver(retry_state: RowDeliveryRetry) -> None:
         deliver_rows(
@@ -302,6 +303,7 @@ def _shared_row(
             written_details=written_details(ctx, slug, spec.slug),
             retry_state=retry_state,
             plex_sort=plex_sort(spec),
+            unwritten=unwritten,
         )
 
     delivered = deliver_with_retry(
@@ -309,8 +311,10 @@ def _shared_row(
     )
     if delivered:
         # Only once delivery returned: a failed row must not be saved listing picks it never wrote.
-        user_report.picks = picks
-        user_report.counts.picks = len(picks)
+        user_report.picks = [pick for pick in picks if pick.section_key not in unwritten]
+        user_report.counts.picks = len(user_report.picks)
+        if unwritten and not user_report.picks:
+            user_report.reason = " ".join(unwritten.values())
         user_report.status = "ok"
     else:
         user_report.status = "skipped"

@@ -1325,6 +1325,24 @@ class TestWhyASeasonalRowBuiltNothing:
             "audience yet, so it had nothing to show tonight."
         )
 
+    def test_a_shared_row_with_no_name_lists_no_picks_and_says_why(self, ctx):
+        """Nothing is written to Plex for it, so the run must not count it as delivered."""
+        elf = make_watched("Elf", days_ago=2, rating_key=1030, tmdb_id=30)
+        people = _shared_people(ctx)
+        for person in people:
+            person.history = [elf]
+        ctx.config.rows = [
+            RowSpec(
+                slug="together", name_template="Because you watched {top_seed}", size=5, shared=True, min_watchers=2
+            )
+        ]
+
+        report = pipeline_mod.run(ctx, people)
+
+        shared = next(u for u in report.users if u.slug == "shared_together")
+        assert shared.picks == [] and shared.counts.picks == 0
+        assert "its name needs a watched title, and a shared row has none" in shared.reason
+
     def test_someone_whose_other_row_built_picks_gets_no_reason(self, ctx):
         """The person's reason is read as "why they got nothing": the Runs page shows it in place of their pick
         counts. Their seasonal row being empty beside a row that delivered is not that."""
