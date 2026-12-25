@@ -5,10 +5,23 @@ from __future__ import annotations
 from shortlist.engine import requests as requests_mod
 from shortlist.engine.clients.arr import ArrError
 from shortlist.engine.clients.mdblist import MdbListRateLimitError, MdbListUnavailableError
-from shortlist.engine.models import ArrTarget, Candidate, MediaType, MissingTitle, RequestConfig
+from shortlist.engine.models import (
+    ArrTarget,
+    Candidate,
+    MediaType,
+    MissingTitle,
+    RequestConfig,
+    RequestOutcome,
+    RequestStatus,
+)
 
 RADARR = ArrTarget(url="http://radarr.test", api_key="rk", quality_profile_id=1, root_folder="/movies")
 SONARR = ArrTarget(url="http://sonarr.test", api_key="sk", quality_profile_id=1, root_folder="/tv")
+
+
+def request_outcome(status: RequestStatus, detail: str) -> RequestOutcome:
+    """What a send reported, for a test that records it against a claim."""
+    return RequestOutcome(101, "Wanted", MediaType.MOVIE, status, detail)
 
 
 def _cand(

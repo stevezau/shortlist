@@ -1,7 +1,5 @@
 """Acquisition claims belong to the apply transaction and uncertain sends are never repeated."""
 
-from types import SimpleNamespace
-
 import pytest
 from sqlalchemy import select
 
@@ -12,7 +10,7 @@ from shortlist.server.db.models import Collection, Event, Job, RequestCandidate,
 from shortlist.server.services.request_actions import recently_refused_requests
 from shortlist.server.settings_store import SettingsStore
 from tests.unit.assistant_fixtures import candidate
-from tests.unit.requests_support import FakeArr, FakeTmdb
+from tests.unit.requests_support import FakeArr, FakeTmdb, request_outcome
 
 
 def prepare_send(env):
@@ -286,7 +284,7 @@ def test_a_job_that_fails_between_titles_frees_the_ones_it_never_reached(request
     monkeypatch.setattr(
         request_adapter,
         "_send_once",
-        lambda *args: SimpleNamespace(status="requested", detail="accepted", arr_slug=None),
+        lambda *args: request_outcome("requested", "accepted"),
     )
 
     with pytest.raises(RuntimeError, match="locked"):

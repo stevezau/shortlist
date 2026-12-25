@@ -1,7 +1,5 @@
 """Real owner routes and server acquisition guards share the same durable claims."""
 
-from types import SimpleNamespace
-
 import pytest
 from sqlalchemy import select
 
@@ -11,6 +9,7 @@ from shortlist.server.db.models import RequestCandidate
 from shortlist.server.services.request_actions import AutomaticRequestGuard, acquisition_review_token
 from tests.integration.requests_support import _RADARR, FakeArr, _fake_requests_ctx
 from tests.integration.requests_support import client as client
+from tests.unit.requests_support import request_outcome
 
 
 def _assert_skipped_claimed(response) -> None:
@@ -56,7 +55,7 @@ def test_automatic_checkpoint_blocks_owner_send(client, monkeypatch):
     )
     with AutomaticRequestGuard(client.app.state.sessions)("movies", title, cfg) as record:
         _assert_skipped_claimed(client.post("/api/requests/send", json={"ids": [1]}))
-        record(SimpleNamespace(status="requested", detail="accepted", arr_slug=None))
+        record(request_outcome("requested", "accepted"))
 
 
 def test_owner_unknown_outcome_cannot_be_sent_again(client, monkeypatch):
