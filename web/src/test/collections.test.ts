@@ -2,41 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import { blankInput, hasUnsavedChanges, rowOverrides, toInput } from "@/lib/collections";
 import type { Collection, CollectionInput, PlexLibrary } from "@/lib/types";
-import { fullCollection } from "@/test/collection-builders";
+import { fullCollection as collection } from "@/test/collection-builders";
 
 const LIBRARIES: PlexLibrary[] = [
   { key: "1", title: "Movies", type: "movie" },
   { key: "2", title: "4K Movies", type: "movie" },
   { key: "3", title: "TV Shows", type: "show" },
 ];
-
-function collection(patch: Partial<Collection> = {}): Collection {
-  return {
-    id: 1,
-    slug: "hidden-gems",
-    name: "Hidden Gems",
-    last_run_id: null,
-    build: "per_person",
-    audience: "everyone",
-    audience_user_ids: [],
-    enabled: true,
-    size: 15,
-    media: "both",
-    sort_order: 0,
-    name_template: "",
-    min_watchers: 2,
-    request_tag: "",
-    candidate_sources: [],
-    library_keys: [],
-    watched_pct: null,
-    refresh_days: null,
-    placement: "both",
-    placement_friends: "both",
-    pin_top: false,
-    hub_anchor: {},
-    ...patch,
-  } as Collection;
-}
 
 describe("hasUnsavedChanges", () => {
   it("reports a form matching the saved row as clean", () => {
@@ -128,7 +100,10 @@ describe("toInput", () => {
   });
 
   it("reads a row saved without AI instructions as using the default", () => {
-    expect(toInput(collection()).ai_instructions).toEqual({ mode: "default", text: "" });
+    // A server from before the field sends none.
+    const saved = collection({ ai_instructions: undefined });
+
+    expect(toInput(saved).ai_instructions).toEqual({ mode: "default", text: "" });
   });
 });
 
@@ -504,7 +479,7 @@ describe("rowOverrides covers every setting of a row, or says why not", () => {
     ai_instructions: { value: { mode: "own", text: "Only comedies." } },
   };
 
-  const badges = (patch: Partial<Collection>) => rowOverrides(fullCollection(patch), LIBRARIES);
+  const badges = (patch: Partial<Collection>) => rowOverrides(collection(patch), LIBRARIES);
   const badged = Object.entries(CHANGED).flatMap(([key, change]) => (change ? [[key, change.value] as const] : []));
 
   it.each(badged)("badges %s", (key, value) => {

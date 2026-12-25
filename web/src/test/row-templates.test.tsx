@@ -1,10 +1,7 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { RowEditor } from "@/components/rows/row-editor";
 import type * as ApiModule from "@/lib/api";
 import { api } from "@/lib/api";
 import { blankInput } from "@/lib/collections";
@@ -15,6 +12,7 @@ import {
   findRowTemplate,
   sentenceCaseHighlights,
 } from "@/lib/row-templates";
+import { renderRowEditor } from "@/test/render-row-editor";
 import { CONNECTED } from "@/test/row-source-fixtures";
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -308,23 +306,8 @@ describe("RowEditor seeded from a template", () => {
     { id: "from-your-watchlist", values: { build: "per_person", media: "both", size: 20, watchlist_row: true } },
   ];
 
-  function renderEditor(templateId: string) {
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    render(
-      <MemoryRouter>
-        <QueryClientProvider client={client}>
-          <RowEditor
-            collection={null}
-            template={findRowTemplate(templateId) ?? null}
-            users={[]}
-            onClose={() => {}}
-          />
-        </QueryClientProvider>
-      </MemoryRouter>,
-    );
-  }
+  const renderEditor = (templateId: string) =>
+    renderRowEditor({ collection: null, template: findRowTemplate(templateId) ?? null, expand: false });
 
   it("has intended defaults for every template", () => {
     expect(intendedDefaults.map((t) => t.id).sort()).toEqual(ROW_TEMPLATES.map((t) => t.id).sort());
@@ -384,16 +367,7 @@ describe("RowEditor seeded from a template", () => {
   });
 
   it("says nothing about templates when editing from scratch", () => {
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    render(
-      <MemoryRouter>
-        <QueryClientProvider client={client}>
-          <RowEditor collection={null} users={[]} onClose={() => {}} />
-        </QueryClientProvider>
-      </MemoryRouter>,
-    );
+    renderRowEditor({ collection: null, expand: false });
 
     expect(screen.queryByText(/Started from/)).toBeNull();
     expect(screen.getByLabelText(/^Name$/i)).toHaveValue("");
