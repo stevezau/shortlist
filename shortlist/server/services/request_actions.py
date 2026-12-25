@@ -7,7 +7,7 @@ import json
 from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Literal, cast
 
 from sqlalchemy import ColumnElement, or_, select, text
 from sqlalchemy.orm import Session
@@ -28,6 +28,7 @@ __all__ = [
     "UNSETTLED_CLAIM_STATUSES",
     "AutomaticRequestGuard",
     "InboxOutcome",
+    "SentService",
     "abandon_claim",
     "acquisition_review_token",
     "apply_inbox_action",
@@ -203,6 +204,7 @@ def ensure_request_claims_available(session: Session, rows: list[RequestCandidat
 
 
 #: Claims of a send that is in flight or whose outcome nobody has confirmed.
+SentService = Literal["radarr", "sonarr", "overseerr"]
 UNSETTLED_CLAIM_STATUSES = ("outcome_unknown", "reserved", "external_started")
 # The statuses that block a fresh send. When one title has several claims, the one the owner can act on comes first.
 _CLAIM_STATUS_PRIORITY = (*UNSETTLED_CLAIM_STATUSES, "succeeded")
@@ -502,8 +504,8 @@ class AutomaticRequestGuard:
         return claim()
 
 
-def sent_services(session: Session, titles: list[TitleKey]) -> dict[TitleKey, str]:
-    """The service ("radarr", "sonarr" or "overseerr") the newest succeeded send of each title went to.
+def sent_services(session: Session, titles: list[TitleKey]) -> dict[TitleKey, SentService]:
+    """The service the newest succeeded send of each title went to.
 
     A title with no recorded send has no entry. Keyed on the title, not the candidate id, which SQLite reuses.
     """
@@ -520,7 +522,7 @@ def sent_services(session: Session, titles: list[TitleKey]) -> dict[TitleKey, st
     )
     wanted = set(titles)
     return {
-        key: service
+        key: cast(SentService, service)  # written from `SendSetup.service`, which is one of these
         for found_id, media_type, service in sends
         if service and (key := TitleKey(found_id, MediaType(media_type))) in wanted
     }

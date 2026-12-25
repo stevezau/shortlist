@@ -35,6 +35,7 @@ from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.request_actions import (
     UNSETTLED_CLAIM_STATUSES,
+    SentService,
     apply_inbox_action,
     sent_services,
 )
@@ -77,7 +78,7 @@ class RequestCandidateOut(PassthroughModel):
     arr_slug: str | None = None  # the arr titleSlug -> the sent log deep-links straight to its page
     updated_at: str | None  # when this row last changed state (the "sent at" for a sent item)
     # The app the newest successful send went to. Null for a title not sent, or sent with no record of it.
-    sent_via: Literal["radarr", "sonarr", "overseerr"] | None = None
+    sent_via: SentService | None = None
     # Live Arr download status is fetched separately via GET /requests/status (one round-trip for the
     # whole inbox) and merged in the UI — it is NOT carried on the list payload, which would force an
     # Arr call per row on every list fetch.
@@ -257,7 +258,7 @@ def _facet_counts(session: Session, conditions: dict[str, ColumnElement], column
 
 
 def _candidate_out(
-    r: RequestCandidate, row_names: dict[str, str], sent_via: dict[TitleKey, str]
+    r: RequestCandidate, row_names: dict[str, str], sent_via: dict[TitleKey, SentService]
 ) -> RequestCandidateOut:
     """``row_names`` is what each row is called now, by slug. The stored name is the fallback for a row that has
     since been deleted, or a title queued before its row's slug was stored."""
