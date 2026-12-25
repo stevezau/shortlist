@@ -1153,7 +1153,7 @@ class TestGroupLabels:
             mock_plex.edit_labels_batch("1", [720183, 720184], **kwargs)
             assert mock_plex._server.query.call_count == 1
             path = mock_plex._server.query.call_args.args[0]
-            assert mock_plex._server.query.call_args.kwargs["method"] is mock_plex._server._session.put
+            assert mock_plex._server.query.call_args.kwargs["method"] == mock_plex._http.put
             assert path.startswith("/library/sections/1/all?")
             return parse_qs(urlsplit(path).query)
 

@@ -104,13 +104,13 @@ class FilterCondition:
         """The value list re-joined with exactly the separators it was parsed with."""
         if not self.values:
             return ""
-        seps = self._padded_seps()
+        seps = self.padded_seps()
         out = self.values[0]
         for value, sep in zip(self.values[1:], seps, strict=True):
             out += sep + value
         return out
 
-    def _padded_seps(self) -> tuple[str, ...]:
+    def padded_seps(self) -> tuple[str, ...]:
         """One separator per gap. A condition built by hand (or grown by a merge) carries fewer than
         it needs, so the last known separator is repeated — which keeps an appended label in the same
         encoding as the values already there rather than mixing the two."""
@@ -441,7 +441,7 @@ def voids_owner_restriction(raw: str, label_prefix: str) -> bool:
 
 def _without_values(condition: FilterCondition, drop: Callable[[str], bool]) -> FilterCondition | None:
     """`condition` minus every value `drop` matches, keeping each survivor's separators; None if emptied."""
-    seps = condition._padded_seps()
+    seps = condition.padded_seps()
     kept = [(value, index) for index, value in enumerate(condition.values) if not drop(value)]
     if not kept:
         return None
@@ -498,7 +498,7 @@ def _place_excludes(conditions: list[FilterCondition], missing: list[str], value
     # single value it has none, and defaulting to a plain comma there put a `,` inside a filter written
     # entirely with `%2C` — so fall back to the encoding the rest of this filter uses, not to ours.
     # Existing gaps keep exactly the separators they were read with.
-    existing = cond._padded_seps()
+    existing = cond.padded_seps()
     fill = cond.value_seps[-1] if cond.value_seps else value_sep
     grown = cond.values + tuple(missing)
     conditions[target] = replace(cond, values=grown, value_seps=existing + (fill,) * (len(grown) - 1 - len(existing)))
@@ -748,7 +748,7 @@ def admit_own_rows(raw: str, own_label: str, *, show: bool, label_prefix: str = 
                 conditions.insert(group[-1] + 1, FilterCondition("label", "=", (own_label,), sep="|"))
                 continue
             cond = conditions[clause]
-            existing = cond._padded_seps()
+            existing = cond.padded_seps()
             fill = cond.value_seps[-1] if cond.value_seps else house_value_sep
             grown = (*cond.values, own_label)
             conditions[clause] = replace(
