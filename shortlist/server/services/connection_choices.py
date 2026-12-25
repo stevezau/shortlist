@@ -15,6 +15,7 @@ from shortlist.engine.clients.plex_pms import can_anchor
 from shortlist.engine.curator import provider_configured
 from shortlist.engine.marker import has_marker
 from shortlist.engine.models import ArrTarget
+from shortlist.server.services.connection_checks import app_address
 from shortlist.server.settings_store import SettingsStore
 
 if TYPE_CHECKING:
@@ -24,13 +25,13 @@ PLEX_READ_TTL_S = 120.0
 INTERACTIVE_TIMEOUT_S = 8
 
 
-class ArrNotConfigured(ValueError):
-    """The requested Arr service has no saved URL or API key."""
+class AppNotConfigured(ValueError):
+    """The requested request app (Radarr, Sonarr or Overseerr) has no saved URL or API key."""
 
 
 @dataclass(frozen=True)
-class ArrConnection:
-    """A saved Arr endpoint used only inside server-side configured-service reads."""
+class AppConnection:
+    """A saved request-app endpoint used only inside server-side configured-service reads."""
 
     url: str
     api_key: str
@@ -137,20 +138,29 @@ def read_library_anchor_choices(state: Any, key: str) -> list[dict[str, str | bo
     return cached_plex_read(state, f"collections:{key}", read)
 
 
-def configured_arr_connection(state: Any, service: str) -> ArrConnection:
+def _saved_app_connection(state: Any, service: str) -> AppConnection:
+    with state.sessions() as session:
+        url, api_key = app_address(SettingsStore(session, state.secrets).get, f"requests.{service}")
+    # The assistant compares this address with the destinations it was approved for, slash and all.
+    url = url.rstrip("/")
+    if not url or not api_key:
+        raise AppNotConfigured(f"{service.title()} isn't connected yet")
+    return AppConnection(url=url, api_key=api_key)
+
+
+def configured_arr_connection(state: Any, service: str) -> AppConnection:
     """Return one normalized saved Arr destination without constructing a remote client."""
     if service not in ("radarr", "sonarr"):
         raise ValueError(f"unknown Arr service {service!r}")
-    with state.sessions() as session:
-        store = SettingsStore(session, state.secrets)
-        url = (store.get(f"requests.{service}.url") or "").strip().rstrip("/")
-        api_key = store.get(f"requests.{service}.apikey") or ""
-    if not url or not api_key:
-        raise ArrNotConfigured(f"{service.title()} isn't connected yet")
-    return ArrConnection(url=url, api_key=api_key)
+    return _saved_app_connection(state, service)
 
 
-def read_arr_choices(service: str, connection: ArrConnection) -> dict[str, list[dict[str, int | str]]]:
+def configured_seerr_connection(state: Any) -> AppConnection:
+    """Return the saved Overseerr destination, normalized the same way."""
+    return _saved_app_connection(state, "overseerr")
+
+
+def read_arr_choices(service: str, connection: AppConnection) -> dict[str, list[dict[str, int | str]]]:
     """Read a configured Arr service's profiles and root folders without accepting caller input."""
     from shortlist.engine.clients.arr import make_arr_client
 

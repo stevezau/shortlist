@@ -86,6 +86,7 @@ from shortlist.server.db.models import (
     utcnow,
 )
 from shortlist.server.prefs import blocked_keys
+from shortlist.server.services.connection_checks import app_address
 from shortlist.server.services.delivery_snapshots import current_pick_ids
 from shortlist.server.services.group_codes import claim_group_code
 from shortlist.server.services.pick_history import DbPickHistory
@@ -423,11 +424,6 @@ def _merge_watched_copies(rows: list[WatchedTitle]) -> dict:
         # dropped: a row from before 0087 knows no name, and "" would render as a stray separator.
         "libraries": sorted({row.library for row in rows if row.library}),
     }
-
-
-def _app_address(store: SettingsStore, prefix: str) -> tuple[str, str]:
-    """The ``(url, api key)`` stored under a ``requests.*`` app prefix; empty strings when unset."""
-    return (store.get(f"{prefix}.url") or "").strip(), store.get(f"{prefix}.apikey") or ""
 
 
 def _require_complete_read(profile: UserProfile) -> None:
@@ -1580,14 +1576,14 @@ class ContextBuilder:
         """
 
         def seerr() -> SeerrTarget | None:
-            url, key = _app_address(store, "requests.overseerr")
+            url, key = app_address(store.get, "requests.overseerr")
             if not (url and key):
                 return None
             request_as = int(store.get("requests.overseerr.request_as_user_id") or 0)
             return SeerrTarget(url=url, api_key=key, request_as_user_id=request_as)
 
         def arr(prefix: str) -> ArrTarget | None:
-            url, key = _app_address(store, prefix)
+            url, key = app_address(store.get, prefix)
             if not (url and key):
                 return None
             # Reading needs no profile, folder or tag — those say where a NEW request is filed.
@@ -1635,7 +1631,7 @@ class ContextBuilder:
             Simpler than an Arr target because there is less to get right: a *seerr needs only a URL
             and a key, since the quality profile and root folder are its own business.
             """
-            url, api_key = _app_address(store, "requests.overseerr")
+            url, api_key = app_address(store.get, "requests.overseerr")
             if not url or not api_key:
                 msg = "Overseerr is the chosen request target but has no address or API key"
                 logger.warning("{} — nothing will be requested", msg)
@@ -1650,7 +1646,7 @@ class ContextBuilder:
             )
 
         def target(prefix: str) -> ArrTarget | None:
-            url, api_key = _app_address(store, prefix)
+            url, api_key = app_address(store.get, prefix)
             if not url or not api_key or unusable(prefix.split(".")[-1].title(), url):
                 return None
             quality_profile_id = int(store.get(f"{prefix}.quality_profile_id") or 0)

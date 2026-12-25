@@ -49,6 +49,7 @@ from shortlist.server.run_measurements import newest_run_with
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs, report_service
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.connection_choices import AppNotConfigured, configured_seerr_connection
 from shortlist.server.services.context_builder import ON_SERVER
 from shortlist.server.services.history_mix import NotFoundError, row_history_mix
 from shortlist.server.settings_store import SettingsStore
@@ -407,19 +408,17 @@ def fetch_seerr_identity(state, account_id: int) -> dict:
     from shortlist.engine.clients.seerr import SeerrClient
     from shortlist.engine.models import SeerrTarget
 
-    with state.sessions() as session:
-        store = SettingsStore(session, state.secrets)
-        url = (store.get("requests.overseerr.url") or "").strip()
-        api_key = store.get("requests.overseerr.apikey") or ""
-    if not url or not api_key:
+    try:
+        connection = configured_seerr_connection(state)
+    except AppNotConfigured as error:
         raise HTTPException(
             status_code=409, detail="Overseerr isn't connected yet. Connect it in Settings, then choose the account."
-        )
+        ) from error
     try:
-        identities = SeerrClient(SeerrTarget(url=url, api_key=api_key)).user_identities()
+        identities = SeerrClient(SeerrTarget(url=connection.url, api_key=connection.api_key)).user_identities()
     except Exception as e:
         raise HTTPException(
-            status_code=502, detail=f"{service_error_detail('Overseerr', url, e)} The choice was not saved."
+            status_code=502, detail=f"{service_error_detail('Overseerr', connection.url, e)} The choice was not saved."
         ) from e
     if account_id not in identities:
         raise HTTPException(
