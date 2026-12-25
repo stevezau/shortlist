@@ -55,6 +55,11 @@ from shortlist.engine.watch_replica import (
 from shortlist.server.db.models import User, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.watch_cache import COPY_CLOCK_SKEW
+from shortlist.server.services.watch_identity import (
+    LOCAL_OWNER_ACCOUNT_ID,
+    canonical_account_id,
+    verified_owner_account_id,
+)
 
 #: How many titles the dry run names before it stops listing. A removal list is for a human to sanity
 #: check, and nobody reads eleven thousand lines — but a bare count is not something anyone can check
@@ -551,7 +556,12 @@ def _copy_play_events(session: Session, source: User, target: User, plex, source
     back-dated credit is a bug shape this codebase has shipped before.
     """
     rows = plex.play_history(since=None)
-    mine = [e for e in rows if e.plex_account_id == source.plex_account_id]
+    owner_account_id = (
+        verified_owner_account_id(session, plex)
+        if any(e.plex_account_id == LOCAL_OWNER_ACCOUNT_ID for e in rows)
+        else None
+    )
+    mine = [e for e in rows if canonical_account_id(e.plex_account_id, owner_account_id) == source.plex_account_id]
     # NO early return on an empty log — the fallback below is the path that actually carries the
     # dates on a real server, and returning here skipped it entirely.
     #
@@ -585,15 +595,19 @@ def _copy_play_events(session: Session, source: User, target: User, plex, source
     # --- and the fallback, which on a real server turned out to be the MAIN path ---------------
     #
     # Measured on one real account: 10,948 watched leaves and no usable play-log rows. A bulk "mark as
-    # watched" never writes one, and the log only reaches back so far. The server owner's rows are also
-    # filed under PMS-local account id 1, which the filter above does not match.
+    # watched" never writes one, and the log only reaches back so far.
     #
-    # The leaf read does carry `lastViewedAt`, so anything the log could not date is dated from that.
-    # It is a weaker fact — the LATEST view rather than each play — and it is recorded as such: one
-    # synthesised row per title, not one per play.
-    covered = {e.rating_key for e in mine}
+    # The leaf read does carry `lastViewedAt`, so anything the log could not date is dated from that,
+    # and so is a title marked watched after its last logged play. It is a weaker fact — the LATEST
+    # view rather than each play — and it is recorded as such: one synthesised row per title.
+    logged: dict[int, datetime] = {}
+    for event in mine:
+        logged[event.rating_key] = max(event.viewed_at, logged.get(event.rating_key, event.viewed_at))
     for item in source_state.items.values():
-        if item.rating_key in covered or not item.last_viewed_at:
+        if not item.last_viewed_at:
+            continue
+        viewed_at = datetime.fromtimestamp(item.last_viewed_at, tz=UTC)
+        if item.rating_key in logged and viewed_at <= as_utc(logged[item.rating_key]):
             continue
         key = f"transfer:{target.plex_account_id}:state:{item.rating_key}"
         if key in already:
@@ -605,7 +619,7 @@ def _copy_play_events(session: Session, source: User, target: User, plex, source
                 rating_key=item.rating_key,
                 show_rating_key=item.show_rating_key,
                 media_type=item.media_type,
-                viewed_at=datetime.fromtimestamp(item.last_viewed_at, tz=UTC),
+                viewed_at=viewed_at,
                 source="transfer",
                 history_key=key,
             )

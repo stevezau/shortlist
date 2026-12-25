@@ -17,8 +17,10 @@ Nothing here talks to Plex except `ingest_play_history`, and nothing here writes
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Collection as Among
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from itertools import batched
 
 from loguru import logger
 from sqlalchemy import func
@@ -36,13 +38,19 @@ from shortlist.server.db.models import (
     WatchEvent,
     WatchSession,
 )
-from shortlist.server.services.watch_identity import verified_owner_account_id
+from shortlist.server.services.watch_identity import (
+    LOCAL_OWNER_ACCOUNT_ID,
+    canonical_account_id,
+    verified_owner_account_id,
+)
 
 #: Where the incremental read resumes from.
 CURSOR_KEY = "sync.history_cursor"
 #: A first read with no cursor. Six years of history exists; picks do not go back anywhere near that
 #: far, so anything older can never be attributed to anything.
 BACKFILL_DAYS = 90
+#: Rating keys per IN clause, under SQLite's bound-parameter limit (32,766).
+_KEYS_PER_QUERY = 500
 
 
 def _trailer_keys(plex) -> frozenset[int]:
@@ -89,7 +97,11 @@ def ingest_play_history(session: Session, plex, store, *, limit: int = 20000) ->
         return 0
     # PMS history uses the same local owner alias as active sessions. Resolve only at this
     # verified ingestion boundary; keep the raw parser and previously persisted evidence intact.
-    owner_account_id = verified_owner_account_id(session, plex) if any(e.plex_account_id == 1 for e in events) else None
+    owner_account_id = (
+        verified_owner_account_id(session, plex)
+        if any(e.plex_account_id == LOCAL_OWNER_ACCOUNT_ID for e in events)
+        else None
+    )
 
     known = {
         key
@@ -113,7 +125,7 @@ def ingest_play_history(session: Session, plex, store, *, limit: int = 20000) ->
             continue
         if event.rating_key in trailers or event.show_rating_key in trailers:
             continue
-        account_id = owner_account_id if event.plex_account_id == 1 and owner_account_id else event.plex_account_id
+        account_id = canonical_account_id(event.plex_account_id, owner_account_id)
         original = (event.plex_account_id, event.rating_key, as_utc(event.viewed_at))
         natural = (account_id, event.rating_key, as_utc(event.viewed_at))
         # A prior keyless row may still carry unresolved local ID1. The overlapping cursor must
@@ -135,12 +147,8 @@ def ingest_play_history(session: Session, plex, store, *, limit: int = 20000) ->
         keyless.add(natural)
         added += 1
 
-    # The cursor only ever moves FORWARD. An earlier version parked it at the oldest row of a full
-    # page, meaning to walk backwards through the backlog — but `since` is a lower bound and the read
-    # is newest-first, so the next call returned the same newest page again. The cursor regressed and
-    # never advanced: 20,000 rows re-read six times a day, inserting nothing, and the older backlog
-    # never fetched at all. A full page is instead reported so the operator knows a backlog exists;
-    # the next sweep picks up from the newest seen, which is the only direction that converges.
+    # The cursor only ever moves FORWARD, to the newest play seen: `since` is a lower bound and the read is
+    # newest-first, so a cursor parked at the oldest row of a full page would get the same page back.
     # CLAMPED to now. A PMS whose clock was ahead when it recorded a play — a NAS booting before NTP —
     # leaves one history row stamped in the future, and parking the cursor there means every later
     # read asks for `viewedAt >` a date that has not happened. The ingest then returns 0 for ever,
@@ -164,7 +172,35 @@ class _StartEvent:
     title_keys: frozenset[tuple[int, str]] = frozenset()
 
 
-def tmdb_by_rating_key(session: Session) -> dict[int, tuple[int, str]]:
+def played(session: Session) -> tuple[set[int], set[int]]:
+    """The accounts and rating keys of every play a credit pass can scan.
+
+    What a pass has to look up, and no more: the pick and snapshot tables grow every night, and the pass
+    runs each time anyone starts or stops a video.
+    """
+    floor = attribution_floor(session)
+    accounts: set[int] = set()
+    rating_keys: set[int] = set()
+    for model, when in ((WatchEvent, WatchEvent.viewed_at), (WatchSession, WatchSession.started_at)):
+        query = session.query(model.plex_account_id, model.rating_key, model.show_rating_key).distinct()
+        if floor is not None:
+            query = query.filter(when >= floor)
+        for account_id, rating_key, show_rating_key in query:
+            accounts.add(account_id)
+            rating_keys.update(k for k in (rating_key, show_rating_key) if k)
+    return accounts, rating_keys
+
+
+def delivery_snapshots(session: Session) -> list[RowDeliverySnapshot]:
+    """Every delivery snapshot, oldest first. Read once per pass and handed to both of its readers."""
+    return session.query(RowDeliverySnapshot).order_by(RowDeliverySnapshot.delivered_at, RowDeliverySnapshot.id).all()
+
+
+def tmdb_by_rating_key(
+    session: Session,
+    rating_keys: Among[int] | None = None,
+    snapshots: list[RowDeliverySnapshot] | None = None,
+) -> dict[int, tuple[int, str]]:
     """Plex rating key -> `(tmdb_id, media_type)`, learned from the picks that carry both.
 
     Everything downstream keys on TMDB ids rather than rating keys, and this is why. A pick CARRIED
@@ -183,18 +219,30 @@ def tmdb_by_rating_key(session: Session) -> dict[int, tuple[int, str]]:
     and show 1399 are different titles, both sequences start at 1, and they overlap heavily. Keying on
     the bare number is the same key-space collision as keying on a rating key, one layer down — a play
     of the film would credit the series, stamp its percentage onto it, and could mark it finished.
+
+    Args:
+        session: Open session.
+        rating_keys: Only these keys, or every key when None.
+        snapshots: `delivery_snapshots`, when the caller has already read them.
     """
-    found = {
-        rating_key: (tmdb_id, media_type)
-        for rating_key, tmdb_id, media_type in session.query(PickRow.rating_key, PickRow.tmdb_id, PickRow.media_type)
+    query = (
+        session.query(PickRow.rating_key, PickRow.tmdb_id, PickRow.media_type)
         .filter(PickRow.rating_key != 0, PickRow.tmdb_id.isnot(None))
         .distinct()
-        .all()
-    }
-    for row in session.query(RowDeliverySnapshot).order_by(RowDeliverySnapshot.delivered_at, RowDeliverySnapshot.id):
+    )
+    queries = (
+        [query]
+        if rating_keys is None
+        else [query.filter(PickRow.rating_key.in_(some)) for some in batched(sorted(rating_keys), _KEYS_PER_QUERY)]
+    )
+    found = {rating_key: (tmdb_id, media_type) for some in queries for rating_key, tmdb_id, media_type in some}
+    wanted = None if rating_keys is None else set(rating_keys)
+    for row in delivery_snapshots(session) if snapshots is None else snapshots:
         for pick in row.picks:
             if pick.get("rating_key") and pick.get("tmdb_id") and pick.get("media_type") in ("movie", "show"):
-                found[int(pick["rating_key"])] = (int(pick["tmdb_id"]), pick["media_type"])
+                rating_key = int(pick["rating_key"])
+                if wanted is None or rating_key in wanted:
+                    found[rating_key] = (int(pick["tmdb_id"]), pick["media_type"])
     return found
 
 
@@ -203,18 +251,27 @@ class RowMembership:
 
     Current ledger guards still refuse removed rows. A title rotated out of a still-live row
     may earn a late credit for a play inside its earlier delivery interval.
+
+    `snapshots` is `delivery_snapshots` when the caller has already read them. `accounts` limits
+    personal rows to those Plex accounts; None holds everyone's.
     """
 
-    def __init__(self, session: Session) -> None:
+    def __init__(
+        self,
+        session: Session,
+        snapshots: list[RowDeliverySnapshot] | None = None,
+        accounts: Among[int] | None = None,
+    ) -> None:
         enabled = {slug for (slug,) in session.query(Collection.slug).filter(Collection.enabled.is_(True))}
         ledger = {(d.user_slug, d.collection_slug, d.library_key): d.rating_key for d in session.query(Delivery)}
-        users = {u.id: u for u in session.query(User).filter(User.removed_at.is_(None))}
+        people = session.query(User).filter(User.removed_at.is_(None))
+        if accounts is not None:
+            people = people.filter(User.plex_account_id.in_(accounts))
+        users = {u.id: u for u in people}
         self._per_person: dict[int, list[RowDeliverySnapshot]] = defaultdict(list)
         self._shared: list[RowDeliverySnapshot] = []
         self._shared_titles: dict[tuple[int, str], str] = {}
-        for row in session.query(RowDeliverySnapshot).order_by(
-            RowDeliverySnapshot.delivered_at, RowDeliverySnapshot.id
-        ):
+        for row in delivery_snapshots(session) if snapshots is None else snapshots:
             if row.collection_slug not in enabled:
                 continue
             current_key = ledger.get((row.user_slug, row.collection_slug, row.library_key))
@@ -406,9 +463,6 @@ def scan_plays(
     # credited. Counting them would mint credits for rows that did nothing, inflate
     # `row_effectiveness`, and (through `_CreditInputs.observed`) make those credits impossible to
     # withdraw afterwards.
-    #
-    # The design said this filter existed before it did; the test that was supposed to cover it
-    # asserted only that the rows carried the marker, never that attribution ignored them.
     events = session.query(WatchEvent).filter(WatchEvent.source != "transfer")
     if floor is not None:
         events = events.filter(WatchEvent.viewed_at >= floor)
@@ -444,14 +498,19 @@ def event_credits(
     if not users:
         return {}
 
+    scan = scan_plays(session) if scan is None else scan
+    # Only the people the scan names: the picks table is the largest in the schema and is never pruned.
+    players = [users[account_id].id for account_id in {account_id for account_id, _, _ in scan} if account_id in users]
     owned: dict[int, set[tuple[int, str]]] = defaultdict(set)
     for user_id, tmdb_id, media_type in (
-        session.query(PickRow.user_id, PickRow.tmdb_id, PickRow.media_type).distinct().all()
+        session.query(PickRow.user_id, PickRow.tmdb_id, PickRow.media_type)
+        .filter(PickRow.user_id.in_(players))
+        .distinct()
     ):
         owned[user_id].add((tmdb_id, media_type))
 
     out: dict[tuple[int, int, str], tuple[datetime, frozenset[str]]] = {}
-    for account_id, when, keys in scan_plays(session) if scan is None else scan:
+    for account_id, when, keys in scan:
         user = users.get(account_id)
         if user is None:
             continue
@@ -488,7 +547,7 @@ def shared_credits(
     matches a play against the titles that person has a `picks` row for, and a shared row writes none
     — so every shared-row watch fell out of that intersection before membership was ever consulted.
     Here the pool is every title a live shared row has carried, and membership is asked of
-    `visible_shared_rows`, which additionally tests the run's own audience snapshot.
+    `visible_shared_rows`, which additionally tests the delivery snapshot's audience and mutes.
 
     Earliest play, same as `event_credits`: the credit belongs to the moment the row got them to press
     play, not to a rewatch three weeks later.

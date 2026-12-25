@@ -695,7 +695,7 @@ class PickRow(Base):
     # identifies a title — the staleness guard reads these back and would otherwise let a movie
     # suppress the show that shares its number.
     media_type: Mapped[str] = mapped_column(String(16))  # no default: a forgotten one is the bug
-    rating_key: Mapped[int] = mapped_column(Integer)
+    rating_key: Mapped[int] = mapped_column(Integer, index=True)
     rank: Mapped[int] = mapped_column(Integer)
     # Which row this pick belongs to (Collection.slug). Blank means the default row; the
     # user page groups a person's picks by this so each row shows its own titles.
