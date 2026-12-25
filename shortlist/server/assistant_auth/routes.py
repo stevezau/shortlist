@@ -691,6 +691,9 @@ def create_oauth_router(
         if current_repository.oauth_client_count() >= _MAX_OAUTH_CLIENTS:
             # Free the slots held by clients that never authorized before refusing a new one.
             current_repository.expire_unused_oauth_clients()
+        excess = current_repository.oauth_client_count() - _MAX_OAUTH_CLIENTS + 1
+        if excess > 0:
+            current_repository.evict_unused_oauth_clients(excess)
         if current_repository.oauth_client_count() >= _MAX_OAUTH_CLIENTS:
             raise HTTPException(status_code=429, detail="OAuth client registration capacity reached")
         client_id = f"client_{secrets.token_urlsafe(18)}"

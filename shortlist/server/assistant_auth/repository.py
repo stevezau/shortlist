@@ -25,7 +25,7 @@ from .models import (
     AssistantOAuthToken,
 )
 from .policy import AuthorizationDenied, basic_role_capabilities, capabilities_for_preset, owner_managed_capabilities
-from .retention import prune_unused_oauth_clients
+from .retention import evict_oldest_unused_oauth_clients, prune_unused_oauth_clients
 from .types import (
     ASSISTANT_CAPABILITIES,
     Capability,
@@ -719,6 +719,13 @@ class AssistantAuthRepository:
         """Delete never-used dynamic clients so spam cannot hold the registration cap."""
         with self.sessions() as session:
             removed = prune_unused_oauth_clients(session, now=_now(now))
+            session.commit()
+            return removed
+
+    def evict_unused_oauth_clients(self, count: int) -> int:
+        """Delete the oldest never-used dynamic clients to make room under the registration cap."""
+        with self.sessions() as session:
+            removed = evict_oldest_unused_oauth_clients(session, count=count)
             session.commit()
             return removed
 
