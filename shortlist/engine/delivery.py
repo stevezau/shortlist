@@ -1308,13 +1308,15 @@ def reset_row_posters(
     displays: set[str] | None,
     dry_run: bool,
     claimed_titles: set[tuple[str, str]] | None = None,
+    failed: list[str] | None = None,
 ) -> list[str]:
     """Revert a row's collection(s) to Plex's own artwork — used when a row switches back to 'Plex
     default' after having had a custom poster. Cosmetic and privacy-neutral (the hiding label and
     promotion are untouched). Matches only OUR-labelled collections; ``displays`` limits to those
     marker-stripped titles (per-person rows), or ``None`` resets every collection under ``label``
     (a shared row's single membership). ``claimed_titles`` are never matched, exactly as in
-    `remove_row_collections`. Returns the library titles reset (or that would be)."""
+    `remove_row_collections`. Returns the library titles reset (or that would be). One collection that cannot be
+    reset does not stop the others: its library is added to ``failed`` instead."""
     if not label.lower().startswith(f"{LABEL_PREFIX}_"):
         # Lowercased like the other two guards — Plex stores the label title-cased, and a
         # case-sensitive test would turn a legitimate reset into a silent no-op. Defensive: both
@@ -1331,12 +1333,21 @@ def reset_row_posters(
                 continue
             if displays is not None and (str(section.key), display) in (claimed_titles or set()):
                 continue  # another of this person's rows builds here under that title (issue #121)
-            reset.append(section.title)
             if dry_run:
                 logger.info("[dry-run] would reset poster on '{}' in '{}'", display, section.title)
-            else:
-                plex.reset_poster(collection)
+                reset.append(section.title)
+                continue
+            try:
+                restored = plex.reset_poster(collection)
+            except Exception as e:
+                # The type only: a PMS error can carry a tokened URL (rule 9).
+                logger.warning("could not reset poster on '{}' in '{}' ({})", display, section.title, type(e).__name__)
+                restored = False
+            if restored:
                 logger.info("reset poster on '{}' in '{}'", display, section.title)
+                reset.append(section.title)
+            elif failed is not None:
+                failed.append(section.title)
     return reset
 
 

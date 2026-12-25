@@ -878,17 +878,33 @@ def _reconcile_poster_reset(state, *, slug: str, build: str, reset: list[str]) -
     collections.
     Cosmetic + privacy-neutral, so gate-exempt. Runs in an executor.
 
-    Returns the effective dry-run value, so the caller audits what actually governed the writes."""
+    Returns the effective dry-run value, so the caller audits what actually governed the writes.
+
+    Raises:
+        RuntimeError: a collection could not be reset. Every other one has been tried, and is in ``reset``.
+    """
     # This path is otherwise always live, so the only thing that can make it a preview is safe mode —
     # read back off the context rather than calling `force_dry_run()` here (one idiom, rule 8).
     ctx = state.run_service.build_context(dry_run=False, plex_only=True)
     dry_run = ctx.config.dry_run
+    failed: list[str] = []
+
+    def report_failures() -> None:
+        if failed:
+            raise RuntimeError(f"could not reset the poster in {', '.join(failed)}")
+
     if build == "shared":
         reset.extend(
             reset_row_posters(
-                ctx.plex, ctx.config, label=f"{SHARED_LABEL_PREFIX}{slug}", displays=None, dry_run=dry_run
+                ctx.plex,
+                ctx.config,
+                label=f"{SHARED_LABEL_PREFIX}{slug}",
+                displays=None,
+                dry_run=dry_run,
+                failed=failed,
             )
         )
+        report_failures()
         return dry_run
     with state.sessions() as session:
         titles_by_user = _delivered_titles_by_user(session, slug)
@@ -909,10 +925,12 @@ def _reconcile_poster_reset(state, *, slug: str, build: str, reset: list[str]) -
                 displays=displays,
                 dry_run=dry_run,
                 claimed_titles=_claimed_titles(ctx, user, other_rows),
+                failed=failed,
             )
         )
 
     _walk_row_collections(ctx, users, slug=slug, template=template, titles_by_user=titles_by_user, action=reset_for)
+    report_failures()
     return dry_run
 
 

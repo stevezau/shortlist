@@ -428,6 +428,27 @@ class TestPosterReset:
         plex.reset_poster.assert_called_once_with(target)  # only the targeted title, not the other row
         assert reset == ["Movies"]
 
+    @pytest.mark.parametrize("failure", [False, RuntimeError("unlock refused")], ids=["artwork", "unlock"])
+    def test_one_library_that_fails_does_not_stop_the_others_and_is_not_counted_reset(self, engine_config, failure):
+        from shortlist.engine.delivery import reset_row_posters
+
+        plex = MagicMock()
+        movies, shows = MagicMock(), MagicMock()
+        movies.title, shows.title = "Movies", "TV Shows"
+        plex.sections.return_value = [movies, shows]
+        coll = MagicMock()
+        coll.title = "Weekend Picks"
+        plex.find_owned_collections.return_value = [coll]
+        plex.reset_poster.side_effect = [failure, True]
+        failed: list[str] = []
+
+        reset = reset_row_posters(
+            plex, engine_config, label=f"{LABEL_PREFIX}_alex", displays=None, dry_run=False, failed=failed
+        )
+
+        assert reset == ["TV Shows"]
+        assert failed == ["Movies"]
+
     def test_reset_row_posters_refuses_a_foreign_label(self, engine_config):
         from shortlist.engine.delivery import reset_row_posters
 
@@ -454,7 +475,7 @@ class TestPosterReset:
         ours, plex_default = MagicMock(), MagicMock()
         ours.provider, plex_default.provider = "upload", "gracenote"
         coll.posters.return_value = [ours, plex_default]
-        mock_plex.reset_poster(coll)
+        assert mock_plex.reset_poster(coll) is True
         coll.setPoster.assert_called_once_with(plex_default)
         coll.unlockPoster.assert_called_once()
 

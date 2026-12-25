@@ -1437,6 +1437,30 @@ class TestRunPosterResetAudit:
         assert event.message["dry_run"] is effective_dry_run
         assert plex.reset_poster.called is not effective_dry_run
 
+    def test_a_poster_that_would_not_reset_is_audited_as_an_error(self, app_sessions):
+        """The queued step retries only when the reset reports an error, and no run puts the artwork back."""
+        with app_sessions() as session:
+            session.add(Collection(slug="movienight", name="Movie Night", name_template=""))
+            session.commit()
+        plex = _plex(
+            [_section("Movies", "1"), _section("TV Shows", "2")],
+            {"shortlist__shared_movienight": [_collection("Movie Night")]},
+        )
+        plex.reset_poster.side_effect = [False, True]
+
+        reset, error = asyncio.run(
+            rec.run_poster_reset(
+                _state(app_sessions, plex), slug="movienight", build="shared", scope="row.reset_poster"
+            )
+        )
+
+        assert reset == ["TV Shows"]
+        assert error == "RuntimeError: could not reset the poster in Movies"
+        with app_sessions() as session:
+            event = session.query(Event).filter_by(scope="row.reset_poster").one()
+        assert event.message["poster_reset"] == ["TV Shows"]
+        assert event.message["error"] == error
+
 
 class TestRunRowRenameFromPlexAudit:
     def test_a_successful_rename_is_audited_with_its_entries(self, app_sessions):

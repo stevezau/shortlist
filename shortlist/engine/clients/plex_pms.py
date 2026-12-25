@@ -10,7 +10,6 @@ Plex quirks encoded here (all live-verified in Phase 0, 2026-07-12):
 from __future__ import annotations
 
 import contextlib
-import contextvars
 import hashlib
 import os
 import re
@@ -53,6 +52,7 @@ from shortlist.engine.models import (
     WatchedItem,
     is_group_label,
 )
+from shortlist.engine.threads import map_in_context
 from shortlist.engine.watch_replica import ItemState, OpKind, WatchState, WriteOp
 
 # Label restrictions only apply on Home/Recommended/Related from this PMS build (PM-5174).
@@ -964,12 +964,8 @@ def _remove_items(collection: Collection, items: list) -> None:
             return False
         return True
 
-    # In copies of the caller's contextvars, so those warnings stay with the run that caused them
-    # (see `pipeline._deliver_phase`); one copy per call, as a context can be entered by only one
-    # thread at a time.
-    contexts = [contextvars.copy_context() for _ in items]
     with ThreadPoolExecutor(max_workers=_REMOVE_WORKERS, thread_name_prefix="pms-remove") as pool:
-        landed = list(pool.map(lambda context, item: context.run(attempt, item), contexts, items))
+        landed = map_in_context(pool, attempt, items)
     for item, done in zip(items, landed, strict=True):
         if not done:
             retry_idempotent(
@@ -2289,12 +2285,15 @@ class PlexClient:
             with contextlib.suppress(OSError):
                 os.remove(path)
 
-    def reset_poster(self, collection: Collection) -> None:
+    def reset_poster(self, collection: Collection) -> bool:
         """Revert a collection to Plex's own artwork after we set a custom poster (cosmetic, best-effort).
 
         Selects a Plex-provided poster from the collection's options (the first that isn't our upload) and
         unlocks the field so Plex manages it again. A collection with no such poster is only unlocked. A
         selection that still fails after the retries is logged and the field is unlocked anyway.
+
+        Returns:
+            False when the selection failed, so the custom poster may still be showing.
 
         Raises:
             Exception: The unlock failed after the retries.
@@ -2312,13 +2311,16 @@ class PlexClient:
 
         name = log_title(collection.title)
         label = f"resetPoster {name!r}"
+        restored = True
         try:
             retry_idempotent(_select_default, label=label)
         except Exception as e:
             logger.warning(
                 "{}: could not put Plex's own artwork back, so the custom poster may stay ({})", name, type(e).__name__
             )
+            restored = False
         retry_idempotent(collection.unlockPoster, label=label)  # hand thumb management back to Plex
+        return restored
 
     def edit_collection_fields(self, collection: Collection, fields: dict[str, str | None]) -> None:
         """Set or hand back text fields on one of our collections, all in ONE PUT (issue #120).

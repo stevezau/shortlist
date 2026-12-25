@@ -1377,7 +1377,7 @@ class TestResetPosterFailures:
         collection.posters.return_value = [default]
         collection.setPoster.side_effect = [_overloaded(), None]
 
-        mock_plex.reset_poster(collection)
+        assert mock_plex.reset_poster(collection) is True
 
         assert collection.setPoster.call_args_list == [call(default), call(default)]
         collection.unlockPoster.assert_called_once_with()
@@ -1388,7 +1388,7 @@ class TestResetPosterFailures:
         lines: list[str] = []
         sink = logger.add(lambda m: lines.append(m.record["message"]), level="WARNING")
         try:
-            mock_plex.reset_poster(collection)
+            assert mock_plex.reset_poster(collection) is False
         finally:
             logger.remove(sink)
 
