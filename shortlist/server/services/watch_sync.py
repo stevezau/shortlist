@@ -31,6 +31,7 @@ from shortlist.server.services.delivery_snapshots import utc
 from shortlist.server.services.on_server import OnServer, on_server
 from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.sse import EventBus
+from shortlist.server.services.user_profiles import user_profile
 from shortlist.server.services.watch_cache import DEFAULT_FULL_EVERY, WatchCache
 from shortlist.server.services.watch_events import ingest_play_history
 from shortlist.server.services.watching_account import stamp_true_dates
@@ -61,21 +62,22 @@ def _with_owner(session: Session, profiles: list) -> list:
     # account whose pause nobody thinks to check.
     if (owner.prefs or {}).get("paused"):
         return profiles
-    return [
-        *profiles,
-        UserProfile(
-            username=owner.username,
-            plex_account_id=owner.plex_account_id,
-            user_type=UserType.OWNER,
-            slug=owner.slug,
-        ),
-    ]
+    return [*profiles, user_profile(owner)]
 
 
 def _full_read_every(store: SettingsStore) -> timedelta:
     """`sync.watch_full_days` as an interval, falling back to the cache's own default."""
     days = store.get("sync.watch_full_days")
     return timedelta(days=days) if isinstance(days, int) and days > 0 else DEFAULT_FULL_EVERY
+
+
+def plex_is_connected(sessions) -> bool:
+    """Are a Plex address and token both stored? Only the token's presence is read, never its value."""
+    with sessions() as session:
+        stored = dict(
+            session.query(Setting.key, Setting.value).filter(Setting.key.in_(("plex.url", "plex.token"))).all()
+        )
+    return all((stored.get(key) or {}).get("v") for key in ("plex.url", "plex.token"))
 
 
 class NobodyReadError(RuntimeError):
@@ -591,17 +593,9 @@ class WatchSync:
                 count = await loop.run_in_executor(None, work)
             except Exception as e:
                 self._bus.publish("sync.finished", {"kind": "watched", "ok": False, "error": type(e).__name__})
-                if self._plex_is_connected():
+                if plex_is_connected(self._sessions):
                     raise
                 logger.info("watch-sync skipped: Plex is not connected yet")
                 return
             logger.info("watch-sync: refreshed watch status for {} user(s)", count)
             self._bus.publish("sync.finished", {"kind": "watched", "ok": True, "count": count})
-
-    def _plex_is_connected(self) -> bool:
-        """Are a Plex address and token both stored? Only the token's presence is read, never its value."""
-        with self._sessions() as session:
-            stored = dict(
-                session.query(Setting.key, Setting.value).filter(Setting.key.in_(("plex.url", "plex.token"))).all()
-            )
-        return all((stored.get(key) or {}).get("v") for key in ("plex.url", "plex.token"))

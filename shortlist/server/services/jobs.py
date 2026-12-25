@@ -1522,6 +1522,11 @@ async def _sync_history(state, payload: dict) -> dict:
     `_DRAIN_LOCK`, so waiting here would freeze the entire queue. The job stays queued and the next
     drain picks it up.
     """
+    from shortlist.server.services.watch_sync import plex_is_connected
+
+    # A state, not a failure, as in `_sync_users`: `sync_watched` returns quietly on it, which read as done.
+    if not plex_is_connected(state.sessions):
+        return {"skipped": True, "detail": "Skipped. Plex is not connected yet"}
     await state.run_service.sync_watched()
     return {"detail": "Watch history re-read for every enabled user, plus the owner"}
 
@@ -1595,7 +1600,7 @@ def _themes_rotate(state, payload: dict) -> dict:
     # to Plex every night, or ring the bell when Plex is down.
     targets = rotation_targets(state.sessions)
     if not targets and not top_up_rows(state.sessions):
-        return {"targets": 0}
+        return {"targets": 0, "detail": _themes_detail({}, 0, dry_run=False)}
     now = datetime.now(UTC)
     tools = call_once(lambda: authoring_tools(state))
     dry_run = bool(payload.get("dry_run", False))
@@ -1618,7 +1623,28 @@ def _themes_rotate(state, payload: dict) -> dict:
         tools=tools,
         dry_run=dry_run,
     )
-    return {"targets": len(outcomes), **counts, "topped_up": topped_up}
+    detail = _themes_detail(counts, topped_up, dry_run=dry_run)
+    return {"targets": len(outcomes), **counts, "topped_up": topped_up, "detail": detail}
+
+
+def _themes_detail(counts: dict[str, int], topped_up: int, *, dry_run: bool) -> str:
+    """The Jobs page's line for a theme pass, failures first. ``counts`` is by `theme_rotation.Action`."""
+    written = counts.get("authored_current", 0) + counts.get("authored_next", 0)
+    unchanged = counts.get("kept", 0) + counts.get("skipped_paused", 0)
+    parts = [
+        f"{number} {what}"
+        for number, what in (
+            (counts.get("failed", 0), "theme(s) could not be written (Activity has the reasons)"),
+            (written, "theme(s) written"),
+            (counts.get("promoted", 0), "moved on to their next theme"),
+            (unchanged, "left unchanged (Activity has the reasons)"),
+            (topped_up, "theme(s) topped up"),
+        )
+        if number
+    ]
+    if not parts:
+        return "No theme needed changing"
+    return ("Preview: " if dry_run else "") + ", ".join(parts)
 
 
 @handler("maintenance.prune")
@@ -2026,7 +2052,7 @@ def _watching_account_transfer(state, payload: dict, job_id: int | None = None) 
         add_audit(
             session,
             "watching_account.transfer",
-            "info",
+            "warning" if report.failed or report.verify_mismatched else "info",
             from_user_id=source_id,
             to_user_id=to_user_id,
             **report.as_dict(),
@@ -2034,14 +2060,25 @@ def _watching_account_transfer(state, payload: dict, job_id: int | None = None) 
         session.commit()
         out = report.as_dict()
 
-    verb = "Would copy" if dry_run else "Copied"
-    removed = report.unmarks + report.offsets_cleared
-    out["detail"] = (
-        f"{verb} {report.marks} title(s) onto that account"
-        + (f", removing {removed}" if removed else "")
-        + (" (preview)" if dry_run else "")
-    )
+    out["detail"] = _transfer_detail(report, dry_run)
     return out
+
+
+def _transfer_detail(report, dry_run: bool) -> str:
+    """The Jobs page's line for a history copy: the plan for a preview, what was written for a real one."""
+    if dry_run:
+        removed = report.unmarks + report.offsets_cleared
+        removing = f", removing {removed}" if removed else ""
+        return f"Would copy {report.marks} title(s) onto that account{removing} (preview)"
+    detail = f"Copied {report.applied:,} of {report.planned:,} change(s) onto that account."
+    for number, what in (
+        (report.failed, "failed"),
+        (report.unreachable, "skipped: libraries it can't see"),
+        (report.verify_mismatched, "still different after checking"),
+    ):
+        if number:
+            detail += f" {number:,} {what}."
+    return detail
 
 
 @handler("watching_account.undo")
