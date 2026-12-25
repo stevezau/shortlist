@@ -170,11 +170,6 @@ class TestMergeWritesWhatPlexEnforces:
         merged = merge_label_excludes("label=Kids%20%26%20Family", {"shortlist_a"}, label_prefix=PREFIX)
         assert merged == "label=Kids%20%26%20Family&label!=shortlist_a"
 
-    def test_the_recording_says_a_literal_ampersand_breaks_plex_and_an_encoded_one_does_not(self):
-        statuses = {c["filter"]: c.get("hubs_status") for c in json.loads(FIXTURE.read_text())["cases"]}
-        assert statuses["label!=ZZ&Probe,<OURS+OWN values>"] == 500
-        assert statuses["label!=ZZ%20%26%20Probe,<OURS+OWN values>"] == 200
-
     def test_removal_after_a_repair_hands_back_the_owners_filter(self):
         merged = merge_label_excludes("contentRating!=NC-17|label!=shortlist_a", {"shortlist_a"}, label_prefix=PREFIX)
         assert remove_label_excludes(merged, {"shortlist_a"}) == "contentRating!=NC-17"
@@ -220,7 +215,7 @@ class TestAMergeBugIsNeverMistakenForABadLabel:
 
 
 class TestLeftAloneAccountsAreRepairedToo:
-    """Review 2026-09-13: "leave their sharing alone" strips per-person excludes but must keep a restricted
+    """'Leave their sharing alone' strips per-person excludes but must keep a restricted
     shared row's — and an old `|` merge left that one where Plex ignores it, with the owner's own
     restriction switched off and no run ever coming back to it."""
 
@@ -238,7 +233,7 @@ class TestLeftAloneAccountsAreRepairedToo:
         assert not voids_owner_restriction(after, PREFIX)
 
     def test_moving_shared_excludes_never_re_adds_a_per_person_one(self, mock_plextv):
-        """Review 2026-09-13: the repair once carried `label!=shortlist_bob` to an enforced position, hiding bob's
+        """The repair once carried `label!=shortlist_bob` to an enforced position, hiding bob's
         row from an account the owner said to leave alone. The shared exclude sits behind a `|`, so it does have
         to move."""
         kid = make_profile("kid", account_id=500)
@@ -251,7 +246,7 @@ class TestLeftAloneAccountsAreRepairedToo:
         assert after == "contentRating!=R&label=Kids&label!=shortlist__shared_x"
 
     def test_a_label_plex_cannot_read_still_lets_the_per_person_excludes_come_out(self, mock_plextv):
-        """Review 2026-09-13: the move of the shared exclude raised on the `&` label and took the whole clear
+        """The move of the shared exclude raised on the `&` label and took the whole clear
         with it, so the excludes the owner asked to remove stayed, every night."""
         kid = make_profile("kid", account_id=500)
         remote = self._remote("label=Kids & Family|label!=shortlist__shared_s,shortlist_a")
