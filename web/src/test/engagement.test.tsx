@@ -2,8 +2,10 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { NeedsALook } from "@/components/dashboard/engagement";
+import { NeedsALook, WHY_GAVE_UP } from "@/components/dashboard/engagement";
 import type { EffectivenessReport } from "@/lib/types";
+
+import reportService from "../../../shortlist/server/services/report_service.py?raw";
 
 function panelGone() {
   expect(screen.queryByText("Worth a look")).toBeNull();
@@ -275,6 +277,39 @@ describe("NeedsALook — the thresholds it acts on", () => {
     expect(await screen.findByText(/people who got picks watched none/)).toBeTruthy();
     // No (i) at all when there is no hint to give — the control must not appear for its own sake.
     expect(screen.queryByRole("button", { name: /why/i })).toBeNull();
+  });
+
+  it("says 'More than half' from six of ten, not at exactly five", async () => {
+    renderPanel(report({ coverage: coverage({ users_idle: 5 }) }));
+    expect(await screen.findByText(/people who got picks watched none/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /why/i })).toBeNull();
+
+    cleanup();
+    renderPanel(report({ coverage: coverage({ users_idle: 6 }) }));
+    await userEvent.click(await screen.findByRole("button", { name: /why/i }));
+    expect(await screen.findByText(/More than half/)).toBeInTheDocument();
+  });
+
+  it("drops the per-row lines when everyone with picks is idle", async () => {
+    renderPanel(report({ coverage: coverage({ users_idle: 10 }), per_row: [row()] }));
+
+    expect(await screen.findByText(/people who got picks watched none/)).toBeTruthy();
+    expect(screen.queryByText(/Dud Row/)).toBeNull();
+  });
+
+  it("says how many more dead rows there are than it lists", async () => {
+    const rows = [1, 2, 3, 4, 5].map((n) => row({ slug: `r${n}`, name: `Dud ${n}` }));
+    renderPanel(report({ coverage: coverage({ users_idle: 0 }), per_row: rows }));
+
+    expect(await screen.findByText(/2 more rows/)).toBeInTheDocument();
+    cleanup();
+    renderPanel(report({ coverage: coverage({ users_idle: 0 }), per_row: rows.slice(0, 4) }));
+    expect(await screen.findByText(/1 more row /)).toBeInTheDocument();
+  });
+
+  it("counts a watch after the same number of hours as the server", () => {
+    const server = /^SETTLING_HOURS = (\d+)$/m.exec(reportService)?.[1];
+    expect(WHY_GAVE_UP).toContain(`counted after ${server}h`);
   });
 
   it("reports a single idle person rather than rounding them away", async () => {
