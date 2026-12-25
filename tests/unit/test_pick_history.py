@@ -53,7 +53,7 @@ def add_pick(
     *,
     row: str = "ai-row",
     media: str = "movie",
-    days_ago: int = 0,
+    days_ago: float = 0,
 ):
     session.add(
         PickRow(
@@ -113,13 +113,14 @@ class TestFirstShownSince:
         assert history.first_shown_since("alex", "ai-row", TODAY - timedelta(days=30)) == {key(20)}
         assert history.first_shown_since("alex", "ai-row", TODAY - timedelta(days=60)) == {key(10), key(20)}
 
-    def test_carried_forward_picks_do_not_reset_first_shown(self, session, alex):
-        for days in (40, 20, 5, 1):
-            add_pick(session, alex, add_run(session, days), 10)
+    def test_the_window_opens_at_midnight_on_the_since_day(self, session, alex):
+        # Counted back from noon: 30.4 days ago is 02:24 on the `since` day, 30.6 is 21:36 the day before.
+        add_pick(session, alex, None, 10, days_ago=30.4)
+        add_pick(session, alex, None, 20, days_ago=30.6)
 
-        assert (
-            DbPickHistory(factory_of(session)).first_shown_since("alex", "ai-row", TODAY - timedelta(days=30)) == set()
-        )
+        history = DbPickHistory(factory_of(session))
+
+        assert history.first_shown_since("alex", "ai-row", TODAY - timedelta(days=30)) == {key(10)}
 
     def test_a_dry_run_sighting_does_not_hide_the_real_first_one(self, session, alex):
         add_pick(session, alex, add_run(session, 2), 10)
