@@ -571,6 +571,7 @@ class TestDateRule:
             (seasons.DateRule("nth", month=9, nth=1, weekday=6), 2027, date(2027, 9, 5)),  # AU Father's Day
             (seasons.DateRule("nth", month=5, nth=-1, weekday=0), 2026, date(2026, 5, 25)),  # last Monday of May
             (seasons.DateRule("nth", month=6, nth=3, weekday=6), 2026, date(2026, 6, 21)),  # US Father's Day
+            (seasons.DateRule("nth", month=12, nth=-1, weekday=3), 2026, date(2026, 12, 31)),  # the year's last day
         ],
     )
     def test_nth_weekday(self, rule: seasons.DateRule, year: int, expected: date) -> None:
