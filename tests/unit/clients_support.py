@@ -1,4 +1,4 @@
-"""Helpers shared by the split test modules; moved verbatim from the original file."""
+"""Where the client tests find the recorded API responses."""
 
 from __future__ import annotations
 

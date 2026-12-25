@@ -1,4 +1,4 @@
-"""Helpers shared by the split test modules; moved verbatim from the original file."""
+"""Reads the Plex work an API call queued, for the collections API tests."""
 
 from __future__ import annotations
 

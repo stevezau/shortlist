@@ -6,7 +6,7 @@ response mirrors a recorded fixture — ``overseerr_requests_page.json``, ``over
 ids rewritten onto the fake Plex roster, so a request's ``requestedBy.plexId`` IS a seeded person's
 ``plex_account_id`` and its ``media.tmdbId`` IS a seeded title's TMDB id.
 
-No easier than the real servers (tests/rules): every route but Overseerr's ``/status`` (declared
+No easier than the real servers (.claude/rules/testing.md): every route but Overseerr's ``/status`` (declared
 ``security: []`` upstream) demands ``X-Api-Key``; the paged endpoints honour ``take``/``skip`` and
 report ``pageInfo.results``, with Overseerr's own default page of 20 when ``take`` is absent, so a
 client that stops after the first batch reads a short list.
