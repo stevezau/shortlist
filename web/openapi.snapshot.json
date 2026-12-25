@@ -2977,6 +2977,16 @@
               }
             ],
             "title": "Grant Id"
+          },
+          "new_connection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NewConnectionIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -3019,6 +3029,13 @@
             "title": "Flow Id",
             "type": "string"
           },
+          "manage_scopes": {
+            "items": {
+              "$ref": "#/components/schemas/Capability"
+            },
+            "title": "Manage Scopes",
+            "type": "array"
+          },
           "read_only_scopes": {
             "items": {
               "$ref": "#/components/schemas/Capability"
@@ -3048,6 +3065,7 @@
           "redirect",
           "requested_scopes",
           "read_only_scopes",
+          "manage_scopes",
           "resource",
           "expires_at"
         ],
@@ -5612,6 +5630,32 @@
         ],
         "title": "MediaType",
         "type": "string"
+      },
+      "NewConnectionIn": {
+        "additionalProperties": false,
+        "description": "The connection to create while approving a sign-in that reuses none.",
+        "properties": {
+          "access_role": {
+            "enum": [
+              "view",
+              "manage"
+            ],
+            "title": "Access Role",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "access_role"
+        ],
+        "title": "NewConnectionIn",
+        "type": "object"
       },
       "NotificationOut": {
         "additionalProperties": true,

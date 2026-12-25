@@ -11,7 +11,7 @@ import { makeUser } from "@/test/user-fixtures";
 
 const { blockSeed, server } = vi.hoisted(() => ({
   blockSeed: vi.fn(),
-  server: { blocked: [] as { tmdb_id: number; title: string; media_type: string }[] },
+  server: { blocked: [] as { tmdb_id: number; title: string; media_type: "movie" | "show" }[] },
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {

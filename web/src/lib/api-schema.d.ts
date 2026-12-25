@@ -4543,6 +4543,7 @@ export interface components {
             flow_id: string;
             /** Grant Id */
             grant_id?: string | null;
+            new_connection?: components["schemas"]["NewConnectionIn"] | null;
         };
         /** ConsentDecisionOut */
         ConsentDecisionOut: {
@@ -4560,6 +4561,8 @@ export interface components {
             expires_at: string;
             /** Flow Id */
             flow_id: string;
+            /** Manage Scopes */
+            manage_scopes: components["schemas"]["Capability"][];
             /** Read Only Scopes */
             read_only_scopes: components["schemas"]["Capability"][];
             redirect: components["schemas"]["ConsentRedirectOut"];
@@ -5649,6 +5652,19 @@ export interface components {
          * @enum {string}
          */
         MediaType: "movie" | "show";
+        /**
+         * NewConnectionIn
+         * @description The connection to create while approving a sign-in that reuses none.
+         */
+        NewConnectionIn: {
+            /**
+             * Access Role
+             * @enum {string}
+             */
+            access_role: "view" | "manage";
+            /** Name */
+            name: string;
+        };
         /**
          * NotificationOut
          * @description One alert as the bell in the UI shows it. Plain text, no HTML.
