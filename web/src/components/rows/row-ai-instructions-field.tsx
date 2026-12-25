@@ -18,8 +18,10 @@ const LINK_CLASS = "underline underline-offset-2 hover:text-foreground";
 
 const PLACEHOLDERS_HINT = "You can use {count}, {year} and {last_year}.";
 
-/** What the server adds after the system prompt, whichever search backend is used. */
-const PREVIEW_FOOTNOTE = "Then the person's 20 most recent watches and what the search found are added.";
+/** What the server adds after the system prompt. Native search has no results to add: the model
+ *  searches for itself. */
+const NATIVE_FOOTNOTE = "Then the person's 20 most recent watches are added, and the AI searches the web itself.";
+const RESULTS_FOOTNOTE = "Then the person's 20 most recent watches and what the search found are added.";
 
 /** Native search also ends its user message by asking for recent releases, unless guidance replaces the default. */
 const RECENCY_LINE = " It ends by asking for titles released in the last two years.";
@@ -186,7 +188,7 @@ function PromptPreview({ value, backend }: { value: AiInstructions; backend: str
     <div className="space-y-2">
       <pre className={PROMPT_CLASS}>{preview.data.system}</pre>
       <p className="text-sm text-muted-foreground">
-        {PREVIEW_FOOTNOTE}
+        {preview.data.backend === "native" ? NATIVE_FOOTNOTE : RESULTS_FOOTNOTE}
         {sendsRecency && <span>{RECENCY_LINE}</span>}
       </p>
     </div>

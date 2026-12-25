@@ -199,7 +199,8 @@ describe("RowAiInstructionsField", () => {
     await userEvent.click(screen.getByText("What's sent"));
     expect(await screen.findByText(/SYSTEM TEXT/)).toBeInTheDocument();
     expect(previewWebPrompt).toHaveBeenCalledWith({ ai_instructions: { mode: "add", text: "x" } });
-    expect(screen.getByText(/Then the person's 20 most recent watches and what the search found are added/)).toBeInTheDocument();
+    expect(screen.getByText(/Then the person's 20 most recent watches are added, and the AI searches the web itself/)).toBeInTheDocument();
+    expect(screen.queryByText(/what the search found/)).toBeNull();
   });
 
   it.each([
