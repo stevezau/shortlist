@@ -885,7 +885,8 @@ class TestSseEventPayloadsAreDocumented:
             session.add(RestrictionSnapshotRow(user_id=user_id, reason="initial", filters_before={"filterMovies": ""}))
             session.commit()
 
-        monkeypatch.setattr(privacy, "restore_user_restrictions", lambda *a, **k: True)
+        diff = {"filterMovies": ("label!=Shortlist_mike", "")}
+        monkeypatch.setattr(privacy, "restore_user_restrictions", lambda *a, **k: diff)
         plex = MagicMock()
         plex.sections.return_value = []
         plextv = MagicMock()

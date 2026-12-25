@@ -112,7 +112,7 @@ class PrivacyStatusOut(PassthroughModel):
     rows_error: str | None
     error: str | None
     enforcement: EnforcementOut
-    #: How many pre-Shortlist share-filter records uninstall can restore from (plex-safety rule 2).
+    #: How many pre-Shortlist share-filter records uninstall reads (plex-safety rule 2).
     #: Read from our own database, so it is reported even when plex.tv cannot be read.
     snapshots_kept: int
 

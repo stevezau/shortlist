@@ -96,7 +96,7 @@ plex.tv response than a real mass departure.
 
 A departed person stays in the list. **Remove** deletes their pick history and run history and drops
 them from the list. It keeps a copy of their original Plex share settings from before Shortlist
-touched them, so uninstalling can still restore their account.
+touched them, so uninstalling can still clean up their account.
 
 You don't have to clean up their share filters. Once two reads agree their row is gone from the
 server, the next privacy pass drops the leftover `label!=` entry from everyone else's filters. With
