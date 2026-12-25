@@ -122,8 +122,8 @@ async def owned_machine_ids(client_id: str, token: str) -> set[str]:
 
     Raises ``httpx.HTTPError`` on ANY failure to get a usable answer — transport, status, or a body
     that is not the list of resources we expect. Callers fail closed on that one exception type, so
-    a malformed 200 must not escape as something else: a captive portal or proxy answering
-    ``200 text/html`` used to surface as an unhandled 500 with nothing in the log.
+    a malformed 200 must not escape as something else: a captive portal or proxy can answer
+    ``200 text/html``.
     """
     async with httpx.AsyncClient(timeout=15) as client:
         response = await client.get(
@@ -259,7 +259,7 @@ def _cookie_path(request: Request) -> str:
     same hostname — and sharing a hostname with another app is the only reason to set
     `APP_BASE_PATH` at all. Matched by the browser against the URL IT holds (`/shortlist/...`),
     which is the same whether the proxy forwards the prefix or strips it, so this is correct in
-    both modes. Unset means `"/"`, i.e. exactly what every install does today.
+    both modes. Unset means `"/"`.
 
     This stops the neighbour's SERVER being sent the cookie. It cannot stop a script already
     running on the same origin from using it — same-origin is one trust boundary and no cookie
@@ -314,10 +314,8 @@ def _plextv_unreachable(what: str, error: httpx.HTTPError) -> HTTPException:
 def _plextv_json(response: httpx.Response, what: str):
     """Parse a plex.tv body, turning "2xx but not JSON" into a clean 502 instead of a 500.
 
-    `owned_machine_ids` already documents this failure — a captive portal or proxy answering
-    `200 text/html` — and guards against it. The PIN and account endpoints call the same host and did
-    not, so the same outage surfaced there as an unhandled ValueError with nothing in the log to act
-    on. Kept as one helper so a third caller cannot quietly reintroduce it.
+    A captive portal or proxy can answer `200 text/html`, so a success status promises nothing about
+    the body.
     """
     try:
         return response.json()
@@ -432,8 +430,8 @@ def require_plex_sign_in(request: Request) -> BrowserOwner:
 
 
 def require_setup_access(request: Request) -> dict:
-    """Who may drive the setup wizard. Three states, and conflating the first two is how an earlier
-    version of this became a way to steal the owner's Plex token:
+    """Who may drive the setup wizard. Three states. Treating "holds secrets but unclaimed" like "empty"
+    would let an anonymous caller steal the seeded Plex token:
 
     * **Empty** — no server linked AND no secret stored. Nothing to protect and nobody to protect
       it for, so it is open: a fresh install lands in the wizard instead of a login screen.
@@ -487,9 +485,6 @@ async def create_pin(request: Request, response: Response) -> dict:
         r.raise_for_status()
     except httpx.HTTPError as e:
         raise _plextv_unreachable("create a sign-in PIN", e) from e
-    # Same failure `owned_machine_ids` documents: a captive portal or proxy answering `200 text/html`
-    # made `.json()`/`data["id"]` raise, which surfaced as a 500 with nothing actionable in it. A 2xx
-    # from plex.tv is not a promise about the body.
     data = _plextv_json(r, "pin")
     if not isinstance(data, dict) or "id" not in data or "code" not in data:
         raise HTTPException(status_code=502, detail="plex.tv returned an incomplete PIN. Try again.")
@@ -660,10 +655,8 @@ class LogoutOut(PassthroughModel):
 
 @router.post("/logout", response_model=LogoutOut)
 async def logout(request: Request, response: Response) -> dict:
-    # Logout changes state from a cookie, so it needs the same guard every other mutation here has:
-    # without it any other site could sign the owner out with a cross-origin form post. It is only a
-    # nuisance rather than data loss, which is presumably why it was missed — but this was the one
-    # state-changing auth route not going through `check_csrf`.
+    # Logout changes state from a cookie: without this check another site could sign the owner out with a
+    # cross-origin form post.
     check_csrf(request)
     # Same path as the one it was set with, or the browser keeps the cookie and logout does nothing.
     response.delete_cookie(SESSION_COOKIE, path=_cookie_path(request))
