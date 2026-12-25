@@ -287,14 +287,14 @@ describe("rowOverrides", () => {
         collection({ placement: "home", placement_friends: "home" }),
         LIBRARIES,
       ),
-    ).toContain("Shows on: Home");
+    ).toContain("Shows on: Home screen");
     // Split placement -> shows both
     expect(
       rowOverrides(
         collection({ placement: "library", placement_friends: "both" }),
         LIBRARIES,
       ),
-    ).toContain("Owner: Library · Friends: Home & Library");
+    ).toContain("Owner: Recommended shelf · Everyone else: Home screen and Recommended shelf");
     // The engine never reads `pin_top`, so a row carrying only that is not pinned anywhere.
     expect(rowOverrides(collection({ pin_top: true }), LIBRARIES)).not.toContain(
       "Pinned to top",

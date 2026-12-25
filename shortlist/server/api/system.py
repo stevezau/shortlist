@@ -339,7 +339,7 @@ async def owned_collections_audit(request: Request) -> dict:
     # slug (rule 10).
     from shortlist.engine.clients.plex_pms import PlexClient
     from shortlist.engine.marker import marker_account, strip_marker
-    from shortlist.engine.models import SHARED_LABEL_PREFIX
+    from shortlist.engine.models import SHARED_LABEL_PREFIX, is_shared_label
 
     state = request.app.state
 
@@ -366,7 +366,7 @@ async def owned_collections_audit(request: Request) -> dict:
                 kind = "user" if account else "shared"
                 slug = slugs_by_account.get(account, f"account {account}") if account else ""
                 known = not account or account in slugs_by_account
-            elif label.startswith(shared_prefix):
+            elif is_shared_label(label):
                 slug, kind, known = label[len(shared_prefix) :], "shared", label[len(shared_prefix) :] in coll_slugs
             else:
                 slug = label[len(LABEL_PREFIX) + 1 :]
@@ -562,7 +562,7 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
     def do_uninstall() -> tuple[dict, list[dict], Exception | None]:
         from shortlist.engine import filter_flush
         from shortlist.engine.marker import has_marker, marker_account
-        from shortlist.engine.models import SHARED_LABEL_PREFIX, FilterSnapshot, RunReport, UserProfile, UserType
+        from shortlist.engine.models import FilterSnapshot, RunReport, UserProfile, UserType, is_shared_label
         from shortlist.engine.privacy import (
             RESTRICTED_FILTER_FIELDS,
             RestoreVerificationError,
@@ -651,7 +651,7 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
                         account = marker_account(collection.title)
                         # A shared row's marker carries account 0.
                         person = names_by_account.get(account, f"account {account}") if account else "Shared row"
-                    elif label.startswith(SHARED_LABEL_PREFIX.lower()):
+                    elif is_shared_label(label):
                         # A shared row's label is `shortlist__shared_<slug>`; slicing off "shortlist_" would name
                         # a person "_shared_<slug>".
                         person = "Shared row"

@@ -54,6 +54,11 @@ def is_group_label(value: str) -> bool:
     return unquote(value).casefold().startswith(f"{GROUP_LABEL_PREFIX}_")
 
 
+def is_shared_label(value: str) -> bool:
+    """A shared row's label, however it was encoded or cased."""
+    return unquote(value).casefold().startswith(SHARED_LABEL_PREFIX.casefold())
+
+
 def in_audience(audience: Collection[int] | None, plex_account_id: int) -> bool:
     """Whether a row built for ``audience`` (Plex account ids; None is everyone) is for this account."""
     return audience is None or plex_account_id in audience

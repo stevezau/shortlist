@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { NotificationsSection, WebhookAlertsSwitch } from "@/components/settings/notifications-section";
 import { useWebhookAlerts } from "@/components/settings/webhook-alerts";
 import { api } from "@/lib/api";
-import { settingBool, settingString } from "@/lib/format";
+import { plural, settingBool, settingString } from "@/lib/format";
 import { plainTestMessage } from "@/lib/plain-test-error";
 import { CURATOR_PROVIDERS, findProvider } from "@/lib/providers";
 import { latestRunChain } from "@/lib/dashboard-status";
@@ -403,7 +403,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           testId="connection-llm"
           title="AI web search"
           need="optional"
-          purpose="Finds titles critics and “watch next” articles recommend and keeps those you own. Optional."
+          purpose="Finds titles critics and “watch next” articles recommend and keeps those you own."
           settings={settings}
           summary={summaries.search}
           builtInOnly={searchBuiltInOnly}
@@ -692,7 +692,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           ]}
         />
         {/* The switch and the events sit with the webhook they send to: one Webhook, one place. */}
-        <NotificationsSection settings={settings} alerts={alerts} />
+        <NotificationsSection alerts={alerts} />
       </ConnectionGroup>
       {/* Required by the TMDB API terms of use whenever their data is displayed. */}
       <p className="text-xs text-muted-foreground">
@@ -703,27 +703,13 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
 }
 
 /**
- * Saving the address sends nothing by itself: the switch and the events are just below it, under
- * Notifications. Once an address is saved, say which of those states it is in and link there.
+ * Saving the address sends nothing by itself: the switch is in this card's header and the events are just
+ * below it. Once an address is saved, say which of those states it is in.
  */
 function WebhookNextStep({ settings }: { settings: Settings }) {
-  if (!settingString(settings, "notify.webhook.url")) return null;
   const events = settings["notify.webhook.events"];
   const count = Array.isArray(events) ? events.length : 0;
-  const lead = !settingBool(settings, "notify.webhook.enabled")
-    ? "Not sending yet. Turn it on and choose what to send in"
-    : count === 0
-      ? "On, but nothing is ticked. Choose what to send in"
-      : `Sends ${count} ${count === 1 ? "kind" : "kinds"} of alert. Change them in`;
-  return (
-    <>
-      {lead}{" "}
-      <a
-        href="#notifications"
-        className="font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        Notifications →
-      </a>
-    </>
-  );
+  if (!settingBool(settings, "notify.webhook.enabled")) return "Not sending yet. Turn on Send alerts.";
+  if (count === 0) return "On, but nothing is ticked. Choose what to send below.";
+  return `Sends ${plural(count, "kind")} of alert, chosen below.`;
 }

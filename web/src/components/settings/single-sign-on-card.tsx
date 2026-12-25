@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
-import { CopyButton } from "@/components/settings/copy-button";
+import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -97,7 +97,7 @@ function SsoForm({ settings, readOnly }: { settings: SsoSettings; readOnly: bool
               readOnly
               className="min-w-0 flex-1 basis-48 font-mono text-xs"
             />
-            <CopyButton value={settings.callback_url} />
+            <CopyButton text={settings.callback_url} />
           </div>
         </div>
         {readOnly ? (

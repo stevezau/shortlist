@@ -35,32 +35,32 @@ export function RecencySlider({
     <div className={cn("space-y-1.5", className)}>
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1 space-y-1.5">
-        <input
-          id={id}
-          type="range"
-          min={-100}
-          max={100}
-          step={5}
-          value={value}
-          onChange={(e) => onChange(Number(e.target.value))}
-          aria-label="How much a title's release date counts"
-          aria-valuetext={
-            value < 0
-              ? `${-value} percent towards older releases`
-              : `${value} percent towards recent releases`
-          }
-          className="h-2 w-full cursor-pointer accent-primary"
-        />
-        {/* Under the track itself, not the whole row, so "Ignore age" sits under the track's centre
-            whatever width the value beside it takes. Zero is a step, so it is a real detent. */}
-        <div
-          aria-hidden="true"
-          className="flex justify-between text-xs text-muted-foreground"
-        >
-          <span>Older</span>
-          <span>Ignore age</span>
-          <span>Newer</span>
-        </div>
+          <input
+            id={id}
+            type="range"
+            min={-100}
+            max={100}
+            step={5}
+            value={value}
+            onChange={(e) => onChange(Number(e.target.value))}
+            aria-label="How much a title's release date counts"
+            aria-valuetext={
+              value < 0
+                ? `${-value} percent towards older releases`
+                : `${value} percent towards recent releases`
+            }
+            className="h-2 w-full cursor-pointer accent-primary"
+          />
+          {/* Under the track itself, not the whole row, so "Ignore age" sits under the track's centre
+              whatever width the value beside it takes. Zero is a step, so it is a real detent. */}
+          <div
+            aria-hidden="true"
+            className="flex justify-between text-xs text-muted-foreground"
+          >
+            <span>Older</span>
+            <span>Ignore age</span>
+            <span>Newer</span>
+          </div>
         </div>
         <span className="min-w-12 shrink-0 text-right text-sm leading-none font-medium tabular-nums">
           {value < 0 ? `${-value}% older` : `${value}%`}

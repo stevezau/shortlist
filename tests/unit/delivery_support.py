@@ -51,7 +51,7 @@ def deliver_rows(
     spec = spec if spec is not None else config.default_row_spec()
     sections = sections if sections is not None else list(plex.sections_by_type().values())
     if section_picks is None:
-        section_picks = {s.key: [p for p in row_picks if p.media_type is section_kind(s)] for s in sections}
+        section_picks = {str(s.key): [p for p in row_picks if p.media_type is section_kind(s)] for s in sections}
     if section_index is None:
         section_index = {key: {p.tmdb_id: p.rating_key for p in own} for key, own in section_picks.items()}
     diff = diff if diff is not None else CollectionDiff()

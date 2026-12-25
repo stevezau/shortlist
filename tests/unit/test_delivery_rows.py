@@ -151,7 +151,7 @@ class TestColdStartRowName:
             engine_config,
             RowSpec(slug="because", name_template="Car vous avez regardé {top_seed}", size=10, media="both"),
             sections=[movies, shows],
-            section_picks={movies.key: [seeded_movie], shows.key: [unseeded_show]},
+            section_picks={str(movies.key): [seeded_movie], str(shows.key): [unseeded_show]},
             dry_run=False,
         )
 
@@ -183,7 +183,7 @@ class TestColdStartRowName:
             engine_config,
             RowSpec(slug="because", name_template="Because you watched {top_seed}", size=10, media="both"),
             sections=[movies, shows],
-            section_picks={movies.key: [seeded_movie], shows.key: [unseeded_show]},
+            section_picks={str(movies.key): [seeded_movie], str(shows.key): [unseeded_show]},
             dry_run=False,
         )
 
@@ -274,7 +274,7 @@ class TestAnUnnameableRowTouchesNothing:
             engine_config,
             RowSpec(slug="named", name_template="Because you watched {top_seed}", size=5, media="movie"),
             sections=[movies],
-            section_picks={movies.key: [seeded]},
+            section_picks={str(movies.key): [seeded]},
             stored_labels=stored_labels,
             dry_run=False,
         )
@@ -288,7 +288,7 @@ class TestAnUnnameableRowTouchesNothing:
             engine_config,
             RowSpec(slug="nameless", name_template="Car vous avez regardé {top_seed}", size=5, media="movie"),
             sections=[movies],
-            section_picks={movies.key: [unseeded]},
+            section_picks={str(movies.key): [unseeded]},
             stored_labels=stored_labels,
             dry_run=False,
         )

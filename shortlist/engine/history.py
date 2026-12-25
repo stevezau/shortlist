@@ -204,8 +204,7 @@ class ShareTokenWatchSource:
         return replace(read, items=kept)
 
     def _note_unmatched(self, user: UserProfile, section, read: WatchedRead) -> WatchedRead:
-        # getattr: this only feeds a log line, and must never be what turns a good read into a failed one.
-        dropped = getattr(read, "dropped_keys", None)
+        dropped = read.dropped_keys
         if dropped:
             with self._unmatched_lock:
                 keys, people = self._unmatched.setdefault(str(section.key), (set(), set()))

@@ -86,12 +86,12 @@ describe("the connection verdict", () => {
     ...over,
   });
 
-  it("says plex.tv could not be read instead of blaming every person", () => {
+  it("reports a failed read instead of blaming every person", () => {
     const users = [person({ has_token: false }), person({ user: "jess", has_token: false })];
 
     expect(verdictFor("connection", { error: "Timed out.", users, problems: ["kid", "jess"] })).toEqual({
       bad: true,
-      text: "Couldn't read plex.tv, so nobody's access could be checked. Timed out.",
+      text: "Couldn't check everyone's access. Timed out.",
     });
   });
 
@@ -107,13 +107,16 @@ describe("the connection verdict", () => {
   it("faults a person none of whose libraries has ever been read", () => {
     const users = [person({ libraries_read: [], never_read: ["1", "2"] })];
 
-    expect(verdictFor("connection", { error: null, users, problems: ["kid"] })?.bad).toBe(true);
+    expect(verdictFor("connection", { error: null, users, problems: [], unread: ["kid"] })).toEqual({
+      bad: true,
+      text: "Not fully readable: kid.",
+    });
   });
 
   it("does not fault a person who only has a library never read", () => {
     const users = [person({ never_read: ["2"] })];
 
-    expect(verdictFor("connection", { error: null, users, problems: ["kid"] })).toEqual({
+    expect(verdictFor("connection", { error: null, users, problems: [], unread: ["kid"] })).toEqual({
       bad: false,
       text: "A library has never been read for: kid. That is expected if it isn't shared with them. If it is, reads are failing.",
     });
@@ -138,6 +141,36 @@ describe("the one-person verdict", () => {
   });
 });
 
+describe("a failed library listing in the one-person check", () => {
+  it("is reported before anything else", () => {
+    expect(verdictFor("person", { libraries: [], never_read: [], error: "Plex isn't connected." })).toEqual({
+      bad: true,
+      text: "Couldn't read your libraries from Plex, so some may be missing here. Plex isn't connected.",
+    });
+  });
+});
+
+describe("the verdict for a title that has left its row", () => {
+  it("says until when it was there, not that it was never given", () => {
+    const past = [{ title: "Teacup", row: "picked", until: "run #7" }];
+
+    expect(verdictFor("pick", { picks: [], past })).toEqual({
+      bad: false,
+      text: "Teacup was in picked until run #7. It isn't in their rows now.",
+    });
+  });
+});
+
+describe("the funnel verdict", () => {
+  it("says the counts are a sample when a source returned more than was recorded", () => {
+    const stages = [{ pooled: 40, partial: true }];
+
+    expect(verdictFor("funnel", { run_id: 1, delivered: 12, stages })?.text).toBe(
+      "40 candidates recorded, 12 delivered. Only a sample is recorded, so sources returned more.",
+    );
+  });
+});
+
 describe("the read-as verdict", () => {
   it("is a fault when Plex gave no answer at all", () => {
     expect(verdictFor("read-as", { status_code: 0 })).toEqual({
@@ -153,7 +186,7 @@ describe("counts of one in verdicts", () => {
     ["jobs", { failed: 1 }, "1 background job failed."],
     ["timeline", { entries: [{}] }, "1 thing happened, newest first, in your local time."],
     ["funnel", { run_id: 1, delivered: 1, stages: [] }, "Their last run recorded no candidates, so the row could only be empty. 1 title was delivered."],
-    ["funnel", { run_id: 1, delivered: 1, stages: [{ pooled: 1 }] }, "1 candidate gathered, 1 delivered."],
+    ["funnel", { run_id: 1, delivered: 1, stages: [{ pooled: 1 }] }, "1 candidate recorded, 1 delivered."],
   ])("%s", (id, data, text) => {
     expect(verdictFor(id, data)?.text).toBe(text);
   });

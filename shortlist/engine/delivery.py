@@ -31,7 +31,6 @@ from shortlist.engine.marker import MARKER_LENGTH, has_marker, log_title, marker
 from shortlist.engine.models import (
     LABEL_PREFIX,
     PLEX_SORTS,
-    SHARED_LABEL_PREFIX,
     SHARED_SLUG_PREFIX,
     CollectionDiff,
     EngineConfig,
@@ -41,6 +40,7 @@ from shortlist.engine.models import (
     RowSpec,
     UserProfile,
     WrittenDetails,
+    is_shared_label,
     owner_labels,
 )
 from shortlist.engine.placeholders import (
@@ -1118,8 +1118,10 @@ def _library_picks(
     section: Any, section_picks: dict[str, list[Pick]], section_index: dict[str, dict[int, int]]
 ) -> list[Pick]:
     """One library's own picks, under its own ratingKeys: a Plex collection holds only its library's items."""
-    keys = section_index.get(section.key, {})
-    return [replace(p, rating_key=keys[p.tmdb_id]) for p in section_picks.get(section.key, []) if p.tmdb_id in keys]
+    keys = section_index.get(str(section.key), {})
+    return [
+        replace(p, rating_key=keys[p.tmdb_id]) for p in section_picks.get(str(section.key), []) if p.tmdb_id in keys
+    ]
 
 
 def remove_row(
@@ -2077,7 +2079,7 @@ def _deliver_one(
             collection,
             title=title,
             marker=marker,
-            shared=label.lower().startswith(SHARED_LABEL_PREFIX.lower()),
+            shared=is_shared_label(label),
             wants_smart=plex_sort is not None,
             dry_run=dry_run,
             who=profile.username,

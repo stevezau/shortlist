@@ -314,7 +314,7 @@ describe("IssuePage — the title check", () => {
 
     expect(
       await screen.findByText(
-        /given even though the row is set to show nothing they've watched: robin_test \(Teacup\)/i,
+        /watched before it was delivered to a row set to show nothing they've watched: robin_test \(Teacup\)/i,
       ),
     ).toBeTruthy();
     expect(supportTitle).toHaveBeenCalledWith("Teacup");

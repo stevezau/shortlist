@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useBlockSeed, useHistoryMix, useUnblockSeed } from "@/lib/queries";
 import { blockedSeeds, isSeedBlocked } from "@/lib/types";
-import type { BlockedSeed, HistoryMixItem, User } from "@/lib/types";
+import type { HistoryMixItem, User } from "@/lib/types";
 
 const RECENT_SHOWN = 5;
 
@@ -66,7 +66,7 @@ function MixGroup({
 
 /**
  * This week's mix for one row: the recent, favourite and older titles the AI web search draws on.
- * Fetched only once shown (`enabled`), because it is a live read of the person's Plex history.
+ * Mounted only once asked for, because it is a live read of the person's Plex history.
  */
 export function HistoryMixView({
   user,
@@ -75,10 +75,9 @@ export function HistoryMixView({
   user: User;
   collectionId: number;
 }) {
-  const query = useHistoryMix(user.id, collectionId, true);
+  const query = useHistoryMix(user.id, collectionId);
   const block = useBlockSeed(user.id);
   const unblock = useUnblockSeed(user.id);
-  const [changed, setChanged] = useState<BlockedSeed[] | null>(null);
   const [showAllRecent, setShowAllRecent] = useState(false);
 
   if (query.isPending) return <Skeleton className="h-24 w-full" />;
@@ -93,7 +92,8 @@ export function HistoryMixView({
   }
 
   const mix = query.data;
-  const blocked = changed ?? blockedSeeds(user.prefs);
+  // Fresh by the time a click finishes: the mutations wait for the people to be read again.
+  const blocked = blockedSeeds(user.prefs);
   const busy = block.isPending || unblock.isPending;
 
   const toggle = (item: HistoryMixItem) => {
@@ -102,15 +102,14 @@ export function HistoryMixView({
     block.reset();
     unblock.reset();
     if (isSeedBlocked(blocked, item.tmdb_id, item.media_type)) {
-      unblock.mutate(
-        { tmdbId: item.tmdb_id, mediaType: item.media_type },
-        { onSuccess: (r) => setChanged(r.blocked_seeds) },
-      );
+      unblock.mutate({ tmdbId: item.tmdb_id, mediaType: item.media_type });
     } else {
-      block.mutate(
-        { tmdbId: item.tmdb_id, title: item.title, mediaType: item.media_type, year: item.year ?? undefined },
-        { onSuccess: (r) => setChanged(r.blocked_seeds) },
-      );
+      block.mutate({
+        tmdbId: item.tmdb_id,
+        title: item.title,
+        mediaType: item.media_type,
+        year: item.year ?? undefined,
+      });
     }
   };
 

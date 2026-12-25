@@ -1,5 +1,6 @@
 import { NumberInput } from "@/components/number-input";
 import { MAX_REFRESH_DAYS } from "@/lib/constants";
+import { plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { selectedClass, unselectedClass } from "@/lib/selected";
 
@@ -31,7 +32,7 @@ function description(days: number): string {
   if (days <= 0) {
     return "Off. Titles refresh on schedule.";
   }
-  return `Skips a refresh if the person has watched nothing since the row was built. The row refreshes anyway after ${days} days.`;
+  return `The row refreshes anyway after ${plural(days, "day")}.`;
 }
 
 /**
@@ -64,7 +65,7 @@ function inertBecause(
     scope === "row"
       ? "this row already refreshes"
       : "rows on this cadence already refresh";
-  return `No effect: ${subject} every ${cadence} days, before a ${days}-day hold can apply${caveat}. Set the hold above ${cadence} days.`;
+  return `No effect: ${subject} every ${plural(cadence, "day")}, before a ${days}-day hold can apply${caveat}. Set the hold above ${plural(cadence, "day")}.`;
 }
 
 /**

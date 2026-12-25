@@ -1661,8 +1661,7 @@ class PlexClient:
 
     def _smart_write(self, key: str, method: str):
         """Send the smart-row write at `key` with the HTTP `method` ("post" or "put") through the PMS session."""
-        session = self._server._session
-        return self._server.query(key, method=getattr(session, method))
+        return self._server.query(key, method=getattr(self._http, method))
 
     def create_smart_collection(self, section: LibrarySection, title: str, keys: list[int], sort: str) -> Collection:
         """Create a smart collection whose rule is the fixed id list ``keys``, sorted by Plex with ``sort``.
@@ -1799,7 +1798,7 @@ class PlexClient:
         )
         path = f"/library/sections/{section_key}/all?{query}"
         retry_idempotent(
-            lambda: self._server.query(path, method=self._server._session.put),
+            lambda: self._server.query(path, method=self._http.put),
             label=f"{'remove' if remove else 'add'} label {label!r} on {len(rating_keys)} collections",
         )
 
@@ -2737,7 +2736,8 @@ class PlexClient:
         exception messages, and rule 9 says a token never reaches either. The caller sends it as a
         header instead.
         """
-        base = self._server._baseurl.rstrip("/")
+        # The query is cut off: plexapi appends the token there when its own config asks for secrets in URLs.
+        base = self._server.url("", includeToken=False).split("?", 1)[0]
         scheme = "wss" if base.startswith("https://") else "ws"
         return f"{scheme}://{base.split('://', 1)[1]}/:/websockets/notifications"
 

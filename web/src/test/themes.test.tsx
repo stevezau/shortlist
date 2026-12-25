@@ -12,6 +12,7 @@ import {
   useThemePreview,
 } from "@/lib/themes";
 import type { Theme, ThemePreview, ThemePreviewInput } from "@/lib/types";
+import { themeStats } from "@/test/theme-fixtures";
 
 const { previewTheme } = vi.hoisted(() => ({ previewTheme: vi.fn() }));
 
@@ -45,7 +46,7 @@ function theme(patch: Partial<Theme> = {}): Theme {
 function preview(patch: Partial<ThemePreview> = {}): ThemePreview {
   return {
     draft: theme(),
-    stats: { named: 60, resolved: 40, in_library: 30, after_rules: 25, truncated: false, runtime_total: 0, runtime_checked: 0, ai_kept: 12 },
+    stats: themeStats(),
     diff: null,
     tokens: 321,
     ...patch,

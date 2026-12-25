@@ -26,10 +26,21 @@ export async function inChunks<K extends string>(
   return { [countKey]: count } as Record<K, number>;
 }
 
-/** One line for each title the server left out of a send because an earlier send of it is unfinished or
- *  needs checking. Other outcomes say nothing here. */
+/** Up to this many titles sharing a reason are named one by one. Past it, a send with nothing set up
+ *  would repeat the same sentence once for every title in it. */
+const NAMED_PER_REASON = 3;
+
+/** Why the server left titles out of a send: every `skipped_*` outcome, with the server's reason. An `error`
+ *  is not listed, because that send may have gone through and shows under the sends to check. */
 export function skippedLines(outcomes: { title: string; status: string; detail: string }[] | undefined): string[] {
-  return (outcomes ?? [])
-    .filter((o) => o.status === "skipped_claimed")
-    .map((o) => `Skipped ${o.title}: ${o.detail}`);
+  const titlesByReason = new Map<string, string[]>();
+  for (const o of outcomes ?? []) {
+    if (!o.status.startsWith("skipped_")) continue;
+    titlesByReason.set(o.detail, [...(titlesByReason.get(o.detail) ?? []), o.title]);
+  }
+  return [...titlesByReason].flatMap(([reason, titles]) =>
+    titles.length > NAMED_PER_REASON
+      ? [`Skipped ${titles.length} titles: ${reason}`]
+      : titles.map((title) => `Skipped ${title}: ${reason}`),
+  );
 }
