@@ -14,24 +14,14 @@ real server on 2026-08-18 (Guest: clean under their own slug, four ratingKeys un
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
-from pathlib import Path
 
 import pytest
 
 from shortlist.engine.privacy import unhidden_rows_on_home
+from tests.unit.hub_enforcement_support import FIXTURE, GUEST_ROWS, _Acct, _drive_spot_check, _Row
 
-FIXTURE = Path(__file__).parent.parent / "fixtures" / "pms_hubs_shared_account.json"
-
-#: ratingKeys of the rows in the recording, by whose they are.
-GUEST_ROWS = [624682, 624683, 624690, 624691]
 SHARED_ROW = [577628, 577629]
 KOMETA_ROWS = [506410, 527794, 343591]
-
-
-@dataclass
-class _Row:
-    rating_keys: list[int] = field(default_factory=list)
 
 
 @pytest.fixture
@@ -98,16 +88,6 @@ class TestTheShapeItReadsIsTheRecordedOne:
         assert unhidden_rows_on_home(not_collections, owned, "someone-else") == []
 
 
-@dataclass
-class _Acct:
-    """One account as the spot-check will encounter it."""
-
-    name: str
-    kind: str = "shared"
-    labelled: bool = True  # does its share filter already carry our excludes?
-    outcome: str = "clean"  # clean | raise | leak | no_token
-
-
 class TestTheSpotCheckGivesUp:
     """The 3-attempt cap, and what a capped run is then entitled to CLAIM.
 
@@ -122,70 +102,29 @@ class TestTheSpotCheckGivesUp:
     first and proved nothing — the cap could be deleted and it stayed green.
     """
 
-    def _drive(self, accts: list[_Acct]):
-        from types import SimpleNamespace
-
-        from shortlist.engine.models import RunReport, UserProfile, UserType
-        from shortlist.engine.pipeline import _verify_filters_enforced
-
-        reads: list[str] = []
-        people, roster, by_token = [], {}, {}
-        for i, a in enumerate(accts):
-            profile = UserProfile(
-                username=a.name, plex_account_id=300 + i, user_type=UserType(a.kind) if a.kind else UserType.SHARED
-            )
-            people.append(profile)
-            ours = f"label!=shortlist_{profile.slug}"
-            roster[profile.plex_account_id] = SimpleNamespace(
-                filters={"filterMovies": ours if a.labelled else "label!=Kids"}, restriction_profile=""
-            )
-            by_token[f"server-{profile.plex_account_id}"] = a
-
-        def token_for_user(profile):
-            token = f"server-{profile.plex_account_id}"
-            return None if by_token[token].outcome == "no_token" else token
-
-        def user_hubs(token, path="/hubs"):
-            acct = by_token[token]
-            reads.append(acct.name)
-            if acct.outcome == "raise":
-                raise ConnectionError("PMS unreachable")
-            return json.loads(FIXTURE.read_text())["MediaContainer"]["Hub"] if acct.outcome == "leak" else []
-
-        ctx = SimpleNamespace(
-            config=SimpleNamespace(dry_run=False),
-            plex=SimpleNamespace(user_hubs=user_hubs),
-            token_for_user=token_for_user,
-            unmanaged_account_ids=set(),
-        )
-        report = RunReport(started_at=None, dry_run=False)
-        # `owned` belongs to nobody in this audience, so any hub we return reads as a leak.
-        _verify_filters_enforced(ctx, people, roster, {"absent-person": _Row(GUEST_ROWS)}, True, report)
-        return reads, report
-
     def test_it_stops_after_three_failures_instead_of_walking_every_account(self):
-        reads, _ = self._drive([_Acct(f"user{i}", outcome="raise") for i in range(40)])
+        reads, _ = _drive_spot_check([_Acct(f"user{i}", outcome="raise") for i in range(40)])
         assert reads == ["user0", "user1", "user2"], f"walked {len(reads)} accounts; the cap is 3 per type"
 
     def test_a_healthy_server_costs_exactly_one_read_per_type(self):
         """The cap bounds FAILURE only. Nothing here should get slower on a server that works."""
-        reads, report = self._drive([_Acct(f"user{i}") for i in range(40)])
+        reads, report = _drive_spot_check([_Acct(f"user{i}") for i in range(40)])
         assert reads == ["user0"]
         assert report.filters_enforcement_measured is True
 
     def test_an_account_with_no_token_is_passed_over_for_the_next(self):
-        reads, report = self._drive([_Acct("tokenless", outcome="no_token"), _Acct("next")])
+        reads, report = _drive_spot_check([_Acct("tokenless", outcome="no_token"), _Acct("next")])
         assert reads == ["next"]
         assert report.filters_enforcement_measured is True
 
     def test_accounts_with_no_token_leave_the_run_unmeasured(self):
         """Nothing was read, so nothing may be published as clean."""
-        reads, report = self._drive([_Acct(f"user{i}", outcome="no_token") for i in range(2)])
+        reads, report = _drive_spot_check([_Acct(f"user{i}", outcome="no_token") for i in range(2)])
         assert reads == []
         assert report.filters_enforcement_measured is False
 
     def test_each_type_gets_its_own_budget(self):
-        reads, _ = self._drive(
+        reads, _ = _drive_spot_check(
             [*(_Acct(f"s{i}", outcome="raise") for i in range(1, 4)), _Acct("m1", kind="managed", outcome="raise")]
         )
         assert reads == ["s1", "s2", "s3", "m1"], "one type's exhausted budget must not silence another"
@@ -199,7 +138,7 @@ class TestTheSpotCheckGivesUp:
         key — CLEARED the "Plex is ignoring the privacy filter" card while the leak was live. Worse
         than a missed detection: an active all-clear over a real exposure.
         """
-        reads, report = self._drive(
+        reads, report = _drive_spot_check(
             [
                 *(_Acct(f"s{i}", outcome="raise") for i in range(3)),
                 _Acct("s-leaking", outcome="leak"),
@@ -216,7 +155,7 @@ class TestTheSpotCheckGivesUp:
     def test_a_finding_publishes_even_when_another_type_could_not_be_read(self):
         """The opposite error, which the fix must not introduce: gating publication on FULL coverage
         would discard a leak we actually saw because some other account type was unreachable."""
-        _, report = self._drive(
+        _, report = _drive_spot_check(
             [_Acct("s-leaking", outcome="leak"), *(_Acct(f"m{i}", kind="managed", outcome="raise") for i in range(5))]
         )
 
@@ -227,7 +166,7 @@ class TestTheSpotCheckGivesUp:
         """The accounting sits AFTER the eligibility guards on purpose. Hoisted above them, a server
         whose first three shared accounts are new invitees — no excludes written yet — would spend
         the whole budget on accounts that get skipped anyway and never check the type at all."""
-        reads, report = self._drive([*(_Acct(f"new{i}", labelled=False) for i in range(3)), _Acct("established")])
+        reads, report = _drive_spot_check([*(_Acct(f"new{i}", labelled=False) for i in range(3)), _Acct("established")])
 
         assert reads == ["established"]
         assert report.filters_enforcement_measured is True

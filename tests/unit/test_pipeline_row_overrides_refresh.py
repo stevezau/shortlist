@@ -483,27 +483,6 @@ class TestRowRefreshAndNaming(RowCtxHelpers):
 class TestRowPickOrder(RowCtxHelpers):
     """The order a row is displayed in, and what that does not change."""
 
-    def _ordered_row_ctx(self, ctx, pick_order: str, *, run_day: int = 5):
-        """`_movie_row_ctx`, but the pool carries DISTINCT ratings and years so an order is visible.
-
-        tmdb 10..19 get descending ratings (10 is best) and ascending years (19 is newest), so
-        "rating" and "newest" produce opposite orders. The ranking follows the ratings, so only "newest"
-        can be told apart from it here; rating order is tested on the two-seed row.
-        """
-        self._movie_row_ctx(ctx, refresh_days=1, run_day=run_day)
-        pool = [
-            {
-                "id": i,
-                "title": f"T{i}",
-                "genre_ids": [],
-                "vote_average": 9.5 - (i - 10) * 0.5,
-                "release_date": f"{2000 + i}-01-01",
-            }
-            for i in range(10, 20)
-        ]
-        ctx.tmdb.suggestions.side_effect = lambda tid, mt: _ranked(pool)
-        ctx.config.rows = [RowSpec(slug="picked", name_template="", size=5, media="movie", pick_order=pick_order)]
-
     def _delivered_ids(self, report):
         """The row as DELIVERED, in the order it is written to Plex.
 
