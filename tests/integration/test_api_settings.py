@@ -5,13 +5,18 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from shortlist.engine.clients.arr import ArrError
 from shortlist.engine.clients.search import EXA_SEARCH_TYPES
 from shortlist.engine.curator.base import CuratorError
+from shortlist.server.api.settings import _TESTED_SERVICE
 from shortlist.server.db.models import Setting, User
+from shortlist.server.services.connection_checks import TESTABLE_SERVICES
 from shortlist.server.settings_store import PRIVATE_KEYS, REDACTED_PLACEHOLDER, SECRET_KEYS, SettingsStore
+from tests.log_support import captured_messages
 
 
 def _web_search_fails(self, profile, seeds, k, **_kwargs):
@@ -351,14 +356,9 @@ class TestSettingsValidation:
         # handler logs only the exception CLASS, never the exception itself — prove the secret never
         # reaches the log. loguru doesn't route through stdlib logging, so `caplog` sees nothing here;
         # capture with a real sink instead (same pattern as test_ranking.py's `_captured`).
-        from loguru import logger
 
-        lines: list[str] = []
-        sink_id = logger.add(lines.append, level="DEBUG", format="{message}")
-        try:
+        with captured_messages("DEBUG") as lines:
             body = client.post("/api/settings/curator/models").json()
-        finally:
-            logger.remove(sink_id)
         captured = "".join(lines)
 
         assert body == {"provider": "anthropic", "models": []}
@@ -1076,6 +1076,48 @@ class TestSettingsApi:
         assert "HTTPSConnectionPool" not in body["message"]
 
 
+class TestAFailedTestIsAFinishedSentence:
+    """The card, the key fields and the wizard all show the message as sent."""
+
+    @pytest.mark.parametrize(
+        ("error", "expected"),
+        [
+            (ArrError("Radarr rejected the API key"), "Radarr rejected the API key"),
+            (
+                ArrError("Radarr unreachable (ConnectError)"),
+                "Radarr didn't answer at http://radarr:7878. Check the address and that it's running.",
+            ),
+            (
+                httpx.ReadTimeout("timed out"),
+                "Radarr didn't answer at http://radarr:7878. Check the address and that it's running.",
+            ),
+            (
+                httpx.HTTPStatusError(
+                    "bad key", request=httpx.Request("GET", "http://radarr:7878"), response=httpx.Response(401)
+                ),
+                "Radarr refused the key. Check it and press Test. It said: bad key",
+            ),
+            (ValueError("weird"), "weird"),
+        ],
+        ids=["our-sentence", "unreachable", "timeout", "refused-key", "unfamiliar"],
+    )
+    def test_the_message_carries_no_class_name(self, client: TestClient, monkeypatch, error, expected):
+        client.put(
+            "/api/settings",
+            json={"values": {"requests.radarr.url": "http://radarr:7878", "requests.radarr.apikey": "k"}},
+        )
+
+        def _raise(*args, **kwargs):
+            raise error
+
+        monkeypatch.setattr("shortlist.server.services.connection_checks.probe_read_only_connection", _raise)
+
+        assert client.post("/api/settings/test/radarr").json() == {"ok": False, "message": expected}
+
+    def test_every_testable_service_has_a_name(self):
+        assert set(_TESTED_SERVICE) == TESTABLE_SERVICES
+
+
 class TestSettingsThatDoRealWork:
     """Two settings change what is on somebody's Plex server, and saving them used to change only the
     database: the toggle flipped, the page said "saved", and nothing on the server moved until the
@@ -1200,17 +1242,12 @@ class TestRepointingPlexAtAnotherServer:
         assert client.get("/api/settings").json()["plex.url"] == "http://not-up-yet:32400"
 
     def test_a_changed_plex_address_logs_what_kind_it_now_is(self, client: TestClient, monkeypatch):
-        from loguru import logger
 
         self._machine(client, monkeypatch, None)
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="INFO", format="{level}|{message}")
-        try:
+        with captured_messages("INFO", format="{level}|{message}") as lines:
             client.put("/api/settings", json={"values": {"plex.url": "https://localhost:34000"}})
-        finally:
-            logger.remove(sink)
 
-        assert "INFO|settings: the Plex address is now a loopback address (https)\n" in lines
+        assert "INFO|settings: the Plex address is now a loopback address (https)" in lines
 
     def test_a_redacted_token_sent_with_a_new_address_probes_with_the_stored_one(self, client: TestClient, monkeypatch):
         """Probed with the placeholder, the read fails, a failed read is allowed, and another server saves."""

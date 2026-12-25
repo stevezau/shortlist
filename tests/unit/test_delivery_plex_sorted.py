@@ -13,6 +13,7 @@ from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import EngineConfig, MediaType, RowSpec, plex_sort
 from tests.conftest import make_profile
+from tests.log_support import captured_messages
 from tests.unit.delivery_support import _labelling_plex_mock, _section, movies, picks, shows  # noqa: F401
 from tests.unit.delivery_support import deliver_rows as _deliver_rows
 
@@ -80,14 +81,9 @@ def _row_write(plex, section, profile, *, plex_sort: str | None = None):
 
 
 def _log_lines(run, level: str = "INFO") -> list[str]:
-    from loguru import logger
 
-    lines: list[str] = []
-    sink = logger.add(lambda m: lines.append(str(m)), level=level)
-    try:
+    with captured_messages(level) as lines:
         run()
-    finally:
-        logger.remove(sink)
     return lines
 
 

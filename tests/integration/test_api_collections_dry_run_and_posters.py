@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import DEFAULT_SLUG, Collection
 from shortlist.server.services import jobs, poster_service, theme_rotation
-from tests.integration.test_api_collections_ai_row import add_people, ai_row, author, explore  # noqa: F401
+from tests.integration.api_collections_support import add_people, ai_row, author, explore  # noqa: F401
 
 
 def _default(client: TestClient) -> dict:

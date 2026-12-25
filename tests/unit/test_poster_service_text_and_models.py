@@ -16,11 +16,11 @@ import respx
 from google.genai import interactions
 from google.genai._gaos.lib.compat_errors import APIStatusError
 from google.genai._gaos.utils import retries
-from loguru import logger
 from PIL import Image, ImageDraw, ImageFont
 
-from shortlist.engine.provider_calls import ProviderCallControls
+from shortlist.engine.provider_calls import PROVIDER_MAX_RETRIES, ProviderCallControls
 from shortlist.server.services import poster_service
+from tests.log_support import captured_messages
 
 
 def test_a_word_wider_than_the_poster_is_broken_to_fit():
@@ -42,10 +42,8 @@ class _ProviderError(Exception):
 
 @pytest.fixture
 def warnings():
-    seen: list[str] = []
-    sink = logger.add(seen.append, level="WARNING", format="{message}")
-    yield seen
-    logger.remove(sink)
+    with captured_messages() as seen:
+        yield seen
 
 
 def _fake_openai(monkeypatch, error: Exception) -> None:
@@ -109,7 +107,7 @@ def test_a_google_reply_without_an_image_draws_nothing():
     assert poster_service._GoogleArtist("k").render(title="t", subtitle="", style="", engine="ai") is None
 
 
-@pytest.mark.parametrize(("controlled", "requests"), [(False, 3), (True, 1)])
+@pytest.mark.parametrize(("controlled", "requests"), [(False, PROVIDER_MAX_RETRIES + 1), (True, 1)])
 @respx.mock
 def test_a_google_image_is_retried_only_outside_a_controlled_run(no_retry_wait, controlled, requests):
     route = respx.post(url__regex=_INTERACTIONS).mock(return_value=httpx.Response(500, json={}))

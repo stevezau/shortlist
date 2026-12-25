@@ -19,6 +19,7 @@ from shortlist.engine.models import (
     SeerrTarget,
     TitleKey,
 )
+from tests.log_support import captured_messages
 from tests.unit.requests_support import (
     RADARR,
     SONARR,
@@ -814,12 +815,8 @@ class TestHybridSplit:
     def _blocked_log(self, cfg, demand) -> str:
         """The request pass's INFO lines. Loguru doesn't feed stdlib logging, so `caplog` sees
         nothing here — the suite's convention is a sink on the module's own logger."""
-        lines: list[str] = []
-        sink = requests_mod.logger.add(lines.append, level="INFO", format="{message}")
-        try:
+        with captured_messages("INFO") as lines:
             _request_missing(cfg, FakeTmdb(), demand, dry_run=False)
-        finally:
-            requests_mod.logger.remove(sink)
         return "\n".join(lines)
 
     def test_the_log_names_which_bar_blocked_each_queued_title(self, monkeypatch):

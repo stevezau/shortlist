@@ -9,7 +9,7 @@ from contextlib import closing
 import pytest
 from alembic import command
 
-from tests.unit.test_migrations import _write_setting, alembic_config
+from tests.migration_helpers import alembic_config, write_setting
 
 pytestmark = pytest.mark.real_migrations
 
@@ -17,8 +17,8 @@ pytestmark = pytest.mark.real_migrations
 def _model_after_upgrade(tmp_path, provider: str, model: str) -> str:
     cfg = alembic_config(tmp_path)
     command.upgrade(cfg, "0116")
-    _write_setting(tmp_path, "curator.provider", provider)
-    _write_setting(tmp_path, "curator.model", model)
+    write_setting(tmp_path, "curator.provider", provider)
+    write_setting(tmp_path, "curator.model", model)
     command.upgrade(cfg, "0117")
     with closing(sqlite3.connect(tmp_path / "shortlist.db")) as conn:
         return json.loads(conn.execute("SELECT value FROM settings WHERE key = 'curator.model'").fetchone()[0])["v"]

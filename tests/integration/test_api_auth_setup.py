@@ -22,6 +22,7 @@ from shortlist.server.auth import (
 from shortlist.server.db.models import Server, Setting, User
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.conftest import OWNER_ID, OWNER_JSON
+from tests.log_support import captured_messages
 
 
 def _start_sign_in(browser: TestClient, pin_id: int = 42) -> httpx.Response:
@@ -671,7 +672,6 @@ class TestSetupApi:
     def test_the_server_picker_logs_why_an_address_did_not_answer(self, client: TestClient):
         # Issue #139: a setup that landed on the internet address left nothing in the log to say why
         # the local one lost. The line names what KIND of address it was, never the address.
-        from loguru import logger
 
         self._sign_in_with_a_plex_token(client)
         resources = [
@@ -683,42 +683,31 @@ class TestSetupApi:
                 "connections": [{"uri": "http://10.0.0.5:32400", "local": True, "relay": False}],
             }
         ]
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="INFO", format="{level}|{message}")
-        try:
-            with respx.mock:
-                respx.get("https://plex.tv/api/v2/resources").mock(return_value=httpx.Response(200, json=resources))
-                respx.get("http://10.0.0.5:32400/identity").mock(side_effect=httpx.ConnectError("refused"))
-                client.get("/api/setup/servers")
-        finally:
-            logger.remove(sink)
+        with captured_messages("INFO", format="{level}|{message}") as lines, respx.mock:
+            respx.get("https://plex.tv/api/v2/resources").mock(return_value=httpx.Response(200, json=resources))
+            respx.get("http://10.0.0.5:32400/identity").mock(side_effect=httpx.ConnectError("refused"))
+            client.get("/api/setup/servers")
 
-        assert "INFO|setup probe: a private IP address did not answer (ConnectError: refused)\n" in lines
+        assert "INFO|setup probe: a private IP address did not answer (ConnectError: refused)" in lines
 
     def test_linking_a_server_logs_what_kind_of_address_was_saved(self, client: TestClient, answering_pms):
-        from loguru import logger
 
         self._sign_in_with_a_plex_token(client)
         answering_pms("m1")
         owned = [{"clientIdentifier": "m1", "provides": "server", "owned": True}]
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="INFO", format="{level}|{message}")
-        try:
-            with respx.mock:
-                respx.get("https://plex.tv/api/v2/resources").mock(return_value=httpx.Response(200, json=owned))
-                client.post(
-                    "/api/setup/link",
-                    json={
-                        "plex_url": f"https://8-8-8-8.{'a' * 32}.plex.direct:32400",
-                        "machine_id": "m1",
-                        "server_name": "Home Server",
-                        "owner_account_id": OWNER_ID,
-                    },
-                )
-        finally:
-            logger.remove(sink)
+        with captured_messages("INFO", format="{level}|{message}") as lines, respx.mock:
+            respx.get("https://plex.tv/api/v2/resources").mock(return_value=httpx.Response(200, json=owned))
+            client.post(
+                "/api/setup/link",
+                json={
+                    "plex_url": f"https://8-8-8-8.{'a' * 32}.plex.direct:32400",
+                    "machine_id": "m1",
+                    "server_name": "Home Server",
+                    "owner_account_id": OWNER_ID,
+                },
+            )
 
-        assert "INFO|setup: linked Plex at a plex.direct (internet) address (https)\n" in lines
+        assert "INFO|setup: linked Plex at a plex.direct (internet) address (https)" in lines
 
     @staticmethod
     def _stored_link(client: TestClient) -> dict:

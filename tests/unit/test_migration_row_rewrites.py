@@ -14,8 +14,7 @@ from pathlib import Path
 
 from alembic import command
 
-from tests.migration_helpers import alembic_config, db_file, upgrade_to
-from tests.unit.test_migrations import _write_setting
+from tests.migration_helpers import alembic_config, db_file, upgrade_to, write_setting
 
 STAMP = "2026-08-01 00:00:00"
 
@@ -35,8 +34,8 @@ def _settings(config_dir: Path) -> dict:
 def test_0034_moves_an_ollama_install_onto_the_openai_compatible_provider(tmp_path: Path):
     cfg = alembic_config(tmp_path)
     upgrade_to(cfg, "0033")
-    _write_setting(tmp_path, "curator.provider", "ollama")
-    _write_setting(tmp_path, "curator.ollama_url", "http://ollama.invalid:11434/")
+    write_setting(tmp_path, "curator.provider", "ollama")
+    write_setting(tmp_path, "curator.ollama_url", "http://ollama.invalid:11434/")
 
     command.upgrade(cfg, "0034")
 
@@ -80,9 +79,9 @@ def test_0054_spells_warning_events_in_full(tmp_path: Path):
 def test_0067_deletes_the_agregarr_credentials_and_nothing_else(tmp_path: Path):
     cfg = alembic_config(tmp_path)
     upgrade_to(cfg, "0066")
-    _write_setting(tmp_path, "agregarr.url", "http://agregarr.invalid")
-    _write_setting(tmp_path, "agregarr.apikey", "not-a-real-key")
-    _write_setting(tmp_path, "curator.provider", "anthropic")
+    write_setting(tmp_path, "agregarr.url", "http://agregarr.invalid")
+    write_setting(tmp_path, "agregarr.apikey", "not-a-real-key")
+    write_setting(tmp_path, "curator.provider", "anthropic")
 
     command.upgrade(cfg, "0067")
 

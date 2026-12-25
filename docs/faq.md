@@ -105,8 +105,9 @@ It depends on the AI features you use:
 - [AI rows](guides/ai.md#an-ai-row): your description and instructions, the current theme (name, genres,
   tags, rules and titles), the names of recent themes, and recent titles when the theme is written for
   one person.
-- AI image posters: the poster's text and art style. The text includes the person's name if it uses
-  `{user}`.
+- AI image posters: the art style, and the poster's text when nothing in it is about one person. Text
+  using `{user}`, `{top_seed}` or a person's own theme is not sent: the AI draws the artwork and
+  Shortlist adds the words itself.
 
 Account IDs, email addresses and the dates or times something was watched are not sent.
 

@@ -21,6 +21,7 @@ from shortlist.engine.models import RowSeason
 from shortlist.engine.placeholders import fill_season, naming_season, uses_season
 from shortlist.engine.rows import row_shown_today
 from shortlist.engine.seasons import BUILTIN_SEASONS, DateRule, Season
+from shortlist.server.coded_error import SEASON_NAME_TAKEN, CodedError
 from shortlist.server.db.models import Collection, SeasonDef
 from shortlist.server.services import collection_reconcile as reconcile
 from shortlist.server.services.row_views import row_display_name
@@ -52,7 +53,7 @@ def checked_rule(session: Session, body: BaseModel, *, editing: str | None) -> D
     wanted = body.name.casefold()
     clash = next((name for slug, name in names if slug != editing and name.casefold() == wanted), None)
     if clash is not None:
-        raise HTTPException(status_code=422, detail=f"There's already a season called “{clash}”.")
+        raise CodedError(422, f"There's already a season called “{clash}”.", SEASON_NAME_TAKEN)
     return rule
 
 
@@ -228,6 +229,7 @@ def season_view(season: Season, stored: SeasonDef | None, used_by: dict[str, lis
         "rule_label": season.rule.label(),
         "next_dates": [day.isoformat() for day in seasons_mod.next_anchors(season, today)],
         "next_windows": month_windows(season, today),
+        "today": today.isoformat(),
         "lead_days": season.lead_days,
         "after_days": season.after_days,
         "preset": None,

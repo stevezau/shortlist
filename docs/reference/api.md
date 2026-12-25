@@ -258,9 +258,9 @@ GET    /api/seasons/plex-collections?q=
 GET    /api/seasons/library-search?q=
 ```
 
-`GET /api/seasons` -> `[{slug, name, emoji, description, builtin, rule, rule_label, next_dates, next_windows, lead_days, after_days, preset, tags, genre, excluded_genres, collections, picks, used_by}]`. Every season in calendar order (owner only).
+`GET /api/seasons` -> `[{slug, name, emoji, description, builtin, rule, rule_label, next_dates, next_windows, today, lead_days, after_days, preset, tags, genre, excluded_genres, collections, picks, used_by}]`. Every season in calendar order (owner only).
 
-- `rule` is `{kind: fixed|nth|easter|month, month, day, nth, weekday, offset}`. `rule_label` is it in words ("4th Thursday of November"). `next_dates` is the next two dates it falls on.
+- `rule` is `{kind: fixed|nth|easter|month, month, day, nth, weekday, offset}`. `rule_label` is it in words ("4th Thursday of November"). `next_dates` is the next two dates it falls on. `today` is the server's date, which those dates are counted from.
 - Built-ins have empty sources and null `lead_days` and `after_days` (they follow the row's). `used_by` lists the rows that tick the season.
 - For `month`, `next_dates` anchors each showing on its last day and `next_windows` gives the two exact `{start, end}` calendar-month spans, including leap days. Other rules return `next_windows: []`.
 
@@ -372,7 +372,7 @@ DELETE /api/runs
 - `GET /api/runs/summary` returns `{total, ok, error, last_finished, last_status, warned, newest_warned}`. `warned` counts the `ok` runs that list an account under any of those names but `left_alone`, and `newest_warned` is the latest of them as `{id, privacy}`, or `null`.
 
   `privacy` is null when the run did not measure it, and always for a dry run. Every list except `can_see_others` is null when the run did not record it and `[]` when it found nothing. A finding never changes `status`.
-- `GET /api/runs/{id}`: each user carries `status`, `error`, `reason` (why a `skipped` user built nothing), `has_trace`, and `cost`.
+- `GET /api/runs/{id}`: each user carries `status`, `error`, `shareable_error` (`error` with credentials, addresses and the machine id masked; shared rows carry it too), `reason` (why a `skipped` user built nothing), `has_trace`, and `cost`.
 - `cost` is that person's timing and token spend for this run, `null` on a run recorded before this was measured (render it as "not recorded"). When present it is `{setup_ms, rows: {row_slug: {duration_ms, blocked_ms}}, pools: [{label, tokens, exa_searches, duration_ms, rows}]}`.
   - `setup_ms` and `pools` are the person's shared spend (history fetch and candidate gather), repeated on every row.
   - Each row's `duration_ms` is wall-clock including `blocked_ms` (time waiting on the shared Plex write lock at concurrency above 1), so its own work time is `duration_ms - blocked_ms`.

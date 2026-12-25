@@ -125,7 +125,6 @@ UNMODELLED_ROUTES = {
     "open_consent": "a redirect",
     "token": "OAuth fixes the shape (RFC 6749)",
     "revoke": "OAuth fixes the shape (RFC 7009)",
-    "register": "OAuth fixes the shape (RFC 7591)",
     "authorization_metadata": "OAuth fixes the shape (RFC 8414)",
     "authorization_metadata_for_issuer": "OAuth fixes the shape (RFC 8414)",
     "resource_metadata": "OAuth fixes the shape (RFC 9728)",

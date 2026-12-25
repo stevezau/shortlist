@@ -15,11 +15,13 @@ from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
     EngineConfig,
     MediaType,
+    RowSpec,
     RunReport,
     UserProfile,
     UserRunReport,
     UserType,
 )
+from shortlist.engine.requests_row import RequestedTitle, RequestLedger
 from tests.conftest import MemorySnapshotStore, fake_media_item, make_watched
 
 
@@ -154,4 +156,30 @@ def ctx(engine_config: EngineConfig, mock_plextv, mock_tmdb, mock_curator) -> En
         history_source=history,
         curator=mock_curator,
         snapshots=MemorySnapshotStore(),
+    )
+
+
+def _requests_spec(slug: str = "asked", **kw) -> RowSpec:
+    return RowSpec(slug=slug, name_template="{library_name} you asked for", size=5, requests_row=True, **kw)
+
+
+def _ledger(
+    *tmdb_ids: int, complete: bool = True, person: int = 100, media_type: MediaType = MediaType.MOVIE
+) -> RequestLedger:
+    at = datetime(2026, 9, 27, tzinfo=UTC)
+    return RequestLedger(
+        titles=[
+            RequestedTitle(
+                tmdb_id=t,
+                media_type=media_type,
+                plex_account_id=person,
+                requested_at=at,
+                landed_at=at,
+                on_disk=True,
+                seasons_landed=True,
+                found_in=("overseerr",),
+            )
+            for t in tmdb_ids
+        ],
+        complete=complete,
     )

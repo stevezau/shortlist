@@ -7,7 +7,7 @@ import pytest
 from shortlist.engine.clients.arr import sanitize_tag
 from shortlist.engine.requests_row import RequestSources, collect_requests
 from tests.unit.ledger_rows_support import ledger_person
-from tests.unit.test_requests_row import ARR, _radarr
+from tests.unit.requests_row_support import ARR, _radarr
 
 
 @pytest.mark.parametrize("setting", ["Shortlist.Auto", "Shortlist + AI", "my  tag"])

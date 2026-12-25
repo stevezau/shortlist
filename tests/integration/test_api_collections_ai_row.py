@@ -1,21 +1,29 @@
 """Explore and over-time controls on an AI row (#138): the fields, their validation, and the rotation routes."""
 
+# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
+
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
-from shortlist.engine.models import MediaType, RowLimits
-from shortlist.engine.themes import ThemeSpec
+from shortlist.engine.models import RowLimits
 from shortlist.server.api import collections as collections_api
-from shortlist.server.db.models import Collection, CollectionAudience, Event, Theme, ThemeHistory, User
+from shortlist.server.db.models import Collection, CollectionAudience, Event, Theme, ThemeHistory
 from shortlist.server.services import theme_rotation
-from shortlist.server.services.theme_author import ThemeAuthorError, ThemeDraft, ThemeStats
+from shortlist.server.services.theme_author import ThemeAuthorError
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.api_collections_support import make_theme
+from tests.integration.api_collections_support import (  # noqa: F401
+    add_people,
+    ai_row,
+    author,
+    explore,
+    history,
+    make_theme,
+    plain_row,
+)
 
 CONTROLS = {
     "theme_mode": "explore",
@@ -24,44 +32,6 @@ CONTROLS = {
     "refresh_share": 0.5,
     "repeat_cooldown_days": 30,
 }
-
-
-def ai_row(client: TestClient, theme_id: int | None, name: str = "Twist row", **extra) -> dict:
-    r = client.post("/api/collections", json={"name": name, "theme_id": theme_id, **extra})
-    assert r.status_code == 201, r.text
-    return r.json()
-
-
-def plain_row(client: TestClient, name: str = "Plain row", **extra) -> dict:
-    r = client.post("/api/collections", json={"name": name, **extra})
-    assert r.status_code == 201, r.text
-    return r.json()
-
-
-def add_people(client: TestClient, *names: str) -> list[int]:
-    with client.app.state.sessions() as session:
-        users = [
-            User(plex_account_id=1000 + i, username=n, slug=n, enabled=True, nickname=n.title())
-            for i, n in enumerate(names)
-        ]
-        session.add_all(users)
-        session.commit()
-        return [u.id for u in users]
-
-
-def history(client: TestClient, row_id: int, user_id: int, state: str, name: str, *, theme_id=None, days_ago=0):
-    with client.app.state.sessions() as session:
-        session.add(
-            ThemeHistory(
-                collection_id=row_id,
-                user_id=user_id,
-                theme_id=theme_id,
-                theme_name=name,
-                state=state,
-                started_at=datetime.now(UTC).replace(tzinfo=None) - timedelta(days=days_ago),
-            )
-        )
-        session.commit()
 
 
 def patch(client: TestClient, row: dict, **fields):
@@ -208,14 +178,6 @@ class TestValidation:
         row = ai_row(client, make_theme(client), avoid_rows=[quiet["slug"], quiet["slug"]])
 
         assert row["avoid_rows"] == [quiet["slug"]]
-
-
-@pytest.fixture
-def explore(client: TestClient) -> dict:
-    """An explore AI row with two people in its audience."""
-    ann, bob = add_people(client, "ann", "bob")
-    row = ai_row(client, make_theme(client), theme_mode="explore", theme_days=7)
-    return {"row": row, "ann": ann, "bob": bob}
 
 
 class TestTheRotationView:
@@ -527,54 +489,6 @@ class TestWritesTakeThePersonsRotationLock:
 
         assert r.status_code == 200, r.text
         assert held == [True]
-
-
-class _Author:
-    def __init__(self, error: Exception | None = None) -> None:
-        self.calls: list[dict] = []
-        self.error = error
-
-    def __call__(self, **kwargs) -> ThemeDraft:
-        self.calls.append(kwargs)
-        if self.error:
-            raise self.error
-        spec = ThemeSpec(
-            slug="fresh-take",
-            name="Fresh take",
-            emoji=None,
-            media=(MediaType.MOVIE,),
-            tags=(),
-            genres=("Thriller",),
-            excluded_genres=(),
-            collections=(),
-            picks=(),
-            rules=RowLimits(),
-            min_votes=None,
-        )
-        return ThemeDraft(
-            spec=spec,
-            brief=kwargs["brief"],
-            stats=ThemeStats(named=1, resolved=1, in_library=1, after_rules=1),
-            tokens=88,
-        )
-
-
-@pytest.fixture
-def author(client: TestClient, monkeypatch) -> _Author:
-    recorder = _Author()
-    service = client.app.state.run_service
-    monkeypatch.setattr(service, "build_tmdb_only", lambda: SimpleNamespace(match_keywords=lambda q, limit=10: []))
-    monkeypatch.setattr(service, "build_plex_reader", lambda: object())
-    monkeypatch.setattr(
-        service, "profile_with_history", lambda session, user_id: SimpleNamespace(username=f"profile-{user_id}")
-    )
-    monkeypatch.setattr(theme_rotation, "library_index", lambda plex, sessions, **kw: {})
-    monkeypatch.setattr(theme_rotation, "author_theme", recorder)
-    monkeypatch.setattr("shortlist.engine.curator.make_curator", lambda provider, **kw: SimpleNamespace(name=provider))
-    with client.app.state.sessions() as session:
-        SettingsStore(session, client.app.state.secrets).set("curator.provider", "anthropic")
-        session.commit()
-    return recorder
 
 
 class TestRegenerate:

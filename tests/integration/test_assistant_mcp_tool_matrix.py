@@ -48,7 +48,6 @@ from tests.integration.assistant_wire_support import (
     _apply,
     _approve_owner_change,
     _idempotency,
-    _port,
     _wait_for_operation,
     _wire_app,
     replace_wire_authority,
@@ -378,7 +377,7 @@ def test_mcp_sdk_configured_choices_read_real_loopback_service_shapes(tmp_path, 
         assert endpoint == "rootfolder"
         return [{"id": 9, "path": f"/media/{service}", "ignored_vendor_field": "not public"}]
 
-    boundary = UvicornThread(arr, _port())
+    boundary = UvicornThread(arr)
     boundary.start()
     boundary.wait_until_up("/health")
     try:
@@ -441,7 +440,7 @@ def test_mcp_sdk_curator_model_choices_use_real_saved_provider_http(tmp_path, mo
             ],
         }
 
-    boundary = UvicornThread(provider, _port())
+    boundary = UvicornThread(provider)
     boundary.start()
     boundary.wait_until_up("/v1/models")
     calls.clear()
@@ -501,7 +500,7 @@ def test_mcp_sdk_curator_models_never_follow_redirect_outside_approved_destinati
             "data": [{"id": "unapproved-model", "object": "model", "created": 1, "owned_by": "fixture"}],
         }
 
-    target = UvicornThread(remote, _port())
+    target = UvicornThread(remote)
     target.start()
     target.wait_until_up("/v1/models")
     contacted.clear()
@@ -511,7 +510,7 @@ def test_mcp_sdk_curator_models_never_follow_redirect_outside_approved_destinati
     def redirect():
         return RedirectResponse(f"http://127.0.0.1:{target.port}/v1/models", status_code=307)
 
-    boundary = UvicornThread(source, _port())
+    boundary = UvicornThread(source)
     boundary.start()
     # A redirect is itself the expected source response, not a readiness failure.
     boundary.wait_until_up("/docs")

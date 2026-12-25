@@ -211,10 +211,11 @@ async def preview_theme(body: PreviewIn, request: Request) -> dict:
 
 
 @router.post("", status_code=201, response_model=ThemeOut)
-async def create_theme(body: ThemeSaveIn, request: Request) -> dict:
+def create_theme(body: ThemeSaveIn, request: Request) -> dict:
     """Save a theme. Its slug is made from its name now; its hash is worked out here."""
     state = request.app.state
     with state.sessions() as session:
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # the title checks and the write are one
         refuse_unusable(body.draft)
         row = _save(session, state, body)
         session.commit()
@@ -222,10 +223,11 @@ async def create_theme(body: ThemeSaveIn, request: Request) -> dict:
 
 
 @router.put("/{theme_id}", response_model=ThemeOut)
-async def update_theme(theme_id: int, body: ThemeSaveIn, request: Request) -> dict:
+def update_theme(theme_id: int, body: ThemeSaveIn, request: Request) -> dict:
     """Replace a theme's contents (a hand edit, or an AI refinement the owner kept), keeping its slug."""
     state = request.app.state
     with state.sessions() as session:
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # the title checks and the write are one
         row = _stored(session, theme_id)
         refuse_unusable(body.draft)
         row = _save(session, state, body, existing=row)

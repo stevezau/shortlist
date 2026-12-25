@@ -195,7 +195,7 @@ export function PosterField({
           <p className="text-sm text-muted-foreground">
             {isTextMode
               ? "Your text over a gradient. Built in, no AI needed."
-              : "Generated from your text and style (needs an AI provider)."}
+              : "Generated from your text and style (needs an AI provider). Text using {user} or {top_seed} is not sent to it: the AI draws the artwork and Shortlist adds the words."}
           </p>
           {isAiMode && provider.data && !provider.data.capable && (
             // No `text-warning-foreground` here: that token is the near-black ink meant for a SOLID

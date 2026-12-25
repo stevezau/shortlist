@@ -11,7 +11,6 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
-from loguru import logger
 
 from shortlist.engine.models import MediaType, RowLimits
 from shortlist.engine.placeholders import refusal
@@ -29,6 +28,7 @@ from shortlist.server.services.theme_author import (
 from shortlist.server.services.theme_store import spec_from_row
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.api_collections_context_support import build_rows, engine_config
+from tests.log_support import captured_messages
 
 SECRET = "sk-never-in-an-event"
 
@@ -323,15 +323,12 @@ class TestPreview:
             raise ValueError(f"bad key {SECRET}")
 
         monkeypatch.setattr("shortlist.engine.curator.make_curator", refuse)
-        lines: list[str] = []
-        sink = logger.add(lines.append, format="{message}")
+        with captured_messages("DEBUG") as lines:
+            if route == "preview":
+                r = client.post("/api/themes/preview", json={"brief": "x", "media": "movie"})
+            else:
+                r = client.post(f"/api/collections/{row['id']}/up-next/regenerate", json={"user_id": sarah})
 
-        if route == "preview":
-            r = client.post("/api/themes/preview", json={"brief": "x", "media": "movie"})
-        else:
-            r = client.post(f"/api/collections/{row['id']}/up-next/regenerate", json={"user_id": sarah})
-
-        logger.remove(sink)
         assert r.status_code == 422
         assert r.json()["detail"] == "The AI provider settings are invalid. Check them in Settings."
         assert any("ValueError" in line for line in lines) and SECRET not in "".join(lines)

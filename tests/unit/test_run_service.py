@@ -34,6 +34,7 @@ from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
 from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import disposing_engine
+from tests.log_support import captured_messages
 from tests.watch_fixtures import personal_delivery
 
 
@@ -1494,12 +1495,8 @@ class TestTheRunLogCarriesTheEnginesWarnings:
             logger.warning("tmdb gave up on 3 titles")
             return fake_report()
 
-        container: list[str] = []
-        sink = logger.add(container.append, level="WARNING", format="{message}")
-        try:
+        with captured_messages() as container:
             service, run_id = self._run(sessions, tmp_path, monkeypatch, engine)
-        finally:
-            logger.remove(sink)
 
         assert any("PMS SLOW" in line for line in container), "the container log keeps the timing"
         assert self._levelled(service, run_id) == [("warning", "warning", "tmdb gave up on 3 titles")]

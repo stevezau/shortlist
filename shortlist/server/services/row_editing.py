@@ -1063,14 +1063,10 @@ def serialize_row(
         if collection.theme_id is not None and (collection.theme_mode or "fixed") == "fixed"
         else None
     )
-    # The most recent run that delivered picks for THIS row — so the Rows UI can link straight to what
-    # happened (the run detail groups its results by row). None until the row has ever built.
-    last_run_id = session.query(func.max(PickRow.run_id)).filter(PickRow.collection_slug == collection.slug).scalar()
     return {
         "id": collection.id,
         "slug": collection.slug,
         "name": name,
-        "last_run_id": last_run_id,
         "preview_titles": previews.get(collection.slug, []),
         "last_delivered_at": None if last_built is None else iso_utc(last_built),
         "build": collection.build,

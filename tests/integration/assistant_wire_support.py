@@ -88,12 +88,6 @@ REGISTERED_TOOLS = frozenset(
 )
 
 
-def _port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-
-
 @dataclass
 class McpWire:
     url: str
@@ -223,11 +217,11 @@ def _wire_app(
     sock_owned_by_server = False
     try:
         state = seed_state()
-        pms = UvicornThread(make_fake_plex(state), _port())
+        pms = UvicornThread(make_fake_plex(state))
         servers.append(pms)
-        plex_tv = UvicornThread(make_fake_plextv(state), _port())
+        plex_tv = UvicornThread(make_fake_plextv(state))
         servers.append(plex_tv)
-        tmdb = UvicornThread(_make_fake_tmdb(state), _port())
+        tmdb = UvicornThread(_make_fake_tmdb(state))
         servers.append(tmdb)
         for server, health in ((pms, "/identity"), (plex_tv, "/api/users"), (tmdb, "/configuration")):
             server.start()
