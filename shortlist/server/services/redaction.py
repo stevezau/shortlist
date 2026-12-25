@@ -31,6 +31,10 @@ if TYPE_CHECKING:
 
 HOST = "<host>"
 MACHINE_ID = "<machine-id>"
+EMAIL = "<email>"
+
+#: An e-mail address, plain or with the `@` URL-encoded. Plex user names are often one.
+_EMAIL = re.compile(r"[\w.+%-]+(?:@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
 #: Hosts and machine ids, in the forms an exception or a log line actually carries them:
 #:   https://192.168.1.10:32400/x            a bare URL
@@ -146,15 +150,17 @@ def redact_literals(s: str, literals: Mapping[str, str]) -> str:
 
 
 def redact_all(s: str, literals: Mapping[str, str]) -> str:
-    """Literals, THEN patterns — the one canonical order, for every caller.
+    """E-mail addresses, then literals, THEN patterns — the one canonical order, for every caller.
 
     The order is load-bearing and was got wrong the first time this module existed. A `plex.direct`
     hostname embeds the machine id (`192-168-1-5.<32hex>.plex.direct`), so running the patterns first
     rewrites the middle of it to `<machine-id>`; the exact hostname then no longer matches, and the
     dashed LAN IP on the front survives into the export. Literals first replaces the whole hostname
     and leaves the patterns nothing to break.
+
+    E-mail addresses go first, so one on a known host is not left as `name@<host>`.
     """
-    return shape_hosts(redact_literals(s, literals))
+    return shape_hosts(redact_literals(_EMAIL.sub(EMAIL, s), literals))
 
 
 def describe_failure(error: BaseException, literals: Mapping[str, str]) -> str:

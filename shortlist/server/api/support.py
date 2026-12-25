@@ -2866,7 +2866,8 @@ def recent_runs(request: Request) -> dict:
             # silently dropped them is exactly the artifact someone attaches when reporting the leak.
             for key in ("filters_not_enforced", "left_alone_failures", "unreadable_filters"):
                 if stats.get(key):
-                    # Those two are stored by account id; the bundle names people, which it redacts.
+                    # Those two are stored by account id; the bundle prints Plex user names. Only one that is an
+                    # e-mail address is masked.
                     found = stats[key] if key == "left_alone_failures" else findings_by_username(stats[key])
                     block.line(f"    !! {key}={found}")
         for failure in run["failed"][:5]:
