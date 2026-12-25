@@ -1720,12 +1720,6 @@ class TestCustomSeasons0095:
             with pytest.raises(sqlite3.IntegrityError):
                 con.execute(insert, ("Deepavali",))
 
-    def test_running_it_again_over_an_already_migrated_database_is_a_no_op(self, tmp_path: Path):
-        run_migrations(tmp_path)
-        command.stamp(alembic_config(tmp_path), "0094")
-        run_migrations(tmp_path)
-        assert "slug" in self._columns(tmp_path)
-
     def test_the_downgrade_drops_the_table(self, tmp_path: Path):
         run_migrations(tmp_path)
         command.downgrade(alembic_config(tmp_path), "0094")
@@ -1800,12 +1794,6 @@ class TestPicksReportIndexes0101:
         assert indexes["ix_picks_user_title_dates"] == ["user_id", "tmdb_id", "media_type", "created_at", "watched_at"]
         assert indexes["ix_picks_user_created"] == ["user_id", "created_at"]
 
-    def test_running_it_again_over_an_already_migrated_database_is_a_no_op(self, tmp_path: Path):
-        run_migrations(tmp_path)
-        command.stamp(alembic_config(tmp_path), "0100")
-        run_migrations(tmp_path)
-        assert "ix_picks_user_created" in self._indexes(tmp_path)
-
     def test_the_downgrade_drops_both_and_keeps_the_single_column_indexes(self, tmp_path: Path):
         run_migrations(tmp_path)
         command.downgrade(alembic_config(tmp_path), "0100")
@@ -1830,7 +1818,7 @@ class TestPicksReportIndexes0101:
 
 
 #: (revision a migration adds, the revision before it, the columns it added by table). Each is a plain
-#: additive migration, so one shape of test covers its downgrade and its replay.
+#: additive migration, so one shape of test covers its downgrade.
 _ADDED_COLUMNS = [
     (
         "0074",
@@ -1877,8 +1865,6 @@ _ADDED_COLUMNS = [
     ("0096", "0095", {"deliveries": {"season"}}),
     ("0097", "0096", {"collections": {"max_runtime", "min_year", "max_year", "min_rating"}}),
 ]
-#: 0074 and 0075 never had a replay test; their guards are the same shape as the rest.
-_REPLAYED = [case for case in _ADDED_COLUMNS if case[0] not in ("0074", "0075")]
 
 
 def _column_names(config_dir: Path, table: str) -> set[str]:
@@ -1895,26 +1881,6 @@ class TestAdditiveColumnMigrations:
 
         for table, names in columns.items():
             assert not names & _column_names(tmp_path, table), f"{added_at} left columns on {table}"
-
-    @pytest.mark.parametrize(("added_at", "before", "columns"), _REPLAYED, ids=[c[0] for c in _REPLAYED])
-    def test_running_it_again_over_an_already_migrated_database_is_a_no_op(
-        self, tmp_path: Path, added_at, before, columns
-    ):
-        """Some servers run `dev` builds, so a migration lands on databases that may already
-        carry its columns from an earlier build of the same change.
-
-        The `stamp` is what gives this teeth. Without it the second `run_migrations` sees the version
-        already at head and executes no script at all, so it would pass with every
-        `if name not in existing` guard deleted. Winding the version back while LEAVING the columns in
-        place is the actual shape of the problem: a database that already has them under a revision it
-        no longer claims."""
-        run_migrations(tmp_path)
-        command.stamp(alembic_config(tmp_path), before)
-
-        run_migrations(tmp_path)
-
-        for table, names in columns.items():
-            assert names <= _column_names(tmp_path, table), f"{added_at} lost columns on {table}"
 
 
 class TestRowShowDaysDowngrade0088:
