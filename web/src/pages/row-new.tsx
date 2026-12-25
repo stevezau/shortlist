@@ -13,11 +13,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { apiErrorMessage } from "@/lib/api";
 import { blankInput, OVER_TIME_DEFAULTS } from "@/lib/collections";
 import { describeCron } from "@/lib/cron";
 import { sampleLibraryName } from "@/lib/format";
-import { LIBRARY_NAME } from "@/lib/placeholders";
+import { LIBRARY_NAME, USER } from "@/lib/placeholders";
 import {
   useRequestRowSources,
   useSaveCollection,
@@ -221,7 +222,7 @@ export function RowNewPage() {
           key: `${id}-${library}`,
           who: index === 0 ? who : "",
           name: name
-            .replaceAll("{user}", who || "Sarah")
+            .replaceAll(USER, who || "Sarah")
             .replaceAll(LIBRARY_NAME, library)
             .replace(/\s+/g, " ")
             .trim(),
@@ -340,6 +341,10 @@ export function RowNewPage() {
                   Try again
                 </button>
               </p>
+            ) : usersQuery.isPending ? (
+              <div role="status" aria-label="Loading people">
+                <Skeleton className="h-28 w-full" />
+              </div>
             ) : (
               <WhoGetsIt
                 users={users}
@@ -398,7 +403,13 @@ export function RowNewPage() {
               <div className="flex justify-between gap-4 px-4 py-2.5">
                 <dt className="text-muted-foreground">Gets it</dt>
                 <dd className="text-right">
-                  <ReachList names={reach.map(personName)} />
+                  {usersQuery.isPending ? (
+                    <Skeleton className="h-5 w-24" />
+                  ) : usersQuery.isError ? (
+                    "Unknown"
+                  ) : (
+                    <ReachList names={reach.map(personName)} />
+                  )}
                 </dd>
               </div>
               <div className="flex justify-between gap-4 px-4 py-2.5">

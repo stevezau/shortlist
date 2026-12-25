@@ -170,6 +170,43 @@ describe("RowNewPage", () => {
     expect(createCollection).not.toHaveBeenCalled();
   });
 
+  it("shows a loading state, not an empty roster, while the people are still loading", async () => {
+    getUsers.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    expect(await screen.findByRole("status", { name: "Loading people" })).toBeInTheDocument();
+    expect(screen.queryByText(/No one is enabled yet/)).not.toBeInTheDocument();
+    expect(screen.queryByText("No one yet")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Everyone with a row/ })).not.toBeInTheDocument();
+  });
+
+  it("says the people could not be loaded, and Try again loads them", async () => {
+    getUsers.mockRejectedValueOnce(new Error("boom"));
+    renderPage();
+    expect(await screen.findByText(/Couldn’t load your users/)).toBeInTheDocument();
+    const preview = within(screen.getByRole("complementary", { name: "Preview" }));
+    expect(preview.getByText("Unknown")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findAllByText(/sarah, mike/)).not.toHaveLength(0);
+    expect(screen.queryByText(/Couldn’t load your users/)).not.toBeInTheDocument();
+  });
+
+  it("shows a failed add and keeps the typed name on the page", async () => {
+    createCollection.mockRejectedValue(new Error("boom"));
+    renderPage();
+    await screen.findAllByText(/sarah, mike/);
+    const name = screen.getByRole("textbox", { name: "Row name" });
+    await userEvent.clear(name);
+    await userEvent.type(name, "Weekend picks");
+
+    await userEvent.click(screen.getByRole("button", { name: "Add row" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t add this row. Try again.");
+    expect(name).toHaveValue("Weekend picks");
+    expect(screen.queryByText("row editor")).not.toBeInTheDocument();
+  });
+
   it("keeps the full editor one link away", async () => {
     renderPage();
     await userEvent.click(await screen.findByRole("link", { name: "Set every option yourself" }));
