@@ -709,6 +709,9 @@ def test_consent_flow_names_the_read_only_scopes_from_the_view_role(
         expected = sorted(capability.value for capability in basic_role_capabilities("view"))
         assert flow.json()["read_only_scopes"] == expected
         assert "rows.update" not in expected
+        managed = sorted(capability.value for capability in basic_role_capabilities("manage"))
+        assert flow.json()["manage_scopes"] == managed
+        assert "rows.update" in managed
 
 
 def test_owner_change_review_approval_is_exact_csrf_protected_and_durable(
@@ -758,7 +761,7 @@ def test_owner_change_review_approval_is_exact_csrf_protected_and_durable(
         assert client.get("/api/assistant/changes/missing").status_code == 404
 
 
-def _pending_consent(client: TestClient, redirect_uri: str) -> tuple[str, dict]:
+def _pending_consent(client: TestClient, redirect_uri: str, *, scope: str = "instance.read") -> tuple[str, dict]:
     """Register a client and open its consent page, returning the client ID and the flow."""
     registration = client.post(
         "/assistant/oauth/register", json={"client_name": "Reconnecting", "redirect_uris": [redirect_uri]}
@@ -771,7 +774,7 @@ def _pending_consent(client: TestClient, redirect_uri: str) -> tuple[str, dict]:
             "client_id": client_id,
             "redirect_uri": redirect_uri,
             "resource": "http://localhost/mcp",
-            "scope": "instance.read",
+            "scope": scope,
             "state": "consent-state",
             "code_challenge": pkce_challenge("v" * 64),
             "code_challenge_method": "S256",
@@ -830,6 +833,97 @@ def test_approving_a_dead_connection_says_why_and_keeps_the_sign_in_pending(
         assert "no longer available" in refused.json()["detail"]
         assert retried.status_code == 200, retried.text
         assert "code=" in retried.json()["redirect_to"]
+
+
+def test_approving_with_a_new_connection_creates_it_and_approves_in_one_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _owner_client(tmp_path, monkeypatch) as (client, _app):
+        client_id, flow = _pending_consent(client, "http://127.0.0.1:43219/callback")
+
+        approved = client.post(
+            "/assistant/oauth/consent",
+            json={
+                "flow_id": flow["flow_id"],
+                "csrf_token": flow["csrf_token"],
+                "approved": True,
+                "new_connection": {"name": "Reconnecting", "access_role": "view"},
+            },
+        )
+
+        assert approved.status_code == 200, approved.text
+        assert "code=" in approved.json()["redirect_to"]
+        [grant] = client.get("/assistant/grants").json()
+        assert grant["client_id"] == client_id
+        assert grant["name"] == "Reconnecting"
+        assert grant["access_role"] == "view"
+        # Only what the app asked for, not everything View allows.
+        assert grant["capabilities"] == ["instance.read"]
+        lifetime = datetime.fromisoformat(grant["expires_at"]) - datetime.now(UTC)
+        assert timedelta(days=89) < lifetime <= timedelta(days=90)
+
+
+@pytest.mark.parametrize(
+    ("changes", "status"),
+    [
+        pytest.param({"csrf_token": "wrong"}, 400, id="wrong csrf token"),
+        pytest.param({"flow_id": "consent_missing"}, 400, id="sign-in gone"),
+        pytest.param({"grant_id": "grt_also"}, 400, id="both a saved and a new connection"),
+        pytest.param({"new_connection": {"name": "x", "access_role": "admin"}}, 422, id="unknown role"),
+        pytest.param({"approved": False}, 200, id="denied"),
+    ],
+)
+def test_a_sign_in_that_is_not_approved_leaves_no_connection_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changes: dict, status: int
+) -> None:
+    with _owner_client(tmp_path, monkeypatch) as (client, _app):
+        _client_id, flow = _pending_consent(client, "http://127.0.0.1:43219/callback")
+        decision = {
+            "flow_id": flow["flow_id"],
+            "csrf_token": flow["csrf_token"],
+            "approved": True,
+            "new_connection": {"name": "Reconnecting", "access_role": "view"},
+        }
+
+        response = client.post("/assistant/oauth/consent", json={**decision, **changes})
+
+        assert response.status_code == status, response.text
+        assert client.get("/assistant/grants").json() == []
+
+
+def test_a_role_with_none_of_the_requested_permissions_creates_no_connection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _owner_client(tmp_path, monkeypatch) as (client, _app):
+        _client_id, flow = _pending_consent(client, "http://127.0.0.1:43219/callback", scope="rows.update")
+        decision = {"flow_id": flow["flow_id"], "csrf_token": flow["csrf_token"], "approved": True}
+
+        refused = client.post(
+            "/assistant/oauth/consent", json={**decision, "new_connection": {"name": "x", "access_role": "view"}}
+        )
+
+        assert refused.status_code == 400
+        assert "none of the permissions" in refused.json()["detail"]
+        assert client.get("/assistant/grants").json() == []
+
+
+def test_a_sign_in_approved_once_cannot_create_a_second_connection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _owner_client(tmp_path, monkeypatch) as (client, _app):
+        _client_id, flow = _pending_consent(client, "http://127.0.0.1:43219/callback")
+        decision = {
+            "flow_id": flow["flow_id"],
+            "csrf_token": flow["csrf_token"],
+            "approved": True,
+            "new_connection": {"name": "Reconnecting", "access_role": "view"},
+        }
+
+        first = client.post("/assistant/oauth/consent", json=decision)
+        second = client.post("/assistant/oauth/consent", json=decision)
+
+        assert (first.status_code, second.status_code) == (200, 400)
+        assert len(client.get("/assistant/grants").json()) == 1
 
 
 def test_an_expired_connection_can_be_disconnected_and_then_removed(

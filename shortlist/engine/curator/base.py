@@ -1,8 +1,9 @@
 """Curator protocol and web-search prompt building.
 
-The AI providers have ONE job here: FIND titles to watch next via web search. They never rank a
-candidate list or write a row's reasons — that is done in code (see ``ranking`` and ``picker``).
-Every title a provider proposes is resolved to a real TMDB id and library-verified downstream, so a
+For a run, the AI providers have one job: FIND titles to watch next via web search. The same providers
+also write AI rows' themes (the server's ``theme_author``) and draw AI poster images (``poster_service``).
+They never rank a candidate list or write a row's reasons: that is done in code (see ``ranking`` and
+``picker``). Every title a provider proposes is resolved to a real TMDB id and library-verified downstream, so a
 hallucinated title simply resolves to nothing rather than reaching a row.
 """
 

@@ -7,11 +7,12 @@ from urllib.parse import urljoin
 
 import pytest
 from authlib.oauth2.rfc6749 import InvalidRequestError
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 from starlette.requests import Request
 
+from shortlist.server.assistant.routes import approve_change
 from shortlist.server.assistant_auth.authlib_adapter import PreparedOAuthRequest
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.models import AssistantGrant, AssistantOAuthToken
@@ -165,3 +166,12 @@ def test_an_oversized_form_is_refused_without_reading_the_rest_of_it() -> None:
         asyncio.run(PreparedOAuthRequest.from_starlette(request, canonical_url="http://testserver/token"))
 
     assert chunks_read == 3  # 24,000 bytes: the first read that passes the 16,384 limit
+
+
+def test_approving_a_change_while_assistant_access_is_off_answers_like_the_grant_routes() -> None:
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
+
+    with pytest.raises(HTTPException) as refused:
+        approve_change("change", request, SimpleNamespace(account_id=42))
+
+    assert (refused.value.status_code, refused.value.detail) == (404, "assistant access is disabled")

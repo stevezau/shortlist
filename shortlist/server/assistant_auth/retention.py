@@ -29,20 +29,39 @@ UNUSED_CLIENT_TTL = timedelta(hours=24)
 REVOKED_FAMILY_TTL = timedelta(days=31)
 
 
+def _never_used():
+    """True for a client with no code, token, grant or consent flow: it has not signed in or begun to."""
+    return ~(
+        exists().where(AssistantOAuthCode.client_id == AssistantOAuthClient.client_id)
+        | exists().where(AssistantOAuthToken.client_id == AssistantOAuthClient.client_id)
+        | exists().where(AssistantGrant.client_id == AssistantOAuthClient.client_id)
+        | exists().where(AssistantConsentFlow.client_id == AssistantOAuthClient.client_id)
+    )
+
+
+def evict_oldest_unused_oauth_clients(session: Session, *, count: int) -> int:
+    """Delete up to `count` never-used clients, oldest first and whatever their age.
+
+    For a full registration cap: without it, a flood of anonymous registrations refuses every new assistant
+    until the flood's entries are `UNUSED_CLIENT_TTL` old.
+    """
+    oldest = (
+        select(AssistantOAuthClient.client_id)
+        .where(_never_used())
+        .order_by(AssistantOAuthClient.created_at, AssistantOAuthClient.client_id)
+        .limit(count)
+    )
+    return session.execute(delete(AssistantOAuthClient).where(AssistantOAuthClient.client_id.in_(oldest))).rowcount
+
+
 def prune_unused_oauth_clients(session: Session, *, now: datetime) -> int:
     """Delete clients with no code, token, grant or consent flow after `UNUSED_CLIENT_TTL`.
 
     `/register` is public and caps the client count, so without this a flood of registrations that
     never authorize fills the cap for good and locks real clients out.
     """
-    used = (
-        exists().where(AssistantOAuthCode.client_id == AssistantOAuthClient.client_id)
-        | exists().where(AssistantOAuthToken.client_id == AssistantOAuthClient.client_id)
-        | exists().where(AssistantGrant.client_id == AssistantOAuthClient.client_id)
-        | exists().where(AssistantConsentFlow.client_id == AssistantOAuthClient.client_id)
-    )
     stale = select(AssistantOAuthClient.client_id).where(
-        AssistantOAuthClient.created_at < now - UNUSED_CLIENT_TTL, ~used
+        AssistantOAuthClient.created_at < now - UNUSED_CLIENT_TTL, _never_used()
     )
     return session.execute(delete(AssistantOAuthClient).where(AssistantOAuthClient.client_id.in_(stale))).rowcount
 
