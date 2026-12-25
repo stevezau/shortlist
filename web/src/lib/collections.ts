@@ -5,7 +5,7 @@ import {
   watchedBadgeLabel,
 } from "@/lib/constants";
 import { THEME, THEME_EMOJI } from "@/lib/placeholders";
-import { placementLabel } from "@/lib/placement";
+import { hasLibrary, placementLabel } from "@/lib/placement";
 import { PICK_ORDER_LABELS, SORTED_BY_LABELS, visibleSettings } from "@/lib/row-kinds";
 import {
   GENERATED_OVER_TIME_DEFAULTS,
@@ -427,4 +427,15 @@ export function rowOverrides(
     parts.push("Custom shelf position");
 
   return parts;
+}
+
+/** Rows that put ONE COLLECTION PER PERSON on a library's Recommended shelf — the only kind that
+ *  stacks up on the owner's shelf. A shared row is a single collection everybody is meant to see. */
+export function rowsOnTheSharedShelf(collections: Collection[]): Collection[] {
+  return collections.filter(
+    (row) =>
+      row.enabled &&
+      row.build === "per_person" &&
+      hasLibrary(row.placement_friends),
+  );
 }

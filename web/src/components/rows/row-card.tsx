@@ -1,6 +1,5 @@
 import { useState } from "react";
 
-import { PLACEHOLDER_SPLIT } from "@/lib/placeholders";
 import {
   Image as ImageIcon,
   ListChecks,
@@ -29,13 +28,6 @@ import { seasonStatusLine } from "@/lib/seasons";
 import { useLibraries, useSettings } from "@/lib/queries";
 import type { Collection, PlexLibrary, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
-
-/** Whether this name renders any chips (`RowName`), so a caller can explain what a chip IS only when
- *  one is on screen. Exact tokens only (`lib/placeholders.ts`): anything else must stay plain text,
- *  since hiding a typo like "{Library_Name}" as a chip would dress up braces Plex will print. */
-export function hasRowNameToken(name: string): boolean {
-  return PLACEHOLDER_SPLIT.test(name);
-}
 
 /**
  * The row's configured poster when it can be rendered locally or is already cached, otherwise four

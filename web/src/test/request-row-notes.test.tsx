@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
-import { type ArrView, PendingRow } from "@/components/requests/request-parts";
+import { PendingRow } from "@/components/requests/request-parts";
+import type { ArrView } from "@/lib/requests";
 import type { RequestCandidate } from "@/lib/types";
 
 const ITEM: RequestCandidate = {

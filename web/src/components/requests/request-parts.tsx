@@ -43,8 +43,10 @@ import { clickedControl } from "@/lib/click-target";
 import { formatDate, people, plural } from "@/lib/format";
 import { type TitleLink, titleLinks } from "@/lib/title-links";
 import { languageName } from "@/lib/request-language";
+import type { PersonOption } from "@/lib/request-filters";
+import type { ArrView } from "@/lib/requests";
 import { sourceShortLabel } from "@/lib/sources";
-import type { ArrStatus, RequestCandidate } from "@/lib/types";
+import type { RequestCandidate } from "@/lib/types";
 import type { DisplayNameLookup } from "@/lib/user-names";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -322,20 +324,6 @@ const ARR_STATUS_LABELS: Record<
     hint: "Sonarr or Radarr has this title but isn't looking for it, so nothing downloads until it's monitored there. If “How much of a show to grab” is set to None, in Settings → Requests or on the row, this is expected.",
   },
 };
-
-/**
- * Which of the four things the Arr column can be saying about one title.
- *
- * Three of these would render as the SAME nothing if the badge only knew a status string: a
- * lookup still in flight, an Arr that never answered, and a title genuinely absent from both apps
- * are indistinguishable on screen, and without polling, "in flight" and "never answered" are both
- * states you could sit in indefinitely with no way to tell.
- */
-export type ArrView =
-  | { kind: "checking" }
-  | { kind: "unreachable"; app: string }
-  | { kind: "status"; status: string }
-  | { kind: "none" };
 
 function ArrStatusBadge({ view }: { view: ArrView }) {
   if (view.kind === "checking") {
@@ -813,53 +801,6 @@ export type RequestView = "waiting" | "sent" | "rejected";
 /** A missing title is exactly one media type, so the list can be split by the library it'd land in. */
 export type MediaFilter = "all" | "movie" | "show";
 
-/** How the on-screen list is ordered: newest activity, best rated, or most-wanted first. */
-export type RequestSort = "recent" | "rating" | "demand";
-
-export const SORT_OPTIONS: { value: RequestSort; label: string }[] = [
-  { value: "recent", label: "Recent" },
-  { value: "rating", label: "Top rated" },
-  { value: "demand", label: "Most wanted" },
-];
-
-/** A rating floor to hide weaker titles. Every queued title already cleared the request min-rating
- *  gate, so the useful thresholds sit above it — these narrow a crowded inbox to the strongest. */
-export const RATING_OPTIONS: { value: string; label: string }[] = [
-  { value: "0", label: "Any" },
-  { value: "7", label: "7+" },
-  { value: "8", label: "8+" },
-  { value: "9", label: "9+" },
-];
-
-/** A vote-count floor — a high rating on a handful of votes is noise; this keeps only well-attested
- *  titles. */
-export const VOTES_OPTIONS: { value: string; label: string }[] = [
-  { value: "0", label: "Any" },
-  { value: "100", label: "100+" },
-  { value: "500", label: "500+" },
-  { value: "1000", label: "1k+" },
-];
-
-/** The Language filter's "no filter" value. Never a language code: TMDB's are two letters. */
-export const ANY_LANGUAGE = "any";
-
-/**
- * The Language filter's choices for one tab: every original language the server found on it, by name,
- * then "Unknown" when some title has none recorded. Unknown is a choice of its own rather than a
- * title that silently matches nothing, so every title on the tab stays reachable through the menu.
- */
-export function languageOptions(
-  facets: { code: string }[],
-): { value: string; label: string }[] {
-  const named = facets
-    .filter((facet) => facet.code !== "")
-    .map((facet) => ({ value: facet.code, label: languageName(facet.code) }))
-    .sort((a, b) => a.label.localeCompare(b.label));
-  return facets.some((facet) => facet.code === "")
-    ? [...named, { value: "", label: "Unknown" }]
-    : named;
-}
-
 /**
  * One refinement control in the filter bar. These are deliberately NOT `Segmented`: sort + rating +
  * votes as chip groups put eleven buttons next to the Waiting/Sent tabs, four of them highlighted
@@ -951,37 +892,6 @@ export function FilterChip({
       </button>
     </span>
   );
-}
-
-/** One person offered by the "Wanted by" filter, and how many titles on this tab they wanted.
- *  `name` is the Plex username stored in `wanters` — the key everything filters on, so two people
- *  who happen to answer to the same display name stay separate; `label` is what the chip shows.
- *  `count` is how many titles ON THIS TAB they wanted, and 0 means "none here", NOT "none ever" —
- *  which is why the picker shows a count only when there is one. */
-type PersonOption = { name: string; label: string; count: number };
-
-/**
- * Everyone you could filter by: your whole Plex roster, plus anyone named on a title who is no
- * longer on it (someone since removed still explains why a title is in the inbox).
- *
- * Built from the users list as well as the server's counts, so a person with nothing on this tab can
- * still be picked. The counts are the server's, over the whole tab and every other filter, not the
- * page on screen.
- *
- * Sorted by titles on this tab so the people you are most likely to want are at the top, then
- * alphabetically, which is also the order the whole roster falls into once counts run out.
- */
-export function peopleOn(
-  facets: { username: string; count: number }[],
-  nameOf: DisplayNameLookup,
-  usernames: string[],
-): PersonOption[] {
-  const counts = new Map<string, number>();
-  for (const name of usernames) counts.set(name, 0);
-  for (const facet of facets) counts.set(facet.username, facet.count);
-  return [...counts]
-    .map(([name, count]) => ({ name, label: nameOf(name), count }))
-    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
 }
 
 /** How many matches the list shows at once. Past this you type another letter rather than scroll —
@@ -1178,34 +1088,4 @@ export function NoMatches({ label }: { label: string }) {
       above to see them.
     </p>
   );
-}
-
-/**
- * What one title's Arr column should say, from the live query and that title's kind.
- *
- * Keyed on media type because the apps fail independently: a dead Sonarr must not put "can't reach
- * Radarr" on a film, which is the same one-app-must-not-blank-the-other rule the endpoint follows.
- */
-export function arrViewFor(
-  item: RequestCandidate,
-  status: ArrStatus | undefined,
-  isPending: boolean,
-): ArrView {
-  const isMovie = item.media_type === "movie";
-  if (isPending) return { kind: "checking" };
-  if (!status) return { kind: "none" }; // the fetch failed outright; the page says so elsewhere
-  // Overseerr answers for films and shows alike, so when it is the route there is no per-media-type
-  // app to name — and the two Arr fields are always "off", which must not read as "reachable".
-  const viaSeerr = status.overseerr !== "off";
-  const reach = viaSeerr
-    ? status.overseerr
-    : isMovie
-      ? status.radarr
-      : status.sonarr;
-  if (reach === "unreachable") {
-    const app = viaSeerr ? "Overseerr" : isMovie ? "Radarr" : "Sonarr";
-    return { kind: "unreachable", app };
-  }
-  const found = status.statuses[String(item.id)];
-  return found ? { kind: "status", status: found } : { kind: "none" };
 }
