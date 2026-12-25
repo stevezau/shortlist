@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import threading
+from datetime import UTC, datetime
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -12,6 +15,10 @@ from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
     EngineConfig,
     MediaType,
+    RunReport,
+    UserProfile,
+    UserRunReport,
+    UserType,
 )
 from tests.conftest import MemorySnapshotStore, fake_media_item, make_watched
 
@@ -77,6 +84,26 @@ def refuse_writes_for(mock_plextv, account_id: int) -> None:
         keep(target, fields)
 
     mock_plextv.update_user_filters.side_effect = write
+
+
+def shared_sarah() -> UserProfile:
+    return UserProfile(username="sarah", plex_account_id=100, user_type=UserType.SHARED, slug="sarah")
+
+
+def run_report(*users: UserRunReport) -> RunReport:
+    """The report of a run in progress, holding these people (none by default)."""
+    return RunReport(started_at=datetime.now(UTC), users=list(users))
+
+
+def sarah_run_report() -> RunReport:
+    return run_report(UserRunReport(username="sarah", slug="sarah"))
+
+
+def placement_ctx(place_rows) -> SimpleNamespace:
+    """The little of the engine context `_apply_placement` reads, with ``place_rows`` as the shelf write."""
+    return SimpleNamespace(
+        plex=SimpleNamespace(place_rows=place_rows), config=EngineConfig(dry_run=False), write_lock=threading.Lock()
+    )
 
 
 @pytest.fixture
