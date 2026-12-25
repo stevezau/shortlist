@@ -864,7 +864,7 @@ export function UsersPage() {
                     );
                     setRemoving(null);
                   },
-                  onError: (e) => toast.error((e as Error).message),
+                  onError: (e) => toast.error(apiErrorMessage(e, "Couldn’t remove them. Try again.")),
                 });
               }}
             >
