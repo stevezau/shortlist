@@ -72,10 +72,10 @@ nobody else's row lands there.
 
 **Users → You see everyone's rows** (`/watching-account`) offers three ways to deal with it:
 
-1. **Take the rows off the library shelf.** Everyone still gets their row on their Home screen, and
+1. **Take the rows off the Recommended shelf.** Everyone still gets their row on their Home screen, and
    nobody, including you, sees anyone else's. You lose the row inside Movies and TV Shows. One click.
 2. **Leave it.** Dismissing stops Shortlist mentioning it.
-3. **Move your watching to a separate account.** You keep the library shelf and stop seeing everyone
+3. **Move your watching to a separate account.** You keep the Recommended shelf and stop seeing everyone
    else's rows. Create a Plex Home user (Plex → Settings → Home → Add user), share the same libraries
    with it, and Shortlist copies your watch history across so its picks are right from the first run.
    The copy reads your account straight from Plex, so it works during the setup wizard before anything
