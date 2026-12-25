@@ -60,6 +60,7 @@ def test_a_change_to_a_shared_test_file_runs_e2e(path, tmp_path):
         (["shortlist/engine/x.py"], _only("e2e", "docker")),
         (["tests/e2e/test_x.py"], _only("e2e")),
         (["tests/unit/test_x.py"], _only()),
+        (["scripts/ci_boot_image.sh"], _only("docker")),
         ([".github/workflows/ci.yml"], EVERY_AREA),
         ([], EVERY_AREA),
     ],
