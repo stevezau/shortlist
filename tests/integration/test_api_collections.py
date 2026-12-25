@@ -42,7 +42,6 @@ COLLECTION_KEYS = {
     "name",
     "description",
     "sort_title_prefix",
-    "last_run_id",
     "preview_titles",
     "last_delivered_at",
     "build",

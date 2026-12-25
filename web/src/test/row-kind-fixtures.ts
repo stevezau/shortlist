@@ -26,7 +26,6 @@ export function row(patch: Partial<Collection> = {}): Collection {
     id: 1,
     slug: "hidden-gems",
     name: "Hidden Gems",
-    last_run_id: null,
     shown_today: true,
     season_status: null,
     poster: { mode: "", title: "", subtitle: "", style: "", has_image: false },
