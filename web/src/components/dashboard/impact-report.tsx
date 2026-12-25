@@ -25,7 +25,7 @@ import {
 import type { EffectivenessReport, ReportWindow } from "@/lib/types";
 import { scrollStrip, useScrollStrip } from "@/lib/use-scroll-strip";
 import { cn } from "@/lib/utils";
-import { dayTime, timeOfDay } from "@/lib/when";
+import { dayTime, longDateTime } from "@/lib/when";
 import { personName } from "@/lib/user-names";
 import { coarseHitArea } from "@/lib/hit-area";
 
@@ -211,7 +211,7 @@ function Delta({ value, reportWindow }: { value: number | null; reportWindow: Ex
   // is missing on a server that is simply too new.
   if (value === null) return <>no earlier period yet</>;
   const previous = `vs previous ${WINDOW_PHRASE[reportWindow].replace("the last ", "")}`;
-  if (value === 0) return <>{previous}</>;
+  if (value === 0) return <>No change {previous}</>;
   const up = value > 0;
   return (
     <span className={up ? "text-success" : "text-muted-foreground"}>
@@ -234,30 +234,25 @@ function Trend({ trend }: { trend: EffectivenessReport["trend"] }) {
   // something useful on a touch screen, where there is no hover at all.
   const [hovered, setHovered] = useState<string | null>(null);
   const max = Math.max(1, ...trend.map((t) => t.watched));
-  if (trend.length === 0 || trend.every((week) => week.watched === 0))
+  const first = trend[0];
+  const last = trend[trend.length - 1];
+  if (!first || !last || trend.every((week) => week.watched === 0))
     return (
       <p className="text-sm text-muted-foreground">
         No watches yet.
       </p>
     );
+  const total = trend.reduce((s, t) => s + t.watched, 0);
+  // The server sends only weeks that had a watch, so a short trend can be old: name its oldest week.
   if (trend.length < 3)
     return (
       <div className="flex h-20 flex-col items-center justify-center gap-1">
-        <p className="text-2xl font-semibold tabular-nums">
-          {trend.reduce((s, t) => s + t.watched, 0)}
-        </p>
+        <p className="text-2xl font-semibold tabular-nums">{total}</p>
         <p className="text-xs text-muted-foreground">
-          watched this week
+          {`watched ${trend.length === 1 ? "in" : "since"} the week of ${weekStarting(first.week)}`}
         </p>
       </div>
     );
-  const total = trend.reduce((s, t) => s + t.watched, 0);
-  const first = trend[0];
-  const last = trend[trend.length - 1];
-  // Unreachable — the `< 3` return above guarantees three entries. It is here because
-  // `noUncheckedIndexedAccess` types an index read as possibly-undefined, and narrowing once here
-  // beats threading `first &&` / `last &&` through every line of the markup below.
-  if (!first || !last) return null;
   const shown = trend.find((t) => t.week === hovered) ?? last;
 
   return (
@@ -631,7 +626,7 @@ function ByRow({
           {live.length > 0 && <div className="divide-y">{live.map(line)}</div>}
           {gone.length > 0 && (
             <DeletedRows
-              count={gone.length}
+              count={new Set(gone.map((row) => row.slug)).size}
               windowLabel={
                 reportWindow === "all" ? "" : WINDOW_PHRASE[reportWindow]
               }
@@ -714,9 +709,12 @@ function DeletedRows({
   children: React.ReactNode;
 }) {
   const [confirming, setConfirming] = useState(false);
+  // Clearing is never windowed, so the confirm is built from this all-time list rather than from the
+  // lines above: it can name rows the report's window leaves out.
   const history = useDeletedRows();
   const clear = useClearDeletedRows();
-  const totalPicks = (history.data ?? []).reduce((n, r) => n + r.picks, 0);
+  const doomed = history.data ?? [];
+  const totalPicks = doomed.reduce((n, r) => n + r.picks, 0);
   const noun = count === 1 ? "row" : "rows";
 
   return (
@@ -737,8 +735,23 @@ function DeletedRows({
         >
           <p className="text-foreground">
             Permanently delete the history of{" "}
-            {count === 1 ? "this deleted row" : "these deleted rows"}?
+            {doomed.length === 1 ? "this deleted row" : "these deleted rows"}?
           </p>
+          {history.isPending && <p className="text-muted-foreground">Checking what would be deleted…</p>}
+          {history.isError && (
+            <MutationAlert
+              error={history.error}
+              fallback="Couldn’t list what would be deleted. Try again."
+              onRetry={() => void history.refetch()}
+            />
+          )}
+          <ul className="text-foreground">
+            {doomed.map((row) => (
+              <li key={row.slug}>
+                {row.slug}: {row.picks} history {row.picks === 1 ? "record" : "records"}
+              </li>
+            ))}
+          </ul>
           {/* Name the all-time total, and why it exceeds the lines above. Clearing is never
               windowed, so on a 30-day view "20 records" sits next to a visible 5 + 5 + 5 and reads
               as a bug unless the difference is said out loud.
@@ -771,6 +784,7 @@ function DeletedRows({
               variant="destructive"
               size="sm"
               loading={clear.isPending}
+              disabled={doomed.length === 0}
               onClick={() =>
                 clear.mutate(undefined, {
                   onSuccess: () => setConfirming(false),
@@ -956,9 +970,19 @@ function WhatHappensNext({ people, pendingRequests }: { people: number; pendingR
   const schedule = useSchedule();
   const next = nextRowRun(schedule.data);
   const line = "flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3 sm:px-5";
+  // Nothing is claimed about the schedule until it has loaded.
+  if (!schedule.data && pendingRequests === 0) return null;
   return (
     <ReportPanel title="What happens next" flush>
       <div className="divide-y divide-border">
+        {schedule.data && !next && (
+          <div className={line}>
+            <span>No row has a schedule yet, so rows build only when you run them.</span>
+            <Link to="/rows" className="text-sm text-foreground underline-offset-4 hover:underline">
+              Rows →
+            </Link>
+          </div>
+        )}
         {next && (
           <div className={line}>
             <span>
@@ -1167,11 +1191,11 @@ function RecentlyWatched({
           </div>
         </div>
         <div className="col-start-2 flex items-center justify-between gap-3 sm:col-start-auto sm:flex-col sm:items-end sm:justify-center sm:gap-1.5">
-          {/* How long ago — the owner prefers "1h ago" at a glance to a clock time, which is on hover. */}
+          {/* How long ago — the owner prefers "1h ago" at a glance; the full date is on hover. */}
           {w.watched_at && (
             <time
               dateTime={w.watched_at}
-              title={timeOfDay(w.watched_at)}
+              title={longDateTime(w.watched_at)}
               className="whitespace-nowrap text-xs tabular-nums text-muted-foreground"
             >
               {timeAgo(w.watched_at)}

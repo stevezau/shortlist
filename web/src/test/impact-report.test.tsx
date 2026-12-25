@@ -5,16 +5,19 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ImpactReport } from "@/components/dashboard/impact-report";
+import { weekStarting } from "@/lib/format";
 import type * as ApiModule from "@/lib/api";
 import type { api } from "@/lib/api";
 import { deletedRow, recentWatch, reportPerson, reportRow } from "@/test/report-builders";
 import type { EffectivenessReport, ReportWindow } from "@/lib/types";
+import { longDateTime } from "@/lib/when";
 
-const { getReport, syncWatched, getDeletedRows, clearDeletedRows } = vi.hoisted(() => ({
+const { getReport, syncWatched, getDeletedRows, clearDeletedRows, getSchedule } = vi.hoisted(() => ({
   getReport: vi.fn<typeof api.getReport>(),
   syncWatched: vi.fn<typeof api.syncWatched>(),
   getDeletedRows: vi.fn<typeof api.getDeletedRows>(),
   clearDeletedRows: vi.fn<typeof api.clearDeletedRows>(),
+  getSchedule: vi.fn<typeof api.getSchedule>(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -25,7 +28,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getReport: (window: ReportWindow) => getReport(window),
       syncWatched: () => syncWatched(),
       getDeletedRows: () => getDeletedRows(),
-      getSchedule: () => Promise.reject(new Error("no schedule")),
+      getSchedule: () => getSchedule(),
       clearDeletedRows: (slug?: string) => clearDeletedRows(slug),
     },
   };
@@ -190,6 +193,7 @@ const REPORT: EffectivenessReport = {
 
 beforeEach(() => {
   getReport.mockReset().mockResolvedValue(REPORT);
+  getSchedule.mockReset().mockRejectedValue(new Error("no schedule"));
   getDeletedRows.mockReset().mockResolvedValue([]);
   syncWatched.mockReset().mockResolvedValue({ started: true });
   clearDeletedRows.mockReset().mockResolvedValue({ cleared: 1, picks: 5, slugs: ["zz-claude-test"] });
@@ -217,12 +221,11 @@ describe("ImpactReport", () => {
     expect(screen.queryByText("sarah")).toBeNull();
     // The feed times the WATCH, not the finish — a series finished weeks after it was started would
     // otherwise read as just watched.
-    // How long ago, at a glance — the owner preferred it to a clock time. The exact time is on hover.
-    const clock = (iso: string) =>
-      new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    // How long ago, at a glance. The hover gives the full date, which a bare clock time cannot.
     const watch = REPORT.recent[0]!;
     const when = screen.getByText("5h ago");
-    expect(when).toHaveAttribute("title", clock(watch.watched_at!));
+    expect(when).toHaveAttribute("title", longDateTime(watch.watched_at!));
+    expect(when.getAttribute("title")).toContain(String(new Date(watch.watched_at!).getFullYear()));
     expect(screen.queryByText("1h ago")).toBeNull();
     // Counts, labelled — never "3 of 6". They are two different sets (watched-in-window vs
     // delivered-in-window), so a fraction makes "4 of 0" reachable when delivery paused.
@@ -443,7 +446,7 @@ describe("ImpactReport", () => {
     expect(delta.className).not.toMatch(/success/);
   });
 
-  it("says 'vs previous' with no arrow when nothing changed", async () => {
+  it("says there was no change, with no arrow, when nothing changed", async () => {
     // A delta of exactly zero is not a decline. It used to be able to render "▼ −0".
     getReport.mockResolvedValue({
       ...REPORT,
@@ -452,6 +455,7 @@ describe("ImpactReport", () => {
     renderReport();
 
     const delta = await screen.findByText(/vs previous/);
+    expect(delta).toHaveTextContent("No change vs previous 30 days");
     expect(delta.textContent).not.toMatch(/[▲▼]/);
   });
 
@@ -623,6 +627,99 @@ describe("ImpactReport", () => {
 
     expect(clearDeletedRows).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([
+    [[{ week: "2026-02", watched: 9, finished: 0 }], "9", "watched in the week of"],
+    [
+      [
+        { week: "2026-02", watched: 9, finished: 0 },
+        { week: "2026-28", watched: 2, finished: 0 },
+      ],
+      "11",
+      "watched since the week of",
+    ],
+  ])("names the weeks a short trend covers, never 'this week'", async (trend, total, words) => {
+    getReport.mockResolvedValue({ ...REPORT, trend });
+    renderReport();
+
+    const label = await screen.findByText(`${words} ${weekStarting("2026-02")}`);
+    expect(label.previousElementSibling).toHaveTextContent(total);
+    expect(screen.queryByText(/this week/i)).toBeNull();
+  });
+
+  async function openClearConfirm() {
+    await userEvent.click(await screen.findByRole("button", { name: "By row" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Show 1 deleted row/i }));
+    await userEvent.click(screen.getByRole("button", { name: /Delete their history/i }));
+  }
+
+  it("names every row the clear will erase, including those outside the window", async () => {
+    getDeletedRows.mockResolvedValue([deletedRow(), deletedRow({ slug: "old-test-row", picks: 1 })]);
+    getReport.mockResolvedValue({ ...REPORT, per_row: [...REPORT.per_row, DELETED_ROW] });
+    renderReport();
+
+    await openClearConfirm();
+
+    const confirm = screen.getByRole("alert");
+    expect(await within(confirm).findByText("old-test-row: 1 history record")).toBeInTheDocument();
+    expect(within(confirm).getByText("zz-claude-test: 5 history records")).toBeInTheDocument();
+    expect(confirm).toHaveTextContent("Permanently delete the history of these deleted rows?");
+    expect(confirm).toHaveTextContent("6 history records in total");
+  });
+
+  it("counts a deleted row once however many libraries it covered", async () => {
+    getReport.mockResolvedValue({
+      ...REPORT,
+      per_row: [...REPORT.per_row, DELETED_ROW, { ...DELETED_ROW, section_key: "2", library: "TV Shows" }],
+    });
+    renderReport();
+    await userEvent.click(await screen.findByRole("button", { name: "By row" }));
+
+    expect(await screen.findByRole("button", { name: "Show 1 deleted row" })).toBeInTheDocument();
+  });
+
+  it("holds the delete until the list of what will be erased has loaded, and offers a retry", async () => {
+    getDeletedRows.mockRejectedValueOnce(new Error("boom")).mockResolvedValue([deletedRow()]);
+    getReport.mockResolvedValue({ ...REPORT, per_row: [...REPORT.per_row, DELETED_ROW] });
+    renderReport();
+
+    await openClearConfirm();
+
+    await screen.findByText("Couldn’t list what would be deleted. Try again.");
+    expect(screen.getByRole("button", { name: "Delete the history" })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await screen.findByText("zz-claude-test: 5 history records");
+    expect(screen.getByRole("button", { name: "Delete the history" })).toBeEnabled();
+  });
+
+  const QUIET: EffectivenessReport = {
+    ...REPORT,
+    overall: { ...REPORT.overall, watched: 0, finished: 0, dropped: 0, bounced: 0, avg_days_to_watch: null },
+    requests: { sent: 0, pending: 0, watched_after_sent: 0 },
+    trend: [],
+    recent: [],
+  };
+
+  it("says no row has a schedule once the schedule has loaded without one", async () => {
+    getSchedule.mockResolvedValue({ jobs: [], rows: [] });
+    getReport.mockResolvedValue(QUIET);
+    renderReport();
+
+    expect(
+      await screen.findByText("No row has a schedule yet, so rows build only when you run them."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Rows/ })).toHaveAttribute("href", "/rows");
+  });
+
+  it("leaves out 'What happens next' when it has nothing it can say", async () => {
+    getReport.mockResolvedValue(QUIET);
+    renderReport();
+
+    expect(await screen.findByText(/Nothing watched yet/)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "What happens next" })).toBeNull();
   });
 
   it("reads out a week's count on hover, and names the latest one before you hover anything", async () => {
