@@ -288,9 +288,7 @@ def _unhidden_row_counts(session) -> dict[str, int]:
     """username -> how many of OTHER people's rows the last run found this account able to see.
 
     Plex refuses a label hide-list for a managed account with a parental Restriction Profile, so those
-    accounts are left out of the privacy filters entirely. Shortlist used to assume that was harmless
-    because such an account sees no collections at all — true of `little_kid`, false of `older_kid`.
-    The run now measures it instead of assuming, and this is how the measurement reaches the UI.
+    accounts are left out of the privacy filters, and some of them can see collections. Each run measures it.
 
     Keyed by username because that is the identifier the engine has at run time: the slug is ours, and
     a nickname can change between the run and this request.
@@ -352,23 +350,6 @@ def _last_runs(session: Session) -> dict[int, tuple[int, datetime | None]]:
     return {user_id: (run_id, finished_at) for user_id, run_id, finished_at in rows}
 
 
-def _preview_titles(session: Session) -> dict[int, list[str]]:
-    """user_id -> the first three titles (by rank) of their latest run. One query for everyone."""
-    latest = _latest_run_ids(session)
-    rows = (
-        session.query(PickRow.user_id, PickRow.title)
-        .join(latest, (PickRow.user_id == latest.c.user_id) & (PickRow.run_id == latest.c.run_id))
-        .order_by(PickRow.user_id, PickRow.rank, PickRow.id)
-        .all()
-    )
-    previews: dict[int, list[str]] = {}
-    for user_id, title in rows:
-        titles = previews.setdefault(user_id, [])
-        if len(titles) < 3:
-            titles.append(title)
-    return previews
-
-
 def _user_payloads(session: Session, users: list[User]) -> list[dict]:
     """The `UserOut` payload of each user, so the list and a single edit cannot report different activity.
 
@@ -378,7 +359,6 @@ def _user_payloads(session: Session, users: list[User]) -> list[dict]:
     exposed = _unhidden_row_counts(session)
     pick_watching = _pick_watching(session)
     last_runs = _last_runs(session)
-    previews = _preview_titles(session)
     out = []
     for user in users:
         picks_watched_30d, last_pick_watched_at = pick_watching.get(user.id, (None, None))
@@ -390,7 +370,6 @@ def _user_payloads(session: Session, users: list[User]) -> list[dict]:
                 last[1] if last else None,
                 picks_watched_30d,
                 last_pick_watched_at,
-                previews.get(user.id, []),
                 exposed.get(user.username, 0),
             )
         )
@@ -399,7 +378,7 @@ def _user_payloads(session: Session, users: list[User]) -> list[dict]:
 
 @router.get("", response_model=list[UserOut])
 def list_users(request: Request) -> list[dict]:
-    """Every person with their badges, watch depth, picks watched in 30 days and a pick preview."""
+    """Every person with their badges, watch depth, and picks watched in 30 days."""
     # A plain def, not async def: a handful of synchronous queries would stall SSE and other requests on the event
     # loop.
     with request.app.state.sessions() as session:
@@ -712,7 +691,7 @@ def user_runs_summary(user_id: int, request: Request) -> dict:
 
 @router.get("/{user_id}/history", response_model=list[WatchItemOut])
 async def user_history(user_id: int, request: Request, limit: int = Query(25, ge=1, le=100)) -> list[dict]:
-    """Recent watch history for this person, from Tautulli or Plex, the same source recommendations use."""
+    """Recent watch history for this person, read live from Plex, the same source recommendations use."""
 
     def fetch():
         return request.app.state.run_service.user_history(user_id, limit=limit)

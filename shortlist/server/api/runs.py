@@ -311,9 +311,7 @@ def _request_outcomes(session, tmdb_ids: set[int]) -> dict[str, dict]:
     the trace can say WHICH — "requested from Radarr" vs "queued for your approval". Request state is
     run-WIDE (one row per title, whoever wanted it), so the key is title-only.
 
-    Scoped to the ids this trace actually mentions. It used to read the WHOLE ``request_candidates``
-    table for a single user's page — a table that only grows, every night, for ever — and then throw
-    away everything the overlay never looked up.
+    Scoped to the ids this trace mentions: ``request_candidates`` grows every night, for ever.
 
     `hidden` rows are kept: they're still `status="sent"` — the request DID happen, and the trace
     records what happened, not what's currently in the inbox.

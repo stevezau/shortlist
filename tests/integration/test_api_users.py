@@ -53,7 +53,6 @@ USER_KEYS = {
     "last_run_at",
     "picks_watched_30d",
     "last_pick_watched_at",
-    "preview_titles",
     "unhidden_rows",
     "departed",
 }
@@ -1972,53 +1971,34 @@ class TestUserUpdateEvents:
         )
 
 
-def _seed_user_with_runs(session, slug: str, finished: datetime, *, account_id: int) -> list[str]:
-    """A user with two runs; only the LATER run's top three picks (by rank) may reach the preview."""
-    from shortlist.server.db.models import PickRow, Run, RunUser
+def _seed_user_with_runs(session, slug: str, finished: datetime, *, account_id: int) -> None:
+    """A user with two runs, the later of which finished a day before ``finished``."""
+    from shortlist.server.db.models import Run, RunUser
 
     user = User(plex_account_id=account_id, username=slug, slug=slug)
     session.add(user)
     session.flush()
-    runs = []
     for offset in (2, 1):
         run = Run(trigger="manual", status="ok", finished_at=finished - timedelta(days=offset))
         session.add(run)
         session.flush()
         session.add(RunUser(run_id=run.id, user_id=user.id, status="ok"))
-        runs.append(run)
-    for run, tag in zip(runs, ("old", "new"), strict=True):
-        for rank in (4, 1, 3, 2):
-            session.add(
-                PickRow(
-                    run_id=run.id,
-                    user_id=user.id,
-                    tmdb_id=rank,
-                    media_type="movie",
-                    rating_key=rank,
-                    rank=rank,
-                    title=f"{slug}-{tag}-{rank}",
-                )
-            )
-    return [f"{slug}-new-{rank}" for rank in (1, 2, 3)]
 
 
 class TestUsersListQueries:
-    def test_the_list_reports_last_run_time_and_a_three_title_preview_per_person(self, client: TestClient):
+    def test_the_list_reports_last_run_time_per_person(self, client: TestClient):
         finished = datetime(2026, 6, 1, 12, tzinfo=UTC)
         with client.app.state.sessions() as session:
-            expected = {
-                slug: _seed_user_with_runs(session, slug, finished, account_id=account_id)
-                for account_id, slug in enumerate(("ann", "bob", "cy"), start=900000)
-            }
+            seeded = ("ann", "bob", "cy")
+            for account_id, slug in enumerate(seeded, start=900000):
+                _seed_user_with_runs(session, slug, finished, account_id=account_id)
             session.commit()
 
         users = {u["username"]: u for u in client.get("/api/users").json()}
 
-        for slug, preview in expected.items():
-            assert users[slug]["preview_titles"] == preview
+        for slug in seeded:
             assert users[slug]["last_run_at"] == (finished - timedelta(days=1)).isoformat()
         for slug in ("sarah", "mike"):
-            assert users[slug]["preview_titles"] == []
             assert users[slug]["last_run_at"] is None
 
     def test_the_number_of_queries_does_not_grow_with_the_number_of_people(self, client: TestClient):
