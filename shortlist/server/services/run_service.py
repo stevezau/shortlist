@@ -41,6 +41,7 @@ from shortlist.server.services.plex_reachability import error_text
 from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.run_log import RunLogBuffer, capture_warnings, problem_line
 from shortlist.server.services.sse import EventBus
+from shortlist.server.services.task_drain import finish_tasks
 from shortlist.server.services.watch_sync import WatchSync
 
 #: How long after it started a scheduled run cut short by a restart is still worth finishing. Past this a
@@ -147,16 +148,7 @@ class RunService:
     async def shutdown(self) -> None:
         """Finish owned runs and watch syncs before the application closes its database."""
         self._closing = True
-        cancelled = False
-        while self._tasks:
-            pending = asyncio.gather(*tuple(self._tasks), return_exceptions=True)
-            while not pending.done():
-                try:
-                    await asyncio.shield(pending)
-                except asyncio.CancelledError:
-                    cancelled = True
-        if cancelled:
-            raise asyncio.CancelledError
+        await finish_tasks(self._tasks)
 
     # -- run narration (delegated to RunLogBuffer) ---------------------------------------
 
