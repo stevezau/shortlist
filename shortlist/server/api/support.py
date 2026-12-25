@@ -66,6 +66,7 @@ from shortlist.server.db.models import (
     WatchSyncState,
     iso_utc,
 )
+from shortlist.server.db.session import title_contains
 from shortlist.server.notifications import unresolved_run_problem
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.schema_base import PassthroughModel
@@ -539,11 +540,6 @@ def _counts_as_watched(
     return (1, MediaType.SHOW) in finished
 
 
-def _title_contains(column: Any, needle: str) -> Any:
-    """Case-insensitive "title contains", with a typed `%` or `_` matching only itself."""
-    return func.py_lower(column).contains(needle.lower(), autoescape=True)
-
-
 def _user_picks(session, user_id: int, title: str) -> tuple[list[PickRow], list[PickRow]]:
     """One person's picks whose title contains `title`, split into what is on Plex now and what is not.
 
@@ -552,7 +548,7 @@ def _user_picks(session, user_id: int, title: str) -> tuple[list[PickRow], list[
         longer in any of their rows.
     """
     live = live_pick_ids(session, user_id=user_id).get(user_id, set())
-    matches = session.query(PickRow).filter(PickRow.user_id == user_id, _title_contains(PickRow.title, title))
+    matches = session.query(PickRow).filter(PickRow.user_id == user_id, title_contains(PickRow.title, title))
     current = matches.filter(PickRow.id.in_(live)).order_by(PickRow.collection_slug, PickRow.rank).all()
     held = {(p.tmdb_id, p.media_type) for p in current}
     past: dict[tuple[int, str, str], PickRow] = {}
@@ -784,13 +780,11 @@ def title_lookup(request: Request, q: str = Query(min_length=1, max_length=MAX_S
         # Capped, and the cap is reported. A one-character query against a deep watched cache would
         # otherwise materialise hundreds of thousands of ORM objects, on the page whose whole premise
         # is that the server may already be struggling.
-        watched = (
-            session.query(WatchedTitle).filter(_title_contains(WatchedTitle.title, needle)).limit(_MATCH_CAP).all()
-        )
+        watched = session.query(WatchedTitle).filter(title_contains(WatchedTitle.title, needle)).limit(_MATCH_CAP).all()
         # Newest first, so the cap drops history before it drops what is on Plex now.
         picks = (
             session.query(PickRow)
-            .filter(_title_contains(PickRow.title, needle))
+            .filter(title_contains(PickRow.title, needle))
             .order_by(PickRow.id.desc())
             .limit(_MATCH_CAP)
             .all()
