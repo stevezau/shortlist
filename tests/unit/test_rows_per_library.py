@@ -21,6 +21,22 @@ from tests.unit.pipeline_support import _ranked, ctx  # noqa: F401
 NEW_SHOW, SILICON_VALLEY, ANIME_WATCH = 900, 800, 700
 
 
+class _WebCurator(FakeCurator):
+    """A native web search that answers with the films `t<id>` for `tmdb_ids`, costing `tokens`."""
+
+    supports_native_web_search = True
+
+    def __init__(self, tmdb_ids: range, tokens: int = 0):
+        self.tmdb_ids = tmdb_ids
+        self.tokens = tokens
+        self.searched_with: list[list[str]] = []
+
+    def recommend_web(self, profile, seeds, k, *, guidance=None, taste=None):
+        self.searched_with.append([seed.title for seed in seeds])
+        self.last_tokens = self.tokens
+        return [{"title": f"t{t}", "year": 2020, "media": "movie"} for t in self.tmdb_ids]
+
+
 def _show(tmdb_id: int) -> dict:
     return {"id": tmdb_id, "name": f"t{tmdb_id}", "title": f"t{tmdb_id}", "genre_ids": [], "vote_average": 8.0}
 
@@ -303,14 +319,7 @@ def test_a_library_moving_in_or_out_of_the_split_is_not_a_settings_change(ctx: E
     search is what still finds films on the show night (every other source follows a watch of its own type).
     """
 
-    class _WebCurator(FakeCurator):
-        supports_native_web_search = True
-        last_tokens = last_output_tokens = 0
-
-        def recommend_web(self, profile, seeds, k, *, guidance=None, taste=None):
-            return [{"title": f"t{t}", "year": 2020, "media": "movie"} for t in range(30, 35)]
-
-    ctx.curator = _WebCurator()
+    ctx.curator = _WebCurator(range(30, 35))
     ctx.tmdb.search.side_effect = lambda title, mt, year=None: (
         _show(int(title[1:])) if mt is MediaType.MOVIE and title[1:].isdigit() else None
     )
@@ -395,15 +404,6 @@ def test_a_type_the_row_has_no_seed_of_is_not_crowded_out_either(
     search's one cut, and the films Movies holds took every place: 4K Movies got nothing. Each now takes its own
     cut of that one search, made with the row's seeds as before: a film the row does not follow must not start
     seeding Movies, and the same search must not be paid for once per library."""
-    searched_with: list[list[str]] = []
-
-    class _WebCurator(FakeCurator):
-        supports_native_web_search = True
-        last_tokens = last_output_tokens = 0
-
-        def recommend_web(self, profile, seeds, k, *, guidance=None, taste=None):
-            searched_with.append([seed.title for seed in seeds])
-            return [{"title": f"t{t}", "year": 2020, "media": "movie"} for t in range(30, 40)]
 
     def film(title: str, mt: MediaType, year: int | None = None) -> dict | None:
         if mt is not MediaType.MOVIE or not title[1:].isdigit():
@@ -411,7 +411,7 @@ def test_a_type_the_row_has_no_seed_of_is_not_crowded_out_either(
         tmdb_id = int(title[1:])
         return {**_show(tmdb_id), "vote_average": 9.0 if tmdb_id < 35 else 6.0}
 
-    ctx.curator = _WebCurator()
+    ctx.curator = _WebCurator(range(30, 40))
     ctx.tmdb.search.side_effect = film
     movies = MagicMock(type="movie", key="1", title="Movies")
     movies_4k = MagicMock(type="movie", key="3", title="4K Movies")
@@ -449,22 +449,14 @@ def test_a_type_the_row_has_no_seed_of_is_not_crowded_out_either(
     assert sorted(_picks_in(user, "Movies")) == [30, 31, 32, 33, 34]
     assert sorted(_picks_in(user, "4K Movies")) == [35, 36, 37, 38, 39]
     assert sorted(_picks_in(user, "TV Shows")) == [10, 11, 12, 13, 14]
-    assert searched_with == [["Silicon Valley"]]
+    assert ctx.curator.searched_with == [["Silicon Valley"]]
 
 
 def test_a_shared_search_is_billed_when_its_first_ranking_fails(ctx: EngineContext, mock_plextv, monkeypatch):
     """Movies and 4K Movies rank one AI web search. The first ranking takes the search's cost to record; when it
     raised, the second was handed a free copy and the search was never billed."""
 
-    class _WebCurator(FakeCurator):
-        supports_native_web_search = True
-        last_tokens = last_output_tokens = 0
-
-        def recommend_web(self, profile, seeds, k, *, guidance=None, taste=None):
-            self.last_tokens = 50
-            return [{"title": f"t{t}", "year": 2020, "media": "movie"} for t in range(30, 40)]
-
-    ctx.curator = _WebCurator()
+    ctx.curator = _WebCurator(range(30, 40), tokens=50)
     ctx.tmdb.search.side_effect = lambda title, mt, year=None: (
         _show(int(title[1:])) if mt is MediaType.MOVIE and title[1:].isdigit() else None
     )

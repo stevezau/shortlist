@@ -32,6 +32,7 @@ from shortlist.engine.picker import sanitise_ai_reason
 from shortlist.engine.seasons import CollectionReader
 from shortlist.engine.taste import RECENT_TITLES_MAX
 from shortlist.engine.themes import GENRE_IDS_BY_NAME, ThemePick, ThemeSpec, load_theme
+from shortlist.server.services.plex_reachability import log_failure
 from shortlist.server.services.theme_models import (
     BRIEF_MAX,
     EMOJI_MAX,
@@ -192,8 +193,7 @@ def author_theme(
     try:
         raw = curator.complete(system, user, max_tokens=_REPLY_TOKENS)
     except Exception as exc:
-        # Class name only: an SDK's message can carry a fragment of the key.
-        logger.warning("theme author: AI call failed ({})", type(exc).__name__)
+        log_failure("theme author: AI call failed", exc, "WARNING", with_message=False)
         raise ThemeAuthorError(
             "The AI provider didn't respond. Check the provider in Settings and try again."
         ) from None
@@ -218,8 +218,8 @@ def author_theme(
         error.tokens, error.answered = tokens, True
         raise
     except Exception as exc:
-        # Class name only, and not the original text: the owner is shown this message.
-        logger.warning("theme author: could not check the AI's theme ({})", type(exc).__name__)
+        # Not the original text in what is raised either: the owner is shown that message.
+        log_failure("theme author: could not check the AI's theme", exc, "WARNING", with_message=False)
         raise ThemeAuthorError(_CHECK_FAILED, tokens=tokens, answered=True) from None
 
 
@@ -587,8 +587,8 @@ def _resolve_titles(
         try:
             hit = _best_match(tmdb.search_all(title, media), title, year)
             key = TitleKey(int(hit["id"]), media) if hit else None
-        except Exception:
-            logger.warning("theme author: TMDB search failed for a title")
+        except Exception as e:
+            log_failure("theme author: TMDB search failed for a title", e, "WARNING")
             continue
         if key is None or key in seen:
             continue
@@ -675,8 +675,8 @@ def _resolve_tags(proposal: dict, tmdb: TmdbClient) -> tuple[int, ...]:
     for phrase in _strings(proposal.get("tags"))[:_MAX_TAGS]:
         try:
             found = tmdb.match_keywords(phrase, limit=5)
-        except Exception:
-            logger.warning("theme author: TMDB keyword search failed")
+        except Exception as e:
+            log_failure("theme author: TMDB keyword search failed", e, "WARNING")
             continue
         exact = [t for t in found if str(t.get("name", "")).lower() == phrase.strip().lower()]
         match = (exact or found or [None])[0]

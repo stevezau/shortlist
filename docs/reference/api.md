@@ -241,7 +241,7 @@ POST /api/collections/{id}/poster/preview {title, subtitle, style}
 - `picks/{rating_key}/poster` returns image bytes: a pick's artwork, proxied from the PMS. Owner only. It refuses any thumb path that is not on this server.
 - `rename` -> `text/event-stream`. Renames this row's collections on Plex: one `rename` event per person, then a `done` event. `old_template` is the title the row rendered as before, which tells this row's collection apart from the person's other rows. `dry_run` previews and writes nothing. While a run or another change is writing to Plex, the new name is saved, the rename is queued to follow it, and the stream is a single event whose `error` says so, with no `done` event.
 - `cleanup` removes this row's Plex collections for everyone. `dry_run` previews.
-- `poster/upload` takes a multipart image. `poster/image` serves (GET) or removes (DELETE) the uploaded artwork. `poster/preview` returns a generated sample image.
+- `poster/upload` takes a multipart image. `GET poster/image` serves what the row's saved poster mode gives: the uploaded image for `upload`; for `text`, `ai` and `generate`, the rendered preview (a text poster is rendered on demand, an AI one is never generated here); 404 for Plex's own poster or when there is nothing to serve. `DELETE poster/image` removes the uploaded artwork. `poster/preview` returns a generated sample image.
 
 ### Seasons
 
@@ -388,6 +388,7 @@ DELETE /api/runs
 Every run carries a `stats` object, written when it finishes. The keys most worth reading:
 
 - `users_ok`, `users_error`, `users_skipped`: people built, failed, and skipped without error.
+- `shared_ok`, `shared_error`, `shared_skipped`: the same for shared rows, which the three counts above leave out. Runs stored by an earlier version have none.
 - `titles_added`, `titles_removed`: titles that entered or left everyone's rows this run.
 - `rows_swept`, `shares_updated`: rows removed because Plex could not hide them, and share filters written.
 - `titles_requested`: titles sent to Radarr, Sonarr or Overseerr. `requests_queued` is how many a run chose to hold for approval, and `requests_waiting` is the part of that which really sits in the Requests inbox now (the rest was already requested or already in the library). `requests_wanted`, `requests_pool`, `requests_examined` and `requests_lookups` say how many candidates were wanted, pooled, looked at and looked up. `requests_by_row` splits that per row, and `requests_warnings` lists anything a source reported.
@@ -412,10 +413,10 @@ GET  /api/requests?status=&sort=&wanted_by=&media_type=&min_rating=&min_votes=&l
 GET  /api/requests/ids?status=&sort=&wanted_by=&media_type=&min_rating=&min_votes=&language=&q=
 GET  /api/requests/status
 POST /api/requests/send {ids, dry_run?}
-POST /api/requests/reject {ids}
-POST /api/requests/restore {ids}
-POST /api/requests/delete {ids}
-POST /api/requests/clear {ids}
+POST /api/requests/reject {ids, dry_run?}
+POST /api/requests/restore {ids, dry_run?}
+POST /api/requests/delete {ids, dry_run?}
+POST /api/requests/clear {ids, dry_run?}
 POST /api/requests/{candidate_id}/request-again -> {id, status: "pending"}
 POST /api/requests/hold-preview {media_type?, genres[], tags[], except_companies[]?, except_min_rating?}
 GET  /api/requests/tmdb-companies?q=
@@ -438,7 +439,7 @@ GET  /api/requests/row-sources?pattern=
     To migrate, call once per status with `status=`, page each with `limit` and `offset` until you have `total` rows, and read the rows from `items`.
 - `GET /api/requests/ids` takes the same filters and returns the ids of every matching title as a list, in the same order and with no paging. The inbox uses it for "select all". The action endpoints take at most 1000 ids each, so send a longer list in several calls.
 - `status` -> `{statuses: {request_id: "downloaded"|"downloading"|"queued"|"unmonitored"|null}, radarr: "ok"|"unreachable"|"off", sonarr: same}`. Live Sonarr and Radarr status for waiting and sent items. Rejected items are skipped. `null` means the app doesn't track it. `radarr` and `sonarr` report reachability separately. The list itself makes no Arr calls. The inbox polls it every 10s only while a title is downloading, and every 30s while an app is unreachable.
-- `reject` is permanent and changes only waiting titles. A sent or already rejected id is skipped and not counted. `restore` un-rejects, moving titles back to Waiting. `delete` removes titles, which can re-surface. `clear` hides sent items from the log without un-sending them. The record stays, so the title isn't re-requested.
+- `reject` is permanent and changes only waiting titles. A sent or already rejected id is skipped and not counted. `restore` un-rejects, moving titles back to Waiting. `delete` removes titles, which can re-surface. `clear` hides sent items from the log without un-sending them. The record stays, so the title isn't re-requested. With `dry_run: true`, all four return the count they would change and change nothing.
 - `request-again` moves a sent title back to Waiting so it can be sent again. It requires the owner browser session and CSRF. It returns `404` for an unknown title and `409` when the title was not sent, or has a send Shortlist hasn't confirmed (resolve it under Sends we couldn't confirm first). Its finished sends are released, so the title can go out again. If auto-send is on, the next run may send it.
 - `hold-preview` -> `{checked, held[{tmdb_id, title, year, reason, story, companies[{id, name}]}], unread, excepted[{tmdb_id, title, year, reason, exception}]}`. Which waiting titles of `media_type` (`movie`, the default, or `show`) these TMDB genre ids and tag ids would hold back from automatic sending. `genres` are ids from that kind's own TMDB genre list. `excepted` lists the matches the draft exceptions send anyway. `companies` are a held title's production companies. It is the Requests tab's live check. It saves nothing and returns 503 without a TMDB key. `unread` counts titles TMDB could not answer for.
 - `tmdb-companies` -> `[{id, name, country, logo_path}]`. TMDB production companies matching `q`, for the studio exceptions: up to 20, an exact name first, then names starting with `q`. A `q` under 2 characters returns `[]` without asking anyone. It returns 503 without a TMDB key.
@@ -489,7 +490,7 @@ Set up in Settings → Connections → Webhook (`notify.webhook.url`, `notify.we
 Each event in `notify.webhook.events` POSTs JSON `{source, version, id, severity, title, message, event, path, sent_at}` to one webhook, plus `content` and `text` carrying "title\nmessage" for Discord and Slack.
 
 - Events: `run.started`, `run.finished`, `run.partial`, `run.failed`, `run.stopped`, `job.started`, `job.finished`, `job.failed`, `job.skipped`, `privacy.exposure`, `requests.waiting`, `update.available` (and `test` for the button). Default `["run.partial", "run.failed", "privacy.exposure"]`. An unknown name is a 422.
-- `run.failed` is a run that recorded an error of its own, or in which nobody succeeded. `run.partial` is a run where some people failed and others succeeded.
+- `run.failed` is a run that recorded an error of its own, or in which nothing succeeded. `run.partial` is a run where some people or shared rows failed and others succeeded.
 - Dry runs and dry-run jobs send nothing.
 - `job.started` and `job.finished` skip routine jobs (`watch.reconcile`) and retries. A scheduled `privacy.sync` never sends `job.started`, and one that changed nothing never sends `job.finished`.
 - `job.failed` means out of retries. `job.skipped` is a scheduled job that did not run: APScheduler dropped it for starting too late, or Shortlist could not start it. `notify.send` never reports on itself.

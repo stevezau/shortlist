@@ -531,7 +531,10 @@ export type AssistantCredentialCreated = Schemas["CredentialOut"];
 
 export type AssistantConsentFlow = Schemas["ConsentFlowOut"] & { manage_scopes: Schemas["Capability"][] };
 
-export type AssistantChangeReview = Schemas["ChangeReviewOut"];
+export type AssistantChangeReview = Schemas["ChangeReviewOut"] & {
+  // Named here until the generated schema carries it.
+  lines: { change: string[]; access: string[]; after: string[] };
+};
 
 export type AssistantChangeApproved = Schemas["ApprovedChangeOut"];
 
@@ -668,6 +671,10 @@ export interface RunStats {
   users_error: number;
   /** Built nothing, but nothing went wrong (no row was due for them). Absent on legacy runs. */
   users_skipped?: number;
+  /** Shared rows, which the three counts of people leave out. Absent on legacy runs. */
+  shared_ok?: number;
+  shared_error?: number;
+  shared_skipped?: number;
   /** Titles added to rows across all users this run. */
   titles_added?: number;
   /** Titles rotated out of rows across all users this run. */

@@ -15,20 +15,8 @@ from shortlist.engine.clients.tmdb import TmdbClient, TmdbError, release_year
 from shortlist.engine.clients.trakt import TraktClient, TraktError
 from shortlist.engine.models import MediaType
 from tests.log_support import captured_logs
+from tests.unit.candidates_support import DictCache
 from tests.unit.clients_support import FIXTURES
-
-
-class _MemoryCache:
-    """Minimal in-memory Cache (get/set) for exercising the client caches without a DB or file."""
-
-    def __init__(self):
-        self.store: dict[str, str] = {}
-
-    def get(self, key):
-        return self.store.get(key)
-
-    def set(self, key, value, ttl_s):
-        self.store[key] = value
 
 
 class TestTmdbClient:
@@ -112,7 +100,7 @@ class TestTmdbClient:
                 },
             )
         )
-        cache = _MemoryCache()
+        cache = DictCache()
         first = TmdbClient("k", cache=cache).discover_all(MediaType.MOVIE, {"with_genres": "27"})
         calls = len(route.calls)
         second = TmdbClient("k", cache=cache).discover_all(MediaType.MOVIE, {"with_genres": "27"})
@@ -152,7 +140,7 @@ class TestTmdbClient:
             return httpx.Response(200, json={"page": 1, "total_pages": 2, "results": [{"id": 1}]})
 
         respx.get("https://api.themoviedb.org/3/discover/movie").mock(side_effect=serve)
-        cache = _MemoryCache()
+        cache = DictCache()
         with pytest.raises(RuntimeError, match="HTTP 500"):
             TmdbClient("k", cache=cache).discover_all(MediaType.MOVIE, {"with_genres": "27"})
         assert cache.store == {}
@@ -167,7 +155,7 @@ class TestTmdbClient:
             return httpx.Response(200, json={"page": 1, "total_pages": 2, "results": [{"id": 1}]})
 
         respx.get("https://api.themoviedb.org/3/discover/movie").mock(side_effect=serve)
-        cache = _MemoryCache()
+        cache = DictCache()
         with pytest.raises(RuntimeError, match="page 2"):
             TmdbClient("k", cache=cache).discover_all(MediaType.MOVIE, {"with_genres": "27"})
         assert cache.store == {}
@@ -357,7 +345,7 @@ class TestTmdbClient:
             return_value=httpx.Response(200, json={"results": []})
         )
 
-        client = TmdbClient("k", cache=_MemoryCache())
+        client = TmdbClient("k", cache=DictCache())
         client.suggestions(1, MediaType.MOVIE)
         client.suggestions(1, MediaType.MOVIE)
         assert route.call_count == 1
@@ -373,7 +361,7 @@ class TestTmdbClient:
         """Without this, a title TMDB 404s on gets re-fetched every run for every user who has it as
         a seed — trakt.py's `related()` already caches its own misses, with a comment saying why."""
         route = respx.get("https://api.themoviedb.org/3/tv/95396/external_ids").mock(return_value=httpx.Response(404))
-        client = TmdbClient("k", cache=_MemoryCache())
+        client = TmdbClient("k", cache=DictCache())
 
         first = client.tvdb_id(95396, MediaType.SHOW)
         second = client.tvdb_id(95396, MediaType.SHOW)
@@ -498,7 +486,7 @@ class TestTmdbClient:
                 200, json={"page": 1, "results": [], "total_results": totals[request.url.params["with_keywords"]]}
             )
         )
-        cache = _MemoryCache()
+        cache = DictCache()
 
         found = TmdbClient("k", cache=cache).search_keywords("thanksgiving", limit=2)
         TmdbClient("k", cache=cache).search_keywords("thanksgiving", limit=2)
@@ -581,7 +569,7 @@ class TestOneDetailReadPerTitle:
         route = respx.get("https://api.themoviedb.org/3/movie/603").mock(
             return_value=httpx.Response(200, json={"id": 603, "poster_path": "/matrix.jpg", "overview": "Neo."})
         )
-        client = TmdbClient("k", cache=_MemoryCache())
+        client = TmdbClient("k", cache=DictCache())
 
         client.details(603, MediaType.MOVIE)
 
@@ -690,7 +678,7 @@ class TestTraktClient:
         related = respx.get("https://api.trakt.tv/movies/fight-club-1999/related").mock(
             return_value=httpx.Response(200, json=[{"title": "Se7en", "ids": {"tmdb": 807}}])
         )
-        client = TraktClient("cid", cache=_MemoryCache())
+        client = TraktClient("cid", cache=DictCache())
         first = client.related(550, MediaType.MOVIE)
         second = client.related(550, MediaType.MOVIE)
         assert first == second
@@ -700,7 +688,7 @@ class TestTraktClient:
     def test_empty_related_is_cached_too(self):
         # A seed Trakt doesn't know stays unknown for the TTL rather than being re-looked-up every run.
         search = respx.get("https://api.trakt.tv/search/tmdb/999").mock(return_value=httpx.Response(200, json=[]))
-        client = TraktClient("cid", cache=_MemoryCache())
+        client = TraktClient("cid", cache=DictCache())
         assert client.related(999, MediaType.MOVIE) == []
         assert client.related(999, MediaType.MOVIE) == []
         assert search.call_count == 1  # the miss was cached, not re-attempted
@@ -710,7 +698,7 @@ class TestTraktClient:
         # A failure must not poison the cache — the next run should retry, not serve []. (403 isn't
         # retried, so this stays fast: no backoff sleeps.)
         respx.get("https://api.trakt.tv/search/tmdb/550").mock(return_value=httpx.Response(403))
-        cache = _MemoryCache()
+        cache = DictCache()
         with pytest.raises(TraktError):
             TraktClient("cid", cache=cache).related(550, MediaType.MOVIE)
         assert cache.store == {}

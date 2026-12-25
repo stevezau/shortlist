@@ -27,6 +27,7 @@ from shortlist.engine.pipeline import _promote_phase
 from tests.conftest import make_profile, make_watched, plextv_user
 from tests.log_support import captured_messages
 from tests.plex_doubles import placement
+from tests.unit.candidates_support import DictCache
 from tests.unit.pipeline_support import (
     _ranked,
     ctx,  # noqa: F401
@@ -517,17 +518,6 @@ class TestPlacement:
         assert all(slug == "picked" for slug in report.users[0].placement_titles.values())
 
 
-class _DictCache:
-    def __init__(self):
-        self.store: dict[str, str] = {}
-
-    def get(self, key):
-        return self.store.get(key)
-
-    def set(self, key, value, ttl_s):
-        self.store[key] = value
-
-
 class TestLibraryScoping:
     """Only the libraries a row targets are read — an unselected/off-type library is never scanned."""
 
@@ -666,7 +656,7 @@ class TestLibraryIndexCache:
         `library_genre_counts` empty, so genre avoidance silently does nothing for up to the whole
         TTL — or for ever on a library whose signature never moves.
         """
-        cache = _DictCache()
+        cache = DictCache()
         section = MagicMock(key="1", title="Movies")
         pipeline_mod._library_index(self._ctx_with_genres(cache), section)  # dial off
 
@@ -678,7 +668,7 @@ class TestLibraryIndexCache:
         assert ctx_on.plex.build_library_index.call_count == 1, "it should have re-scanned"
 
     def test_a_cached_tally_is_served_without_re_scanning(self):
-        cache = _DictCache()
+        cache = DictCache()
         section = MagicMock(key="1", title="Movies")
         pipeline_mod._library_index(self._ctx_with_genres(cache), section, Counter())
 
@@ -696,7 +686,7 @@ class TestLibraryIndexCache:
         Inferring "no tally" from "empty tally" would make such a section re-scan on every run for
         ever — a complete section walk per run, which is the cost this cache exists to avoid.
         """
-        cache = _DictCache()
+        cache = DictCache()
         section = MagicMock(key="1", title="Movies")
         pipeline_mod._library_index(self._ctx_with_genres(cache, genres={}), section, Counter())
 
@@ -706,7 +696,7 @@ class TestLibraryIndexCache:
         assert ctx_second.plex.build_library_index.call_count == 0, "an empty tally re-scanned for ever"
 
     def test_a_tallied_entry_still_serves_a_run_that_does_not_want_genres(self):
-        cache = _DictCache()
+        cache = DictCache()
         section = MagicMock(key="1", title="Movies")
         pipeline_mod._library_index(self._ctx_with_genres(cache), section, Counter())
 
@@ -715,7 +705,7 @@ class TestLibraryIndexCache:
         assert ctx_second.plex.build_library_index.call_count == 0
 
     def test_unchanged_library_serves_the_cached_index_without_re_scanning(self):
-        ctx = self._ctx(_DictCache())
+        ctx = self._ctx(DictCache())
         section = MagicMock(key="1", title="Movies")
         first = pipeline_mod._library_index(ctx, section)
         second = pipeline_mod._library_index(ctx, section)
@@ -723,7 +713,7 @@ class TestLibraryIndexCache:
         assert ctx.plex.build_library_index.call_count == 1  # second run served from cache
 
     def test_a_changed_signature_re_scans(self):
-        ctx = self._ctx(_DictCache())
+        ctx = self._ctx(DictCache())
         section = MagicMock(key="1", title="Movies")
         pipeline_mod._library_index(ctx, section)
         ctx.plex.section_signature.return_value = "101:200"  # a title was added/removed/edited
@@ -738,7 +728,7 @@ class TestLibraryIndexCache:
         assert ctx.plex.build_library_index.call_count == 2
 
     def test_a_missing_signature_disables_the_cache(self):
-        ctx = self._ctx(_DictCache())
+        ctx = self._ctx(DictCache())
         ctx.plex.section_signature.return_value = None  # neither totalSize nor updatedAt available
         section = MagicMock(key="1", title="Movies")
         pipeline_mod._library_index(ctx, section)

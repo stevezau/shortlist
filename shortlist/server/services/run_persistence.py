@@ -28,9 +28,6 @@ from shortlist.engine.models import SHARED_SLUG_PREFIX, RunReport
 from shortlist.engine.requests import QUEUE_REASON_PREFIXES
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import (
-    Collection,
-    CollectionAudience,
-    CollectionUserOverride,
     Delivery,
     Event,
     PickRow,
@@ -57,7 +54,9 @@ from shortlist.server.services.plex_reachability import log_failure
 from shortlist.server.services.watch_events import (
     RowMembership,
     attribution_floor,
+    delivery_snapshots,
     event_credits,
+    played,
     scan_plays,
     session_progress,
     shared_credits,
@@ -634,18 +633,25 @@ class _CreditInputs:
         return out
 
 
-def _credit_inputs(session: Session) -> _CreditInputs:
+def _credit_inputs(session: Session, *, snapshot_path: bool) -> _CreditInputs:
     """Read the play log once and derive everything the credit passes decide from.
 
     Membership is a question about the PAST — "was this in their row when they pressed play" —
     answered from the play log's exact timestamps against the delivery history in `picks` + `runs`.
 
-    `tmdb_by_rating_key` is a DISTINCT over the largest table in the schema and `scan_plays` walks the
-    whole event log, so each is built once per pass. They stay private to this object: they are how the
-    credits are derived, not something a caller should re-derive its own answer from.
+    The snapshots are read once, the rating-key map covers only what was played, and `scan_plays` walks
+    the whole event log, so each is built once per pass. The last two stay private to this object: they
+    are how the credits are derived, not something a caller should re-derive its own answer from.
+
+    Args:
+        session: Open session.
+        snapshot_path: Whether the caller also credits titles Plex flags watched with no play behind
+            them. That asks about people with no play, so membership then holds everyone.
     """
-    membership = RowMembership(session)
-    tmdb_of = tmdb_by_rating_key(session)
+    accounts, rating_keys = played(session)
+    snapshots = delivery_snapshots(session)
+    membership = RowMembership(session, snapshots, accounts=None if snapshot_path else accounts)
+    tmdb_of = tmdb_by_rating_key(session, rating_keys, snapshots)
     scan = scan_plays(session, tmdb_of)
     return _CreditInputs(
         membership=membership,
@@ -685,7 +691,7 @@ def reconcile_from_events(sessions: sessionmaker[Session]) -> int:
     """
     changed = 0
     with sessions() as session:
-        inputs = _credit_inputs(session)
+        inputs = _credit_inputs(session, snapshot_path=False)
         # Before `inputs.progress` is read, so the lazy field is never computed on the path that
         # returns here — which is most stops, since most plays are not of anything we recommended.
         if not inputs.credits and not inputs.shared:
@@ -775,7 +781,7 @@ def reconcile_watched(
         # The same world the cheap pass sees — see `_credit_inputs`. `live_picks` below is the old
         # snapshot path, kept only for the watches that produced no event (a title Plex marked watched
         # with no play recorded) and therefore still have to be asked about as of now.
-        inputs = _credit_inputs(session)
+        inputs = _credit_inputs(session, snapshot_path=True)
         membership, credits, shared, progress, observed = (
             inputs.membership,
             inputs.credits,
@@ -796,7 +802,7 @@ def reconcile_watched(
             if user is None:
                 continue
             # Only when this pass actually READ their history: a scoped run (see
-            # `WatchSync.has_a_row_in_scope`) leaves every out-of-scope profile empty, and writing that
+            # `builds_anything_for`) leaves every out-of-scope profile empty, and writing that
             # would show "0 titles watched" for most people. An empty history with no prior value still
             # writes 0, which is the truth for someone who has none.
             if profile.history or "history_depth" not in (user.prefs or {}):
@@ -932,6 +938,8 @@ def persist_report(sessions: sessionmaker[Session], run_id: int, report, *, stat
         # them into `ok` made a run where every single person was skipped report "3 succeeded ·
         # all succeeded" above three rows badged "Skipped".
         ok = errors = skipped = 0
+        # A shared row is nobody, so it is counted apart from the three counters of people.
+        shared = dict.fromkeys(("ok", "error", "skipped"), 0)
         for user_report in report.users:
             user = users_by_slug.get(user_report.slug)
             if user is None:
@@ -941,10 +949,7 @@ def persist_report(sessions: sessionmaker[Session], run_id: int, report, *, stat
                 # (plex-safety rule 10), and a failed shared row produced an errored run with
                 # nothing to show for it.
                 if user_report.slug.startswith(f"{SHARED_SLUG_PREFIX}_"):
-                    if user_report.status == "error":
-                        errors += 1
-                    elif user_report.status == "skipped":
-                        skipped += 1
+                    shared[user_report.status if user_report.status in shared else "ok"] += 1
                     # The event is the AUDIT record (rule 10) and stays. The row beside it is the
                     # queryable one: the event carries status and diff titles, but not the trace,
                     # breakdown, token spend or picks, so "why did this row pick that" had no answer.
@@ -970,7 +975,7 @@ def persist_report(sessions: sessionmaker[Session], run_id: int, report, *, stat
         _emit_request_events(session, run_id, report, waiting=requests_waiting)
         if report.error:
             _add_event(session, "run", "error", run_id, error=_masked(report.error))
-        _finalize_run(run, report, status, ok, errors, skipped, requests_waiting)
+        _finalize_run(run, report, status, ok, errors, skipped, requests_waiting, shared)
         _emit_restored_restriction_events(session, report)
         session.commit()
     # Retention is applied AFTER this transaction commits, as its own `maintenance.prune` job.
@@ -1238,49 +1243,6 @@ def _pick_dicts(user_report) -> list[dict]:
     ]
 
 
-def _shared_muted(session: Session, slug: str) -> list[int] | None:
-    """The plex account ids that had this shared row switched off at delivery; None = nobody.
-
-    Stored on the run's record as history. Who gets credit for a watch is read from the delivery snapshots
-    (`delivery_snapshots.record_snapshots`), not from this.
-    """
-    collection = session.query(Collection).filter_by(slug=slug).first()
-    if collection is None:
-        return None
-    muted = sorted(
-        account_id
-        for (account_id,) in session.query(User.plex_account_id)
-        .join(CollectionUserOverride, CollectionUserOverride.user_id == User.id)
-        .filter(
-            CollectionUserOverride.collection_id == collection.id,
-            CollectionUserOverride.muted.is_(True),
-        )
-        .all()
-    )
-    return muted or None
-
-
-def _shared_audience(session: Session, slug: str) -> list[int] | None:
-    """The plex account ids that could see this shared row at delivery; None = everyone.
-
-    Stored on the run's record as history. Who gets credit for a watch is read from the delivery snapshots
-    (`delivery_snapshots.record_snapshots`), not from this. Mutes are not subtracted: `_shared_muted` holds them.
-    """
-    collection = session.query(Collection).filter_by(slug=slug).first()
-    if collection is None:
-        return None
-    if collection.audience != "subset":
-        # Public is public. `None` means no allow-list at all.
-        return None
-    return sorted(
-        account_id
-        for (account_id,) in session.query(User.plex_account_id)
-        .join(CollectionAudience, CollectionAudience.user_id == User.id)
-        .filter(CollectionAudience.collection_id == collection.id)
-        .all()
-    )
-
-
 def _persist_shared_row_report(session: Session, run_id: int, user_report, dry_run: bool) -> None:
     """One shared row's `run_shared_rows` record, and its delivery-ledger entries.
 
@@ -1313,8 +1275,6 @@ def _persist_shared_row_report(session: Session, run_id: int, user_report, dry_r
     row.breakdown = breakdown
     row.trace = user_report.trace
     row.picks = _pick_dicts(user_report)
-    row.audience = _shared_audience(session, slug)
-    row.muted = _shared_muted(session, slug)
     # Stamped HERE, as the row is persisted, which is the moment its contents are on Plex. See the
     # column's own comment for why `Run.started_at` is the wrong clock.
     row.delivered_at = datetime.now(UTC)
@@ -1930,6 +1890,7 @@ def _finalize_run(
     errors: int,
     skipped: int = 0,
     requests_waiting: int = 0,
+    shared: dict[str, int] | None = None,
 ) -> None:
     # `report.ok` — not `errors == 0`. A run-level failure (the sweep could not run, so we
     # refused to write) has no per-user error to count, and must never report success.
@@ -1951,6 +1912,9 @@ def _finalize_run(
         "users_error": errors,
         # Built nothing, but nothing went wrong — see RunUser.reason for which case it was.
         "users_skipped": skipped,
+        "shared_ok": (shared or {}).get("ok", 0),
+        "shared_error": (shared or {}).get("error", 0),
+        "shared_skipped": (shared or {}).get("skipped", 0),
         "dry_run": report.dry_run,
         "rows_swept": sum(
             len(titles) for key, titles in report.swept_rows.items() if not key.startswith(FREED_NAME_HELPER_KEY)

@@ -1,7 +1,7 @@
 """Regressions for shortlist/server/api/collections.py: rename previews, safe-mode cleanup, title checks on the
 default row, when a save reads Plex, which poster is served and how theme authoring reports errors."""
 
-# ruff: noqa: F811 -- a test requests the imported `client` fixture by name, which reads as a redefinition
+# ruff: noqa: F811 -- a test requests an imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 import asyncio
@@ -14,8 +14,7 @@ from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import DEFAULT_SLUG, Collection
 from shortlist.server.services import jobs, poster_service, theme_rotation
-from tests.integration.conftest import client  # noqa: F401
-from tests.integration.test_api_collections_ai_row import add_people, ai_row, author, explore  # noqa: F401
+from tests.integration.api_collections_support import add_people, ai_row, author, explore  # noqa: F401
 
 
 def _default(client: TestClient) -> dict:

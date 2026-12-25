@@ -15,7 +15,6 @@ import pytest
 import shortlist.server.services.run_service as run_service_mod
 from shortlist.engine.models import (
     CollectionDiff,
-    EngineConfig,
     FilterSnapshot,
     MediaType,
     Pick,
@@ -35,7 +34,7 @@ from shortlist.server.services.sse import EventBus
 from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import disposing_engine
 from tests.log_support import captured_messages
-from tests.watch_fixtures import personal_delivery
+from tests.watch_fixtures import personal_delivery, watch_context
 
 
 def _fake_ctx() -> SimpleNamespace:
@@ -45,7 +44,7 @@ def _fake_ctx() -> SimpleNamespace:
     `on_user_done`) — a bare SimpleNamespace() silently diverged from the real shape and turned a
     new assignment into an AttributeError swallowed by the run's error handling.
     """
-    return SimpleNamespace(config=EngineConfig(), poster_artist=None)
+    return watch_context(poster_artist=None)
 
 
 @pytest.fixture
@@ -363,6 +362,9 @@ class TestRunExecution:
             "users_ok": 1,
             "users_error": 1,
             "users_skipped": 0,
+            "shared_ok": 0,
+            "shared_error": 0,
+            "shared_skipped": 0,
             "dry_run": False,
             "rows_swept": 0,
             "shares_updated": 0,
@@ -755,8 +757,9 @@ class TestRunExecution:
 
         run = run_to_completion(service, sessions)
 
-        assert run.stats["users_skipped"] == 1
-        assert run.stats["users_ok"] == 0 and run.stats["users_error"] == 0
+        assert run.stats["shared_skipped"] == 1
+        # A shared row is nobody: none of the three counts of people may move for it.
+        assert [run.stats[f"users_{kind}"] for kind in ("ok", "error", "skipped")] == [0, 0, 0]
         with sessions() as session:
             events = session.query(Event).filter_by(scope="run.shared").all()
             assert len(events) == 1, "a shared row's outcome must still be audited"
@@ -776,7 +779,8 @@ class TestRunExecution:
 
         run = run_to_completion(service, sessions)
 
-        assert run.stats["users_error"] == 1  # it used to be 0 — an errored run naming nobody
+        # Counted, so an errored run still names its cause, but as a row and not as a person.
+        assert (run.status, run.stats["shared_error"], run.stats["users_error"]) == ("error", 1, 0)
         with sessions() as session:
             event = session.query(Event).filter_by(scope="run.shared").one()
             assert event.level == "error"
@@ -1364,12 +1368,9 @@ class TestTheWatchSyncSaysItsUnmatchedWatchedSummaryOnce:
             order.append(f"read {profile.slug}")
             return []
 
-        ctx = SimpleNamespace(
-            plex=SimpleNamespace(sections=lambda: [SimpleNamespace(key="1", type="movie", title="Movies")]),
-            history_source=SimpleNamespace(
-                fetch=read, fetch_section=read, log_unmatched_summary=lambda: order.append("summary")
-            ),
-            config=SimpleNamespace(),
+        ctx = watch_context(
+            SimpleNamespace(sections=lambda: [SimpleNamespace(key="1", type="movie", title="Movies")]),
+            SimpleNamespace(fetch=read, fetch_section=read, log_unmatched_summary=lambda: order.append("summary")),
         )
         monkeypatch.setattr(service, "build_context", lambda **k: ctx)
         profiles = [

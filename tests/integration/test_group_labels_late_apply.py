@@ -10,7 +10,7 @@ from __future__ import annotations
 from shortlist.engine import group_labels
 from shortlist.engine.privacy import row_groups_of
 from tests.fakes.fake_plex import FakeUser
-from tests.integration import test_group_labels_trim as trim
+from tests.integration import group_labels_support as trim
 from tests.log_support import captured_messages
 
 LAG_S = 8.0

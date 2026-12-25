@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 import pytest
@@ -24,10 +23,13 @@ from shortlist.engine.models import (
     UserProfile,
     UserRunReport,
 )
-from shortlist.engine.requests_row import RequestedTitle, RequestLedger
 from tests.conftest import fake_media_item, make_profile, plextv_user
 from tests.log_support import captured_messages
-from tests.unit.pipeline_support import ctx  # noqa: F401
+from tests.unit.pipeline_support import (
+    _ledger,
+    _requests_spec,
+    ctx,  # noqa: F401
+)
 
 
 def _run_one(ctx: EngineContext, mock_plextv, profile) -> UserRunReport:
@@ -35,32 +37,6 @@ def _run_one(ctx: EngineContext, mock_plextv, profile) -> UserRunReport:
     mock_plextv.users = [plextv_user(profile.plex_account_id, profile.username)]
     report = pipeline_mod.run(ctx, [profile])
     return report.users[0]
-
-
-def _requests_spec(slug: str = "asked", **kw) -> RowSpec:
-    return RowSpec(slug=slug, name_template="{library_name} you asked for", size=5, requests_row=True, **kw)
-
-
-def _ledger(
-    *tmdb_ids: int, complete: bool = True, person: int = 100, media_type: MediaType = MediaType.MOVIE
-) -> RequestLedger:
-    at = datetime(2026, 9, 27, tzinfo=UTC)
-    return RequestLedger(
-        titles=[
-            RequestedTitle(
-                tmdb_id=t,
-                media_type=media_type,
-                plex_account_id=person,
-                requested_at=at,
-                landed_at=at,
-                on_disk=True,
-                seasons_landed=True,
-                found_in=("overseerr",),
-            )
-            for t in tmdb_ids
-        ],
-        complete=complete,
-    )
 
 
 def _by_username_row() -> RowSpec:

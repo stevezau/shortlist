@@ -146,6 +146,10 @@ class TestTheShowReadSeesWhatUnwatchedZeroHides:
         state.leaf(1, episodes[1])[0] = 1
         state.leaf(1, episodes[6])[0] = 1
         state.watch_episodes(1, SHOW_KEY, 2)
+        # Episode 2 was watched after episode 7, so neither the order they were added in nor the last one walked
+        # gives the newest watch.
+        state.leaf_watched_at[(1, episodes[1])] = 1_700_200_000
+        state.leaf_watched_at[(1, episodes[6])] = 1_700_100_000
         section = state.section_of(SHOW_KEY)
 
         state.undated_in_show_read.add(SHOW_KEY)
@@ -153,8 +157,7 @@ class TestTheShowReadSeesWhatUnwatchedZeroHides:
 
         found = {i.rating_key: i for i in read.items}[SHOW_KEY]
         assert found.watched_at.year > 1970, "the show kept the epoch — the episode date repair did not run"
-        newest = max(state.section_of(SHOW_KEY).items[key].added_at for key in (episodes[1], episodes[6]))
-        assert int(found.watched_at.timestamp()) == newest
+        assert int(found.watched_at.timestamp()) == 1_700_200_000
 
 
 class TestTheLeafReadsOverRealHttp:

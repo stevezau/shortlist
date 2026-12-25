@@ -46,7 +46,7 @@ def test_it_publishes_at_its_own_url_not_over_llms_txt() -> None:
 
 
 def test_no_unrendered_liquid_reaches_the_reader(built: str) -> None:
-    """An agent reading `{{ site.docker_image }}` gets a worse answer than one reading nothing."""
+    """An agent reading `{{ site.stable_version }}` gets a worse answer than one reading nothing."""
     leaked = re.findall(r"\{\{.*?\}\}|\{%.*?%\}", built, re.DOTALL)
     assert not leaked, f"unrendered Liquid in llms-full.txt: {leaked[:3]}"
 

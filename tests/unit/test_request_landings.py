@@ -495,7 +495,7 @@ class TestTick:
     def test_a_request_from_someone_no_run_would_build_starts_nothing(self, sessions, seerr):
         """Paused, a parental profile, or pause all: the run would name nobody, so nothing ever settles it.
 
-        Before, each poll started an empty run once an hour for a day (release review, 2026-12-02).
+        A poll that started one anyway would start an empty run every hour.
         """
         _, ids = seed(sessions, people=2)
         seerr.completed = [request(1, 1), request(2, 2)]

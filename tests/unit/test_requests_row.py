@@ -4,7 +4,6 @@ import json
 import threading
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import ClassVar
 from unittest.mock import MagicMock
 
@@ -41,13 +40,11 @@ from shortlist.engine.requests_row import (
 from tests.conftest import MemorySnapshotStore, fake_media_item, make_profile, make_watched, plextv_user
 from tests.log_support import captured_logs
 from tests.unit.ledger_rows_support import ledger_person, ledger_policy, library_section
+from tests.unit.requests_row_support import ARR, FIX, RADARR, _radarr
 
-FIX = Path(__file__).resolve().parents[1] / "fixtures"
 REQS = json.loads((FIX / "overseerr_requests_page.json").read_text())
-RADARR = json.loads((FIX / "radarr_request_tags.json").read_text())
 SONARR = json.loads((FIX / "sonarr_request_tags.json").read_text())
 SEERR = SeerrTarget(url="http://seerr", api_key="k")
-ARR = ArrTarget(url="http://arr", api_key="k", quality_profile_id=0, root_folder="", tag="shortlist")
 
 
 def _people() -> list[UserProfile]:
@@ -68,14 +65,6 @@ def _seerr(requests=None, users=None, media=None, identities=None) -> MagicMock:
     )
     c.arr_settings.return_value = {"radarr": [{"name": "r", "is4k": False, "tagRequests": True}], "sonarr": []}
     c.media_dates.return_value = media or {}
-    return c
-
-
-def _radarr(items=None, tags=None) -> MagicMock:
-    c = MagicMock()
-    c.app_name = "Radarr"
-    c.tags.return_value = {t["id"]: t["label"] for t in (tags or RADARR["tags"])}
-    c.movies.return_value = RADARR["tagged_items"] if items is None else items
     return c
 
 

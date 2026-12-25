@@ -17,8 +17,8 @@ from dataclasses import replace
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine.models import MediaType, Pick
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
-from tests.integration.test_row_templates_are_real import _movies, _picks_by_row, _shows, _spec
-from tests.integration.test_row_templates_are_real import engine_ctx as engine_ctx  # re-exported: a fixture
+from tests.integration.row_templates_support import _movies, _picks_by_row, _shows, _spec
+from tests.integration.row_templates_support import engine_ctx as engine_ctx
 
 FRESH = (10, 20, 30, 40, 50, 60)
 
@@ -183,7 +183,7 @@ class TestRecentlyFinished:
         assert 901 not in delivered and 902 not in delivered, delivered
         assert {903, 904} <= set(delivered)
 
-    def test_the_default_is_thirty_days(self, engine_ctx, mock_plextv):
+    def test_the_default_is_thirty_days(self):
         assert _row().rewatch_cooldown_days == 30
 
     def test_zero_lets_anything_finished_back_in(self, engine_ctx, mock_plextv):
