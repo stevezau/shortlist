@@ -26,9 +26,11 @@ from shortlist.engine.web_guidance import INSTRUCTION_MODES
 from shortlist.server.api.offload import off_loop
 from shortlist.server.api.themes import PAUSED, PREVIEW_MAX_DETAILS
 from shortlist.server.assistant.row_effects import (
+    poster_reset_step,
     privacy_sync_step,
     queue_convergence_in_session,
     reconcile_step,
+    row_rename_step,
     schedule_rebuild_step,
 )
 from shortlist.server.auth import require_owner
@@ -384,6 +386,22 @@ def _require_collection(session, collection_id: int) -> Collection:
     if collection is None:
         raise HTTPException(status_code=404, detail="collection not found")
     return collection
+
+
+async def _take_writer_lock(state) -> asyncio.Lock | None:
+    """The one-writer lock the job worker and every run take, or None while one of them keeps it.
+
+    Every route here that writes to Plex itself holds it. A RUN holds it for many minutes, so that is not
+    waited for; a writer JOB takes seconds, so that is.
+    """
+    if state.run_service.is_running():
+        return None
+    writer = jobs.plex_writer_lock()
+    try:
+        await asyncio.wait_for(writer.acquire(), timeout=jobs.WRITER_LOCK_WAIT_S)
+    except TimeoutError:
+        return None
+    return writer
 
 
 def _moves_libraries(collection: Collection, body: CollectionIn, sent: set[str]) -> bool:
@@ -887,54 +905,105 @@ class RenameRequest(BaseModel):
     dry_run: bool = False
 
 
+def _save_rename(session, secrets, collection: Collection, body: RenameRequest) -> str:
+    """Check and save a name sent to /rename, and return the template the row's collections should wear.
+
+    The caller commits. A name in the body is saved here for standalone use without the dialog's PATCH, which
+    has already saved the same one. A dry run only previews it.
+    """
+    is_default = collection.slug == DEFAULT_SLUG
+    new_template = body.name_template.strip()
+    if not new_template:
+        if is_default:
+            return SettingsStore(session).get("row.name_template") or collection.name_template or collection.name
+        return collection.name_template or collection.name
+    # /rename retitles the collections on Plex and works without a PATCH first, so it runs the same title checks,
+    # BEFORE either write: a refusal renames nothing here or on Plex.
+    reject_season_name_without_seasons(
+        new_template,
+        [] if is_default else list(collection.seasons or []),
+        row_has_theme=collection.theme_id is not None,
+    )
+    reject_duplicate_name(
+        session,
+        secrets,
+        new_template,
+        exclude_slug=collection.slug,
+        build=collection.build,
+        media=collection.media,
+        library_keys=collection.library_keys or [],
+        theme=reconcile.theme_of(session, collection),
+    )
+    # An explore row also wears each person's own theme, which the check above never sees.
+    if not is_default:
+        reject_new_person_title_clash(
+            session,
+            secrets,
+            collection,
+            CollectionIn(name=collection.name, name_template=new_template),
+            {"name_template"},
+            media=collection.media,
+            library_keys=collection.library_keys or [],
+            theme=reconcile.theme_of(session, collection),
+        )
+    if not body.dry_run:
+        # The DEFAULT row's title IS the global setting, and its own column must stay empty, as in PATCH.
+        if is_default:
+            SettingsStore(session).set("row.name_template", new_template)
+        else:
+            collection.name_template = new_template
+    return new_template
+
+
 @router.post("/{collection_id}/rename")
 async def rename_collection_stream(
     collection_id: int, body: RenameRequest, request: Request, auth: Annotated[dict, Depends(require_owner)]
 ) -> StreamingResponse:
     """Rename this row's collections on Plex, streaming SSE events as each user's collection is
-    renamed. Returns a text/event-stream: one 'rename' event per user, then a 'done' event."""
-    with request.app.state.sessions() as session:
-        collection = _require_collection(session, collection_id)
-        slug = collection.slug
-        build = collection.build
-        # A template in the body is saved here, for standalone use without the dialog's PATCH (which has
-        # already saved the same one). A dry run only previews it.
-        new_template = body.name_template.strip()
-        if new_template:
-            # This endpoint retitles the collections on Plex and works without a PATCH first, so it runs the
-            # same title checks, BEFORE either write: a refusal renames nothing here or on Plex.
-            reject_season_name_without_seasons(
-                new_template,
-                [] if slug == DEFAULT_SLUG else list(collection.seasons or []),
-                row_has_theme=collection.theme_id is not None,
-            )
-            reject_duplicate_name(
-                session,
-                request.app.state.secrets,
-                new_template,
-                exclude_slug=slug,
-                build=build,
-                media=collection.media,
-                library_keys=collection.library_keys or [],
-                theme=reconcile.theme_of(session, collection),
-            )
-            # The DEFAULT row's title IS the global setting, and its own column must stay empty, as in PATCH.
-            if not body.dry_run:
-                if slug == DEFAULT_SLUG:
-                    SettingsStore(session).set("row.name_template", new_template)
-                else:
-                    collection.name_template = new_template
-                session.commit()
-        else:
-            # No template in the body — read the current one from the DB (already saved by PATCH).
-            new_template = collection.name_template or collection.name
-            if slug == DEFAULT_SLUG:
-                new_template = SettingsStore(session).get("row.name_template") or new_template
+    renamed. Returns a text/event-stream: one 'rename' event per user, then a 'done' event.
+
+    While a run or a writer job is changing Plex, the rename is queued to follow it instead, and the stream
+    is one event whose `error` says so.
+    """
+    state = request.app.state
+    writer = None
+    queued = False
+    # A preview, and anything in safe mode, writes nothing to Plex.
+    if not (body.dry_run or force_dry_run()):
+        writer = await _take_writer_lock(state)
+        queued = writer is None
+    try:
+        with state.sessions() as session:
+            collection = _require_collection(session, collection_id)
+            slug = collection.slug
+            build = collection.build
+            new_template = _save_rename(session, state.secrets, collection, body)
+            if queued:
+                step = row_rename_step(
+                    slug,
+                    new_template=new_template,
+                    old_template=body.old_template.strip(),
+                    scope="collection.rename",
+                )
+                queue_convergence_in_session(session, [step], domain="rows", effect_key=f"row-{collection_id}-rename")
+            session.commit()
+    except BaseException:
+        if writer is not None:
+            writer.release()
+        raise
+
+    if queued:
+        jobs.drain_in_background(state, f"row '{slug}' was renamed")
+        busy = (
+            "The new name is saved. Shortlist is busy changing Plex, so the rename is queued and runs when "
+            "that work finishes."
+        )
+        return _event_stream(iter([f"data: {json.dumps({'error': busy})}\n\n"]))
 
     old_template = body.old_template.strip() or None
-    state = request.app.state
     q: Queue = Queue()
     actor = actor_of(auth, request)
+    loop = asyncio.get_running_loop()
 
     def _run():
         renames: list[dict] = []
@@ -952,6 +1021,7 @@ async def rename_collection_stream(
                 # found nothing and reported success.
                 build=build,
                 dry_run=body.dry_run,
+                holds_writer_lock=writer is not None,
             ):
                 if event.get("error"):
                     failures.append(f"{event.get('user', '?')}: {event['error']}")
@@ -983,9 +1053,11 @@ async def rename_collection_stream(
                 )
             except Exception as audit_error:
                 logger.warning("rename audit not written: {}", redact(str(audit_error)))
+            # Held until the last write, however early the browser disconnects.
+            if writer is not None:
+                loop.call_soon_threadsafe(writer.release)
             q.put(None)  # sentinel
 
-    loop = asyncio.get_running_loop()
     loop.run_in_executor(None, _run)
 
     async def generate():
@@ -1000,10 +1072,12 @@ async def rename_collection_stream(
                 break
             yield f"data: {json.dumps(event)}\n\n"
 
+    return _event_stream(generate())
+
+
+def _event_stream(events) -> StreamingResponse:
     return StreamingResponse(
-        generate(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        events, media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
     )
 
 
@@ -1026,25 +1100,17 @@ async def cleanup_collection(collection_id: int, body: CleanupRequest, request: 
         collection = _require_collection(session, collection_id)
         slug, build, name = collection.slug, collection.build, collection.name
 
-    # A real cleanup is a Plex writer, so it takes the one-writer lock the job worker and every run take.
-    # Without it, a cleanup overlapping a run that delivers this row could forget the ledger key the run had
-    # just written, leaving that row's plays uncredited until a later delivery found it by label again.
-    # Same policy as uninstall: 409 for a RUN, which holds the lock for many minutes; a bounded wait for a
-    # writer JOB, which is seconds. A preview writes nothing and never takes it.
-    writer = None if body.dry_run else jobs.plex_writer_lock()
-    if writer is not None:
-        if state.run_service.is_running():
-            raise HTTPException(
-                status_code=409,
-                detail="A run is updating Plex right now, so nothing was removed. Try again once it finishes.",
-            )
-        try:
-            await asyncio.wait_for(writer.acquire(), timeout=jobs.WRITER_LOCK_WAIT_S)
-        except TimeoutError:
-            raise HTTPException(
-                status_code=409,
-                detail="Shortlist is busy making other changes on Plex, so nothing was removed. Try again in a minute.",
-            ) from None
+    # Without the lock, a cleanup overlapping a run that delivers this row could forget the ledger key the run
+    # had just written, leaving that row's plays uncredited until a later delivery found it by label again.
+    # A preview writes nothing and never takes it.
+    writer = None if body.dry_run else await _take_writer_lock(state)
+    if writer is None and not body.dry_run:
+        raise HTTPException(
+            status_code=409,
+            detail="A run is updating Plex right now, so nothing was removed. Try again once it finishes."
+            if state.run_service.is_running()
+            else "Shortlist is busy making other changes on Plex, so nothing was removed. Try again in a minute.",
+        )
     try:
         removed, error = await reconcile.run_reconcile(
             state, slug=slug, build=build, dry_run=body.dry_run, scope="collection.cleanup"
@@ -1419,11 +1485,13 @@ async def delete_poster_image(collection_id: int, request: Request) -> None:
         had_custom = bool((collection.poster or {}).get("mode"))
         poster_service.clear_assets(session, collection_id)
         collection.poster = {**(collection.poster or {}), "mode": ""}
+        # Queued like the same revert from the row editor, so it takes its turn behind a run or writer job.
+        if had_custom:
+            step = poster_reset_step(slug, build=build, scope="collection.poster")
+            queue_convergence_in_session(session, [step], domain="rows", effect_key=f"row-{collection_id}-poster")
         session.commit()
     if had_custom:
-        # Cosmetic and privacy-neutral (the hiding label and promotion are untouched), so gate-exempt.
-        # Best-effort + audited, exactly like the same revert from the row editor.
-        await reconcile.run_poster_reset(state, slug=slug, build=build, scope="collection.poster")
+        await jobs.drain_now(state, f"the poster of row '{slug}' was removed")
 
 
 class RowLibraryEffectiveness(PassthroughModel):
