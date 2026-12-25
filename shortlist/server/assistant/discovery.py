@@ -60,6 +60,15 @@ def restrict_to_ids(query, column, allowed: frozenset, future: bool):
 _REFERENCE_REDACTION = "Referenced row or library is outside this connection's scope."
 
 
+def _row_selection(row: Collection) -> ResourceSelection:
+    """What reading a row needs in scope. A row with no `library_keys` builds in every library."""
+    return ResourceSelection(
+        row_ids=frozenset({row.id}),
+        library_keys=frozenset(row.library_keys or []),
+        dynamic_libraries=not row.library_keys,
+    )
+
+
 def _references_are_permitted(session, principal: GrantContext, slugs: set[str], library_keys: set[str]) -> bool:
     """Return whether a cross-row configuration can be disclosed intact.
 
@@ -86,11 +95,7 @@ def _references_are_permitted(session, principal: GrantContext, slugs: set[str],
             require_authorized(
                 principal,
                 [],
-                ResourceSelection(
-                    row_ids=frozenset({row.id}),
-                    library_keys=frozenset(row.library_keys or []),
-                    dynamic_libraries=not bool(row.library_keys),
-                ),
+                _row_selection(row),
             )
         except AuthorizationDenied:
             return False
@@ -360,15 +365,7 @@ class DiscoveryService:
             row = session.get(Collection, row_id)
             if row is None:
                 raise ValueError("row not found")
-            require_authorized(
-                principal,
-                [Capability.PEOPLE_READ],
-                ResourceSelection(
-                    row_ids=frozenset({row_id}),
-                    library_keys=frozenset(row.library_keys or []),
-                    dynamic_libraries=not bool(row.library_keys),
-                ),
-            )
+            require_authorized(principal, [Capability.PEOPLE_READ], _row_selection(row))
             view = read_person_row_override_in_session(session, person_id, row_id, secrets=self.state.secrets)
             if row.theme_id is not None and row.theme_mode == "explore":
                 try:
@@ -450,11 +447,7 @@ class DiscoveryService:
             editable = {name for template in get_template_catalog() for name in template.editable_fields}
             fields = {name: getattr(row, name) for name in editable if hasattr(row, name)}
             audience = list(audience_ids(session, row))
-            require_authorized(
-                principal,
-                [],
-                ResourceSelection(library_keys=frozenset(row.library_keys or [])),
-            )
+            require_authorized(principal, [], _row_selection(row))
             fields["ai_paused"] = bool(row.ai_paused)
             fields["ai_instructions"] = ai_instructions_view(row.prompt)
             redacted_fields: dict[str, str] = {}
