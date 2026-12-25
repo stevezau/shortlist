@@ -14,6 +14,7 @@ from typing import Protocol, runtime_checkable
 from sqlalchemy import event, func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation, AssistantOperationKey
 from shortlist.server.assistant.policy import (
     AccessRequirements,
@@ -157,7 +158,7 @@ class OperationStager(Protocol):
 
 
 def _utc(value: datetime) -> datetime:
-    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+    return as_utc(value).astimezone(UTC)
 
 
 def _canonical(value: object) -> str:

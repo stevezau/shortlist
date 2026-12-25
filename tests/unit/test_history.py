@@ -19,13 +19,13 @@ from shortlist.engine.clients.plex_pms import PlexClient, WatchedRead
 from shortlist.engine.history import (
     NoWatchToken,
     ShareTokenWatchSource,
-    as_utc,
     derive_seeds,
     disliked_seed_keys,
     distinct_recent,
     ratings_are_trustworthy,
 )
 from shortlist.engine.models import MediaType, UserType
+from shortlist.engine.timestamps import as_utc
 from tests.conftest import NOW, make_profile, make_watched
 
 
@@ -68,7 +68,7 @@ class TestShareTokenWatchSource:
         """The owner isn't shared to their own server, so they aren't in shared_servers — read their
         own watched state with the admin token, and don't waste a roster call to discover that."""
         source = self._source(mock_plex, mock_plextv)
-        source.fetch(make_profile(username="steve", user_type=UserType.OWNER, account_id=1), min_completion=0.7)
+        source.fetch(make_profile(username="steve", user_type=UserType.OWNER, account_id=1))
 
         tokens_used = {call.args[2] for call in mock_plex.watched_titles.call_args_list}
         assert tokens_used == {"OWNER-TOK"}
@@ -78,7 +78,7 @@ class TestShareTokenWatchSource:
         source = self._source(mock_plex, mock_plextv)
         mock_plextv.shared_server_tokens.return_value = {100: "SARAH-TOK", 200: "OTHER-TOK"}
 
-        source.fetch(make_profile(username="sarah", user_type=UserType.SHARED, account_id=100), min_completion=0.7)
+        source.fetch(make_profile(username="sarah", user_type=UserType.SHARED, account_id=100))
 
         tokens_used = {call.args[2] for call in mock_plex.watched_titles.call_args_list}
         assert tokens_used == {"SARAH-TOK"}  # never the owner's, never another user's
@@ -89,8 +89,8 @@ class TestShareTokenWatchSource:
         source = self._source(mock_plex, mock_plextv)
         mock_plextv.shared_server_tokens.return_value = {100: "A", 200: "B"}
 
-        source.fetch(make_profile(username="a", account_id=100), min_completion=0.7)
-        source.fetch(make_profile(username="b", account_id=200), min_completion=0.7)
+        source.fetch(make_profile(username="a", account_id=100))
+        source.fetch(make_profile(username="b", account_id=200))
 
         mock_plextv.shared_server_tokens.assert_called_once()
 
@@ -101,7 +101,7 @@ class TestShareTokenWatchSource:
         mock_plextv.shared_server_tokens.return_value = {}  # not shared to it directly
         mock_plextv.home_user_server_token.return_value = "KID-TOK"
 
-        source.fetch(make_profile(username="kid", user_type=UserType.MANAGED, account_id=200), min_completion=0.7)
+        source.fetch(make_profile(username="kid", user_type=UserType.MANAGED, account_id=200))
 
         mock_plextv.home_user_server_token.assert_called_once_with(200)
         tokens_used = {call.args[2] for call in mock_plex.watched_titles.call_args_list}
@@ -114,9 +114,7 @@ class TestShareTokenWatchSource:
         mock_plextv.shared_server_tokens.return_value = {}
         mock_plextv.home_user_server_token.side_effect = PermissionError("PIN-protected")
 
-        result = source.fetch(
-            make_profile(username="pin", user_type=UserType.MANAGED, account_id=200), min_completion=0.7
-        )
+        result = source.fetch(make_profile(username="pin", user_type=UserType.MANAGED, account_id=200))
 
         assert result == []
         mock_plex.watched_titles.assert_not_called()
@@ -136,7 +134,7 @@ class TestShareTokenWatchSource:
         assert warned == ["pin: no server token available (PermissionError)"] * 2
 
         with _warnings() as warned:
-            source.fetch(profile, min_completion=0.7)
+            source.fetch(profile)
         assert warned == [
             "pin: no server token available (PermissionError)",
             "pin: treating them as having watched nothing",
@@ -158,7 +156,7 @@ class TestShareTokenWatchSource:
         mock_plex.watched_titles.assert_not_called()
 
     def test_the_owner_still_reads_with_the_admin_token_rather_than_raising(self, mock_plex, mock_plextv):
-        """The OWNER row of the matrix is NOT vacuous here: `_token_for` returns the admin token
+        """The OWNER row of the matrix is NOT vacuous here: `server_token_for` returns the admin token
         without consulting the roster, so it takes a different path to the raise above and must keep
         reading normally. (SHARED-with-a-roster-miss collapses onto the MANAGED row — both fall
         through to the same switch-and-exchange and the same `token is None`.)"""
@@ -178,7 +176,7 @@ class TestShareTokenWatchSource:
             else _read(make_watched("Suits", media_type=MediaType.SHOW))
         )
 
-        items = source.fetch(make_profile(account_id=100), min_completion=0.7)
+        items = source.fetch(make_profile(account_id=100))
 
         # Movie library read as type=movie, show library as type=show, results merged.
         by_key = {call.args[0]: call.args[1] for call in mock_plex.watched_titles.call_args_list}
@@ -204,7 +202,7 @@ class TestShareTokenWatchSource:
 
         mock_plex.watched_titles.side_effect = read
         with _warnings() as warned:
-            items = source.fetch(make_profile(account_id=100), min_completion=0.7)
+            items = source.fetch(make_profile(account_id=100))
 
         assert [i.title for i in items] == ["Suits"]
         assert [w for w in warned if "watched read failed" in w] == [
@@ -229,7 +227,7 @@ class TestShareTokenWatchSource:
 
         mock_plex.watched_titles.side_effect = read
         with _warnings() as warned:
-            items = source.fetch(make_profile(account_id=100), min_completion=0.7)
+            items = source.fetch(make_profile(account_id=100))
 
         assert [i.title for i in items] == ["Dune"]
         failures = [w for w in warned if "watched read failed" in w]
@@ -268,9 +266,9 @@ class TestTheUnmatchedWatchedSummary:
             mock_plex, mock_plextv, {(100, "2"): {"501", "502"}, (200, "2"): {"501"}, (100, "12"): {"901"}}
         )
         sarah = make_profile(username="sarah", account_id=100)
-        source.fetch(sarah, min_completion=0.7)  # the engine's direct read
+        source.fetch(sarah)  # the engine's direct read
         source.fetch_section(make_profile(username="mike", account_id=200), _section("2", "show"), MediaType.SHOW)
-        source.fetch(make_profile(username="ann", account_id=300), min_completion=0.7)  # a healthy account
+        source.fetch(make_profile(username="ann", account_id=300))  # a healthy account
 
         assert self._summary(source) == [
             "watched read: section 2 — 2 distinct watched title(s) carry no tmdb:// guid, so they are missing "
@@ -283,7 +281,7 @@ class TestTheUnmatchedWatchedSummary:
         source = self._source(mock_plex, mock_plextv, {(100, "2"): {"501"}})
         assert self._summary(source) == [], "no read yet, nothing to report"
 
-        source.fetch(make_profile(username="sarah", account_id=100), min_completion=0.7)
+        source.fetch(make_profile(username="sarah", account_id=100))
 
         assert len(self._summary(source)) == 1
         assert self._summary(source) == [], "the same drops were reported twice"
@@ -450,14 +448,9 @@ class TestDeriveSeeds:
         assert led_by[:3] == led_by[3:], "the cycle repeats with the window's period, so nothing is skipped"
 
     def test_cycling_keeps_moving_for_someone_who_watches_every_night(self):
-        """The regression that made cycling WORSE than leaving it off, for the people most likely to
-        turn it on.
-
-        Stepping over the RECENCY order cancels against their history: that list's head shifts by one
-        each time they finish something, and the offset advances by one a night, so the same seed led
-        for `window` nights running while their newer watches never led at all — C, C, C, F, F, F for
-        a person whose newest watch went D, E, F, G, H. Indistinguishable from the stuck row of issue
-        #57, which is what this feature was built to relieve.
+        """Stepping over the recency order would cancel against their history: that list's head shifts by
+        one each time they finish something, and the offset advances by one a night, so the same seed
+        would lead for `window` nights running while their newer watches never led at all.
         """
         titles = [f"Movie {i}" for i in range(8)]
         ids = {t: i + 1 for i, t in enumerate(titles)}
@@ -475,8 +468,8 @@ class TestDeriveSeeds:
 
     def test_cycling_a_movies_and_tv_row_follows_the_more_recent_type(self):
         """A one-seed `media=both` row keeps only the strongest lead, so the two media types' leads
-        have to compete on recency. Listing movies first unconditionally made a TV watcher's row
-        announce a film from a month ago the moment they turned cycling on."""
+        have to compete on recency: listing movies first would make a TV watcher's row announce a film
+        from a month ago."""
         history = [make_watched(f"Show {i}", days_ago=i, media_type=MediaType.SHOW) for i in range(3)]
         history += [make_watched(f"Film {i}", days_ago=30 + i, media_type=MediaType.MOVIE) for i in range(3)]
         ids = {f"Show {i}": 10 + i for i in range(3)} | {f"Film {i}": 50 + i for i in range(3)}

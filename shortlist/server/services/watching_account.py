@@ -43,6 +43,7 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.delivery import section_kind
 from shortlist.engine.models import MediaType, UserType
+from shortlist.engine.timestamps import as_utc
 from shortlist.engine.watch_replica import (
     ItemState,
     OpKind,
@@ -53,7 +54,6 @@ from shortlist.engine.watch_replica import (
 )
 from shortlist.server.db.models import User, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.delivery_snapshots import utc
 
 #: How many titles the dry run names before it stops listing. A removal list is for a human to sanity
 #: check, and nobody reads eleven thousand lines — but a bare count is not something anyone can check
@@ -675,15 +675,15 @@ def stamp_true_dates(session: Session, user_id: int) -> int:
     for key, viewed_at, created_at in events:
         if key not in wanted:
             continue
-        newest[key] = max(utc(viewed_at), newest.get(key, utc(viewed_at)))
-        copied_at[key] = max(utc(created_at), copied_at.get(key, utc(created_at)))
+        newest[key] = max(as_utc(viewed_at), newest.get(key, as_utc(viewed_at)))
+        copied_at[key] = max(as_utc(created_at), copied_at.get(key, as_utc(created_at)))
     if not newest:
         return 0
 
     stamped = 0
     for row in rows_to_stamp:
         when = newest.get(row.rating_key)
-        if when is None or utc(row.viewed_at) > copied_at[row.rating_key] + _CLOCK_SKEW:
+        if when is None or as_utc(row.viewed_at) > copied_at[row.rating_key] + _CLOCK_SKEW:
             continue
         row.source_viewed_at = when
         stamped += 1
