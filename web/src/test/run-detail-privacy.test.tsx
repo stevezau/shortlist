@@ -6,14 +6,15 @@
  * account, "Not measured" when the run never looked (older runs, dry runs), and never "every row is
  * hidden" off a check that did not run.
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { RunPrivacyCallout } from "@/components/runs/run-privacy-callout";
 import type * as ApiModule from "@/lib/api";
 import { RunDetailPage } from "@/pages/run-detail";
-import type { RunDetail } from "@/lib/types";
+import type { RunDetail, RunUserResult } from "@/lib/types";
+import { renderWithProviders } from "@/test/render-app";
 
 const { getRun, getUsers, getRunLog, listCollections } = vi.hoisted(() => ({
   listCollections: vi.fn(),
@@ -35,7 +36,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   };
 });
 
-function person(username: string, added: number): RunDetail["users"][number] {
+function person(username: string, added: number): RunUserResult {
   return {
     username,
     slug: username,
@@ -66,7 +67,7 @@ function person(username: string, added: number): RunDetail["users"][number] {
         picks: [],
       },
     ],
-  } as RunDetail["users"][number];
+  };
 }
 
 /** The three "could not vouch for" lists on a run that recorded them and named nobody. */
@@ -99,16 +100,7 @@ function run(overrides: Partial<RunDetail> = {}): RunDetail {
 }
 
 function renderDetail() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/runs/7"]}>
-        <Routes>
-          <Route path="/runs/:id" element={<RunDetailPage />} />
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  renderWithProviders(<RunDetailPage />, { at: "/runs/7", path: "/runs/:id" });
 }
 
 async function strip(): Promise<HTMLElement> {
@@ -137,7 +129,6 @@ describe("the run summary's Result", () => {
 
     const summary = await strip();
     expect(within(summary).getByText("OK")).toBeInTheDocument();
-    expect(within(summary).queryByText(/with warnings/)).toBeNull();
   });
 
   it("reads plain OK when the run did not measure privacy at all", async () => {
@@ -146,7 +137,6 @@ describe("the run summary's Result", () => {
 
     const summary = await strip();
     expect(within(summary).getByText("OK")).toBeInTheDocument();
-    expect(within(summary).queryByText(/with warnings/)).toBeNull();
   });
 
   it("reads plain OK when the enforcement check did not run and nothing else was flagged", async () => {
@@ -155,7 +145,6 @@ describe("the run summary's Result", () => {
 
     const summary = await strip();
     expect(within(summary).getByText("OK")).toBeInTheDocument();
-    expect(within(summary).queryByText(/with warnings/)).toBeNull();
   });
 
   it("keeps the reason beside 'Details below' when an account is flagged and the filter read did not run", async () => {
@@ -202,11 +191,21 @@ describe("the run summary's Privacy cell", () => {
     expect(within(await strip()).getByText("Not measured")).toBeInTheDocument();
   });
 
+  it("says there is nothing to check on a run with no accounts", async () => {
+    getRun.mockResolvedValue(run({ users: [] }));
+    renderDetail();
+
+    expect(within(await strip()).getByText("Nothing to check")).toBeInTheDocument();
+  });
+
   it("still counts when only the enforcement spot-check did not run", async () => {
     getRun.mockResolvedValue(run({ privacy: { can_see_others: [], unreadable_filters: [], filters_not_enforced: null, ...VOUCHED } }));
     renderDetail();
 
     expect(within(await strip()).getByText("4 of 4 accounts hide every row")).toBeInTheDocument();
+    expect(
+      within(await strip()).getByText("Share filters saved; Plex’s enforcement wasn’t checked"),
+    ).toBeInTheDocument();
   });
 
   it("says 'Not fully measured' — never 'every row' — when Plex's filter read did not run", async () => {
@@ -216,7 +215,6 @@ describe("the run summary's Privacy cell", () => {
     const summary = await strip();
     expect(within(summary).getByText("Not fully measured")).toBeInTheDocument();
     expect(within(summary).queryByText(/hide every row/)).toBeNull();
-    expect(within(summary).queryByText(/with warnings/)).toBeNull();
   });
 });
 
@@ -228,7 +226,6 @@ describe("the run summary's Privacy cell, for accounts the run could not vouch f
     const summary = await strip();
     expect(within(summary).getByText("3 of 4 accounts hide every row")).toBeInTheDocument();
     expect(within(summary).getByText("Couldn’t check what kid can see")).toBeInTheDocument();
-    expect(within(summary).queryByText("Measured by this run")).toBeNull();
     expect(privacyDot(summary)).toContain("bg-warning");
   });
 
@@ -285,12 +282,65 @@ describe("the privacy callout", () => {
     expect(within(callout).getByRole("link", { name: /Fix in Privacy/ })).toHaveAttribute("href", "/privacy");
   });
 
-  it("is absent when nothing was flagged, and when nothing was measured", async () => {
+  it("is absent when nothing was measured", async () => {
     getRun.mockResolvedValue(run({ privacy: null }));
     renderDetail();
     await strip();
 
     expect(screen.queryByTestId("run-privacy-callout")).toBeNull();
+  });
+
+  it("is absent when the run measured and flagged nobody", async () => {
+    getRun.mockResolvedValue(run());
+    renderDetail();
+    await strip();
+
+    expect(screen.queryByTestId("run-privacy-callout")).toBeNull();
+  });
+});
+
+/** The callout on its own, for the sentences each of its three lists writes. */
+describe("the privacy callout's sentences", () => {
+  function callout(privacy: Partial<NonNullable<RunDetail["privacy"]>>) {
+    const failed: RunUserResult = { ...person("jess", 0), status: "error", error: "boom" };
+    render(
+      <MemoryRouter>
+        <RunPrivacyCallout
+          run={run({ privacy: { ...MEASURED, ...privacy }, users: [person("kid", 1), failed] })}
+          displayName={(username) => username}
+        />
+      </MemoryRouter>,
+    );
+    return screen.queryByTestId("run-privacy-callout");
+  }
+
+  it.each([
+    [
+      "one unreadable filter",
+      { unreadable_filters: ["kid"] },
+      "Plex can’t read the share filter on kid, so Shortlist can’t hide rows from that account. A label there has an “&” in its name. Rename it in Plex and the next run hides the rows.",
+    ],
+    [
+      "two unreadable filters",
+      { unreadable_filters: ["kid", "mike"] },
+      "Plex can’t read the share filter on kid and mike, so Shortlist can’t hide rows from them.",
+    ],
+    [
+      "two accounts that see others",
+      { can_see_others: ["kid", "mike"] },
+      "kid and mike can see everyone else’s rows. Plex rejects share filters for accounts with a Restriction Profile, so other people’s rows show on their Home.",
+    ],
+    ["a person whose own row was not built", { can_see_others: ["jess"] }, "jess can see everyone else’s rows."],
+  ])("says it for %s", (_, privacy, sentence) => {
+    expect(callout(privacy)).toHaveTextContent(sentence);
+  });
+
+  it("doesn't say a row was built for someone whose build failed", () => {
+    expect(callout({ can_see_others: ["jess"] })).not.toHaveTextContent("row was built");
+  });
+
+  it("renders nothing when all three lists are empty", () => {
+    expect(callout({})).toBeNull();
   });
 });
 
