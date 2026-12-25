@@ -2623,10 +2623,15 @@ class RowPolicy:
         return effective_row_sources(spec, self.cfg.candidate_sources)
 
     def effective_guidance(self, spec: RowSpec) -> Guidance:
-        """This row's AI web search guidance; built-in when the row does not use AI web search (#138)."""
+        """This row's AI web search guidance; built-in when the row does not use AI web search (#138).
+
+        The provider's own search is also asked for the release years the row's Recent releases leans to. An
+        external backend's prompts name none, so there the setting splits no search."""
         if "llm_web" not in self.effective_sources(spec):
             return BUILTIN
-        return resolve_guidance(spec.ai_instructions, self.cfg.web_instructions)
+        native = self.cfg.web_search_provider not in candidates_mod.EXTERNAL_SEARCH_MODES
+        recency = self.effective_recency(spec) if native else None
+        return resolve_guidance(spec.ai_instructions, self.cfg.web_instructions, recency=recency)
 
     def seeds_for(self, spec: RowSpec) -> list:
         """This row's seeds, from the watches its own libraries hold. Memoised per (media,
