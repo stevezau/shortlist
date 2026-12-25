@@ -19,6 +19,7 @@ from shortlist.server.services.request_actions import (
     request_send_entry,
     reserve_request_dispatches,
 )
+from tests.unit.requests_support import FakeTmdb
 
 
 def automatic_title():
@@ -212,8 +213,6 @@ class TestAFailureBeforeSendingNeverBlocksTheTitle:
             return outcome, claim.status, durable_handled_requests(session)
 
     def test_an_unreachable_tmdb_during_the_tvdb_lookup(self, request_env):
-        from tests.unit.requests_support import FakeTmdb
-
         outcome, claim_status, handled = self._send(request_env, FakeTmdb(raise_on=202))
 
         assert outcome.status.startswith("skipped_"), outcome.status
@@ -223,7 +222,6 @@ class TestAFailureBeforeSendingNeverBlocksTheTitle:
 
     def test_sonarr_failing_its_lookup_before_the_add(self, request_env, monkeypatch):
         from shortlist.engine.clients.arr import ArrError, SonarrClient
-        from tests.unit.requests_support import FakeTmdb
 
         class LookupDown(SonarrClient):
             def __init__(self):
@@ -246,7 +244,6 @@ class TestAFailureBeforeSendingNeverBlocksTheTitle:
         """The other side of the line: once the add itself was attempted, Sonarr may have taken it, so
         the claim stays uncertain and the title is not sent twice."""
         from shortlist.engine.clients.arr import ArrError, SonarrClient
-        from tests.unit.requests_support import FakeTmdb
 
         class AddTimesOut(SonarrClient):
             def __init__(self):
@@ -406,7 +403,6 @@ class TestWhatAFailedWriteLeavesBehind:
 
     def _send(self, env, cfg: RequestConfig):
         from shortlist.engine import requests as requests_mod
-        from tests.unit.requests_support import FakeTmdb
 
         [outcome] = requests_mod._send_claims(
             [("movies", self.MOVIE)],

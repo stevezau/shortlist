@@ -61,7 +61,7 @@ def _anthropic_down() -> anthropic.APIConnectionError:
 
 def _ranked(items: list[dict], affinity: float = 1.0) -> list[tuple[dict, float]]:
     """`TmdbClient.suggestions` returns (item, affinity) pairs — affinity being how near the top of
-    TMDB's list the title sat. These tests predate that and don't care, so they use the neutral 1.0.
+    TMDB's list the title sat. Tests using this don't exercise affinity, so everything sits at the neutral 1.0.
     """
     return [(item, affinity) for item in items]
 
