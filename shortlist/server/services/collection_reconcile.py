@@ -1047,9 +1047,7 @@ def reconcile_row_rename_iter(
     dry_run = ctx.config.dry_run or dry_run  # the chokepoint may force a preview ON, never off
 
     if build == "shared":
-        total = yield from _rename_shared_row(
-            ctx, slug, new_template, old_template, other_rows, dry_run=dry_run
-        )
+        total = yield from _rename_shared_row(ctx, slug, new_template, old_template, other_rows, dry_run=dry_run)
     else:
         total = yield from _rename_per_person_rows(
             ctx,

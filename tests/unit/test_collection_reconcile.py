@@ -226,7 +226,6 @@ class TestDeliveredTitlesByUser:
         with app_sessions() as session:
             assert rec._delivered_titles_by_user(session, "comedy") == {sarah_id: {"Comedy Night"}}
 
-
     def test_a_newer_dry_run_or_one_row_run_does_not_hide_what_plex_got(self, app_sessions):
         """A dry run records titles Plex never got, and a run of another row holds nothing for this one."""
         sarah_id = _add_user(app_sessions, slug="sarah", account_id=100)
