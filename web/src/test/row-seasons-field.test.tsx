@@ -499,7 +499,8 @@ describe("RowSeasonsField", () => {
 
   it("warns when the row does not run every night", () => {
     renderField(ON, { schedule: "30 3 * * 0" });
-    expect(screen.getByText(/doesn’t run nightly/)).toBeInTheDocument();
+    // Names the editor section that holds the schedule.
+    expect(screen.getByText(/doesn’t run nightly/)).toHaveTextContent("under Schedule.");
   });
 
   it("suggests putting the season in the name when it is not there", () => {
