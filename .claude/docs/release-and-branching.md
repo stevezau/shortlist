@@ -36,7 +36,8 @@ Read before pushing to `master`, cutting a release, or touching branch protectio
 
   `ai-review (dev)` (`.github/workflows/ai-review.yml`) runs every reviewer the changed paths need on a `dev` PR's final
   diff and fails on a HIGH finding. On a `dev` → `master` PR it runs one architecture review of the whole release
-  and fails on a HIGH. The owner passes one `dev` or `master` push with the `ai-review-override` label, added after that push,
+  and fails on a HIGH. Each reviewer also lists the files it did not read; a `dev` PR fails when one of them is under
+  `shortlist/`, `web/src/`, `.github/` or `scripts/`, and a release only shows them. The owner passes one `dev` or `master` push with the `ai-review-override` label, added after that push,
   then "Re-run failed jobs". It can't stop an agent that holds the owner's GitHub login from adding the
   label (release pull requests included) or merging; the guard hook and deny rules block only the usual forms.
   Retargeting a pull request's base starts no run: close and reopen it. The Dependabot pip lock commit
