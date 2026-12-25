@@ -40,6 +40,7 @@ from sqlalchemy import text as sa_text
 from sqlalchemy.orm import defer
 
 import shortlist
+from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import SHARED_LABEL_PREFIX, EngineConfig, RowSpec
 from shortlist.engine.placeholders import names_a_seed
 from shortlist.engine.rows import effective_idle_hold_days
@@ -62,7 +63,7 @@ from shortlist.server.db.models import (
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import plex_reachability, privacy_status
 from shortlist.server.services.delivery_snapshots import utc
-from shortlist.server.services.redaction import known_identifiers, redact_all, scrub_secrets
+from shortlist.server.services.redaction import known_identifiers, redact_all
 from shortlist.server.services.run_persistence import live_pick_ids
 from shortlist.server.settings_store import SettingsStore
 
@@ -246,9 +247,9 @@ def _scrub(s: str) -> str:
     `issue.tsx` prints `checks[].detail` and `error` on screen verbatim.
     """
     # `redact_all` owns the literals-then-patterns order; see its docstring for why it is not the
-    # other way round. The credential pattern itself lives in `redaction` so the privacy status
-    # endpoint, which renders the same error strings outside support mode, cannot drift from it.
-    return redact_all(scrub_secrets(s), _KNOWN.get())
+    # other way round. `redact` is the one credential list, so this cannot drift from the privacy status
+    # endpoint, which renders the same error strings outside support mode.
+    return redact_all(redact(s), _KNOWN.get())
 
 
 #: Setting keys whose VALUE is a network location. Reported as a shape, never verbatim: a report is
@@ -2622,9 +2623,8 @@ def errors(request: Request) -> dict:
 
     The full redacted log zip is a separate download at `/api/system/logs/download`.
     """
-    # Redaction uses log_reader.scrub (an alias for http_retry.redact), which covers more credential shapes than
-    # this module's own _scrub. Over-redaction is fine; a leaked token is not (rule 9). Capped because it rides
-    # along in a report pasted into chat.
+    # Lines arrive with credentials masked (`log_reader`). Capped because it rides along in a report pasted
+    # into chat.
     from shortlist.server.services import log_reader
 
     config_dir = request.app.state.config_dir

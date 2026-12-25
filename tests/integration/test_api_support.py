@@ -1656,16 +1656,16 @@ class TestNoSecretCanReachACopyBlock:
     @pytest.mark.parametrize(
         ("raw", "expected"),
         [
-            ("GET https://plex.tv/api?X-Plex-Token=abc123 failed", "X-Plex-Token=<redacted>"),
-            ("http://pms:32400/x?token=deadbeef", "token=<redacted>"),
-            ("http://radarr/api?apikey=zzz&x=1", "apikey=<redacted>"),
-            ("...api_key=hunter2...", "api_key=<redacted>"),
+            ("GET https://plex.tv/api?X-Plex-Token=abc123 failed", "X-Plex-Token=REDACTED"),
+            ("http://pms:32400/x?token=deadbeef", "token=REDACTED"),
+            ("http://radarr/api?apikey=zzz&x=1", "apikey=REDACTED"),
+            ("...api_key=hunter2...", "api_key=REDACTED"),
             # The quoted, colon and dict-repr forms an HTTP client actually produces. All three
             # slipped through the first pattern, which only matched `key=value`.
-            ('BadRequest: (401); X-Plex-Token="abc123"', 'X-Plex-Token="<redacted>"'),
-            ("X-Plex-Token: abc123", "X-Plex-Token: <redacted>"),
-            ("{'X-Plex-Token': 'sk-abc123'}", "'X-Plex-Token': '<redacted>'"),
-            ("api-key=hunter2", "api-key=<redacted>"),
+            ('BadRequest: (401); X-Plex-Token="abc123"', 'X-Plex-Token="REDACTED"'),
+            ("X-Plex-Token: abc123", "X-Plex-Token: REDACTED"),
+            ("{'X-Plex-Token': 'sk-abc123'}", "'X-Plex-Token': 'REDACTED'"),
+            ("api-key=hunter2", "api-key=REDACTED"),
         ],
     )
     def test_credential_shaped_query_params_are_stripped(self, raw, expected):

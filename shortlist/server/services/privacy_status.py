@@ -22,9 +22,10 @@ from urllib.parse import unquote
 from sqlalchemy.orm import Session
 
 from shortlist.engine import privacy
+from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import LABEL_PREFIX, SHARED_LABEL_PREFIX
 from shortlist.server.db.models import User
-from shortlist.server.services.redaction import known_identifiers, redact_all, scrub_secrets
+from shortlist.server.services.redaction import known_identifiers, redact_all
 from shortlist.server.settings_store import SettingsStore
 
 #: The label prefix every Shortlist PER-PERSON exclusion carries, lowercased. Plex title-cases new
@@ -366,7 +367,7 @@ def _failure_scrubber(session: Session):
     literals = known_identifiers(session)
 
     def fail(e: BaseException) -> str:
-        return redact_all(scrub_secrets(f"{type(e).__name__}: {e}"), literals)
+        return redact_all(redact(f"{type(e).__name__}: {e}"), literals)
 
     return fail
 

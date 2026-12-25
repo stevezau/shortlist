@@ -27,7 +27,7 @@ from shortlist.engine import limits as limits_mod
 from shortlist.engine import picker, placeholders, ranking
 from shortlist.engine import requests as requests_mod
 from shortlist.engine import seasons as seasons_mod
-from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.http_retry import describe_error, redact
 from shortlist.engine.clients.mdblist import MdbListRateLimitError
 from shortlist.engine.clients.plex_pms import _retry_idempotent
 from shortlist.engine.context import EngineContext, _emit
@@ -2898,9 +2898,10 @@ class RowPolicy:
                         older_count=self.effective_older_count(spec) if taste is not None and taste.wide else 0,
                     )
             except Exception as e:
-                why = redact(str(e))
-                self.pool_failures[gather_key] = f"{type(e).__name__}: {why}"
-                logger.warning("{}: row '{}' has no working candidate source ({})", self.user.username, spec.slug, why)
+                self.pool_failures[gather_key] = describe_error(e)
+                logger.warning(
+                    "{}: row '{}' has no working candidate source ({})", self.user.username, spec.slug, redact(str(e))
+                )
                 return None
             shared = gathered = self.gathers[gather_key]
             # Taken from the gather itself, not a narrowed copy, so the gather is still billed once.
@@ -2923,10 +2924,9 @@ class RowPolicy:
                 if ranking_stats is shared.stats:
                     # Nothing recorded the gather's cost, so the next row ranking it must.
                     shared.paid = False
-                why = redact(str(e))
-                self.pool_failures[key] = f"{type(e).__name__}: {why}"
+                self.pool_failures[key] = describe_error(e)
                 # The sources answered: this is a fault in ranking, so it keeps its traceback.
-                logger.exception("{}: row '{}' could not be built ({})", self.user.username, spec.slug, why)
+                logger.exception("{}: row '{}' could not be built ({})", self.user.username, spec.slug, redact(str(e)))
                 return None
             # Once per pool computation (this cache miss) — the gather's AI cost belongs to this user.
             # Label the pool by its media + sources, and by its seed count when this person's rows
@@ -4577,7 +4577,7 @@ def _run_shared(
         )
     except Exception as e:  # one shared row's failure never stops the next (rule 6 resume-safety)
         user_report.status = "error"
-        user_report.error = f"{type(e).__name__}: {redact(str(e))}"
+        user_report.error = describe_error(e)
         logger.exception("shared row '{}': failed", spec.slug)
         agg = None
     finally:

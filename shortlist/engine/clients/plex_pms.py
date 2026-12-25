@@ -1303,7 +1303,7 @@ class PlexClient:
                 logger.warning(
                     "smart collection check skipped for library {}: {}",
                     section.title,
-                    http_retry.redact(f"{type(exc).__name__}: {exc}"),
+                    http_retry.describe_error(exc),
                 )
                 continue
             if episodes <= MIN_EPISODES_FOR_SLOW_RULE:
@@ -1537,7 +1537,7 @@ class PlexClient:
                     except Exception as e:
                         # One unreadable hub must not cost the whole walk — this is the tool someone
                         # reaches for when the server is already misbehaving.
-                        row["error"] = http_retry.redact(f"{type(e).__name__}: {e}")
+                        row["error"] = http_retry.describe_error(e)
                 out.append(row)
         return out
 

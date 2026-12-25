@@ -1,7 +1,7 @@
 """Address and identifier redaction, shared by every artifact a user can hand to someone else.
 
 `http_retry.redact` (aliased as `log_reader.scrub`) strips CREDENTIALS. This module strips the other
-half — network addresses and this server's own identity, plus `scrub_secrets` for quoted error text —
+half — network addresses and this server's own identity —
 and lives here rather than in one API module because there are three shareable artifacts and they must all
 carry the same guarantee:
 
@@ -20,8 +20,6 @@ import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
-
-from shortlist.engine.clients.http_retry import redact
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -227,36 +225,3 @@ def known_identifiers(session: Session) -> dict[str, str]:
     for literal, placeholder in _configured_hosts(session).items():
         values.setdefault(literal, placeholder)
     return dict(sorted(values.items(), key=lambda kv: -len(kv[0])))
-
-
-#: Anything shaped like a credential in a URL, a header line or a dict repr. Covers the `=`, `:` and
-#: quoted forms, because an exception message may carry any of them:
-#:     ?X-Plex-Token=abc      X-Plex-Token: abc      {'X-Plex-Token': 'abc'}
-_SECRET_PATTERN = re.compile(
-    r"((?:X-Plex-Token|token|apikey|api[-_]?key|key|secret)['\"]?\s*[:=]\s*['\"]?)[^&\s'\",;}\]]+",
-    re.IGNORECASE,
-)
-
-
-def scrub_secrets(s: str) -> str:
-    """Strip anything credential-shaped out of a string before it reaches a client.
-
-    Belt and braces for rule 9. No endpoint renders a token deliberately — plexapi and PlexTvClient
-    both send it as a header — but several QUOTE EXCEPTION MESSAGES, and an HTTP client's error
-    carries the URL and sometimes the headers it called with. One library that puts a credential in a
-    query string, now or later, would leak it into a public GitHub issue.
-
-    Lives here rather than in one API module for the reason this module exists: the support report
-    and the privacy status screen both render error strings, and a second copy of this regex is a
-    second thing to forget to update.
-
-    `http_retry.redact` goes first, so the shapes it knows (bearer and basic headers, bare provider keys,
-    URL passwords) are listed once; the pattern here adds the labelled `secret=` and bare `token=` forms.
-
-    Args:
-        s: Any text on its way to a client.
-
-    Returns:
-        The text with credential-shaped values replaced by ``<redacted>`` or ``REDACTED``.
-    """
-    return _SECRET_PATTERN.sub(r"\1<redacted>", redact(s))

@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 from loguru import logger
 
-from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.models import Candidate, MediaType, RowLimits
 from shortlist.engine.threads import map_in_context
@@ -76,7 +76,7 @@ class LookupGuard:
     @property
     def reason(self) -> str:
         """The latest failure as ``Type: message``, safe to log."""
-        return redact(f"{type(self.error).__name__}: {self.error}")
+        return describe_error(self.error) if self.error else ""
 
     @property
     def open(self) -> bool:

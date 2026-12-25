@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from loguru import logger
 
 from shortlist.engine.clients.plex_pms import (
     MIN_EPISODES_FOR_SLOW_RULE,
@@ -107,6 +108,19 @@ class TestSlowSmartCollections:
         client = _client({tv: [_collection("1", "Odd", "")]})
 
         assert client.slow_smart_collections() == []
+
+    def test_the_skipped_library_warning_masks_the_token_in_the_error(self):
+        error = RuntimeError("GET http://pms/library/sections/1/all?X-Plex-Token=abc123SECRET failed")
+        client = _client({FakeSection("1", "Broken", error): []})
+        lines: list[str] = []
+        handler = logger.add(lines.append, level="WARNING", format="{message}")
+        try:
+            client.slow_smart_collections()
+        finally:
+            logger.remove(handler)
+
+        assert lines and "X-Plex-Token=REDACTED" in lines[0]
+        assert "abc123SECRET" not in "".join(lines)
 
     def test_an_unreadable_section_is_skipped(self):
         broken = FakeSection("1", "Broken", RuntimeError("boom"))
