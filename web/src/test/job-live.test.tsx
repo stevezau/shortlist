@@ -1,7 +1,9 @@
 import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 
-import { DriftLive, PruneLive, SyncUsersLive } from "@/components/jobs/job-live";
+import { DeleteOrphansDialog, DriftLive, PruneLive, SyncUsersLive, SyncWatchedLive } from "@/components/jobs/job-live";
+import { ApiError } from "@/lib/api";
 
 /** A mutation that answered 200 with `data`, which is how a queued or failed job arrives. */
 function answered(data: unknown) {
@@ -59,5 +61,31 @@ describe("PruneLive", () => {
     render(<PruneLive pruneNow={answered(failedOnce)} />);
 
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t clear old records (ConnectionError");
+  });
+});
+
+describe("SyncWatchedLive", () => {
+  it("points to Impact on the dashboard, by that name", () => {
+    render(
+      <MemoryRouter>
+        <SyncWatchedLive
+          syncWatched={answered(undefined)}
+          watchedProgress={null}
+          watchedResult={{ ok: true, count: 1 } as never}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole("link", { name: "Impact on the dashboard" })).toHaveAttribute("href", "/");
+    expect(screen.getByText(/Synced 1 person\./)).toBeInTheDocument();
+  });
+});
+
+describe("DeleteOrphansDialog", () => {
+  it("shows the server's reason when delete and fix is refused", () => {
+    const refused = { isPending: false, isError: true, error: new ApiError(409, "Safe mode is on."), mutate: () => {} };
+    render(<DeleteOrphansDialog open onOpenChange={() => {}} orphans={["Old row"]} driftFix={refused as never} />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Safe mode is on.");
   });
 });

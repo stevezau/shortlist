@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import type { api } from "@/lib/api";
+import { plural } from "@/lib/format";
 import { driftFindings } from "@/lib/job-drift";
 import type { SyncFinishedEvent, SyncProgressEvent } from "@/lib/types";
 
@@ -90,7 +91,7 @@ export function SyncUsersLive({
           line={
             usersProgress?.phase === "save" &&
             usersProgress.total
-              ? `Saving ${usersProgress.done ?? 0} of ${usersProgress.total} ${usersProgress.total === 1 ? "person" : "people"}…`
+              ? `Saving ${usersProgress.done ?? 0} of ${plural(usersProgress.total, "person", "people")}…`
               : "Contacting plex.tv…"
           }
         />
@@ -112,13 +113,19 @@ export function SyncUsersLive({
         <Succeeded>
           {syncUsers.data.added > 0 ||
           syncUsers.data.updated > 0
-            ? `Synced ${syncUsers.data.total} ${syncUsers.data.total === 1 ? "person" : "people"}: ${syncUsers.data.added} added, ${syncUsers.data.updated} updated.`
-            : `All ${syncUsers.data.total} ${syncUsers.data.total === 1 ? "person is" : "people are"} already up to date.`}
+            ? `Synced ${plural(syncUsers.data.total, "person", "people")}: ${syncUsers.data.added} added, ${syncUsers.data.updated} updated.`
+            : `All ${plural(syncUsers.data.total, "person is", "people are")} already up to date.`}
         </Succeeded>
       )}
     </div>
   );
 }
+
+const impactLink = (
+  <Link to="/" className="font-medium underline underline-offset-2">
+    Impact on the dashboard
+  </Link>
+);
 
 export function SyncWatchedLive({
   syncWatched,
@@ -139,7 +146,7 @@ export function SyncWatchedLive({
           total={watchedProgress.total}
           line={
             watchedProgress.total
-              ? `Syncing ${watchedProgress.done ?? 0} of ${watchedProgress.total} ${watchedProgress.total === 1 ? "person" : "people"}…`
+              ? `Syncing ${watchedProgress.done ?? 0} of ${plural(watchedProgress.total, "person", "people")}…`
               : "Syncing…"
           }
         />
@@ -165,10 +172,8 @@ export function SyncWatchedLive({
       )}
       {!watchedRunning && watchedResult?.ok && (
         <Succeeded>
-          Synced {watchedResult.count ?? 0}{" "}
-          {watchedResult.count === 1 ? "person" : "people"}. Watch
-          history is up to date and the effectiveness report
-          reflects it.
+          Synced {plural(watchedResult.count ?? 0, "person", "people")}. Watch
+          history is up to date and {impactLink} reflects it.
         </Succeeded>
       )}
       {/* No bus result yet (SSE not connected) but the POST was accepted. */}
@@ -176,8 +181,8 @@ export function SyncWatchedLive({
         !watchedResult &&
         syncWatched.isSuccess && (
           <Succeeded>
-            Sync started. It runs in the background and the
-            effectiveness report updates when it finishes.
+            Sync started. It runs in the background and {impactLink}{" "}
+            updates when it finishes.
           </Succeeded>
         )}
     </div>
@@ -243,8 +248,7 @@ export function DriftLive({
       {orphans.length > 0 && (
         <p className="rounded-md border border-dashed border-destructive/50 bg-destructive/5 p-3 text-sm text-muted-foreground">
           <strong className="text-foreground">
-            This will delete {orphans.length} collection
-            {orphans.length === 1 ? "" : "s"}
+            This will delete {plural(orphans.length, "collection")}
           </strong>
           : {orphans.join(", ")}. Shortlist can no longer tell who
           they belong to, so it cannot hide them. This cannot be
@@ -262,7 +266,7 @@ export function DriftLive({
         <p className="text-sm text-muted-foreground">
           {drifted.length === 0 && orphans.length === 0
             ? "Everything is in sync."
-            : `${drifted.length} row${drifted.length === 1 ? "" : "s"} drifted onto your Home screen: ${drifted.join(", ")}`}
+            : `${plural(drifted.length, "row")} drifted onto your Home screen: ${drifted.join(", ")}`}
         </p>
       </JobOutcome>
       {drifted.length + orphans.length > 0 && (
@@ -285,8 +289,7 @@ export function DriftLive({
                 : driftFix.mutate()
             }
           >
-            Fix {drifted.length + orphans.length} row
-            {drifted.length + orphans.length === 1 ? "" : "s"}
+            Fix {plural(drifted.length + orphans.length, "row")}
           </Button>
         </div>
       )}
@@ -394,8 +397,7 @@ export function DeleteOrphansDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            Delete {orphans.length} collection
-            {orphans.length === 1 ? "" : "s"}?
+            Delete {plural(orphans.length, "collection")}?
           </DialogTitle>
           <DialogDescription>
             {orphans.join(", ")} will be removed from Plex for good. Shortlist
@@ -408,9 +410,7 @@ export function DeleteOrphansDialog({
             open, and everything behind an open dialog is aria-hidden — an alert out there would be
             invisible to a screen reader and buried under the overlay for everyone else. */}
         {driftFix.isError && (
-          <p role="alert" className="text-sm text-destructive-text">
-            Couldn’t fix those rows. Try again.
-          </p>
+          <MutationAlert error={driftFix.error} fallback="Couldn’t fix those rows. Try again." />
         )}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
