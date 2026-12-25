@@ -141,6 +141,8 @@ keep to titles in your library the person hasn't watched and rank them by that p
 people get different rows from the same theme. A title the AI named that your server
 lacks is left out and never requested, so an AI row has no request settings.
 
+Genres only match films. A list that covers TV shows alone has no genres, and is filled by its tags and titles.
+
 An AI row fills only the kinds of title its AI named. If the list is films only, the row stays out of
 your TV libraries even when the row covers both. If **Adjust the list** or an Explore theme drops a
 kind, the row's existing collection in those libraries is removed on its next run.

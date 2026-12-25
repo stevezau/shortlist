@@ -63,7 +63,7 @@ const THEME = {
 
 const PREVIEW = {
   draft: THEME,
-  stats: { named: 60, resolved: 40, in_library: 30, after_rules: 25, unwatched_median: null },
+  stats: { named: 60, resolved: 40, in_library: 30, after_rules: 25 },
   diff: null,
   tokens: 321,
 };
@@ -217,7 +217,7 @@ describe("a new AI row", () => {
 describe("a saved AI row", () => {
   const refined = {
     ...PREVIEW,
-    stats: { named: 50, resolved: 35, in_library: 30, after_rules: 20, unwatched_median: null },
+    stats: { named: 50, resolved: 35, in_library: 30, after_rules: 20 },
     diff: {
       rules_changed: false,
       added: ["Hereditary"],

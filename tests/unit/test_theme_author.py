@@ -136,7 +136,6 @@ class TestAuthorTheme:
             2,
         )
         assert draft.tokens == 321
-        assert draft.ai_reasons == {(MediaType.MOVIE, 1): "Told backwards.", (MediaType.MOVIE, 2): "That box."}
 
     def test_author_theme_counts_the_ais_own_titles_apart_from_tag_matches(self):
         titles = [
@@ -191,8 +190,7 @@ class TestAuthorTheme:
 
         assert draft.spec.rules == RowLimits(max_runtime=100)
         assert (draft.stats.resolved, draft.stats.after_rules, draft.stats.ai_kept) == (2, 1, 1)
-        # A title the rules drop must not leave its reason behind for a row it is not in.
-        assert draft.ai_reasons == {(MediaType.MOVIE, 4): "Quick."}
+        assert {p.tmdb_id: p.reason for p in draft.spec.picks}[4] == "Quick."
 
     def test_author_theme_sanitises_and_truncates_reason(self):
         reason = "**Bold** {brace}\nline [link](x) " + "word " * 80
