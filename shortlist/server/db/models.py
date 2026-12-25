@@ -728,7 +728,7 @@ class PickRow(Base):
     recipe: Mapped[str | None] = mapped_column(String(128), nullable=True, default=None)
     # When this row's CONTENTS were last chosen. Distinct from `created_at` below, which is stamped on
     # every run because a carried-forward row is re-persisted each time: that one says "last
-    # delivered", this one says "last decided". The idle hold (`rows._held_for_idle`) measures both
+    # delivered", this one says "last decided". The idle hold (`row_cadence.held_for_idle`) measures both
     # the row's age and "have they watched anything since" against it, so a stamp that moved with
     # delivery would make the ceiling unreachable. NULL on picks written before 0086 — read as
     # "unknown", which falls back to the plain refresh cadence.

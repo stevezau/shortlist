@@ -6,6 +6,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.orm import sessionmaker
 
+from shortlist.engine import row_delivery
 from shortlist.engine.models import SkipReason, UserRunReport
 from shortlist.server.db.models import (
     Collection,
@@ -360,7 +361,7 @@ def retry_delivery(monkeypatch):
 
     import requests
 
-    from shortlist.engine import delivery, rows
+    from shortlist.engine import delivery
     from shortlist.engine.clients import plex_pms
     from shortlist.engine.clients.plex_pms import PlexClient
     from shortlist.engine.models import EngineConfig, MediaType, Pick, RowSpec
@@ -441,7 +442,7 @@ def retry_delivery(monkeypatch):
         spec=spec,
         sections=sections,
     )
-    world.run = lambda: rows._deliver_row(
+    world.run = lambda: row_delivery.deliver_row(
         policy,
         spec,
         [first, second],

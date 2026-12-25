@@ -215,7 +215,7 @@ class TestLanguageOverrides:
 
 
 # A value for every per-row setting that differs from both `_cfg()` and the stored column's default.
-# `skip_library_keys` is left out of the resolve test: it has no global, and `rows._record_demand` applies it.
+# `skip_library_keys` is left out of the resolve test: it has no global, and `row_demand.record_demand` applies it.
 ROW_VALUES = {
     "min_rating": 9.1,
     "min_votes": 321,

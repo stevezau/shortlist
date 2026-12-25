@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 from shortlist.engine.context import EngineContext
 from shortlist.engine.history import RatingsPolicy
 from shortlist.engine.models import EngineConfig, MediaType, RowSpec, WatchedItem
-from shortlist.engine.rows import RowPolicy, _rating_key_resolver
+from shortlist.engine.row_pools import RowPolicy, rating_key_resolver
 from tests.conftest import MemorySnapshotStore, make_profile
 
 NOW = datetime(2026, 10, 1, tzinfo=UTC)
@@ -71,7 +71,7 @@ def make_policy(*, sources: list[str], cfg_overrides: dict | None = None, curato
         specs=[],
         library_index={},
         report=MagicMock(),
-        resolve=_rating_key_resolver({}),
+        resolve=rating_key_resolver({}),
     )
 
 

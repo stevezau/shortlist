@@ -4,7 +4,8 @@ from datetime import UTC, datetime, timedelta
 from typing import ClassVar
 
 from shortlist.engine.models import EngineConfig, MediaType, Pick, RowSpec
-from shortlist.engine.rows import _held_for_idle, _reusable_prior, effective_idle_hold_days, is_refresh_night
+from shortlist.engine.row_cadence import held_for_idle, is_refresh_night, reusable_prior
+from shortlist.engine.row_settings import effective_idle_hold_days
 from tests.unit.rows_support import make_pick
 
 
@@ -15,17 +16,17 @@ class TestReusablePrior:
     def test_keeps_valid_priors_in_order(self):
         prior = [make_pick(10, 1), make_pick(11, 2), make_pick(12, 3)]
         sec_idx = {10: 100, 11: 110, 12: 120}
-        out = _reusable_prior(prior, MediaType.MOVIE, sec_idx, watched=set(), pct=0.0)
+        out = reusable_prior(prior, MediaType.MOVIE, sec_idx, watched=set(), pct=0.0)
         assert [p.tmdb_id for p in out] == [10, 11, 12]
 
     def test_drops_wrong_media_type(self):
         prior = [make_pick(10, 1, MediaType.SHOW), make_pick(11, 2, MediaType.MOVIE)]
-        out = _reusable_prior(prior, MediaType.MOVIE, {10: 100, 11: 110}, watched=set(), pct=0.0)
+        out = reusable_prior(prior, MediaType.MOVIE, {10: 100, 11: 110}, watched=set(), pct=0.0)
         assert [p.tmdb_id for p in out] == [11]  # the show is filtered out for a movie library
 
     def test_drops_a_title_that_left_the_library(self):
         prior = [make_pick(10, 1), make_pick(11, 2)]
-        out = _reusable_prior(prior, MediaType.MOVIE, {10: 100}, watched=set(), pct=0.0)
+        out = reusable_prior(prior, MediaType.MOVIE, {10: 100}, watched=set(), pct=0.0)
         assert [p.tmdb_id for p in out] == [10]  # 11 is no longer in the section index
 
     def test_drops_a_since_watched_title_only_when_pct_is_zero(self):
@@ -33,9 +34,9 @@ class TestReusablePrior:
         sec_idx = {10: 100, 11: 110}
         watched = {(11, MediaType.MOVIE)}
         # 0% row: a now-finished title is no longer eligible, so it's dropped.
-        assert [p.tmdb_id for p in _reusable_prior(prior, MediaType.MOVIE, sec_idx, watched, 0.0)] == [10]
+        assert [p.tmdb_id for p in reusable_prior(prior, MediaType.MOVIE, sec_idx, watched, 0.0)] == [10]
         # A >0 row keeps it — the delivery-time watched cap trims the surplus instead.
-        assert [p.tmdb_id for p in _reusable_prior(prior, MediaType.MOVIE, sec_idx, watched, 0.3)] == [10, 11]
+        assert [p.tmdb_id for p in reusable_prior(prior, MediaType.MOVIE, sec_idx, watched, 0.3)] == [10, 11]
 
     def test_a_rewatch_row_keeps_its_finished_picks_at_the_default_zero_pct(self):
         """A rewatch row's picks are finished titles BY DESIGN, so the 0%-row filter discarded all of
@@ -48,15 +49,15 @@ class TestReusablePrior:
         sec_idx = {10: 100, 11: 110}
         watched = {(10, MediaType.MOVIE), (11, MediaType.MOVIE)}  # every pick already finished
 
-        assert _reusable_prior(prior, MediaType.MOVIE, sec_idx, watched, 0.0) == [], "the old behaviour"
-        kept = _reusable_prior(prior, MediaType.MOVIE, sec_idx, watched, 0.0, keep_watched=True)
+        assert reusable_prior(prior, MediaType.MOVIE, sec_idx, watched, 0.0) == [], "the old behaviour"
+        kept = reusable_prior(prior, MediaType.MOVIE, sec_idx, watched, 0.0, keep_watched=True)
         assert [p.tmdb_id for p in kept] == [10, 11]
 
     def test_a_rewatch_row_still_drops_a_title_that_left_the_library(self):
         """`keep_watched` exempts ONE rule. A title Plex no longer has cannot be redelivered whatever
         the row is for."""
         prior = [make_pick(10, 1), make_pick(11, 2)]
-        kept = _reusable_prior(
+        kept = reusable_prior(
             prior, MediaType.MOVIE, {10: 100}, {(10, MediaType.MOVIE), (11, MediaType.MOVIE)}, 0.0, keep_watched=True
         )
         assert [p.tmdb_id for p in kept] == [10]
@@ -123,7 +124,7 @@ class TestIdleHold:
         ]
 
     def test_holds_when_nothing_was_watched_since_the_row_was_built(self):
-        assert _held_for_idle(
+        assert held_for_idle(
             self._prior(),
             last_watch=self.BUILT - timedelta(days=3),
             run_at=self.BUILT + timedelta(days=8),
@@ -131,7 +132,7 @@ class TestIdleHold:
         )
 
     def test_does_not_hold_when_they_watched_something_since(self):
-        assert not _held_for_idle(
+        assert not held_for_idle(
             self._prior(),
             last_watch=self.BUILT + timedelta(hours=2),
             run_at=self.BUILT + timedelta(days=8),
@@ -139,7 +140,7 @@ class TestIdleHold:
         )
 
     def test_holds_for_someone_with_no_watch_history_at_all(self):
-        assert _held_for_idle(self._prior(), last_watch=None, run_at=self.BUILT + timedelta(days=8), hold_days=28)
+        assert held_for_idle(self._prior(), last_watch=None, run_at=self.BUILT + timedelta(days=8), hold_days=28)
 
     def test_the_ceiling_day_itself_rebuilds(self):
         """`>=` on CALENDAR days, so "hold for up to 28 days" means the row is never older than 28.
@@ -147,35 +148,35 @@ class TestIdleHold:
         Counted the way `is_refresh_night` counts, so the day the ceiling lands on is a rebuild
         whatever time of day either run started.
         """
-        assert _held_for_idle(self._prior(), last_watch=None, run_at=self.BUILT + timedelta(days=27), hold_days=28)
-        assert not _held_for_idle(self._prior(), last_watch=None, run_at=self.BUILT + timedelta(days=28), hold_days=28)
+        assert held_for_idle(self._prior(), last_watch=None, run_at=self.BUILT + timedelta(days=27), hold_days=28)
+        assert not held_for_idle(self._prior(), last_watch=None, run_at=self.BUILT + timedelta(days=28), hold_days=28)
 
     def test_zero_is_off(self):
         """The default. An install that never touches the setting behaves exactly as it does today."""
-        assert not _held_for_idle(self._prior(), last_watch=None, run_at=self.BUILT + timedelta(days=8), hold_days=0)
+        assert not held_for_idle(self._prior(), last_watch=None, run_at=self.BUILT + timedelta(days=8), hold_days=0)
 
     def test_a_row_with_no_prior_picks_is_never_held(self):
         """First build: there is nothing to hold, and holding would deliver an empty row."""
-        assert not _held_for_idle([], last_watch=None, run_at=self.BUILT + timedelta(days=8), hold_days=28)
+        assert not held_for_idle([], last_watch=None, run_at=self.BUILT + timedelta(days=8), hold_days=28)
 
     def test_an_unstamped_prior_is_never_held(self):
         """Picks written before `built_at` existed read as "unknown", which must fall back to the
         normal cadence — the same convention `recipe` uses. Holding on unknown would freeze every
         row on every server for the ceiling's length at upgrade."""
-        assert not _held_for_idle(
+        assert not held_for_idle(
             self._prior(built_at=None), last_watch=None, run_at=self.BUILT + timedelta(days=8), hold_days=28
         )
 
     def test_a_run_with_no_timestamp_is_never_held(self):
         """Direct engine calls and tests pass no run time, exactly as they pass no `run_day` — and
         `is_refresh_night` treats that as "always refresh". This has to agree with it."""
-        assert not _held_for_idle(self._prior(), last_watch=None, run_at=None, hold_days=28)
+        assert not held_for_idle(self._prior(), last_watch=None, run_at=None, hold_days=28)
 
     def test_the_newest_stamp_in_the_row_decides(self):
         """A row whose picks disagree (a half-written run, or picks padded on a carry-forward night)
         is as old as its NEWEST stamp — taking the oldest would rebuild a row that was just built."""
         mixed = self._prior(built_at=self.BUILT - timedelta(days=40)) + self._prior(built_at=self.BUILT)
-        assert _held_for_idle(mixed, last_watch=None, run_at=self.BUILT + timedelta(days=8), hold_days=28)
+        assert held_for_idle(mixed, last_watch=None, run_at=self.BUILT + timedelta(days=8), hold_days=28)
 
     def test_the_ceiling_counts_CALENDAR_days_like_the_cadence_does(self):
         """`is_refresh_night` counts `date.toordinal()`; measuring an exact 24-hour multiple here
@@ -183,7 +184,7 @@ class TestIdleHold:
         two minutes earlier in UTC than the one that stamped the row would not expire the ceiling
         that night — and a local-time cron springing forward does exactly that to every row on the
         server at once, once a year."""
-        assert not _held_for_idle(
+        assert not held_for_idle(
             self._prior(),
             last_watch=None,
             run_at=self.BUILT + timedelta(days=28) - timedelta(minutes=2),
@@ -201,10 +202,10 @@ class TestIdleHold:
         """
         for cadence in (8, 14, 30):
             aged = self._prior()  # built `cadence` days before tonight, i.e. due again tonight
-            assert not _held_for_idle(
+            assert not held_for_idle(
                 aged, last_watch=None, run_at=self.BUILT + timedelta(days=cadence), hold_days=cadence
             ), f"a {cadence}-day hold on a {cadence}-day row cannot hold"
-            assert _held_for_idle(
+            assert held_for_idle(
                 aged, last_watch=None, run_at=self.BUILT + timedelta(days=cadence), hold_days=cadence + 1
             ), f"one day more than the cadence is the smallest hold that does anything at {cadence}"
 
@@ -214,7 +215,7 @@ class TestIdleHold:
         user's run, not just the hold. The DB stores UTC, so that is what a naive stamp means.
         """
         naive = self.BUILT.replace(tzinfo=None)
-        assert _held_for_idle(
+        assert held_for_idle(
             self._prior(built_at=naive),
             last_watch=self.BUILT - timedelta(days=3),
             run_at=self.BUILT + timedelta(days=8),
@@ -222,7 +223,7 @@ class TestIdleHold:
         )
 
     def test_a_naive_last_watch_is_read_as_utc_too(self):
-        assert not _held_for_idle(
+        assert not held_for_idle(
             self._prior(),
             last_watch=(self.BUILT + timedelta(hours=2)).replace(tzinfo=None),
             run_at=self.BUILT + timedelta(days=8),

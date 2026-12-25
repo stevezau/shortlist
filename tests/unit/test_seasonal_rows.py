@@ -34,7 +34,10 @@ from shortlist.engine.models import (
     UserType,
 )
 from shortlist.engine.placeholders import uses_season
-from shortlist.engine.rows import _named_titles, _season_cold_picks, effective_row_sources, row_recipe
+from shortlist.engine.row_cadence import row_recipe
+from shortlist.engine.row_picking import _season_cold_picks
+from shortlist.engine.row_pools import row_named_titles
+from shortlist.engine.row_settings import effective_row_sources
 from shortlist.engine.seasons import BUILTIN_SEASONS, SeasonTitles
 from shortlist.engine.themes import ThemePick
 from tests.conftest import MemorySnapshotStore, fake_media_item, make_profile, make_watched, plextv_user
@@ -423,7 +426,7 @@ class TestASeasonalRowInARun:
         """The season's shows are not a films row's to offer. Counted, they kept its gather from failing when
         the similar search was down: the pool held only shows, the media filter emptied it, and the row went
         on as if it had had a working source."""
-        from shortlist.engine.rows import _gather_pool
+        from shortlist.engine.row_pools import _gather_pool
 
         ctx.tmdb.suggestions.side_effect = RuntimeError("TMDB 503")
         christmas_show = {"id": 10, "name": "A Christmas Show", "genre_ids": []}
@@ -637,7 +640,7 @@ class TestLoadingSeasonTitles:
 
 class TestWhatDecidesARebuild:
     def _policy(self, ctx, spec: RowSpec):
-        from shortlist.engine.rows import RowPolicy, _rating_key_resolver
+        from shortlist.engine.row_pools import RowPolicy, rating_key_resolver
 
         return RowPolicy(
             ctx=ctx,
@@ -646,7 +649,7 @@ class TestWhatDecidesARebuild:
             specs=[spec],
             library_index={},
             report=MagicMock(),
-            resolve=_rating_key_resolver({}),
+            resolve=rating_key_resolver({}),
         )
 
     def test_next_years_christmas_is_a_new_recipe(self, ctx):
@@ -754,7 +757,7 @@ class TestColdStartOnASeasonalRow:
         )
         spec = theme_row(theme_spec(picks=(ThemePick(30, MediaType.MOVIE, "ai", "A festive turn"),)))
 
-        picks = _season_cold_picks(season, MediaType.MOVIE, {20: 1020, 30: 1030}, theme_named=_named_titles(spec))
+        picks = _season_cold_picks(season, MediaType.MOVIE, {20: 1020, 30: 1030}, theme_named=row_named_titles(spec))
 
         assert [p.tmdb_id for p in picks] == [30, 20]
 

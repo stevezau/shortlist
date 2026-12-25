@@ -12,6 +12,7 @@ from unittest.mock import MagicMock
 import pytest
 from PIL import Image
 
+from shortlist.engine import row_delivery
 from shortlist.engine.delivery import apply_poster, render_poster_text, season_poster
 from shortlist.engine.models import LABEL_PREFIX, PosterSpec, RowSpec, UserProfile, UserType
 from shortlist.server.db.models import PosterAsset, utcnow
@@ -559,7 +560,6 @@ class TestPostersAreDrawnOutsideTheWriteLock:
         from threading import Lock
         from types import SimpleNamespace
 
-        from shortlist.engine import rows
         from shortlist.engine.clients.plex_pms import PlexClient
         from shortlist.engine.models import EngineConfig, PosterSpec, RowSpec, UserRunReport
 
@@ -593,7 +593,7 @@ class TestPostersAreDrawnOutsideTheWriteLock:
         )
         spec = RowSpec(slug="gems", name_template="Gems", size=5, poster=PosterSpec(mode="ai", title="For {user}"))
 
-        rows._deliver_row(
+        row_delivery.deliver_row(
             policy, spec, picks(), {str(movies.key): picks()}, sole_row=True, stored_labels={}, order_work=None
         )
 

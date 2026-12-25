@@ -283,7 +283,7 @@ class TestTheDialsReachTheLayerRowsActuallyCalls:
 
 class TestCastEnrichmentIsIdempotentAndLossless:
     """Every ranking of a gather enriches the SAME shared Candidate objects, each on an overlapping subset
-    (`rows._rank_pool`)."""
+    (`row_pools._rank_pool`)."""
 
     def _tmdb(self, casts: dict[int, list[str]], *, fail: bool = False):
         tmdb = MagicMock()

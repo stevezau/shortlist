@@ -2369,7 +2369,7 @@ def _rows_visibility(state, payload: dict) -> dict:
     kill switch it did not honour would be a kill switch in name only.
     """
     from shortlist.engine.pipeline import built_seasons, identity_map, promote_shared_row, promote_user_rows
-    from shortlist.engine.rows import row_shown_today
+    from shortlist.engine.row_settings import row_shown_today
     from shortlist.server.db.models import Collection, Delivery
     from shortlist.server.services.context_builder import local_now
     from shortlist.server.services.season_catalogue import load_catalogue

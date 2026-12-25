@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine import rows as rows_mod
+from shortlist.engine import row_pools
 from shortlist.engine.context import EngineContext
 from shortlist.engine.delivery import strip_marker
 from shortlist.engine.models import MediaType, RowSpec, UserRunReport
@@ -169,14 +169,14 @@ def test_a_library_whose_sources_are_down_leaves_the_other_built(ctx: EngineCont
         make_watched("Anime Watch", days_ago=1, media_type=MediaType.SHOW, rating_key=9700),
         make_watched("Silicon Valley", days_ago=60, media_type=MediaType.SHOW, rating_key=9800),
     ]
-    real_gather = rows_mod._gather_pool
+    real_gather = row_pools._gather_pool
 
     def anime_is_down(ctx_, seeds, library_index, **kwargs):
         if any(seed.tmdb_id == ANIME_WATCH for seed in seeds):
             raise RuntimeError("tmdb is down")
         return real_gather(ctx_, seeds, library_index, **kwargs)
 
-    monkeypatch.setattr(rows_mod, "_gather_pool", anime_is_down)
+    monkeypatch.setattr(row_pools, "_gather_pool", anime_is_down)
 
     user = _run(ctx, mock_plextv)
 
@@ -473,7 +473,7 @@ def test_a_shared_search_is_billed_when_its_first_ranking_fails(ctx: EngineConte
     ctx.history_source.fetch.return_value = [
         make_watched("Silicon Valley", days_ago=1, media_type=MediaType.SHOW, rating_key=9800),
     ]
-    real_rank = rows_mod._rank_pool
+    real_rank = row_pools._rank_pool
     rankings: list[int] = []
 
     def first_ranking_fails(*args, **kwargs):
@@ -482,7 +482,7 @@ def test_a_shared_search_is_billed_when_its_first_ranking_fails(ctx: EngineConte
             raise RuntimeError("tmdb is down")
         return real_rank(*args, **kwargs)
 
-    monkeypatch.setattr(rows_mod, "_rank_pool", first_ranking_fails)
+    monkeypatch.setattr(row_pools, "_rank_pool", first_ranking_fails)
 
     user = _run(ctx, mock_plextv)
 

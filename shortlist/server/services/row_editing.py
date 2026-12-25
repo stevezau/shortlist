@@ -54,7 +54,8 @@ from shortlist.engine.models import (
     row_season_count_or_inherit,
 )
 from shortlist.engine.placeholders import refusal
-from shortlist.engine.rows import ROW_ORDERS, row_shown_today
+from shortlist.engine.row_order import ROW_ORDERS
+from shortlist.engine.row_settings import row_shown_today
 from shortlist.engine.themes import ThemeSpec
 from shortlist.engine.web_guidance import INSTRUCTION_MODES, MAX_INSTRUCTIONS_CHARS
 from shortlist.server.db.models import (

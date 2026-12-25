@@ -1524,13 +1524,13 @@ class TestEffectiveRowSources:
         return RowSpec(slug="r", name_template="", size=10, candidate_sources=sources or [])
 
     def test_llm_web_is_kept_for_a_row(self):
-        from shortlist.engine.rows import effective_row_sources
+        from shortlist.engine.row_settings import effective_row_sources
 
         srcs = effective_row_sources(self._spec(), ["tmdb_similar", "llm_web", "trakt"])
         assert set(srcs) == {"tmdb_similar", "llm_web", "trakt"}
 
     def test_a_rows_own_sources_win_over_the_default(self):
-        from shortlist.engine.rows import effective_row_sources
+        from shortlist.engine.row_settings import effective_row_sources
 
         srcs = effective_row_sources(self._spec(sources=["tmdb_discover"]), ["tmdb_similar", "llm_web"])
         assert srcs == ("tmdb_discover",)
@@ -1580,7 +1580,7 @@ class TestASettingsChangeRebuildsTheRow(RowCtxHelpers):
     def test_a_frozen_row_still_redelivers_unchanged_when_nothing_changed(self, ctx, mock_plextv):
         """The control. Same settings, frozen row — the cadence must still do its job."""
         self._ctx(ctx, recency=0.0)
-        from shortlist.engine.rows import row_recipe
+        from shortlist.engine.row_cadence import row_recipe
 
         policy = _policy(ctx, make_profile("sarah", account_id=100), specs=ctx.config.rows)
         same = row_recipe(policy, ctx.config.rows[0])

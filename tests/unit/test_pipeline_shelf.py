@@ -568,7 +568,7 @@ class TestLibraryScoping:
         """A muted row whose stale copy lives in a de-targeted library is still removed — cleanup scans
         EVERY library, not the run's (targeting-scoped) delivery_sections."""
         from shortlist.engine.models import CollectionDiff, RowOverride, UserRunReport
-        from shortlist.engine.rows import _remove_muted_and_retired
+        from shortlist.engine.row_delivery import remove_muted_and_retired
 
         movies = MagicMock(type="movie", key="1", title="Movies")
         old_lib = MagicMock(type="movie", key="2", title="4K Movies")  # row no longer targets this
@@ -584,7 +584,7 @@ class TestLibraryScoping:
         ctx.plex.find_owned_collections.side_effect = lambda s, label: [stale] if s is old_lib else []
 
         report = UserRunReport(username="sarah", slug="sarah", diff=CollectionDiff())
-        _remove_muted_and_retired(ctx, sarah, ctx.config, report)
+        remove_muted_and_retired(ctx, sarah, ctx.config, report)
 
         ctx.plex.delete_owned_collection.assert_called_once()  # removed from 4K Movies despite the scope
         # ...and the ledger entry for the collection just deleted is marked for forgetting, or the
@@ -593,7 +593,7 @@ class TestLibraryScoping:
 
     def test_a_removal_that_fails_part_way_still_marks_what_it_deleted(self, ctx: EngineContext):
         from shortlist.engine.models import CollectionDiff, RowOverride, UserRunReport
-        from shortlist.engine.rows import _remove_muted_and_retired
+        from shortlist.engine.row_delivery import remove_muted_and_retired
 
         movies = MagicMock(type="movie", key="1", title="Movies")
         second = MagicMock(type="movie", key="2", title="4K Movies")
@@ -612,7 +612,7 @@ class TestLibraryScoping:
         report = UserRunReport(username="sarah", slug="sarah", diff=CollectionDiff())
 
         with pytest.raises(RuntimeError):
-            _remove_muted_and_retired(ctx, sarah, ctx.config, report)
+            remove_muted_and_retired(ctx, sarah, ctx.config, report)
 
         assert report.removed_deliveries == [{"row_slug": "gems", "library_key": "1"}]
 

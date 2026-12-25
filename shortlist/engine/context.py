@@ -258,7 +258,7 @@ class EngineContext:
     # Day number of this run (date.toordinal()), the phase for refresh rotation so a row shifts
     # day to day but is reproducible within a day. Set at the start of run(); 0 disables rotation.
     run_day: int = 0
-    # When this run started, the clock the idle hold measures against (`rows._held_for_idle`): is
+    # When this run started, the clock the idle hold measures against (`row_cadence.held_for_idle`): is
     # this row older than its ceiling, and has its owner watched anything since it was built. Set at
     # the start of run() beside `run_day`; None on direct engine calls, which — exactly like
     # `run_day = 0` — means "never hold", so a library caller keeps the plain cadence.

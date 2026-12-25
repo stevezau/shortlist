@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.engine.models import RowLimits
-from shortlist.engine.rows import ROW_ORDERS
+from shortlist.engine.row_order import ROW_ORDERS
 from shortlist.server.db.models import DEFAULT_SLUG, User
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.settings_store import SettingsStore

@@ -1,7 +1,7 @@
 /**
  * "When it appears" — which days of the week a row is on people's Home (issue #102).
  *
- * ISO weekdays throughout (1 = Monday .. 7 = Sunday), matching the API and `engine.rows.row_is_shown`.
+ * ISO weekdays throughout (1 = Monday .. 7 = Sunday), matching the API and `engine.row_settings.row_is_shown`.
  * An EMPTY list means every day, which is what every row carries after migration 0088 — there is
  * deliberately no way to spell "never", because switching the row off already means that.
  */

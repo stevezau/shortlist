@@ -25,7 +25,8 @@ from shortlist.engine.candidates import GatherStats, gather_candidates
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.models import Candidate, MediaType, Seed, UserRunReport
-from shortlist.engine.rows import _record_gather, _stamp_disposition, is_refresh_night
+from shortlist.engine.row_cadence import is_refresh_night
+from shortlist.engine.row_pools import _record_gather, _stamp_disposition
 from shortlist.server.api import support as support_api
 from shortlist.server.api.support import ENABLED_UNTIL_KEY, require_support_mode
 from shortlist.server.auth import require_owner

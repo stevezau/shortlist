@@ -1036,7 +1036,7 @@ class TestTheRecordedShowLibraryResponse:
     def test_most_of_what_it_returns_is_not_finished(self, mock_plex: PlexClient):
         """Half the recorded rows sit under the OLD `min(80%, max(3, 15%))` bar, so under the old
         rule they stayed eligible to be recommended back to the person watching them."""
-        from shortlist.engine.rows import watched_titles
+        from shortlist.engine.row_watched import watched_titles
 
         mock_plex._server.url.return_value = self._URL
         respx.get(self._URL).mock(return_value=httpx.Response(200, text=self._fixture()))

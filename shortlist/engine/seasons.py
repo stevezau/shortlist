@@ -2,7 +2,7 @@
 
 A seasonal row follows the calendar — Halloween films in October, Christmas films in December — and is
 hidden between seasons. Everything here is pure date arithmetic; the server resolves it against its own
-clock when it builds a row's spec, exactly as it resolves a day schedule (`rows.row_is_shown`), so the
+clock when it builds a row's spec, exactly as it resolves a day schedule (`row_settings.row_is_shown`), so the
 engine never reads a clock.
 
 A season's WINDOW runs from ``lead_days`` before its day to ``after_days`` after it. The row is SHOWN

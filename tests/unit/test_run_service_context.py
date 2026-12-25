@@ -499,7 +499,7 @@ class TestBuildContext:
     def test_what_was_written_to_a_summary_and_sort_title_reaches_the_engine_under_the_same_key(
         self, service, seeded_sessions, configured
     ):
-        """Issue #120's DB→engine wiring, as the literal tuple — `rows._written_details` unpacks it the
+        """Issue #120's DB→engine wiring, as the literal tuple — `row_delivery.written_details` unpacks it the
         way it unpacks `delivered_keys`. A collection with no record is absent: nothing to hand back."""
         from shortlist.engine.models import WrittenDetails
         from shortlist.server.db.models import Delivery

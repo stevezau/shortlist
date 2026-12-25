@@ -1,4 +1,4 @@
-"""A row's "which libraries get requests" switch (#169): what `_record_demand` records once some are off."""
+"""A row's "which libraries get requests" switch (#169): what `record_demand` records once some are off."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 from shortlist.engine.models import Candidate, MediaType, RequestOverrides, RowSpec
-from shortlist.engine.rows import _record_demand, requestable_in_enabled_libraries
+from shortlist.engine.row_demand import record_demand, requestable_in_enabled_libraries
 
 MOVIES = SimpleNamespace(type="movie", key="1", title="Movies")
 KIDS = SimpleNamespace(type="movie", key=2, title="Kids Movies")
@@ -59,7 +59,7 @@ class TestRequestableInEnabledLibraries:
 
 
 class _FakePolicy:
-    """Just enough of RowPolicy for `_record_demand`: each row is a list of (group sections, pool)."""
+    """Just enough of RowPolicy for `record_demand`: each row is a list of (group sections, pool)."""
 
     def __init__(self, rows: list[tuple[RowSpec, list[tuple[list, list[Candidate] | None]]]], sections: list):
         self.ctx = SimpleNamespace(delivery_sections=sections, write_lock=threading.Lock())
@@ -92,7 +92,7 @@ def _row(slug: str, overrides: RequestOverrides | None = None) -> RowSpec:
 
 def _record(rows, sections=(MOVIES, KIDS, SHOWS)) -> dict[str, set]:
     demand: dict = {}
-    _record_demand(_FakePolicy(rows, list(sections)), demand)
+    record_demand(_FakePolicy(rows, list(sections)), demand)
     return {slug: set(titles) for slug, titles in demand.items()}
 
 

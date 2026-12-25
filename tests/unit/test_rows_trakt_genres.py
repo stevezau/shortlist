@@ -7,7 +7,7 @@ import pytest
 
 from shortlist.engine.candidates import WebSearchRequest
 from shortlist.engine.models import MediaType
-from shortlist.engine.rows import _gather_pool
+from shortlist.engine.row_pools import _gather_pool
 from tests.unit.candidates_support import seed
 
 _GENRES = {18: "Drama", 878: "Science Fiction"}

@@ -31,7 +31,7 @@ from shortlist.engine.timestamps import parse_iso_utc
 
 if TYPE_CHECKING:
     # rows.py imports this module; a runtime import here would close the cycle.
-    from shortlist.engine.rows import RowPolicy
+    from shortlist.engine.row_pools import RowPolicy
 
 # The name may be empty: Seerr's MediaRequestSubscriber.sanitizeDisplayName strips every character outside
 # [a-z0-9-], so an account whose name has no Latin letters is tagged just `12-`.

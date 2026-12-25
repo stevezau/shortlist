@@ -8,7 +8,7 @@ from datetime import date, timedelta
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine import rows as rows_mod
+from shortlist.engine import row_delivery, row_pools
 from shortlist.engine.context import EngineContext
 from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import (
@@ -92,13 +92,13 @@ class TestWatchlistRow:
         existing = _seed_server(ctx)
         ctx.config = replace(ctx.config, rows=[_spec()], rows_defined=True)
         ctx.watchlist_ledger = _ledger(10, 20)
-        original = rows_mod.RowPolicy.load_watched_breakdown
+        original = row_pools.RowPolicy.load_watched_breakdown
 
         def watched(self):
             original(self)
             self.watched_movies |= {10, 20}
 
-        monkeypatch.setattr(rows_mod.RowPolicy, "load_watched_breakdown", watched)
+        monkeypatch.setattr(row_pools.RowPolicy, "load_watched_breakdown", watched)
 
         report = _run_one(ctx, mock_plextv, make_profile("sarah", account_id=100))
 
@@ -252,7 +252,7 @@ class TestTheLedgerLoad:
 
     def test_no_seerr_means_no_read_and_no_removal(self, ctx: EngineContext, mock_plextv, monkeypatch):
         monkeypatch.setattr(pipeline_mod, "collect_watchlists", lambda *a, **kw: pytest.fail("read with no Seerr"))
-        monkeypatch.setattr(rows_mod, "remove_row", lambda *a, **kw: pytest.fail("removed with no Seerr"))
+        monkeypatch.setattr(row_delivery, "remove_row", lambda *a, **kw: pytest.fail("removed with no Seerr"))
         ctx.config = replace(ctx.config, rows=[_spec()], rows_defined=True, request_sources=None)
         mock_plextv.users = [plextv_user(100, "sarah")]
 
