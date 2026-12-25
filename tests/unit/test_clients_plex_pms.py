@@ -188,7 +188,7 @@ class TestPlexClient:
 
     def test_stored_label_sends_only_the_missing_label_beside_an_owner_label(self, mock_plex: PlexClient):
         """That the owner label survives the write is proved against the fake server in
-        ``tests/integration/test_engine_vs_fake.py``: plexapi builds the absolute tag set, not this client."""
+        ``tests/integration/test_engine_vs_fake_labels.py``: plexapi builds the absolute tag set, not this client."""
         collection = MagicMock()
         collection.labels = [SimpleNamespace(tag="Shortlist_sarah")]
         collection.addLabel.side_effect = lambda _labels: setattr(
