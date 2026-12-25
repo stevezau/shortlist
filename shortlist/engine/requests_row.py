@@ -22,8 +22,8 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from loguru import logger
 
-from shortlist.engine.clients.arr import RadarrClient, SonarrClient
-from shortlist.engine.clients.seerr import SeerrClient, int_or_none
+from shortlist.engine.clients.arr import ArrError, RadarrClient, SonarrClient
+from shortlist.engine.clients.seerr import SeerrClient, SeerrError, int_or_none
 from shortlist.engine.ledger_rows import is_watched, ledger_picks, section_lookup
 from shortlist.engine.models import MediaType, Pick, RequestSources, RowSpec, UserProfile
 from shortlist.engine.timestamps import as_utc
@@ -292,16 +292,6 @@ def collect_requests(
             # "linked" would contradict the picker, which says the account is gone.
             ledger.seerr_plex_ids = {pid for uid, pid in seerr_plex.items() if pid is not None and uid in plex_ids}
             rows = seerr_client.requests()
-            ledger.seerr_servers = [
-                {
-                    "kind": kind,
-                    "name": s.get("name", ""),
-                    "is4k": bool(s.get("is4k")),
-                    "tag_requests": bool(s.get("tagRequests")),
-                }
-                for kind, servers in seerr_client.arr_settings().items()
-                for s in servers
-            ]
             if not rows and not plex_ids:
                 # A Seerr with an admin has at least one user, so this shape is a broken read.
                 ledger.complete = False
@@ -318,20 +308,27 @@ def collect_requests(
         except Exception as e:
             ledger.complete = False
             ledger.unreadable.add("Overseerr")
-            ledger.problems.append(f"Overseerr could not be read: {e}")
-            logger.warning("requests row: Overseerr read failed ({})", e)
+            _note_failure(ledger, "Overseerr", e, SeerrError)
+        else:
+            # Only the setup screen reads the server list, so a failure here costs no request.
+            try:
+                ledger.seerr_servers = _seerr_servers(seerr_client)
+            except Exception as e:
+                _note_failure(ledger, "Overseerr's Radarr/Sonarr settings", e, SeerrError)
 
     for kind, client, pending in arr_reads:
         try:
             tags, items = pending.result()
+            owners, problems = _tag_owners(
+                tags, people, by_plex, seerr_plex, seerr_client is not None, sources, patterns
+            )
+            tagged, matches, unmatched = _tagged_titles(kind, items, tags, owners, sources)
         except Exception as e:
+            # The walk is in here too: a record it cannot read is a source that was not read.
             ledger.complete = False
             ledger.unreadable.add(client.app_name)
-            ledger.problems.append(f"{client.app_name} could not be read: {e}")
-            logger.warning("requests row: {} read failed ({})", client.app_name, e)
+            _note_failure(ledger, client.app_name, e, ArrError)
             continue
-        owners, problems = _tag_owners(tags, people, by_plex, seerr_plex, seerr_client is not None, sources, patterns)
-        tagged, matches, unmatched = _tagged_titles(kind, items, tags, owners, sources)
         ledger.problems.extend(problems + unmatched)
         ledger.tag_matches.extend(matches)
         for title in tagged:
@@ -352,8 +349,7 @@ def collect_requests(
         try:
             media_dates = seerr_client.media_dates()
         except Exception as e:
-            ledger.problems.append(f"Overseerr media dates could not be read: {e}")
-            logger.warning("requests row: Overseerr media dates failed ({})", e)
+            _note_failure(ledger, "Overseerr media dates", e, SeerrError)
         for by_pattern, pattern in tag_only:
             t = by_pattern[pattern]
             rec = media_dates.get((_SEERR_MEDIA_KIND[t.media_type], t.tmdb_id))
@@ -371,6 +367,31 @@ def collect_requests(
     )
     ledger.tag_matches = _merge_tag_matches(ledger.tag_matches)
     return ledger
+
+
+def _note_failure(ledger: RequestLedger, source: str, error: Exception, expected: type[Exception]) -> None:
+    """Record a failed read in ``problems``, which the caller logs.
+
+    Anything but the client's own ``expected`` error type is a bug rather than an outage, so it is also logged
+    here with its traceback.
+    """
+    ledger.problems.append(f"{source} could not be read: {error}")
+    if not isinstance(error, expected):
+        logger.opt(exception=error).warning("requests row: reading {} failed unexpectedly", source)
+
+
+def _seerr_servers(client: SeerrClient) -> list[dict]:
+    """The Radarr and Sonarr servers Overseerr sends to, and whether each tags who asked."""
+    return [
+        {
+            "kind": kind,
+            "name": s.get("name", ""),
+            "is4k": bool(s.get("is4k")),
+            "tag_requests": bool(s.get("tagRequests")),
+        }
+        for kind, servers in client.arr_settings().items()
+        for s in servers
+    ]
 
 
 def _read_arr(kind: MediaType, client: RadarrClient | SonarrClient) -> tuple[dict[int, str], list[dict]]:
@@ -562,17 +583,19 @@ def _tagged_titles(
     counts: dict[tuple[str, str], int] = {}
     for item in items:
         tmdb_id = item.get("tmdbId")
-        if not isinstance(tmdb_id, int):
-            if any(t in owner_of for t in item.get("tags", [])):
+        tags_on_item = item.get("tags") or []
+        # 0 is how an Arr writes "no id".
+        if not isinstance(tmdb_id, int) or not tmdb_id:
+            if any(t in owner_of for t in tags_on_item):
                 problems.append(
                     f"{item.get('title', '?')} carries a requester tag but has no TMDB id, "
                     "so it can't be matched to Plex"
                 )
             continue
-        item_tags = [t for t in item.get("tags", []) if t in owner_of]
+        item_tags = [t for t in tags_on_item if t in owner_of]
         # Shortlist's own additions carry its tag and usually the owner's requester tag too; only an
         # Overseerr tag proves the person asked, an own-pattern match on such an item is the owner's.
-        ours = bool(shortlist_tag_ids & set(item.get("tags", [])))
+        ours = bool(shortlist_tag_ids & set(tags_on_item))
         for tag_id in item_tags:
             person, source, row_patterns, _ = owner_of[tag_id]
             counts[(tags[tag_id], source)] = counts.get((tags[tag_id], source), 0) + 1
