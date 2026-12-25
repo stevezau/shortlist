@@ -219,6 +219,23 @@ describe("useJobToasts — not announcing the same decision twice", () => {
     expect(toastSuccess).not.toHaveBeenCalled();
   });
 
+  it("stays quiet for the queued steps of turning a person off, but not for another change", async () => {
+    const { poll } = await renderToasts();
+
+    await poll([
+      job({
+        id: 5,
+        kind: "assistant.converge",
+        status: "done",
+        payload: { steps: [{ kind: "user.cleanup" }, { kind: "privacy.sync" }] },
+      }),
+    ]);
+    expect(toastSuccess).not.toHaveBeenCalled();
+
+    await poll([job({ id: 6, kind: "assistant.converge", status: "done", payload: { steps: [{ kind: "privacy.sync" }] } })]);
+    expect(toastSuccess).toHaveBeenCalledTimes(1);
+  });
+
   it("puts up no spinner toast for a per-user job, since nothing would ever take it down", async () => {
     const { poll } = await renderToasts();
 

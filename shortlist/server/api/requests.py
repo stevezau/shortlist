@@ -30,7 +30,7 @@ from shortlist.server.api.offload import MIN_SEARCH_CHARS, off_loop, tmdb_or_503
 from shortlist.server.auth import BrowserOwnerDep, require_owner
 from shortlist.server.db.models import Collection, RequestCandidate, User, iso_utc
 from shortlist.server.safe_mode import force_dry_run
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.context_builder import row_request_overrides
 
@@ -77,7 +77,7 @@ class RequestCandidateOut(PassthroughModel):
     row_slug: str | None = None
 
 
-class RequestAction(BaseModel):
+class RequestAction(StrictRequestModel):
     #: Bounded because every handler feeds this straight into `.in_()`. SQLite's compiled parameter
     #: ceiling (SQLITE_MAX_VARIABLE_NUMBER, 999 on older builds) turns an over-long list into an
     #: OperationalError — a 500 with a SQL string in it — rather than a refusal the caller can read.
@@ -639,7 +639,7 @@ _HOLD_PREVIEW_WORKERS = 8
 _MAX_COMPANY_SEARCH = 100
 
 
-class HoldPreviewIn(BaseModel):
+class HoldPreviewIn(StrictRequestModel):
     """One media type's genres, tags and exceptions the owner is considering, before they are saved."""
 
     # Defaults to movies: the preview, like the picks, was movies-only before shows had their own.
@@ -1064,7 +1064,8 @@ async def send_requests(body: RequestAction, request: Request, auth: Annotated[d
                         finish_request_dispatch(session, dispatch_id, outcome)
                         session.commit()
         finally:
-            failed = any(outcome["status"] == "error" for outcome in outcomes)
+            failed_statuses = ("error", "skipped_not_sent", "skipped_refused")
+            failed = any(outcome["status"] in failed_statuses for outcome in outcomes)
             with state.sessions() as session:
                 _settle_unfinished_claims(session, list(dispatch_ids.values()))
                 add_audit(
@@ -1094,7 +1095,39 @@ class AcquisitionReleaseIn(BaseModel):
     checked_destination: Literal[True]
 
 
-@router.get("/acquisition-claims")
+class AcquisitionClaimOut(PassthroughModel):
+    """One send of unknown outcome, waiting for the owner to check the destination."""
+
+    id: int
+    candidate_id: int | None
+    origin: str
+    title: str
+    tmdb_id: int
+    media_type: Literal["movie", "show"]
+    destination: str
+    status: Literal["outcome_unknown"]
+    created_at: str
+    external_started_at: str | None
+    finished_at: str | None
+    review_token: str
+
+
+class AcquisitionClaimsOut(PassthroughModel):
+    items: list[AcquisitionClaimOut]
+    next_offset: int | None
+
+
+class ReleasedClaimOut(PassthroughModel):
+    id: int
+    status: Literal["released"]
+
+
+class RequestAgainOut(PassthroughModel):
+    id: int
+    status: Literal["pending"]
+
+
+@router.get("/acquisition-claims", response_model=AcquisitionClaimsOut)
 def acquisition_claims(
     request: Request,
     owner: BrowserOwnerDep,
@@ -1134,7 +1167,7 @@ def acquisition_claims(
         return {"items": items, "next_offset": offset + limit if len(rows) > limit else None}
 
 
-@router.post("/acquisition-claims/{claim_id}/release")
+@router.post("/acquisition-claims/{claim_id}/release", response_model=ReleasedClaimOut)
 def release_acquisition_claim(
     claim_id: int,
     body: AcquisitionReleaseIn,
@@ -1180,7 +1213,7 @@ def release_acquisition_claim(
         return {"id": claim.id, "status": "released"}
 
 
-@router.post("/{candidate_id}/request-again")
+@router.post("/{candidate_id}/request-again", response_model=RequestAgainOut)
 def request_again(candidate_id: int, request: Request, owner: BrowserOwnerDep) -> dict:
     """Move a sent title back to Waiting so it can be requested again.
 

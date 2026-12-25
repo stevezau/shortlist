@@ -9,14 +9,14 @@ import { ApiError } from "@/lib/api";
 import type { AssistantGrant, AssistantStatus } from "@/lib/types";
 import { AssistantAccessPage } from "@/pages/assistant-access";
 
-const { getAssistantStatus, getAssistantGrants, getAssistantDestinations, createAssistantGrant, updateAssistantGrant, issueAssistantCredential, revokeAssistantGrant, removeAssistantGrant } = vi.hoisted(() => ({
-  getAssistantStatus: vi.fn(), getAssistantGrants: vi.fn(), getAssistantDestinations: vi.fn(),
+const { getAssistantStatus, getAssistantGrants, createAssistantGrant, updateAssistantGrant, issueAssistantCredential, revokeAssistantGrant, removeAssistantGrant } = vi.hoisted(() => ({
+  getAssistantStatus: vi.fn(), getAssistantGrants: vi.fn(),
   createAssistantGrant: vi.fn(), updateAssistantGrant: vi.fn(),
   issueAssistantCredential: vi.fn(), revokeAssistantGrant: vi.fn(), removeAssistantGrant: vi.fn(),
 }));
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
-  return { ...actual, api: { ...actual.api, getAssistantStatus, getAssistantGrants, getAssistantDestinations, createAssistantGrant, updateAssistantGrant, issueAssistantCredential, revokeAssistantGrant, removeAssistantGrant } };
+  return { ...actual, api: { ...actual.api, getAssistantStatus, getAssistantGrants, createAssistantGrant, updateAssistantGrant, issueAssistantCredential, revokeAssistantGrant, removeAssistantGrant } };
 });
 
 const status: AssistantStatus = {
@@ -34,6 +34,8 @@ function grant(overrides: Partial<AssistantGrant> = {}): AssistantGrant {
     },
     revision: 4, requires_access_approval: false, expires_at: "2027-01-01T00:00:00Z",
     full_management: false, provider_call_quota: { lifetime_limit: 0, reserved: 1, remaining: 0 },
+    created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z", revoked_at: null, last_used_at: null,
+    local_credential_count: 0,
     ...overrides,
   };
 }
@@ -44,11 +46,10 @@ function renderPage() {
 
 describe("simple assistant owner access", () => {
   beforeEach(() => {
-    for (const mock of [getAssistantStatus, getAssistantGrants, getAssistantDestinations, createAssistantGrant, updateAssistantGrant, issueAssistantCredential, revokeAssistantGrant, removeAssistantGrant]) mock.mockReset();
+    for (const mock of [getAssistantStatus, getAssistantGrants, createAssistantGrant, updateAssistantGrant, issueAssistantCredential, revokeAssistantGrant, removeAssistantGrant]) mock.mockReset();
     issueAssistantCredential.mockResolvedValue({ credential: "made-up-credential", expires_at: "2027-03-01T00:00:00Z" });
     getAssistantStatus.mockResolvedValue(status);
     getAssistantGrants.mockResolvedValue([grant()]);
-    getAssistantDestinations.mockResolvedValue(Array.from({ length: 9 }, (_, i) => ({ service_id: `service-${i}`, label: `Service ${i}`, destination_id: `https://service-${i}.example` })));
     createAssistantGrant.mockResolvedValue(grant());
     updateAssistantGrant.mockResolvedValue(grant());
   });
@@ -83,7 +84,6 @@ describe("simple assistant owner access", () => {
     await waitFor(() => expect(createAssistantGrant).toHaveBeenCalledWith({
       client_id: expect.stringMatching(/^local-/), name: "Desk assistant", preset: "owner_automation", access_role: "manage",
     }));
-    expect(getAssistantDestinations).not.toHaveBeenCalled();
   });
 
   it("creates View only when deliberately selected and sends no paid or resource selections", async () => {

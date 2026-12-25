@@ -33,6 +33,7 @@ from shortlist.engine.models import (
 from shortlist.engine.privacy import (
     RESTRICTED_FILTER_FIELDS,
     FilterParseError,
+    FilterWriteUnconfirmed,
     complete_code,
     enforced_excludes,
     expected_verified_code,
@@ -41,6 +42,7 @@ from shortlist.engine.privacy import (
     is_shared_label,
     merge_label_excludes,
     plan_trim,
+    put_filters,
     row_group_labels,
     row_groups_of,
     unhidden_rows_visible_to,
@@ -178,7 +180,7 @@ def backfill_group_labels(ctx: EngineContext, report: RunReport) -> None:
         return
     ctx.plex.invalidate_collections_cache()
     owners = _owners(ctx)
-    owned = {slug: row for slug, row in ctx.plex.owned_collections(LABEL_PREFIX).items() if slug in owners}
+    owned = {slug: row for slug, row in ctx.plex.owned_collections().items() if slug in owners}
     _record_conflicts(owned, report)
     adds: dict[tuple[str, str], list[int]] = defaultdict(list)
     removes: dict[tuple[str, str], list[int]] = defaultdict(list)
@@ -496,7 +498,7 @@ def _undo_trims(ctx: EngineContext, leaked: list[_Candidate], report: RunReport,
             for name, labels in entry["removed_by_field"].items():
                 before = fresh[account_id].filters[name]
                 written[name] = (before, merge_label_excludes(before, set(labels)))
-            ctx.plextv.update_user_filters(account_id, {name: after for name, (_b, after) in written.items()})
+            put_filters(ctx.plextv, account_id, written)
         except Exception as exc:
             entry["undo_error"] = describe_error(exc)
             logger.error("{}: the trim could not be put back ({})", candidate.user.username, describe_error(exc))
@@ -561,17 +563,6 @@ def _replan_trim(
     return planned[0] if planned else None
 
 
-def _trim_was_stored(ctx: EngineContext, account_id: int, written: Mapping[str, tuple[str, str]]) -> bool | None:
-    """Whether plex.tv holds the trimmed filters after a write that raised: a timeout can follow a stored write, and
-    an unflushed, unchecked trim is the one thing that must not pass as a failure. None when the re-read also
-    failed: the write may be stored and nothing says so."""
-    try:
-        stored = next(u for u in ctx.plextv.list_users() if u.id == account_id)
-        return all(stored.filters[name] == after for name, (_before, after) in written.items())
-    except Exception:
-        return None
-
-
 def _apply_trims(
     ctx: EngineContext,
     planned: list[tuple[_Candidate, dict[str, tuple[str, str]], dict[str, list[str]]]],
@@ -606,26 +597,21 @@ def _apply_trims(
             )
             continue
         try:
-            ctx.plextv.update_user_filters(user.plex_account_id, {name: after for name, (_b, after) in written.items()})
+            # Forgotten before the write: a process that dies before the check below must not leave it trusted.
+            ctx.forget_group_verification(user.plex_account_id)
+            put_filters(ctx.plextv, user.plex_account_id, written)
+        except FilterWriteUnconfirmed as exc:
+            # Kept in the report and unverified: an unchecked trim must not pass as a failed one.
+            logger.error("{}: {}", user.username, describe_error(exc))
+            report.group_verifications_cleared.append(user.plex_account_id)
+            unconfirmed = True
+            continue
         except Exception as exc:
-            stored = _trim_was_stored(ctx, user.plex_account_id, written)
-            if stored is None:
-                logger.error(
-                    "{}: trim write raised ({}) and plex.tv could not be read back; unconfirmed",
-                    user.username,
-                    describe_error(exc),
-                )
-                report.group_verifications_cleared.append(user.plex_account_id)
-                unconfirmed = True
-                continue
-            if not stored:
-                logger.warning("{}: trim write failed ({}); retried next run", user.username, describe_error(exc))
-                report.filter_trims.pop(user.plex_account_id)
-                report.trim_skipped[user.username] = "write_failed"
-                continue
-            logger.warning(
-                "{}: trim write raised ({}) but plex.tv holds it; checking it", user.username, describe_error(exc)
-            )
+            logger.warning("{}: trim write failed ({}); retried next run", user.username, describe_error(exc))
+            report.filter_trims.pop(user.plex_account_id)
+            report.trim_skipped[user.username] = "write_failed"
+            report.group_verifications[user.plex_account_id] = candidate.record  # nothing was written
+            continue
         filter_flush.record_filter_write(ctx, report, user, written)
         trimmed.append(candidate)
     if not trimmed:
@@ -653,6 +639,7 @@ def _apply_trims(
                 "unreadable" if exposed is None else f"{len(exposed)} row(s)",
             )
         else:
+            report.group_verifications[candidate.user.plex_account_id] = candidate.record
             logger.info("trim: {} -{} labels, verified", candidate.user.username, len(entry["removed"]))
     if leaked:
         _undo_trims(ctx, leaked, report, owned)

@@ -69,13 +69,13 @@ function JobLine({
  * Live background-work indicator: a count in the header and a popover of what's happening. Display only:
  * the shell mounts one for the phone header and one for the sidebar, so the toasts live in `useJobToasts`.
  */
-/** `align` is which EDGE of the panel is pinned to the button — the same convention as
- *  {@link NotificationBell}. In the w-60 sidebar a w-80 panel pinned right runs off the left of the
- *  screen and its labels are cut in half, so the rail passes "left" to open it rightward into
- *  <main>; the mobile header, where the button sits at the right edge, passes "right". */
 export function ActivityIndicator({
   align = "left",
 }: {
+  /** Which EDGE of the panel is pinned to the button — the same convention as {@link NotificationBell}.
+   *  In the w-60 sidebar a w-80 panel pinned right runs off the left of the screen and its labels are
+   *  cut in half, so the rail passes "left" to open it rightward into <main>; the mobile header, where
+   *  the button sits at the right edge, passes "right". */
   align?: "left" | "right";
 }) {
   const query = useJobActivity();

@@ -28,15 +28,16 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from loguru import logger
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.models import LABEL_PREFIX, owner_labels
 from shortlist.logging_config import normalize_level
 from shortlist.server.auth import API_TOKEN_KEY, API_TOKEN_PREFIX, require_owner
 from shortlist.server.db.models import Collection, RestrictionSnapshotRow, User, iso_utc
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.scheduler import next_run, rebuild_schedule
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs, log_reader
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.connection_choices import read_libraries, read_library_anchor_choices
@@ -99,6 +100,7 @@ class ApiTokenStatusOut(PassthroughModel):
     enabled: bool
     created_at: str | None
     token: str | None
+    unreadable: bool  # a token is stored, but this secret.key cannot decrypt it
 
 
 @_authed.get("/api-token", response_model=ApiTokenStatusOut)
@@ -114,6 +116,7 @@ async def api_token_status(request: Request) -> dict:
             "enabled": bool(token),
             "created_at": store.get(_TOKEN_CREATED_KEY) or None,
             "token": token or None,
+            "unreadable": token is None,
         }
 
 
@@ -326,15 +329,16 @@ class OwnedCollectionsOut(PassthroughModel):
 
 @_authed.get("/owned-collections", response_model=OwnedCollectionsOut)
 async def owned_collections_audit(request: Request) -> dict:
-    """Read-only cleanup audit: every Shortlist-labelled collection currently on Plex, one entry each.
+    """Read-only cleanup audit: every Shortlist collection currently on Plex, one entry each.
 
     The list is read from Plex. `orphan` means Shortlist's own records no longer have the owner of the label:
-    the person for a per-person row, or the shared row for a shared collection.
+    the person for a per-person row, or the shared row for a shared collection. A collection with an empty
+    `label` is ours by its title marker alone, which names a person but not which shared row.
     """
     # Per-person rows share one label per user, so orphaning is user-level. Shared collections are 1:1 with their
     # slug (rule 10).
     from shortlist.engine.clients.plex_pms import PlexClient
-    from shortlist.engine.marker import strip_marker
+    from shortlist.engine.marker import marker_account, strip_marker
     from shortlist.engine.models import SHARED_LABEL_PREFIX
 
     state = request.app.state
@@ -343,7 +347,9 @@ async def owned_collections_audit(request: Request) -> dict:
         with state.sessions() as session:
             store = SettingsStore(session, state.secrets)
             url, token = store.get("plex.url"), store.get("plex.token")
-            user_slugs = {u.slug for u in session.query(User).all()}
+            users = session.query(User).all()
+            user_slugs = {u.slug for u in users}
+            slugs_by_account = {u.plex_account_id: u.slug for u in users}
             coll_slugs = {c.slug for c in session.query(Collection).all()}
         if not url or not token:
             raise HTTPException(status_code=409, detail="Plex isn't connected yet")
@@ -351,13 +357,19 @@ async def owned_collections_audit(request: Request) -> dict:
         shared_prefix = SHARED_LABEL_PREFIX.lower()
         out: list[dict] = []
         with _reading_plex():
-            owned = PlexClient(url, token).list_owned_collections("shortlist")
+            owned = PlexClient(url, token).list_owned_collections()
         for row in owned:
             label = row["label"].lower()
-            if label.startswith(shared_prefix):
+            if not label:
+                # A shared row's marker carries account 0.
+                account = marker_account(row["title"])
+                kind = "user" if account else "shared"
+                slug = slugs_by_account.get(account, f"account {account}") if account else ""
+                known = not account or account in slugs_by_account
+            elif label.startswith(shared_prefix):
                 slug, kind, known = label[len(shared_prefix) :], "shared", label[len(shared_prefix) :] in coll_slugs
             else:
-                slug = label[len("shortlist_") :]
+                slug = label[len(LABEL_PREFIX) + 1 :]
                 kind, known = "user", slug in user_slugs
             out.append(
                 {
@@ -377,7 +389,7 @@ async def owned_collections_audit(request: Request) -> dict:
     return await asyncio.get_running_loop().run_in_executor(None, read)
 
 
-class UninstallRequest(BaseModel):
+class UninstallRequest(StrictRequestModel):
     confirm: str = ""
     dry_run: bool = False  # preview: report what WOULD be restored/deleted (rule 8)
 
@@ -492,8 +504,8 @@ def _uninstall_message(result: dict, *, dry_run: bool) -> str:
 
 @_authed.post("/uninstall", response_model=UninstallOut)
 async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
-    """Restore every share filter snapshot, delete every Shortlist collection, disable every row and clear its
-    schedule so nothing rebuilds, and report.
+    """Delete every Shortlist collection, take Shortlist's entries out of every share filter, disable every row
+    and clear its schedule so nothing rebuilds, and report.
 
     `dry_run=true` previews the plan. The real run requires the confirmation string `UNINSTALL`.
     """
@@ -630,9 +642,7 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
                 names_by_account = {u.plex_account_id: u.username for u in users}
             for section in ctx.plex.sections():
                 for collection in section.collections():
-                    label = next(
-                        (lb.tag.lower() for lb in collection.labels if lb.tag.lower().startswith("shortlist_")), None
-                    )
+                    label = next((tag.lower() for tag in owner_labels(lb.tag for lb in collection.labels)), None)
                     # The title marker alone proves a collection is ours. A label read can come back empty, and a
                     # row skipped here would be left with nothing hiding it once the filters are restored.
                     if label is None and not has_marker(collection.title):
@@ -646,12 +656,12 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
                         # a person "_shared_<slug>".
                         person = "Shared row"
                     else:
-                        slug = label[len("shortlist_") :]
+                        slug = label[len(LABEL_PREFIX) + 1 :]
                         person = names_by_slug.get(slug, slug)
                     if not body.dry_run:
                         emit(f"Deleting collection “{collection.title}” from Plex…")
                     delete(
-                        partial(ctx.plex.delete_owned_collection, collection, "shortlist"),
+                        partial(ctx.plex.delete_owned_collection, collection),
                         collection,
                         section.title,
                         person,
@@ -674,7 +684,7 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
         except Exception as e:
             return report(), per_user_events, e
 
-        # PHASE 3: put every account's share filters back.
+        # PHASE 3: take Shortlist's entries back out of every account's share filters.
         with state.sessions() as session:
             users = {u.id: u for u in session.query(User).all()}
             snapshots = [
@@ -734,14 +744,20 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
 
         written = RunReport(started_at=datetime.now(UTC), dry_run=body.dry_run)
 
-        def to_flush(snapshot: FilterSnapshot, remote) -> None:
+        def to_flush(snapshot: FilterSnapshot, diff: dict[str, tuple[str, str]]) -> None:
             # Both fields the flush can re-send, changed or not: the re-send is what makes Plex read them all again.
+            # A field left alone has nothing for the flush to put back.
             user = UserProfile(snapshot.username, snapshot.plex_account_id, UserType.SHARED)
-            fields = {
-                name: (remote.filters.get(name, ""), snapshot.filters.get(name, ""))
-                for name in RESTRICTED_FILTER_FIELDS
-            }
+            fields = {name: diff.get(name, ("", "")) for name in RESTRICTED_FILTER_FIELDS}
             filter_flush.record_filter_write(ctx, written, user, fields)
+
+        def filters_event(snapshot: FilterSnapshot, diff: dict[str, tuple[str, str]], **extra) -> dict:
+            return {
+                "user": snapshot.username,
+                "before": {name: before for name, (before, _after) in diff.items()},
+                **extra,
+                "dry_run": body.dry_run,
+            }
 
         total = len(targets)
         if total:
@@ -766,12 +782,12 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
         for i, (snapshot, remote) in enumerate(targets, 1):
             emit(f"[{i}/{total}] Restoring {snapshot.username}'s share filter on plex.tv…")
             try:
-                if restore_user_restrictions(ctx.plextv, snapshot, remote, dry_run=body.dry_run):
+                diff = restore_user_restrictions(ctx.plextv, snapshot, remote, dry_run=body.dry_run)
+                if diff:
                     restored += 1
-                    to_flush(snapshot, remote)
-                    per_user_events.append(
-                        {"user": snapshot.username, "restored_to": snapshot.filters, "dry_run": body.dry_run}
-                    )
+                    to_flush(snapshot, diff)
+                    now = {name: after for name, (_before, after) in diff.items()}
+                    per_user_events.append(filters_event(snapshot, diff, restored_to=now))
                     emit(f"    ✓ {snapshot.username} restored", done=restored, total=total)
             except Exception as e:
                 # One account must never abort the rest. The operator has already typed UNINSTALL, and
@@ -784,15 +800,10 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
                 # (rule 10). Only RestoreVerificationError means the write may have reached plex.tv;
                 # a failure before the PUT changed nothing and has nothing to record.
                 if isinstance(e, RestoreVerificationError):
-                    to_flush(snapshot, remote)
+                    to_flush(snapshot, e.diff)
+                    attempted = {name: after for name, (_before, after) in e.diff.items()}
                     per_user_events.append(
-                        {
-                            "user": snapshot.username,
-                            "attempted": e.attempted,
-                            "verified": False,
-                            "error": detail,
-                            "dry_run": body.dry_run,
-                        }
+                        filters_event(snapshot, e.diff, attempted=attempted, verified=False, error=detail)
                     )
                 emit(f"    ✗ {snapshot.username} could not be restored: {detail}")
 
@@ -883,7 +894,7 @@ async def create_backup(request: Request) -> dict:
     return {"name": path.name, "size_bytes": path.stat().st_size}
 
 
-class RestoreRequest(BaseModel):
+class RestoreRequest(StrictRequestModel):
     name: str
 
 
@@ -1026,13 +1037,14 @@ async def list_jobs(
     limit: int = Query(25, ge=1, le=200),
     kind: str | None = None,
     before_id: int | None = None,
-    status: JobStatus | None = None,
+    status: JobStatus | Literal["active"] | None = None,
     exclude_routine: bool = False,
 ) -> list[dict]:
     """Recent background jobs, newest first. Runs have their own page; this is everything else.
 
     `kind` narrows to one job type. `before_id` is a cursor: pass the id of the oldest job you already have
-    to get the next older page. `status` narrows to one outcome across the whole table. `exclude_routine`
+    to get the next older page. `status` narrows to one outcome across the whole table; `active` is queued or
+    running. `exclude_routine`
     drops finished jobs whose result was `quiet` (a scheduled privacy sync that found nothing to change) and
     the high-volume automatic kinds, unless they failed. A failure is never dropped.
     """
@@ -1050,7 +1062,8 @@ async def list_jobs(
         if kind:
             query = query.filter(Job.kind == kind)
         if status:
-            query = query.filter(Job.status == status)
+            wanted = ("queued", "running") if status == "active" else (status,)
+            query = query.filter(Job.status.in_(wanted))
         if exclude_routine:
             if noisy := jobs.routine_kinds():
                 query = query.filter(or_(Job.kind.notin_(noisy), Job.status == "failed"))
@@ -1086,7 +1099,9 @@ class JobCatalogEntryOut(PassthroughModel):
 async def jobs_catalog(request: Request) -> list[dict]:
     """Every job Shortlist can run: what it does, when it next runs, and how it went last time.
 
-    Each entry has enough to render a card without a second request per kind.
+    `user.hide`, `user.restore` and `row.reconcile` now run inside "Apply a change to Plex", so they are listed
+    only while the history still holds jobs of them. Each entry has enough to render a card without a second request
+    per kind.
     """
     from sqlalchemy import func
 
@@ -1109,6 +1124,8 @@ async def jobs_catalog(request: Request) -> list[dict]:
         for entry in CATALOG:
             counts = {status: n for (kind, status), n in tallies.items() if kind == entry.kind}
             last = latest.get(entry.kind)
+            if entry.step_only and last is None:
+                continue
             out.append(
                 {
                     "kind": entry.kind,
@@ -1135,9 +1152,9 @@ async def jobs_catalog(request: Request) -> list[dict]:
         return out
 
 
-class RunJobRequest(BaseModel):
+class RunJobRequest(StrictRequestModel):
     kind: str
-    payload: dict = {}
+    payload: dict = Field(default_factory=dict)
     # Return as soon as the job is queued instead of waiting out the drain. The Jobs page sets this
     # and polls: `sync.history` on a large server takes minutes, and holding an HTTP request open
     # that long only ever ends in a proxy timeout — which reads to the operator as a failed job when

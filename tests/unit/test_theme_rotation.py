@@ -68,9 +68,8 @@ class FakeAuthor:
         return ThemeDraft(
             spec=spec,
             brief=kwargs["brief"],
-            stats=ThemeStats(named=1, resolved=1, in_library=1, after_rules=1, unwatched_median=None),
+            stats=ThemeStats(named=1, resolved=1, in_library=1, after_rules=1),
             tokens=self.tokens,
-            ai_reasons={},
         )
 
 

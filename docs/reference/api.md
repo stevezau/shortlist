@@ -23,6 +23,8 @@ Assistant connections use the separately authenticated MCP endpoint. See the
 
 Changes made with a browser session need the `x-shortlist-csrf: 1` header.
 
+A request body with a field the endpoint does not declare is refused with 422, so a misspelt `dry_run` never runs the real action. The season and theme editors' bodies and assistant client registration ignore extra fields.
+
 ## Sign-in and setup
 
 ```
@@ -66,8 +68,9 @@ POST   /api/users/set-enabled {enabled}
 - `requested_by_tag` (string, max 64, default "") is a Radarr/Sonarr tag a "Your requests" row credits to this person when it fits no row's tag pattern. "" clears it. A tag two people both claim credits neither, and so does one whose leading number is the Overseerr user ID of an account chosen for someone else.
 - A `prefs` key sent as `null` clears that preference. Omitted keys keep their stored value.
 - `DELETE` only works for someone plex.tv no longer lists (409 for anyone still on the share). It drops their picks and run history and hides them from the list. The users row and their saved share-filter snapshot stay, because uninstall restores from the snapshot.
-- `sync` pulls shared and Home users from plex.tv, plus the server owner, whom that list never returns.
-- `set-enabled` enables or disables every user at once.
+- `sync` pulls shared and Home users from plex.tv, plus the server owner, whom that list never returns. It answers `{added, updated, total, queued}`, and 502 with the reason when the read fails.
+- `set-enabled` enables or disables every user at once. It answers `{updated, cleaned, enabled, queued}`.
+- `queued` is true while the change is still waiting, because a run holds Plex or Plex could not be reached. For `sync` the counts are then zero. `PATCH` answers with the person plus `queued`.
 
 `manage_sharing` (default true) is separate from `enabled`. `enabled` decides whether someone gets a row.
 `manage_sharing` decides whether Shortlist may edit that account's Plex share filters. When it is false,
@@ -121,6 +124,8 @@ Per-person, per-row settings. `recent_count` (1-25) overrides how many recent wa
 
 `POST /api/watching-account/undo {snapshot_id, dry_run?}` returns the shape of `/transfer`. It restores the watching account exactly as the transfer found it, counts and positions included. A second undo of the same snapshot is refused. Undo mirrors too, so it removes anything watched on that account since the copy: dry-run it and read `removals_preview`. It takes its own snapshot, so an undo is itself undoable.
 
+While a run is changing Plex, both calls answer `503`. A real copy or undo answers `{detail, queued: true}`: it is queued and finishes on its own. A dry run answers `{detail}`: send it again later.
+
 ## Privacy status
 
 ```
@@ -135,7 +140,7 @@ Rendered at /privacy. It reports what can be verified about row hiding right now
 
 It claims nothing outside Home, for a parental-profile account (plex.tv refuses the write), or for the owner (no share exists). It never says "all clear" from a check that didn't run or a read that failed. Every cell is a live read or "not checked".
 
-`snapshots_kept` counts the saved pre-Shortlist sharing settings uninstall restores from. It comes from the database, so it is reported even when plex.tv can't be read.
+`snapshots_kept` counts the saved pre-Shortlist sharing settings uninstall reads. It comes from the database, so it is reported even when plex.tv can't be read.
 
 Verdicts rank: unreadable > rows_unknown > missing > filter_unreadable > not_enforced > unhideable > clean. A missing rule outranks a measured exposure because the next run fixes it, while an exposure needs a change in Plex. `filter_unreadable` (account state `unreadable_filter`) is a filter Plex itself fails on, a label with a raw `&`. It stays until you rename the label.
 
@@ -150,7 +155,7 @@ DELETE        /api/collections/{id}?dry_run=true
 
 `dry_run` previews what an edit would do to Plex. It matters most on PATCH: narrowing a row's media or libraries deletes its collections in the libraries it no longer covers. The response carries the projected plan plus `preview_incomplete`, which separates "this edit removes nothing" from "the libraries couldn't be read, so it is unknown". POST rejects `dry_run` with 422.
 
-A top-level field the row body does not declare is refused with 422. Fields inside `poster` and `hub_anchor` are not checked this way. PATCH validates the merged row, so a refused combination can't be reached one field at a time.
+A field the row body does not declare is refused with 422, inside `poster` and `hub_anchor` too. PATCH validates the merged row, so a refused combination can't be reached one field at a time.
 
 ### Row fields
 
@@ -216,7 +221,7 @@ Behaviour:
 ```
 POST /api/collections {ai_instructions: {mode, text}}
 PATCH /api/collections/{id} {ai_instructions: {mode, text}}
-POST /api/ai/web-prompt-preview {ai_instructions?, server_text?}
+POST /api/ai/web-prompt-preview {ai_instructions?, server_text?, recency?}
 GET  /api/picks/{rating_key}/poster
 POST /api/collections/{id}/rename {name_template?, old_template?, dry_run?}
 POST /api/collections/{id}/cleanup {dry_run?}
@@ -226,7 +231,7 @@ POST /api/collections/{id}/poster/preview {title, subtitle, style}
 ```
 
 - `ai_instructions.mode` is `default`, `add` or `own`: per-row instructions for AI web search. `default` follows the server-wide `llm_web.instructions` setting, `add` appends the row's text after it, `own` uses only the row's text. `text` is up to 2000 characters. `add` or `own` with no text is rejected with 422 "Write the AI instructions, or choose Use the default."
-- `web-prompt-preview` -> `{backend, system, builtin_guidance, builtin_template, inert}`. What AI web search would be told, without searching or saving anything (owner only). `builtin_template` is `builtin_guidance` with `{count}`, `{year}` and `{last_year}` left unfilled. `inert` is true when the instructions would have no effect: no AI provider is configured, or the backend is native and the provider can't search the web.
+- `web-prompt-preview` -> `{backend, system, builtin_guidance, builtin_template, inert}`. What AI web search would be told, without searching or saving anything (owner only). With the AI's own search, the release years asked for follow `recency` (the row's Recent releases; the server setting when omitted). `builtin_template` is `builtin_guidance` with `{count}`, `{year}` and `{last_year}` left unfilled. `inert` is true when the instructions would have no effect: no AI provider is configured, or the backend is native and the provider can't search the web.
 - `picks/{rating_key}/poster` returns image bytes: a pick's artwork, proxied from the PMS. Owner only. It refuses any thumb path that is not on this server.
 - `rename` -> `text/event-stream`. Renames this row's collections on Plex: one `rename` event per person, then a `done` event. `old_template` is the title the row rendered as before, which tells this row's collection apart from the person's other rows. `dry_run` previews and writes nothing. While a run or another change is writing to Plex, the new name is saved, the rename is queued to follow it, and the stream is a single event whose `error` says so, with no `done` event.
 - `cleanup` removes this row's Plex collections for everyone. `dry_run` previews.
@@ -297,9 +302,10 @@ POST /api/collections/{id}/up-next/regenerate {user_id}
 
 - `capabilities` -> `{ai: bool}`. Whether an AI provider is set. The AI row editor hides what needs one when false.
 - `prompts` -> `{guidance, mechanics}`. What the AI is told when it writes a theme: the editable guidance and the locked mechanics.
-- `preview` -> `{draft, stats: {named, resolved, in_library, after_rules, unwatched_median}, diff, tokens}`. It saves nothing. It asks the AI to write a theme from `brief` (required), or, with `current_theme_id`, to refine it by `change` (required). A paused row is refused with 409. `guidance` is up to 4000 characters, and empty keeps Shortlist's.
+- `preview` -> `{draft, stats: {named, resolved, in_library, after_rules}, diff, tokens}`. It saves nothing. It asks the AI to write a theme from `brief` (required), or, with `current_theme_id`, to refine it by `change` (required). A paused row is refused with 409. `guidance` is up to 4000 characters, and empty keeps Shortlist's.
 - The AI names each title as a movie or a show, and only that kind is looked up. A title with no kind is left out. Every title is checked against TMDB and the library, and the limits apply to the titles your libraries hold (an AI row never requests a missing one).
 - A refinement keeps the stored description (it goes to the AI as context and comes back unchanged in `draft.brief`) and the theme's tags and genres, hand-added ones included, unless the AI says to drop them.
+- Genres only match films. A theme that covers shows alone is written without any, and a save whose only content is genres is refused for one.
 - `diff` is null for a new theme. Otherwise it lists added and removed titles, tags and genres with before and after title counts.
 - `POST /api/themes` returns the theme. It stores `name`, `emoji`, `brief`, `origin` (`ai` or `manual`), `media`, `tags`, `genres`, `excluded_genres`, `collections`, `picks` (up to 200) and `rules`. PUT takes the same body. `tokens` is what the AI call cost, added to the theme's and the row's running totals. It is 0 for a hand edit.
 - `ai-pause` returns the row. A paused row keeps its theme and keeps building from it, and the theme endpoints answer 409 until resumed. 422 for a non-AI row.
@@ -319,20 +325,20 @@ POST /api/collections/{id}/up-next/regenerate {user_id}
 - `GET /api/system/logs?level=&q=&limit=` returns parsed, redacted log lines. `GET /api/system/logs/download` returns all log files as a zip with credentials, addresses and this server's machine id removed. The live view strips credentials only.
 - `GET /api/system/libraries` -> `[{key, title, type}]`. The server's Plex libraries, for the row editor.
 - `GET /api/system/libraries/{key}/collections` -> `[{title, on_shelf}]`. A library's foreign managed collections: the title-anchor choices for row placement. Shortlist's own are excluded, since a row is anchored to another row by slug via `hub_anchor[library].row`. `on_shelf` is false only for a collection Plex reports as promoted nowhere. It has no position to sit next to, so it can't anchor anything and the editor greys it out. Plex's own built-in hubs are always true.
-- `GET /api/system/owned-collections` -> `{collections: [{library, title, label, rating_key, kind, slug, orphan}], total, orphans}`. Cleanup audit: every shortlist-labelled collection on Plex. The list is read from Plex; `orphan` means Shortlist's records no longer have that person or shared row.
+- `GET /api/system/owned-collections` -> `{collections: [{library, title, label, rating_key, kind, slug, orphan}], total, orphans}`. Cleanup audit: every Shortlist collection on Plex, found by its label or its title marker. The list is read from Plex; `orphan` means Shortlist's records no longer have that person or shared row. A collection with no label has `label: ""`; its title marker names the person, but not which shared row, so `slug` is `""` for a shared one.
 - `GET /api/system/backups` -> `[{name, size_bytes, created_at}]`. `POST /api/system/backups` -> `{name, size_bytes}`.
 - `POST /api/system/backups/restore {name}` -> `{restored, message, privacy_note}`. It queues the restore, applied when the container next starts, before anything opens the database, after a pre-restore copy. A restore still waiting a day later is dropped. `GET` on the same path -> `{pending: {backup, requested_at} | null}`. `DELETE` -> `{pending: null}` and cancels the waiting restore.
-- `GET /api/system/jobs?kind=&limit=&before_id=&status=&exclude_routine=` -> `[{id, kind, payload, result, status, attempts, max_attempts, detail, error, created_at, started_at, finished_at}]`. Background maintenance history, newest first. Runs have their own page.
+- `GET /api/system/jobs?kind=&limit=&before_id=&status=&exclude_routine=` -> `[{id, kind, payload, result, status, attempts, max_attempts, detail, error, created_at, started_at, finished_at}]`. Background maintenance history, newest first. `status=active` is queued or running; `before_id` pages back. Runs have their own page.
   - `kind` narrows to one job type.
   - `status` narrows to `queued`, `running`, `done` or `failed`. Anything else is refused with 422.
   - `exclude_routine=true` drops the high-volume automatic kinds unless they failed. `watch.reconcile` alone is one job per playback stop. The header's activity feed passes it, the Jobs page does not.
-- `GET /api/system/jobs/catalog` -> `[{kind, label, description, manual, trigger, scheduled, next_run, last, total, queued, running, failed}]`. Every job Shortlist can run, with its schedule, tallies and most recent run.
+- `GET /api/system/jobs/catalog` -> `[{kind, label, description, manual, trigger, scheduled, next_run, last, total, queued, running, failed}]`. Every job Shortlist can run, with its schedule, tallies and most recent run. `user.hide`, `user.restore` and `row.reconcile` run inside `assistant.converge` and are listed only while the history still holds jobs of them.
 - `GET /api/schedule` -> `{jobs[{kind, label, setting, cron, using_default, default_cron, optional, writes_plex, next_run}], rows[{cron, rows[], next_run}]}`. Everything on a timer, with rows grouped by shared cron: one trigger builds all of them. `cron` is the effective one with defaults resolved. `default_cron` is the built-in it falls back to when nothing is stored, and `using_default` says whether it is running on that. Read-only: edit crons through `PUT /api/settings` and `PATCH /api/collections`.
 
 `POST /api/system/jobs {kind, payload?, background?}` returns the job after an inline drain, or as soon as it is queued when `background` is set. The Activity → Jobs tab sets it and polls, to avoid a proxy timeout on a slow job.
 
 - Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme when one is due; changes nothing on Plex).
-- Every other kind is queued by Shortlist itself and is refused here with 422. `GET /api/system/jobs/catalog` lists every kind and says which are `manual`.
+- Every other kind is queued by Shortlist itself and is refused here with 422. `GET /api/system/jobs/catalog` lists the kinds and says which are `manual`.
 - Queued work waits for any run in progress, is retried with backoff, survives a restart, and raises a notification if it gives up.
 
 ## Runs
@@ -536,7 +542,8 @@ Other report endpoints:
 - `GET /api/system/health` -> `{status}`. The only route under `/api/system` that [answers without a login](../guides/security.md#login-and-api-access). It reports liveness only, for Docker's HEALTHCHECK. The version is on the owner-only `/system/version`.
 - `GET /api/system/api-token` -> `{enabled, created_at, token}`. Owner only, and the token is revealable. `POST` -> `{token, created_at}` generates or replaces it. `DELETE` revokes it.
 - `POST /api/system/uninstall {confirm, dry_run?}` -> `{filters_restored, filters_skipped[], filters_unreachable[], filters_failed[], collections_deleted[], collections_detail[{library, person, title}], rows_disabled, dry_run, message}`.
-  - It switches every row off and clears its schedules, deletes every Shortlist collection, then restores each account's share filters from its pre-Shortlist snapshot, in that order, so the excludes hiding a row are never removed while the row still exists.
+  - It switches every row off and clears its schedules, deletes every Shortlist collection, then removes Shortlist's entries from each account's `filterMovies` and `filterTelevision`, in that order, so the excludes hiding a row are never removed while the row still exists.
+  - Every other condition in a filter stays as it is. A `shortlist_` allow value that was there before Shortlist's first change stays too. A filter that can't be read is left alone and reported in `filters_failed`.
   - `dry_run` previews. The real thing needs the literal string `UNINSTALL` and returns 409 while a run is in flight.
   - No single account can stop it. One that has left this server is reported in `filters_skipped`. One that plex.tv's roster omits but Shortlist's records say is here is in `filters_unreachable` (retry it). One plex.tv refuses is in `filters_failed`. A write plex.tv accepted but that couldn't be verified is still audited, with what was sent.
 

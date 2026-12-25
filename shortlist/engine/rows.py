@@ -195,6 +195,28 @@ def effective_seed_window(spec: RowSpec) -> int:
     return max(1, spec.seed_window or 1)
 
 
+def follows_a_watch(spec: RowSpec, template: str) -> bool:
+    """Whether this row is about one watch: its title names it (``{top_seed}``), or it cycles between
+    several. ``template`` is the title template the row resolves to."""
+    return names_a_seed(template) or effective_seed_window(spec) > 1
+
+
+def effective_refresh_days(spec: RowSpec, template: str, cfg: EngineConfig) -> int:
+    """How often this row re-selects its titles, in days — forced to nightly for a row that follows a watch.
+
+    Such a row is ABOUT recency: at the default of 8 days it re-checks its seed barely once a week, so it goes
+    on claiming "Because you watched X" long after the person moved on, and a cycling row advances a step a
+    fortnight instead of a day.
+
+    Forced rather than merely defaulted, and forced over an explicit stored value too, because the row editor
+    HIDES the cadence control for these rows — honouring a slow value someone saved before that would leave a
+    row stuck with nothing in the UI to explain it or undo it.
+    """
+    if follows_a_watch(spec, template):
+        return 1
+    return spec.refresh_days if spec.refresh_days is not None else cfg.refresh_days
+
+
 def effective_idle_hold_days(spec: RowSpec, cfg: EngineConfig) -> int:
     """How long this row may wait out an idle owner, in days: its own ceiling, else the run's.
 
@@ -2232,7 +2254,8 @@ def _remove_row_and_forget(
     removed_in: list[str] = []
     try:
         with _timed_lock(ctx, report):
-            remove_row(
+            # The same list as `removed_in`, which is what is left to read when a later library fails.
+            removed_in = remove_row(
                 ctx.plex,
                 user,
                 cfg,
@@ -2334,6 +2357,8 @@ class RowPolicy:
     # attributes its row to the cost it shared rather than paid for.
     pool_rows: dict[tuple, dict] = field(default_factory=dict)
     pool_failures: dict[tuple, str] = field(default_factory=dict)  # pool key -> why every source for it failed
+    # row slug -> what its sources are missing, for a row left as it is because none of them could be asked
+    held_for_setup: dict[str, str] = field(default_factory=dict)
     # (row slug, library key) -> library title, for each library `library_groups` split off its row.
     split_libraries: dict[tuple[str, str], str] = field(default_factory=dict)
     # (row slug, library key) -> that split library's seed budget. Kept out of the spec's `max_seeds`, which
@@ -2550,22 +2575,8 @@ class RowPolicy:
         return max((w.watched_at for w in self.user.history if w.watched_at), default=None)
 
     def effective_refresh_days(self, spec: RowSpec) -> int:
-        """How often this row re-selects its titles, in days — forced to nightly for a row that
-        follows a watch.
-
-        A row whose title names a watch (or that cycles between several) is ABOUT recency: at the
-        default of 8 days it re-checks its seed barely once a week, so it goes on claiming "Because
-        you watched X" long after the person moved on, and a cycling row advances a step a fortnight
-        instead of a day. Reported as broken twice on issue #57, because from the outside it is
-        indistinguishable from broken.
-
-        Forced rather than merely defaulted, and forced over an explicit stored value too, because the
-        row editor HIDES the cadence control for these rows — honouring a slow value someone saved
-        before that would leave a row stuck with nothing in the UI to explain it or undo it.
-        """
-        if _names_a_seed(spec, self.user, self.cfg) or effective_seed_window(spec) > 1:
-            return 1
-        return spec.refresh_days if spec.refresh_days is not None else self.cfg.refresh_days
+        """`effective_refresh_days` for this person's title of the row."""
+        return effective_refresh_days(spec, resolve_row_template(spec, self.user, self.cfg), self.cfg)
 
     def effective_recency(self, spec: RowSpec) -> float:
         """How much this row weights a title's release date. Row's own value, else the global.
@@ -2614,10 +2625,15 @@ class RowPolicy:
         return effective_row_sources(spec, self.cfg.candidate_sources)
 
     def effective_guidance(self, spec: RowSpec) -> Guidance:
-        """This row's AI web search guidance; built-in when the row does not use AI web search (#138)."""
+        """This row's AI web search guidance; built-in when the row does not use AI web search (#138).
+
+        The provider's own search is also asked for the release years the row's Recent releases leans to. An
+        external backend's prompts name none, so there the setting splits no search."""
         if "llm_web" not in self.effective_sources(spec):
             return BUILTIN
-        return resolve_guidance(spec.ai_instructions, self.cfg.web_instructions)
+        native = self.cfg.web_search_provider not in candidates_mod.EXTERNAL_SEARCH_MODES
+        recency = self.effective_recency(spec) if native else None
+        return resolve_guidance(spec.ai_instructions, self.cfg.web_instructions, recency=recency)
 
     def seeds_for(self, spec: RowSpec) -> list:
         """This row's seeds, from the watches its own libraries hold. Memoised per (media,
@@ -2917,6 +2933,10 @@ class RowPolicy:
                 )
                 return None
             shared = gathered = self.gathers[gather_key]
+            # A rewatch row is built from what they finished, so it needs no source.
+            if shared.stats.nothing_to_ask and not spec.rewatch:
+                self._hold_for_setup(spec, gather_key, shared)
+                return None
             # Taken from the gather itself, not a narrowed copy, so the gather is still billed once.
             ranking_stats = shared.stats_for_ranking()
             if gather_spec is not spec:
@@ -2987,6 +3007,18 @@ class RowPolicy:
         if entry is not None and spec.slug not in entry["rows"]:
             entry["rows"].append(spec.slug)
         return self.pool_cache[key]
+
+    def _hold_for_setup(self, spec: RowSpec, gather_key: tuple, gathered: _Gathered) -> None:
+        """Leave this row as it is, and put the gather that names its unusable sources on the run."""
+        self.held_for_setup[spec.slug] = gathered.stats.nothing_to_ask
+        if gather_key not in self.gather_costs:
+            traced = _record_gather(
+                self.report, gathered.stats_for_ranking(), pool_label=f"{spec.media} · {', '.join(gather_key[0])}"
+            )
+            self.gather_costs[gather_key] = (self.report.pool_costs[-1], traced)
+        entry = self.gather_costs[gather_key][0]
+        if spec.slug not in entry["rows"]:
+            entry["rows"].append(spec.slug)
 
 
 class NothingToBuildFrom(RuntimeError):
@@ -4531,6 +4563,7 @@ def _explain_empty_user(
         seen = policy.zero_pct_exclusions() if empty else set()
         several = len(empty) > 1
         reasons = [why for spec in empty if (why := _why_season_row_empty(ctx, spec, seen=seen, several=several))]
+        reasons += [f"Their row was left as it was. {why}" for why in policy.held_for_setup.values()]
         user_report.reason = " ".join(dict.fromkeys(reasons)) or None
     if user_report.reason is None:
         user_report.reason = _why_nothing_rebuilt(user_report.trace.get("selection") or [])

@@ -16,9 +16,12 @@ editing it later changes fresh installs only. The rules are in the docstring of
    same parent give two heads, and the container refuses to boot.
 2. Create `shortlist/server/db/alembic/versions/<NNNN>_<what_it_does>.py` with `revision = "<NNNN>"` and
    `down_revision` set to the head. Copy the shape of the newest migration there.
-3. Make `upgrade()` idempotent: inspect before you add or drop (the `_columns` helper in
-   `0116_requests_early_refresh.py`). `tests/integration/test_migration_recovery.py` replays every revision after
-   a simulated crash.
+3. `env.py` runs each revision in one transaction with its version stamp, so a revision must not commit, `VACUUM`
+   or use `autocommit_block`. Keep `upgrade()` idempotent all the same: databases from older versions can hold a
+   revision's changes with no stamp. Inspect before you add or drop (the `_columns` helper in
+   `0116_requests_early_refresh.py`), guard every step on its own, and never return early on `has_table`.
+   `tests/integration/test_migration_recovery.py` stops each revision just before its stamp, and re-runs each one
+   over its own schema.
 4. Update the ORM model in the same change. `tests/unit/test_migrations.py::TestTheMigratedSchemaMatchesTheORM`
    fails on any drift.
 5. If the migration rewrites rows (`execute`, `bulk_insert`), name its revision in a test that seeds rows in the

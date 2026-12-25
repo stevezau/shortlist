@@ -104,10 +104,12 @@ def main() -> None:
         anyio.run(run_bridge, settings)
     except KeyboardInterrupt:
         return
-    except Exception:
-        # Transport exception strings may include HTTP headers. Never render the bearer value.
+    except Exception as error:
+        # The class only: transport exception strings may include HTTP headers, and so the bearer value.
         print(
-            "shortlist-mcp-stdio: connection failed; check the endpoint and named assistant credential", file=sys.stderr
+            f"shortlist-mcp-stdio: connection failed ({type(error).__name__}); check the endpoint and named "
+            "assistant credential",
+            file=sys.stderr,
         )
         raise SystemExit(1) from None
 

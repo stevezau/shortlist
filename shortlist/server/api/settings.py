@@ -5,20 +5,16 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 from typing import Annotated
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from loguru import logger
-from pydantic import BaseModel
 
-from shortlist.engine.clients.arr import ArrError
-from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.search import EXA_SEARCH_TYPES
-from shortlist.engine.clients.seerr import SeerrError
+from shortlist.server.api.offload import service_error_detail
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import Server
 from shortlist.server.net_guard import BlockedUrl, check_url
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.connection_checks import READ_ONLY_PROBES, probe_read_only_connection
@@ -41,11 +37,11 @@ from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, REDACTED_PLA
 router = APIRouter(prefix="/settings", tags=["settings"], dependencies=[Depends(require_owner)])
 
 
-class SettingsUpdate(BaseModel):
+class SettingsUpdate(StrictRequestModel):
     values: dict[str, object]
 
 
-class CuratorModelsRequest(BaseModel):
+class CuratorModelsRequest(StrictRequestModel):
     """Optional live overrides from the settings form, so the model picker can list the provider being edited
     before it is saved.
 
@@ -114,9 +110,8 @@ class SettingsOut(PassthroughModel):
     redacted to "•••••".
     """
 
-    # Declares no fields on purpose: the key set is open (settings_store.DEFAULTS plus database rows, minus
-    # PRIVATE_KEYS), so listing it here would be a second copy of DEFAULTS that goes stale. extra="allow" passes
-    # every key through.
+    # Declares no fields on purpose: the keys are settings_store.KNOWN_KEYS, and listing them here would be a
+    # second copy that goes stale. extra="allow" passes every key through.
 
 
 @router.get("", response_model=SettingsOut)
@@ -302,31 +297,6 @@ class RootFolderOut(PassthroughModel):
 class ArrOptionsOut(PassthroughModel):
     quality_profiles: list[QualityProfileOut]
     root_folders: list[RootFolderOut]
-
-
-def _origin_of(url: str) -> str:
-    """``scheme://host[:port]`` of a configured address: no credentials, path or query string."""
-    try:
-        parsed = urlsplit(url)
-        host = parsed.hostname or ""
-        port = f":{parsed.port}" if parsed.port else ""
-    except ValueError:  # a stored port can be out of range or not a number
-        host = ""
-    return f"{parsed.scheme}://{host}{port}" if host and parsed.scheme else "the address you entered"
-
-
-def service_error_detail(app: str, url: str, error: Exception) -> str:
-    """Plain-English reason a Sonarr/Radarr/Overseerr call failed, safe to show in the UI.
-
-    The clients' own messages ("Radarr rejected the API key") already read well and carry no secret,
-    so they pass through; an "unreachable (ConnectError)" and anything unexpected become a sentence
-    naming the address. The exception type and text go to the server log only.
-    """
-    logger.warning("{} request failed ({}): {}", app, type(error).__name__, redact(str(error)))
-    text = redact(str(error))
-    if isinstance(error, ArrError | SeerrError) and "unreachable" not in text:
-        return text
-    return f"{app} didn't answer at {_origin_of(url)}. Check the address and that it's running."
 
 
 @router.get("/arr/{service}/options", response_model=ArrOptionsOut)

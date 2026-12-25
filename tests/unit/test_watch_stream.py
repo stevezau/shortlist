@@ -699,8 +699,8 @@ class TestAnUnreachablePlexIsAnOutageToo:
     def test_a_configured_but_unreachable_plex_marks_the_listener_down(self, sessions):
         # Written as raw rows, the way a box-less caller must: `plex.token` is a SECRET key and
         # `SettingsStore` without a `SecretBox` raises on it rather than returning a value. That is
-        # exactly why `_plex_is_configured` asks whether the rows EXIST instead of reading them — an
-        # earlier version went through the store, threw on every call, and silently answered False.
+        # exactly why `_plex_is_configured` reads the rows itself and asks whether they are SET: an earlier version
+        # went through the store, threw on every call, and silently answered False.
         from shortlist.server.db.models import Setting
         from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY
         from shortlist.server.settings_store import SettingsStore
@@ -951,7 +951,7 @@ class TestTheDiagnosticBreadcrumb:
     def test_it_is_not_writable_through_the_settings_api(self, sessions):
         """It raises a NON-dismissable alert, so a settings write that could clear it would be a way
         to silence exactly the warning that must not be silenceable."""
-        from shortlist.server.services.settings_validation import KNOWN_KEYS
+        from shortlist.server.settings_store import KNOWN_KEYS
 
         assert "watch.stream_down_since" not in KNOWN_KEYS
         assert "watch.stream_connected_at" not in KNOWN_KEYS

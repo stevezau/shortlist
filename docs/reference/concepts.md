@@ -29,7 +29,7 @@ watched, and `recommendations.watched_pct` decides how that is read:
 | Cap | What it excludes | A show they're 2 episodes into |
 | --- | --- | --- |
 | `0.0` (default) | Every show they have started: at least one watched episode. This is Plex's own answer. | Excluded |
-| above `0.0` | A ceiling on finished titles: at most that share of the row may be things they have completed. Unwatched titles still come first. | Allowed (it isn't finished) |
+| above `0.0` | A ceiling on finished titles: at most that share of the row may be things they have completed. Unwatched titles still come first, unless the row has another order. | Allowed (it isn't finished) |
 
 A show also counts as started when none of its episodes in the library are watched but Plex still
 records the show as played. That happens when the watched episodes are deleted: Plex keeps the show's
@@ -182,8 +182,8 @@ Every row also carries a constant `shortlist` label (Plex stores it title-cased,
 hides nothing. Use it to tell Agregarr (_Exclude from Ordering (Plex Label)_) or Kometa to skip all
 Shortlist rows in one entry. Existing rows pick it up the next time they are built.
 
-Before Shortlist first edits an account's filters it saves them, so **Uninstall** restores every share
-as it found it. Plex Media Server **1.43.2.10687 or newer** is required, because older builds ignore
+Before Shortlist first edits an account's filters it saves them. **Uninstall** takes Shortlist's entries
+back out of each filter and leaves everything else as it is. Plex Media Server **1.43.2.10687 or newer** is required, because older builds ignore
 the label exclusion.
 
 Apart from the group label check below, Shortlist does not verify the hiding after writing it. The

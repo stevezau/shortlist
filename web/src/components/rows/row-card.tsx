@@ -11,7 +11,7 @@ import {
 import { Link } from "react-router";
 
 import { OverflowMenu } from "@/components/rows/overflow-menu";
-import { builtAt, mediaLabel, peopleCount, rowKindTitle, rowReach } from "@/components/rows/row-facts";
+import { builtAt, mediaLabel, rowKindTitle, rowReach } from "@/components/rows/row-facts";
 import { RowRunAction } from "@/components/rows/row-run-action";
 import { RowEnableToggle } from "@/components/rows/row-enable-toggle";
 import { RowName } from "@/components/rows/row-name";
@@ -23,7 +23,7 @@ import { api } from "@/lib/api";
 import { audienceSummary, rowOverrides, themedName } from "@/lib/collections";
 import { DEFAULT_ROW_SLUG } from "@/lib/constants";
 import { describeCron } from "@/lib/cron";
-import { renderRowName, sampleLibraryName, settingNumber } from "@/lib/format";
+import { renderRowName, sampleLibraryName, settingNumber, people } from "@/lib/format";
 import { seasonStatusLine } from "@/lib/seasons";
 import { useCollectionEffectiveness, useLibraries, useSettings } from "@/lib/queries";
 import type { Collection, PlexLibrary, User } from "@/lib/types";
@@ -138,10 +138,10 @@ function builtLine(
   if (!collection.enabled) {
     return { text: `Off (not on Plex)${last ? `, last built ${last}` : ""}`, tone: "off" };
   }
-  const people =
-    reach === null ? null : collection.build === "shared" ? `one row for ${peopleCount(reach)}` : peopleCount(reach);
+  const reached =
+    reach === null ? null : collection.build === "shared" ? `one row for ${people(reach)}` : people(reach);
   const built = last ? `Last built ${last}` : lastBuilt === null ? "Not built yet" : null;
-  const parts = [built, people].filter(Boolean);
+  const parts = [built, reached].filter(Boolean);
   return { text: parts.join(", "), tone: last ? "ok" : "none" };
 }
 

@@ -456,7 +456,8 @@ export interface paths {
         /**
          * Rename Collection Stream
          * @description Rename this row's collections on Plex, streaming SSE events as each user's collection is
-         *     renamed. Returns a text/event-stream: one 'rename' event per user, then a 'done' event.
+         *     renamed. Returns a text/event-stream: one 'rename' event per user, then a 'done' event. While Shortlist is
+         *     busy changing Plex the rename is queued, and the stream is one event whose `error` says so.
          */
         post: operations["rename_collection_stream_api_collections__collection_id__rename_post"];
         delete?: never;
@@ -1203,7 +1204,8 @@ export interface paths {
         /**
          * Cancel Run
          * @description Ask the in-flight run to stop. It finishes the person it is on, then stops, and still merges the share
-         *     filters and promotes every row delivered so far.
+         *     filters and promotes every row delivered so far. It sends no requests to Radarr, Sonarr or Overseerr
+         *     from then on.
          *
          *     Asking twice succeeds. Answers 409 only when this server is not executing that run.
          */
@@ -1540,8 +1542,8 @@ export interface paths {
          *
          *     Lists the provider being edited. The request may carry the unsaved provider and key or URL from the
          *     settings form, so the dropdown updates as the form changes. A blank field falls back to the saved
-         *     setting, and a redacted key means use the saved key. The key builds the client in memory only and is
-         *     never logged.
+         *     setting, and a redacted key means use the saved key. The saved key is used only for the saved provider and
+         *     server address. The key builds the client in memory only and is never logged.
          *
          *     Best effort: no key yet, an offline Ollama, or a provider without a models endpoint returns an empty
          *     list, and the UI falls back to a free-text field.
@@ -2410,29 +2412,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/system/debug": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Debug Bundle
-         * @description A pasteable diagnostics bundle for bug reports: version, database migration head, scheduler jobs,
-         *     connection status and record counts.
-         *
-         *     Plain text with no secrets. Each connection is reported as yes or no, never a token or key.
-         */
-        get: operations["debug_bundle_api_system_debug_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/system/health": {
         parameters: {
             query?: never;
@@ -2487,7 +2466,8 @@ export interface paths {
          * @description Recent background jobs, newest first. Runs have their own page; this is everything else.
          *
          *     `kind` narrows to one job type. `before_id` is a cursor: pass the id of the oldest job you already have
-         *     to get the next older page. `status` narrows to one outcome across the whole table. `exclude_routine`
+         *     to get the next older page. `status` narrows to one outcome across the whole table; `active` is queued or
+         *     running. `exclude_routine`
          *     drops finished jobs whose result was `quiet` (a scheduled privacy sync that found nothing to change) and
          *     the high-volume automatic kinds, unless they failed. A failure is never dropped.
          */
@@ -2516,7 +2496,9 @@ export interface paths {
          * Jobs Catalog
          * @description Every job Shortlist can run: what it does, when it next runs, and how it went last time.
          *
-         *     Each entry has enough to render a card without a second request per kind.
+         *     `user.hide`, `user.restore` and `row.reconcile` now run inside "Apply a change to Plex", so they are listed
+         *     only while the history still holds jobs of them. Each entry has enough to render a card without a second request
+         *     per kind.
          */
         get: operations["jobs_catalog_api_system_jobs_catalog_get"];
         put?: never;
@@ -2622,11 +2604,11 @@ export interface paths {
         };
         /**
          * Owned Collections Audit
-         * @description Read-only cleanup audit: every Shortlist-labelled collection currently on Plex, one entry each.
+         * @description Read-only cleanup audit: every Shortlist collection currently on Plex, one entry each.
          *
-         *     An entry is flagged `orphan` when the owner of its label is gone from the app: the person for a
-         *     per-person row, or the shared row for a shared collection. It does not use the database, so it shows
-         *     what a cleanup or uninstall would find and remove.
+         *     The list is read from Plex. `orphan` means Shortlist's own records no longer have the owner of the label:
+         *     the person for a per-person row, or the shared row for a shared collection. A collection with an empty
+         *     `label` is ours by its title marker alone, which names a person but not which shared row.
          */
         get: operations["owned_collections_audit_api_system_owned_collections_get"];
         put?: never;
@@ -2648,8 +2630,8 @@ export interface paths {
         put?: never;
         /**
          * Uninstall
-         * @description Restore every share filter snapshot, delete every Shortlist collection, disable every row and clear its
-         *     schedule so nothing rebuilds, and report.
+         * @description Delete every Shortlist collection, take Shortlist's entries out of every share filter, disable every row
+         *     and clear its schedule so nothing rebuilds, and report.
          *
          *     `dry_run=true` previews the plan. The real run requires the confirmation string `UNINSTALL`.
          */
@@ -2792,7 +2774,7 @@ export interface paths {
         };
         /**
          * List Users
-         * @description Every person with their badges, watch depth, picks watched in 30 days and a pick preview.
+         * @description Every person with their badges, watch depth, and picks watched in 30 days.
          */
         get: operations["list_users_api_users_get"];
         put?: never;
@@ -2950,7 +2932,7 @@ export interface paths {
         };
         /**
          * User History
-         * @description Recent watch history for this person, from Tautulli or Plex, the same source recommendations use.
+         * @description Recent watch history for this person, read live from Plex, the same source recommendations use.
          */
         get: operations["user_history_api_users__user_id__history_get"];
         put?: never;
@@ -3511,6 +3493,8 @@ export interface components {
             enabled: boolean;
             /** Token */
             token: string | null;
+            /** Unreadable */
+            unreadable: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -3647,6 +3631,8 @@ export interface components {
             cleaned: number;
             /** Enabled */
             enabled: boolean;
+            /** Queued */
+            queued: boolean;
             /** Updated */
             updated: number;
         } & {
@@ -4289,7 +4275,7 @@ export interface components {
             show_days: number[];
             /**
              * Shown Today
-             * @description Whether this row is on its surfaces today, judged on the server's clock. That is the clock the midnight schedule and Plex follow, not the viewer's.
+             * @description Whether this row is on its surfaces today, judged on the server's clock. That is the clock the midnight schedule and Plex follow, not your browser's.
              */
             shown_today: boolean;
             /** Size */
@@ -4410,6 +4396,13 @@ export interface components {
             /** Grant Id */
             grant_id?: string | null;
         };
+        /** ConsentDecisionOut */
+        ConsentDecisionOut: {
+            /** Redirect To */
+            redirect_to: string;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * ConstraintsIn
          * @description Strict owner-selected resource bounds for a grant.
@@ -4520,8 +4513,9 @@ export interface components {
          * @description Optional live overrides from the settings form, so the model picker can list the provider being edited
          *     before it is saved.
          *
-         *     A blank field falls back to the saved setting. A redacted API key ("•••••") means use the saved key. The
-         *     key is used only to build the client in memory and is never logged.
+         *     A blank field falls back to the saved setting. A redacted API key ("•••••") means use the saved key, which
+         *     happens only for the saved provider and server address. The key is used only to build the client in memory
+         *     and is never logged.
          */
         CuratorModelsRequest: {
             /** Api Key */
@@ -4927,6 +4921,13 @@ export interface components {
          * @enum {string}
          */
         GrantPreset: "inspect" | "manage_selected_rows" | "owner_automation";
+        /** GrantRevokedOut */
+        GrantRevokedOut: {
+            /** Revoked */
+            revoked: boolean;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * GrantSummaryOut
          * @description Grant authority plus owner-visible activity and call accounting.
@@ -5496,6 +5497,11 @@ export interface components {
          * @description Public numeric bounds.
          */
         NumericRangeOut: {
+            /**
+             * Exclusive Minimum
+             * @default false
+             */
+            exclusive_minimum: boolean;
             /** Maximum */
             maximum: number;
             /** Minimum */
@@ -6735,11 +6741,8 @@ export interface components {
             background: boolean;
             /** Kind */
             kind: string;
-            /**
-             * Payload
-             * @default {}
-             */
-            payload: {
+            /** Payload */
+            payload?: {
                 [key: string]: unknown;
             };
         };
@@ -7866,8 +7869,6 @@ export interface components {
              * @default false
              */
             truncated: boolean;
-            /** Unwatched Median */
-            unwatched_median: number | null;
         } & {
             [key: string]: unknown;
         };
@@ -8167,8 +8168,6 @@ export interface components {
             prefs: {
                 [key: string]: unknown;
             };
-            /** Preview Titles */
-            preview_titles: string[];
             /** Request Tag */
             request_tag: string;
             /** Requested By Tag */
@@ -8204,6 +8203,65 @@ export interface components {
             requested_by_tag?: string | null;
             /** Seerr User Id */
             seerr_user_id?: number | null;
+        };
+        /**
+         * UserPatchOut
+         * @description One person after an edit.
+         */
+        UserPatchOut: {
+            /** Avatar Url */
+            avatar_url: string;
+            /** Cold Start */
+            cold_start: boolean;
+            /** Departed */
+            departed: boolean;
+            /** Display Name */
+            display_name: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Friendly Name */
+            friendly_name: string;
+            /** History Depth */
+            history_depth: number;
+            /** Id */
+            id: number;
+            /** Last Pick Watched At */
+            last_pick_watched_at: string | null;
+            /** Last Run At */
+            last_run_at: string | null;
+            /** Manage Sharing */
+            manage_sharing: boolean;
+            /** Nickname */
+            nickname: string;
+            /** Picks Watched 30D */
+            picks_watched_30d: number | null;
+            /** Plex Account Id */
+            plex_account_id: number;
+            /** Prefs */
+            prefs: {
+                [key: string]: unknown;
+            };
+            /** Queued */
+            queued: boolean;
+            /** Request Tag */
+            request_tag: string;
+            /** Requested By Tag */
+            requested_by_tag: string;
+            /** Restricted */
+            restricted: boolean;
+            /** Restriction Profile */
+            restriction_profile: string;
+            /** Seerr User Id */
+            seerr_user_id: number;
+            /** Slug */
+            slug: string;
+            /** Unhidden Rows */
+            unhidden_rows: number;
+            user_type: components["schemas"]["UserType"];
+            /** Username */
+            username: string;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * UserPickOut
@@ -8354,6 +8412,8 @@ export interface components {
         UserSyncOut: {
             /** Added */
             added: number;
+            /** Queued */
+            queued: boolean;
             /** Total */
             total: number;
             /** Updated */
@@ -8593,11 +8653,8 @@ export interface components {
              * @default false
              */
             completed: boolean;
-            /**
-             * State
-             * @default {}
-             */
-            state: {
+            /** State */
+            state?: {
                 [key: string]: unknown;
             };
             /** Step */
@@ -10551,7 +10608,7 @@ export interface operations {
         parameters: {
             query?: {
                 after_seq?: number | null;
-                format?: string;
+                format?: "json" | "text";
             };
             header?: never;
             path: {
@@ -12182,26 +12239,6 @@ export interface operations {
             };
         };
     };
-    debug_bundle_api_system_debug_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/plain": string;
-                };
-            };
-        };
-    };
     health_api_system_health_get: {
         parameters: {
             query?: never;
@@ -12248,7 +12285,7 @@ export interface operations {
                 limit?: number;
                 kind?: string | null;
                 before_id?: number | null;
-                status?: ("queued" | "running" | "done" | "failed") | null;
+                status?: ("queued" | "running" | "done" | "failed") | "active" | null;
                 exclude_routine?: boolean;
             };
             header?: never;
@@ -12703,7 +12740,7 @@ export interface operations {
         parameters: {
             query: {
                 q: string;
-                media_type?: string;
+                media_type?: "movie" | "show";
             };
             header?: never;
             path?: never;
@@ -12836,7 +12873,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserOut"];
+                    "application/json": components["schemas"]["UserPatchOut"];
                 };
             };
             /** @description Validation Error */
@@ -13481,9 +13518,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: boolean;
-                    };
+                    "application/json": components["schemas"]["GrantRevokedOut"];
                 };
             };
             /** @description Validation Error */
@@ -13571,9 +13606,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: string;
-                    };
+                    "application/json": components["schemas"]["ConsentDecisionOut"];
                 };
             };
             /** @description Validation Error */

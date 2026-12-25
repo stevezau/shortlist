@@ -19,13 +19,13 @@ from typing import Literal
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 from loguru import logger
-from pydantic import BaseModel
+from pydantic import Field
 
 from shortlist.engine.clients.plextv import PLEXTV
 from shortlist.server.auth import owned_machine_ids, require_setup_access
 from shortlist.server.db.models import Server
 from shortlist.server.net_guard import BlockedUrl, check_url
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.plex_reachability import (
     address_kind,
     describe_address,
@@ -178,7 +178,7 @@ async def list_servers(request: Request) -> list[dict]:
     return out
 
 
-class ProbeRequest(BaseModel):
+class ProbeRequest(StrictRequestModel):
     plex_url: str
     tautulli_url: str | None = None
     tautulli_apikey: str | None = None
@@ -261,7 +261,7 @@ async def probe(body: ProbeRequest, request: Request) -> dict:
         raise HTTPException(status_code=502, detail=detail) from e
 
 
-class LinkRequest(BaseModel):
+class LinkRequest(StrictRequestModel):
     plex_url: str
     machine_id: str
     server_name: str = ""
@@ -354,9 +354,9 @@ def _save_link(db, secrets, body: LinkRequest, token: str) -> None:
     db.commit()
 
 
-class WizardState(BaseModel):
+class WizardState(StrictRequestModel):
     step: int
-    state: dict = {}
+    state: dict = Field(default_factory=dict)
     completed: bool = False
 
 

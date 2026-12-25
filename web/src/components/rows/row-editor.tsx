@@ -491,7 +491,9 @@ export function RowEditor({
   const aiBlocked = !aiRow
     ? null
     : pendingTheme && selectsNothing(pendingTheme.draft)
-      ? "Add a tag, genre or title."
+      ? pendingTheme.draft.media.includes("movie")
+        ? "Add a tag, genre or title."
+        : "Add a tag or title."
       : !collection && !pendingTheme
         ? "Write the list first."
         : null;

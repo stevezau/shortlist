@@ -98,8 +98,7 @@ export function ColdStartBadge({ user }: { user: User }) {
 
 /**
  * Type + state together, for the places that show one compact summary of a person (the dashboard
- * card and their own page). The Users table splits them across its own columns instead, so each
- * sits under the heading that describes it.
+ * card and their own page). The Users table places the badges itself, in its Person cell.
  */
 export function UserBadges({ user }: { user: User }) {
   return (

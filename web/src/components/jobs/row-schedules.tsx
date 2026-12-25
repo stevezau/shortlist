@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { Skeleton } from "@/components/ui/skeleton";
 import { themedName } from "@/lib/collections";
 import { describeCron } from "@/lib/cron";
-import { timeUntil } from "@/lib/format";
+import { timeUntil, plural } from "@/lib/format";
 import { useCollections, useSchedule } from "@/lib/queries";
 import { resolveRowName } from "@/lib/run-rows";
 
@@ -100,7 +100,7 @@ export function RowSchedules() {
                   {/* The count is what makes the chips below read as a list rather than as tags on
                       the schedule — and it is the number that matters when one cron drives twelve. */}
                   <span className="text-xs text-muted-foreground/80">
-                    · builds {rows.length} {rows.length === 1 ? "row" : "rows"}
+                    · builds {plural(rows.length, "row")}
                   </span>
                 </div>
 

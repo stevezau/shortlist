@@ -15,6 +15,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from sqlalchemy.orm import Session
 
+from shortlist.logging_config import LogLevel
 from shortlist.server.db.models import Collection, Job
 from shortlist.server.services import jobs
 from shortlist.server.services.local_effects import LOCAL_STEP_KINDS, apply_local_step, without_local_steps
@@ -50,6 +51,8 @@ class _VisibilityPayload(_StrictModel):
 
 class _RenamePayload(_StrictModel):
     slug: str = Field(min_length=1, max_length=255)
+    # Defaulted only for a job queued by a release that did not record it.
+    build: Literal["per_person", "shared"] = "per_person"
     new_template: str = Field(max_length=512)
     old_template: str = Field(max_length=512)
     scope: str = Field(min_length=1, max_length=120)
@@ -62,7 +65,7 @@ class _ReconcilePayload(_StrictModel):
     dry_run: bool = False
     template: str | None = Field(default=None, max_length=512)
     in_sections: list[str] | None = Field(default=None, max_length=100)
-    scope: str = Field(default="row.reconcile", min_length=1, max_length=120)
+    scope: str = Field(min_length=1, max_length=120)
 
 
 class _PosterPayload(_StrictModel):
@@ -72,7 +75,7 @@ class _PosterPayload(_StrictModel):
 
 
 class _LogPayload(_StrictModel):
-    level: Literal["TRACE", "DEBUG", "INFO", "WARNING", "ERROR"]
+    level: LogLevel
 
 
 class _PrivacySyncStep(_StrictModel):
@@ -187,10 +190,12 @@ def visibility_step(slug: str | None = None, *, dry_run: bool = False) -> dict:
     return _step("rows.visibility", {"row": slug, "dry_run": dry_run})
 
 
-def row_rename_step(slug: str, *, new_template: str, old_template: str, scope: str) -> dict:
+def row_rename_step(
+    slug: str, *, build: Literal["per_person", "shared"], new_template: str, old_template: str, scope: str
+) -> dict:
     return _step(
         "row.rename",
-        {"slug": slug, "new_template": new_template, "old_template": old_template, "scope": scope},
+        {"slug": slug, "build": build, "new_template": new_template, "old_template": old_template, "scope": scope},
     )
 
 
@@ -202,7 +207,7 @@ def reconcile_step(
     dry_run: bool = False,
     template: str | None = None,
     in_sections: list[str] | None = None,
-    scope: str = "row.reconcile",
+    scope: str,
 ) -> dict:
     return _step(
         "row.reconcile",

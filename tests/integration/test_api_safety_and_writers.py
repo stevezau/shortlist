@@ -229,10 +229,24 @@ class TestTheRenameStreamIsTheOneWriter:
         assert "queued" in r.text
         assert rename_calls == []
         assert _queued_steps(client, "row.rename") == [
-            {"slug": row["slug"], "new_template": "Jewels", "old_template": "Gems", "scope": "collection.rename"}
+            {
+                "slug": row["slug"],
+                "build": "per_person",
+                "new_template": "Jewels",
+                "old_template": "Gems",
+                "scope": "collection.rename",
+            }
         ]
         with client.app.state.sessions() as session:
             assert session.get(Collection, row["id"]).name_template == "Jewels"
+
+    def test_a_shared_rows_queued_rename_stays_a_shared_rename(self, client: TestClient, monkeypatch, rename_calls):
+        row = plain_row(client, "Gems", build="shared")
+        _RunInProgress(client, monkeypatch)
+
+        client.post(f"/api/collections/{row['id']}/rename", json={"name_template": "Jewels", "old_template": "Gems"})
+
+        assert [step["build"] for step in _queued_steps(client, "row.rename")] == ["shared"]
 
     def test_a_refused_name_lets_go_of_the_lock(self, client: TestClient, rename_calls):
         plain_row(client, "Jewels")

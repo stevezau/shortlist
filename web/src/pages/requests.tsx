@@ -51,6 +51,7 @@ import {
   useSettings,
   useUsers,
 } from "@/lib/queries";
+import { requestReadiness } from "@/lib/requests";
 import { useBatchedSend } from "@/lib/use-batched-send";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import type { RequestCandidate, RequestListParams } from "@/lib/types";
@@ -358,7 +359,7 @@ export function RequestsPage() {
           // Radarr first and then switched still has its address saved, and passing it here would
           // deep-link Overseerr's sends into Radarr.
           const viaSeerr =
-            settingString(settings, "requests.target", "arr") === "overseerr";
+            requestReadiness(settings).target === "overseerr";
           const overseerrUrl = viaSeerr
             ? settingString(settings, "requests.overseerr.url")
             : "";

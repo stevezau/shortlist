@@ -95,7 +95,7 @@ export function BackupPanel() {
         </p>
         <p>
           Those share filters are the only record of how sharing looked before
-          Shortlist. Uninstall restores from them.
+          Shortlist. Uninstall needs them.
         </p>
         <p>
           Saved to <span className="font-mono text-xs">/config/backups</span>.{" "}

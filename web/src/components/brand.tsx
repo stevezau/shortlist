@@ -56,8 +56,7 @@ export function Wordmark({
 }
 
 /** The wordmark as a link to the dashboard — the convention everywhere else on the web, so people
- *  try it. Used in all three chrome slots (mobile bar, drawer, desktop rail); inside the drawer it
- *  needs no close handler, since the drawer already closes on any `<a>` tapped within it.
+ *  try it. Used in both chrome slots: the mobile bar and the desktop rail.
  *
  *  Kept distinct from {@link Wordmark} because the login and setup screens render the plain mark
  *  while signed out, where a dashboard link would go nowhere useful. */

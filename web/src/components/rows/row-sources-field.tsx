@@ -1,3 +1,4 @@
+import { joinList } from "@/lib/format";
 import { useId, useState } from "react";
 import { Link } from "react-router";
 
@@ -34,9 +35,7 @@ function globalSourceLabels(settings: Settings | undefined): string | null {
   const labels = globalSources(settings).map(
     (id) => SOURCES.find((source) => source.id === id)?.label ?? id,
   );
-  if (labels.length === 0) return null;
-  if (labels.length === 1) return labels[0] ?? null;
-  return `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}`;
+  return labels.length === 0 ? null : joinList(labels);
 }
 
 /**

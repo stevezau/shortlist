@@ -21,8 +21,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { settingBool, settingString } from "@/lib/format";
+import { settingBool } from "@/lib/format";
 import { SEND_BATCH, skippedLines } from "@/lib/request-batches";
+import { requestReadiness } from "@/lib/requests";
 import type { BatchedSend, BatchSendProgress } from "@/lib/use-batched-send";
 import type {
   useClearRequests,
@@ -57,7 +58,7 @@ export function SendingSummary() {
   return (
     <p className="mb-5 rounded-lg border bg-card px-4 py-2.5 text-[13px] text-muted-foreground">
       {settingBool(settings, "requests.enabled")
-        ? `Sends to ${settingString(settings, "requests.target", "arr") === "overseerr" ? "Overseerr" : "Radarr (movies) and Sonarr (shows)"}. Auto-send is ${settingBool(settings, "requests.auto_send") ? "on" : "off, so you approve each one"}.`
+        ? `Sends to ${requestReadiness(settings).target === "overseerr" ? "Overseerr" : "Radarr (movies) and Sonarr (shows)"}. Auto-send is ${settingBool(settings, "requests.auto_send") ? "on" : "off, so you approve each one"}.`
         : "Sending is disabled."}{" "}
       <Link className="text-foreground underline underline-offset-2" to={SETTINGS_LINK}>
         Settings &rarr;

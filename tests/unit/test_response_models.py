@@ -13,9 +13,10 @@ quietly dropping a field the SPA reads.
 from __future__ import annotations
 
 import pytest
+from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 
 
 @pytest.fixture(scope="module")
@@ -94,4 +95,50 @@ class TestEveryResponseModelIsAPassthrough:
         assert offenders == [], (
             "these response models DROP undeclared keys from the payload — inherit "
             f"{PassthroughModel.__name__} (see shortlist/server/schema_base.py): " + ", ".join(offenders)
+        )
+
+
+#: Request bodies that ignore or keep what they do not declare, each for a reason. Anything else is strict.
+LENIENT_BODIES = {
+    "DynamicClientRegistrationIn": "RFC 7591 has a server ignore client metadata it does not know",
+    "SeasonPreviewIn": "the preview accepts the whole season the editor holds",
+    "DateRuleIO": "also a response model, so it passes extras through",
+    "ThemeIn": "a hash echoed back from a preview is ignored",
+    "TagIO": "also a response model",
+    "PickIO": "also a response model",
+    "ThemePickIO": "also a response model",
+    "CollectionIO": "also a response model",
+    "RulesIO": "also a response model",
+}
+
+
+def _request_models(app) -> list[tuple[str, type]]:
+    """(route path, model) for every Pydantic model a request body can carry, nested ones included."""
+    found = []
+    for route in _walk_routes(app.routes):
+        if not isinstance(route, APIRoute):
+            continue
+        for param in route.dependant.body_params:
+            for candidate in _unwrap(param.field_info.annotation):
+                if isinstance(candidate, type) and issubclass(candidate, BaseModel):
+                    found.extend((route.path, model) for model in _nested(candidate, set()))
+    return found
+
+
+class TestEveryRequestBodyRefusesUnknownFields:
+    def test_the_route_table_actually_has_request_models(self, app):
+        assert len(_request_models(app)) > 30
+
+    def test_an_unknown_field_is_refused_unless_the_body_is_listed(self, app):
+        """A misspelt `dry_run` that is silently dropped runs the live action."""
+        offenders = sorted(
+            {
+                f"{path} -> {model.__name__}"
+                for path, model in _request_models(app)
+                if model.model_config.get("extra") != "forbid" and model.__name__ not in LENIENT_BODIES
+            }
+        )
+        assert offenders == [], (
+            f"inherit {StrictRequestModel.__name__}, or list the body in LENIENT_BODIES with its reason: "
+            + ", ".join(offenders)
         )

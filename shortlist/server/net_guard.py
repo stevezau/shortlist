@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import ipaddress
 import socket
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit
 
 # Link-local (169.254.0.0/16, fe80::/10) carries the cloud metadata services: AWS, GCP, Azure, DO and
 # Oracle all use 169.254.169.254. Alibaba uses 100.100.100.200. The IPv6 metadata addresses sit in the
@@ -124,10 +124,3 @@ def check_url(url: str, *, what: str = "That address") -> None:
             f"{what} points at a cloud metadata address, which Shortlist will not request. "
             "Use your media server's own address."
         )
-
-
-def without_url_credentials(url: str) -> str:
-    """``url`` without any `user:password@`, for publishing an address that was stored with one (rule 9)."""
-    parts = urlsplit(url.strip())
-    host = parts.netloc.rpartition("@")[2]
-    return urlunsplit(parts._replace(netloc=host)) if host != parts.netloc else url

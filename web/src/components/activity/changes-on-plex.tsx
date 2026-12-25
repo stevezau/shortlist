@@ -30,12 +30,12 @@ import {
   changeRunId,
   describeChange,
   isNoOpChange,
-  jobLabel,
   type ChangeDescription,
   type ChangeMode,
   type NameLookup,
 } from "@/lib/describe-change";
-import { triggerLabel } from "@/lib/format";
+import { triggerLabel, people, plural } from "@/lib/format";
+import { useJobLabels } from "@/lib/job-activity";
 import {
   useCollections,
   usePlexChanges,
@@ -62,6 +62,8 @@ interface ChangeLine {
 interface ChangeGroup {
   key: string;
   label: string;
+  /** The job kind behind the group, named from the server's catalogue when the heading is drawn. */
+  job?: string;
   facts: string[];
   lines: ChangeLine[];
   /** People whose row this run left exactly as it was — counted, not listed (see `isNoOpChange`). */
@@ -85,19 +87,23 @@ function groupKey(event: AuditEvent): string {
 }
 
 /** The header line's words for one group, from the run itself when the runs list still has it. */
-function groupHeading(first: AuditEvent, events: AuditEvent[], runs: Map<number, Run>): { label: string; facts: string[] } {
+function groupHeading(
+  first: AuditEvent,
+  events: AuditEvent[],
+  runs: Map<number, Run>,
+): Pick<ChangeGroup, "label" | "job" | "facts"> {
   const runId = changeRunId(first);
   if (runId !== null) {
     const run = runs.get(runId);
     const dry = run ? run.dry_run : events.every((e) => e.message.dry_run === true);
     const facts = run
-      ? [longDateTime(run.started_at), triggerLabel(run.trigger), `${peopleIn(run)} ${peopleIn(run) === 1 ? "person" : "people"}`]
+      ? [longDateTime(run.started_at), triggerLabel(run.trigger), people(peopleIn(run))]
       : [longDateTime(first.ts)];
     if (dry) facts.push("dry run · nothing written");
     return { label: `Run #${runId}`, facts };
   }
   const job = typeof first.message.job === "string" ? first.message.job : "";
-  if (job) return { label: `Job: ${jobLabel(job)}`, facts: [longDateTime(first.ts, false)] };
+  if (job) return { label: "Job", job, facts: [longDateTime(first.ts, false)] };
   return { label: "Outside a run", facts: [longDateTime(first.ts, false)] };
 }
 
@@ -178,7 +184,7 @@ function RetentionNote({ months }: { months: number | undefined }) {
   if (months === undefined) return null;
   return (
     <p className="text-sm text-muted-foreground">
-      {months > 0 ? `Kept for ${months} ${months === 1 ? "month" : "months"}.` : "Kept forever."}{" "}
+      {months > 0 ? `Kept for ${plural(months, "month")}.` : "Kept forever."}{" "}
       <Link to="/settings#advanced" className="text-accent-foreground underline underline-offset-4">
         Change in Settings → System
       </Link>
@@ -201,6 +207,7 @@ export function ChangesOnPlex() {
   const settings = useSettings();
   const collections = useCollections();
   const users = useUsers();
+  const jobLabel = useJobLabels();
   const [search, setSearch] = useState("");
   const [mode, setMode] = useState<ModeFilter>("all");
   const [opened, setOpened] = useState<ChangeLine | null>(null);
@@ -307,7 +314,9 @@ export function ChangesOnPlex() {
               {shown.map((group) => [
                 <TableRow key={group.key} className="block bg-muted/30 hover:bg-muted/30 md:table-row">
                   <TableCell colSpan={5} className="block px-4 py-2 text-sm text-muted-foreground md:table-cell">
-                    <span className="font-semibold text-foreground">{group.label}</span>
+                    <span className="font-semibold text-foreground">
+                      {group.job ? `${group.label}: ${jobLabel(group.job)}` : group.label}
+                    </span>
                     {[...group.facts, ...(group.unchanged > 0 ? [`${group.unchanged} unchanged`] : [])].map((fact) => (
                       <span key={fact}> · {fact}</span>
                     ))}
@@ -374,7 +383,7 @@ export function ChangesOnPlex() {
       {events.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
           <span role="status">
-            Showing {shownCount} of {totalCount} {totalCount === 1 ? "change" : "changes"}
+            Showing {shownCount} of {plural(totalCount, "change")}
             {changes.hasNextPage ? " loaded so far" : ""}
           </span>
           {changes.hasNextPage && (

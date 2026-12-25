@@ -1,5 +1,5 @@
 import { type UseQueryResult, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
 import { MAX_SEEDS_LABEL } from "@/components/max-seeds-field";
@@ -28,7 +28,6 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import type { ColdStart } from "@/lib/cold-start";
 import {
   asColdStart,
   COLD_START_HINTS,
@@ -36,15 +35,15 @@ import {
   COLD_STARTS,
 } from "@/lib/cold-start";
 import { queryKeys } from "@/lib/queries";
-import type { RatingSource } from "@/lib/rating-sources";
 import {
   asRatingSource,
   RATING_LABELS,
   RATING_SOURCES,
 } from "@/lib/rating-sources";
 import { api } from "@/lib/api";
-import { useAutosavedSettings } from "@/lib/autosave";
+import { useSettingsForm } from "@/lib/autosave";
 import { plural } from "@/lib/format";
+import { recencySeed } from "@/lib/row-globals";
 import {
   IDLE_HOLD_DAYS_DEFAULT,
   REFRESH_DAYS_DEFAULT,
@@ -130,122 +129,109 @@ function InlineFix({
   return null;
 }
 
-export function RecommendationsSection({ settings }: { settings: Settings }) {
-  const [enabled, setEnabled] = useState<string[]>(() => readSources(settings));
-  const [watchedPct, setWatchedPct] = useState<number>(() =>
-    readPercent(settings, "recommendations.watched_pct", WATCHED_PCT_DEFAULT),
-  );
-  const [refreshDays, setRefreshDays] = useState<number>(() =>
-    readWholeNumber(
-      settings,
-      "recommendations.refresh_days",
-      REFRESH_DAYS_DEFAULT,
-    ),
-  );
-  const [idleHoldDays, setIdleHoldDays] = useState<number>(() =>
-    readWholeNumber(
-      settings,
-      "recommendations.idle_hold_days",
-      IDLE_HOLD_DAYS_DEFAULT,
-    ),
-  );
-  const [recency, setRecency] = useState<number>(() =>
-    readPercent(settings, "recommendations.recency", RECENCY_DEFAULT, -1),
-  );
-  const [recentCount, setRecentCount] = useState<number>(() => {
-    const value = Number(settings["recommendations.recent_count"]);
-    return Number.isFinite(value) ? Math.min(25, Math.max(1, value)) : 10;
-  });
-  const [favouriteCount, setFavouriteCount] = useState<number>(() =>
-    readWholeNumber(settings, "recommendations.favourite_count", 0),
-  );
-  const [olderCount, setOlderCount] = useState<number>(() =>
-    readWholeNumber(settings, "recommendations.older_count", 0),
-  );
-  const [olderLookback, setOlderLookback] = useState<number>(() =>
-    readWholeNumber(settings, "recommendations.older_lookback_years", 0),
-  );
-  const [ratingSource, setRatingSource] = useState<RatingSource>(() =>
-    asRatingSource(settings["recommendations.rating_source"]),
-  );
-  const [maxSeeds, setMaxSeeds] = useState<number>(() => {
-    const value = Number(settings["recommendations.max_seeds"]);
-    return Number.isFinite(value) ? Math.min(100, Math.max(5, value)) : 30;
-  });
-  const [minHistory, setMinHistory] = useState<number>(() => {
-    const value = Number(settings["recommendations.min_history"]);
-    return Number.isFinite(value) ? Math.min(100, Math.max(1, value)) : 10;
-  });
-  const [coldStart, setColdStart] = useState<ColdStart>(() =>
-    asColdStart(settings["recommendations.cold_start"]),
-  );
-  const [usePlexRatings, setUsePlexRatings] = useState<boolean>(
-    () => settings["recommendations.use_plex_ratings"] !== false,
-  );
-  const [dislikeThreshold, setDislikeThreshold] = useState<number>(() => {
-    const value = Number(settings["recommendations.dislike_threshold"]);
-    return Number.isFinite(value) ? Math.min(6, Math.max(0, value)) : 2;
-  });
+function readForm(settings: Settings) {
+  const recentCount = Number(settings["recommendations.recent_count"]);
+  const maxSeeds = Number(settings["recommendations.max_seeds"]);
+  const minHistory = Number(settings["recommendations.min_history"]);
+  const dislikeThreshold = Number(settings["recommendations.dislike_threshold"]);
+  return {
+    enabled: readSources(settings),
+    watchedPct: readPercent(settings, "recommendations.watched_pct", WATCHED_PCT_DEFAULT),
+    refreshDays: readWholeNumber(settings, "recommendations.refresh_days", REFRESH_DAYS_DEFAULT),
+    idleHoldDays: readWholeNumber(settings, "recommendations.idle_hold_days", IDLE_HOLD_DAYS_DEFAULT),
+    recency: readPercent(settings, "recommendations.recency", RECENCY_DEFAULT, -1),
+    recentCount: Number.isFinite(recentCount) ? Math.min(25, Math.max(1, recentCount)) : 10,
+    favouriteCount: readWholeNumber(settings, "recommendations.favourite_count", 0),
+    olderCount: readWholeNumber(settings, "recommendations.older_count", 0),
+    olderLookback: readWholeNumber(settings, "recommendations.older_lookback_years", 0),
+    ratingSource: asRatingSource(settings["recommendations.rating_source"]),
+    maxSeeds: Number.isFinite(maxSeeds) ? Math.min(100, Math.max(5, maxSeeds)) : 30,
+    minHistory: Number.isFinite(minHistory) ? Math.min(100, Math.max(1, minHistory)) : 10,
+    coldStart: asColdStart(settings["recommendations.cold_start"]),
+    usePlexRatings: settings["recommendations.use_plex_ratings"] !== false,
+    dislikeThreshold: Number.isFinite(dislikeThreshold) ? Math.min(6, Math.max(0, dislikeThreshold)) : 2,
+    aiInstructions: String(settings["llm_web.instructions"] ?? ""),
+  };
+}
 
-  const [aiInstructions, setAiInstructions] = useState<string>(() =>
-    String(settings["llm_web.instructions"] ?? ""),
-  );
+export function RecommendationsSection({ settings }: { settings: Settings }) {
+  // Persist the owner's INTENT (the enabled set as chosen). A source whose dependency isn't met yet
+  // no-ops safely in the engine and shows an inline "here's what's needed" prompt — never a silent lie.
+  const builtinTemplate = useRef("");
+  const { form, set, ...save } = useSettingsForm(readForm(settings), (next) => ({
+      "candidates.sources": next.enabled,
+      "recommendations.min_history": next.minHistory,
+      "recommendations.cold_start": next.coldStart,
+      "recommendations.use_plex_ratings": next.usePlexRatings,
+      "recommendations.dislike_threshold": next.dislikeThreshold,
+      "recommendations.watched_pct": next.watchedPct / 100,
+      "recommendations.refresh_days": next.refreshDays,
+      "recommendations.idle_hold_days": next.idleHoldDays,
+      "recommendations.recency": next.recency / 100,
+      "recommendations.recent_count": next.recentCount,
+      "recommendations.favourite_count": next.favouriteCount,
+      "recommendations.older_count": next.olderCount,
+      "recommendations.older_lookback_years": next.olderLookback,
+      "recommendations.max_seeds": next.maxSeeds,
+      "recommendations.rating_source": next.ratingSource,
+      "llm_web.instructions": storedInstructions(next.aiInstructions, builtinTemplate.current),
+  }));
+  const {
+    enabled,
+    watchedPct,
+    refreshDays,
+    idleHoldDays,
+    recency,
+    recentCount,
+    favouriteCount,
+    olderCount,
+    olderLookback,
+    ratingSource,
+    maxSeeds,
+    minHistory,
+    coldStart,
+    usePlexRatings,
+    dislikeThreshold,
+    aiInstructions,
+  } = form;
+  const setEnabled = (value: (typeof form)["enabled"]) => set({ enabled: value });
+  const setWatchedPct = (value: (typeof form)["watchedPct"]) => set({ watchedPct: value });
+  const setRefreshDays = (value: (typeof form)["refreshDays"]) => set({ refreshDays: value });
+  const setIdleHoldDays = (value: (typeof form)["idleHoldDays"]) => set({ idleHoldDays: value });
+  const setRecency = (value: (typeof form)["recency"]) => set({ recency: value });
+  const setRecentCount = (value: (typeof form)["recentCount"]) => set({ recentCount: value });
+  const setFavouriteCount = (value: (typeof form)["favouriteCount"]) => set({ favouriteCount: value });
+  const setOlderCount = (value: (typeof form)["olderCount"]) => set({ olderCount: value });
+  const setOlderLookback = (value: (typeof form)["olderLookback"]) => set({ olderLookback: value });
+  const setRatingSource = (value: (typeof form)["ratingSource"]) => set({ ratingSource: value });
+  const setMaxSeeds = (value: (typeof form)["maxSeeds"]) => set({ maxSeeds: value });
+  const setMinHistory = (value: (typeof form)["minHistory"]) => set({ minHistory: value });
+  const setColdStart = (value: (typeof form)["coldStart"]) => set({ coldStart: value });
+  const setUsePlexRatings = (value: (typeof form)["usePlexRatings"]) => set({ usePlexRatings: value });
+  const setDislikeThreshold = (value: (typeof form)["dislikeThreshold"]) => set({ dislikeThreshold: value });
+  const setAiInstructions = (value: (typeof form)["aiInstructions"]) => set({ aiInstructions: value });
 
   const toggle = (id: string) =>
-    setEnabled((current) =>
-      current.includes(id) ? current.filter((x) => x !== id) : [...current, id],
-    );
+    set((previous) => ({
+      enabled: previous.enabled.includes(id)
+        ? previous.enabled.filter((x) => x !== id)
+        : [...previous.enabled, id],
+    }));
 
   const webSearchOn = enabled.includes("llm_web");
   // Shortlist's built-in guidance: shown until the owner writes their own, and the template (placeholders
   // unfilled) that "Write your own" starts from and that saving compares against.
   const builtin = useQuery({
-    queryKey: queryKeys.webPromptPreviewBuiltin(String(settings["llm_web.search_provider"] || "native")),
+    queryKey: queryKeys.webPromptPreviewBuiltin(
+      String(settings["llm_web.search_provider"] || "native"),
+      recencySeed(settings),
+    ),
     queryFn: () => api.previewWebPrompt({}),
     enabled: webSearchOn,
   });
-
-  // Persist the owner's INTENT (the enabled set as chosen). A source whose dependency isn't met yet
-  // no-ops safely in the engine and shows an inline "here's what's needed" prompt — never a silent lie.
-  const save = useAutosavedSettings(
-    {
-      enabled,
-      watchedPct,
-      refreshDays,
-      idleHoldDays,
-      recency,
-      recentCount,
-      favouriteCount,
-      olderCount,
-      olderLookback,
-      maxSeeds,
-      ratingSource,
-      minHistory,
-      coldStart,
-      usePlexRatings,
-      dislikeThreshold,
-      aiInstructions,
-    },
-    () => ({
-      "candidates.sources": enabled,
-      "recommendations.min_history": minHistory,
-      "recommendations.cold_start": coldStart,
-      "recommendations.use_plex_ratings": usePlexRatings,
-      "recommendations.dislike_threshold": dislikeThreshold,
-      "recommendations.watched_pct": watchedPct / 100,
-      "recommendations.refresh_days": refreshDays,
-      "recommendations.idle_hold_days": idleHoldDays,
-      "recommendations.recency": recency / 100,
-      "recommendations.recent_count": recentCount,
-      "recommendations.favourite_count": favouriteCount,
-      "recommendations.older_count": olderCount,
-      "recommendations.older_lookback_years": olderLookback,
-      "recommendations.max_seeds": maxSeeds,
-      "recommendations.rating_source": ratingSource,
-      "llm_web.instructions": storedInstructions(aiInstructions, builtin.data?.builtin_template ?? ""),
-    }),
-  );
-
+  useEffect(() => {
+    builtinTemplate.current = builtin.data?.builtin_template ?? "";
+  }, [builtin.data]);
   useSaveBarReport("recommendations", save);
 
   // Each setting that differs from its built-in default, in the units this section holds it in.
@@ -677,6 +663,8 @@ function AiInstructionsDefault({
   // Editing starts with "Write your own" (or a saved text) and ends only with Reset, so clearing the
   // box mid-edit keeps the textarea, and its focus, rather than swapping it for the built-in block.
   const [editing, setEditing] = useState(() => value.trim() !== "");
+  // A text written elsewhere (another tab, an assistant) arrives while the built-in block is showing.
+  if (!editing && value.trim() !== "") setEditing(true);
   // The server reads blank text as "use the built-in wording", so that is what an empty box shows.
   const builtinText = builtin.data?.builtin_guidance ?? "";
   const builtinTemplate = builtin.data?.builtin_template ?? "";

@@ -1,4 +1,6 @@
 /** Where Help / Report-a-bug send people: the project's GitHub. */
+import { buildParts } from "@/lib/format";
+
 export const GITHUB_REPO = "https://github.com/stevezau/shortlist";
 
 /** The documentation SITE, not the repo README. "Help & docs" opens this rather than GitHub, which would drop a
@@ -58,12 +60,7 @@ export function newBugReportUrl(
     git_sha?: string;
   } | null,
 ): string {
-  const branch = info?.git_branch;
-  const version = info?.current_version;
-  const build =
-    branch && !branch.startsWith("v")
-      ? `${branch} ${info?.git_sha?.slice(0, 7) ?? ""}`.trim()
-      : version;
+  const build = buildParts(info).join(" ");
   const body = [
     "**What happened?**",
     "",

@@ -23,11 +23,14 @@ _NATIVE_SEARCH_PROVIDERS = ("anthropic", "openai", "google")
 
 
 class WebPromptPreviewIn(StrictRequestModel):
-    """What to preview: a row's instructions and/or unsaved server-wide text; either may be omitted."""
+    """What to preview: a row's instructions and Recent releases, and/or unsaved server-wide text; any may be
+    omitted."""
 
     ai_instructions: AiInstructionsIn | None = None
     # Unsaved server-wide text from the Settings editor; None = the saved setting.
     server_text: str | None = Field(default=None, max_length=MAX_INSTRUCTIONS_CHARS)
+    # The row's Recent releases; None = the server's setting.
+    recency: float | None = Field(default=None, ge=-1.0, le=1.0)
 
 
 class WebPromptPreviewOut(PassthroughModel):
@@ -49,14 +52,20 @@ def web_prompt_preview(body: WebPromptPreviewIn, request: Request) -> dict:
         backend = store.get("llm_web.search_provider") or "native"
         saved_text = store.get("llm_web.instructions") or ""
         provider = store.get("curator.provider") or "none"  # empty means none
+        saved_recency = float(store.get("recommendations.recency") or 0.0)
     server_text = body.server_text if body.server_text is not None else saved_text
     row = AiInstructions.from_stored(body.ai_instructions.model_dump()) if body.ai_instructions else None
     year = datetime.now(UTC).year
+    # As a run resolves it (`RowPolicy.effective_guidance`): only the provider's own search names release years.
+    recency = body.recency if body.recency is not None else saved_recency
+    recency = None if backend in EXTERNAL_SEARCH_MODES else recency
+    guidance = resolve_guidance(row, server_text, recency=recency)
+    lean = resolve_guidance(None, "", recency=recency).lean
     return {
         "backend": backend,
-        "system": web_system_prompt(backend, k=LLM_WEB_K, year=year, guidance=resolve_guidance(row, server_text)),
-        "builtin_guidance": builtin_guidance(backend, k=LLM_WEB_K, year=year),
-        "builtin_template": builtin_template(backend),
+        "system": web_system_prompt(backend, k=LLM_WEB_K, year=year, guidance=guidance),
+        "builtin_guidance": builtin_guidance(backend, k=LLM_WEB_K, year=year, lean=lean),
+        "builtin_template": builtin_template(backend, lean=lean),
         # With no AI provider, Exa uses its own titles as found (candidates.py `_titles_as_proposals`) and
         # native/SearXNG AI web search does not run, so instructions do nothing on any backend. Native search
         # also needs a provider with its own search tool; any other backend is native (`_web_search_capable`).
