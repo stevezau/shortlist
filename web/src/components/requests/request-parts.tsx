@@ -311,7 +311,7 @@ const ARR_STATUS_LABELS: Record<
   awaiting_approval: {
     label: "Waiting for approval",
     variant: "warning",
-    hint: "Overseerr is holding it for someone to approve. Approve it there and it goes to Radarr or Sonarr. To approve automatically, change the account requests go out as in Settings › Requests.",
+    hint: "Overseerr is holding it for someone to approve. Approve it there and it goes to Radarr or Sonarr. To approve automatically, change the account requests go out as in Settings → Requests.",
   },
   // Amber, because nothing is coming and only a person can change that. It has two causes —
   // somebody unmonitored it by hand, or "How much of a show to grab" is set to None on purpose — so
@@ -319,7 +319,7 @@ const ARR_STATUS_LABELS: Record<
   unmonitored: {
     label: "Not monitored",
     variant: "warning",
-    hint: "Sonarr or Radarr has this title but isn't looking for it, so nothing downloads until it's monitored there. If “How much of a show to grab” is set to None, in Settings › Requests or on the row, this is expected.",
+    hint: "Sonarr or Radarr has this title but isn't looking for it, so nothing downloads until it's monitored there. If “How much of a show to grab” is set to None, in Settings → Requests or on the row, this is expected.",
   },
 };
 
@@ -363,7 +363,7 @@ function ArrStatusBadge({ view }: { view: ArrView }) {
           Can&rsquo;t reach {view.app}
         </Badge>
         <Why
-          text={`Shortlist couldn't reach ${view.app}. Check it is running and that its URL and API key are right in Settings › Connections.`}
+          text={`Shortlist couldn't reach ${view.app}. Check it is running and that its URL and API key are right in Settings → Connections.`}
         />
       </span>
     );

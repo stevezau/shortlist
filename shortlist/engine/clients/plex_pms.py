@@ -10,7 +10,6 @@ Plex quirks encoded here (all live-verified in Phase 0, 2026-07-12):
 from __future__ import annotations
 
 import contextlib
-import contextvars
 import hashlib
 import os
 import re
@@ -54,6 +53,7 @@ from shortlist.engine.models import (
     is_group_label,
     owner_labels,
 )
+from shortlist.engine.threads import map_in_context
 from shortlist.engine.watch_replica import ItemState, OpKind, WatchState, WriteOp
 
 # Label restrictions only apply on Home/Recommended/Related from this PMS build (PM-5174).
@@ -955,12 +955,8 @@ def _remove_items(collection: Collection, items: list) -> None:
             return False
         return True
 
-    # In copies of the caller's contextvars, so those warnings stay with the run that caused them
-    # (see `pipeline._deliver_phase`); one copy per call, as a context can be entered by only one
-    # thread at a time.
-    contexts = [contextvars.copy_context() for _ in items]
     with ThreadPoolExecutor(max_workers=_REMOVE_WORKERS, thread_name_prefix="pms-remove") as pool:
-        landed = list(pool.map(lambda context, item: context.run(attempt, item), contexts, items))
+        landed = map_in_context(pool, attempt, items)
     for item, done in zip(items, landed, strict=True):
         if not done:
             retry_idempotent(
