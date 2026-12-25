@@ -601,7 +601,7 @@ class TestSeedCycling:
 
     def test_the_cycle_offset_survives_a_restart(self):
         """A per-process-salted `hash` would re-phase every restart, so a row would re-pick its seed
-        and rebuild on every run — the same reason `_is_refresh_night` uses crc32."""
+        and rebuild on every run — the same reason `is_refresh_night` uses crc32."""
         import zlib
 
         from shortlist.engine.rows import seed_cycle_offset
@@ -1152,6 +1152,25 @@ class TestTheTraceShowsWhyATitleWonOrLost:
 
         assert rets[10]["age_weight"] < 0.2, f"stamped at the server's weight, not the row's: {rets[10]}"
 
+    def test_a_title_their_restrictions_hide_says_so(self, ctx: EngineContext, mock_plextv):
+        self._ctx(ctx, recency=0.0)
+        ctx.token_for_user = lambda user: "sarah-token"
+        ctx.plex.visible_to.side_effect = lambda token, keys: {k for k in keys if k != 2010}
+
+        rets = self._returns(ctx, mock_plextv)
+
+        assert rets[10]["fate"] == "hidden_by_their_restrictions"
+        assert rets[20]["fate"] == "kept"
+
+    def test_a_title_outside_the_rows_limits_says_so(self, ctx: EngineContext, mock_plextv):
+        self._ctx(ctx, recency=0.0)
+        ctx.config.rows = [RowSpec(slug="picked", name_template="", size=2, media="movie", max_year=2000)]
+
+        rets = self._returns(ctx, mock_plextv)
+
+        assert rets[20]["fate"] == "outside_row_limits"
+        assert rets[10]["fate"] == "kept"
+
 
 class TestRowLimitsRecipe:
     """#138 phase 2: limits join the recipe only when set, so no existing row rebuilds on upgrade."""
@@ -1377,7 +1396,7 @@ class TestExcludedGenresRebuildARow:
 
     def _recipe(self, ctx: EngineContext, *excluded: str) -> str:
         user = make_profile("sarah", account_id=100, excluded_genres=set(excluded))
-        return row_recipe(_policy(ctx, user), RowSpec(slug="picked", name_template="Picked"))
+        return row_recipe(_policy(ctx, user), RowSpec(slug="picked", name_template="Picked", size=5))
 
     def test_excluding_a_genre_changes_the_recipe_whatever_its_case(self, ctx: EngineContext):
         assert self._recipe(ctx, "Horror") != self._recipe(ctx)
