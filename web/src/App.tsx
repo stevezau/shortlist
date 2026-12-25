@@ -100,6 +100,14 @@ const queryClient = new QueryClient({
   },
 });
 
+function GateError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  return (
+    <div className="mx-auto mt-16 max-w-2xl px-4">
+      <ErrorState error={error} onRetry={onRetry} />
+    </div>
+  );
+}
+
 /**
  * Main-app gate.
  *
@@ -117,18 +125,13 @@ function RequireApp() {
   const setup = useSetupState({ enabled: authenticated || !loginRequired });
 
   if (session.isPending) return <PageSkeleton />;
-  if (session.isError) {
-    return (
-      <div className="mx-auto mt-16 max-w-2xl px-4">
-        <ErrorState
-          error={session.error}
-          onRetry={() => void session.refetch()}
-        />
-      </div>
-    );
-  }
+  // Only with nothing to show: a failed background refresh keeps the last answer, and replacing the app
+  // with an error card would throw away whatever is half typed on the open page.
+  if (session.isLoadingError) return <GateError error={session.error} onRetry={() => void session.refetch()} />;
   if (!authenticated && loginRequired) return <Navigate to="/login" replace />;
   if (setup.isPending) return <PageSkeleton />;
+  // Without an answer there is no telling whether setup is finished, so the address stays put.
+  if (setup.isLoadingError) return <GateError error={setup.error} onRetry={() => void setup.refetch()} />;
 
   const area = resolveArea(
     authenticated,
