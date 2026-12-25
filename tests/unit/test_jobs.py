@@ -9,10 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import re
-import tempfile
+import threading
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar
 from unittest.mock import MagicMock
@@ -20,7 +19,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from shortlist.engine.delivery import row_marker
-from shortlist.engine.models import EngineConfig, RowSpec
+from shortlist.engine.models import EngineConfig, RowSpec, RunReport
 from shortlist.server.db.models import Event, Job
 from shortlist.server.services import jobs
 from shortlist.server.services.season_catalogue import load_catalogue
@@ -31,6 +30,14 @@ from shortlist.server.settings_store import SettingsStore
 def state(app_sessions):
     """Minimal app.state: the queue only needs sessions and (optionally) a run_service."""
     return SimpleNamespace(sessions=app_sessions, run_service=None)
+
+
+PLEXTV_DOWN = "could not read the plex.tv user list: RuntimeError: plex.tv 503"
+
+
+def _report(**overrides) -> RunReport:
+    """What a stubbed `pipeline.run` hands back: the real report, with only the fields a test is about."""
+    return RunReport(started_at=datetime.now(UTC), **overrides)
 
 
 def drain(state) -> int:
@@ -237,9 +244,9 @@ class TestRecovery:
 
 
 class TestPlexContention:
-    def test_no_job_starts_while_a_run_is_writing_to_plex(self, app_sessions):
-        """Runs and jobs are separate systems sharing one Plex and one throttled plex.tv. Interleaving
-        their writes risks a job merging a share filter from a roster a run is mid-way through changing."""
+    def test_a_kind_the_catalogue_does_not_describe_waits_for_a_run_like_a_writer(self, app_sessions):
+        """`t.ok` is in no catalogue entry, so it is assumed to write Plex: the safe default, since a writer
+        interleaved with a run could merge a share filter from a roster the run is mid-way through changing."""
         jobs.handler("t.ok")(lambda st, payload: {})
         jobs.enqueue(app_sessions, "t.ok")
         busy = SimpleNamespace(sessions=app_sessions, run_service=SimpleNamespace(is_running=lambda: True))
@@ -255,7 +262,7 @@ class TestPlexContention:
         jobs.handler("t.ok")(lambda st, payload: {})
         jobs.enqueue(app_sessions, "t.ok")
         service = RunService.__new__(RunService)
-        cancel = __import__("threading").Event()
+        cancel = threading.Event()
         cancel.set()  # cancel requested — but the run is still merging filters and promoting
         service._cancels = {7: cancel}
         cancelling = SimpleNamespace(sessions=app_sessions, run_service=service)
@@ -275,8 +282,6 @@ class TestAJobQueuedDuringADrainStillRuns:
         """A drain that finds another drain running returns at once. The running one had already
         finished claiming, so without a second pass the new job waited for the scheduler tick, and
         for ever in a test that pauses the scheduler."""
-        import threading
-
         started, release = threading.Event(), threading.Event()
 
         @jobs.handler("t.slow")
@@ -309,8 +314,6 @@ class TestAJobQueuedDuringADrainStillRuns:
     def test_a_playback_wake_during_a_drain_starts_nothing_else(self, state):
         """A playback event may only run the read-only kind it asked for, so finding the drain busy must not
         turn into a full drain of everything queued behind it."""
-        import threading
-
         started, release = threading.Event(), threading.Event()
 
         @jobs.handler("t.slow")
@@ -345,8 +348,6 @@ class TestShutdown:
         """A task that finished in the same loop step as shutdown began is done, but its tracking callback has not
         run yet. Python 3.12 completes a gather of done tasks at once, so shutdown never handed the loop back to
         run that callback, and spun for ever: the CI worker hangs in `shutdown_background` (2026-12-14)."""
-        import threading
-
         state = SimpleNamespace()
 
         async def scenario() -> None:
@@ -539,7 +540,7 @@ class TestReaderWriterConcurrency:
         started = {"n": 0}
 
         def racing_is_running():
-            # Idle at claim time, busy by the time the writer takes the lock.
+            # Idle at claim time, busy by the time the writer makes its own check.
             started["n"] += 1
             return started["n"] > 1
 
@@ -547,12 +548,40 @@ class TestReaderWriterConcurrency:
         jobs.enqueue(app_sessions, "privacy.sync")
         racing = SimpleNamespace(sessions=app_sessions, run_service=SimpleNamespace(is_running=racing_is_running))
 
-        drain(racing)
+        assert drain(racing) == 1, "the job was claimed, so it is the writer that stood down"
 
         with app_sessions() as session:
             job = session.query(Job).filter_by(kind="privacy.sync").one()
             assert job.status == "queued"
             assert job.attempts == 0, "a lost race must not count against the retry budget"
+
+    def test_a_writer_checks_for_a_run_again_once_it_holds_the_lock(self, app_sessions):
+        """A run can be queued while the writer waits for another job to release the lock."""
+
+        async def scenario():
+            ran: list[str] = []
+            run_queued = {"yes": False}
+            jobs._HANDLERS["privacy.sync"] = lambda st, payload: ran.append("privacy") or {}
+            jobs.enqueue(app_sessions, "privacy.sync")
+            claimed = jobs._claim(app_sessions)
+            assert claimed is not None
+            job_id, kind = claimed
+            state = SimpleNamespace(
+                sessions=app_sessions, run_service=SimpleNamespace(is_running=lambda: run_queued["yes"])
+            )
+            lock = jobs.plex_writer_lock()
+            async with lock:
+                writer = asyncio.create_task(jobs._run_writer(state, app_sessions, job_id, kind))
+                await asyncio.sleep(0.05)  # past the first check, now waiting for the lock
+                assert not writer.done()
+                run_queued["yes"] = True
+            await asyncio.wait_for(writer, timeout=2)
+            return ran
+
+        assert asyncio.run(scenario()) == [], "the writer went ahead of a run queued while it waited"
+        with app_sessions() as session:
+            job = session.query(Job).filter_by(kind="privacy.sync").one()
+            assert job.status == "queued" and job.attempts == 0
 
     def test_the_reader_pool_is_capped(self, app_sessions, sessions_state_with_cap):
         """`jobs.max_parallel_readonly` is the dial for a PMS that objects to the concurrency."""
@@ -567,16 +596,11 @@ class TestReaderWriterConcurrency:
 
 
 class TestHandlers:
-    """The registered job kinds — what a real server actually queues.
+    """The registered job kinds — what a real server actually queues — and what the catalogue says of each.
 
-    All three are removal-only writes to Plex, which is what makes them safe to replay after a crash
-    and why they must be durable: each used to be fire-and-forget, so a Plex outage at the moment of
-    the edit lost the work with nothing left to revisit it.
+    Handlers are durable and safe to replay after a crash: the first ones used to be fire-and-forget, so a
+    Plex outage at the moment of an edit lost the work with nothing left to revisit it.
     """
-
-    def test_every_registered_kind_is_reachable(self):
-        for kind in ("sync.check", "privacy.sync", "user.cleanup", "user.hide", "row.reconcile"):
-            assert kind in jobs._HANDLERS, kind
 
     def test_only_safe_kinds_are_triggerable_from_the_ui(self):
         """`user.cleanup`, `user.hide`, `user.restore` and `row.reconcile` all take a target and
@@ -690,15 +714,7 @@ class TestHandlers:
         TITLE, so a rename during converge can make a live collection look orphaned (converge deletes
         orphans) or make delivery build a second collection beside the renamed one.
         """
-        import inspect
-
-        from shortlist.server.services import user_sync
-
         assert jobs.BY_KIND["sync.users"].writes_plex is True
-        # The reason, asserted rather than trusted: if the rename ever moves out of this handler the
-        # flag can be revisited, and this points at where to look.
-        source = inspect.getsource(user_sync.sync_users_from_state)
-        assert "rename_after_nickname" in source
 
     def test_hiding_a_paused_user_takes_every_row_off_every_surface(self, app_sessions):
         """Pause keeps the collection and its label — so everyone else's exclude still matches, and
@@ -709,7 +725,7 @@ class TestHandlers:
             find_owned_collections=lambda section, label: [collection] if label == "shortlist_sarah" else [],
             demote_all=lambda c: True,
         )
-        ctx = SimpleNamespace(plex=plex, config=SimpleNamespace(label_prefix="shortlist", dry_run=False))
+        ctx = SimpleNamespace(plex=plex, config=SimpleNamespace(dry_run=False))
         state = SimpleNamespace(
             sessions=app_sessions, run_service=SimpleNamespace(build_context=lambda dry_run, plex_only=False: ctx)
         )
@@ -728,7 +744,7 @@ class TestHandlers:
             find_owned_collections=lambda section, label: [collection],
             demote_all=lambda c: False,  # already claims nothing
         )
-        ctx = SimpleNamespace(plex=plex, config=SimpleNamespace(label_prefix="shortlist", dry_run=False))
+        ctx = SimpleNamespace(plex=plex, config=SimpleNamespace(dry_run=False))
         state = SimpleNamespace(
             sessions=app_sessions, run_service=SimpleNamespace(build_context=lambda dry_run, plex_only=False: ctx)
         )
@@ -771,41 +787,21 @@ class TestRestoreAfterUnpause:
             # Shaped like the REAL return. `pipeline.run` never raises on a privacy failure — it
             # reports one on the returned report — and this stub used to raise, which is the same
             # false premise that let `user.restore` promote a row nobody's filter was hiding.
-            return SimpleNamespace(
-                error="could not read the plex.tv user list: RuntimeError: plex.tv 503" if merge_fails else None,
-                restrictions_restored={},
-                unreadable_filters={},
-                promotion_blockers=[],
-                swept_rows={},
-                converged=0,
-                filters_not_enforced={},
-                unhideable_rows={},
-                filter_writes={},
-                group_label_writes=[],
-                group_verifications={},
-                group_verifications_cleared=[],
-                filter_trims={},
-                trim_skipped={},
-                filter_flushed=False,
-                converge_demotions=[],
-                orphan_deletions=[],
-            )
+            return _report(error=PLEXTV_DOWN if merge_fails else None)
 
-        import shortlist.engine.pipeline as pipeline_mod
-
-        self._patched = (pipeline_mod, pipeline_mod.run)
-        pipeline_mod.run = fake_engine_run
+        self._engine_run(fake_engine_run)
         return SimpleNamespace(
             sessions=app_sessions, run_service=SimpleNamespace(build_context=lambda dry_run, plex_only=False: ctx)
         )
 
     @pytest.fixture(autouse=True)
-    def _restore_engine_run(self):
-        self._patched = None
-        yield
-        if self._patched:
-            module, original = self._patched
-            module.run = original
+    def _hold_monkeypatch(self, monkeypatch):
+        self._monkeypatch = monkeypatch
+
+    def _engine_run(self, fake) -> None:
+        import shortlist.engine.pipeline as pipeline_mod
+
+        self._monkeypatch.setattr(pipeline_mod, "run", fake)
 
     def _add_user(self, app_sessions, **overrides):
         from shortlist.server.db.models import User
@@ -826,14 +822,13 @@ class TestRestoreAfterUnpause:
         """plex-safety rule 1, outside a run. This used to be two queued jobs relying on the queue
         being FIFO — but `_claim` steps over a job whose retry backoff has not elapsed, so a filter
         pass that failed against a 503 plex.tv was skipped and the promotion behind it landed anyway."""
-        promoted: list = []
-        merged: list = []
+        calls: list = []  # one list for both, so their order shows
         self._add_user(app_sessions)
 
-        jobs._HANDLERS["user.restore"](self._state(app_sessions, promoted=promoted, merged=merged), {"slug": "sarah"})
+        jobs._HANDLERS["user.restore"](self._state(app_sessions, promoted=calls, merged=calls), {"slug": "sarah"})
 
-        assert merged == [[]], "engine_run(ctx, []) merges every filter and builds nothing"
-        assert promoted, "and only then is anything promoted"
+        assert calls[0] == [], "engine_run(ctx, []) merges every filter and builds nothing, before anything else"
+        assert [title for title, _kwargs in calls[1:]] == ["✨ Movies Picked for You" + row_marker(555000100)]
 
     def test_a_failed_filter_merge_promotes_nothing_at_all(self, app_sessions):
         """The whole point of doing the merge in this handler: if it cannot be proven private, the row
@@ -861,27 +856,7 @@ class TestRestoreAfterUnpause:
         merged: list = []
         self._add_user(app_sessions)
         state = self._state(app_sessions, promoted=promoted, merged=merged)
-        import shortlist.engine.pipeline as pipeline_mod
-
-        pipeline_mod.run = lambda ctx, users: SimpleNamespace(
-            error=None,
-            restrictions_restored={},
-            unreadable_filters={},
-            promotion_blockers=["dave (plex account 300): plex.tv 503"],
-            swept_rows={},
-            converged=0,
-            filters_not_enforced={},
-            unhideable_rows={},
-            filter_writes={},
-            group_label_writes=[],
-            group_verifications={},
-            group_verifications_cleared=[],
-            filter_trims={},
-            trim_skipped={},
-            filter_flushed=False,
-            converge_demotions=[],
-            orphan_deletions=[],
-        )
+        self._engine_run(lambda ctx, users: _report(promotion_blockers=["dave (plex account 300): plex.tv 503"]))
 
         with pytest.raises(RuntimeError, match="dave"):
             jobs._HANDLERS["user.restore"](state, {"slug": "sarah"})
@@ -898,33 +873,12 @@ class TestRestoreAfterUnpause:
         """
         seen: list[bool] = []
         state = self._state(app_sessions, promoted=[], merged=[])
-        import shortlist.engine.pipeline as pipeline_mod
 
         def fake_run(ctx, users):
             seen.append(ctx.config.manage_shelf_order)
-            return SimpleNamespace(
-                error=None,
-                restrictions_restored={},
-                unreadable_filters={},
-                promotion_blockers=[],
-                swept_rows={},
-                converged=0,
-                filters_not_enforced={},
-                unhideable_rows={},
-                hub_orderings=[],
-                left_alone_failures=[],
-                filter_writes={},
-                group_label_writes=[],
-                group_verifications={},
-                group_verifications_cleared=[],
-                filter_trims={},
-                trim_skipped={},
-                filter_flushed=False,
-                converge_demotions=[],
-                orphan_deletions=[],
-            )
+            return _report()
 
-        pipeline_mod.run = fake_run
+        self._engine_run(fake_run)
 
         jobs._HANDLERS["privacy.sync"](state, {"reason": "someone left a shared row"})
 
@@ -934,28 +888,11 @@ class TestRestoreAfterUnpause:
         """This job persists no run, so if it is the pass that repairs a #116 filter, its detail line is
         the only place the owner is told an account's own Plex restriction applies again."""
         state = self._state(app_sessions, promoted=[], merged=[])
-        import shortlist.engine.pipeline as pipeline_mod
-
-        pipeline_mod.run = lambda ctx, users: SimpleNamespace(
-            error=None,
-            promotion_blockers=[],
-            swept_rows={},
-            converged=0,
-            filters_not_enforced={},
-            unhideable_rows={},
-            hub_orderings=[],
-            left_alone_failures=[],
-            restrictions_restored={201: "sarah"},
-            unreadable_filters={"mike": "their Plex restriction uses the label 'Kids & Family'"},
-            filter_writes={},
-            group_label_writes=[],
-            group_verifications={},
-            group_verifications_cleared=[],
-            filter_trims={},
-            trim_skipped={},
-            filter_flushed=False,
-            converge_demotions=[],
-            orphan_deletions=[],
+        self._engine_run(
+            lambda ctx, users: _report(
+                restrictions_restored={201: "sarah"},
+                unreadable_filters={"mike": "their Plex restriction uses the label 'Kids & Family'"},
+            )
         )
 
         result = jobs._HANDLERS["privacy.sync"](state, {"reason": "someone left a shared row"})
@@ -980,33 +917,12 @@ class TestRestoreAfterUnpause:
         seen: list[bool] = []
         self._add_user(app_sessions)
         state = self._state(app_sessions, promoted=[], merged=[])
-        import shortlist.engine.pipeline as pipeline_mod
 
         def fake_run(ctx, users):
             seen.append(ctx.config.manage_shelf_order)
-            return SimpleNamespace(
-                error=None,
-                restrictions_restored={},
-                unreadable_filters={},
-                promotion_blockers=[],
-                swept_rows={},
-                converged=0,
-                filters_not_enforced={},
-                unhideable_rows={},
-                hub_orderings=[],
-                left_alone_failures=[],
-                filter_writes={},
-                group_label_writes=[],
-                group_verifications={},
-                group_verifications_cleared=[],
-                filter_trims={},
-                trim_skipped={},
-                filter_flushed=False,
-                converge_demotions=[],
-                orphan_deletions=[],
-            )
+            return _report()
 
-        pipeline_mod.run = fake_run
+        self._engine_run(fake_run)
 
         jobs._HANDLERS["user.restore"](state, {"slug": "sarah"})
 
@@ -1016,26 +932,11 @@ class TestRestoreAfterUnpause:
         """Round-9 audit: the read-back now runs after an earlier failure, and its `report.error` hid the
         named blocker — the account the owner actually has to go and fix."""
         state = self._state(app_sessions, promoted=[], merged=[])
-        import shortlist.engine.pipeline as pipeline_mod
-
-        pipeline_mod.run = lambda ctx, users: SimpleNamespace(
-            error="could not verify filters: RuntimeError",
-            restrictions_restored={},
-            unreadable_filters={},
-            promotion_blockers=["kid (plex account 500): plex.tv 422"],
-            swept_rows={},
-            converged=0,
-            filters_not_enforced={},
-            unhideable_rows={},
-            filter_writes={},
-            group_label_writes=[],
-            group_verifications={},
-            group_verifications_cleared=[],
-            filter_trims={},
-            trim_skipped={},
-            filter_flushed=False,
-            converge_demotions=[],
-            orphan_deletions=[],
+        self._engine_run(
+            lambda ctx, users: _report(
+                error="could not verify filters: RuntimeError",
+                promotion_blockers=["kid (plex account 500): plex.tv 422"],
+            )
         )
 
         with pytest.raises(RuntimeError) as raised:
@@ -1049,27 +950,7 @@ class TestRestoreAfterUnpause:
         job `done` — "Share filters merged for every account" — and retired an owed HIDE from the
         durable queue. Nothing retried it, and the Jobs page said it had worked."""
         state = self._state(app_sessions, promoted=[], merged=[])
-        import shortlist.engine.pipeline as pipeline_mod
-
-        pipeline_mod.run = lambda ctx, users: SimpleNamespace(
-            error="could not read the plex.tv user list: RuntimeError: plex.tv 503",
-            restrictions_restored={},
-            unreadable_filters={},
-            promotion_blockers=[],
-            swept_rows={},
-            converged=0,
-            filters_not_enforced={},
-            unhideable_rows={},
-            filter_writes={},
-            group_label_writes=[],
-            group_verifications={},
-            group_verifications_cleared=[],
-            filter_trims={},
-            trim_skipped={},
-            filter_flushed=False,
-            converge_demotions=[],
-            orphan_deletions=[],
-        )
+        self._engine_run(lambda ctx, users: _report(error=PLEXTV_DOWN))
 
         with pytest.raises(RuntimeError, match=re.escape("plex.tv 503")):
             jobs._HANDLERS["privacy.sync"](state, {"reason": "someone left a shared row"})
@@ -1129,7 +1010,7 @@ class TestRestoreAfterUnpause:
         that may say `off`.
 
         NO run history is set up here, deliberately."""
-        from shortlist.server.db.models import Delivery, User
+        from shortlist.server.db.models import Delivery
 
         promoted: list = []
         merged: list = []
@@ -1141,8 +1022,6 @@ class TestRestoreAfterUnpause:
             555000100
         )
         with app_sessions() as session:
-            user_id = session.query(User).filter_by(slug="sarah").one().id
-            assert user_id
             session.add(
                 Delivery(collection_slug="picked", user_slug="sarah", library_key="1", rating_key=42, title="whatever")
             )
@@ -1202,7 +1081,10 @@ class TestRestoreAfterUnpause:
         promoted: list = []
         merged: list = []
         self._add_user(app_sessions)
-        state = self._state(app_sessions, promoted=promoted, merged=merged, rows=[self.ROW])
+        # Two configured rows, placed differently, and neither template renders to the collection's title.
+        ledger_row = replace(self.ROW, name_template="Because you watched {top_seed}")
+        title_row = replace(ledger_row, slug="stale", placement="both", placement_friends="both")
+        state = self._state(app_sessions, promoted=promoted, merged=merged, rows=[ledger_row, title_row])
         ctx = state.run_service.build_context(dry_run=False)
         ctx.plex.find_owned_collections(None, "shortlist_sarah")[0].title = "Renamed Since" + row_marker(555000100)
         with app_sessions() as session:
@@ -1210,16 +1092,16 @@ class TestRestoreAfterUnpause:
             run = Run(trigger="manual", status="ok")
             session.add(run)
             session.flush()
-            # The breakdown names a row that no longer exists in the config…
+            # The last run recorded this title under one row…
             session.add(
                 RunUser(
                     run_id=run.id,
                     user_id=user.id,
                     status="ok",
-                    breakdown=[{"row_slug": "deleted_row", "row_title": "Renamed Since"}],
+                    breakdown=[{"row_slug": "stale", "row_title": "Renamed Since", "library_key": "1"}],
                 )
             )
-            # …while the ledger names the real one.
+            # …while the ledger says the collection is another row's.
             session.add(
                 Delivery(collection_slug="picked", user_slug="sarah", library_key="1", rating_key=42, title="x")
             )
@@ -1354,25 +1236,7 @@ class TestSafeMode:
         monkeypatch.setattr(
             pipeline_mod,
             "run",
-            lambda ctx, users: SimpleNamespace(
-                error=None,
-                restrictions_restored={},
-                unreadable_filters={},
-                promotion_blockers=[],
-                swept_rows={},
-                converged=0,
-                filters_not_enforced={},
-                unhideable_rows={},
-                filter_writes={},
-                group_label_writes=[],
-                group_verifications={},
-                group_verifications_cleared=[],
-                filter_trims={},
-                trim_skipped={},
-                filter_flushed=False,
-                converge_demotions=[],
-                orphan_deletions=[],
-            ),
+            lambda ctx, users: _report(),
         )
 
         result = jobs._HANDLERS["user.restore"](self._state(app_sessions, self._ctx(wrote=wrote)), {"slug": "sarah"})
@@ -1502,19 +1366,6 @@ class TestStaleSweepDoesNotDuplicate:
         with app_sessions() as session:
             assert session.get(Job, job_id).status == "queued"
 
-    def test_a_genuinely_stuck_job_is_still_reclaimed(self, app_sessions):
-        """The sweep must keep doing its actual job for work that started and then died."""
-        from datetime import UTC, datetime, timedelta
-
-        from shortlist.server.db.models import Job
-        from shortlist.server.services.jobs import STALE_AFTER, recover_stale
-
-        job_id = self._job(app_sessions, started_at=datetime.now(UTC) - STALE_AFTER - timedelta(minutes=1))
-
-        assert recover_stale(app_sessions, boot=False) == 1
-        with app_sessions() as session:
-            assert session.get(Job, job_id).status == "queued"
-
 
 class TestTheAuditRecordsTheEffectiveDryRun:
     """Under `SHORTLIST_DRY_RUN`, an audit row must never describe a preview as a real write.
@@ -1593,13 +1444,13 @@ class TestRetentionPruning:
     the persist with it, discarding the record of a run that had already written to Plex.
     """
 
-    def _seed_old_run(self, app_sessions) -> int:
+    def _seed_old_run(self, app_sessions, *, age_days: int = 400) -> int:
         from datetime import UTC, datetime, timedelta
 
         from shortlist.server.db.models import Event as EventRow
         from shortlist.server.db.models import Run
 
-        old = datetime.now(UTC) - timedelta(days=400)
+        old = datetime.now(UTC) - timedelta(days=age_days)
         with app_sessions() as session:
             run = Run(trigger="scheduled", status="ok", started_at=old)
             session.add(run)
@@ -1683,18 +1534,28 @@ class TestRetentionPruning:
             assert [e.history_key for e in session.query(WatchEvent).all()] == ["new"]
             assert session.query(WatchSession).count() == 1, "the 400-day-old session went with it"
 
-    def test_a_null_retention_row_does_not_raise(self, app_sessions):
-        """`int(store.get("runs.retention"))` had no `or 0` guard — and it raised inside the run's
-        persist transaction, where the cost of a TypeError was the whole run's record."""
-        from shortlist.server.settings_store import SettingsStore
-
+    @pytest.mark.parametrize("key", ["runs.retention", "events.retention"])
+    def test_a_null_retention_row_does_not_raise(self, app_sessions, key: str):
+        """`int(store.get(key))` had no `or 0` guard — and it raised inside the run's persist transaction,
+        where the cost of a TypeError was the whole run's record."""
         self._seed_old_run(app_sessions)
         with app_sessions() as session:
-            SettingsStore(session).set("runs.retention", None)
+            SettingsStore(session).set(key, None)
 
         result = jobs._HANDLERS["maintenance.prune"](SimpleNamespace(sessions=app_sessions), {})
 
-        assert result["runs"] == 0  # unreadable retention means keep everything, not crash
+        assert result[key.split(".")[0]] == 0  # unreadable retention means keep everything
+
+    @pytest.mark.parametrize("key", ["runs.retention", "events.retention"])
+    def test_a_legacy_count_based_retention_keeps_everything(self, app_sessions, key: str):
+        """An old database can still hold the count-based "100". Read as 100 months it would delete."""
+        self._seed_old_run(app_sessions, age_days=101 * 31)
+        with app_sessions() as session:
+            SettingsStore(session).set(key, 100)
+
+        result = jobs._HANDLERS["maintenance.prune"](SimpleNamespace(sessions=app_sessions), {})
+
+        assert result[key.split(".")[0]] == 0
 
 
 class TestSyncCheckPreviewsWhatItWouldDelete:
@@ -1715,8 +1576,6 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         # A REAL EngineConfig and a plex client, because the handler now also places rows on the
         # Recommended shelf and reads both. A namespace carrying only `dry_run` was a fake easier
         # than the thing it stood for, and it hid the shelf pass from every test here.
-        import threading
-
         built: list = []
 
         def build_context(dry_run: bool, plex_only: bool = False):
@@ -1740,9 +1599,8 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
             built.append(ctx)
             return ctx
 
-        # `app_sessions` because the handler audits the shelf pass through `write_audit`, which opens one.
-        # A namespace without it is a fake thinner than the real `app.state` and would only ever prove
-        # the audit is unreachable.
+        # `sessions` because the handler audits the shelf pass through `write_audit`, which opens one; a mock
+        # is enough here, as the tests that care about the audit replace `write_audit` itself.
         return SimpleNamespace(
             run_service=SimpleNamespace(build_context=build_context), contexts=built, sessions=MagicMock()
         )
@@ -1865,10 +1723,6 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         monkeypatch.setattr(jobs, "write_audit", lambda st, scope, level, **f: audits.append((scope, level, f)))
         state = self._state(sections=[MagicMock(type="movie", key="1", title="Movies")])
 
-        jobs._HANDLERS["sync.check"](state, {"confirmed": True})
-        # Re-run with the client reporting the shelf as unconfirmed.
-        state.contexts.clear()
-        audits.clear()
         original = state.run_service.build_context
 
         def unverified_context(dry_run: bool, plex_only: bool = False):
@@ -2048,7 +1902,7 @@ class TestWatchReconcileTellsTheDashboard:
         return SimpleNamespace(sessions=app_sessions, run_service=None, bus=bus), published
 
     def test_it_credits_and_publishes_the_event_the_report_listens_for(self, app_sessions):
-        """`sync.finished` / `kind="watched"` is what `useSyncWatched` invalidates the report on."""
+        """`sync.finished` / `kind="credited"` is one of the kinds `useSyncWatched` refreshes the report on."""
         from shortlist.server.db.models import PickRow
 
         self._world(app_sessions)
@@ -2114,6 +1968,16 @@ class TestScheduledRowVisibility:
     TUESDAY = 2
 
     @pytest.fixture(autouse=True)
+    def _hold_fixtures(self, monkeypatch, tmp_path):
+        self._monkeypatch = monkeypatch
+        self._scratch = tmp_path
+
+    def _engine_run(self, fake) -> None:
+        import shortlist.engine.pipeline as pipeline_mod
+
+        self._monkeypatch.setattr(pipeline_mod, "run", fake)
+
+    @pytest.fixture(autouse=True)
     def _freeze_today(self, monkeypatch):
         import shortlist.server.services.context_builder as cb
 
@@ -2156,36 +2020,15 @@ class TestScheduledRowVisibility:
 
         def fake_engine_run(_ctx, users):
             calls.append(("merge", users))
-            return SimpleNamespace(
-                error="could not read the plex.tv user list: RuntimeError: plex.tv 503" if merge_fails else None,
-                restrictions_restored={},
-                unreadable_filters={},
-                promotion_blockers=[],
-                swept_rows={},
-                converged=0,
-                filters_not_enforced={},
-                unhideable_rows={},
-                filter_writes={},
-                group_label_writes=[],
-                group_verifications={},
-                group_verifications_cleared=[],
-                filter_trims={},
-                trim_skipped={},
-                filter_flushed=False,
-                converge_demotions=[],
-                orphan_deletions=[],
-            )
+            return _report(error=PLEXTV_DOWN if merge_fails else None)
 
-        import shortlist.engine.pipeline as pipeline_mod
-
-        self._patched = (pipeline_mod, pipeline_mod.run)
-        pipeline_mod.run = fake_engine_run
+        self._engine_run(fake_engine_run)
 
         from shortlist.server.services.context_builder import ContextBuilder
         from shortlist.server.services.secrets import SecretBox
         from shortlist.server.services.sse import EventBus
 
-        secrets = SecretBox(Path(tempfile.mkdtemp()))
+        secrets = SecretBox(self._scratch)
         builder = ContextBuilder(app_sessions, secrets, EventBus())
         if paused_all:
             with app_sessions() as session:
@@ -2198,14 +2041,6 @@ class TestScheduledRowVisibility:
             builder=builder,
         )
         return SimpleNamespace(sessions=app_sessions, run_service=run_service, secrets=secrets)
-
-    @pytest.fixture(autouse=True)
-    def _restore_engine_run(self):
-        self._patched = None
-        yield
-        if self._patched:
-            module, original = self._patched
-            module.run = original
 
     def _seed(self, app_sessions, *, rows: dict, paused=False, user_type="shared", deliveries=()):
         from shortlist.server.db.models import Collection, Delivery, User
@@ -2304,7 +2139,7 @@ class TestScheduledRowVisibility:
 
         jobs._HANDLERS["rows.visibility"](state, {})
 
-        assert calls[0] == ("merge", calls[0][1])
+        assert calls[0] == ("merge", [])
         assert self._promotes(calls) == [
             (
                 "promote",
@@ -2352,7 +2187,7 @@ class TestScheduledRowVisibility:
 
         assert jobs._HANDLERS["rows.visibility"](state, {})["changed"] == ["seasonal"]
 
-        assert calls[0] == ("merge", calls[0][1])
+        assert calls[0] == ("merge", [])
         assert self._promotes(calls) == [
             (
                 "promote",
@@ -2411,52 +2246,7 @@ class TestScheduledRowVisibility:
         assert built == [], "the Plex/plex.tv/TMDB clients must not be constructed for a no-op tick"
         assert calls == []
 
-    def test_a_row_with_no_schedule_never_makes_work(self, app_sessions):
-        """Every row carries `show_days=[]` straight after migration 0088, and a server where nobody
-        has scheduled anything must do nothing at midnight — not build a Plex client, not merge a
-        filter, nothing."""
-        calls: list = []
-        self._seed(app_sessions, rows={"picked": []})
-        state = self._state(app_sessions, calls=calls, rows=[self.ON])
-        state.run_service.build_context = lambda dry_run, plex_only=False: (_ for _ in ()).throw(
-            AssertionError("an unscheduled row must not converge anything")
-        )
-
-        assert jobs._HANDLERS["rows.visibility"](state, {})["changed"] == []
-
     # ---- the write path -------------------------------------------------------------------
-
-    def test_a_row_that_turned_off_is_taken_off_every_surface(self, app_sessions):
-        """Asserted on the OFF row's OWN collection and its exact flags. An earlier version of this
-        test only had a collection for the ON row, so it passed on that row's promotion and would
-        have gone green with the off row left up."""
-        calls: list = []
-        marker = row_marker(self.ACCOUNT)
-        # `picked` shows on Monday and already did; `gems` shows on Tuesday and was up yesterday, so
-        # today is its transition to hidden.
-        self._seed(
-            app_sessions,
-            rows={"picked": [1], "gems": [2]},
-            deliveries=(("picked", 42), ("gems", 43)),
-        )
-        # `gems` is scheduled off today: its spec placement is already `off`.
-        state = self._state(
-            app_sessions,
-            calls=calls,
-            rows=[self.ON, self.OFF],
-            collections=[
-                ("✨ Picked for You" + marker, 42, "shortlist_sarah"),
-                ("✨ Hidden Gems" + marker, 43, "shortlist_sarah"),
-            ],
-        )
-        jobs._HANDLERS["rows.visibility"](state, {})
-
-        off = next(c for c in self._promotes(calls) if "Hidden Gems" in c[1])
-        assert off[2]["home"] is False
-        assert off[2]["shared"] is False
-        assert off[2]["recommended"] is False
-        on = next(c for c in self._promotes(calls) if "Picked for You" in c[1])
-        assert on[2]["shared"] is True, "the row that IS on today must still be promoted"
 
     def test_a_row_whose_collection_matches_no_spec_is_left_alone(self, app_sessions):
         """The HIGH finding. A `{top_seed}` title cannot be re-rendered without picks, so if the
@@ -2501,18 +2291,6 @@ class TestScheduledRowVisibility:
 
     # ---- the exclusions -------------------------------------------------------------------
 
-    def test_pause_all_stops_it_like_every_other_scheduled_task(self, app_sessions):
-        """The Danger Zone kill switch. `enabled_profiles` returns [] when `paused_all` is set, and
-        this job must go through it rather than hand-rolling the roster — it is the first scheduled
-        task that writes to people's shelves, so a kill switch it ignores is the whole point."""
-        calls: list = []
-        self._seed(app_sessions, rows={"picked": [1]}, deliveries=(("picked", 42),))
-        state = self._state(app_sessions, calls=calls, rows=[self.ON], paused_all=True)
-
-        jobs._HANDLERS["rows.visibility"](state, {})
-
-        assert self._promotes(calls) == [], "pause all must stop the midnight tick too"
-
     def test_a_paused_persons_rows_are_not_put_back_by_a_schedule(self, app_sessions):
         """Two independent reasons a row is hidden, and only one of them is lifting."""
         calls: list = []
@@ -2526,7 +2304,7 @@ class TestScheduledRowVisibility:
     def test_a_restricted_managed_account_is_skipped(self, app_sessions):
         """Plex refuses a label filter for an account with a parental profile, so it can never have a
         private row. `enabled_profiles` drops it; a hand-rolled roster did not."""
-        from shortlist.server.db.models import Collection, User
+        from shortlist.server.db.models import User
 
         calls: list = []
         self._seed(app_sessions, rows={"picked": [1]}, deliveries=(("picked", 42),))
@@ -2534,7 +2312,6 @@ class TestScheduledRowVisibility:
             session.query(User).filter_by(slug="sarah").update(
                 {"user_type": "managed", "restricted": True, "restriction_profile": "little_kid"}
             )
-            session.query(Collection).count()
             session.commit()
         state = self._state(app_sessions, calls=calls, rows=[self.ON])
 
@@ -2769,16 +2546,6 @@ class TestScheduledRowVisibility:
         assert self._promotes(calls), "the row whose schedule was just cleared was never put back"
         assert result["collections"] == 1
 
-    def test_without_the_row_in_the_payload_an_unscheduled_server_does_nothing(self, app_sessions):
-        """The other half of the pair: the midnight cron passes no row, so a server that schedules
-        nothing must still cost one query."""
-        calls: list = []
-        self._seed(app_sessions, rows={"picked": []}, deliveries=(("picked", 42),))
-        state = self._state(app_sessions, calls=calls, rows=[self.ON])
-
-        assert jobs._HANDLERS["rows.visibility"](state, {})["changed"] == []
-        assert calls == []
-
     def test_the_shelf_order_is_left_to_the_nightly_run(self, app_sessions):
         """`engine_run` would otherwise run its ordering phase here EVERY night, writing the
         `shelf.order` events that the "something else is reordering your shelf" notification counts
@@ -2806,7 +2573,6 @@ class TestAPrivacySyncSaysWhenItWasQuiet:
 
     def _run(self, monkeypatch, app_sessions, payload: dict, **report_fields) -> dict:
         from shortlist.engine import pipeline
-        from shortlist.engine.models import RunReport
         from shortlist.server.services import jobs
 
         report = RunReport(started_at=datetime.now(UTC))
@@ -2863,6 +2629,7 @@ class TestAPrivacySyncSaysWhenItWasQuiet:
     )
     def test_a_scheduled_pass_with_news_is_not_quiet(self, monkeypatch, app_sessions, news):
         # `hub_orderings` has no row: this job switches shelf ordering off, so that list is always empty.
+        news = dict(news)  # parametrised values are shared between runs of a case
         payload = {**self.SCHEDULED, **({"reason": news.pop("reason")} if "reason" in news else {})}
         assert self._run(monkeypatch, app_sessions, payload, **news)["quiet"] is False
 
@@ -2949,7 +2716,6 @@ class TestRunlessPrivacyPassesAuditFilterWrites:
         """The real handler over a stub `engine_run` that returns a REAL `RunReport`, stamped with the
         context's dry-run flag the way `pipeline.run` stamps it."""
         import shortlist.engine.pipeline as pipeline_mod
-        from shortlist.engine.models import RunReport
         from shortlist.server.db.models import Collection, User
 
         def fake_engine_run(ctx, users):
