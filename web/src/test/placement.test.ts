@@ -4,7 +4,6 @@ import {
   encode,
   hasHome,
   hasLibrary,
-  joinPhrases,
   othersCount,
   ownerName,
   placementLabel,
@@ -43,15 +42,6 @@ describe("hasLibrary / hasHome / encode", () => {
     expect(encode(false, true)).toBe("home");
     expect(encode(true, false)).toBe("library");
     expect(encode(false, false)).toBe("off");
-  });
-});
-
-describe("joinPhrases", () => {
-  it("joins zero, one, two and three+ parts in plain English", () => {
-    expect(joinPhrases([])).toBe("");
-    expect(joinPhrases(["a"])).toBe("a");
-    expect(joinPhrases(["a", "b"])).toBe("a and b");
-    expect(joinPhrases(["a", "b", "c"])).toBe("a, b and c");
   });
 });
 

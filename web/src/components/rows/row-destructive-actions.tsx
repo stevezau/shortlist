@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Eraser, Trash2 } from "lucide-react";
 import { useState } from "react";
 
+import { people } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -82,7 +83,7 @@ export function RowDestructiveActions({
           <p className="text-sm text-muted-foreground">
             {reach === null
               ? "Removes this row from Plex for everyone who has it."
-              : `Removes this row from Plex for ${reach} ${reach === 1 ? "person" : "people"}.`}
+              : `Removes this row from Plex for ${people(reach)}.`}
           </p>
         </div>
         <Button

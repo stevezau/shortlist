@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RequestHoldsField } from "@/components/request-holds-field";
 import {
   exceptionCount,
-  joinTitles,
   readHoldTags,
   readHolds,
   writeHoldTags,
@@ -493,12 +492,5 @@ describe("hold storage", () => {
     // A rating bar counts as an exception; only null is off.
     expect(exceptionCount(draft)).toBe(2);
     expect(exceptionCount(EMPTY_HOLDS)).toBe(0);
-  });
-
-  it("joins titles the house way", () => {
-    expect(joinTitles([])).toBe("");
-    expect(joinTitles(["A"])).toBe("A");
-    expect(joinTitles(["A", "B"])).toBe("A and B");
-    expect(joinTitles(["A", "B", "C"])).toBe("A, B and C");
   });
 });

@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { PeopleBrowser } from "@/components/rows/people-browser";
 import { RowName } from "@/components/rows/row-name";
 import { RowPlexCard } from "@/components/rows/row-plex-card";
-import { peopleCount, reachedUsers } from "@/components/rows/row-facts";
+import { reachedUsers } from "@/components/rows/row-facts";
 import { TemplateVarsHint } from "@/components/rows/template-vars-hint";
 import { Segmented } from "@/components/segmented";
 import { UserAvatar } from "@/components/user-avatar";
@@ -17,7 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { apiErrorMessage } from "@/lib/api";
 import { blankInput, OVER_TIME_DEFAULTS } from "@/lib/collections";
 import { describeCron } from "@/lib/cron";
-import { sampleLibraryName } from "@/lib/format";
+import { sampleLibraryName, people } from "@/lib/format";
 import { LIBRARY_NAME, USER } from "@/lib/placeholders";
 import {
   useRequestRowSources,
@@ -458,7 +458,7 @@ function ReachList({ names }: { names: string[] }) {
   if (names.length <= 3) return <>{names.join(", ")}</>;
   return (
     <>
-      {peopleCount(names.length)}{" "}
+      {people(names.length)}{" "}
       <button
         type="button"
         aria-expanded={open}

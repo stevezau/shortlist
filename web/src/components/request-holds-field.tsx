@@ -14,11 +14,11 @@ import {
   SUGGESTED_SHOW_HOLD_TAGS,
   TMDB_SHOW_GENRES,
   exceptionCount,
-  joinTitles,
   type HoldCompany,
   type HoldDraft,
   type HoldMedia,
 } from "@/lib/request-holds";
+import { joinList } from "@/lib/format";
 import { TMDB_MOVIE_GENRES } from "@/lib/season-draft";
 import { selectedClass, unselectedClass } from "@/lib/selected";
 import type { HoldPreviewInput, SeasonTag } from "@/lib/types";
@@ -565,7 +565,7 @@ function HoldPreviewPanel({
         )}
         {excepted.length > 0 && (
           <p className="text-xs text-muted-foreground">
-            Sent anyway: {joinTitles(excepted.map((e) => e.title))}.
+            Sent anyway: {joinList(excepted.map((e) => e.title))}.
           </p>
         )}
         {unread > 0 && (

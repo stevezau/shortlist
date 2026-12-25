@@ -7,11 +7,7 @@ import { StatusCell, StatusRow, StatusStrip } from "@/components/status-strip";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { describeCron } from "@/lib/cron";
-import {
-  runStatusLabel,
-  timeAgo,
-  timeUntil,
-} from "@/lib/format";
+import { runStatusLabel, timeAgo, timeUntil, plural } from "@/lib/format";
 import { latestRunChain, nextRowRun } from "@/lib/dashboard-status";
 import { cannotHide, privacyGlance, rowsNotHidden, rowsNotTheirs } from "@/lib/privacy-attention";
 import type {
@@ -163,7 +159,7 @@ function PrivacyCell({ privacy }: { privacy: UseQueryResult<PrivacyStatus> }) {
       // the moment its first row lands — so that promise is made only when no such account exists.
       const stuck = cannotHide(privacy.data).length;
       if (stuck > 0) {
-        const phrase = `${stuck} ${stuck === 1 ? "account" : "accounts"} can’t be hidden`;
+        const phrase = `${plural(stuck, "account")} can’t be hidden`;
         return cell("warn", "Nothing to hide yet", withAge(calloutShown ? phrase : toPrivacy(phrase)));
       }
       return cell("neutral", "Nothing to hide yet", checked);
@@ -182,7 +178,7 @@ function PrivacyCell({ privacy }: { privacy: UseQueryResult<PrivacyStatus> }) {
         : null;
       return cell(
         glance.hiding === glance.total ? "ok" : "warn",
-        `${glance.hiding} of ${glance.total} ${glance.total === 1 ? "account" : "accounts"} private`,
+        `${glance.hiding} of ${plural(glance.total, "account")} private`,
         phrase === null
           ? checked
           : withAge(calloutShown ? <span className="text-warning">{phrase}</span> : toPrivacy(phrase)),
