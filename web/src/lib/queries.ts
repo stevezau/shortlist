@@ -528,7 +528,12 @@ export function useSaveCollection() {
   return useMutation({
     mutationFn: ({ id, body }: { id: number | null; body: CollectionInput }) =>
       id === null ? api.createCollection(body) : api.updateCollection(id, body),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      // Into the list at once: a control showing the saved value must not fall back to the old one
+      // while the list is read again.
+      queryClient.setQueryData<Collection[]>(queryKeys.collections, (rows) =>
+        rows?.map((row) => (row.id === saved.id ? saved : row)),
+      );
       queryClient.invalidateQueries({ queryKey: queryKeys.collections });
       // Renaming the default row writes the shared `row.name_template` setting, so refresh Settings
       // too — otherwise Settings → Defaults would still show the old name until a reload.

@@ -105,9 +105,9 @@ function HistoryLine({
  * Everything on the row editor that changes Plex the moment it is pressed, fenced off from the draft
  * below it that only Save sends: the on/off switch, Rename on Plex, and Run now.
  *
- * The artwork is NOT here, although the mockup puts it here. Its source and text are part of the
- * draft and save with Save changes today; only the image upload inside it writes at once. Moving the
- * whole field under "apply immediately" would mislabel the half of it that waits for Save.
+ * The artwork is NOT here: its source and text are part of the draft and save with Save changes, and
+ * only the image upload inside it writes at once. Under "apply immediately", the half of it that waits
+ * for Save would be mislabelled.
  */
 export function RowLiveStrip({
   collection,
