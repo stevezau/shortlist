@@ -355,6 +355,8 @@ export type RunUserResult = {
   diff: RunDiff;
   breakdown: RunLibraryBreakdown[];
   cost: RunUserCost | null;
+  // Named here until the generated schema carries it.
+  shareable_error: string | null;
 } & Schemas["RunUserOut"];
 
 /** One SHARED row's slice of GET /api/runs/{id}.
@@ -364,6 +366,8 @@ export type RunUserResult = {
 export type RunSharedRowResult = {
   diff: RunDiff;
   breakdown: RunLibraryBreakdown[];
+  // Named here until the generated schema carries it.
+  shareable_error: string | null;
 } & Schemas["RunSharedRowOut"];
 
 /** GET /api/runs/{id} — the run, its per-user results, and every shared row it built. */
