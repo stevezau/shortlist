@@ -20,9 +20,7 @@ from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.seerr import SeerrError
 from shortlist.engine.clients.tmdb import TmdbClient
-
-_NO_PLEX = "Plex isn't connected yet. Finish setup first."
-_NO_TMDB = "Add a TMDB API key in Settings first."
+from shortlist.server.services.setup_messages import NO_PLEX, NO_TMDB
 
 #: A title, tag or company search shorter than this answers nothing: one letter matches half of TMDB.
 MIN_SEARCH_CHARS = 2
@@ -38,7 +36,7 @@ def plex_reader(state: State) -> PlexClient:
     """The owner's PMS (this connects: call it off the event loop), or 503 before setup."""
     plex = state.run_service.build_plex_reader()
     if plex is None:
-        raise HTTPException(status_code=503, detail=_NO_PLEX)
+        raise HTTPException(status_code=503, detail=NO_PLEX)
     return plex
 
 
@@ -46,7 +44,7 @@ def tmdb_or_503(state: State) -> TmdbClient:
     """The TMDB client, or 503 while no API key is set."""
     tmdb = state.run_service.build_tmdb_only()
     if tmdb is None:
-        raise HTTPException(status_code=503, detail=_NO_TMDB)
+        raise HTTPException(status_code=503, detail=NO_TMDB)
     return tmdb
 
 

@@ -1,11 +1,12 @@
 import { useId, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { PeopleBrowser } from "@/components/rows/people-browser";
 import { RowName } from "@/components/rows/row-name";
 import { RowPlexCard } from "@/components/rows/row-plex-card";
-import { peopleCount, reachedUsers } from "@/components/rows/row-facts";
+import { reachedUsers } from "@/components/rows/row-facts";
 import { TemplateVarsHint } from "@/components/rows/template-vars-hint";
 import { Segmented } from "@/components/segmented";
 import { UserAvatar } from "@/components/user-avatar";
@@ -14,10 +15,9 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { apiErrorMessage } from "@/lib/api";
 import { blankInput, OVER_TIME_DEFAULTS } from "@/lib/collections";
 import { describeCron } from "@/lib/cron";
-import { sampleLibraryName } from "@/lib/format";
+import { sampleLibraryName, people } from "@/lib/format";
 import { LIBRARY_NAME, USER } from "@/lib/placeholders";
 import {
   useRequestRowSources,
@@ -135,7 +135,7 @@ function WhoGetsIt({
           <p className="text-sm text-muted-foreground">
             {chosen.length === 0
               ? "Nobody chosen. Pick at least one person."
-              : `${chosen.length} of ${users.length} ${users.length === 1 ? "person" : "people"} chosen. Disabled or paused people get no copy until they are enabled and unpaused.`}
+              : `${chosen.length} of ${people(users.length)} chosen. Disabled or paused people get no copy until they are enabled and unpaused.`}
           </p>
           <PeopleBrowser users={users}>
             {(visible) => (
@@ -143,7 +143,7 @@ function WhoGetsIt({
                 {visible.map((user) => (
                   <li key={user.id} className="flex min-w-0 items-center justify-between gap-3 py-2">
                     <span className="flex min-w-0 items-center gap-2 text-sm">
-                      <UserAvatar name={user.username} size="sm" />
+                      <UserAvatar name={personName(user)} size="sm" />
                       <span className="min-w-0 break-words">{personName(user)}</span>
                       {(!user.enabled || user.prefs?.paused) && (
                         <span className="shrink-0 text-xs text-muted-foreground">
@@ -372,9 +372,7 @@ export function RowNewPage() {
             </p>
           )}
           {save.isError && (
-            <p role="alert" className="text-sm text-destructive-text">
-              {apiErrorMessage(save.error, "Couldn’t add this row. Try again.")}
-            </p>
+            <MutationAlert error={save.error} fallback="Couldn’t add this row. Try again." />
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-4 border-t pt-5">
@@ -458,7 +456,7 @@ function ReachList({ names }: { names: string[] }) {
   if (names.length <= 3) return <>{names.join(", ")}</>;
   return (
     <>
-      {peopleCount(names.length)}{" "}
+      {people(names.length)}{" "}
       <button
         type="button"
         aria-expanded={open}

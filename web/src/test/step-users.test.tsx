@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import type { User } from "@/lib/types";
 import { StepUsers } from "@/pages/setup/step-users";
@@ -162,5 +163,35 @@ describe("StepUsers — reasons and the quiet header", () => {
     expect(screen.getByText(/Off: no row/)).toBeInTheDocument();
     expect(screen.queryByText("History")).not.toBeInTheDocument();
     expect(screen.queryByText("unknown yet")).not.toBeInTheDocument();
+  });
+});
+
+describe("StepUsers when the people could not be read", () => {
+  beforeEach(() => {
+    getUsers.mockReset().mockResolvedValue([]);
+    syncUsers.mockReset();
+  });
+
+  it("shows the error and does not say the server has no users", async () => {
+    syncUsers.mockRejectedValue(new ApiError(502, "plex.tv timed out"));
+    renderStep();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("plex.tv timed out");
+    expect(screen.queryByText("No users found")).toBeNull();
+  });
+
+  it("says a queued sync has not run yet", async () => {
+    syncUsers.mockResolvedValue({ added: 0, updated: 0, total: 0, queued: true });
+    renderStep();
+
+    expect(await screen.findByText(/Not refreshed yet/)).toBeInTheDocument();
+    expect(screen.queryByText("No users found")).toBeNull();
+  });
+
+  it("keeps No users found for a sync that finished and returned nobody", async () => {
+    syncUsers.mockResolvedValue({ added: 0, updated: 0, total: 0, queued: false });
+    renderStep();
+
+    expect(await screen.findByText("No users found")).toBeInTheDocument();
   });
 });

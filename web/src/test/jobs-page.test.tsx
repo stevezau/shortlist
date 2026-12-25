@@ -19,6 +19,7 @@ const {
   getRuns,
   getSettings,
   putSettings,
+  listCollections,
 } = vi.hoisted(() => ({
   syncWatched: vi.fn(),
   syncUsers: vi.fn(),
@@ -26,6 +27,7 @@ const {
   getJobCatalog: vi.fn(),
   runJob: vi.fn(),
   getSchedule: vi.fn((): Promise<unknown> => Promise.resolve({ rows: [], jobs: [] })),
+  listCollections: vi.fn((): Promise<unknown> => Promise.resolve([])),
   getUsers: vi.fn(() => Promise.resolve([])),
   getRuns: vi.fn(),
   getSettings: vi.fn(() => Promise.resolve({})),
@@ -43,6 +45,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getJobCatalog,
       runJob,
       getSchedule,
+      listCollections,
       getUsers,
       getRuns,
       getSettings,
@@ -718,6 +721,68 @@ describe("JobsPage — sync check", () => {
     ).toBeInTheDocument();
   });
 
+  it("pages back through a job's history, 50 runs at a time", async () => {
+    getJobCatalog.mockResolvedValue([entry("sync.users", { label: "Sync people from Plex", total: 51 })]);
+    const run = (id: number) => ({
+      id,
+      kind: "sync.users",
+      status: "done",
+      attempts: 1,
+      max_attempts: 3,
+      detail: `run number ${id}`,
+      error: null,
+      created_at: "2026-07-28T10:00:00Z",
+      started_at: null,
+      finished_at: null,
+    });
+    getJobs.mockImplementation((...args: unknown[]) =>
+      Promise.resolve(args[4] === 2 ? [run(1)] : Array.from({ length: 50 }, (_, i) => run(51 - i))),
+    );
+    renderPage();
+
+    const row = await screen.findByTestId("job-sync.users");
+    await userEvent.click(within(row).getByRole("button", { name: /^Sync people from Plex$/ }));
+    await userEvent.click(within(row).getByRole("button", { name: /previous runs/i }));
+    await userEvent.click(await within(row).findByRole("button", { name: "Show older" }));
+
+    expect(await within(row).findByText("run number 1")).toBeInTheDocument();
+    expect(within(row).getByText("run number 51")).toBeInTheDocument();
+    expect(getJobs).toHaveBeenLastCalledWith("sync.users", 50, undefined, false, 2);
+    // A short page is the end of the history.
+    expect(within(row).queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the runs it has when an older page fails to load", async () => {
+    getJobCatalog.mockResolvedValue([entry("sync.users", { label: "Sync people from Plex", total: 60 })]);
+    getJobs.mockImplementation((...args: unknown[]) =>
+      args[4] === undefined
+        ? Promise.resolve(
+            Array.from({ length: 50 }, (_, i) => ({
+              id: 60 - i,
+              kind: "sync.users",
+              status: "done",
+              attempts: 1,
+              max_attempts: 3,
+              detail: `run number ${60 - i}`,
+              error: null,
+              created_at: "2026-07-28T10:00:00Z",
+              started_at: null,
+              finished_at: null,
+            })),
+          )
+        : Promise.reject(new Error("offline")),
+    );
+    renderPage();
+
+    const row = await screen.findByTestId("job-sync.users");
+    await userEvent.click(within(row).getByRole("button", { name: /^Sync people from Plex$/ }));
+    await userEvent.click(within(row).getByRole("button", { name: /previous runs/i }));
+    await userEvent.click(await within(row).findByRole("button", { name: "Show older" }));
+
+    expect(await within(row).findByRole("alert")).toHaveTextContent("Couldn’t load older runs.");
+    expect(within(row).getByText("run number 60")).toBeInTheDocument();
+  });
+
   it("shows an automatic job with no run button, and says what queues it", async () => {
     getJobCatalog.mockResolvedValue([
       entry("user.cleanup", {
@@ -1107,7 +1172,7 @@ describe("JobsPage — one place for everything on a timer", () => {
     const link = await screen.findByRole("link", { name: /Picked for You/ });
     expect(link.textContent).toBe("✨ Picked for You");
     expect(link.textContent).not.toContain("{");
-    expect(link).toHaveAttribute("title", "Edit ✨ {library_name} Picked for You");
+    expect(link).toHaveAttribute("title", "Edit ✨ Picked for You");
   });
 });
 
@@ -1161,6 +1226,27 @@ describe("JobsPage — the schedule panel for a job you can switch off", () => {
     );
     return row;
   }
+
+  it("names an AI row's chip by the theme it follows", async () => {
+    getSchedule.mockResolvedValue({
+      jobs: [],
+      rows: [
+        {
+          type: "rows",
+          cron: "30 3 * * *",
+          next_run: "2026-08-01T03:30:00Z",
+          rows: [{ id: 7, slug: "theme_emoji_theme", name: "{theme_emoji} {theme}" }],
+        },
+      ],
+    });
+    listCollections.mockResolvedValue([
+      { id: 7, slug: "theme_emoji_theme", name: "{theme_emoji} {theme}", theme_name: "Heist films", theme_emoji: "💎" },
+    ]);
+    renderPage();
+
+    const link = await screen.findByRole("link", { name: "💎 Heist films" });
+    expect(link).toHaveAttribute("title", "Edit 💎 Heist films");
+  });
 
   it("offers Off on a default install, where nothing is stored yet", async () => {
     renderPage();

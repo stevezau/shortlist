@@ -21,6 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, apiUrl } from "@/lib/api";
+import { themedName } from "@/lib/collections";
 import {
   formatDate,
   runStatusLabel,
@@ -219,7 +220,7 @@ function RunDetailView({ runId }: { runId: number }) {
   // skipped has no `row_title` anywhere in its results, so without this the tree would show slugs.
   const collectionsQuery = useCollections();
   const rowTitles = Object.fromEntries(
-    (collectionsQuery.data ?? []).map((row) => [row.slug, row.name]),
+    (collectionsQuery.data ?? []).map((row) => [row.slug, themedName(row, row.name)]),
   );
 
   // The activity log: seed from the server's in-memory buffer, then top it up live from the SSE

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ShieldAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { Logo } from "@/components/brand";
 import { AssistantPermissionFields, type AssistantAccessRole } from "@/components/assistant-permissions";
 import { PlexPinButton } from "@/components/plex-pin-button";
@@ -9,7 +10,7 @@ import { ErrorState } from "@/components/query-boundary";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api, apiErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { queryKeys, useSession } from "@/lib/queries";
 import type { AssistantConsentFlow, AssistantGrant } from "@/lib/types";
@@ -115,7 +116,7 @@ export function AssistantConsentPage() {
       {selectedExisting ? <p className="text-sm text-muted-foreground">{readOnlyScopes ? "This sign-in is read-only. Your saved connection keeps its existing access." : "This sign-in can use only the permissions the client requested. Your saved connection keeps its existing access."}</p> : <AssistantPermissionFields role={role} setRole={setRole} manageAvailable={!readOnlyScopes} limitedScopes={limitedScopes} readOnlyScopes={readOnlyScopes} />}
       {approvedScopes.length === 0 && <p className="text-xs text-muted-foreground">This connection cannot use any permission it requested.</p>}
       {(status.isError || grants.isError) && <p role="alert" className="text-sm text-destructive-text">Couldn’t load your current connection choices. Reload the page to try again.</p>}
-      {decide.isError && <p role="alert" className="text-sm text-destructive-text">{apiErrorMessage(decide.error, "Couldn’t finish this authorization request. Try again.")}</p>}
+      {decide.isError && <MutationAlert error={decide.error} fallback="Couldn’t finish this authorization request. Try again." />}
       <div className="flex flex-wrap justify-end gap-2 border-t pt-4"><Button type="button" variant="outline" loading={decide.isPending} onClick={() => decide.mutate(false)}>Deny</Button><Button type="submit" disabled={!ready || approvedScopes.length === 0} loading={decide.isPending}>Allow connection</Button></div>
     </form></CardContent>
   </Card></ConsentFrame>;

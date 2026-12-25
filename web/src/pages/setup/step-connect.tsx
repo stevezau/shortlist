@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Loader2, X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -417,9 +418,7 @@ export function StepConnect({ data, update }: StepProps) {
       ) : null}
 
       {link.isError && link.variables.url === plexUrl ? (
-        <p className="text-sm text-destructive-text" role="alert">
-          {apiErrorMessage(link.error, "Couldn’t link that server. Try again.")}
-        </p>
+        <MutationAlert error={link.error} fallback="Couldn’t link that server. Try again." />
       ) : null}
     </div>
   );

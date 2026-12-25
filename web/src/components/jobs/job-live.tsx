@@ -14,7 +14,8 @@ import {
 } from "@/components/ui/dialog";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import type { api } from "@/lib/api";
-import { plural } from "@/lib/format";
+import { plural, people } from "@/lib/format";
+import { SYNC_QUEUED_REASON } from "@/lib/user-sync";
 import { driftFindings } from "@/lib/job-drift";
 import type { SyncFinishedEvent, SyncProgressEvent } from "@/lib/types";
 
@@ -91,7 +92,7 @@ export function SyncUsersLive({
           line={
             usersProgress?.phase === "save" &&
             usersProgress.total
-              ? `Saving ${usersProgress.done ?? 0} of ${plural(usersProgress.total, "person", "people")}…`
+              ? `Saving ${usersProgress.done ?? 0} of ${people(usersProgress.total)}…`
               : "Contacting plex.tv…"
           }
         />
@@ -106,14 +107,14 @@ export function SyncUsersLive({
       {/* Queued means nothing was read: the counts are zeros, waiting on a run or a retry. */}
       {syncUsers.data?.queued && !syncUsers.isPending && (
         <p className="text-sm text-muted-foreground">
-          Not refreshed yet. The refresh is queued and Shortlist will run it.
+          Not refreshed yet. {SYNC_QUEUED_REASON}
         </p>
       )}
       {syncUsers.data && !syncUsers.data.queued && !syncUsers.isPending && (
         <Succeeded>
           {syncUsers.data.added > 0 ||
           syncUsers.data.updated > 0
-            ? `Synced ${plural(syncUsers.data.total, "person", "people")}: ${syncUsers.data.added} added, ${syncUsers.data.updated} updated.`
+            ? `Synced ${people(syncUsers.data.total)}: ${syncUsers.data.added} added, ${syncUsers.data.updated} updated.`
             : `All ${plural(syncUsers.data.total, "person is", "people are")} already up to date.`}
         </Succeeded>
       )}
@@ -146,7 +147,7 @@ export function SyncWatchedLive({
           total={watchedProgress.total}
           line={
             watchedProgress.total
-              ? `Syncing ${watchedProgress.done ?? 0} of ${plural(watchedProgress.total, "person", "people")}…`
+              ? `Syncing ${watchedProgress.done ?? 0} of ${people(watchedProgress.total)}…`
               : "Syncing…"
           }
         />
@@ -172,7 +173,7 @@ export function SyncWatchedLive({
       )}
       {!watchedRunning && watchedResult?.ok && (
         <Succeeded>
-          Synced {plural(watchedResult.count ?? 0, "person", "people")}. Watch
+          Synced {people(watchedResult.count ?? 0)}. Watch
           history is up to date and {impactLink} reflects it.
         </Succeeded>
       )}

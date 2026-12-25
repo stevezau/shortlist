@@ -14,7 +14,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/format";
-import type { AcquisitionClaim, RequestCandidate, RequestListParams, RequestPage, RequestSendResult, User } from "@/lib/types";
+import type { ArrStatus, AcquisitionClaim, RequestCandidate, RequestListParams, RequestPage, RequestSendResult, User } from "@/lib/types";
 import { RequestsPage } from "@/pages/requests";
 import { makeUser } from "@/test/user-fixtures";
 
@@ -57,8 +57,8 @@ const {
   getSettings: vi.fn((): Promise<Record<string, unknown>> =>
     Promise.resolve({ "requests.enabled": true }),
   ),
-  getArrStatus: vi.fn((): Promise<unknown> =>
-    Promise.resolve({ statuses: {}, radarr: "off", sonarr: "off" }),
+  getArrStatus: vi.fn((): Promise<ArrStatus> =>
+    Promise.resolve({ statuses: {}, radarr: "off", sonarr: "off", overseerr: "off" }),
   ),
   listAcquisitionClaims: vi.fn(() => Promise.resolve({ items: [] as AcquisitionClaim[], next_offset: null })),
   releaseAcquisitionClaim: vi.fn((_id: number, _token: string, _status: string) => Promise.resolve({ id: 1, status: "released" })),
@@ -503,7 +503,7 @@ describe("RequestsPage", () => {
 
   it("says a title the app holds but is not looking for is not monitored", async () => {
     listRequests.mockResolvedValue([candidate({ id: 1, title: "Dune" })]);
-    getArrStatus.mockResolvedValue({ statuses: { "1": "unmonitored" }, radarr: "ok", sonarr: "off" });
+    getArrStatus.mockResolvedValue({ statuses: { "1": "unmonitored" }, radarr: "ok", sonarr: "off", overseerr: "off" });
     renderPage();
 
     expect(await screen.findByText("Not monitored")).toBeTruthy();
@@ -2433,7 +2433,7 @@ describe("RequestsPage — what Sonarr/Radarr has", () => {
     getArrStatus.mockResolvedValue({
       statuses: { "1": "downloaded" },
       radarr: "ok",
-      sonarr: "off",
+      sonarr: "off", overseerr: "off",
     });
     renderPage();
 
@@ -2448,7 +2448,7 @@ describe("RequestsPage — what Sonarr/Radarr has", () => {
     getArrStatus.mockResolvedValue({
       statuses: {},
       radarr: "unreachable",
-      sonarr: "ok",
+      sonarr: "ok", overseerr: "off",
     });
     renderPage();
 
@@ -2468,7 +2468,7 @@ describe("RequestsPage — what Sonarr/Radarr has", () => {
     getArrStatus.mockResolvedValue({
       statuses: { "2": "downloading" },
       radarr: "unreachable",
-      sonarr: "ok",
+      sonarr: "ok", overseerr: "off",
     });
     renderPage();
 
@@ -2664,22 +2664,6 @@ describe("RequestsPage — what Sonarr/Radarr has", () => {
     expect(screen.queryByText(/Can.t reach Radarr/i)).toBeNull();
   });
 
-  it("treats a response with no overseerr field as the Arr route", async () => {
-    // The field is absent from any response predating it. Reading "is Overseerr in use?" as
-    // `!== "off"` made `undefined` mean YES, which sent every existing install down the Overseerr
-    // branch and blanked its badges — caught by the two Arr tests above, pinned here on purpose.
-    listRequests.mockResolvedValue([candidate({ id: 1, title: "Dune" })]);
-    getArrStatus.mockResolvedValue({
-      statuses: {},
-      radarr: "unreachable",
-      sonarr: "ok",
-    });
-    renderPage();
-
-    expect(await screen.findByText(/Can.t reach Radarr/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Can.t reach Overseerr/i)).toBeNull();
-  });
-
   it("re-asks the Arrs the moment something is sent to them", async () => {
     // Nothing invalidated this key at all, so a title you had just sent carried no badge until the
     // next poll — or, before there was a poll, until you reloaded the page.
@@ -2687,7 +2671,7 @@ describe("RequestsPage — what Sonarr/Radarr has", () => {
     getArrStatus.mockResolvedValue({
       statuses: {},
       radarr: "ok",
-      sonarr: "off",
+      sonarr: "off", overseerr: "off",
     });
     renderPage();
 

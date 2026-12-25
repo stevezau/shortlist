@@ -8,7 +8,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { apiErrorMessage } from "@/lib/api";
 import { useDisconnectSso, useSaveAndConnectSso, useSession, useSsoSettings } from "@/lib/queries";
 import { DOCS_SINGLE_SIGN_ON_URL } from "@/lib/support";
 import type { SsoSettings, SsoSettingsInput } from "@/lib/types";
@@ -172,9 +171,7 @@ export function SingleSignOnCard() {
             <SsoForm settings={settings.data} readOnly={session.data?.via === "oidc"} />
           ) : settings.isError ? (
             <div className="space-y-2">
-              <p role="alert" className="text-sm text-destructive-text">
-                {apiErrorMessage(settings.error, "Couldn't load the single sign-on settings.")}
-              </p>
+              <MutationAlert error={settings.error} fallback="Couldn't load the single sign-on settings." />
               <Button variant="outline" size="sm" onClick={() => void settings.refetch()}>
                 Try again
               </Button>

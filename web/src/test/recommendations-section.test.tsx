@@ -172,15 +172,13 @@ describe("RecommendationsSection", () => {
     expect(sources).toContain("tmdb_discover");
   });
 
-  it("auto-saves a change to the watched cap and carries the sources set too", async () => {
+  it("auto-saves only the watched cap when that is all that changed", async () => {
     renderSection({ "recommendations.watched_pct": 0.5 });
     const slider = screen.getByRole("slider", { name: /already-watched/i });
     expect(slider).toHaveValue("50");
     fireEvent.change(slider, { target: { value: "55" } });
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
-    const body = putSettings.mock.calls.at(-1)?.[0];
-    expect(body?.["recommendations.watched_pct"]).toBe(0.55);
-    expect(body).toHaveProperty("candidates.sources");
+    expect(putSettings.mock.calls.at(-1)?.[0]).toEqual({ "recommendations.watched_pct": 0.55 });
   });
 
   it("auto-saves the recent-releases weight as a 0..1 fraction", async () => {
@@ -414,12 +412,13 @@ describe("RecommendationsSection", () => {
     });
     renderSection({ "llm_web.instructions": "", "candidates.sources": ["llm_web"] });
     await userEvent.click(await enabledWriteYourOwn());
-    await waitFor(() => expect(putSettings).toHaveBeenCalled());
-    expect(putSettings.mock.calls.at(-1)?.[0]["llm_web.instructions"]).toBe("");
-    // Trailing whitespace is still the template.
-    await userEvent.type(screen.getByLabelText("AI instructions"), "  ");
-    await waitFor(() => expect(putSettings).toHaveBeenCalledTimes(2));
-    expect(putSettings.mock.calls.at(-1)?.[0]["llm_web.instructions"]).toBe("");
+    await userEvent.type(screen.getByLabelText("AI instructions"), " X");
+    await waitFor(() =>
+      expect(putSettings).toHaveBeenLastCalledWith({ "llm_web.instructions": "Pick {count} from {year}. X" }),
+    );
+    // Back to the template but for a trailing space: whitespace is still the template.
+    await userEvent.type(screen.getByLabelText("AI instructions"), "{Backspace}");
+    await waitFor(() => expect(putSettings).toHaveBeenLastCalledWith({ "llm_web.instructions": "" }));
   });
 
   it("stores the template once the owner changes it", async () => {

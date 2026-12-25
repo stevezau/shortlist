@@ -147,7 +147,7 @@ def existing_row_labels(
         plex = (plex_factory or _plex_client)(store)
         if plex is None:
             return set(), "Plex isn't connected."
-        owned = plex.owned_collections(LABEL_PREFIX)
+        owned = plex.owned_collections()
         shared_prefix = SHARED_LABEL_PREFIX.lower()
         labels = {row.label.lower() for row in owned.values() if not row.label.lower().startswith(shared_prefix)}
         if library_types is not None:
