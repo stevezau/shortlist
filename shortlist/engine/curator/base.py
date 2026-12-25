@@ -161,6 +161,25 @@ class _WebPrompt(NamedTuple):
 #
 # Gemini is the exception and no prompt fixes it: it declines to search for this task under every
 # phrasing tried, including `tool_config mode="ANY"`. See GoogleCurator.recommend_web.
+# What the built-in native guidance asks about release years, and the line the user message repeats it with, per
+# the row's lean (`Guidance.lean`). A prompt asking for new releases brings back titles an "older" row marks down.
+_RELEASE_GUIDE = {
+    "newer": (
+        "Strongly prefer titles released in {last_year} or {year}; include something older only "
+        "when it is an unusually good match for their taste. "
+    ),
+    "neutral": "Judge each on how well it matches their taste, whatever year it was released. ",
+    "older": (
+        "Strongly prefer titles released before {last_year}; include something newer only "
+        "when it is an unusually good match for their taste. "
+    ),
+}
+_RELEASE_REMINDER = {
+    "newer": " Favour things released in {last_year} or {year}.",
+    "neutral": "",
+    "older": " Favour things released before {last_year}.",
+}
+
 _WEB = _WebPrompt(
     head=(
         "You are a film and TV recommender with live web search. Today is in {year}, which is LATER than "
@@ -170,8 +189,7 @@ _WEB = _WebPrompt(
     ),
     guide=(
         "Based on what this person recently watched, give {k} titles they'd most likely want to watch "
-        "next. Strongly prefer titles released in {last_year} or {year}; include something older only "
-        "when it is an unusually good match for their taste. "
+        "next. " + _RELEASE_GUIDE["newer"]
     ),
     tail=(
         "Rules: (1) never recommend a title they "
@@ -214,7 +232,9 @@ def _web_system(
     if g.replace:
         middle = render_owner_text(g.replace, k=k, year=year) + " " + prompt.count.format(**fmt)
     else:
-        middle = (prompt.guide_wide if wide else prompt.guide).format(**fmt)
+        guide = prompt.guide_wide if wide else prompt.guide
+        # Only the native prompt names release years; on the others this finds nothing to swap.
+        middle = guide.replace(_RELEASE_GUIDE["newer"], _RELEASE_GUIDE[g.lean]).format(**fmt)
     if g.extra:
         middle += _OWNER_ADDS + render_owner_text(g.extra, k=k, year=year) + " "
     return prompt.head.format(**fmt) + middle + prompt.tail.format(**fmt) + (_BECAUSE if because else "")
@@ -285,8 +305,9 @@ def build_web_prompt(
     watched = taste.text if wide else f"They recently enjoyed:\n{body}"
     user = f"{watched}\n\nSearch the web for what to watch next, then recommend up to {k} titles."
     # The release window repeats the built-in guidance, so it goes when an owner's text replaces that guidance.
-    if not (guidance and guidance.replace):
-        user += f" Favour things released in {now - 1} or {now}."
+    g = guidance or BUILTIN
+    if not g.replace:
+        user += _RELEASE_REMINDER[g.lean].format(last_year=now - 1, year=now)
     return system, user
 
 

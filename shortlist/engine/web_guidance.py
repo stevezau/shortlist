@@ -11,6 +11,9 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
+from typing import Literal
+
+Lean = Literal["newer", "neutral", "older"]
 
 INSTRUCTION_MODES = ("default", "add", "own")
 MAX_INSTRUCTIONS_CHARS = 2000
@@ -56,42 +59,58 @@ class Guidance:
     Attributes:
         replace: Text that replaces the built-in guidance. "" keeps it.
         extra: Text appended after the guidance. "" adds nothing.
+        lean: Which release years the built-in guidance asks for, from the row's Recent releases setting.
     """
 
     replace: str = ""
     extra: str = ""
+    lean: Lean = "newer"
 
     @property
     def is_builtin(self) -> bool:
-        """True when the prompt is exactly the one this source has always sent."""
+        """True when the owner has written no instructions; the lean is a setting of its own."""
         return not self.replace and not self.extra
 
     def fingerprint(self) -> str:
-        """A short stable hash for pool keys and row recipes; "" when built-in, so nothing else changes."""
-        if self.is_builtin:
+        """A short stable hash for pool keys and row recipes.
+
+        "" for the built-in prompt leaning newer, so those keys stay what they always were.
+        """
+        lean = "" if self.lean == "newer" else f"\x00{self.lean}"
+        if self.is_builtin and not lean:
             return ""
-        return hashlib.blake2b(f"{self.replace}\x00{self.extra}".encode(), digest_size=8).hexdigest()
+        return hashlib.blake2b(f"{self.replace}\x00{self.extra}{lean}".encode(), digest_size=8).hexdigest()
 
 
 BUILTIN = Guidance()
 
 
-def resolve_guidance(row: AiInstructions | None, server_text: str) -> Guidance:
+def _release_lean(recency: float | None) -> Lean:
+    if recency is None or recency > 0:
+        return "newer"
+    return "older" if recency < 0 else "neutral"
+
+
+def resolve_guidance(row: AiInstructions | None, server_text: str, *, recency: float | None = None) -> Guidance:
     """Combine a row's instructions with the server-wide text.
 
     Args:
         row: The row's instructions, or None.
         server_text: The ``llm_web.instructions`` setting. "" means Shortlist's built-in guidance.
+        recency: The row's effective Recent releases, -1.0 to 1.0. None leans newer.
 
     Returns:
         The guidance for this row's prompts.
     """
-    server = (server_text or "").strip()
-    if row is None or row.mode not in ("add", "own") or not row.text.strip():
-        return Guidance(replace=server)
-    if row.mode == "own":
-        return Guidance(replace=row.text.strip())
-    return Guidance(replace=server, extra=row.text.strip())
+    replace, extra = (server_text or "").strip(), ""
+    if row is not None and row.mode in ("add", "own") and row.text.strip():
+        if row.mode == "own":
+            replace = row.text.strip()
+        else:
+            extra = row.text.strip()
+    # Text that replaces the guidance replaces the release window with it, so there is no lean to tell apart.
+    lean = "newer" if replace else _release_lean(recency)
+    return Guidance(replace=replace, extra=extra, lean=lean)
 
 
 def render_owner_text(text: str, *, k: int, year: int) -> str:
