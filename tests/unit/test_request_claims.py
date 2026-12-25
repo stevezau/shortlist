@@ -255,7 +255,7 @@ class TestARefusalThatWillRepeatSitsOutAWhile:
         [(key, refusal)] = self._refused(request_env).items()
         assert key == (101, "movie")
         assert refusal.detail == "Radarr could not find this title"
-        assert refusal.target["service"] == "radarr"
+        assert refusal.target.service == "radarr"
 
     def test_a_blip_is_retried_next_run(self, request_env):
         self._refuse(request_env, "skipped_not_sent", "Radarr unreachable (ConnectError)")
