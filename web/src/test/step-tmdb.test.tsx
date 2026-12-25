@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as ApiModule from "@/lib/api";
 import { StepTmdb } from "@/pages/setup/step-tmdb";
 
 const { getSettings, putSettings, testConnection } = vi.hoisted(() => ({
@@ -14,8 +15,8 @@ const { getSettings, putSettings, testConnection } = vi.hoisted(() => ({
   ),
 }));
 
-vi.mock("@/lib/api", () => ({
-  apiErrorMessage: (_error: unknown, fallback: string) => fallback,
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: {
     getSettings: () => getSettings(),
     putSettings: (values: Record<string, unknown>) => putSettings(values),
