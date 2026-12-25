@@ -52,6 +52,107 @@ function breakdownEntry(patch: Partial<BreakdownEntry> = {}): BreakdownEntry {
   };
 }
 
+/** A delivered pick of one media type, which is how a library's type is known. */
+function deliveredIn(library_key: string, library_title: string, media_type = "movie"): BreakdownEntry {
+  return breakdownEntry({
+    library_key,
+    library_title,
+    picks: [
+      {
+        rank: 1,
+        rating_key: 0,
+        title: "X",
+        reason: "",
+        media_type,
+        seed_title: null,
+        sources: [],
+        affinity: null,
+      },
+    ],
+  });
+}
+
+/** A watch or seed the engine could not place in a library: `library` is "". */
+const unplaced = { title: "A", media: "movie", library: "", year: null, watched_at: null };
+
+describe("buildLibraries — a watch or seed with no library", () => {
+  const history = { total: 1, watched_movies: 1, watched_shows: 0, recent: [unplaced] };
+
+  it("files it under the delivered library of its type, whatever that is called", () => {
+    const libs = buildLibraries(
+      trace({
+        trace: { history, seeds: [{ title: "S", media: "movie", library: "", tmdb_id: 1, weight: 1 }] },
+        breakdown: [deliveredIn("1", "Films")],
+      }),
+    );
+
+    expect(libs.map((l) => l.label)).toEqual(["Films"]);
+    expect(libs[0]?.watched).toHaveLength(1);
+    expect(libs[0]?.seeds).toHaveLength(1);
+    expect(libs[0]?.sharedSearch).toBe(false);
+  });
+
+  it("shows it under each delivered library of its type", () => {
+    const libs = buildLibraries(
+      trace({
+        trace: { history },
+        breakdown: [deliveredIn("1", "Films"), deliveredIn("2", "4K Films"), deliveredIn("3", "Series", "show")],
+      }),
+    );
+
+    expect(libs.map((l) => [l.label, l.watched.length])).toEqual([
+      ["Films", 1],
+      ["4K Films", 1],
+      ["Series", 0],
+    ]);
+  });
+
+  it("falls back to the media type only when nothing of that type was delivered", () => {
+    const libs = buildLibraries(trace({ trace: { history }, breakdown: [deliveredIn("3", "Series", "show")] }));
+
+    expect(libs.map((l) => l.label)).toEqual(["Series", "Movies"]);
+  });
+});
+
+describe("buildLibraries — one source across two candidate pools", () => {
+  const pool = (name: string, status: "ok" | "failed", detail = "") => ({
+    pool: `movie · ${name}`,
+    sources: [
+      {
+        source: "tmdb_similar",
+        status,
+        detail,
+        contributed: status === "ok" ? 3 : 0,
+        searched: { movie: 5 },
+      },
+    ],
+  });
+  const merged = (...gathers: ReturnType<typeof pool>[]) =>
+    buildLibraries(trace({ trace: { gathers }, breakdown: [deliveredIn("1", "Films")] }))[0]?.sources;
+
+  it("adds up what both ran and found", () => {
+    const first = pool("a", "ok");
+    expect(merged(first, pool("b", "ok"))).toEqual([
+      expect.objectContaining({ status: "ok", detail: "", contributed: 6, searched: { movie: 10 } }),
+    ]);
+    // The recorded trace is left as it was, since the page builds this view more than once.
+    expect(first.sources[0]?.searched).toEqual({ movie: 5 });
+  });
+
+  it.each([
+    ["first", pool("a", "failed", "timed out"), pool("b", "ok")],
+    ["second", pool("a", "ok"), pool("b", "failed", "timed out")],
+  ])("is not failed, but keeps the reason, when only the %s pool failed", (_, a, b) => {
+    expect(merged(a, b)).toEqual([expect.objectContaining({ status: "ok", detail: "timed out", contributed: 3 })]);
+  });
+
+  it("is failed when every pool failed", () => {
+    expect(merged(pool("a", "failed", "timed out"), pool("b", "failed", "refused"))).toEqual([
+      expect.objectContaining({ status: "failed", detail: "timed out" }),
+    ]);
+  });
+});
+
 describe("buildLibraries", () => {
   it("orders libraries by first-seen, delivered rows before watch/seed-only libraries", () => {
     const data = trace({
@@ -265,8 +366,8 @@ describe("plain-English trace helpers", () => {
     expect(fateLabel("hidden_by_their_restrictions")).toBe(
       "hidden by their Plex restrictions",
     );
-    expect(fateLabel("not_in_season")).toBe("not a film for the season");
-    expect(fateLabel("outside_row_limits")).toBe("Outside this row's limits");
+    expect(fateLabel("not_in_season")).toBe("not a title for the season");
+    expect(fateLabel("outside_row_limits")).toBe("outside this row's limits");
   });
 
   it("requestResultLabel says what became of each request, and nothing for an unknown result", () => {
