@@ -9,33 +9,29 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy.orm import sessionmaker
 
 import shortlist.server.services.run_service as run_service_mod
 from shortlist.engine.models import EngineConfig, RunReport, UserRunReport
 from shortlist.server.db.models import Collection, Run, RunUser, User
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services import jobs
 from shortlist.server.services.run_service import RunService, missed_by_restart
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
-from tests.db_helpers import disposing_engine
 
 
 @pytest.fixture
-def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[RunService]:
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        sessions = make_session_factory(engine)
-        with sessions() as session:
-            session.add(User(plex_account_id=1, username="sarah", slug="sarah", enabled=True))
-            session.add(User(plex_account_id=2, username="mike", slug="mike", enabled=True))
-            session.commit()
-        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        monkeypatch.setattr(
-            service, "build_context", lambda **kwargs: SimpleNamespace(config=EngineConfig(), poster_artist=None)
-        )
-        monkeypatch.setattr(service._watch, "prefill_history", lambda *args: None)
-        yield service
+def service(seeded_sessions: sessionmaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[RunService]:
+    with seeded_sessions() as session:
+        session.add(User(plex_account_id=1, username="sarah", slug="sarah", enabled=True))
+        session.add(User(plex_account_id=2, username="mike", slug="mike", enabled=True))
+        session.commit()
+    service = RunService(seeded_sessions, EventBus(), SecretBox(tmp_path))
+    monkeypatch.setattr(
+        service, "build_context", lambda **kwargs: SimpleNamespace(config=EngineConfig(), poster_artist=None)
+    )
+    monkeypatch.setattr(service._watch, "prefill_history", lambda *args: None)
+    yield service
 
 
 def _stopped_after_sarah(service: RunService):

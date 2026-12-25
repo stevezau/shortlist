@@ -17,6 +17,7 @@ from unittest.mock import MagicMock
 import httpx
 import pytest
 import respx
+from sqlalchemy.orm import sessionmaker
 
 from shortlist.engine.clients.search import (
     EXA_SEARCH_URL,
@@ -29,10 +30,8 @@ from shortlist.engine.clients.search import (
 from shortlist.engine.curator import make_curator
 from shortlist.engine.curator.base import CuratorError
 from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, ProviderCallRefused, provider_call
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.poster_service import PosterStudio, _GoogleArtist, _OpenAIArtist
 from tests.conftest import make_profile
-from tests.db_helpers import disposing_engine
 
 
 class Denied(ProviderCallRefused):
@@ -75,11 +74,8 @@ def _denying_guard(error: Exception):
 
 
 @pytest.fixture
-def sessions(tmp_path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        factory = make_session_factory(engine)
-        yield factory
+def sessions(seeded_sessions: sessionmaker):
+    return seeded_sessions
 
 
 @pytest.mark.parametrize("provider", ["openai", "anthropic", "google"])

@@ -2,25 +2,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.services.request_actions import app_destination
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
-from tests.db_helpers import disposing_engine
 
 
 @pytest.fixture
-def store(tmp_path: Path) -> Iterator[SettingsStore]:
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine, make_session_factory(engine)() as db:
-        yield SettingsStore(db, SecretBox(tmp_path))
+def store(seeded_session: Session, tmp_path: Path) -> SettingsStore:
+    return SettingsStore(seeded_session, SecretBox(tmp_path))
 
 
 def test_a_destination_never_carries_the_password():

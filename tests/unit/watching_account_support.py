@@ -3,23 +3,19 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
+from sqlalchemy.orm import sessionmaker
 
 from shortlist.engine.watch_replica import ItemState, OpKind, WatchState
 from shortlist.server.db.models import Server, User
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
+from shortlist.server.db.session import make_session_factory
 from shortlist.server.services.watching_account import transfer_watch_history
-from tests.db_helpers import disposing_engine
 
 
 @pytest.fixture
-def sessions(tmp_path: Path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        factory = make_session_factory(engine)
-        yield factory
+def sessions(seeded_sessions: sessionmaker):
+    return seeded_sessions
 
 
 @pytest.fixture

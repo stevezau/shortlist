@@ -7,10 +7,10 @@ import json
 import threading
 import time
 from datetime import UTC, datetime
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy.orm import sessionmaker
 
 import shortlist.server.services.run_service as run_service_mod
 from shortlist.engine.models import (
@@ -24,7 +24,6 @@ from shortlist.engine.models import (
 )
 from shortlist.server.db.adapters import DbCache, DbSnapshotStore
 from shortlist.server.db.models import Delivery, Event, Job, PickRow, Run, RunLogLine, RunUser, User
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.services.plex_reachability import PlexUnreachable
 from shortlist.server.services.run_log import _RUN_KEY, RunLogBuffer
@@ -32,7 +31,6 @@ from shortlist.server.services.run_service import RunService
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
 from shortlist.server.settings_store import SettingsStore
-from tests.db_helpers import disposing_engine
 from tests.log_support import captured_messages
 from tests.watch_fixtures import personal_delivery, watch_context
 
@@ -48,15 +46,12 @@ def _fake_ctx() -> SimpleNamespace:
 
 
 @pytest.fixture
-def sessions(tmp_path: Path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        factory = make_session_factory(engine)
-        with factory() as session:
-            session.add(User(plex_account_id=555000100, username="sarah", slug="sarah", enabled=True))
-            session.add(User(plex_account_id=555000200, username="mike", slug="mike", enabled=True))
-            session.commit()
-        yield factory
+def sessions(seeded_sessions: sessionmaker):
+    with seeded_sessions() as session:
+        session.add(User(plex_account_id=555000100, username="sarah", slug="sarah", enabled=True))
+        session.add(User(plex_account_id=555000200, username="mike", slug="mike", enabled=True))
+        session.commit()
+    yield seeded_sessions
 
 
 class TestDbCache:

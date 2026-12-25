@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import pytest
+from sqlalchemy.orm import sessionmaker
 
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.redaction import known_identifiers, redact_all, shape_hosts
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
-from tests.db_helpers import disposing_engine
 
 
 @pytest.mark.parametrize(
@@ -46,9 +45,10 @@ def test_text_that_only_looks_like_an_address_is_left(text: str):
     assert shape_hosts(text) == text
 
 
-def test_a_known_host_that_ends_a_sentence_is_replaced_and_longer_names_are_not(tmp_path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine, make_session_factory(engine)() as session:
+def test_a_known_host_that_ends_a_sentence_is_replaced_and_longer_names_are_not(
+    seeded_sessions: sessionmaker, tmp_path
+):
+    with seeded_sessions() as session:
         store = SettingsStore(session)
         store.set("plex.url", "http://plexbox:32400")
         store.set("sso.issuer", "https://login.example.test/realm")

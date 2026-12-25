@@ -7,7 +7,7 @@ other request.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -18,21 +18,17 @@ from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.api import settings as settings_api
 from shortlist.server.db.models import Collection, Server, User
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services import context_builder as cb
 from shortlist.server.services import jobs, notify, setup_workflow, theme_rotation
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.theme_author import ThemeAuthorError
 from shortlist.server.settings_store import SettingsStore
-from tests.db_helpers import disposing_engine
 
 
 @pytest.fixture
-def sessions(tmp_path: Path) -> Iterator[sessionmaker]:
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        yield make_session_factory(engine)
+def sessions(seeded_sessions: sessionmaker):
+    return seeded_sessions
 
 
 @pytest.fixture

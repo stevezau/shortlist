@@ -9,9 +9,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
 
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import EngineConfig
@@ -23,7 +22,6 @@ from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
 from shortlist.server.db.models import Collection, Server, User
 from shortlist.server.db.session import (
-    install_connection_pragmas,
     make_engine,
     make_session_factory,
     run_migrations,
@@ -32,7 +30,7 @@ from shortlist.server.services.run_service import RunService
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
 from tests.conftest import make_watched
-from tests.db_helpers import create_schema, disposing_engine
+from tests.db_helpers import app_memory_sessions, create_schema, disposing_engine, memory_sessions
 from tests.engine_context import engine_context
 from tests.unit.assistant_fixtures import candidate
 from tests.unit.delivery_support import _section
@@ -41,9 +39,8 @@ from tests.unit.delivery_support import _section
 @pytest.fixture
 def sessions() -> Iterator[sessionmaker]:
     """A session factory over an empty in-memory database with the full schema."""
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        yield sessionmaker(engine)
+    with memory_sessions() as factory:
+        yield factory
 
 
 @pytest.fixture
@@ -62,15 +59,9 @@ def threaded_sessions(tmp_path: Path) -> Iterator[sessionmaker]:
 
 @pytest.fixture
 def app_sessions() -> Iterator[sessionmaker]:
-    """In-memory sessions on a connection set up as the app sets up its own (`install_connection_pragmas`), plus
-    the app's session factory, so objects stay readable after commit."""
-    engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
-
-    event.listen(engine, "connect", lambda dbapi_conn, _record: install_connection_pragmas(dbapi_conn))
-
-    with disposing_engine(engine):
-        create_schema(engine)
-        yield make_session_factory(engine)
+    """In-memory sessions on a connection set up as the app sets up its own (`app_memory_sessions`)."""
+    with app_memory_sessions() as factory:
+        yield factory
 
 
 @pytest.fixture

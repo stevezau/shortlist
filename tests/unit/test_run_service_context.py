@@ -20,23 +20,18 @@ from shortlist.engine.clients.search import ExaClient, KeenableClient, SearxngCl
 from shortlist.engine.history import ShareTokenWatchSource
 from shortlist.engine.models import HoldFilter, MediaType, UserProfile, UserType
 from shortlist.server.db.models import Collection, PickRow, User
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.context_builder import ContextBuilder, make_search_client
 from shortlist.server.services.plex_reachability import PlexUnreachable
 from shortlist.server.services.run_service import RunService
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
 from shortlist.server.settings_store import SettingsStore
-from tests.db_helpers import disposing_engine
 from tests.watch_fixtures import live_row, personal_delivery, watch_context
 
 
 @pytest.fixture
-def sessions(tmp_path: Path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        factory = make_session_factory(engine)
-        yield factory
+def sessions(seeded_sessions: sessionmaker):
+    return seeded_sessions
 
 
 @pytest.fixture

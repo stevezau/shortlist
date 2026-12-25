@@ -5,25 +5,22 @@ from __future__ import annotations
 import pytest
 from cryptography.fernet import Fernet
 from fastapi import HTTPException
+from sqlalchemy.orm import sessionmaker
 
 from shortlist.engine.candidates import EXTERNAL_SEARCH_MODES
 from shortlist.engine.clients.mdblist import KNOWN_SOURCES as RATING_SOURCES
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.settings_mutations import apply_settings_in_session, prepare_settings_in_session
 from shortlist.server.services.settings_validation import VALIDATORS, validate_values
 from shortlist.server.settings_store import DEFAULTS, KNOWN_KEYS, SECRET_KEYS, SettingsStore
-from tests.db_helpers import disposing_engine
 
 #: A value no setting may hold: a list holding an object is neither a scalar, a list of ids or names, nor a map.
 _NEVER_VALID = [{"a": 1}]
 
 
 @pytest.fixture
-def sessions(tmp_path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        yield make_session_factory(engine)
+def sessions(seeded_sessions: sessionmaker):
+    return seeded_sessions
 
 
 def _refused(key: str, value: object) -> bool:

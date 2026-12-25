@@ -8,18 +8,16 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy.orm import sessionmaker
 
 from shortlist.engine.clients.plex_pms import WatchedRead
 from shortlist.engine.history import ShareTokenWatchSource
 from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
 from shortlist.server.db.models import User
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.watch_sync import WatchSync
-from tests.db_helpers import disposing_engine
 from tests.watch_fixtures import watch_context
 
 SECTIONS = [
@@ -29,10 +27,8 @@ SECTIONS = [
 
 
 @pytest.fixture
-def sessions(tmp_path: Path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        yield make_session_factory(engine)
+def sessions(seeded_sessions: sessionmaker):
+    return seeded_sessions
 
 
 def _people(sessions, count: int) -> list[UserProfile]:

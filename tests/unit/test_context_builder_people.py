@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -10,21 +9,17 @@ import pytest
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.db.models import User
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
 from shortlist.server.settings_store import SettingsStore
-from tests.db_helpers import disposing_engine
 
 GONE = datetime(2026, 8, 4, 10, 0, tzinfo=UTC)
 
 
 @pytest.fixture
-def sessions(tmp_path: Path) -> Iterator[sessionmaker]:
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        yield make_session_factory(engine)
+def sessions(seeded_sessions: sessionmaker):
+    return seeded_sessions
 
 
 @pytest.fixture

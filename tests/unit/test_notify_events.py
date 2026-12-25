@@ -19,24 +19,21 @@ from types import SimpleNamespace
 import httpx
 import pytest
 import respx
+from sqlalchemy.orm import sessionmaker
 
 from shortlist.engine.models import RunReport, UserRunReport
 from shortlist.server.db.models import Job, RequestCandidate, Run, User
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services import jobs, notify
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import PRIVATE_KEYS, SECRET_KEYS, SettingsStore
-from tests.db_helpers import disposing_engine
 
 WEBHOOK = "https://hooks.example.com/shortlist/AbCdEf0123456789"
 ALL_EVENTS = list(notify.EVENTS)
 
 
 @pytest.fixture
-def sessions(tmp_path: Path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        yield make_session_factory(engine)
+def sessions(seeded_sessions: sessionmaker):
+    return seeded_sessions
 
 
 @pytest.fixture

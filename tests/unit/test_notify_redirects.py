@@ -7,17 +7,15 @@ from pathlib import Path
 import httpx
 import pytest
 import respx
+from sqlalchemy.orm import sessionmaker
 
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services import notify
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
-from tests.db_helpers import disposing_engine
 
 
-def test_a_redirect_is_reported_as_a_failure_and_never_followed(tmp_path: Path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine, make_session_factory(engine)() as session:
+def test_a_redirect_is_reported_as_a_failure_and_never_followed(seeded_sessions: sessionmaker, tmp_path: Path):
+    with seeded_sessions() as session:
         store = SettingsStore(session, SecretBox(tmp_path))
         store.set("notify.webhook.enabled", True)
         store.set("notify.webhook.url", "https://hooks.example.test/in")

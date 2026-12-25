@@ -5,13 +5,11 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.engine.models import MediaType
 from shortlist.server.db.models import PickRow, Run, User
 from shortlist.server.services.pick_history import DbPickHistory
-from tests.db_helpers import create_schema, disposing_engine
 from tests.watch_fixtures import live_row, personal_delivery
 
 NOW = datetime(2026, 10, 4, 12, tzinfo=UTC)
@@ -19,11 +17,9 @@ TODAY = NOW.date()
 
 
 @pytest.fixture
-def session():
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        with sessionmaker(engine)() as s:
-            yield s
+def session(sessions: sessionmaker):
+    with sessions() as s:
+        yield s
 
 
 def factory_of(session):

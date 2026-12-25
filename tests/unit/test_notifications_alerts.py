@@ -3,22 +3,18 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
+from sqlalchemy.orm import Session
 
 from shortlist.server import notifications as notif
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Event, Job, PickRow, Run, User
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.settings_store import SettingsStore
-from tests.db_helpers import disposing_engine
 
 
 @pytest.fixture
-def session(tmp_path: Path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine, make_session_factory(engine)() as db:
-        yield db
+def session(seeded_session: Session):
+    return seeded_session
 
 
 @pytest.fixture(autouse=True)
