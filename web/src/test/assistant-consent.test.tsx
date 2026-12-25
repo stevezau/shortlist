@@ -27,11 +27,11 @@ const status: AssistantStatus = {
   presets: { inspect: ["instance.read"], manage_selected_rows: ["instance.read", "rows.update"], owner_automation: ["instance.read", "rows.update"] },
   setting_groups: [],
 };
-const READ_ONLY = [
+const READ_ONLY: AssistantConsentFlow["read_only_scopes"] = [
   "instance.read", "config.read", "catalog.read", "people.read", "activity.read",
   "history.use", "history.export", "requests.read",
 ];
-function flow(requested_scopes: string[]): AssistantConsentFlow {
+function flow(requested_scopes: AssistantConsentFlow["requested_scopes"]): AssistantConsentFlow {
   return { flow_id: "flow", csrf_token: "csrf", client: { id: "client", name: "Claude" }, requested_scopes, read_only_scopes: READ_ONLY, resource: "https://shortlist.example/mcp", expires_at: "2026-10-10T00:00:00Z" };
 }
 function renderConsent() {

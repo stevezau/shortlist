@@ -5,18 +5,21 @@
  * below derives every request body AND every declared response from `api-schema.d.ts` (built by
  * `pnpm -C web gen:api` from `openapi.snapshot.json`, itself guarded against drift by
  * `tests/unit/test_openapi_snapshot.py`). That includes the SSE event payloads (`RunFinishedEvent`,
- * `RunProgressEvent`, `UninstallProgressEvent`, `SyncProgressEvent`, `SyncFinishedEvent`) and the
+ * `UninstallProgressEvent`, `SyncProgressEvent`, `SyncFinishedEvent`) and the
  * `/api/setup` shapes (`ProbeResult`, `LibrarySection`, `ProbeCheck`, `PlexServer`), even though
  * `text/event-stream` itself has no OpenAPI content type.
  *
- * What is left hand-written is down to one kind, under "Hand-written":
+ * What is left hand-written is under "Hand-written", or beside its page's other types, and is of two kinds:
  *
  *   - Engine-owned JSON blobs the server deliberately declares as an open map (`Run.stats`, a run
  *     user's `diff`/`breakdown`, the whole trace). Their keys vary by DATA, not by branch, they have
  *     changed repeatedly, and they are thinner on legacy rows — so a model would either invent the
  *     absent keys or go stale, and the UI's own account of them is the more useful one.
+ *   - Responses whose routes declare no model, so the schema only says "object": acquisition claims,
+ *     assistant status, sign-in, credentials and change review, and the support checks. Nothing
+ *     catches these drifting from the server.
  *
- *   `RunUserStageEvent` sits in the same block but isn't really an exception: it's `RunLogEntry`
+ *   `RunUserStageEvent` sits among them but isn't really an exception: it's `RunLogEntry`
  *   (already generated) under its SSE-facing name, not a second declaration of it.
  *
  * Each carries a one-line reason. Treat every one as an ASSUMPTION about the API, not a guarantee
@@ -219,9 +222,6 @@ export type BlockedSeed = Schemas["BlockedSeedOut"];
 /** GET /api/users/search/titles — TMDB's own best guess for a title search. NOT a {@link BlockedSeed}:
  *  TMDB can answer without an id, so `tmdb_id` is nullable and such a match cannot be blocked. */
 export type TitleMatch = Schemas["TitleMatchOut"];
-
-/** Owner / shared / managed — `UserOut.user_type`, a named schema component. */
-export type UserType = Schemas["UserType"];
 
 /** GET /api/users — one row per Plex user Shortlist knows about.
  *
@@ -469,10 +469,7 @@ export type ApiTokenCreated = Schemas["ApiTokenCreatedOut"];
 
 // --- Assistant access ---
 
-export type AssistantGrantPreset =
-  | "inspect"
-  | "manage_selected_rows"
-  | "owner_automation";
+export type AssistantGrantPreset = Schemas["GrantPreset"];
 
 export type AssistantGrantConstraints = Schemas["GrantConstraintsOut"];
 
@@ -495,28 +492,21 @@ export interface AssistantStatus {
   issuer: string | null;
   configuration_error: string | null;
   configuration_hint: string;
-  presets: Record<AssistantGrantPreset, string[]>;
+  presets: Record<AssistantGrantPreset, Schemas["Capability"][]>;
   setting_groups: string[];
 }
 
-export interface AssistantGrantCreate {
-  client_id: string;
-  name: string;
-  preset: AssistantGrantPreset;
-  access_role?: "view" | "manage";
-  owner_managed?: boolean;
-  capabilities?: string[];
-  constraints?: Partial<AssistantGrantConstraints>;
-  selected_destinations?: Array<{ service_id: string; destination_id: string }>;
-  expires_in_days?: number | null;
-}
+/** POST /assistant/grants, without the fields the app never sends. */
+export type AssistantGrantCreate = Omit<
+  Schemas["GrantCreateIn"],
+  "owner_managed" | "constraints" | "selected_destinations" | "expires_in_days"
+>;
 
-/** PATCH /assistant/grants/{grant_id}: sparse owner-selected constraint changes. */
-export type AssistantGrantUpdate =
-  | { expected_revision: number; access_role: "view" | "manage" }
-  | { expected_revision: number; constraints?: Partial<AssistantGrantConstraints>; capabilities?: string[]; selected_destinations?: Array<{ service_id: string; destination_id: string }> }
-  | { expected_revision: number; approve_updated_access: true }
-  | { expected_revision: number; upgrade_owner_managed?: boolean; paid_enabled?: boolean; max_provider_calls?: number };
+/** PATCH /assistant/grants/{grant_id}: the app changes a connection's role and nothing else. */
+export type AssistantGrantUpdate = {
+  expected_revision: Schemas["GrantConstraintsPatchIn"]["expected_revision"];
+  access_role: NonNullable<Schemas["GrantConstraintsPatchIn"]["access_role"]>;
+};
 
 export interface AssistantCredentialCreated {
   credential: string;
@@ -527,8 +517,8 @@ export interface AssistantConsentFlow {
   flow_id: string;
   csrf_token: string;
   client: { id: string; name: string };
-  requested_scopes: string[];
-  read_only_scopes: string[];
+  requested_scopes: Schemas["Capability"][];
+  read_only_scopes: Schemas["Capability"][];
   resource: string;
   expires_at: string;
 }
@@ -630,10 +620,6 @@ export type UninstallResult = Schemas["UninstallOut"];
  *  into "failed" (as `status !== "ok"`) is telling the owner their cancelled run broke. */
 export type RunFinishedEvent = Schemas["RunFinishedEvent"];
 
-/** Event `run.progress` — a run entered a non-terminal state. `cancelling` publishes the moment
- *  POST /api/runs/{id}/cancel is accepted; the run keeps going until the person it's on finishes. */
-export type RunProgressEvent = Schemas["RunProgressEvent"];
-
 /** One live step streamed while a real uninstall runs (SSE `uninstall.progress`). */
 export type UninstallProgressEvent = Schemas["UninstallProgressEvent"];
 
@@ -662,9 +648,8 @@ export type AuditEvent = Schemas["EventOut"];
 // ---------------------------------------------------------------------------
 // Hand-written — the shapes the schema genuinely cannot describe.
 //
-// One kind only: engine-owned JSON blobs the server deliberately declares as an open map (see the
-// file header). `RunUserStageEvent` below is not a second kind — it's an alias to a Generated type
-// under its SSE-facing name. Everything else is generated above.
+// Engine-owned blobs and responses with no server model (see the file header). `RunUserStageEvent`
+// below is an alias to a Generated type under its SSE-facing name.
 // ---------------------------------------------------------------------------
 
 // --- Engine-owned blobs (declared `dict` server-side, on purpose) ---
@@ -1086,20 +1071,13 @@ export type TestableService =
   // the button exercises the same path a failed run does.
   | "notify";
 
-/** Alias kept short for the components that render one line of this. */
-export type UserRun = UserRunSummary;
-
 // --- Support Mode -------------------------------------------------------------------------
 //
 // Every tool response carries `text`: the fixed-width block the "Copy for support" button puts on
 // the clipboard. It is rendered by the SERVER, not assembled here, so the format a maintainer reads
 // is decided and unit-tested in one place and cannot drift between the API and the UI.
 
-export interface SupportStatus {
-  enabled: boolean;
-  expires_at: string | null;
-  seconds_remaining: number;
-}
+export type SupportStatus = Schemas["StatusOut"];
 
 export interface SupportHealthCheck {
   name: string;

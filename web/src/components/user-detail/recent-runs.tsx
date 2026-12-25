@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDate, runStatusVariant } from "@/lib/format";
 import { useUserRuns, useUserRunsSummary } from "@/lib/queries";
-import type { UserRun } from "@/lib/types";
+import type { UserRunSummary } from "@/lib/types";
 
 /** How this person fared in a run, in their words — not the run's.
  *
@@ -28,7 +28,7 @@ function duration(ms: number | null): string | null {
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
-function RunLine({ run, userSlug }: { run: UserRun; userSlug: string }) {
+function RunLine({ run, userSlug }: { run: UserRunSummary; userSlug: string }) {
   const added = run.diff.added?.length ?? 0;
   const removed = run.diff.removed?.length ?? 0;
   const outcome = OUTCOME[run.status] ?? { label: run.status, tone: "muted" };
