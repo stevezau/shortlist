@@ -557,11 +557,12 @@ async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
             status_code=502, detail="plex.tv returned an account without a usable id. Try signing in again."
         ) from e
 
+    username = info.get("username") or info.get("title") or ""
     owner_id = state.owner_account_id()
     if owner_id is not None:
         if account_id != owner_id:
             logger.warning("login rejected: Plex account {} is not the owner of the linked server", account_id)
-            name = info.get("username") or "another account"
+            name = username or "another account"
             raise HTTPException(
                 status_code=403,
                 detail=f"You're signed in to Plex as {name}, which doesn't own this server. "
@@ -609,7 +610,7 @@ async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
                     ),
                 )
 
-    payload = {"account_id": account_id, "username": info.get("username") or info.get("title") or ""}
+    payload = {"account_id": account_id, "username": username}
     set_session_cookie(request, response, payload)
     response.delete_cookie(PIN_COOKIE, path=_pin_cookie_path(request))
     # The Plex token NEVER goes to the browser. During first-time setup we hold it server-side,

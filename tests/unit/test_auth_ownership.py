@@ -262,6 +262,18 @@ class TestLoginRejectsNonOwners:
         assert not resources.called
 
 
+class TestTheRefusalNamesTheAccountPlexUsed:
+    @respx.mock
+    def test_an_account_with_no_username_is_named_by_its_title(self):
+        _pin_routes()
+        respx.get(f"{PLEXTV}/api/v2/user").mock(
+            return_value=httpx.Response(200, json={"id": 42, "username": "", "title": "Sam Example"})
+        )
+        with pytest.raises(HTTPException) as caught:
+            asyncio.run(poll_pin(1, _request(owner=7), Response()))
+        assert "signed in to Plex as Sam Example," in caught.value.detail
+
+
 class TestASeededTokenNamesWhoMayClaimTheInstance:
     """The gap the review named: on an UNCLAIMED instance the bar used to be "owns *a* Plex server",
     so anyone running their own PMS could take a session, link their own machine id, and end up
@@ -317,6 +329,21 @@ class TestASeededTokenNamesWhoMayClaimTheInstance:
         body = asyncio.run(poll_pin(1, _request(owner=None, seeded_token="stale"), response))
         assert body["linked"] is True
         assert response.headers.get("set-cookie")
+
+    @pytest.mark.parametrize(
+        "answer",
+        [httpx.Response(500), httpx.Response(200, text="<html>portal</html>")],
+        ids=["server-error", "not-json"],
+    )
+    @respx.mock
+    def test_an_unreadable_answer_about_the_seeded_token_defers_the_sign_in(self, answer):
+        _pin_routes(account_id=999)
+        respx.get(self.USER).mock(side_effect=[httpx.Response(200, json={"id": 999, "username": "attacker"}), answer])
+        response = Response()
+        with pytest.raises(HTTPException) as caught:
+            asyncio.run(poll_pin(1, _request(owner=None, seeded_token="seed-tok"), response))
+        assert caught.value.status_code == 503
+        assert not response.headers.get("set-cookie")
 
     @respx.mock
     def test_an_unreachable_plextv_never_downgrades_to_the_weaker_bar(self):
