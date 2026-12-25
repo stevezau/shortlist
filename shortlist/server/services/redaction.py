@@ -37,6 +37,18 @@ MACHINE_ID = "<machine-id>"
 _HOST_IN_URL = re.compile(r"\b([a-z][a-z0-9+.-]*)://([^/\s'\"]+)", re.IGNORECASE)
 _HOST_KWARG = re.compile(r"\bhost\s*=\s*(['\"]?)([A-Za-z0-9._-]+)\1")
 
+#: Where an address or a known host must stop: not before more of a word, or a `.` that starts another label.
+#: A full stop that ends a sentence is allowed, which is how quoted error text often leaves an address.
+_HOST_END = r"(?![\w-]|\.\w)"
+
+#: A candidate IPv6 address: at least two colons, optionally ending in a dotted IPv4 or a zone id. It only
+#: finds runs; `ipaddress` decides, so a clock time or a MAC address is left alone.
+_IPV6 = re.compile(
+    r"(?<![\w.:])(?:[0-9a-f]{0,4}:){2,7}(?:(?:\d{1,3}\.){3}\d{1,3}|[0-9a-f]{0,4})(?:%[\w-]+)?"
+    r"(?!\w|:[\w:]|\.\w)",
+    re.IGNORECASE,
+)
+
 #: A 32-40 char hex id. The left boundary is NOT a plain `\b`, and that is the whole point: a log line
 #: carries the id URL-encoded as `uri=server%3A%2F%2F<id>%2Fcom.plexapp…`, and `%2F` ends in `F` — a
 #: hex character — so `\b` finds no boundary there and the id sails through. Two 9 MB log files in a
@@ -51,7 +63,7 @@ _MACHINE_ID = re.compile(
 #: ("GET 192.168.1.10 -> 200"), which on a real server is tens of thousands of lines — found at
 #: 17,234 occurrences in a report that the other two patterns had passed clean. Bounded so a PMS
 #: version string ("1.43.3.10861") cannot match: its last part is not 1-3 digits.
-_BARE_IPV4 = re.compile(r"(?<![\w.-])(?:\d{1,3}\.){3}\d{1,3}(?![\w.-])")
+_BARE_IPV4 = re.compile(rf"(?<![\w.-])(?:\d{{1,3}}\.){{3}}\d{{1,3}}{_HOST_END}")
 
 
 def shape_hosts(s: str) -> str:
@@ -72,7 +84,22 @@ def shape_hosts(s: str) -> str:
         port = netloc.rsplit(":", 1)[-1] if ":" in netloc and netloc.rsplit(":", 1)[-1].isdigit() else ""
         return f"{m.group(1)}://{HOST}" + (f":{port}" if port else "")
 
+    def _ipv6(m: re.Match[str]) -> str:
+        found = m.group(0)
+        # "fe80::1: refused" - the last colon is the sentence's, not the address's.
+        tail = ":" if found.endswith(":") and not found.endswith("::") else ""
+        candidate = found.removesuffix(tail)
+        if not candidate.strip(":"):
+            return found  # a bare "::" is punctuation, not an address
+        try:
+            ipaddress.IPv6Address(candidate.split("%")[0])
+        except ValueError:
+            return found
+        return HOST + tail
+
     s = _HOST_IN_URL.sub(_url, s)
+    # Before `host=`, whose value pattern stops at the first colon.
+    s = _IPV6.sub(_ipv6, s)
     s = _HOST_KWARG.sub(rf"host=\g<1>{HOST}\g<1>", s)
     # After the URL pass, so `http://1.2.3.4:32400` has already kept its port.
     s = _BARE_IPV4.sub(HOST, s)
@@ -91,8 +118,9 @@ def redact_literals(s: str, literals: Mapping[str, str]) -> str:
 
     * A **machine id** is replaced anywhere it appears, including mid-token, because the escaping is
       the whole problem — `%2F<id>%2F` and `%252F<id>%252F` both have an alphanumeric on the left.
-    * A **host** is replaced only at a `[\\w.-]` boundary. A bare `str.replace` on a short hostname is
-      destructive: the stock Docker Compose PMS is called `plex`, and replacing that everywhere turns
+    * A **host** is replaced only at a word boundary (`_HOST_END` on the right, so a full stop may follow). A
+      bare `str.replace` on a short hostname is destructive: the stock Docker Compose PMS is called `plex`,
+      and replacing that everywhere turns
       `shortlist.engine.clients.plex_pms` into `…clients.<host>_pms`, `com.plexapp` into `com.<host>app`
       and a user named `plexfan` into `<host>fan` — corrupting unrelated text and leaving a mangled
       REAL username in the export.
@@ -110,7 +138,7 @@ def redact_literals(s: str, literals: Mapping[str, str]) -> str:
         if placeholder == MACHINE_ID:
             s = s.replace(literal, placeholder)
         else:
-            s = re.sub(rf"(?<![\w.-]){re.escape(literal)}(?![\w.-])", placeholder, s)
+            s = re.sub(rf"(?<![\w.-]){re.escape(literal)}{_HOST_END}", placeholder, s)
     return s
 
 
@@ -158,7 +186,8 @@ def _configured_hosts(session: Session) -> dict[str, str]:
 
     store = SettingsStore(session)
     values: dict[str, str] = {}
-    for key in FETCHED_URL_KEYS:
+    # The sign-in issuer is not fetched from a settings save, so it is not in FETCHED_URL_KEYS.
+    for key in (*FETCHED_URL_KEYS, "sso.issuer"):
         if key in SECRET_KEYS:
             continue
         host = _hostname(str(store.get(key) or ""))
