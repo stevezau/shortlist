@@ -7,6 +7,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { DefaultsSection } from "@/components/settings/defaults-section";
 import { RecommendationsSection } from "@/components/settings/recommendations-section";
 import { SectionsWithJumps } from "@/components/settings/section-layout";
+import { queryKeys } from "@/lib/queries";
 import type { Settings } from "@/lib/types";
 
 const { putSettings, getSettingDefaults } = vi.hoisted(() => ({
@@ -29,16 +30,18 @@ const DEFAULTS: Settings = {
 };
 
 function renderWith(node: React.ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryRouter>{node}</MemoryRouter>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 beforeEach(() => {
   putSettings.mockClear();
-  getSettingDefaults.mockResolvedValue(DEFAULTS);
+  getSettingDefaults.mockReset().mockResolvedValue(DEFAULTS);
 });
 
 it("marks only the settings that differ from their default, with the default and a count", async () => {
@@ -54,9 +57,9 @@ it("marks only the settings that differ from their default, with the default and
 });
 
 it("marks nothing while the defaults are unknown, and nothing when every value is the default", async () => {
-  renderWith(<RecommendationsSection settings={DEFAULTS} />);
+  const client = renderWith(<RecommendationsSection settings={DEFAULTS} />);
 
-  await waitFor(() => expect(getSettingDefaults).toHaveBeenCalled());
+  await waitFor(() => expect(client.getQueryState([...queryKeys.settings, "defaults"])?.status).toBe("success"));
   expect(screen.queryByText("Modified")).not.toBeInTheDocument();
   expect(screen.queryByText(/modified$/)).not.toBeInTheDocument();
 });

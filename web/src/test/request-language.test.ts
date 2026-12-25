@@ -34,8 +34,16 @@ describe("otherLanguageBar", () => {
     expect(otherLanguageBar(6.1, null)).toBe(7.6);
   });
 
+  // The engine's tests pin the same numbers, so the preview and the bar it applies cannot drift apart.
+  it("rounds a half-way bar up", () => {
+    expect(otherLanguageBar(7.15, null)).toBe(8.7);
+    expect(otherLanguageBar(7.25, null)).toBe(8.8);
+  });
+
   it("never previews a bar above 10", () => {
+    expect(otherLanguageBar(8.6, null)).toBe(10);
     expect(otherLanguageBar(9.5, null)).toBe(10);
+    expect(otherLanguageBar(10, null)).toBe(10);
   });
 });
 

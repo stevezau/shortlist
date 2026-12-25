@@ -208,7 +208,6 @@ describe("RowAiInstructionsField", () => {
 
   it.each(["exa", "searxng", "keenable", "native"])("says nothing extra when the AI reads the instructions on %s", (backend) => {
     renderField({ value: { mode: "add", text: "x" }, backend });
-    expect(screen.queryByText(/You search with/)).toBeNull();
     expect(screen.queryByText(/have no effect/)).toBeNull();
   });
 

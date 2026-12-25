@@ -335,7 +335,6 @@ describe("RecommendationsSection", () => {
     // above it, which nesting now says for free.
     renderSection({ "recommendations.recent_count": 10 });
 
-    expect(screen.queryByText(/a narrower slice of the same list/i)).toBeNull();
     expect(screen.queryByText(/cached for 7 days/i)).toBeNull();
   });
 

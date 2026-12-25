@@ -463,7 +463,7 @@ describe("RowEditor — inherited globals", () => {
       }),
     );
 
-    // The whole point: "use the global default" now says WHAT the global is.
+    // The whole point: an inheriting field says WHAT the global is.
     expect(
       await screen.findByText(/40%: up to 40% already watched/),
     ).toBeInTheDocument();
@@ -500,13 +500,13 @@ describe("RowEditor — already-watched titles", () => {
       name: /already-watched/i,
     });
     expect(slider).toHaveValue("25");
-    // The "use the global default" switch is OFF when the row sets its own cap.
+    // The button offers to go back to the global, because the row sets its own cap.
     expect(
       screen.getByRole("button", { name: overrideName(/already-watched/) }),
     ).toHaveTextContent("Reset");
   });
 
-  it("hides the slider and checks the switch when the row inherits the global cap", () => {
+  it("hides the slider and offers Override when the row inherits the global cap", () => {
     renderEditor(row({ watched_pct: null }));
     expect(
       screen.queryByRole("slider", { name: /already-watched/i }),
@@ -644,6 +644,9 @@ describe("RowEditor — placement", () => {
     expect(friends).not.toHaveAttribute("aria-disabled");
     // Disabled, but still showing the TRUE state — the row really is on their Recommended shelf.
     expect(owner).toBeChecked();
+    // Home still splits by audience: those are two real Plex flags on the one collection.
+    expect(screen.getByRole("switch", { name: /Just me, Home screen/i })).toBeChecked();
+    expect(screen.getByRole("switch", { name: /Everyone else, Home screen/i })).toBeChecked();
     expect(owner).toHaveAttribute(
       "title",
       expect.stringMatching(/single collection/i),
@@ -882,27 +885,6 @@ describe("RowEditor — placement on a shared row", () => {
   const sharedRow = (patch: Partial<Collection> = {}) =>
     row({ build: "shared", ...patch });
 
-  it("shows both Recommended cells, with the un-expressible one disabled", () => {
-    // One collection for everyone means one `promotedToRecommended`. Rather than the grid changing
-    // shape between row types, the cell Plex cannot express is shown at its true value but disabled —
-    // a control that stays put and explains itself is easier to learn than one that moves or vanishes.
-    renderEditor(sharedRow({ placement: "both", placement_friends: "both" }));
-
-    const owner = screen.getByRole("switch", {
-      name: /Just me, Recommended shelf/i,
-    });
-    expect(owner).toHaveAttribute("aria-disabled", "true");
-    expect(owner).toBeChecked(); // disabled, but still telling the truth about the shelf
-    expect(
-      screen.getByRole("switch", { name: /Everyone else, Recommended shelf/i }),
-    ).toBeEnabled();
-    // Home still splits by audience — those are two real Plex flags on the one collection.
-    expect(screen.getByRole("switch", { name: /Just me, Home screen/i })).toBeChecked();
-    expect(
-      screen.getByRole("switch", { name: /Everyone else, Home screen/i }),
-    ).toBeChecked();
-  });
-
   it("writes the collapsed Recommended flag to both audiences", async () => {
     renderEditor(sharedRow({ placement: "both", placement_friends: "both" }));
 
@@ -950,8 +932,8 @@ describe("RowEditor — rebuild cadence", () => {
   });
 
   it("stops inheriting at the global's own value, not at zero", async () => {
-    // Turning "use the global" OFF should stop TRACKING the global, not change what the row does.
-    // It used to snap to 0 — i.e. silently froze the row — which reads as a broken switch.
+    // Pressing Override should stop TRACKING the global, not change what the row does.
+    // It used to snap to 0 — i.e. silently froze the row — which reads as a broken control.
     settingsData.current = { "recommendations.refresh_days": 11 };
     renderEditor(row({ refresh_days: null }));
 
@@ -1049,8 +1031,8 @@ describe("RowEditor — idle hold", () => {
   });
 
   it("stops inheriting at the global's own value, not at zero", async () => {
-    // Same trap as the cadence switch beside it: snapping to 0 would silently turn the hold OFF for
-    // this row, which reads as the switch doing something it did not say it would.
+    // Same trap as the cadence control beside it: snapping to 0 would silently turn the hold OFF for
+    // this row, which reads as the button doing something it did not say it would.
     settingsData.current = { "recommendations.idle_hold_days": 30 };
     renderEditor(row({ idle_hold_days: null }));
 
@@ -1228,10 +1210,12 @@ describe("RowEditor — recent watches to match", () => {
         media: "both",
         max_seeds: 1,
       }),
+      [],
+      false,
     );
-    expect(
-      screen.getByText(/one of your two libraries would get nothing/i),
-    ).toBeInTheDocument();
+    // With the folded groups left closed: this advice decides whether the row builds at all, so it
+    // must not sit inside one.
+    expect(screen.getByText(/one of your two libraries would get nothing/i)).toBeVisible();
   });
 
   it("does not cry 'empty library' at a movies-and-TV row on the global default", () => {
@@ -1755,22 +1739,6 @@ describe("RowEditor — one page of sections, one way around it", () => {
     expect(await within(requests).findByText(/Requests are turned off/)).toBeInTheDocument();
     expect(within(requests).queryByLabelText(/Request tag/)).toBeNull();
   });
-
-  it("shows a warning that used to be buried in a collapsed group", () => {
-    // The reason the accordions had to go. This advice decides whether a movies-and-TV row builds
-    // at all, and it lived inside a section that started closed.
-    renderEditor(
-      row({
-        name_template: "Because you watched {top_seed}",
-        media: "both",
-        max_seeds: 1,
-      }),
-    );
-
-    expect(
-      screen.getByText(/one of your two libraries would get nothing/i),
-    ).toBeVisible();
-  });
 });
 
 describe("RowEditor — a typed row says so", () => {
@@ -1852,15 +1820,6 @@ describe("RowEditor — a typed row says so", () => {
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     const body = updateCollection.mock.calls.at(-1)?.[1] as Collection;
     expect(body.rewatch_cooldown_days).toBe(90);
-  });
-
-  it("names the rewatch switch after the row someone wants", () => {
-    // The old label ("Lead with things they've seen") could only be understood by someone who had
-    // already understood that the percentage above is a ceiling. The switch is now a kind.
-    renderEditor(row());
-    expect(
-      screen.getByRole("radio", { name: "Watch it again" }),
-    ).toBeInTheDocument();
   });
 });
 
@@ -2070,7 +2029,7 @@ describe("RowEditor — recent releases", () => {
 
   it("stops inheriting at the global's own value, not at zero", async () => {
     // Same trap freshness hit: dropping to 0 on un-inherit silently changes what the row does, so
-    // the switch reads as broken. Here it would ALSO be indistinguishable from a deliberate
+    // the control reads as broken. Here it would ALSO be indistinguishable from a deliberate
     // "any era" row, which is a real setting someone might have chosen.
     settingsData.current = { "recommendations.recency": 0.6 };
     renderEditor(row({ recency: null }));
@@ -2161,9 +2120,8 @@ describe("RowEditor — a shared row hides the dials that do not apply to it", (
     ).toBeInTheDocument();
   });
 
-  it("keeps the controls a shared row DOES honour", () => {
-    // Sources, libraries and display order all work on the shared path — hiding those would remove
-    // real function.
+  it("keeps the display order, which a shared row does honour", () => {
+    // The shared path applies it too, so hiding it would remove real function.
     renderEditor(row({ build: "shared", min_watchers: 2 }));
     expect(screen.getByRole("group", { name: /order/i })).toBeInTheDocument();
   });

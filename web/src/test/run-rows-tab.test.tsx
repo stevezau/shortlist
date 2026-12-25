@@ -991,7 +991,7 @@ describe("RunRowsTab — a shared row that hasn't built yet", () => {
       }),
     );
     expect(container).toHaveTextContent("Because you watched each person’s top title");
-    expect(container).not.toHaveTextContent("top seed");
+    expect(container).not.toHaveTextContent("latest watch");
   });
 
   it("shows each per-person row's status while it is still closed", () => {

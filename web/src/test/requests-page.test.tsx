@@ -1438,7 +1438,7 @@ describe("RequestsPage", () => {
     expect(
       href(/Trakt/, "trakt.tv/search/tmdb/202484?id_type=show"),
     ).toBeTruthy();
-    // IMDb is a title search (no stored IMDb id).
+    // IMDb links to the title when its id is known, otherwise searches by name. These have no id.
     expect(href(/IMDb/, "imdb.com/find")).toBeTruthy();
   });
 

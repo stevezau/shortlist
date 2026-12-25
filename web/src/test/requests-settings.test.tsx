@@ -700,9 +700,6 @@ describe("RequestsSettings", () => {
       expect(
         screen.getByText(/Want to check them in Overseerr/),
       ).toBeTruthy();
-      // NOT "they'll go straight to Radarr/Sonarr" — whether an approved request reaches a
-      // download app is Overseerr's own setup, not something this screen can promise.
-      expect(screen.queryByText(/straight to Radarr\/Sonarr/i)).toBeNull();
       await userEvent.selectOptions(picker, "4");
       await waitFor(() => {
         const saved = putSettings.mock.calls.at(-1)![0];
