@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -95,6 +95,20 @@ describe("PosterField", () => {
     expect(screen.queryByText("{season}")).toBeNull();
   });
 
+  it("says what Art style does on a Text poster, without offering art styles", () => {
+    renderField({ mode: "text" });
+
+    expect(screen.getByLabelText("Art style")).toHaveAccessibleDescription("On a Text poster this only changes the colours.");
+    expect(screen.getByLabelText("Art style")).not.toHaveAttribute("placeholder");
+  });
+
+  it("keeps the art-style examples for an AI image", () => {
+    renderField({ mode: "ai" });
+
+    expect(screen.getByLabelText("Art style")).toHaveAttribute("placeholder", expect.stringContaining("painterly"));
+    expect(screen.queryByText(/only changes the colours/)).not.toBeInTheDocument();
+  });
+
   it("tells a brand-new row to save first before uploading", () => {
     renderField({ mode: "upload" }, null);
     expect(screen.getByText(/save the row first/i)).toBeInTheDocument();
@@ -162,6 +176,30 @@ describe("PosterField image writes", () => {
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["collections"] });
+  });
+
+  it("keeps what was typed while an image was uploading", async () => {
+    let finish = () => {};
+    uploadPosterImage.mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+    const { picker, onChange } = renderDraft({ mode: "upload", hasImage: false });
+    await userEvent.upload(picker(), file);
+
+    await userEvent.click(screen.getByRole("button", { name: "Text" }));
+    await userEvent.type(screen.getByLabelText("Title text"), "Weekend");
+    await act(async () => finish());
+
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Weekend", mode: "upload" }));
+  });
+
+  it("holds both buttons while an image is being removed, and says Remove changes Plex", async () => {
+    deletePosterImage.mockReturnValue(new Promise(() => {}));
+    renderDraft({ mode: "upload", hasImage: true });
+    expect(screen.getByText(/Remove changes Plex straight away/)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+
+    expect(screen.getByRole("button", { name: "Remove" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Replace image" })).toBeDisabled();
   });
 
   it("says when an upload fails", async () => {

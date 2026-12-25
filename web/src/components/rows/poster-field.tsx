@@ -35,6 +35,7 @@ export function PosterField({
   const [uploadedNow, setUploadedNow] = useState(false);
   const [imageVersion, setImageVersion] = useState(0);
   const [uploading, setUploading] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState(false);
@@ -47,7 +48,12 @@ export function PosterField({
     [previewUrl],
   );
 
-  const set = (patch: Partial<PosterInput>) => onChange({ ...value, ...patch });
+  // An upload or removal finishes after more typing, so a patch goes onto the draft as it is by then.
+  const latest = useRef(value);
+  useEffect(() => {
+    latest.current = value;
+  }, [value]);
+  const set = (patch: Partial<PosterInput>) => onChange({ ...latest.current, ...patch });
   const showImage = hasImage || uploadedNow;
   const aiCapable = provider.data?.capable ?? true; // assume capable until we know, to avoid a flash
   const isTextMode = value.mode === "text";
@@ -83,11 +89,14 @@ export function PosterField({
   const removeImage = async () => {
     if (collectionId === null) return;
     setUploadError(null);
+    setRemoving(true);
     try {
       await api.deletePosterImage(collectionId);
       await imageSaved("");
     } catch (error) {
       setUploadError(apiErrorMessage(error, "Couldn't remove that image."));
+    } finally {
+      setRemoving(false);
     }
   };
 
@@ -152,18 +161,20 @@ export function PosterField({
                 type="button"
                 variant="outline"
                 loading={uploading}
+                disabled={removing}
                 onClick={() => fileRef.current?.click()}
               >
                 {showImage ? "Replace image" : "Choose image"}
               </Button>
               {showImage && (
-                <Button type="button" variant="ghost" onClick={removeImage}>
+                <Button type="button" variant="ghost" loading={removing} disabled={uploading} onClick={removeImage}>
                   Remove
                 </Button>
               )}
             </div>
             <p className="text-sm text-muted-foreground">
               A tall poster (2:3) looks best. JPG or PNG, up to 8&nbsp;MB.
+              {showImage && " Remove changes Plex straight away."}
             </p>
             {uploadError && (
               <p role="alert" className="text-sm text-destructive-text">
@@ -215,10 +226,16 @@ export function PosterField({
             <Input
               id="poster-style"
               value={value.style}
-              placeholder="e.g. minimalist neon, painterly, retro VHS"
+              placeholder={isAiMode ? "e.g. minimalist neon, painterly, retro VHS" : undefined}
+              aria-describedby={isTextMode ? "poster-style-hint" : undefined}
               maxLength={400}
               onChange={(event) => set({ style: event.target.value })}
             />
+            {isTextMode && (
+              <p id="poster-style-hint" className="text-sm text-muted-foreground">
+                On a Text poster this only changes the colours.
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-3">
             <Button
