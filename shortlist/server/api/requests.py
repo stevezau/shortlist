@@ -2,7 +2,7 @@
 
 A request asks a download app for a file — it touches no Plex object. It is gated only on the owner
 session and on requests being configured. Sending runs in a
-worker thread (the Arr/TMDB clients are sync) and respects ``dry_run``.
+worker thread (the Arr/TMDB clients are sync) and respects ``dry_run`` and safe mode.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from shortlist.engine.requests import RequestBatch, request_titles_by_row
 from shortlist.server.api.offload import MIN_SEARCH_CHARS, off_loop, tmdb_or_503
 from shortlist.server.auth import BrowserOwnerDep, require_owner
 from shortlist.server.db.models import Collection, RequestCandidate, User, iso_utc
+from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.context_builder import row_request_overrides
@@ -936,7 +937,7 @@ def _settle_unfinished_claims(session: Session, claim_ids: list[int]) -> None:
 
 
 class SendOut(PassthroughModel):
-    sent: int  # counts "would_request" too, so a dry run still reports what it would have done
+    sent: int  # counts "would_request" too on a requested dry run; 0 when safe mode forced the preview
     dry_run: bool
     outcomes: list[SendOutcomeOut]
 
@@ -945,13 +946,16 @@ class SendOut(PassthroughModel):
 async def send_requests(body: RequestAction, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Ask Sonarr or Radarr for the chosen pending titles.
 
-    A dry run previews the outcomes without asking and leaves every row pending. A real send marks a row
-    sent only when the app accepted it. Known skips leave the row available to try again. Uncertain outcomes
-    keep a claim on the row until the owner checks the destination and releases it.
+    A dry run previews the outcomes without asking and leaves every row pending. Safe mode makes every send
+    a dry run, and `sent` is then 0. A real send marks a row sent only when the app accepted it. Known skips
+    leave the row available to try again. Uncertain outcomes keep a claim on the row until the owner checks the
+    destination and releases it.
     """
     state = request.app.state
     svc = state.run_service
     actor = actor_of(auth, request)
+    safe_mode = force_dry_run()
+    dry_run = safe_mode or body.dry_run
 
     def _send() -> dict:
         cfg, tmdb = svc.build_requests_context()
@@ -978,7 +982,10 @@ async def send_requests(body: RequestAction, request: Request, auth: Annotated[d
                 .filter(RequestCandidate.id.in_(body.ids), RequestCandidate.status == "pending")
                 .all()
             )
-            entries = [request_send_entry(session, row, cfg) for row in rows]
+            try:
+                entries = [request_send_entry(session, row, cfg) for row in rows]
+            except ValueError as error:  # an app address saved with a login or a query string
+                raise HTTPException(status_code=409, detail=str(error)) from None
             # One claimed title must not stall the batch: report it and send the rest.
             claimed = {
                 entry["candidate_id"]: status for entry, status in request_entry_claim_statuses(session, entries)
@@ -1000,7 +1007,7 @@ async def send_requests(body: RequestAction, request: Request, auth: Annotated[d
             }
             cfg_by_row = {"": cfg} | {slug: resolve_request_config(cfg, ov) for slug, ov in overrides.items()}
             claims = []
-            if not body.dry_run:
+            if not dry_run:
                 try:
                     claims = reserve_request_dispatches(session, rows, entries, origin="manual")
                 except ValueError as error:
@@ -1031,7 +1038,7 @@ async def send_requests(body: RequestAction, request: Request, auth: Annotated[d
                         cfg_by_row,
                         tmdb,
                         [(slug, missing_title(entry["title"]))],
-                        dry_run=body.dry_run,
+                        dry_run=dry_run,
                         batch=batch,
                     )
                     outcome = report.outcomes[0] if report.outcomes else None
@@ -1048,7 +1055,7 @@ async def send_requests(body: RequestAction, request: Request, auth: Annotated[d
                     outcome = SimpleNamespace(
                         status="error",
                         detail="The preview failed; nothing was sent."
-                        if body.dry_run
+                        if dry_run
                         else "The acquisition outcome is uncertain; check the destination before retrying.",
                         arr_slug=None,
                     )
@@ -1067,13 +1074,16 @@ async def send_requests(body: RequestAction, request: Request, auth: Annotated[d
                     session,
                     "requests.send",
                     "warning" if failed else "info",
-                    dry_run=body.dry_run,
+                    dry_run=dry_run,
                     outcomes=outcomes,
                     actor=actor,
                 )
                 session.commit()
-        sent = sum(1 for outcome in outcomes if outcome["status"] in ("requested", "would_request"))
-        return {"sent": sent, "dry_run": body.dry_run, "outcomes": outcomes}
+        # A dry run the caller asked for counts what it would send. Safe mode was not asked for, and the inbox
+        # adds `sent` up as titles asked for.
+        counted = () if safe_mode else ("requested", "would_request")
+        sent = sum(1 for outcome in outcomes if outcome["status"] in counted)
+        return {"sent": sent, "dry_run": dry_run, "outcomes": outcomes}
 
     return await asyncio.get_running_loop().run_in_executor(None, _send)
 
