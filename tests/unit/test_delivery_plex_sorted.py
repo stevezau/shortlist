@@ -151,6 +151,7 @@ class TestUpdateInPlace:
         )
 
         assert plex.set_smart_items.call_args.args == (row, [1001, 1002], RATING)
+        assert plex.set_smart_items.call_args.kwargs == {"attempts": 1}, "the row retry owns this write"
         plex.set_items.assert_not_called()
         plex.create_smart_collection.assert_not_called()
         plex.delete_owned_collection.assert_not_called()

@@ -27,6 +27,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from itertools import pairwise
+from typing import Any
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
 import httpx
@@ -924,49 +925,69 @@ def retry_idempotent(
             time.sleep(delay)
 
 
-def _remove_items(collection: Collection, items: list) -> None:
-    """Remove ``items`` from a collection: ``_REMOVE_WORKERS`` at a time while Plex answers cleanly,
-    then one at a time with retries from the first failure on.
+def _remove_items(collection: Collection, items: list, *, attempts: int, removals: dict[tuple[int, int], bool]) -> None:
+    """Remove ``items`` from a collection, ``_REMOVE_WORKERS`` at a time while Plex answers cleanly.
 
-    Always one DELETE per item, so a retry re-sends only the item that failed. The parallel pass
-    makes one attempt each. A rejection there fails the delivery at once, as a first attempt always
-    has. An overload (a timeout or a 5xx) means retry ladders side by side would multiply the load on
-    Plex, so nothing more starts in parallel and whatever is left goes through the one-at-a-time
-    pass, which raises on a removal that fails for good.
+    Always one DELETE per item, so a retry re-sends only what has not answered. The parallel pass makes one
+    attempt each. A rejection there fails the delivery at once. An overload (a timeout or a 5xx) means
+    requests side by side would multiply the load on Plex, so nothing more starts in parallel: with one
+    attempt the error is raised for the caller to retry, else whatever is left goes one at a time with up to
+    ``attempts`` each.
 
-    That retry is not fully idempotent: what it repeats is a 500-after-10.0s, Plex timing out on work
-    it may well have applied, so it can re-DELETE an item that is already gone. A real server
-    answered that with a 200 (2026-12-08), and a NotFound is treated as the success it describes.
+    ``removals`` is the caller's record across its own attempts, keyed by (collection, item) ratingKey: True
+    once Plex answered the removal, False when it was sent and may or may not have landed. A True one is not
+    sent again. A repeat is not fully idempotent: what overloads is a 500-after-10.0s, Plex timing out on
+    work it may well have applied. A real server answered the repeated DELETE with a 200 (2026-12-08), and a
+    NotFound on a repeat is treated as the success it describes.
     """
     label = log_title(collection.title)
     faltered = threading.Event()
+    overloads: list[Exception] = []
+
+    collection_key: Any = collection.ratingKey
+
+    def record_key(item: Any) -> tuple[int, int]:
+        return collection_key, item.ratingKey
+
+    items = [item for item in items if not removals.get(record_key(item))]
+    sent_before = {record_key(item) for item in items if record_key(item) in removals}
 
     def attempt(item: object) -> bool | None:
         """Try one removal: True if it landed, None if it was not sent, and False if Plex was
         overloaded, which may mean it applied the removal before failing."""
         if faltered.is_set():
             return None
+        key = record_key(item)
+        removals[key] = False
         try:
             collection.removeItems([item])
         except Exception as error:
-            faltered.set()
-            if not is_pms_overload(error):
-                logger.warning("{}: Plex refused a removal ({})", label, type(error).__name__)
-                raise
-            logger.warning("{}: a removal failed ({}), finishing one at a time", label, type(error).__name__)
-            return False
+            if not (isinstance(error, NotFound) and key in sent_before):
+                faltered.set()
+                if not is_pms_overload(error):
+                    logger.warning("{}: Plex refused a removal ({})", label, type(error).__name__)
+                    raise
+                then = ", finishing one at a time" if attempts > 1 else ""
+                logger.warning("{}: a removal failed ({}){}", label, type(error).__name__, then)
+                overloads.append(error)
+                return False
+        removals[key] = True
         return True
 
     with ThreadPoolExecutor(max_workers=_REMOVE_WORKERS, thread_name_prefix="pms-remove") as pool:
         landed = map_in_context(pool, attempt, items)
+    if overloads and attempts == 1:
+        raise overloads[0]
     for item, done in zip(items, landed, strict=True):
         if not done:
             retry_idempotent(
                 lambda it=item: collection.removeItems([it]),
                 label=label,
+                attempts=attempts,
                 already_done=NotFound,
-                retrying=done is False,
+                retrying=done is False or record_key(item) in sent_before,
             )
+            removals[record_key(item)] = True
 
 
 def _forbid_redirects(session) -> None:
@@ -1685,10 +1706,11 @@ class PlexClient:
         self._remember_created(section, collection)
         return collection
 
-    def set_smart_items(self, collection: Collection, keys: list[int], sort: str) -> None:
+    def set_smart_items(self, collection: Collection, keys: list[int], sort: str, *, attempts: int) -> None:
         """Replace a smart row's id list and sort in place. The ratingKey and every setting stay.
 
         The rule keeps the library and type it was created with: only the ids and the sort are swapped.
+        ``attempts`` is how often an overloaded PMS is tried here: one when the caller retries the whole row.
         """
         content = getattr(collection, "content", None)
         if not isinstance(content, str) or "?" not in content:
@@ -1696,7 +1718,7 @@ class PlexClient:
         media_type = _smart_rule_params(content).get("type", "1")
         uri = _smart_rule_uri(content.split("?", 1)[0], int(media_type), keys, sort)
         key = f"{collection.key}/items{joinArgs({'uri': uri})}"
-        retry_idempotent(lambda: self._smart_write(key, "put"), label=log_title(collection.title))
+        retry_idempotent(lambda: self._smart_write(key, "put"), label=log_title(collection.title), attempts=attempts)
         logger.info("{}: smart row set to {} item(s), sorted by {}", log_title(collection.title), len(keys), sort)
 
     def stored_label(
@@ -2169,7 +2191,16 @@ class PlexClient:
                 raise
             raise ShelfWriteError(writes) from e
 
-    def set_items(self, collection: Collection, existing_items: list, add_items: list, wanted_keys: list[int]) -> None:
+    def set_items(
+        self,
+        collection: Collection,
+        existing_items: list,
+        add_items: list,
+        wanted_keys: list[int],
+        *,
+        attempts: int,
+        removals: dict[tuple[int, int], bool] | None = None,
+    ) -> None:
         """Add/remove to make the collection exactly ``wanted_keys``, and pin it to custom sort — but do
         NOT order it (that's the deferred ``order_collection`` pass).
 
@@ -2182,6 +2213,9 @@ class PlexClient:
         Ordering (Plex's ``moveItem``, one PMS round-trip per item, no bulk API) is deliberately NOT done
         here: it runs once at the very end via ``order_collection`` — best-effort, so a slow PMS degrades
         the ordering, never the delivery or the leak-safe promotion.
+
+        ``attempts`` is how often each write is tried here against an overloaded PMS: one when the caller
+        retries the whole row. ``removals`` is that caller's record across its attempts (see ``_remove_items``).
         """
         wanted_set = set(wanted_keys)
         to_remove = [i for i in existing_items if i.ratingKey not in wanted_set]
@@ -2189,7 +2223,9 @@ class PlexClient:
             try:
                 # Safe to repeat: a Plex collection is a SET, so re-adding an item the first attempt
                 # already landed is a no-op, and a partially-applied add converges on the retry.
-                retry_idempotent(lambda: collection.addItems(add_items), label=log_title(collection.title))
+                retry_idempotent(
+                    lambda: collection.addItems(add_items), label=log_title(collection.title), attempts=attempts
+                )
             except Exception as exc:
                 if plex_status(exc) != 400:
                     raise
@@ -2198,8 +2234,10 @@ class PlexClient:
                 # different endpoints and a rebuild does not fix them.
                 raise CollectionRejectedItems(str(exc)) from exc
         if to_remove:
-            _remove_items(collection, to_remove)
-        retry_idempotent(lambda: collection.sortUpdate(sort="custom"), label=log_title(collection.title))
+            _remove_items(collection, to_remove, attempts=attempts, removals={} if removals is None else removals)
+        retry_idempotent(
+            lambda: collection.sortUpdate(sort="custom"), label=log_title(collection.title), attempts=attempts
+        )
         # INFO only when the membership actually MOVED. A steady row is the common case on a nightly
         # converge, and "items +0 -0" once per collection buried the lines that mattered — a
         # 96-collection server logged ~96 of them a night saying nothing happened.

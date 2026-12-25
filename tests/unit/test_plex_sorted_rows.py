@@ -121,7 +121,7 @@ class TestSmartWrites:
     def test_set_smart_items_puts_the_rule_to_the_collections_items_endpoint(self):
         client, server = self._client()
 
-        client.set_smart_items(self._collection(server), [720516, 720474], "originallyAvailableAt:desc")
+        client.set_smart_items(self._collection(server), [720516, 720474], "originallyAvailableAt:desc", attempts=4)
 
         call = server.query.call_args
         uri = "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&id=720516,720474"
@@ -134,6 +134,6 @@ class TestSmartWrites:
         monkeypatch.setattr(plex_pms.time, "sleep", lambda _s: None)
         server.query.side_effect = [plex_pms.requests.exceptions.ReadTimeout("slow"), None]
 
-        client.set_smart_items(self._collection(server), [1], "random")
+        client.set_smart_items(self._collection(server), [1], "random", attempts=4)
 
         assert server.query.call_count == 2

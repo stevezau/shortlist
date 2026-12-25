@@ -4176,12 +4176,12 @@ def _deliver_with_retry(
     (this row's own PMS calls) — the two look identical in wall-clock otherwise, and only the second
     is fixable by making the writes cheaper.
 
-    Delivery is upsert-idempotent (re-reads current membership, re-applies only the delta), so a PMS
+    Delivery is upsert-idempotent (the same adds, removals and sort land on the same result), so a PMS
     timeout retries JUST this write, NOT the expensive gather+curate that produced the picks. Each
-    attempt re-acquires the write-lock and THIS ladder's backoff happens outside it. Some client writes
-    inside an attempt (membership, sort, smart rule, labels, posters) also retry, and back off with the
-    lock held. Retrying the whole person instead would re-run the LLM and the full gather on a single
-    Plex hiccup.
+    attempt re-acquires the write-lock and this ladder's backoff happens outside it. It is the only retry
+    of the membership, sort and smart-rule writes. Label, poster, text-field and delete writes also retry
+    in place, with the lock held. Retrying the whole person instead would re-run the LLM and the full
+    gather on a single Plex hiccup.
     """
     # A delivery RETRY re-runs deliver_rows for the whole row, which appends one breakdown entry
     # per library — so a mid-row timeout (library 1 delivered, library 2 stalls) would record
