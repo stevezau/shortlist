@@ -122,8 +122,6 @@ describe("StepUsers — the owner's own line", () => {
     // homework, handed out during setup, for a problem that only becomes visible in Plex days later.
     // The reporter was told twice, never went to Users, and filed a bug about 22 rows on their shelf.
     // A forward reference is not a remedy; the remedy has to happen where the owner already is.
-    // TransferSteps scrolls itself into view on mount; jsdom has no scrollIntoView.
-    Element.prototype.scrollIntoView = vi.fn();
     getUsers.mockResolvedValue([SARAH, OWNER]);
     renderStep();
 
