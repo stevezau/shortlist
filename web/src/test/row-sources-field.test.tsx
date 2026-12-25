@@ -11,6 +11,7 @@ import type { Settings } from "@/lib/types";
 const { getSettings } = vi.hoisted(() => ({ getSettings: vi.fn() }));
 
 vi.mock("@/lib/api", () => ({
+  ApiError: class extends Error {},
   api: { getSettings: () => getSettings() },
 }));
 
@@ -134,5 +135,32 @@ describe("RowSourcesField", () => {
     expect(
       screen.getByLabelText(/Enable TMDB similar titles for this row/i),
     ).toBeTruthy();
+  });
+
+  it("won't take a row off the global set before it knows what that set is", async () => {
+    getSettings.mockReturnValue(new Promise(() => {}));
+    const onChange = vi.fn();
+    renderField([], onChange);
+
+    const custom = screen.getByRole("button", { name: "Choose for this row" });
+    expect(custom).toBeDisabled();
+    await userEvent.click(custom);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("offers a retry when settings can't be read, and seeds from the server's set once they can", async () => {
+    getSettings.mockRejectedValueOnce(new Error("down"));
+    getSettings.mockResolvedValue({ "candidates.sources": ["trakt"] });
+    const onChange = vi.fn();
+    renderField([], onChange);
+
+    await screen.findByRole("alert");
+    expect(screen.getByRole("button", { name: "Choose for this row" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    const custom = screen.getByRole("button", { name: "Choose for this row" });
+    await waitFor(() => expect(custom).toBeEnabled());
+    await userEvent.click(custom);
+
+    expect(onChange).toHaveBeenCalledWith(["trakt"]);
   });
 });
