@@ -1799,7 +1799,8 @@ class UserRunReport:
     # Exa bills per search request, not per token, so the two must never be summed together.
     exa_searches: int = 0
     # Searches served from the shared web-search cache (`WEB_SEARCH_CACHE_TTL_S`) instead of billed. Reported
-    # alongside exa_searches so a fully-cached run reads "1 searched · N from cache", not a bare "1" that looks like nothing ran.
+    # alongside exa_searches so a fully-cached run reads "1 searched · N from cache", not a bare "1" that looks
+    # like nothing ran.
     exa_cache_hits: int = 0
     # A per-user, JSON-serializable record of the whole pipeline — seeds derived, each source's queries
     # and returns, the LLM/Exa prompts, and the ranked pool — so the UI can show "exactly what happened
