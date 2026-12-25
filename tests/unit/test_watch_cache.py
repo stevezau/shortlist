@@ -20,38 +20,40 @@ from shortlist.engine.models import MediaType, WatchedItem
 from shortlist.server.db.models import WatchedTitle, WatchSyncState
 from shortlist.server.services.watch_cache import WatchCache
 from tests.log_support import captured_messages
-from tests.unit.watch_cache_support import SECTION, profile, server_with, sessions, sync, user_id, watched  # noqa: F401
+from tests.unit.watch_cache_support import SECTION, profile, server_with, sync, user_id, watched  # noqa: F401
 
 
 class TestCorrectness:
-    def test_a_reconcile_pass_drops_a_title_that_was_un_watched(self, sessions, user_id):
+    def test_a_reconcile_pass_drops_a_title_that_was_un_watched(self, seeded_sessions, user_id):
         """The whole reason the periodic reconcile exists — nothing else can notice this."""
         cache = WatchCache()
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2)])
+        sync(cache, seeded_sessions, user_id, [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2)])
 
         sync(
             cache,
-            sessions,
+            seeded_sessions,
             user_id,
             [watched("Heat", tmdb_id=1)],
             reconcile=True,
             on_server=server_with(1, 2, 3, 4),
         )
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert [row.title for row in session.query(WatchedTitle).all()] == ["Heat"]
 
-    def test_a_complete_read_alone_does_NOT_drop_anything(self, sessions, user_id):
+    def test_a_complete_read_alone_does_NOT_drop_anything(self, seeded_sessions, user_id):
         """Reading completely and deleting are separate permissions: only `reconcile` grants the second."""
         cache = WatchCache()
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2)])
+        sync(cache, seeded_sessions, user_id, [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2)])
 
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1)], on_server=server_with(1, 2))
+        sync(cache, seeded_sessions, user_id, [watched("Heat", tmdb_id=1)], on_server=server_with(1, 2))
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert {row.title for row in session.query(WatchedTitle).all()} == {"Heat", "Dune"}
 
-    def test_a_read_that_loses_most_of_a_section_is_confirmed_before_anything_is_deleted(self, sessions, user_id):
+    def test_a_read_that_loses_most_of_a_section_is_confirmed_before_anything_is_deleted(
+        self, seeded_sessions, user_id
+    ):
         """`covers_window` is derived from the response it validates, so a server that under-reports
         `totalSize` proves itself complete — and `totalSize="0"` is the extreme of that, erasing the
         section while reporting success. Reproduced in review against the real client.
@@ -61,10 +63,10 @@ class TestCorrectness:
         """
         cache = WatchCache()
         full = [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2), watched("Alien", tmdb_id=3)]
-        sync(cache, sessions, user_id, full)
+        sync(cache, seeded_sessions, user_id, full)
 
         answers = [[], full]  # the truncated answer first, the truth on the confirming read
-        with sessions() as session:
+        with seeded_sessions() as session:
             cache.sync_section(
                 session,
                 profile(),
@@ -77,31 +79,31 @@ class TestCorrectness:
             )
             session.commit()
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert {r.title for r in session.query(WatchedTitle).all()} == {"Heat", "Dune", "Alien"}
         assert answers == [], "the confirming read was never made"
 
-    def test_a_section_that_really_did_empty_is_swept_once_a_second_read_agrees(self, sessions, user_id):
+    def test_a_section_that_really_did_empty_is_swept_once_a_second_read_agrees(self, seeded_sessions, user_id):
         """The guard must not become a reason stale titles live for ever. Two reads agreeing that a
         library is empty is the answer being consistent, not a blip — and `watching_account`'s undo
         no longer depends on this, it deletes its own rows."""
         cache = WatchCache()
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2)])
+        sync(cache, seeded_sessions, user_id, [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2)])
 
-        sync(cache, sessions, user_id, [], reconcile=True, on_server=server_with(1, 2, 3, 4))
+        sync(cache, seeded_sessions, user_id, [], reconcile=True, on_server=server_with(1, 2, 3, 4))
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert session.query(WatchedTitle).count() == 0
 
-    def test_transferred_rows_neither_hide_a_mass_un_watch_nor_go_with_it(self, sessions, user_id):
+    def test_transferred_rows_neither_hide_a_mass_un_watch_nor_go_with_it(self, seeded_sessions, user_id):
         """The shrink guard compares what would be deleted against the DELETABLE rows. Transferred rows are
         never deleted, so counting them would let an account carrying a transfer lose every watch of its own
         on a single read: 2 of 10 is not half, 2 of 2 is."""
         cache = WatchCache()
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2)])
+        sync(cache, seeded_sessions, user_id, [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2)])
         transferred = range(900, 908)
         copied_on = datetime.now(UTC)  # one date in both columns: Plex was never told of these
-        with sessions() as session:
+        with seeded_sessions() as session:
             for n in transferred:
                 session.add(
                     WatchedTitle(
@@ -120,7 +122,7 @@ class TestCorrectness:
         reads: list[str] = []
         sync(
             cache,
-            sessions,
+            seeded_sessions,
             user_id,
             [],
             reconcile=True,
@@ -129,15 +131,15 @@ class TestCorrectness:
         )
 
         assert len(reads) == 2, "losing both of their own watches was not confirmed by a second read"
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert {row.rating_key for row in session.query(WatchedTitle)} == set(transferred)
 
-    def test_a_confirming_read_that_RAISES_keeps_the_cached_titles(self, sessions, user_id):
+    def test_a_confirming_read_that_RAISES_keeps_the_cached_titles(self, seeded_sessions, user_id):
         """The likeliest real outcome of the second read: a full library re-read failing against a
         PMS that just answered short. That is evidence against the first answer, not for it."""
         cache = WatchCache()
         full = [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2), watched("Alien", tmdb_id=3)]
-        sync(cache, sessions, user_id, full)
+        sync(cache, seeded_sessions, user_id, full)
 
         calls = []
 
@@ -147,7 +149,7 @@ class TestCorrectness:
                 raise TimeoutError("PMS went away")
             return WatchedRead(items=[], covers_window=True)
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             cache.sync_section(
                 session,
                 profile(),
@@ -161,19 +163,19 @@ class TestCorrectness:
             session.commit()
 
         assert len(calls) == 2
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert session.query(WatchedTitle).count() == 3
 
-    def test_a_confirming_read_with_no_coverage_claim_keeps_the_cached_titles(self, sessions, user_id):
+    def test_a_confirming_read_with_no_coverage_claim_keeps_the_cached_titles(self, seeded_sessions, user_id):
         """A bare list carries no coverage claim, so it cannot corroborate a mass deletion — and it
         is what every test double and any non-`WatchedRead` reader hands back."""
         cache = WatchCache()
         full = [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2), watched("Alien", tmdb_id=3)]
-        sync(cache, sessions, user_id, full)
+        sync(cache, seeded_sessions, user_id, full)
 
         answers = [WatchedRead(items=[], covers_window=True), []]
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             cache.sync_section(
                 session,
                 profile(),
@@ -186,16 +188,16 @@ class TestCorrectness:
             )
             session.commit()
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert session.query(WatchedTitle).count() == 3
         assert answers == [], "the confirming read was never made"
 
-    def test_a_section_halving_exactly_is_below_the_bar(self, sessions, user_id):
+    def test_a_section_halving_exactly_is_below_the_bar(self, seeded_sessions, user_id):
         """The boundary. `len(deletable) * 2 > cached`: 2 of 4 is not MORE than half gone, so it needs
         no second read. Pinned because this is the one place an off-by-one would live."""
         cache = WatchCache()
         full = [watched(t, tmdb_id=i) for i, t in enumerate(["Heat", "Dune", "Alien", "Solaris"], start=1)]
-        sync(cache, sessions, user_id, full)
+        sync(cache, seeded_sessions, user_id, full)
 
         reads = []
 
@@ -203,7 +205,7 @@ class TestCorrectness:
             reads.append("read")
             return WatchedRead(items=full[:2], covers_window=True)
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             cache.sync_section(
                 session,
                 profile(),
@@ -217,14 +219,14 @@ class TestCorrectness:
             session.commit()
 
         assert len(reads) == 1, "an exact halving triggered a confirming read"
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert {r.title for r in session.query(WatchedTitle).all()} == {"Heat", "Dune"}
 
-    def test_a_small_shrink_needs_no_confirmation(self, sessions, user_id):
+    def test_a_small_shrink_needs_no_confirmation(self, seeded_sessions, user_id):
         """One or two un-watches is the ordinary case and must not cost a second request every time."""
         cache = WatchCache()
         full = [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2), watched("Alien", tmdb_id=3)]
-        sync(cache, sessions, user_id, full)
+        sync(cache, seeded_sessions, user_id, full)
 
         reads = []
 
@@ -232,7 +234,7 @@ class TestCorrectness:
             reads.append("read")
             return WatchedRead(items=full[:2], covers_window=True)
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             cache.sync_section(
                 session,
                 profile(),
@@ -246,46 +248,46 @@ class TestCorrectness:
             session.commit()
 
         assert len(reads) == 1, "a routine un-watch triggered a confirming read"
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert {r.title for r in session.query(WatchedTitle).all()} == {"Heat", "Dune"}
 
-    def test_re_seeing_a_title_updates_it_rather_than_duplicating_it(self, sessions, user_id):
+    def test_re_seeing_a_title_updates_it_rather_than_duplicating_it(self, seeded_sessions, user_id):
         """Every read re-sees the whole library."""
         cache = WatchCache()
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=2)])
+        sync(cache, seeded_sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=2)])
 
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=1)])
+        sync(cache, seeded_sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=1)])
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             rows = session.query(WatchedTitle).all()
             assert len(rows) == 1
             assert rows[0].viewed_at.replace(tzinfo=UTC) > datetime.now(UTC) - timedelta(days=1, minutes=1)
 
-    def test_a_failed_read_records_nothing(self, sessions, user_id):
+    def test_a_failed_read_records_nothing(self, seeded_sessions, user_id):
         """A read that raised says nothing about the library, so neither stamp may move."""
         cache = WatchCache()
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=5)])
-        with sessions() as session:
+        sync(cache, seeded_sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=5)])
+        with seeded_sessions() as session:
             state = session.query(WatchSyncState).one()
             before = (state.last_full_at, state.last_incremental_at)
 
         def boom():
             raise RuntimeError("PMS is down")
 
-        with sessions() as session, pytest.raises(RuntimeError):
+        with seeded_sessions() as session, pytest.raises(RuntimeError):
             cache.sync_section(session, profile(), user_id, SECTION, MediaType.MOVIE, boom)
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             state = session.query(WatchSyncState).one()
             assert (state.last_full_at, state.last_incremental_at) == before
 
-    def test_a_title_with_no_rating_key_is_still_cached(self, sessions, user_id):
+    def test_a_title_with_no_rating_key_is_still_cached(self, seeded_sessions, user_id):
         """Dropping it would mean the cache silently holds less than the direct read did."""
         cache = WatchCache()
 
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=77, rating_key=None)])
+        sync(cache, seeded_sessions, user_id, [watched("Heat", tmdb_id=77, rating_key=None)])
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             items = cache.watched_set(session, user_id)
             assert [item.tmdb_id for item in items] == [77]
             # The fallback key is ours, not Plex's — it must not be handed back as a rating key.
@@ -296,7 +298,7 @@ class TestUnwatching:
     """People un-watch things — a mis-click, the kid's play on the wrong profile, a reset for a
     rewatch. Only a read that proved it saw the whole library removes them."""
 
-    def test_a_read_that_cannot_prove_it_covered_the_window_deletes_nothing(self, sessions, user_id):
+    def test_a_read_that_cannot_prove_it_covered_the_window_deletes_nothing(self, seeded_sessions, user_id):
         """The guard that keeps a truncated read from reading as a mass un-watch.
 
         A walk that stopped early looks identical from here: titles are simply absent. On a PMS that
@@ -305,11 +307,16 @@ class TestUnwatching:
         nothing — a stale row, never a deleted one.
         """
         cache = WatchCache()
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=2), watched("Dune", tmdb_id=2, days_ago=2)])
+        sync(
+            cache,
+            seeded_sessions,
+            user_id,
+            [watched("Heat", tmdb_id=1, days_ago=2), watched("Dune", tmdb_id=2, days_ago=2)],
+        )
 
         sync(
             cache,
-            sessions,
+            seeded_sessions,
             user_id,
             [watched("Heat", tmdb_id=1, days_ago=1)],
             covers_window=False,
@@ -317,17 +324,22 @@ class TestUnwatching:
             on_server=server_with(1, 2),
         )
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert {row.title for row in session.query(WatchedTitle).all()} == {"Heat", "Dune"}
 
-    def test_a_reader_that_makes_no_coverage_claim_deletes_nothing(self, sessions, user_id):
+    def test_a_reader_that_makes_no_coverage_claim_deletes_nothing(self, seeded_sessions, user_id):
         """A reader returning a bare list — a test double, or any future source that isn't the PMS
         client — has claimed nothing about how much of the window it read. Silently treating that as
         full coverage is how this delete path would get re-enabled by accident."""
         cache = WatchCache()
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=2), watched("Dune", tmdb_id=2, days_ago=2)])
+        sync(
+            cache,
+            seeded_sessions,
+            user_id,
+            [watched("Heat", tmdb_id=1, days_ago=2), watched("Dune", tmdb_id=2, days_ago=2)],
+        )
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             cache.sync_section(
                 session,
                 profile(),
@@ -340,17 +352,17 @@ class TestUnwatching:
             )
             session.commit()
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert {row.title for row in session.query(WatchedTitle).all()} == {"Heat", "Dune"}
 
-    def test_one_section_un_watch_does_not_touch_another(self, sessions, user_id):
+    def test_one_section_un_watch_does_not_touch_another(self, seeded_sessions, user_id):
         cache = WatchCache()
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=1)], section="1")
-        sync(cache, sessions, user_id, [watched("Dune", tmdb_id=2, days_ago=1)], section="2")
+        sync(cache, seeded_sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=1)], section="1")
+        sync(cache, seeded_sessions, user_id, [watched("Dune", tmdb_id=2, days_ago=1)], section="2")
 
         sync(
             cache,
-            sessions,
+            seeded_sessions,
             user_id,
             [],
             section="1",
@@ -358,7 +370,7 @@ class TestUnwatching:
             on_server=server_with(1, 2, 3, 4),
         )
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert [row.title for row in session.query(WatchedTitle).all()] == ["Dune"]
 
 
@@ -366,42 +378,42 @@ class TestDeadLibraries:
     """A library removed from the server is swept by nothing else: the periodic full read only ever
     replaces sections it successfully READ."""
 
-    def test_a_library_no_longer_on_the_server_is_forgotten(self, sessions, user_id):
+    def test_a_library_no_longer_on_the_server_is_forgotten(self, seeded_sessions, user_id):
         cache = WatchCache()
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1)], section="1")
-        sync(cache, sessions, user_id, [watched("Dune", tmdb_id=2)], section="2")
+        sync(cache, seeded_sessions, user_id, [watched("Heat", tmdb_id=1)], section="1")
+        sync(cache, seeded_sessions, user_id, [watched("Dune", tmdb_id=2)], section="2")
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             dropped = cache.forget_dead_sections(session, user_id, {"1"}, {MediaType.MOVIE: server_with(1, 2)})
             session.commit()
 
         assert dropped == 1
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert [row.title for row in session.query(WatchedTitle).all()] == ["Heat"]
             assert [state.section_key for state in session.query(WatchSyncState).all()] == ["1"]
 
-    def test_the_sync_state_goes_with_the_titles(self, sessions, user_id):
+    def test_the_sync_state_goes_with_the_titles(self, seeded_sessions, user_id):
         """Nothing may still claim a swept library was read."""
         cache = WatchCache()
-        sync(cache, sessions, user_id, [watched("Dune", tmdb_id=2)], section="2")
+        sync(cache, seeded_sessions, user_id, [watched("Dune", tmdb_id=2)], section="2")
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             cache.forget_dead_sections(session, user_id, {"1"}, {MediaType.MOVIE: server_with(2)})
             session.commit()
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert session.query(WatchSyncState).count() == 0
 
-    def test_an_empty_library_list_is_treated_as_a_blip_not_an_empty_server(self, sessions, user_id):
+    def test_an_empty_library_list_is_treated_as_a_blip_not_an_empty_server(self, seeded_sessions, user_id):
         """Acting on it would wipe every cached watch for everyone on one bad PMS response."""
         cache = WatchCache()
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1)])
+        sync(cache, seeded_sessions, user_id, [watched("Heat", tmdb_id=1)])
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert cache.forget_dead_sections(session, user_id, set(), {MediaType.MOVIE: server_with(1)}) == 0
             session.commit()
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert session.query(WatchedTitle).count() == 1
 
 
@@ -419,52 +431,52 @@ class TestUserRatingSurvivesTheCache:
         item = watched(title, tmdb_id=tmdb_id)
         return WatchedItem(**{**item.__dict__, "user_rating": rating})
 
-    def test_a_rating_written_by_a_sync_is_read_back_by_the_engine(self, sessions, user_id):
+    def test_a_rating_written_by_a_sync_is_read_back_by_the_engine(self, seeded_sessions, user_id):
         cache = WatchCache()
 
-        sync(cache, sessions, user_id, [self._rated("Hated It", tmdb_id=1, rating=2.0)])
+        sync(cache, seeded_sessions, user_id, [self._rated("Hated It", tmdb_id=1, rating=2.0)])
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             (item,) = cache.watched_set(session, user_id)
         assert item.user_rating == 2.0
         assert item.is_human_rating is True
 
-    def test_an_unrated_title_reads_back_as_unrated_rather_than_zero(self, sessions, user_id):
+    def test_an_unrated_title_reads_back_as_unrated_rather_than_zero(self, seeded_sessions, user_id):
         """0.0 is a rating someone can give, so the round trip must preserve None as None."""
         cache = WatchCache()
 
-        sync(cache, sessions, user_id, [self._rated("Never Rated", tmdb_id=1, rating=None)])
+        sync(cache, seeded_sessions, user_id, [self._rated("Never Rated", tmdb_id=1, rating=None)])
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             (item,) = cache.watched_set(session, user_id)
         assert item.user_rating is None
 
-    def test_changing_a_rating_updates_the_cached_row(self, sessions, user_id):
+    def test_changing_a_rating_updates_the_cached_row(self, seeded_sessions, user_id):
         """An upsert, not an insert — otherwise the first rating a person ever gives is permanent."""
         cache = WatchCache()
-        sync(cache, sessions, user_id, [self._rated("Changed My Mind", tmdb_id=1, rating=2.0)])
+        sync(cache, seeded_sessions, user_id, [self._rated("Changed My Mind", tmdb_id=1, rating=2.0)])
 
         sync(
             cache,
-            sessions,
+            seeded_sessions,
             user_id,
             [self._rated("Changed My Mind", tmdb_id=1, rating=10.0)],
         )
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             (item,) = cache.watched_set(session, user_id)
         assert item.user_rating == 10.0
 
-    def test_withdrawing_a_rating_clears_it(self, sessions, user_id):
+    def test_withdrawing_a_rating_clears_it(self, seeded_sessions, user_id):
         """The case a guarded write would break. Someone thumbs-downs a title, then removes the
         rating in Plex — if the cache only wrote non-None values, the withdrawn judgement would keep
         shaping their row for ever and nothing on any screen would explain why."""
         cache = WatchCache()
-        sync(cache, sessions, user_id, [self._rated("Took It Back", tmdb_id=1, rating=2.0)])
+        sync(cache, seeded_sessions, user_id, [self._rated("Took It Back", tmdb_id=1, rating=2.0)])
 
-        sync(cache, sessions, user_id, [self._rated("Took It Back", tmdb_id=1, rating=None)])
+        sync(cache, seeded_sessions, user_id, [self._rated("Took It Back", tmdb_id=1, rating=None)])
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             (item,) = cache.watched_set(session, user_id)
         assert item.user_rating is None, "an un-rating must clear the column, not be skipped"
 
@@ -481,41 +493,41 @@ class TestLibraryNameIsCached:
         with sessions() as session:
             return [row.library for row in session.query(WatchedTitle).filter(WatchedTitle.user_id == user_id)]
 
-    def test_the_name_the_sync_was_given_lands_on_the_row(self, sessions, user_id):
+    def test_the_name_the_sync_was_given_lands_on_the_row(self, seeded_sessions, user_id):
         cache = WatchCache()
 
-        sync(cache, sessions, user_id, [watched("Dune", tmdb_id=1)], library="4K Movies")
+        sync(cache, seeded_sessions, user_id, [watched("Dune", tmdb_id=1)], library="4K Movies")
 
-        assert self._names(sessions, user_id) == ["4K Movies"]
+        assert self._names(seeded_sessions, user_id) == ["4K Movies"]
 
-    def test_renaming_the_library_in_plex_updates_the_cached_name(self, sessions, user_id):
+    def test_renaming_the_library_in_plex_updates_the_cached_name(self, seeded_sessions, user_id):
         """The name is Plex's to change, and a stale one would mislabel every row from that library."""
         cache = WatchCache()
-        sync(cache, sessions, user_id, [watched("Dune", tmdb_id=1)], library="4K Movies")
+        sync(cache, seeded_sessions, user_id, [watched("Dune", tmdb_id=1)], library="4K Movies")
 
-        sync(cache, sessions, user_id, [watched("Dune", tmdb_id=1)], library="Movies (4K)")
+        sync(cache, seeded_sessions, user_id, [watched("Dune", tmdb_id=1)], library="Movies (4K)")
 
-        assert self._names(sessions, user_id) == ["Movies (4K)"]
+        assert self._names(seeded_sessions, user_id) == ["Movies (4K)"]
 
-    def test_a_sync_that_does_not_know_the_name_leaves_the_recorded_one_alone(self, sessions, user_id):
+    def test_a_sync_that_does_not_know_the_name_leaves_the_recorded_one_alone(self, seeded_sessions, user_id):
         """Writing "" unconditionally would let any caller without a name blank one already on record,
         and the page would lose the library line until the next sync put it back."""
         cache = WatchCache()
-        sync(cache, sessions, user_id, [watched("Dune", tmdb_id=1)], library="4K Movies")
+        sync(cache, seeded_sessions, user_id, [watched("Dune", tmdb_id=1)], library="4K Movies")
 
-        sync(cache, sessions, user_id, [watched("Dune", tmdb_id=1)])
+        sync(cache, seeded_sessions, user_id, [watched("Dune", tmdb_id=1)])
 
-        assert self._names(sessions, user_id) == ["4K Movies"]
+        assert self._names(seeded_sessions, user_id) == ["4K Movies"]
 
-    def test_a_row_cached_before_the_name_existed_gets_one_on_the_next_sync(self, sessions, user_id):
+    def test_a_row_cached_before_the_name_existed_gets_one_on_the_next_sync(self, seeded_sessions, user_id):
         """The upgrade path: 0087 backfills nothing, because the name lives on the PMS."""
         cache = WatchCache()
-        sync(cache, sessions, user_id, [watched("Dune", tmdb_id=1)])
-        assert self._names(sessions, user_id) == [""]
+        sync(cache, seeded_sessions, user_id, [watched("Dune", tmdb_id=1)])
+        assert self._names(seeded_sessions, user_id) == [""]
 
-        sync(cache, sessions, user_id, [watched("Dune", tmdb_id=1)], library="Movies")
+        sync(cache, seeded_sessions, user_id, [watched("Dune", tmdb_id=1)], library="Movies")
 
-        assert self._names(sessions, user_id) == ["Movies"]
+        assert self._names(seeded_sessions, user_id) == ["Movies"]
 
 
 class TestTheEpochNeverOverwritesARealDate:
@@ -528,21 +540,31 @@ class TestTheEpochNeverOverwritesARealDate:
     the cursor uses to decide what an incremental read covers.
     """
 
-    def test_a_failed_date_repair_does_not_reset_a_date_already_cached(self, sessions, user_id):
+    def test_a_failed_date_repair_does_not_reset_a_date_already_cached(self, seeded_sessions, user_id):
         cache = WatchCache()
         real = datetime.now(UTC) - timedelta(days=2)
-        sync(cache, sessions, user_id, [WatchedItem("Marked Series", MediaType.MOVIE, real, tmdb_id=7, rating_key=7)])
+        sync(
+            cache,
+            seeded_sessions,
+            user_id,
+            [WatchedItem("Marked Series", MediaType.MOVIE, real, tmdb_id=7, rating_key=7)],
+        )
 
         # The same title on a night the episode read failed: the reader can only offer the epoch.
         epoch = datetime(1970, 1, 1, tzinfo=UTC)
-        sync(cache, sessions, user_id, [WatchedItem("Marked Series", MediaType.MOVIE, epoch, tmdb_id=7, rating_key=7)])
+        sync(
+            cache,
+            seeded_sessions,
+            user_id,
+            [WatchedItem("Marked Series", MediaType.MOVIE, epoch, tmdb_id=7, rating_key=7)],
+        )
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             row = session.query(WatchedTitle).filter_by(user_id=user_id, rating_key=7).one()
             assert row.viewed_at.replace(tzinfo=UTC) != epoch, "a failed date repair reset a good date to 1970"
             assert abs((row.viewed_at.replace(tzinfo=UTC) - real).total_seconds()) < 1
 
-    def test_a_first_sighting_still_records_the_epoch(self, sessions, user_id):
+    def test_a_first_sighting_still_records_the_epoch(self, seeded_sessions, user_id):
         """The guard protects an EXISTING date; it must not refuse to store the only one there is.
 
         A show nothing can date is genuinely unknown, and the epoch is how the rest of the system
@@ -552,23 +574,36 @@ class TestTheEpochNeverOverwritesARealDate:
         epoch = datetime(1970, 1, 1, tzinfo=UTC)
         cache = WatchCache()
         sync(
-            cache, sessions, user_id, [WatchedItem("No Date Anywhere", MediaType.MOVIE, epoch, tmdb_id=8, rating_key=8)]
+            cache,
+            seeded_sessions,
+            user_id,
+            [WatchedItem("No Date Anywhere", MediaType.MOVIE, epoch, tmdb_id=8, rating_key=8)],
         )
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             row = session.query(WatchedTitle).filter_by(user_id=user_id, rating_key=8).one()
             assert row.viewed_at.replace(tzinfo=UTC) == epoch
 
-    def test_a_real_date_still_replaces_an_epoch(self, sessions, user_id):
+    def test_a_real_date_still_replaces_an_epoch(self, seeded_sessions, user_id):
         """The guard is one-way. Once the episode read succeeds, the row must take the real date."""
         epoch = datetime(1970, 1, 1, tzinfo=UTC)
         cache = WatchCache()
-        sync(cache, sessions, user_id, [WatchedItem("Marked Series", MediaType.MOVIE, epoch, tmdb_id=9, rating_key=9)])
+        sync(
+            cache,
+            seeded_sessions,
+            user_id,
+            [WatchedItem("Marked Series", MediaType.MOVIE, epoch, tmdb_id=9, rating_key=9)],
+        )
 
         real = datetime.now(UTC) - timedelta(hours=3)
-        sync(cache, sessions, user_id, [WatchedItem("Marked Series", MediaType.MOVIE, real, tmdb_id=9, rating_key=9)])
+        sync(
+            cache,
+            seeded_sessions,
+            user_id,
+            [WatchedItem("Marked Series", MediaType.MOVIE, real, tmdb_id=9, rating_key=9)],
+        )
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             row = session.query(WatchedTitle).filter_by(user_id=user_id, rating_key=9).one()
             assert abs((row.viewed_at.replace(tzinfo=UTC) - real).total_seconds()) < 1
 
@@ -581,18 +616,18 @@ class TestAKeylessRowIsNotChurnedEveryPass:
     No data was lost (the upsert immediately put them back), which is exactly why nothing noticed.
     """
 
-    def test_a_row_with_no_rating_key_survives_a_reconcile_intact(self, sessions, user_id):
+    def test_a_row_with_no_rating_key_survives_a_reconcile_intact(self, seeded_sessions, user_id):
         cache = WatchCache()
         items = [watched("Keyless", tmdb_id=42, rating_key=None), watched("Normal", tmdb_id=43)]
-        sync(cache, sessions, user_id, items, reconcile=True)
+        sync(cache, seeded_sessions, user_id, items, reconcile=True)
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             before = {r.title: r.id for r in session.query(WatchedTitle).filter_by(user_id=user_id)}
         assert set(before) == {"Keyless", "Normal"}
 
-        sync(cache, sessions, user_id, items, reconcile=True, on_server=server_with(42, 43))
+        sync(cache, seeded_sessions, user_id, items, reconcile=True, on_server=server_with(42, 43))
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             after = {r.title: r.id for r in session.query(WatchedTitle).filter_by(user_id=user_id)}
         assert after == before, "the keyless row was deleted and re-inserted rather than left alone"
 
@@ -636,10 +671,10 @@ class TestAMarkedWatchedShowGetsItsRealDate:
             )
             session.commit()
 
-    def test_the_count_rising_with_a_frozen_date_takes_the_episode_date(self, sessions, user_id):
+    def test_the_count_rising_with_a_frozen_date_takes_the_episode_date(self, seeded_sessions, user_id):
         cache = WatchCache()
         old = datetime.now(UTC) - timedelta(days=700)
-        self._sync(cache, sessions, user_id, [show("Marked", rating_key=5, viewed=1, leaf=8, watched_at=old)])
+        self._sync(cache, seeded_sessions, user_id, [show("Marked", rating_key=5, viewed=1, leaf=8, watched_at=old)])
 
         real = datetime.now(UTC) - timedelta(minutes=5)
         asked: list[set[int]] = []
@@ -649,24 +684,26 @@ class TestAMarkedWatchedShowGetsItsRealDate:
             return {5: real}
 
         # Plex now reports 8 of 8 — and the SAME stale date.
-        self._sync(cache, sessions, user_id, [show("Marked", rating_key=5, viewed=8, leaf=8, watched_at=old)], repair)
+        self._sync(
+            cache, seeded_sessions, user_id, [show("Marked", rating_key=5, viewed=8, leaf=8, watched_at=old)], repair
+        )
 
         assert asked == [{5}], f"the wrong shows were sent for dating: {asked}"
-        with sessions() as session:
+        with seeded_sessions() as session:
             row = session.query(WatchedTitle).filter_by(user_id=user_id, rating_key=5).one()
             assert abs((row.viewed_at.replace(tzinfo=UTC) - real).total_seconds()) < 1
 
-    def test_a_show_they_actually_PLAYED_is_left_alone(self, sessions, user_id):
+    def test_a_show_they_actually_PLAYED_is_left_alone(self, seeded_sessions, user_id):
         """Playing updates the show's own date, so Plex is already right and there is nothing to ask."""
         cache = WatchCache()
         old = datetime.now(UTC) - timedelta(days=700)
-        self._sync(cache, sessions, user_id, [show("Played", rating_key=6, viewed=1, leaf=8, watched_at=old)])
+        self._sync(cache, seeded_sessions, user_id, [show("Played", rating_key=6, viewed=1, leaf=8, watched_at=old)])
 
         asked: list[set[int]] = []
         moved = datetime.now(UTC) - timedelta(hours=2)
         self._sync(
             cache,
-            sessions,
+            seeded_sessions,
             user_id,
             [show("Played", rating_key=6, viewed=8, leaf=8, watched_at=moved)],
             lambda keys: asked.append(set(keys)) or {},
@@ -674,7 +711,7 @@ class TestAMarkedWatchedShowGetsItsRealDate:
 
         assert asked == [], "asked Plex to re-date a show whose date had already moved"
 
-    def test_a_FIRST_sighting_is_never_re_dated(self, sessions, user_id):
+    def test_a_FIRST_sighting_is_never_re_dated(self, seeded_sessions, user_id):
         """The guard that matters most, and the one whose absence would be worse than the bug.
 
         A show seen for the first time has no previous count to have risen from. Treating that as
@@ -688,38 +725,38 @@ class TestAMarkedWatchedShowGetsItsRealDate:
         long_ago = datetime.now(UTC) - timedelta(days=900)
         self._sync(
             cache,
-            sessions,
+            seeded_sessions,
             user_id,
             [show("Brand New", rating_key=7, viewed=40, leaf=40, watched_at=long_ago)],
             lambda keys: asked.append(set(keys)) or {},
         )
 
         assert asked == [], "a never-before-seen show was treated as newly marked"
-        with sessions() as session:
+        with seeded_sessions() as session:
             row = session.query(WatchedTitle).filter_by(user_id=user_id, rating_key=7).one()
             assert abs((row.viewed_at.replace(tzinfo=UTC) - long_ago).total_seconds()) < 1
 
-    def test_an_episode_date_OLDER_than_the_show_never_moves_it_backwards(self, sessions, user_id):
+    def test_an_episode_date_OLDER_than_the_show_never_moves_it_backwards(self, seeded_sessions, user_id):
         """A show can hold episodes watched years ago beside a recent play. The show's own date is
         right in that case, so the episode answer is only ever an improvement, never a replacement."""
         cache = WatchCache()
         recent = datetime.now(UTC) - timedelta(days=1)
-        self._sync(cache, sessions, user_id, [show("Mixed", rating_key=8, viewed=2, leaf=20, watched_at=recent)])
+        self._sync(cache, seeded_sessions, user_id, [show("Mixed", rating_key=8, viewed=2, leaf=20, watched_at=recent)])
 
         ancient = datetime.now(UTC) - timedelta(days=2000)
         self._sync(
             cache,
-            sessions,
+            seeded_sessions,
             user_id,
             [show("Mixed", rating_key=8, viewed=9, leaf=20, watched_at=recent)],
             lambda keys: {8: ancient},
         )
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             row = session.query(WatchedTitle).filter_by(user_id=user_id, rating_key=8).one()
             assert abs((row.viewed_at.replace(tzinfo=UTC) - recent).total_seconds()) < 1, "the date went backwards"
 
-    def test_the_repaired_date_SURVIVES_the_next_quiet_sync(self, sessions, user_id):
+    def test_the_repaired_date_SURVIVES_the_next_quiet_sync(self, seeded_sessions, user_id):
         """The one that makes the repair worth anything. Missing it, the fix lasted a single night.
 
         The repair only fires while the count is RISING, and `_upsert` then persists the new count.
@@ -730,46 +767,46 @@ class TestAMarkedWatchedShowGetsItsRealDate:
         cache = WatchCache()
         old = datetime.now(UTC) - timedelta(days=700)
         real = datetime.now(UTC) - timedelta(minutes=5)
-        self._sync(cache, sessions, user_id, [show("Marked", rating_key=11, viewed=1, leaf=8, watched_at=old)])
+        self._sync(cache, seeded_sessions, user_id, [show("Marked", rating_key=11, viewed=1, leaf=8, watched_at=old)])
         self._sync(
             cache,
-            sessions,
+            seeded_sessions,
             user_id,
             [show("Marked", rating_key=11, viewed=8, leaf=8, watched_at=old)],
             lambda keys: {11: real},
         )
         # A quiet night. Plex reports the same count and the same stale date, for ever.
-        self._sync(cache, sessions, user_id, [show("Marked", rating_key=11, viewed=8, leaf=8, watched_at=old)])
+        self._sync(cache, seeded_sessions, user_id, [show("Marked", rating_key=11, viewed=8, leaf=8, watched_at=old)])
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             row = session.query(WatchedTitle).filter_by(user_id=user_id, rating_key=11).one()
             assert abs((row.viewed_at.replace(tzinfo=UTC) - real).total_seconds()) < 1, (
                 "the stale show date overwrote the repaired one — the fix lasted exactly one sync"
             )
 
-    def test_un_marking_still_moves_the_date_back(self, sessions, user_id):
+    def test_un_marking_still_moves_the_date_back(self, seeded_sessions, user_id):
         """The guard above must not freeze a date for ever. A FALLING count is an un-mark, and the
         date should follow it rather than keeping a repair for something no longer watched."""
         cache = WatchCache()
         old = datetime.now(UTC) - timedelta(days=700)
         real = datetime.now(UTC) - timedelta(minutes=5)
-        self._sync(cache, sessions, user_id, [show("Marked", rating_key=12, viewed=1, leaf=8, watched_at=old)])
+        self._sync(cache, seeded_sessions, user_id, [show("Marked", rating_key=12, viewed=1, leaf=8, watched_at=old)])
         self._sync(
             cache,
-            sessions,
+            seeded_sessions,
             user_id,
             [show("Marked", rating_key=12, viewed=8, leaf=8, watched_at=old)],
             lambda keys: {12: real},
         )
-        self._sync(cache, sessions, user_id, [show("Marked", rating_key=12, viewed=2, leaf=8, watched_at=old)])
+        self._sync(cache, seeded_sessions, user_id, [show("Marked", rating_key=12, viewed=2, leaf=8, watched_at=old)])
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             row = session.query(WatchedTitle).filter_by(user_id=user_id, rating_key=12).one()
             assert abs((row.viewed_at.replace(tzinfo=UTC) - old).total_seconds()) < 1, (
                 "a falling count did not re-date — the guard froze the date instead of following the un-mark"
             )
 
-    def test_a_transferred_row_is_still_repaired(self, sessions, user_id):
+    def test_a_transferred_row_is_still_repaired(self, seeded_sessions, user_id):
         """The detector must compare Plex's clock, not the transfer's.
 
         A transferred row carries the ORIGINAL account's historical date in `source_viewed_at`, which
@@ -779,8 +816,10 @@ class TestAMarkedWatchedShowGetsItsRealDate:
         """
         cache = WatchCache()
         old = datetime.now(UTC) - timedelta(days=700)
-        self._sync(cache, sessions, user_id, [show("Transferred", rating_key=13, viewed=1, leaf=8, watched_at=old)])
-        with sessions() as session:
+        self._sync(
+            cache, seeded_sessions, user_id, [show("Transferred", rating_key=13, viewed=1, leaf=8, watched_at=old)]
+        )
+        with seeded_sessions() as session:
             row = session.query(WatchedTitle).filter_by(user_id=user_id, rating_key=13).one()
             row.source_viewed_at = datetime.now(UTC) - timedelta(days=1500)  # the true, much older date
             session.commit()
@@ -789,7 +828,7 @@ class TestAMarkedWatchedShowGetsItsRealDate:
         real = datetime.now(UTC) - timedelta(minutes=5)
         self._sync(
             cache,
-            sessions,
+            seeded_sessions,
             user_id,
             [show("Transferred", rating_key=13, viewed=8, leaf=8, watched_at=old)],
             lambda keys: asked.append(set(keys)) or {13: real},
@@ -797,17 +836,19 @@ class TestAMarkedWatchedShowGetsItsRealDate:
 
         assert asked == [{13}], "a transferred row was never offered for repair"
 
-    def test_a_failed_date_read_costs_the_date_and_nothing_else(self, sessions, user_id):
+    def test_a_failed_date_read_costs_the_date_and_nothing_else(self, seeded_sessions, user_id):
         cache = WatchCache()
         old = datetime.now(UTC) - timedelta(days=700)
-        self._sync(cache, sessions, user_id, [show("Marked", rating_key=9, viewed=1, leaf=8, watched_at=old)])
+        self._sync(cache, seeded_sessions, user_id, [show("Marked", rating_key=9, viewed=1, leaf=8, watched_at=old)])
 
         def boom(_keys):
             raise RuntimeError("plex.tv would not mint a token")
 
-        self._sync(cache, sessions, user_id, [show("Marked", rating_key=9, viewed=8, leaf=8, watched_at=old)], boom)
+        self._sync(
+            cache, seeded_sessions, user_id, [show("Marked", rating_key=9, viewed=8, leaf=8, watched_at=old)], boom
+        )
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             row = session.query(WatchedTitle).filter_by(user_id=user_id, rating_key=9).one()
             assert row.viewed_leaf_count == 8, "a failed date read lost the count too"
             assert abs((row.viewed_at.replace(tzinfo=UTC) - old).total_seconds()) < 1
@@ -842,24 +883,28 @@ class TestAFutureDateIsNeverKept:
             row = session.query(WatchedTitle).filter_by(user_id=user_id, rating_key=rating_key).one()
             return row.viewed_at.replace(tzinfo=UTC)
 
-    def test_an_unchanged_show_takes_its_real_date_over_a_cached_future_one(self, sessions, user_id):
+    def test_an_unchanged_show_takes_its_real_date_over_a_cached_future_one(self, seeded_sessions, user_id):
         cache = WatchCache()
-        self._sync(cache, sessions, user_id, [show("Ahead", rating_key=5, viewed=8, leaf=8, watched_at=self._FUTURE)])
+        self._sync(
+            cache, seeded_sessions, user_id, [show("Ahead", rating_key=5, viewed=8, leaf=8, watched_at=self._FUTURE)]
+        )
 
         real = datetime.now(UTC) - timedelta(days=3)
-        self._sync(cache, sessions, user_id, [show("Ahead", rating_key=5, viewed=8, leaf=8, watched_at=real)])
+        self._sync(cache, seeded_sessions, user_id, [show("Ahead", rating_key=5, viewed=8, leaf=8, watched_at=real)])
 
-        assert abs((self._viewed_at(sessions, user_id, 5) - real).total_seconds()) < 1
+        assert abs((self._viewed_at(seeded_sessions, user_id, 5) - real).total_seconds()) < 1
 
-    def test_the_epoch_replaces_a_cached_future_date(self, sessions, user_id):
+    def test_the_epoch_replaces_a_cached_future_date(self, seeded_sessions, user_id):
         """Unknown is the honest answer once nothing can date it, and it weighs zero as a seed."""
         cache = WatchCache()
-        self._sync(cache, sessions, user_id, [show("Ahead", rating_key=6, viewed=8, leaf=8, watched_at=self._FUTURE)])
+        self._sync(
+            cache, seeded_sessions, user_id, [show("Ahead", rating_key=6, viewed=8, leaf=8, watched_at=self._FUTURE)]
+        )
 
         epoch = datetime(1970, 1, 1, tzinfo=UTC)
-        self._sync(cache, sessions, user_id, [show("Ahead", rating_key=6, viewed=8, leaf=8, watched_at=epoch)])
+        self._sync(cache, seeded_sessions, user_id, [show("Ahead", rating_key=6, viewed=8, leaf=8, watched_at=epoch)])
 
-        assert self._viewed_at(sessions, user_id, 6) == epoch
+        assert self._viewed_at(seeded_sessions, user_id, 6) == epoch
 
 
 class TestAShowWhoseWatchedEpisodesWereDeleted:
@@ -867,14 +912,14 @@ class TestAShowWhoseWatchedEpisodesWereDeleted:
     episodes and Plex's own date. The cache must keep it as exactly that: not re-date it, and hand it
     back with its real count of 0 and one watch, so the engine counts it as started."""
 
-    def test_it_is_cached_with_its_real_count_and_date_and_read_back_as_one_watch(self, sessions, user_id):
+    def test_it_is_cached_with_its_real_count_and_date_and_read_back_as_one_watch(self, seeded_sessions, user_id):
         cache = WatchCache()
         watched_at = datetime.now(UTC) - timedelta(days=700)
         asked: list[set[int]] = []
 
         def sync_show(viewed: int) -> None:
             item = replace(show("Removed", rating_key=8, viewed=viewed, leaf=30, watched_at=watched_at), watch_count=1)
-            with sessions() as session:
+            with seeded_sessions() as session:
                 cache.sync_section(
                     session,
                     profile(),
@@ -890,7 +935,7 @@ class TestAShowWhoseWatchedEpisodesWereDeleted:
         sync_show(5)  # five episodes watched
         sync_show(0)  # then those five deleted: Plex keeps the show's date, the count falls to 0
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             [item] = cache.watched_set(session, user_id)
         assert (item.viewed_leaf_count, item.leaf_count, item.watch_count) == (0, 30, 1)
         assert abs((item.watched_at - watched_at).total_seconds()) < 1, "a falling count must not re-date it"
@@ -912,60 +957,62 @@ class TestADeadLibraryKeepsWatchesOfTitlesGoneFromTheServer:
         with sessions() as session:
             return dropped, {row.title for row in session.query(WatchedTitle).all()}
 
-    def test_a_title_off_the_server_is_kept_and_one_with_a_live_copy_is_dropped(self, sessions, user_id):
+    def test_a_title_off_the_server_is_kept_and_one_with_a_live_copy_is_dropped(self, seeded_sessions, user_id):
         cache = WatchCache()
-        self._two_in_a_dead_library(cache, sessions, user_id)
+        self._two_in_a_dead_library(cache, seeded_sessions, user_id)
 
-        dropped, titles = self._sweep(cache, sessions, user_id, {MediaType.MOVIE: server_with(1, 2)})
+        dropped, titles = self._sweep(cache, seeded_sessions, user_id, {MediaType.MOVIE: server_with(1, 2)})
 
         assert dropped == 1
         assert titles == {"Heat", "Alien"}
 
-    def test_a_title_held_only_as_a_placeholder_is_kept(self, sessions, user_id):
+    def test_a_title_held_only_as_a_placeholder_is_kept(self, seeded_sessions, user_id):
         cache = WatchCache()
-        self._two_in_a_dead_library(cache, sessions, user_id)
+        self._two_in_a_dead_library(cache, seeded_sessions, user_id)
 
-        dropped, titles = self._sweep(cache, sessions, user_id, {MediaType.MOVIE: server_with(1, placeholders=(2,))})
+        dropped, titles = self._sweep(
+            cache, seeded_sessions, user_id, {MediaType.MOVIE: server_with(1, placeholders=(2,))}
+        )
 
         assert dropped == 0
         assert titles == {"Heat", "Dune", "Alien"}
 
-    def test_a_transferred_row_is_kept_and_a_plex_recorded_one_is_dropped(self, sessions, user_id):
+    def test_a_transferred_row_is_kept_and_a_plex_recorded_one_is_dropped(self, seeded_sessions, user_id):
         """Copied history has no Plex record, so the normal sync cannot read it back from the live copy."""
         from datetime import UTC, datetime
 
         cache = WatchCache()
-        self._two_in_a_dead_library(cache, sessions, user_id)
-        with sessions() as session:
+        self._two_in_a_dead_library(cache, seeded_sessions, user_id)
+        with seeded_sessions() as session:
             session.query(WatchedTitle).filter_by(title="Dune").one().source_viewed_at = datetime.now(UTC)
             session.commit()
 
-        dropped, titles = self._sweep(cache, sessions, user_id, {MediaType.MOVIE: server_with(1, 2, 3)})
+        dropped, titles = self._sweep(cache, seeded_sessions, user_id, {MediaType.MOVIE: server_with(1, 2, 3)})
 
         assert dropped == 1
         assert titles == {"Heat", "Dune"}
 
-    def test_when_the_server_could_not_be_read_nothing_is_dropped(self, sessions, user_id):
+    def test_when_the_server_could_not_be_read_nothing_is_dropped(self, seeded_sessions, user_id):
         cache = WatchCache()
-        self._two_in_a_dead_library(cache, sessions, user_id)
+        self._two_in_a_dead_library(cache, seeded_sessions, user_id)
 
-        dropped, titles = self._sweep(cache, sessions, user_id, {MediaType.MOVIE: None})
+        dropped, titles = self._sweep(cache, seeded_sessions, user_id, {MediaType.MOVIE: None})
 
         assert dropped == 0
         assert titles == {"Heat", "Dune", "Alien"}
 
-    def test_a_media_type_with_no_answer_is_could_not_tell(self, sessions, user_id):
+    def test_a_media_type_with_no_answer_is_could_not_tell(self, seeded_sessions, user_id):
         cache = WatchCache()
-        self._two_in_a_dead_library(cache, sessions, user_id)
+        self._two_in_a_dead_library(cache, seeded_sessions, user_id)
 
-        dropped, _titles = self._sweep(cache, sessions, user_id, {MediaType.SHOW: server_with(2, 3)})
+        dropped, _titles = self._sweep(cache, seeded_sessions, user_id, {MediaType.SHOW: server_with(2, 3)})
 
         assert dropped == 0
 
-    def test_a_show_is_judged_against_the_shows_not_the_films(self, sessions, user_id):
+    def test_a_show_is_judged_against_the_shows_not_the_films(self, seeded_sessions, user_id):
         cache = WatchCache()
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1)], section="1")
-        with sessions() as session:
+        sync(cache, seeded_sessions, user_id, [watched("Heat", tmdb_id=1)], section="1")
+        with seeded_sessions() as session:
             cache.sync_section(
                 session,
                 profile(),
@@ -977,31 +1024,31 @@ class TestADeadLibraryKeepsWatchesOfTitlesGoneFromTheServer:
             session.commit()
 
         dropped, titles = self._sweep(
-            cache, sessions, user_id, {MediaType.MOVIE: server_with(2), MediaType.SHOW: server_with(9)}
+            cache, seeded_sessions, user_id, {MediaType.MOVIE: server_with(2), MediaType.SHOW: server_with(9)}
         )
 
         assert dropped == 0
         assert titles == {"Heat", "Dune"}
 
-    def test_a_row_with_no_tmdb_id_is_dropped_with_its_library(self, sessions, user_id):
+    def test_a_row_with_no_tmdb_id_is_dropped_with_its_library(self, seeded_sessions, user_id):
         cache = WatchCache()
-        self._two_in_a_dead_library(cache, sessions, user_id)
-        with sessions() as session:
+        self._two_in_a_dead_library(cache, seeded_sessions, user_id)
+        with seeded_sessions() as session:
             session.query(WatchedTitle).filter_by(title="Dune").one().tmdb_id = None
             session.commit()
 
-        dropped, titles = self._sweep(cache, sessions, user_id, {MediaType.MOVIE: server_with(1)})
+        dropped, titles = self._sweep(cache, seeded_sessions, user_id, {MediaType.MOVIE: server_with(1)})
 
         assert dropped == 1
         assert titles == {"Heat", "Alien"}
 
-    def test_the_dead_librarys_sync_state_still_goes(self, sessions, user_id):
+    def test_the_dead_librarys_sync_state_still_goes(self, seeded_sessions, user_id):
         cache = WatchCache()
-        self._two_in_a_dead_library(cache, sessions, user_id)
+        self._two_in_a_dead_library(cache, seeded_sessions, user_id)
 
-        self._sweep(cache, sessions, user_id, {MediaType.MOVIE: server_with(1)})
+        self._sweep(cache, seeded_sessions, user_id, {MediaType.MOVIE: server_with(1)})
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             assert [state.section_key for state in session.query(WatchSyncState).all()] == ["1"]
 
 
@@ -1017,94 +1064,94 @@ class TestAWatchSurvivesTheTitleLeaving:
         with sessions() as session:
             return {row.title for row in session.query(WatchedTitle).all()}
 
-    def test_a_film_gone_from_the_server_keeps_its_watch(self, sessions, user_id):
+    def test_a_film_gone_from_the_server_keeps_its_watch(self, seeded_sessions, user_id):
         cache = WatchCache()
-        self._two_watched(cache, sessions, user_id)
+        self._two_watched(cache, seeded_sessions, user_id)
 
         sync(
             cache,
-            sessions,
+            seeded_sessions,
             user_id,
             [watched("Heat", tmdb_id=1)],
             reconcile=True,
             on_server=server_with(1),
         )
 
-        assert self._titles(sessions) == {"Heat", "Dune"}
+        assert self._titles(seeded_sessions) == {"Heat", "Dune"}
 
-    def test_a_title_there_only_as_a_placeholder_keeps_its_watch(self, sessions, user_id):
+    def test_a_title_there_only_as_a_placeholder_keeps_its_watch(self, seeded_sessions, user_id):
         """A title with no real copy, and a placeholder that is not this watch, is not on the server."""
         cache = WatchCache()
-        self._two_watched(cache, sessions, user_id)
+        self._two_watched(cache, seeded_sessions, user_id)
 
         sync(
             cache,
-            sessions,
+            seeded_sessions,
             user_id,
             [],
             reconcile=True,
             on_server=server_with(placeholders=(9999,)),
         )
 
-        assert self._titles(sessions) == {"Heat", "Dune"}
+        assert self._titles(seeded_sessions) == {"Heat", "Dune"}
 
-    def test_an_un_watched_title_still_on_the_server_is_dropped(self, sessions, user_id):
+    def test_an_un_watched_title_still_on_the_server_is_dropped(self, seeded_sessions, user_id):
         cache = WatchCache()
-        self._two_watched(cache, sessions, user_id)
+        self._two_watched(cache, seeded_sessions, user_id)
 
         sync(
             cache,
-            sessions,
+            seeded_sessions,
             user_id,
             [watched("Heat", tmdb_id=1)],
             reconcile=True,
             on_server=server_with(1, 2),
         )
 
-        assert self._titles(sessions) == {"Heat"}
+        assert self._titles(seeded_sessions) == {"Heat"}
 
-    def test_a_re_added_title_under_a_new_rating_key_drops_the_old_row(self, sessions, user_id):
+    def test_a_re_added_title_under_a_new_rating_key_drops_the_old_row(self, seeded_sessions, user_id):
         cache = WatchCache()
-        self._two_watched(cache, sessions, user_id)
+        self._two_watched(cache, seeded_sessions, user_id)
         re_added = watched("Dune", tmdb_id=2, rating_key=902)
 
         sync(
             cache,
-            sessions,
+            seeded_sessions,
             user_id,
             [watched("Heat", tmdb_id=1), re_added],
             reconcile=True,
             on_server=server_with(1, 2),
         )
 
-        with sessions() as session:
+        with seeded_sessions() as session:
             rows = session.query(WatchedTitle).filter(WatchedTitle.tmdb_id == 2).all()
         assert [row.rating_key for row in rows] == [902]
 
-    def test_a_trailer_play_cached_on_a_placeholder_only_title_is_dropped(self, sessions, user_id):
+    def test_a_trailer_play_cached_on_a_placeholder_only_title_is_dropped(self, seeded_sessions, user_id):
         """The read drops a play of a placeholder on purpose, so a cached row under a placeholder's own
         rating key is a trailer play and is not a watch to keep."""
         cache = WatchCache()
-        self._two_watched(cache, sessions, user_id)
+        self._two_watched(cache, seeded_sessions, user_id)
 
         sync(
             cache,
-            sessions,
+            seeded_sessions,
             user_id,
             [],
             reconcile=True,
             on_server=server_with(placeholders=(1,)),
         )
 
-        assert self._titles(sessions) == {"Dune"}
+        assert self._titles(seeded_sessions) == {"Dune"}
 
-    def test_a_server_that_deletes_watched_films_costs_one_read_a_sync(self, sessions, user_id):
+    def test_a_server_that_deletes_watched_films_costs_one_read_a_sync(self, seeded_sessions, user_id):
         """Rows the sync will keep are not deletions, so they must not trip the shrink guard into a
         second full read on every sync."""
         cache = WatchCache()
         sync(
             cache,
-            sessions,
+            seeded_sessions,
             user_id,
             [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2), watched("Alien", tmdb_id=3)],
         )
@@ -1113,7 +1160,7 @@ class TestAWatchSurvivesTheTitleLeaving:
         for _ in range(3):
             sync(
                 cache,
-                sessions,
+                seeded_sessions,
                 user_id,
                 [watched("Heat", tmdb_id=1)],
                 reconcile=True,
@@ -1122,47 +1169,47 @@ class TestAWatchSurvivesTheTitleLeaving:
             )
 
         assert len(reads) == 3
-        assert self._titles(sessions) == {"Heat", "Dune", "Alien"}
+        assert self._titles(seeded_sessions) == {"Heat", "Dune", "Alien"}
 
-    def test_a_row_with_no_tmdb_id_is_dropped_when_the_read_does_not_return_it(self, sessions, user_id):
+    def test_a_row_with_no_tmdb_id_is_dropped_when_the_read_does_not_return_it(self, seeded_sessions, user_id):
         cache = WatchCache()
-        self._two_watched(cache, sessions, user_id)
-        with sessions() as session:
+        self._two_watched(cache, seeded_sessions, user_id)
+        with seeded_sessions() as session:
             session.query(WatchedTitle).filter_by(title="Dune").one().tmdb_id = None
             session.commit()
 
         sync(
             cache,
-            sessions,
+            seeded_sessions,
             user_id,
             [watched("Heat", tmdb_id=1)],
             reconcile=True,
             on_server=server_with(),
         )
 
-        assert self._titles(sessions) == {"Heat"}
+        assert self._titles(seeded_sessions) == {"Heat"}
 
-    def test_an_unreadable_index_deletes_nothing(self, sessions, user_id):
+    def test_an_unreadable_index_deletes_nothing(self, seeded_sessions, user_id):
         cache = WatchCache()
-        self._two_watched(cache, sessions, user_id)
+        self._two_watched(cache, seeded_sessions, user_id)
 
-        sync(cache, sessions, user_id, [], reconcile=True, on_server=None)
+        sync(cache, seeded_sessions, user_id, [], reconcile=True, on_server=None)
 
-        assert self._titles(sessions) == {"Heat", "Dune"}
+        assert self._titles(seeded_sessions) == {"Heat", "Dune"}
 
-    def test_a_confirming_read_is_judged_by_what_it_would_delete(self, sessions, user_id):
+    def test_a_confirming_read_is_judged_by_what_it_would_delete(self, seeded_sessions, user_id):
         """Three of four cached watches un-watched while ten new ones arrived: the second read is
         LONGER than the cache, yet it agrees the three are gone. Judged by its length it was refused,
         which cost an extra read and logged a warning about a mass un-watch that never happened."""
         cache = WatchCache()
         cached = [watched(t, tmdb_id=i) for i, t in enumerate(["Heat", "Dune", "Alien", "Solaris"], start=1)]
-        sync(cache, sessions, user_id, cached)
+        sync(cache, seeded_sessions, user_id, cached)
         now_watched = [cached[3], *[watched(f"New{n}", tmdb_id=100 + n) for n in range(10)]]
         reads: list = []
         with captured_messages() as messages:
             sync(
                 cache,
-                sessions,
+                seeded_sessions,
                 user_id,
                 now_watched,
                 reconcile=True,
@@ -1172,7 +1219,7 @@ class TestAWatchSurvivesTheTitleLeaving:
 
         assert len(reads) <= 2
         assert not [m for m in messages if "keeping them" in m]
-        with sessions() as session:
+        with seeded_sessions() as session:
             titles = {r.title for r in session.query(WatchedTitle).all()}
         assert titles == {"Solaris", *[f"New{n}" for n in range(10)]}
 
@@ -1195,45 +1242,45 @@ class TestACopiedWatchHoldsOnlyWhileItIsTheCopys:
         with sessions() as session:
             return session.query(WatchedTitle).one_or_none()
 
-    def test_a_later_watch_replaces_the_copied_date(self, sessions, user_id):
+    def test_a_later_watch_replaces_the_copied_date(self, seeded_sessions, user_id):
         cache = WatchCache()
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=10)])
-        self._stamp(sessions)
+        sync(cache, seeded_sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=10)])
+        self._stamp(seeded_sessions)
 
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=1)])
+        sync(cache, seeded_sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=1)])
 
-        assert self._row(sessions).source_viewed_at is None
-        with sessions() as session:
+        assert self._row(seeded_sessions).source_viewed_at is None
+        with seeded_sessions() as session:
             (item,) = cache.watched_set(session, user_id)
         assert item.watched_at > datetime.now(UTC) - timedelta(days=2)
 
-    def test_the_copys_own_date_read_again_keeps_the_stamp(self, sessions, user_id):
+    def test_the_copys_own_date_read_again_keeps_the_stamp(self, seeded_sessions, user_id):
         cache = WatchCache()
         copy = watched("Heat", tmdb_id=1, days_ago=10)
-        sync(cache, sessions, user_id, [copy])
-        self._stamp(sessions)
+        sync(cache, seeded_sessions, user_id, [copy])
+        self._stamp(seeded_sessions)
 
-        sync(cache, sessions, user_id, [copy])
+        sync(cache, seeded_sessions, user_id, [copy])
 
-        assert self._row(sessions).source_viewed_at is not None
+        assert self._row(seeded_sessions).source_viewed_at is not None
 
-    def test_un_watching_a_scrobbled_copy_drops_it(self, sessions, user_id):
+    def test_un_watching_a_scrobbled_copy_drops_it(self, seeded_sessions, user_id):
         cache = WatchCache()
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2)])
-        with sessions() as session:
+        sync(cache, seeded_sessions, user_id, [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2)])
+        with seeded_sessions() as session:
             session.query(WatchedTitle).filter_by(title="Heat").one().source_viewed_at = self.TRUE_DATE
             session.commit()
 
-        sync(cache, sessions, user_id, [watched("Dune", tmdb_id=2)], reconcile=True, on_server=server_with(1, 2))
+        sync(cache, seeded_sessions, user_id, [watched("Dune", tmdb_id=2)], reconcile=True, on_server=server_with(1, 2))
 
-        assert self._row(sessions).title == "Dune"
+        assert self._row(seeded_sessions).title == "Dune"
 
-    def test_a_copy_plex_was_never_told_about_is_kept(self, sessions, user_id):
+    def test_a_copy_plex_was_never_told_about_is_kept(self, seeded_sessions, user_id):
         """Versions 1.2 to 1.7 could copy without scrobbling; such a row carries one date in both columns."""
         cache = WatchCache()
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1)])
-        self._stamp(sessions, viewed_at=self.TRUE_DATE)
+        sync(cache, seeded_sessions, user_id, [watched("Heat", tmdb_id=1)])
+        self._stamp(seeded_sessions, viewed_at=self.TRUE_DATE)
 
-        sync(cache, sessions, user_id, [], reconcile=True, on_server=server_with(1))
+        sync(cache, seeded_sessions, user_id, [], reconcile=True, on_server=server_with(1))
 
-        assert self._row(sessions).title == "Heat"
+        assert self._row(seeded_sessions).title == "Heat"

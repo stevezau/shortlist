@@ -29,10 +29,8 @@ from shortlist.engine.clients.search import (
 from shortlist.engine.curator import make_curator
 from shortlist.engine.curator.base import CuratorError
 from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, ProviderCallRefused, provider_call
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.poster_service import PosterStudio, _GoogleArtist, _OpenAIArtist
 from tests.conftest import make_profile
-from tests.db_helpers import disposing_engine
 
 
 class Denied(ProviderCallRefused):
@@ -72,14 +70,6 @@ def _denying_guard(error: Exception):
         yield
 
     return guard
-
-
-@pytest.fixture
-def sessions(tmp_path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        factory = make_session_factory(engine)
-        yield factory
 
 
 @pytest.mark.parametrize("provider", ["openai", "anthropic", "google"])
@@ -565,10 +555,10 @@ def test_denied_guard_prevents_the_image_call(artist, monkeypatch):
     fake_genai.Client.return_value.interactions.create.assert_not_called()
 
 
-def test_poster_cache_hit_does_not_invoke_the_guarded_artist_again(sessions):
+def test_poster_cache_hit_does_not_invoke_the_guarded_artist_again(seeded_sessions):
     ai = MagicMock()
     ai.render.return_value = b"IMAGE"
-    studio = PosterStudio(sessions, ai=ai)
+    studio = PosterStudio(seeded_sessions, ai=ai)
 
     assert studio.render(title="T", subtitle="", style="", engine="ai") == b"IMAGE"
     assert studio.render(title="T", subtitle="", style="", engine="ai") == b"IMAGE"
@@ -673,7 +663,7 @@ def test_context_builder_forwards_controls_and_uses_reviewed_native_endpoints():
     assert compatible_kwargs["model"] == "local-reviewed-model"
 
 
-def test_context_builder_forwards_controls_to_external_search_and_studio(sessions):
+def test_context_builder_forwards_controls_to_external_search_and_studio(seeded_sessions):
     from shortlist.server.services.context_builder import make_search_client
     from shortlist.server.services.poster_service import make_studio
 
@@ -684,7 +674,7 @@ def test_context_builder_forwards_controls_to_external_search_and_studio(session
 
     store = MagicMock()
     store.get.side_effect = lambda key: {"curator.provider": "openai", "curator.api_key": "sk-test"}.get(key, "")
-    studio = make_studio(store, sessions, provider_controls=controls)
+    studio = make_studio(store, seeded_sessions, provider_controls=controls)
     assert studio._ai is not None and studio._ai._provider_controls is controls
 
 
