@@ -252,7 +252,9 @@ export function LogsPanel() {
             <p className="text-xs text-muted-foreground">
               {!page.truncated
                 ? `${page.lines.length} ${page.lines.length === 1 ? "line" : "lines"}`
-                : `Showing the newest ${page.lines.length} of ${page.total_matched} matching lines`}
+                : context
+                  ? `Showing the newest ${LIMIT} of ${page.total_matched} warnings and errors, with the lines around them`
+                  : `Showing the newest ${page.lines.length} of ${page.total_matched} matching lines`}
               {page.file ? ` · ${page.file}` : ""} · everything down to DEBUG is
               recorded whatever level you pick. The download has the full history.
             </p>
