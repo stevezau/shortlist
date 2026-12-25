@@ -2,6 +2,7 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { Inbox, type LucideIcon, RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
 
@@ -76,10 +77,24 @@ export function QueryBoundary<T>({
   children,
 }: QueryBoundaryProps<T>) {
   if (query.isPending) return <>{skeleton}</>;
-  if (query.isError)
+  // A failed refetch keeps the data it had. Swapping the content for an error would unmount it, and
+  // with it anything half-typed.
+  if (query.data === undefined)
     return (
       <ErrorState error={query.error} onRetry={() => void query.refetch()} />
     );
-  if (isEmpty?.(query.data) && empty) return <>{empty}</>;
-  return <>{children(query.data)}</>;
+  return (
+    <>
+      {query.isError && (
+        <MutationAlert
+          error={query.error}
+          lead="Couldn’t refresh this, so it may be out of date."
+          fallback="Check the server log if it keeps failing."
+          onRetry={() => void query.refetch()}
+          className="mb-3"
+        />
+      )}
+      {isEmpty?.(query.data) && empty ? empty : children(query.data)}
+    </>
+  );
 }

@@ -117,7 +117,8 @@ function RequireApp() {
   const setup = useSetupState({ enabled: authenticated || !loginRequired });
 
   if (session.isPending) return <PageSkeleton />;
-  if (session.isError) {
+  // Only with nothing to show: a failed refetch keeps the session it had, and the app stays up.
+  if (session.data === undefined) {
     return (
       <div className="mx-auto mt-16 max-w-2xl px-4">
         <ErrorState
