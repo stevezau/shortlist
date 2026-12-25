@@ -967,12 +967,12 @@ class TestARestoreIsAppliedByTheRestartItAsksFor:
 
     @staticmethod
     def _set(client: TestClient, key: str, value) -> None:
+        """Written to the table, not through the store: the marker key is no setting, and the store refuses it."""
         with client.app.state.sessions() as session:
-            if value is None:
-                session.query(Setting).filter(Setting.key == key).delete()
-                session.commit()
-            else:
-                SettingsStore(session).set(key, value)
+            session.query(Setting).filter(Setting.key == key).delete()
+            if value is not None:
+                session.add(Setting(key=key, value={"v": value}))
+            session.commit()
 
     @staticmethod
     def _get(client: TestClient, key: str):

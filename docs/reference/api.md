@@ -23,6 +23,8 @@ Assistant connections use the separately authenticated MCP endpoint. See the
 
 Changes made with a browser session need the `x-shortlist-csrf: 1` header.
 
+A request body with a field the endpoint does not declare is refused with 422, so a misspelt `dry_run` never runs the real action. The season and theme editors' bodies and assistant client registration ignore extra fields.
+
 ## Sign-in and setup
 
 ```
@@ -66,8 +68,9 @@ POST   /api/users/set-enabled {enabled}
 - `requested_by_tag` (string, max 64, default "") is a Radarr/Sonarr tag a "Your requests" row credits to this person when it fits no row's tag pattern. "" clears it. A tag two people both claim credits neither, and so does one whose leading number is the Overseerr user ID of an account chosen for someone else.
 - A `prefs` key sent as `null` clears that preference. Omitted keys keep their stored value.
 - `DELETE` only works for someone plex.tv no longer lists (409 for anyone still on the share). It drops their picks and run history and hides them from the list. The users row and their saved share-filter snapshot stay, because uninstall restores from the snapshot.
-- `sync` pulls shared and Home users from plex.tv, plus the server owner, whom that list never returns.
-- `set-enabled` enables or disables every user at once.
+- `sync` pulls shared and Home users from plex.tv, plus the server owner, whom that list never returns. It answers `{added, updated, total, queued}`, and 502 with the reason when the read fails.
+- `set-enabled` enables or disables every user at once. It answers `{updated, cleaned, enabled, queued}`.
+- `queued` is true while the change is still waiting, because a run holds Plex or Plex could not be reached. For `sync` the counts are then zero. `PATCH` answers with the person plus `queued`.
 
 `manage_sharing` (default true) is separate from `enabled`. `enabled` decides whether someone gets a row.
 `manage_sharing` decides whether Shortlist may edit that account's Plex share filters. When it is false,
@@ -121,6 +124,8 @@ Per-person, per-row settings. `recent_count` (1-25) overrides how many recent wa
 
 `POST /api/watching-account/undo {snapshot_id, dry_run?}` returns the shape of `/transfer`. It restores the watching account exactly as the transfer found it, counts and positions included. A second undo of the same snapshot is refused. Undo mirrors too, so it removes anything watched on that account since the copy: dry-run it and read `removals_preview`. It takes its own snapshot, so an undo is itself undoable.
 
+While a run is changing Plex, both calls answer `503`. A real copy or undo answers `{detail, queued: true}`: it is queued and finishes on its own. A dry run answers `{detail}`: send it again later.
+
 ## Privacy status
 
 ```
@@ -150,7 +155,7 @@ DELETE        /api/collections/{id}?dry_run=true
 
 `dry_run` previews what an edit would do to Plex. It matters most on PATCH: narrowing a row's media or libraries deletes its collections in the libraries it no longer covers. The response carries the projected plan plus `preview_incomplete`, which separates "this edit removes nothing" from "the libraries couldn't be read, so it is unknown". POST rejects `dry_run` with 422.
 
-A top-level field the row body does not declare is refused with 422. Fields inside `poster` and `hub_anchor` are not checked this way. PATCH validates the merged row, so a refused combination can't be reached one field at a time.
+A field the row body does not declare is refused with 422, inside `poster` and `hub_anchor` too. PATCH validates the merged row, so a refused combination can't be reached one field at a time.
 
 ### Row fields
 

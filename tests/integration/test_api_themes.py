@@ -244,7 +244,7 @@ class TestPreview:
     def test_the_preview_cannot_be_tailored_to_a_person(self, client: TestClient, author: _Author):
         r = client.post("/api/themes/preview", json={"brief": "x", "person_id": 1})
 
-        assert r.status_code == 200 and "profile" not in author.calls[0]
+        assert r.status_code == 422 and author.calls == []
         assert "person_id" not in themes_api.PreviewIn.model_fields
 
     def test_a_refinement_keeps_the_stored_description_and_returns_it(self, client: TestClient, author: _Author):

@@ -28,7 +28,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from loguru import logger
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import LABEL_PREFIX, owner_labels
@@ -37,7 +37,7 @@ from shortlist.server.auth import API_TOKEN_KEY, API_TOKEN_PREFIX, require_owner
 from shortlist.server.db.models import Collection, RestrictionSnapshotRow, User, iso_utc
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.scheduler import next_run, rebuild_schedule
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs, log_reader
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.connection_choices import read_libraries, read_library_anchor_choices
@@ -389,7 +389,7 @@ async def owned_collections_audit(request: Request) -> dict:
     return await asyncio.get_running_loop().run_in_executor(None, read)
 
 
-class UninstallRequest(BaseModel):
+class UninstallRequest(StrictRequestModel):
     confirm: str = ""
     dry_run: bool = False  # preview: report what WOULD be restored/deleted (rule 8)
 
@@ -894,7 +894,7 @@ async def create_backup(request: Request) -> dict:
     return {"name": path.name, "size_bytes": path.stat().st_size}
 
 
-class RestoreRequest(BaseModel):
+class RestoreRequest(StrictRequestModel):
     name: str
 
 
@@ -1152,9 +1152,9 @@ async def jobs_catalog(request: Request) -> list[dict]:
         return out
 
 
-class RunJobRequest(BaseModel):
+class RunJobRequest(StrictRequestModel):
     kind: str
-    payload: dict = {}
+    payload: dict = Field(default_factory=dict)
     # Return as soon as the job is queued instead of waiting out the drain. The Jobs page sets this
     # and polls: `sync.history` on a large server takes minutes, and holding an HTTP request open
     # that long only ever ends in a proxy timeout — which reads to the operator as a failed job when

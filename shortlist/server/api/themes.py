@@ -13,7 +13,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from loguru import logger
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from shortlist.engine.curator import make_curator
@@ -21,7 +21,7 @@ from shortlist.engine.models import MediaType
 from shortlist.server.api.offload import off_loop, plex_reader, tmdb_or_503
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import Collection, Theme
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import theme_store
 from shortlist.server.services.context_builder import curator_kwargs
 from shortlist.server.services.library_index import library_index
@@ -76,7 +76,7 @@ class ThemeOut(PassthroughModel):
     topped_up_at: datetime | None = None
 
 
-class PreviewIn(BaseModel):
+class PreviewIn(StrictRequestModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     #: What the row is about. Required for a new theme; a refinement uses the stored theme's own and ignores this.

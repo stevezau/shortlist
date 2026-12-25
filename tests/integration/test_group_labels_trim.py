@@ -17,7 +17,7 @@ from loguru import logger
 from shortlist.engine import filter_flush, group_labels, pipeline
 from shortlist.engine.clients.plex_pms import SENTINEL_TITLE_PREFIX, PlexClient
 from shortlist.engine.clients.plextv import PlexTvClient
-from shortlist.engine.context import EngineContext
+from shortlist.engine.context import EngineContext, MemoryFlushDebt
 from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import FLUSH_GAP_S, EngineConfig, RunReport, UserProfile, UserType
 from shortlist.engine.pipeline import _exclude_first_rows, _trim_phase
@@ -39,7 +39,14 @@ class World:
     def __init__(self, state: FakePlexState, pms_url: str, clock: list[float], tmp_path):
         self.state, self.url, self.clock, self.tmp_path = state, pms_url, clock, tmp_path
 
-    def ctx(self, *, dry_run: bool = False, flush: bool = True, verified: tuple[int, ...] = ()) -> EngineContext:
+    def ctx(
+        self,
+        *,
+        dry_run: bool = False,
+        flush: bool = True,
+        verified: tuple[int, ...] = (),
+        debt: MemoryFlushDebt | None = None,
+    ) -> EngineContext:
         plex = PlexClient(self.url, self.state.owner_token)
         ctx = EngineContext(
             config=EngineConfig(
@@ -54,6 +61,7 @@ class World:
             history_source=MagicMock(),
             curator=MagicMock(),
             snapshots=FileSnapshotStore(self.tmp_path / "snapshots"),
+            flush_debt=debt or MemoryFlushDebt(),
         )
         ctx.known_slugs = dict(NAMES)
         ctx.group_codes = dict(CODES)
@@ -534,6 +542,96 @@ class TestFlush:
 
         assert world.foreign_rows_visible_to(201) == set()
         assert world.foreign_rows_visible_to(202) == set(), "this write came inside the gap and needs the flush"
+
+
+class _Died(BaseException):
+    """The process going away: nothing in the engine may catch it."""
+
+
+def _die(*_args, **_kwargs):
+    raise _Died
+
+
+class TestAFlushOwedOutlivesItsPass:
+    def _unflushed_pass(self, world: World) -> MemoryFlushDebt:
+        """A privacy sync that writes every filter and dies in the wait before its flush."""
+        for account_id in CODES:
+            world.state.users[account_id].filters.update({"filterMovies": "", "filterTelevision": ""})
+        debt = MemoryFlushDebt()
+        ctx = world.ctx(debt=debt)
+        ctx.config.group_labels = False
+        ctx.group_codes = {}
+        ctx.sleep = _die
+        with pytest.raises(_Died):
+            engine_run(ctx, [])
+        assert world.foreign_rows_visible_to(202) | world.foreign_rows_visible_to(203), "writes the PMS never applied"
+        return debt
+
+    def _next_pass(self, world: World, debt: MemoryFlushDebt, *, dry_run: bool = False) -> EngineContext:
+        ctx = world.ctx(debt=debt, dry_run=dry_run)
+        ctx.config.group_labels = False
+        ctx.group_codes = {}
+        return ctx
+
+    def test_the_next_pass_makes_the_server_apply_it_though_it_writes_nothing_of_its_own(self, world):
+        debt = self._unflushed_pass(world)
+
+        report = engine_run(self._next_pass(world, debt), [])
+
+        assert report.ok
+        assert report.filter_writes == {}
+        assert report.filter_flushed
+        assert not debt.owed()
+        for account_id in CODES:
+            assert world.foreign_rows_visible_to(account_id) == set()
+
+    def test_the_next_pass_promotes_nothing_while_the_owed_flush_cannot_be_made(self, world, monkeypatch):
+        debt = self._unflushed_pass(world)
+        ctx = self._next_pass(world, debt)
+        monkeypatch.setattr(ctx.plextv, "update_user_filters", MagicMock(side_effect=RuntimeError("plex.tv 503")))
+
+        report = engine_run(ctx, [])
+
+        assert "share-filter writes could not be flushed to the server" in report.promotion_blockers
+        assert debt.owed()
+
+    def test_a_dry_run_leaves_the_flush_owed(self, world):
+        debt = self._unflushed_pass(world)
+        before = {a: world.state.users[a].unpushed_filters for a in CODES}
+
+        engine_run(self._next_pass(world, debt, dry_run=True), [])
+
+        assert debt.owed()
+        assert {a: world.state.users[a].unpushed_filters for a in CODES} == before
+
+
+class TestATrimThatNeverReachedItsCheck:
+    def test_the_verification_is_gone_before_the_write_so_the_next_merge_puts_the_labels_back(self, world):
+        verified = {201: CODES[201]}
+        ctx = world.ctx()
+        ctx.group_verified = dict(verified)
+        ctx.forget_group_verification = lambda account_id: verified.pop(account_id, None)
+        ctx.sleep = _die
+
+        with pytest.raises(_Died):
+            _run_step(world, ctx, [world.profile(201)], _report())
+
+        assert "Shortlist_mike" not in world.filter_of(201), "the trim was written"
+        assert verified == {}
+        after = world.ctx()
+        after.group_verified = verified
+        engine_run(after, [])
+        assert "Shortlist_mike" in world.filter_of(201)
+
+    def test_a_clean_check_records_the_verification_again(self, world):
+        ctx, report = world.ctx(verified=(201,)), _report()
+        forgotten: list[int] = []
+        ctx.forget_group_verification = forgotten.append
+
+        _run_step(world, ctx, [world.profile(201)], report)
+
+        assert forgotten == [201]
+        assert report.group_verifications == {201: CODES[201]}
 
 
 class TestPrivacySyncNeverTrims:

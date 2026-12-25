@@ -76,7 +76,6 @@ class UserOut(PassthroughModel):
     last_run_at: str | None
     picks_watched_30d: int | None
     last_pick_watched_at: str | None
-    preview_titles: list[str]
     unhidden_rows: int
     departed: bool
 
@@ -120,7 +119,6 @@ def user_dict(
     last_run_at,
     picks_watched_30d: int | None,
     last_pick_watched_at,
-    preview_titles: list[str] | None = None,
     unhidden_rows: int = 0,
 ) -> dict:
     """One person, as the Users list and the user-detail page render them.
@@ -131,7 +129,6 @@ def user_dict(
         last_run_at: When the most recent run that included them finished, or None.
         picks_watched_30d: Distinct picked titles they watched in the last 30 days, or None with no picks yet.
         last_pick_watched_at: When they last watched any pick, all time, or None.
-        preview_titles: A few of their most recent pick titles, for the dashboard card.
         unhidden_rows: How many of OTHER people's rows the last run measured this account as able to
             see. Non-zero only for an account Plex refuses a hide-list for; 0 both when there is
             nothing to see and when no run has measured yet, because the UI must not render an
@@ -171,8 +168,6 @@ def user_dict(
         "last_run_at": iso_utc(last_run_at),
         "picks_watched_30d": picks_watched_30d,
         "last_pick_watched_at": iso_utc(last_pick_watched_at),
-        # A few of their most recent pick titles, for a real preview strip on the dashboard card.
-        "preview_titles": preview_titles or [],
         "unhidden_rows": unhidden_rows,
         # Plex no longer lists this account. Distinct from `enabled=False`, which the owner also sets
         # by hand — without the difference the list cannot explain why somebody is switched off, nor

@@ -9,7 +9,7 @@ import { EmptyState, QueryBoundary } from "@/components/query-boundary";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api, apiErrorMessage } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { encode, hasHome, hasLibrary } from "@/lib/placement";
 import {
@@ -22,7 +22,7 @@ import {
 } from "@/lib/queries";
 import type { Collection, TransferResult } from "@/lib/types";
 import { useRetireOwnerNotices } from "@/lib/use-retire-owner-notices";
-import { useUndoSnapshot } from "@/lib/use-undo-snapshot";
+import { type UndoFailure, useUndoSnapshot } from "@/lib/use-undo-snapshot";
 import { personName } from "@/lib/user-names";
 
 /** Rows that put ONE COLLECTION PER PERSON on a library's Recommended shelf — the only kind that
@@ -278,6 +278,20 @@ export function WatchingAccountPage() {
 
       {chose === "transfer" && <TransferSteps />}
     </div>
+  );
+}
+
+function UndoOutcome({ failure }: { failure: UndoFailure }) {
+  if (failure.queued)
+    return (
+      <p role="status" className="text-xs">
+        Queued. Plex is busy, so the undo finishes on its own.
+      </p>
+    );
+  return (
+    <p role="alert" className="text-xs text-destructive-text">
+      Couldn&rsquo;t undo it. {failure.reason}
+    </p>
   );
 }
 
@@ -652,6 +666,15 @@ export function TransferSteps() {
           </p>
         </div>
 
+        {snapshots.isError && (
+          <MutationAlert
+            error={snapshots.error}
+            lead="Couldn’t load the copies you can undo."
+            fallback="Check the server log if it keeps failing."
+            onRetry={() => void snapshots.refetch()}
+          />
+        )}
+
         {/* Hidden only when the success panel's OWN inline undo has taken over — which needs a
             snapshot to exist. A converged re-run, the very thing this page tells you to do ("Run it
             again — it only writes what's still missing"), writes nothing, takes no snapshot and
@@ -685,11 +708,7 @@ export function TransferSteps() {
                         : "Can't be undone: a library wasn't readable when that copy ran, so the saved state is incomplete."}
                     </span>
                   </div>
-                  {undo.failure?.id === snapshot.id && (
-                    <p role="alert" className="text-xs text-destructive-text">
-                      Couldn&rsquo;t undo it. {undo.failure.reason}
-                    </p>
-                  )}
+                  {undo.failure?.id === snapshot.id && <UndoOutcome failure={undo.failure} />}
                   {undo.preview?.id === snapshot.id && (
                     <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
                       {/* Undo is a mirror in the other direction, so it REMOVES anything watched on
@@ -918,24 +937,24 @@ export function TransferSteps() {
                   </span>
                 </div>
               )}
-            {undo.failure?.id === transfer.data.snapshot_id && (
-              <p role="alert" className="text-xs text-destructive-text">
-                {/* Rendered here BECAUSE the snapshot list is hidden while this panel is up. A
-                    refusal comes back as a 200, so `undo.isError` is false for it — a partial or
-                    refused restore used to show nothing while the line above still claimed the
-                    account matched. */}
-                Couldn&rsquo;t undo it. {undo.failure.reason}
-              </p>
-            )}
+            {/* Rendered here BECAUSE the snapshot list is hidden while this panel is up. A refusal comes back
+                as a 200, so `undo.isError` is false for it. */}
+            {undo.failure?.id === transfer.data.snapshot_id && <UndoOutcome failure={undo.failure} />}
           </div>
         )}
 
-        {transfer.isError && (
-          <p role="alert" className="text-sm text-destructive-text">
-            Couldn&rsquo;t copy the watch history.{" "}
-            {apiErrorMessage(transfer.error, "Try again.")}
-          </p>
-        )}
+        {transfer.isError &&
+          (transfer.error instanceof ApiError && transfer.error.queued ? (
+            <p role="status" className="text-sm">
+              Queued. Plex is busy, so the copy finishes on its own.
+            </p>
+          ) : (
+            <MutationAlert
+              error={transfer.error}
+              lead={transfer.variables.dry_run ? "Couldn’t preview the copy." : "Couldn’t copy the watch history."}
+              fallback="Try again."
+            />
+          ))}
       </Step>
     </div>
   );

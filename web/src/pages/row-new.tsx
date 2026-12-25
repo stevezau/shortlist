@@ -143,7 +143,7 @@ function WhoGetsIt({
                 {visible.map((user) => (
                   <li key={user.id} className="flex min-w-0 items-center justify-between gap-3 py-2">
                     <span className="flex min-w-0 items-center gap-2 text-sm">
-                      <UserAvatar name={user.username} size="sm" />
+                      <UserAvatar name={personName(user)} size="sm" />
                       <span className="min-w-0 break-words">{personName(user)}</span>
                       {(!user.enabled || user.prefs?.paused) && (
                         <span className="shrink-0 text-xs text-muted-foreground">

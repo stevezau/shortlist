@@ -111,13 +111,13 @@ function JobLine({
  * The gap this closes: automatic jobs — the cleanup when you disable someone, the hide when you
  * pause them, the reconcile when you change a row — had NO enqueue-time feedback at all. You did a thing, and nothing visibly happened until you thought to open the Jobs page.
  */
-/** `align` is which EDGE of the panel is pinned to the button — the same convention as
- *  {@link NotificationBell}. In the w-60 sidebar a w-80 panel pinned right runs off the left of the
- *  screen and its labels are cut in half, so the rail passes "left" to open it rightward into
- *  <main>; the mobile header, where the button sits at the right edge, passes "right". */
 export function ActivityIndicator({
   align = "left",
 }: {
+  /** Which EDGE of the panel is pinned to the button — the same convention as {@link NotificationBell}.
+   *  In the w-60 sidebar a w-80 panel pinned right runs off the left of the screen and its labels are
+   *  cut in half, so the rail passes "left" to open it rightward into <main>; the mobile header, where
+   *  the button sits at the right edge, passes "right". */
   align?: "left" | "right";
 }) {
   const query = useJobActivity();

@@ -80,8 +80,7 @@ function providerHint(values: Record<string, string>): string | undefined {
   const backend = values["llm_web.search_provider"] || "native";
   const provider = values["curator.provider"] || "none";
   // If the SELECTED provider is one this backend can't use, that is the only thing worth saying —
-  // and it has to be said in text: a disabled button carries `pointer-events-none`, so its tooltip
-  // is unreachable by both mouse and keyboard.
+  // and it has to be said in text: its tooltip shows on hover only, never to a keyboard or a touch screen.
   const blocked = providerOptionsFor(values).find(
     (o) => o.value === provider && o.disabled,
   );
