@@ -141,7 +141,7 @@ export type WebPromptPreviewInput = Schemas["WebPromptPreviewIn"] & {
 /** The system prompt AI web search would send, the built-in wording, and whether instructions apply. */
 export type WebPromptPreview = { wide?: boolean } & Schemas["WebPromptPreviewOut"];
 /** A season a row can follow (GET /api/seasons): a built-in, or one of the owner's own (#137). */
-export type Season = Schemas["SeasonOut"];
+export type Season = Schemas["SeasonOut"] & { today: string };
 /** Where a seasonal row is today. */
 export type SeasonStatus = Schemas["SeasonStatusOut"];
 /** A ready-made season not added yet (GET /api/seasons/presets). */
@@ -355,6 +355,8 @@ export type RunUserResult = {
   diff: RunDiff;
   breakdown: RunLibraryBreakdown[];
   cost: RunUserCost | null;
+  // Named here until the generated schema carries it.
+  shareable_error: string | null;
 } & Schemas["RunUserOut"];
 
 /** One SHARED row's slice of GET /api/runs/{id}.
@@ -364,6 +366,8 @@ export type RunUserResult = {
 export type RunSharedRowResult = {
   diff: RunDiff;
   breakdown: RunLibraryBreakdown[];
+  // Named here until the generated schema carries it.
+  shareable_error: string | null;
 } & Schemas["RunSharedRowOut"];
 
 /** GET /api/runs/{id} — the run, its per-user results, and every shared row it built. */

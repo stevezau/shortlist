@@ -806,6 +806,7 @@ describe("RunDetailPage — grouped by library", () => {
           rows_considered: { picked: "due" },
           status: "ok",
           error: null,
+          shareable_error: null,
           reason: null,
           duration_ms: 1000,
           llm_tokens: 0,

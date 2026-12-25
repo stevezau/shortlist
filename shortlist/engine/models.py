@@ -573,6 +573,8 @@ class PosterSpec:
     title: str = ""  # generate mode: the headline text
     subtitle: str = ""  # generate mode: secondary text
     style: str = ""  # generate mode: art-style guidance
+    #: The text was filled from something that is one person's own, which no placeholder left in it can show.
+    personal: bool = False
 
 
 @dataclass(frozen=True)

@@ -644,7 +644,7 @@ async def run_now(state, kind: str, payload: dict | None = None, *, background: 
     Returns:
         The job's row. Its `error` is already redacted.
     """
-    job_id = enqueue(state.sessions, kind, payload)
+    job_id = await asyncio.to_thread(enqueue, state.sessions, kind, payload)
     reason = f"{kind} was asked for"
     if background:
         drain_in_background(state, reason)

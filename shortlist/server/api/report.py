@@ -24,6 +24,7 @@ denominator then describe the same set of picks, which is the only way the rate 
 
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -64,7 +65,7 @@ async def trigger_sync(request: Request) -> dict:
     from shortlist.server.services.jobs import drain_in_background, enqueue
 
     state = request.app.state
-    job_id = enqueue(state.sessions, "sync.history")
+    job_id = await asyncio.to_thread(enqueue, state.sessions, "sync.history")
     # NOT awaited: `drain_now` waits for the job, and this one reads watch history for every user. The job shows
     # as running in the activity popover as soon as this returns.
     drain_in_background(state, "watch sync requested from the dashboard")
@@ -150,7 +151,7 @@ async def deleted_rows(request: Request) -> list[dict]:
 
 
 @router.delete("/deleted-rows", response_model=ClearedDeletedRowsOut)
-async def clear_deleted_rows(
+def clear_deleted_rows(
     request: Request,
     slug: str | None = None,
     # Defaulted only so the handler can be called without FastAPI; over HTTP the dependency always fills it.
@@ -166,6 +167,7 @@ async def clear_deleted_rows(
     # The audit event splits the count as pick_rows and shared_watches. The eligible set is recomputed here, not
     # trusted from the request.
     with request.app.state.sessions() as session:
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # what is eligible must not change before the delete
         eligible = _orphaned_slugs(session)
         targets = (eligible & {slug}) if slug is not None else eligible
         if not targets:
@@ -187,10 +189,8 @@ async def clear_deleted_rows(
             .all()
         ):
             per_slug[slug_] = per_slug.get(slug_, 0) + n
-        # The `NOT EXISTS` is a backstop for the gap between this DELETE and `_orphaned_slugs` above.
-        # pysqlite opens the write transaction here, so the eligibility read was an autocommit snapshot.
-        # `row_editing.unique_slug` no longer hands a new row a slug these picks still name, but a delete of a
-        # live row's picks must not rest on a rule in another module.
+        # `row_editing.unique_slug` never hands a new row a slug these picks still name, but a delete of a live
+        # row's picks must not rest on a rule in another module.
         live_slug = select(Collection.id).where(Collection.slug == PickRow.collection_slug)
         deleted = (
             session.query(PickRow)

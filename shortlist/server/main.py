@@ -48,6 +48,7 @@ from shortlist.server.api import (
 from shortlist.server.api import settings as settings_api
 from shortlist.server.base_path import BasePathMiddleware, base_path_from_env, render_shell
 from shortlist.server.body_limit import BodyLimitMiddleware
+from shortlist.server.coded_error import CodedError, coded_error_response
 from shortlist.server.db.models import Job, Run
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.scheduler import build_scheduler
@@ -615,6 +616,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
         return JSONResponse({"detail": str(exc)}, status_code=409)
 
     app.add_exception_handler(UnreadableSecret, unreadable_secret)
+    app.add_exception_handler(CodedError, coded_error_response)
 
     # Added last so it runs first, before routing.
     app_base_path = base_path_from_env()

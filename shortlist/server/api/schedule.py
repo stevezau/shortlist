@@ -14,7 +14,8 @@ from fastapi import APIRouter, Depends, Request
 
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import Collection
-from shortlist.server.scheduler import DEFAULT_CRONS, effective_cron, next_run, row_job_id
+from shortlist.server.schedule_defaults import DEFAULT_CRONS
+from shortlist.server.scheduler import effective_cron, next_run, row_job_id
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services.jobs import CATALOG
 from shortlist.server.settings_store import SettingsStore
@@ -36,7 +37,7 @@ class ScheduleJobOut(PassthroughModel):
     cron: str  # the cron it ACTUALLY runs on, defaults resolved; "" = not scheduled
     using_default: bool  # the cron came from the built-in default, not from something the owner set
     # The built-in cron this job falls back to when nothing is stored — the SPA has no copy of
-    # `scheduler.DEFAULT_CRONS` and must not grow one, so "put this schedule back on its built-in
+    # `schedule_defaults.DEFAULT_CRONS` and must not grow one, so "put this schedule back on its built-in
     # time" is only offerable if the server says what that time is. Send `null` for `setting` in
     # `PUT /api/settings` to go back to it.
     default_cron: str

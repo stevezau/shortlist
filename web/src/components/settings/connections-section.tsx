@@ -14,7 +14,6 @@ import { NotificationsSection, WebhookAlertsSwitch } from "@/components/settings
 import { useWebhookAlerts } from "@/components/settings/webhook-alerts";
 import { api } from "@/lib/api";
 import { plural, settingBool, settingString } from "@/lib/format";
-import { plainTestMessage } from "@/lib/plain-test-error";
 import { CURATOR_PROVIDERS, findProvider } from "@/lib/providers";
 import { latestRunChain } from "@/lib/dashboard-status";
 import { useRuns } from "@/lib/queries";
@@ -194,7 +193,7 @@ function NativeSearchTest() {
         <span>Runs one real search, which your AI provider bills.</span>
       </div>
       {test.data ? (
-        <TestResult result={{ ...test.data, message: plainTestMessage(test.data, "AI web search") }} />
+        <TestResult result={test.data} />
       ) : null}
       {test.isError ? <TestResult error={test.error} /> : null}
     </div>
