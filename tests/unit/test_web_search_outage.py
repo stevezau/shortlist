@@ -13,6 +13,7 @@ from tests.unit.test_candidates import _DictCache, _NonNativeCurator, seed, web_
 class _Searx:
     name = "searxng"
     results_per_query = 10
+    cache_identity = "searxng"
 
     def __init__(self, pages):
         self.pages = pages  # query substring -> (results, dead engines)

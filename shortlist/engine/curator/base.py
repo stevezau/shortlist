@@ -57,6 +57,13 @@ class ThreadLocalTokenCounts:
         self.last_output_tokens = output
 
 
+class CuratorError(RuntimeError):
+    """A call to the AI provider failed: it did not answer, or it refused the request.
+
+    Carries the SDK exception's class name only, never its message, which can hold the API key.
+    """
+
+
 class Curator(Protocol):
     name: str
     # True when this provider can search the web itself (a native web-search tool) and so implements
@@ -85,7 +92,10 @@ class Curator(Protocol):
     def complete(self, system: str, user: str, *, max_tokens: int | None = None) -> str:
         """Plain text completion — no tools, no schema. Powers the external-search ``llm_web`` path,
         where the app has already done the web search and just needs the model to pick titles from the
-        results. Degrades to an empty string on a provider error (the source's own guard is the backstop).
+        results. An empty string is a model that answered with nothing.
+
+        Raises:
+            CuratorError: the provider call failed.
 
         ``max_tokens`` caps the reply; None keeps the provider's own default. A caller that wants a long
         answer (a themed row names ~60 titles) must ask, or a reply is cut off mid-object.
@@ -102,7 +112,15 @@ class Curator(Protocol):
         taste: TastePrompt | None = None,
     ) -> list[dict]:
         """Up to ``k`` ``{title, year, media}`` found with the provider's own web search. Only called when
-        ``supports_native_web_search``; degrades to an empty list on a provider error."""
+        ``supports_native_web_search``. An empty list is a reply that named no titles.
+
+        Raises:
+            CuratorError: the provider call failed.
+        """
+        ...
+
+    def ping(self) -> str:
+        """The model's reply to a one-word prompt, to prove the provider answers. Raises the SDK's own error."""
         ...
 
     def list_models(self) -> list[str]:

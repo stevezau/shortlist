@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 
 from shortlist.engine.candidates import GatherStats, gather_candidates
+from shortlist.engine.curator.base import build_web_prompt
 from shortlist.engine.taste import TastePrompt
 from tests.unit.candidates_support import (
     DictCache,
@@ -133,7 +134,7 @@ def test_the_native_path_gets_the_taste_and_ignores_favourites(mock_tmdb):
     assert curator.kwargs == {"guidance": None, "taste": TASTE}
 
 
-def test_the_native_path_passes_no_taste_kwarg_when_there_is_none(mock_tmdb):
+def test_the_native_path_passes_an_empty_taste_when_there_is_none(mock_tmdb):
     curator = NativeCurator()
     gather_candidates(
         quiet_tmdb(mock_tmdb),
@@ -143,7 +144,7 @@ def test_the_native_path_passes_no_taste_kwarg_when_there_is_none(mock_tmdb):
         profile=SimpleNamespace(history=[]),
         web_search_mode="native",
     )
-    assert "taste" not in curator.kwargs
+    assert curator.kwargs["taste"] is None
 
 
 def test_a_recent_taste_reaches_the_pick_prompt_without_the_wide_guide(mock_tmdb):
@@ -155,7 +156,7 @@ def test_a_recent_taste_reaches_the_pick_prompt_without_the_wide_guide(mock_tmdb
     assert "viewing history" not in curator.last_system
 
 
-def test_the_native_path_is_not_handed_a_recent_taste(mock_tmdb):
+def test_a_recent_taste_leaves_the_native_prompt_as_it_was(mock_tmdb):
     curator = NativeCurator()
     gather_candidates(
         quiet_tmdb(mock_tmdb),
@@ -166,4 +167,6 @@ def test_the_native_path_is_not_handed_a_recent_taste(mock_tmdb):
         web_search_mode="native",
         taste=RECENT,
     )
-    assert "taste" not in curator.kwargs
+    profile = SimpleNamespace(history=[])
+    handed = curator.kwargs["taste"]
+    assert build_web_prompt(profile, [], 5, taste=handed) == build_web_prompt(profile, [], 5)

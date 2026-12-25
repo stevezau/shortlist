@@ -1207,7 +1207,7 @@ def _stamp_disposition(
 
     * a per-source ``disposition`` tally: ``{kept, already_watched, not_in_your_libraries,
       excluded_genre, hidden_by_their_restrictions, lost_ranking_cutoff}`` counts, and
-    * a ``fate``/``fate_reason`` on each already-recorded per-seed return, keyed by tmdb_id, and
+    * a ``fate`` on each already-recorded per-seed return, keyed by tmdb_id, and
     * the numbers that DECIDED that fate — the title's year, its rating, and the release-date weight
       applied to it. Without them the trace could say a title lost the cut but never why, so "it
       picked a 2003 film over a 2024 one" had no answer on the page built to answer it.
@@ -1554,7 +1554,7 @@ def _rank_pool(
     # the one signal whose cost scales with the pool. Bounded here to `candidates_pre_rank`
     # rather than the raw gather. It re-orders `ranked` and never changes its membership.
     if ctx.config.cast > 0:
-        candidates_mod.enrich_cast_affinity(ranked, ctx.tmdb, seeds)
+        candidates_mod.enrich_cast_affinity(ranked, ctx.tmdb)
         ranked = ranking.cut_per_media_type(
             ranked,
             kinds,
@@ -1654,6 +1654,9 @@ def _record_gather(
     report.llm_output_tokens += stats.output_tokens
     report.exa_searches += stats.exa_searches
     report.exa_cache_hits += stats.exa_cache_hits
+    report.failed_sources |= {s["source"] for s in stats.trace.get("sources", []) if s["status"] == "failed"}
+    if "ai_error" in stats.trace.get("web", {}):
+        report.failed_sources.add("llm_web")  # the search's own titles went out, so the source itself reads ok
     traced = {"pool": pool_label or "", **stats.trace} if stats.trace else None
     if traced is not None:
         report.trace.setdefault("gathers", []).append(traced)
@@ -2898,7 +2901,7 @@ class RowPolicy:
                         if season is None:
                             # The season's list could not be read tonight. Failing the pool keeps the row as
                             # it is, exactly like a row whose every source is down; its siblings still build.
-                            raise RuntimeError(_unreadable_season(self.ctx, spec))
+                            raise candidates_mod.NoWorkingSource(_unreadable_season(self.ctx, spec))
                     self.gathers[gather_key] = _gather_pool(
                         self.ctx,
                         self.seeds_for(spec),
@@ -2921,11 +2924,16 @@ class RowPolicy:
                         older_seeds=mix.older_seeds,
                         older_count=self.effective_older_count(spec) if taste is not None and taste.wide else 0,
                     )
-            except Exception as e:
+            except candidates_mod.NoWorkingSource as e:
                 self.pool_failures[gather_key] = describe_error(e)
+                self.report.failed_sources |= e.sources
                 logger.warning(
                     "{}: row '{}' has no working candidate source ({})", self.user.username, spec.slug, redact(str(e))
                 )
+                return None
+            except Exception as e:
+                self.pool_failures[gather_key] = describe_error(e)
+                self._log_row_failure(spec, e)
                 return None
             shared = gathered = self.gathers[gather_key]
             # A rewatch row is built from what they finished, so it needs no source.
@@ -2953,8 +2961,7 @@ class RowPolicy:
                     # Nothing recorded the gather's cost, so the next row ranking it must.
                     shared.paid = False
                 self.pool_failures[key] = describe_error(e)
-                # The sources answered: this is a fault in ranking, so it keeps its traceback.
-                logger.exception("{}: row '{}' could not be built ({})", self.user.username, spec.slug, redact(str(e)))
+                self._log_row_failure(spec, e)
                 return None
             # Once per pool computation (this cache miss) — the gather's AI cost belongs to this user.
             # Label the pool by its media + sources, and by its seed count when this person's rows
@@ -3002,6 +3009,10 @@ class RowPolicy:
         if entry is not None and spec.slug not in entry["rows"]:
             entry["rows"].append(spec.slug)
         return self.pool_cache[key]
+
+    def _log_row_failure(self, spec: RowSpec, error: Exception) -> None:
+        """A fault that is not a source being down, so it keeps its traceback. Call from an ``except`` block."""
+        logger.exception("{}: row '{}' could not be built ({})", self.user.username, spec.slug, redact(str(error)))
 
     def _hold_for_setup(self, spec: RowSpec, gather_key: tuple, gathered: _Gathered) -> None:
         """Leave this row as it is, and put the gather that names its unusable sources on the run."""

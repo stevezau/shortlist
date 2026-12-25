@@ -1583,7 +1583,7 @@ class TestTheTraceVerdictCoversEveryRowSharingASearch:
         search is an AI web search: it is the source that can name films for someone who has only watched a show."""
         watched = make_watched("The Wire", days_ago=1, rating_key=999, media_type=MediaType.SHOW, tmdb_id=900)
         ids = [10, 11, 12, 15, 16]
-        ctx.curator = MagicMock(supports_native_web_search=False)
+        ctx.curator = MagicMock(supports_native_web_search=False, last_tokens=0, last_output_tokens=0)
         ctx.curator.complete.return_value = json.dumps([{"title": f"T{i}", "media": "movie"} for i in ids])
         ctx.search = _FakeSearch([make_result("Best films")])
         ctx.config.web_search_provider = "exa"

@@ -187,6 +187,7 @@ def accumulate(
             # so they travel together, or the rating floors depend on who was processed first.
             if not existing.vote_count:
                 existing.rating, existing.vote_count = c.rating, c.vote_count
+            existing.year = existing.year or c.year
             # A title several people wanted may have arrived from a poster-less source for one of
             # them and a TMDB list for another — keep whichever copy actually has the artwork.
             existing.poster_path = existing.poster_path or c.poster_path

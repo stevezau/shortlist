@@ -173,7 +173,7 @@ def author_theme(
         ThemeAuthorError: no AI provider, or the model's answer was empty or unusable.
     """
     medias = (media,) if isinstance(media, MediaType) else tuple(media)
-    if getattr(curator, "name", "") == "none" or getattr(curator, "can_complete", True) is False:
+    if not curator.can_complete:
         raise ThemeAuthorError("Writing a theme needs an AI provider. Add one in Settings, then try again.")
     system = (guidance.strip() or BUILD_SYSTEM_GUIDANCE.strip()) + " " + BUILD_SYSTEM_MECHANICS
     brief = brief.strip()[:BRIEF_MAX]
@@ -188,7 +188,7 @@ def author_theme(
         raise ThemeAuthorError(
             "The AI provider didn't respond. Check the provider in Settings and try again."
         ) from None
-    tokens = int(getattr(curator, "last_tokens", 0) or 0)
+    tokens = curator.last_tokens
     if not (raw or "").strip():
         raise ThemeAuthorError("The AI did not answer. Try again in a moment.", tokens=tokens, answered=tokens > 0)
     # The call is spent from here on, so every failure carries its cost back to the caller.
