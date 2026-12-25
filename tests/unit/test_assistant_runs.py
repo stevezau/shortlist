@@ -137,7 +137,7 @@ def _authorized_run(run_env, *, approved=False, owner_managed=False):
     if approved:
         capabilities.remove("history.providers")
     with run_env.sessions() as session:
-        session.add(Server(id=1, machine_id="test", url="http://test.invalid", token_enc="test", owner_account_id=42))
+        session.add(Server(id=1, machine_id="test", url="http://test.invalid", owner_account_id=42))
         session.add(
             AssistantGrant(
                 id="grant-run",
@@ -323,6 +323,24 @@ def test_disabling_assistant_access_stops_queued_runs_before_execution(run_env, 
         assert "assistant_handoff_at" not in run.stats
         if stage == "dispatch":
             assert run.status == "aborted"
+
+
+@pytest.mark.parametrize(("ended", "expected"), [("error", "partially_applied"), ("aborted", "cancelled")])
+def test_an_operation_keeps_how_its_run_ended_once_history_is_cleared(run_env, ended, expected):
+    from shortlist.server.db.models import Run
+    from shortlist.server.services.run_persistence import delete_runs
+
+    principal, service, receipt = _authorized_run(run_env)
+    with run_env.sessions() as session:
+        session.get(Run, receipt["result"]["run_id"]).status = ended
+        session.commit()
+        delete_runs(session, None)
+        session.commit()
+
+    view = service.get_operation(principal, receipt["operation_id"])
+
+    assert (view["status"], view["run_record"]) == (expected, "removed")
+    assert "_run_status" not in view["result"]
 
 
 @pytest.mark.parametrize(("call_status", "expected"), [(None, "completed"), ("external_started", "outcome_unknown")])

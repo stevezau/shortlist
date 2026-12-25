@@ -8,6 +8,7 @@ import { OverTimeFields } from "@/components/rows/over-time-fields";
 import type * as ApiModule from "@/lib/api";
 import { blankInput } from "@/lib/collections";
 import type { Collection, CollectionInput } from "@/lib/types";
+import { fullCollection } from "@/test/collection-builders";
 
 const api = vi.hoisted(() => ({ listCollections: vi.fn() }));
 
@@ -17,7 +18,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 });
 
 function row(slug: string, patch: Partial<Collection> = {}): Collection {
-  return { id: 1, slug, name: `Row ${slug}`, build: "per_person", ...patch } as unknown as Collection;
+  return fullCollection({ slug, name: `Row ${slug}`, ...patch });
 }
 
 const changes = vi.fn();

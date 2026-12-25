@@ -781,7 +781,7 @@ class TestRestoreAfterUnpause:
         )
         ctx = SimpleNamespace(plex=plex, config=config, write_lock=None, delivered_seasons={}, previous_recipes={})
 
-        def fake_engine_run(_ctx, users):
+        def fake_engine_run(_ctx, users, **_):
             merged.append(users)
             # Shaped like the REAL return. `pipeline.run` never raises on a privacy failure — it
             # reports one on the returned report — and this stub used to raise, which is the same
@@ -855,7 +855,7 @@ class TestRestoreAfterUnpause:
         merged: list = []
         self._add_user(app_sessions)
         state = self._state(app_sessions, promoted=promoted, merged=merged)
-        self._engine_run(lambda ctx, users: _report(promotion_blockers=["dave (plex account 300): plex.tv 503"]))
+        self._engine_run(lambda ctx, users, **_: _report(promotion_blockers=["dave (plex account 300): plex.tv 503"]))
 
         with pytest.raises(RuntimeError, match="dave"):
             jobs._HANDLERS["user.restore"](state, {"slug": "sarah"})
@@ -873,7 +873,7 @@ class TestRestoreAfterUnpause:
         seen: list[bool] = []
         state = self._state(app_sessions, promoted=[], merged=[])
 
-        def fake_run(ctx, users):
+        def fake_run(ctx, users, **_):
             seen.append(ctx.config.manage_shelf_order)
             return _report()
 
@@ -888,7 +888,7 @@ class TestRestoreAfterUnpause:
         the only place the owner is told an account's own Plex restriction applies again."""
         state = self._state(app_sessions, promoted=[], merged=[])
         self._engine_run(
-            lambda ctx, users: _report(
+            lambda ctx, users, **_: _report(
                 restrictions_restored={201: "sarah"},
                 unreadable_filters={
                     3: {"username": "mike", "found": "their Plex restriction uses the label 'Kids & Family'"}
@@ -919,7 +919,7 @@ class TestRestoreAfterUnpause:
         self._add_user(app_sessions)
         state = self._state(app_sessions, promoted=[], merged=[])
 
-        def fake_run(ctx, users):
+        def fake_run(ctx, users, **_):
             seen.append(ctx.config.manage_shelf_order)
             return _report()
 
@@ -934,7 +934,7 @@ class TestRestoreAfterUnpause:
         named blocker — the account the owner actually has to go and fix."""
         state = self._state(app_sessions, promoted=[], merged=[])
         self._engine_run(
-            lambda ctx, users: _report(
+            lambda ctx, users, **_: _report(
                 error="could not verify filters: RuntimeError",
                 promotion_blockers=["kid (plex account 500): plex.tv 422"],
             )
@@ -951,7 +951,7 @@ class TestRestoreAfterUnpause:
         job `done` — "Share filters merged for every account" — and retired an owed HIDE from the
         durable queue. Nothing retried it, and the Jobs page said it had worked."""
         state = self._state(app_sessions, promoted=[], merged=[])
-        self._engine_run(lambda ctx, users: _report(error=PLEXTV_DOWN))
+        self._engine_run(lambda ctx, users, **_: _report(error=PLEXTV_DOWN))
 
         with pytest.raises(RuntimeError, match=re.escape("plex.tv 503")):
             jobs._HANDLERS["privacy.sync"](state, {"reason": "someone left a shared row"})
@@ -1237,7 +1237,7 @@ class TestSafeMode:
         monkeypatch.setattr(
             pipeline_mod,
             "run",
-            lambda ctx, users: _report(),
+            lambda ctx, users, **_: _report(),
         )
 
         result = jobs._HANDLERS["user.restore"](self._state(app_sessions, self._ctx(wrote=wrote)), {"slug": "sarah"})
@@ -2051,7 +2051,7 @@ class TestScheduledRowVisibility:
             plex=plex, config=config, write_lock=None, delivered_seasons=delivered_seasons or {}, previous_recipes={}
         )
 
-        def fake_engine_run(_ctx, users):
+        def fake_engine_run(_ctx, users, **_):
             calls.append(("merge", users))
             return _report(error=PLEXTV_DOWN if merge_fails else None)
 
@@ -2611,7 +2611,7 @@ class TestAPrivacySyncSaysWhenItWasQuiet:
         report = RunReport(started_at=datetime.now(UTC))
         for name, value in report_fields.items():
             setattr(report, name, value)
-        monkeypatch.setattr(pipeline, "run", lambda ctx, users: report)
+        monkeypatch.setattr(pipeline, "run", lambda ctx, users, **_: report)
         ctx = SimpleNamespace(config=SimpleNamespace(dry_run=False, manage_shelf_order=True))
         state = SimpleNamespace(run_service=SimpleNamespace(build_context=lambda dry_run: ctx), sessions=app_sessions)
         return jobs._privacy_sync(state, payload)
@@ -2765,7 +2765,7 @@ class TestRunlessPrivacyPassesAuditFilterWrites:
         import shortlist.engine.pipeline as pipeline_mod
         from shortlist.server.db.models import Collection, User
 
-        def fake_engine_run(ctx, users):
+        def fake_engine_run(ctx, users, **_):
             report = RunReport(started_at=datetime.now(UTC), dry_run=ctx.config.dry_run)
             report.filter_writes = filter_writes
             report.swept_rows = swept_rows or {}
@@ -2816,6 +2816,28 @@ class TestRunlessPrivacyPassesAuditFilterWrites:
             },
             "job": kind,
         }
+
+    @pytest.mark.parametrize("kind", list(KINDS))
+    def test_a_sweep_is_audited_when_the_pass_then_raises(self, app_sessions, monkeypatch, kind):
+        """The row is gone from Plex and the retry's sweep finds nothing, so this is the only chance to record it."""
+        import shortlist.engine.pipeline as pipeline_mod
+
+        state = self._state(app_sessions, monkeypatch, filter_writes={})
+
+        def sweep_then_fail(ctx, users, *, report):
+            report.dry_run = ctx.config.dry_run
+            report.swept_rows = {"mike": ["Picked for mike"]}
+            raise ConnectionError("plex went away")
+
+        monkeypatch.setattr(pipeline_mod, "run", sweep_then_fail)
+
+        with pytest.raises(ConnectionError):
+            jobs._HANDLERS[kind](state, self.KINDS[kind])
+
+        with app_sessions() as session:
+            [event] = session.query(Event).filter_by(scope="run.sweep")
+            assert event.message["job"] == kind
+            assert "Picked for mike" in str(event.message)
 
     @pytest.mark.parametrize("kind", list(KINDS))
     def test_each_filter_write_is_audited_with_its_diff(self, app_sessions, monkeypatch, kind):
@@ -2954,7 +2976,7 @@ class TestRunlessPrivacyPassesAuditTheirDemotions:
         )
         stub = pipeline_mod.run
 
-        def engine_run_that_demoted(ctx, users):
+        def engine_run_that_demoted(ctx, users, **_):
             report = stub(ctx, users)
             report.converge_demotions = [dict(entry) for entry in demoted]
             report.converged = sorted(entry["label"] for entry in demoted)

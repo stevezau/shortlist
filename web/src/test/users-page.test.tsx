@@ -1,7 +1,6 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import type { QueryClient } from "@tanstack/react-query";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
@@ -9,6 +8,8 @@ import { ApiError } from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
 import type { AccountPrivacy, Collection, PrivacyStatus, RowSources, User, UserPatch } from "@/lib/types";
 import { UsersPage } from "@/pages/users";
+import { fullCollection } from "@/test/collection-builders";
+import { renderWithProviders, testClient } from "@/test/render-app";
 import { makeUser } from "@/test/user-fixtures";
 
 const { toastSuccess, toastError, toastDismiss } = vi.hoisted(() => ({
@@ -133,15 +134,7 @@ function privacy(accounts: { user_id: number; state: AccountPrivacy["state"]; mi
 }
 
 function row(id: number, patch: Partial<Collection> = {}): Collection {
-  return {
-    id,
-    slug: `row-${id}`,
-    name: `Row ${id}`,
-    enabled: true,
-    audience: "everyone",
-    audience_user_ids: [],
-    ...patch,
-  } as Collection;
+  return fullCollection({ id, slug: `row-${id}`, name: `Row ${id}`, ...patch });
 }
 
 // Every mock starts each test from here, so no test runs on what an earlier one left behind.
@@ -164,16 +157,7 @@ beforeEach(() => {
 });
 
 function renderPage(client?: QueryClient) {
-  client ??= new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <UsersPage />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  return renderWithProviders(<UsersPage />, { client });
 }
 
 describe("UsersPage", () => {
@@ -645,9 +629,7 @@ describe("UsersPage — request status in the Person cell", () => {
     // configured, so the dash names those rather than an Overseerr that was never connected.
     getUsers.mockResolvedValue([SARAH]);
     getRequestRowSources.mockRejectedValue(new ApiError(502, "Bad gateway"));
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
+    const client = testClient();
     client.setQueryData(
       queryKeys.requestRowSources("", null),
       sources([{ user_id: SARAH.id, linked: false, ready: 0 }], {

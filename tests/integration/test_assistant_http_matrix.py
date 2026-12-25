@@ -70,7 +70,7 @@ def _owner_client(
     app = app_for(tmp_path)
     with TestClient(app, base_url="http://localhost") as client:
         with app.state.sessions() as session:
-            session.add(Server(machine_id="http-matrix", url="http://plex.invalid", token_enc="x", owner_account_id=42))
+            session.add(Server(machine_id="http-matrix", url="http://plex.invalid", owner_account_id=42))
             session.commit()
         client.cookies.set(SESSION_COOKIE, session_serializer(app.state.session_secret).dumps({"account_id": 42}))
         client.headers[CSRF_HEADER] = "1"

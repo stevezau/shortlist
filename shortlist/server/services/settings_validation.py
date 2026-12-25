@@ -393,8 +393,6 @@ def _known_sources(value: object) -> str | None:
     return f"unknown source(s) {unknown}; valid: {sorted(KNOWN_SOURCES)}" if unknown else None
 
 
-# Values the UI already constrains — but the API accepted anything, so a bad value from any other
-# client reached the engine (`row.size: "abc"` crashed every run and 500'd two endpoints).
 def _notify_events(value: object) -> str | None:
     from shortlist.server.services.notify import EVENTS
 
@@ -445,7 +443,9 @@ _TEXT_KEYS = (
     "tautulli.url",
 )
 
-# Every key in KNOWN_KEYS has an entry here (a test holds it to that). A later entry replaces an earlier one.
+# Values the UI already constrains are checked here too: any other client can send anything, and a bad value
+# reaches the engine. Every key in KNOWN_KEYS has an entry (a test holds it to that). A later entry replaces
+# an earlier one.
 VALIDATORS = {
     **dict.fromkeys(SECRET_KEYS, _is_text),
     **dict.fromkeys(_TEXT_KEYS, _is_text),

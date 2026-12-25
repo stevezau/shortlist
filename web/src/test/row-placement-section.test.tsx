@@ -40,14 +40,8 @@ function renderSection(settings: Settings = {}) {
 describe("RowPlacementSection", () => {
   beforeEach(() => {
     putSettings.mockClear();
-    getLibraries.mockResolvedValue([
-      { key: "2", title: "TV Shows", type: "show" },
-    ]);
-    getLibraryCollections.mockResolvedValue([
-      { title: "New Series (Unwatched)", on_shelf: true },
-      { title: "Trending", on_shelf: true },
-      { title: "Archive 2019", on_shelf: false },
-    ]);
+    getLibraries.mockClear();
+    getLibraryCollections.mockClear();
   });
 
   it("saves only the master switch — placement itself lives on the row", async () => {
@@ -72,8 +66,10 @@ describe("RowPlacementSection", () => {
     renderSection();
     await screen.findByText("Row placement");
 
-    expect(screen.queryByLabelText("Place Shortlist rows")).toBeNull();
     expect(screen.queryByText("TV Shows")).toBeNull();
+    // Per-library controls could not be drawn without one of these reads.
+    expect(getLibraries).not.toHaveBeenCalled();
+    expect(getLibraryCollections).not.toHaveBeenCalled();
   });
 
   it("points at the row editor for where a row actually goes", async () => {

@@ -1411,7 +1411,6 @@ describe("describeKindChange", () => {
         }).lines;
         expect(lines).toContain("Stops taking turns between their last 5 watches.");
         expect(lines).toContain("Matches picks to their last 30 watches (the global default).");
-        expect(lines).not.toHaveLength(0);
       });
 
       it("describes values a switch puts back, in both directions", () => {

@@ -70,6 +70,9 @@ describe("OwnerNote", () => {
   it("leads with the notice, not with the reassurance", async () => {
     // Ordering is the point of this component. An earlier version opened with "your Home screen
     // shows only your own row" — true, but it buried the one thing an owner needs to know.
+    // Load-bearing and easy to lose in an edit: Plex splits `promotedToOwnHome` from
+    // `promotedToSharedHome`, so nobody else's row reaches the owner's Home. The docs stated the
+    // opposite for a while — this pins the true claim to a test.
     renderIn(<OwnerNote />);
 
     const heading = await screen.findByText(/you.ll see every person.s row/i);
@@ -78,17 +81,6 @@ describe("OwnerNote", () => {
       heading.compareDocumentPosition(reassurance) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-  });
-
-  it("still says the owner's own Home is safe", async () => {
-    // Load-bearing and easy to lose in an edit: Plex splits `promotedToOwnHome` from
-    // `promotedToSharedHome`, so nobody else's row reaches the owner's Home. The docs stated the
-    // opposite for a while — this pins the true claim to a test.
-    renderIn(<OwnerNote />);
-
-    expect(
-      await screen.findByText(/Not your Home screen/i),
-    ).toBeInTheDocument();
   });
 
   it("names the recommended fix, and does not promise Shortlist creates the Plex account", async () => {

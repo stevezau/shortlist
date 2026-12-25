@@ -106,7 +106,7 @@ from shortlist.server.services.row_mutations import (
 )
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.services.theme_author import PREVIEW_MAX_DETAILS, ThemeAuthorError
-from shortlist.server.services.theme_store import PAUSED, spec_from_row
+from shortlist.server.services.theme_store import PAUSED, THEMES_REMEMBERED, spec_from_row
 from shortlist.server.services.year_range import refuse_reversed_years
 from shortlist.server.settings_store import SettingsStore
 
@@ -1210,9 +1210,6 @@ class RegenerateRequest(StrictRequestModel):
     user_id: int
 
 
-_HISTORY_SHOWN = 6
-
-
 def _ai_row(session, collection_id: int) -> Collection:
     """The row, or 404 when it is not an AI row: only those have a theme to rotate."""
     collection = _require_collection(session, collection_id)
@@ -1234,7 +1231,7 @@ def _theme_ref(row, themes: dict[int, Theme]) -> dict:
 def _shown_history(session, collection_id: int, user_ids: list[int]) -> dict[int, list]:
     """Each person's newest history entries of every state, newest first: all the rotation view shows.
 
-    One query, cut in SQL: history grows by a row per person per theme period and is never pruned.
+    One query, cut in SQL: history grows by a row per person per theme period.
     """
     newest_first = (ThemeHistory.started_at.desc(), ThemeHistory.id.desc())
     ranked = (
@@ -1250,7 +1247,7 @@ def _shown_history(session, collection_id: int, user_ids: list[int]) -> dict[int
     query = (
         select(ThemeHistory)
         .join(ranked, ranked.c.id == ThemeHistory.id)
-        .where(ranked.c.age <= _HISTORY_SHOWN)
+        .where(ranked.c.age <= THEMES_REMEMBERED)
         .order_by(*newest_first)
     )
     by_person: dict[int, list] = {}
@@ -1479,8 +1476,14 @@ async def get_poster_image(collection_id: int, request: Request) -> Response:
             if stored is not None:
                 return Response(stored[0], media_type=stored[1])
         elif mode in ("text", "ai", "generate"):
-            cached = poster_service.load_preview(
-                session, mode, cfg.get("title") or "", cfg.get("subtitle") or "", cfg.get("style") or ""
+            # Off the event loop: a personal AI poster's text is drawn onto its artwork here.
+            cached = await run_in_threadpool(
+                poster_service.load_preview,
+                session,
+                mode,
+                cfg.get("title") or "",
+                cfg.get("subtitle") or "",
+                cfg.get("style") or "",
             )
             if cached is not None:
                 return Response(cached, media_type="image/png")
