@@ -813,12 +813,13 @@ class TestUserSync:
 
         calls: list = []
 
-        async def spy(state, added):
-            calls.append(added)
+        async def spy(state, accounts, also):
+            calls.append(accounts)
 
         monkeypatch.setattr(user_sync, "_hide_existing_rows_from_new_accounts", spy)
 
         sync_users(client)
+        assert calls, "the spy must see the first sync, or its silence on the second proves nothing"
         calls.clear()
         sync_users(client)  # everyone already known
 
