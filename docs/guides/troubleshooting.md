@@ -24,10 +24,11 @@ If someone can see a row or watch history that isn't theirs, don't open a public
   paste or as a file when a chat app would truncate it.
 
 Masked in the report, in every log file and in a run's **Copy for GitHub issue**: passwords, Plex
-tokens, API keys, IP addresses and your server's machine id. A URL keeps only its scheme and port (`https://<host>:32400`).
+tokens, API keys, e-mail addresses, IP addresses and your server's machine id. A URL keeps only its scheme and port (`https://<host>:32400`).
 
 Kept: library, row and title names, error messages, counts, timings, settings values, migration
-state and Plex usernames. Replace usernames yourself before posting if you'd rather not publish them.
+state and Plex usernames. Replace usernames yourself before posting if you'd rather not publish them. A username that is an
+e-mail address is masked, but the short name made from it (as in `shortlist_<name>`) still spells it out, so replace that too.
 
 Nicknames are not masked in the log files. If a row template uses `{user}`, every delivery line
 carries the nickname:

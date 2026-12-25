@@ -6,7 +6,7 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
-**Upgrade notes.** An older version of Shortlist can't read the database after this upgrade, so to go back, restore the backup made before upgrading. If you have saved your own list of webhook alerts, tick **A run finished with failures**: a run where only some people failed now sends that alert instead of **A run failed**. If you choose Trakt as the rating source for requests, check your minimum rating, because it now applies. Scripts that call the API: an unknown field, an out-of-range value or a value of the wrong type is now refused with 422; `GET /api/system/debug` is gone; `preview_titles` (from `GET /api/users`), `last_run_id` (from rows), `due_at` (use `next_due_at`) and the `season`, `episode` and `episode_title` watch history fields are no longer returned. An AI assistant plan or queued assistant run made before the upgrade must be prepared again.
+**Upgrade notes.** An older version of Shortlist can't read the database after this upgrade, so to go back, restore the backup made before upgrading. A run where only some people failed now sends the webhook alert **A run finished with failures** instead of **A run failed**. If you had **A run failed** ticked, the new alert is ticked for you. If you choose Trakt as the rating source for requests, check your minimum rating, because it now applies. Scripts that call the API: an unknown field, an out-of-range value or a value of the wrong type is now refused with 422; `GET /api/system/debug` is gone; `preview_titles` (from `GET /api/users`), `last_run_id` (from rows), `due_at` (use `next_due_at`) and the `season`, `episode` and `episode_title` watch history fields are no longer returned. An AI assistant plan or queued assistant run made before the upgrade must be prepared again.
 
 ### Added
 
@@ -91,6 +91,7 @@ All notable changes to this project are documented here. This project follows
 - The image ships updated versions of Pillow, pyasn1, joserfc, certifi and opentelemetry-api, which had known vulnerabilities.
 - Changing the AI provider or server address without typing a key now clears the saved key, so it is never sent to the new server.
 - Keys, tokens, passwords and service addresses are now masked in run errors, logs, audit entries, support reports and downloads.
+- A server address with a backslash, space or control character is refused, so it can't pass the address check and then reach a different host.
 - Request bodies over 8 MB are refused, flooding assistant sign-ups no longer blocks new connections, and Shortlist also refuses to fetch IPv6 cloud metadata addresses.
 - An assistant limited to some libraries can no longer read a row that builds in every library.
 - A second, unused copy of your Plex token is deleted from the database, and tokens from signing in are dropped once your server is linked.

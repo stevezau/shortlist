@@ -47,6 +47,7 @@ from shortlist.server.services.task_drain import finish_tasks
 from shortlist.server.settings_store import DetachedSettings, SettingsStore
 
 if TYPE_CHECKING:
+    from shortlist.engine.models import UserProfile
     from shortlist.server.services.write_audit import WriteRecorder
 from shortlist.server.services.job_catalog import BY_KIND, writes_plex
 
@@ -1503,39 +1504,22 @@ def _user_hide(state, payload: dict) -> dict:
     return {"hidden": hidden, "dry_run": dry_run, "detail": f"{verb} {len(hidden)} row(s) for {slug}"}
 
 
-@handler("user.restore")
-def _user_restore(state, payload: dict) -> dict:
-    """Put an un-paused user's rows back on the surfaces their rows ask for.
+def _promotion_of(state, slug: str) -> tuple[UserProfile, dict, dict] | None:
+    """``(profile, {(library, title): row}, {ratingKey: row})`` to put a person's delivered rows back on their shelves.
 
-    The exact mirror of `user.hide`: pause demoted the collections but kept them and their labels, so
-    this is a re-promote, not a rebuild. Leaving it to "the next run" — which is what used to happen —
-    was wrong twice over: a row whose schedule is blank has no next run at all, and neither does one
-    while `paused_all` is set, so an un-paused person could stay invisible indefinitely.
-
-    This is the ONE job that makes something more visible, so plex-safety rule 1 applies — and the
-    merge happens HERE, in straight-line code, rather than in a `privacy.sync` queued just before it.
-    Two queued jobs would not have been ordered: `_claim` skips a job whose retry backoff has not
-    elapsed and takes the next one, so a `privacy.sync` that failed against a 503 plex.tv would be
-    stepped over and this handler would promote onto a healthy PMS with the excludes unmerged. That is
-    exactly the leak the ordering exists to prevent, and nothing downstream would have caught it.
-
-    `engine_run(ctx, [])` merges every account's filter and delivers, creates and promotes nothing. It
-    does NOT raise on failure — it reports by RETURN VALUE — so `_require_filters_merged` checks the
-    report and raises. The whole job is then retried, and nothing is promoted meanwhile.
+    None when they are gone, disabled or paused: nothing of theirs may be shown.
     """
-    from shortlist.engine.pipeline import any_row_hidden_today, built_seasons, identity_map, promote_user_rows
+    from shortlist.engine.pipeline import identity_map
     from shortlist.server.db.models import Delivery, User
     from shortlist.server.services.pick_history import latest_delivered
     from shortlist.server.services.user_profiles import user_profile
 
-    slug = payload["slug"]
-    ctx, dry_run = _job_context(state, payload)
     with state.sessions() as session:
         user = session.query(User).filter_by(slug=slug).first()
         if user is None or not user.enabled or (user.prefs or {}).get("paused"):
             # Re-queued after a crash but the world moved on (deleted, disabled, paused again). Doing
             # nothing is right: this handler only ever makes rows visible.
-            return {"restored": [], "detail": f"{slug} is no longer an un-paused user. Nothing restored."}
+            return None
         profile = user_profile(
             user,
             nickname=user.nickname or user.friendly_name,
@@ -1575,37 +1559,111 @@ def _user_restore(state, payload: dict) -> dict:
                 slug,
                 len(ledger) - len(keys),
             )
+    return profile, placements, keys
+
+
+def _promote_delivered(ctx, person: tuple[UserProfile, dict, dict], into: set[int]) -> None:
+    """Promote one person's delivered rows (`_promotion_of`). The caller has merged every share filter.
+
+    A row hidden today is left alone, not shown: an unidentifiable `{top_seed}` collection might be that
+    row, exactly as `_promote_phase` decides it. It stays hidden until its next delivery writes the ledger
+    key that identifies it. Over-showing is the one this cannot risk.
+    """
+    from shortlist.engine.pipeline import any_row_hidden_today, built_seasons, promote_user_rows
+
+    profile, placements, keys = person
+    promote_user_rows(
+        ctx,
+        profile,
+        placements,
+        placement_keys=keys,
+        into=into,
+        skip_unmatched=any_row_hidden_today(ctx.config),
+        built_for=built_seasons(ctx),
+    )
+
+
+@handler("user.restore")
+def _user_restore(state, payload: dict) -> dict:
+    """Put an un-paused user's rows back on the surfaces their rows ask for.
+
+    The exact mirror of `user.hide`: pause demoted the collections but kept them and their labels, so
+    this is a re-promote, not a rebuild. Leaving it to "the next run" — which is what used to happen —
+    was wrong twice over: a row whose schedule is blank has no next run at all, and neither does one
+    while `paused_all` is set, so an un-paused person could stay invisible indefinitely.
+
+    This is the ONE job that makes something more visible, so plex-safety rule 1 applies — and the
+    merge happens HERE, in straight-line code, rather than in a `privacy.sync` queued just before it.
+    Two queued jobs would not have been ordered: `_claim` skips a job whose retry backoff has not
+    elapsed and takes the next one, so a `privacy.sync` that failed against a 503 plex.tv would be
+    stepped over and this handler would promote onto a healthy PMS with the excludes unmerged. That is
+    exactly the leak the ordering exists to prevent, and nothing downstream would have caught it.
+
+    `engine_run(ctx, [])` merges every account's filter and delivers, creates and promotes nothing. It
+    does NOT raise on failure — it reports by RETURN VALUE — so `_require_filters_merged` checks the
+    report and raises. The whole job is then retried, and nothing is promoted meanwhile.
+    """
+    slug = payload["slug"]
+    ctx, dry_run = _job_context(state, payload)
+    person = _promotion_of(state, slug)
+    if person is None:
+        # Re-queued after a crash but the world moved on. Doing nothing is right: this handler only ever
+        # makes rows visible.
+        return {"restored": [], "detail": f"{slug} is no longer an un-paused user. Nothing restored."}
 
     # Rule 1's ordering: every account's excludes are merged BEFORE anything is promoted — and the
     # merge is CHECKED, not assumed. `promote_user_rows` has no `filters_ok` guard of its own (only
     # `_promote_phase` does), so an unchecked failure here promotes a private row with nothing
     # hiding it.
     _merge_filters(state, ctx, dry_run, "user.restore", f"promoting {slug}'s rows")
-    # Left alone, not shown, when a row is hidden today: un-pausing on a row's day off must not put an
-    # unidentifiable `{top_seed}` collection back on Home, exactly as `_promote_phase` decides it. The
-    # trade is the nightly run's too: after a pause "left alone" means still hidden, until that row's
-    # next delivery writes the ledger key that identifies it. Over-showing is the one this cannot risk.
     restored: set[int] = set()
     # `dry_run` recorded, not assumed False: `promote_user_rows` carries its own safe-mode guard, so
     # under SHORTLIST_DRY_RUN it returns the keys it WOULD have promoted and nothing on Plex moved.
     with _audited_writes(
         state, "user.unpause.restore", "info", lambda: {"user": slug, "restored": len(restored), "dry_run": dry_run}
     ):
-        promote_user_rows(
-            ctx,
-            profile,
-            placements,
-            placement_keys=keys,
-            into=restored,
-            skip_unmatched=any_row_hidden_today(ctx.config),
-            built_for=built_seasons(ctx),
-        )
+        _promote_delivered(ctx, person, restored)
     verb = "Would put" if dry_run else "Put"
     return {
         "restored": sorted(restored),
         "dry_run": dry_run,
         "detail": f"{verb} {len(restored)} row(s) back for {slug}",
     }
+
+
+@handler("run.promote")
+def _run_promote(state, payload: dict) -> dict:
+    """Show the rows a run delivered and a restart stopped it promoting (`unpromoted_by_restart`).
+
+    `user.restore`'s sequence for several people: every filter merged and checked, then promotion.
+
+    Raises:
+        RuntimeError: a filter would not merge, so nothing was shown; or somebody's rows would not promote,
+            after everybody else's were tried.
+    """
+    ctx, dry_run = _job_context(state, payload)
+    people = [person for slug in payload["slugs"] if (person := _promotion_of(state, slug))]
+    if not people:
+        return {"restored": [], "detail": "Nobody left to show rows to."}
+    _merge_filters(state, ctx, dry_run, "run.promote", "showing the rows a restart left hidden")
+    restored: set[int] = set()
+    failed: list[str] = []
+    with _audited_writes(
+        state,
+        "run.promote_after_restart",
+        "info",
+        lambda: {"users": [p.slug for p, _, _ in people], "restored": len(restored), "dry_run": dry_run},
+    ):
+        for person in people:
+            try:
+                _promote_delivered(ctx, person, restored)
+            except Exception as e:
+                logger.warning("{}: could not show their rows: {}", person[0].slug, redact(str(e)))
+                failed.append(person[0].slug)
+    if failed:
+        raise RuntimeError(f"could not show the rows of {', '.join(failed)}")
+    verb = "Would show" if dry_run else "Showed"
+    return {"restored": sorted(restored), "dry_run": dry_run, "detail": f"{verb} {len(restored)} row(s)"}
 
 
 #: Removals asked for outright, whatever the row says by the time the job runs.

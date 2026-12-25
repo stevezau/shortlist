@@ -68,6 +68,18 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         mock_plextv.update_user_filters.side_effect = put
         return events
 
+    @pytest.mark.parametrize("merged", [True, False])
+    def test_promotion_is_only_reported_finished_once_the_filters_merged(
+        self, ctx: EngineContext, mock_plextv, monkeypatch, merged
+    ):
+        monkeypatch.setattr(pipeline_mod, "_privacy_sync_phase", lambda *args: merged)
+        finished: list[bool] = []
+        ctx.on_promoted = lambda: finished.append(True)
+
+        pipeline_mod.run(ctx, [])
+
+        assert finished == ([True] if merged else [])
+
     def test_each_new_persons_row_is_excluded_everywhere_before_the_next_person_is_delivered(
         self, ctx: EngineContext, mock_plextv
     ):

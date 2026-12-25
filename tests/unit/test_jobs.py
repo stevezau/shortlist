@@ -885,6 +885,33 @@ class TestRestoreAfterUnpause:
         assert calls[0] == [], "engine_run(ctx, []) merges every filter and builds nothing, before anything else"
         assert [title for title, _kwargs in calls[1:]] == ["✨ Movies Picked for You" + row_marker(555000100)]
 
+    def test_rows_a_restart_left_hidden_are_shown_only_after_the_merge(self, app_sessions):
+        calls: list = []  # one list for both, so their order shows
+        self._add_user(app_sessions)
+
+        jobs._HANDLERS["run.promote"](self._state(app_sessions, promoted=calls, merged=calls), {"slugs": ["sarah"]})
+
+        assert calls[0] == []
+        assert [title for title, _kwargs in calls[1:]] == ["✨ Movies Picked for You" + row_marker(555000100)]
+
+    def test_rows_a_restart_left_hidden_stay_hidden_when_the_merge_fails(self, app_sessions):
+        promoted: list = []
+        self._add_user(app_sessions)
+        state = self._state(app_sessions, promoted=promoted, merged=[], merge_fails=True)
+
+        with pytest.raises(RuntimeError, match="503"):
+            jobs._HANDLERS["run.promote"](state, {"slugs": ["sarah"]})
+
+        assert promoted == []
+
+    def test_a_person_paused_since_the_restart_is_not_shown_their_rows(self, app_sessions):
+        calls: list = []
+        self._add_user(app_sessions, prefs={"paused": True})
+
+        jobs._HANDLERS["run.promote"](self._state(app_sessions, promoted=calls, merged=calls), {"slugs": ["sarah"]})
+
+        assert calls == []
+
     def test_a_failed_filter_merge_promotes_nothing_at_all(self, app_sessions):
         """The whole point of doing the merge in this handler: if it cannot be proven private, the row
         stays down and the JOB fails, so the queue retries the pair together."""

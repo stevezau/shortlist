@@ -53,6 +53,8 @@ from shortlist.server.settings_store import (
 # What a secret's before/after reads as in the audit trail. The FACT of the change is auditable
 # (rule 10); the value never is, in either direction (rule 9).
 _AUDIT_SECRET = "<redacted>"
+# A blank secret has no value to hide, and the approver needs to know a saved key is being erased.
+SECRET_CLEARED = "cleared"
 
 # A few settings hold whole objects (`candidates.sources`). The audit wants the
 # fact and the shape of a change, not a second copy of the config, so long values are summarised.
@@ -71,7 +73,8 @@ def _audit_value(key: str, value: object) -> object:
 
 def audit_change(key: str, old: object, new: object) -> dict[str, object]:
     """The `{from, to}` entry a `settings.change` audit event carries for one key."""
-    return {"from": _audit_value(key, old), "to": _audit_value(key, new)}
+    cleared = key in SECRET_KEYS and new in ("", None)
+    return {"from": _audit_value(key, old), "to": SECRET_CLEARED if cleared else _audit_value(key, new)}
 
 
 #: A stored secret that the current key cannot decrypt. Equal to no value, so saving over it is a change.

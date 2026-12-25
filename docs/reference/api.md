@@ -47,6 +47,7 @@ Sign-in is owner-only.
 - Only the browser that started a Plex sign-in can finish it. `POST /api/auth/pin` needs the `x-shortlist-csrf: 1` header and sets a cookie that lasts 10 minutes. `GET /api/auth/pin/{id}` answers 403 without that cookie.
 - Once the instance is claimed, the Plex account must match the linked server's owner (403 otherwise).
 - Before a server is linked, with a working `PLEX_TOKEN` set on the container, only that token's account can sign in (403 otherwise).
+- Before a server is linked, if the saved Plex token can't be read because `secret.key` is lost, the `PLEX_TOKEN` set on the container decides who can sign in. Without it, sign-in fails with 409. Restore `secret.key` or set `PLEX_TOKEN` and restart, or start with an empty config folder.
 - Before a server is linked and without a working token, any account that owns a Plex server can sign in and claim the instance. An account that owns none gets 403. Link your server in step 1.
 - If plex.tv can't be reached or answers with something that isn't a resources list, sign-in fails with 503.
 
@@ -477,14 +478,14 @@ The audit feed records each skip as `schedule.missed` (warning) with `job` (the 
 
 A scheduled run or job that could not be started at all, for example because the database stayed locked, is recorded as `schedule.failed` (warning) with `job`, `name` and `scheduled_for`. The bell shows "A scheduled job didn't start", and the webhook sends it as `job.skipped`.
 
-These scopes describe what a pass did to Plex. Each can come from a run (carrying its `run_id`) or from a background job, which carries `job` (`privacy.sync`, `user.restore`, `rows.visibility` or `sync.check`) and a null `run_id`.
+These scopes describe what a pass did to Plex. Each can come from a run (carrying its `run_id`) or from a background job, which carries `job` (`privacy.sync`, `user.restore`, `rows.visibility`, `run.promote` or `sync.check`) and a null `run_id`.
 
-The first four are added as each change is made, one event per change, so a run that fails or is killed part way still shows what it had done.
+The first four are added as each change is made and updated in place as the pass goes on, so a run that fails or is killed part way still shows what it had done.
 
-- `run.privacy_sync` (info): one per share filter write, with the account and each field's before and after.
-- `run.sweep` (warning): one per row deleted because no share filter could hide it.
-- `run.demote` (info): one per row taken off Home, with the reason.
-- `run.orphan_delete` (warning): one per orphaned row deleted because its label names no one Shortlist knows.
+- `run.privacy_sync` (info): one per account written, with the account and each field's before and after.
+- `run.sweep` (warning): one per pass, listing the rows deleted because no share filter could hide them.
+- `run.demote` (info): one per pass, listing the rows taken off Home, with the reason.
+- `run.orphan_delete` (warning): one per pass, listing the orphaned rows deleted because their label names no one Shortlist knows.
 
 ## Outgoing notifications
 
@@ -516,7 +517,7 @@ POST    /api/settings/curator/models {provider?, api_key?, ollama_url?}
 ```
 
 - PUT takes `{values: {key: value}, resets?: [key]}`. `resets` puts settings back on their built-in default and deletes what was saved, secrets included. A key can't be in both (422). Remove on a connection card sends its keys this way.
-- A PUT that changes anything also writes a `settings.change` audit event carrying `{changed: {key: {from, to}}, actor: {via, account_id, client}}`. `changed` covers the changed keys only (secrets record `<redacted>` on both sides, long object values are summarised, and a password inside a service address is left out). A setting put back to its default also carries `reset: true`. `via` is `browser` or `api_token`, and `client` is a truncated User-Agent. No client IP is recorded, because these rows are immutable and the support bundle exports them. Read it back with `/api/events/log?scope=settings.change` to see which thresholds a past run used, and what changed them.
+- A PUT that changes anything also writes a `settings.change` audit event carrying `{changed: {key: {from, to}}, actor: {via, account_id, client}}`. `changed` covers the changed keys only (secrets record `<redacted>` on both sides, or `cleared` as the new value when the change erases one, long object values are summarised, and a password inside a service address is left out). A setting put back to its default also carries `reset: true`. `via` is `browser` or `api_token`, and `client` is a truncated User-Agent. No client IP is recorded, because these rows are immutable and the support bundle exports them. Read it back with `/api/events/log?scope=settings.change` to see which thresholds a past run used, and what changed them.
 - `defaults` -> `{key: default}`. Every setting's built-in default, with secrets and private keys left out. The Settings page uses it to mark a changed value and offer a reset.
 - `arr/{radarr|sonarr}/options` -> `{quality_profiles, root_folders}`.
 - `overseerr/options` -> `{users[], default_user_id}`. The instance's accounts for the "request as" dropdown, each with whether it auto-approves films and shows and whether it belongs to a real person. `default_user_id` is the account the API key itself is, so the UI can resolve "Server default". No profiles or folders, those are Overseerr's own.
@@ -631,8 +632,8 @@ GET  /api/support/suggestions -> {people[{slug, display_name, username, enabled}
 
 ### What a report masks
 
-A report masks credentials, IP addresses and this server's machine id in its body, in every quoted exception and in every log file inside `report.zip`. A URL keeps only its scheme and port (`https://<host>:32400`). It filters the shapes Shortlist knows about, so it cannot prove nothing leaks. Log files carry whatever a dependency printed, so read a report before posting it.
+A report masks credentials, e-mail addresses, IP addresses and this server's machine id in its body, in every quoted exception and in every log file inside `report.zip`. A URL keeps only its scheme and port (`https://<host>:32400`). It filters the shapes Shortlist knows about, so it cannot prove nothing leaks. Log files carry whatever a dependency printed, so read a report before posting it.
 
 ### Names in a report
 
-The report prints each account's Plex username and slug, so a maintainer can follow one person through it. The slug is what appears on Plex as `shortlist_<slug>`. Replace them before posting if you don't want them public. The report body prints no nicknames or friendly names. The log files bundled in `report.zip` are not filtered for names: a row template containing `{user}` renders as the nickname, and the rendered title is logged on every delivery.
+The report prints each account's Plex username and slug, so a maintainer can follow one person through it. The slug is what appears on Plex as `shortlist_<slug>`. A username that is an e-mail address shows as `<email>`, but its slug still spells it out. Replace them before posting if you don't want them public. The report body prints no nicknames or friendly names. The log files bundled in `report.zip` are not filtered for names: a row template containing `{user}` renders as the nickname, and the rendered title is logged on every delivery.

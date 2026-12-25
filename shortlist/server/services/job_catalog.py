@@ -318,6 +318,16 @@ CATALOG: tuple[JobKind, ...] = (
         trigger="Queued when you un-pause somebody.",
     ),
     JobKind(
+        kind="run.promote",
+        label="Show rows a restart left hidden",
+        description=(
+            "Puts rows on Home that a run had built when Shortlist restarted. Everybody's share filters are "
+            "updated first. If that fails, nothing is shown."
+        ),
+        manual=False,
+        trigger="Queued when Shortlist starts after a run that was cut short before its rows were shown.",
+    ),
+    JobKind(
         kind="watching_account.transfer",
         label="Copy your watch history to your watching account",
         description=(

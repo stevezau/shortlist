@@ -95,6 +95,12 @@ def test_registration_ignores_rfc7591_extension_metadata_without_granting_access
         ({"redirect_uris": ["https://user@example.invalid/callback"]}, 400),
         ({"redirect_uris": ["https://example.invalid/callback#fragment"]}, 400),
         ({"redirect_uris": ["com.example:/callback"]}, 400),
+        # A browser reads the backslash as `/`, so it goes to another host than the consent page names.
+        ({"redirect_uris": ["https://evil.invalid\\@good.invalid/callback"]}, 400),
+        ({"redirect_uris": ["https://good.invalid\\.evil.invalid/callback"]}, 400),
+        ({"redirect_uris": ["https://example.invalid/call back"]}, 400),
+        ({"redirect_uris": ["https://exam\tple.invalid/callback"]}, 400),
+        ({"redirect_uris": ["https://example.invalid/callback\n"]}, 400),
         ({"redirect_uris": ["https://example.invalid/callback"] * 2}, 400),
         ({"token_endpoint_auth_method": "client_secret_post"}, 400),
         ({"grant_types": ["authorization_code"]}, 400),

@@ -144,6 +144,21 @@ describe("usePlexPin", () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it("stops and shows the reason when the saved Plex token can't be read", async () => {
+    const message = "The saved Plex token can't be read.";
+    createPin.mockResolvedValue(PIN);
+    getPin.mockRejectedValue(new ApiError(409, message));
+
+    const { result } = renderHook(() => usePlexPin());
+    act(() => result.current.start());
+    await tick(0);
+    await tick(POLL_MS * 3);
+
+    expect(result.current.phase).toBe("error");
+    expect(result.current.error).toBe(message);
+    expect(getPin).toHaveBeenCalledOnce();
+  });
+
   it("ignores a refusal of the old PIN after the Plex window is reopened", async () => {
     createPin.mockResolvedValue(PIN);
     let refuseOldPin: (error: Error) => void = () => {};
