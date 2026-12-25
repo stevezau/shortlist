@@ -1,4 +1,4 @@
-"""The watched-title cache: read incrementally, but never trust it to be complete on its own.
+"""The watched-title cache: every read is of the whole library, and deletes only what it can prove.
 
 The watched set drives every recommendation and the dashboard's hit rate, and it was read COMPLETE —
 per user, per library, 500 titles a page — on the nightly sync and again inside every run. Caching it
@@ -21,7 +21,7 @@ from shortlist.engine.models import MediaType, WatchedItem
 from shortlist.server.db.models import User, WatchedTitle, WatchSyncState
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.on_server import OnServer
-from shortlist.server.services.watch_cache import CURSOR_OVERLAP, WatchCache
+from shortlist.server.services.watch_cache import WatchCache
 from tests.db_helpers import disposing_engine
 
 SECTION = "1"
@@ -67,27 +67,28 @@ def sync(
     user_id,
     items,
     *,
-    force_full=False,
     reconcile=False,
-    capture=None,
     section=SECTION,
     covers_window=True,
     library="",
     on_server=None,
+    capture=None,
 ):
-    """Run one section sync against a reader that returns `items` verbatim, whatever it was asked for.
+    """Run one section sync against a reader that returns `items`.
 
-    Use `sync_pms` unless the point of the test IS the mismatch: a real incremental read returns
-    everything at or after `since`, including the deliberate overlap, so a reader that answers with
-    only the newest titles is claiming every other title in the window was un-watched.
+    `capture` collects one entry per read made, so a test can count them.
 
-    `covers_window` is the reader's claim that it returned everything it was asked for. The cache deletes
-    only after a complete read that makes it; pass False to model a truncated walk.
+    `covers_window` is the reader's claim that it saw the whole library. The cache deletes only after a
+    read that makes it; pass False to model a truncated walk.
+
+    A healthy PMS is this with its defaults: an un-watched title is simply absent from the next call. Whether
+    the real `PlexClient.watched_titles` claims coverage only when it has it is covered against real HTTP in
+    `test_clients_watched.py::TestWatchedWindowCoverage`.
     """
 
-    def read(since):
+    def read():
         if capture is not None:
-            capture.append(since)
+            capture.append("read")
         return WatchedRead(items=list(items), covers_window=covers_window)
 
     with sessions() as session:
@@ -99,110 +100,11 @@ def sync(
             MediaType.MOVIE,
             read,
             library=library,
-            force_full=force_full,
             reconcile=reconcile,
             on_server=on_server,
         )
         session.commit()
     return outcome
-
-
-def sync_pms(
-    cache,
-    sessions,
-    user_id,
-    library,
-    *,
-    force_full=False,
-    reconcile=False,
-    capture=None,
-    section=SECTION,
-    name="",
-    on_server=None,
-):
-    """Run one section sync against a reader modelling a HEALTHY PMS: `library` is what the server
-    holds NOW, the walk returns everything in it viewed at or after `since`, and it claims to have
-    covered the window.
-
-    Un-watching is therefore expressed the way it really happens — the title is simply absent from
-    the library on the next call — rather than by hand-picking what the reader returns.
-
-    This models the IDEAL reader. Whether the real `PlexClient.watched_titles` can actually deliver
-    that coverage — and correctly refuses to claim it when it cannot — is the contract between the
-    client and this cache, and is covered against real HTTP in
-    `test_clients_watched.py::TestWatchedWindowCoverage`.
-    """
-
-    def read(since):
-        if capture is not None:
-            capture.append(since)
-        return WatchedRead(
-            items=[item for item in library if since is None or item.watched_at >= since],
-            covers_window=True,
-        )
-
-    with sessions() as session:
-        outcome = cache.sync_section(
-            session,
-            profile(),
-            user_id,
-            section,
-            MediaType.MOVIE,
-            read,
-            library=name,
-            force_full=force_full,
-            reconcile=reconcile,
-            on_server=on_server,
-        )
-        session.commit()
-    return outcome
-
-
-class TestFullVsIncremental:
-    def test_the_first_read_is_always_full(self, sessions, user_id):
-        cache = WatchCache(sessions)
-        asked: list[datetime | None] = []
-
-        outcome = sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1)], capture=asked)
-
-        assert outcome.full is True
-        assert asked == [None], "there is nothing to be incremental against on a first read"
-
-    def test_the_next_read_asks_only_for_what_changed(self, sessions, user_id):
-        cache = WatchCache(sessions)
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=2)])
-
-        asked: list[datetime | None] = []
-        sync(cache, sessions, user_id, [], capture=asked)
-
-        assert asked[0] is not None, "the second read re-read everything"
-
-    def test_the_cursor_sits_behind_the_newest_watch(self, sessions, user_id):
-        """A page walk takes time and Plex stamps `lastViewedAt` from its own clock. Resuming from
-        exactly the newest timestamp skips anything written during the walk."""
-        cache = WatchCache(sessions)
-        newest = watched("Heat", tmdb_id=1, days_ago=1)
-
-        sync(cache, sessions, user_id, [newest])
-
-        with sessions() as session:
-            state = session.query(WatchSyncState).one()
-            cursor = state.cursor_viewed_at.replace(tzinfo=UTC)
-        assert cursor == newest.watched_at - CURSOR_OVERLAP
-
-    def test_a_full_read_falls_due_again_on_schedule(self, sessions, user_id):
-        """An incremental read cannot see an un-watch or a deletion, so a complete one has to happen
-        regardless of how well the cursor is working."""
-        cache = WatchCache(sessions, full_every=timedelta(days=7))
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1)])
-
-        with sessions() as session:
-            assert cache.needs_full(session, user_id, SECTION) is False
-            state = session.query(WatchSyncState).one()
-            state.last_full_at = datetime.now(UTC) - timedelta(days=8)
-            session.commit()
-        with sessions() as session:
-            assert cache.needs_full(session, user_id, SECTION) is True
 
 
 class TestCorrectness:
@@ -216,7 +118,6 @@ class TestCorrectness:
             sessions,
             user_id,
             [watched("Heat", tmdb_id=1)],
-            force_full=True,
             reconcile=True,
             on_server=server_with(1, 2, 3, 4),
         )
@@ -229,7 +130,7 @@ class TestCorrectness:
         cache = WatchCache(sessions)
         sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2)])
 
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1)], force_full=True, on_server=server_with(1, 2))
+        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1)], on_server=server_with(1, 2))
 
         with sessions() as session:
             assert {row.title for row in session.query(WatchedTitle).all()} == {"Heat", "Dune"}
@@ -254,8 +155,7 @@ class TestCorrectness:
                 user_id,
                 SECTION,
                 MediaType.MOVIE,
-                lambda since: WatchedRead(items=list(answers.pop(0)), covers_window=True),
-                force_full=True,
+                lambda: WatchedRead(items=list(answers.pop(0)), covers_window=True),
                 reconcile=True,
                 on_server=server_with(1, 2, 3),
             )
@@ -272,7 +172,7 @@ class TestCorrectness:
         cache = WatchCache(sessions)
         sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2)])
 
-        sync(cache, sessions, user_id, [], force_full=True, reconcile=True, on_server=server_with(1, 2, 3, 4))
+        sync(cache, sessions, user_id, [], reconcile=True, on_server=server_with(1, 2, 3, 4))
 
         with sessions() as session:
             assert session.query(WatchedTitle).count() == 0
@@ -300,13 +200,12 @@ class TestCorrectness:
                 )
             session.commit()
 
-        reads: list[datetime | None] = []
+        reads: list[str] = []
         sync(
             cache,
             sessions,
             user_id,
             [],
-            force_full=True,
             reconcile=True,
             capture=reads,
             on_server=server_with(1, 2, *transferred),
@@ -325,8 +224,8 @@ class TestCorrectness:
 
         calls = []
 
-        def read(since):
-            calls.append(since)
+        def read():
+            calls.append("read")
             if len(calls) > 1:
                 raise TimeoutError("PMS went away")
             return WatchedRead(items=[], covers_window=True)
@@ -339,7 +238,6 @@ class TestCorrectness:
                 SECTION,
                 MediaType.MOVIE,
                 read,
-                force_full=True,
                 reconcile=True,
                 on_server=server_with(1, 2, 3),
             )
@@ -365,8 +263,7 @@ class TestCorrectness:
                 user_id,
                 SECTION,
                 MediaType.MOVIE,
-                lambda since: answers.pop(0),
-                force_full=True,
+                lambda: answers.pop(0),
                 reconcile=True,
                 on_server=server_with(1, 2, 3),
             )
@@ -385,8 +282,8 @@ class TestCorrectness:
 
         reads = []
 
-        def read(since):
-            reads.append(since)
+        def read():
+            reads.append("read")
             return WatchedRead(items=full[:2], covers_window=True)
 
         with sessions() as session:
@@ -397,7 +294,6 @@ class TestCorrectness:
                 SECTION,
                 MediaType.MOVIE,
                 read,
-                force_full=True,
                 reconcile=True,
                 on_server=server_with(1, 2, 3, 4),
             )
@@ -415,8 +311,8 @@ class TestCorrectness:
 
         reads = []
 
-        def read(since):
-            reads.append(since)
+        def read():
+            reads.append("read")
             return WatchedRead(items=full[:2], covers_window=True)
 
         with sessions() as session:
@@ -427,7 +323,6 @@ class TestCorrectness:
                 SECTION,
                 MediaType.MOVIE,
                 read,
-                force_full=True,
                 reconcile=True,
                 on_server=server_with(1, 2, 3, 4),
             )
@@ -437,23 +332,8 @@ class TestCorrectness:
         with sessions() as session:
             assert {r.title for r in session.query(WatchedTitle).all()} == {"Heat", "Dune"}
 
-    def test_an_incremental_read_keeps_what_it_did_not_ask_about(self, sessions, user_id):
-        """The opposite failure: an incremental top-up must not be mistaken for the whole truth. It
-        merges into what is already cached and removes nothing."""
-        cache = WatchCache(sessions)
-        library = [watched("Heat", tmdb_id=1, days_ago=30), watched("Dune", tmdb_id=2, days_ago=2)]
-        sync_pms(cache, sessions, user_id, library)
-
-        library.append(watched("Arrival", tmdb_id=3, days_ago=1))
-        asked: list[datetime | None] = []
-        sync_pms(cache, sessions, user_id, library, capture=asked)
-
-        assert asked[0] is not None and asked[0] > library[0].watched_at, "Heat sits outside the window"
-        with sessions() as session:
-            assert {row.title for row in session.query(WatchedTitle).all()} == {"Heat", "Dune", "Arrival"}
-
     def test_re_seeing_a_title_updates_it_rather_than_duplicating_it(self, sessions, user_id):
-        """The cursor overlaps deliberately, so every incremental read re-sees a few recent titles."""
+        """Every read re-sees the whole library."""
         cache = WatchCache(sessions)
         sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=2)])
 
@@ -464,42 +344,23 @@ class TestCorrectness:
             assert len(rows) == 1
             assert rows[0].viewed_at.replace(tzinfo=UTC) > datetime.now(UTC) - timedelta(days=1, minutes=1)
 
-    def test_seeding_then_topping_up_matches_one_complete_read(self, sessions, user_id):
-        """The property that makes the whole optimisation legitimate: however the set was assembled,
-        it must equal what a single complete read would have given."""
-        everything = [watched(f"T{i}", tmdb_id=i, days_ago=30 - i) for i in range(10)]
-
-        cache = WatchCache(sessions)
-        sync_pms(cache, sessions, user_id, everything[:6])
-        sync_pms(cache, sessions, user_id, everything)
-        with sessions() as session:
-            incremental = {item.tmdb_id for item in cache.watched_set(session, user_id)}
-
-        with sessions() as session:
-            session.query(WatchedTitle).delete()
-            session.query(WatchSyncState).delete()
-            session.commit()
-        sync_pms(cache, sessions, user_id, everything, force_full=True)
-        with sessions() as session:
-            complete = {item.tmdb_id for item in cache.watched_set(session, user_id)}
-
-        assert incremental == complete
-
-    def test_a_failed_read_leaves_the_cursor_where_it_was(self, sessions, user_id):
-        """Advancing past a read that raised would silently skip whatever it missed, for ever."""
+    def test_a_failed_read_records_nothing(self, sessions, user_id):
+        """A read that raised says nothing about the library, so neither stamp may move."""
         cache = WatchCache(sessions)
         sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=5)])
         with sessions() as session:
-            before = session.query(WatchSyncState).one().cursor_viewed_at
+            state = session.query(WatchSyncState).one()
+            before = (state.last_full_at, state.last_incremental_at)
 
-        def boom(_since):
+        def boom():
             raise RuntimeError("PMS is down")
 
         with sessions() as session, pytest.raises(RuntimeError):
             cache.sync_section(session, profile(), user_id, SECTION, MediaType.MOVIE, boom)
 
         with sessions() as session:
-            assert session.query(WatchSyncState).one().cursor_viewed_at == before
+            state = session.query(WatchSyncState).one()
+            assert (state.last_full_at, state.last_incremental_at) == before
 
     def test_a_title_with_no_rating_key_is_still_cached(self, sessions, user_id):
         """Dropping it would mean the cache silently holds less than the direct read did."""
@@ -513,51 +374,10 @@ class TestCorrectness:
             # The fallback key is ours, not Plex's — it must not be handed back as a rating key.
             assert items[0].rating_key is None
 
-    def test_an_empty_library_does_not_get_read_in_full_for_ever(self, sessions, user_id):
-        cache = WatchCache(sessions)
-        assert sync(cache, sessions, user_id, []).full is True
-
-        assert sync(cache, sessions, user_id, []).full is False
-
-    def test_a_section_that_cannot_be_topped_up_is_forced_back_to_a_full_read(self, sessions, user_id):
-        """The escape hatch. If the PMS refuses the incremental `lastViewedAt>=` filter, every
-        incremental read raises, the cursor never advances, and the cache goes stale for ever —
-        silently re-recommending titles people have already seen. A full read sends no filter, so
-        forcing one is the way out."""
-        cache = WatchCache(sessions)
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1)])
-        with sessions() as session:
-            assert cache.needs_full(session, user_id, SECTION) is False
-
-            cache.force_full_next_time(session, user_id, SECTION)
-            session.commit()
-
-        with sessions() as session:
-            assert cache.needs_full(session, user_id, SECTION) is True
-        asked: list[datetime | None] = []
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1)], capture=asked)
-        assert asked == [None], "the recovery read must send no filter at all"
-
 
 class TestUnwatching:
     """People un-watch things — a mis-click, the kid's play on the wrong profile, a reset for a
-    rewatch. Only a complete read removes them; an incremental read tops up and deletes nothing."""
-
-    def test_an_incremental_read_deletes_nothing(self, sessions, user_id):
-        """An incremental read deletes nothing, even with a server index and an empty answer."""
-        cache = WatchCache(sessions)
-        sync(
-            cache,
-            sessions,
-            user_id,
-            [watched("Heat", tmdb_id=1, days_ago=90), watched("Dune", tmdb_id=2, days_ago=1)],
-        )
-
-        sync(cache, sessions, user_id, [], reconcile=True, on_server=server_with(1, 2))
-
-        with sessions() as session:
-            titles = {row.title for row in session.query(WatchedTitle).all()}
-        assert titles == {"Heat", "Dune"}
+    rewatch. Only a read that proved it saw the whole library removes them."""
 
     def test_a_read_that_cannot_prove_it_covered_the_window_deletes_nothing(self, sessions, user_id):
         """The guard that keeps a truncated read from reading as a mass un-watch.
@@ -576,7 +396,6 @@ class TestUnwatching:
             user_id,
             [watched("Heat", tmdb_id=1, days_ago=1)],
             covers_window=False,
-            force_full=True,
             reconcile=True,
             on_server=server_with(1, 2),
         )
@@ -598,8 +417,7 @@ class TestUnwatching:
                 user_id,
                 SECTION,
                 MediaType.MOVIE,
-                lambda since: [watched("Heat", tmdb_id=1, days_ago=1)],
-                force_full=True,
+                lambda: [watched("Heat", tmdb_id=1, days_ago=1)],
                 reconcile=True,
                 on_server=server_with(1, 2),
             )
@@ -619,7 +437,6 @@ class TestUnwatching:
             user_id,
             [],
             section="1",
-            force_full=True,
             reconcile=True,
             on_server=server_with(1, 2, 3, 4),
         )
@@ -646,19 +463,17 @@ class TestDeadLibraries:
             assert [row.title for row in session.query(WatchedTitle).all()] == ["Heat"]
             assert [state.section_key for state in session.query(WatchSyncState).all()] == ["1"]
 
-    def test_the_cursor_goes_with_the_titles(self, sessions, user_id):
-        """Dropping rows but keeping the cursor would leave `needs_full` answering False against an
-        empty cache, so a library that came back would stay thin until its next scheduled full read."""
+    def test_the_sync_state_goes_with_the_titles(self, sessions, user_id):
+        """Nothing may still claim a swept library was read."""
         cache = WatchCache(sessions)
         sync(cache, sessions, user_id, [watched("Dune", tmdb_id=2)], section="2")
-        with sessions() as session:
-            assert cache.needs_full(session, user_id, "2") is False
 
+        with sessions() as session:
             cache.forget_dead_sections(session, user_id, {"1"}, {MediaType.MOVIE: server_with(2)})
             session.commit()
 
         with sessions() as session:
-            assert cache.needs_full(session, user_id, "2") is True
+            assert session.query(WatchSyncState).count() == 0
 
     def test_an_empty_library_list_is_treated_as_a_blip_not_an_empty_server(self, sessions, user_id):
         """Acting on it would wipe every cached watch for everyone on one bad PMS response."""
@@ -690,7 +505,7 @@ class TestUserRatingSurvivesTheCache:
     def test_a_rating_written_by_a_sync_is_read_back_by_the_engine(self, sessions, user_id):
         cache = WatchCache(sessions)
 
-        sync_pms(cache, sessions, user_id, [self._rated("Hated It", tmdb_id=1, rating=2.0)])
+        sync(cache, sessions, user_id, [self._rated("Hated It", tmdb_id=1, rating=2.0)])
 
         with sessions() as session:
             (item,) = cache.watched_set(session, user_id)
@@ -701,7 +516,7 @@ class TestUserRatingSurvivesTheCache:
         """0.0 is a rating someone can give, so the round trip must preserve None as None."""
         cache = WatchCache(sessions)
 
-        sync_pms(cache, sessions, user_id, [self._rated("Never Rated", tmdb_id=1, rating=None)])
+        sync(cache, sessions, user_id, [self._rated("Never Rated", tmdb_id=1, rating=None)])
 
         with sessions() as session:
             (item,) = cache.watched_set(session, user_id)
@@ -710,14 +525,13 @@ class TestUserRatingSurvivesTheCache:
     def test_changing_a_rating_updates_the_cached_row(self, sessions, user_id):
         """An upsert, not an insert — otherwise the first rating a person ever gives is permanent."""
         cache = WatchCache(sessions)
-        sync_pms(cache, sessions, user_id, [self._rated("Changed My Mind", tmdb_id=1, rating=2.0)])
+        sync(cache, sessions, user_id, [self._rated("Changed My Mind", tmdb_id=1, rating=2.0)])
 
-        sync_pms(
+        sync(
             cache,
             sessions,
             user_id,
             [self._rated("Changed My Mind", tmdb_id=1, rating=10.0)],
-            force_full=True,
         )
 
         with sessions() as session:
@@ -729,9 +543,9 @@ class TestUserRatingSurvivesTheCache:
         rating in Plex — if the cache only wrote non-None values, the withdrawn judgement would keep
         shaping their row for ever and nothing on any screen would explain why."""
         cache = WatchCache(sessions)
-        sync_pms(cache, sessions, user_id, [self._rated("Took It Back", tmdb_id=1, rating=2.0)])
+        sync(cache, sessions, user_id, [self._rated("Took It Back", tmdb_id=1, rating=2.0)])
 
-        sync_pms(cache, sessions, user_id, [self._rated("Took It Back", tmdb_id=1, rating=None)], force_full=True)
+        sync(cache, sessions, user_id, [self._rated("Took It Back", tmdb_id=1, rating=None)])
 
         with sessions() as session:
             (item,) = cache.watched_set(session, user_id)
@@ -753,16 +567,16 @@ class TestLibraryNameIsCached:
     def test_the_name_the_sync_was_given_lands_on_the_row(self, sessions, user_id):
         cache = WatchCache(sessions)
 
-        sync_pms(cache, sessions, user_id, [watched("Dune", tmdb_id=1)], name="4K Movies")
+        sync(cache, sessions, user_id, [watched("Dune", tmdb_id=1)], library="4K Movies")
 
         assert self._names(sessions, user_id) == ["4K Movies"]
 
     def test_renaming_the_library_in_plex_updates_the_cached_name(self, sessions, user_id):
         """The name is Plex's to change, and a stale one would mislabel every row from that library."""
         cache = WatchCache(sessions)
-        sync_pms(cache, sessions, user_id, [watched("Dune", tmdb_id=1)], name="4K Movies")
+        sync(cache, sessions, user_id, [watched("Dune", tmdb_id=1)], library="4K Movies")
 
-        sync_pms(cache, sessions, user_id, [watched("Dune", tmdb_id=1)], name="Movies (4K)", force_full=True)
+        sync(cache, sessions, user_id, [watched("Dune", tmdb_id=1)], library="Movies (4K)")
 
         assert self._names(sessions, user_id) == ["Movies (4K)"]
 
@@ -770,42 +584,19 @@ class TestLibraryNameIsCached:
         """Writing "" unconditionally would let any caller without a name blank one already on record,
         and the page would lose the library line until the next sync put it back."""
         cache = WatchCache(sessions)
-        sync_pms(cache, sessions, user_id, [watched("Dune", tmdb_id=1)], name="4K Movies")
+        sync(cache, sessions, user_id, [watched("Dune", tmdb_id=1)], library="4K Movies")
 
-        sync_pms(cache, sessions, user_id, [watched("Dune", tmdb_id=1)], force_full=True)
+        sync(cache, sessions, user_id, [watched("Dune", tmdb_id=1)])
 
         assert self._names(sessions, user_id) == ["4K Movies"]
-
-    def test_an_incremental_read_renames_only_the_rows_it_returned(self, sessions, user_id):
-        """The other half of the rename matrix, stated rather than implied away.
-
-        `_upsert` only rewrites rows the read RETURNED, and an incremental read stops at the cursor —
-        so a title watched before it keeps the old library name while a recent one gets the new one,
-        and the same library briefly appears under two names in the filter. It has a one-sync ceiling
-        in production, because every real sync reads FULL (issue #108: `watch_sync.refresh_watched`
-        and `prefill_history` both pass `force_full=True`), which is the case the test above covers.
-        Pinned so nobody reads that test as a promise this path does not make.
-        """
-        cache = WatchCache(sessions)
-        old_watch = watched("Watched Last Month", tmdb_id=1, days_ago=30)
-        recent = watched("Watched Yesterday", tmdb_id=2, days_ago=1)
-        sync_pms(cache, sessions, user_id, [old_watch, recent], name="4K Movies")
-
-        sync_pms(cache, sessions, user_id, [old_watch, recent], name="Movies (4K)")
-
-        with sessions() as session:
-            names = {
-                row.title: row.library for row in session.query(WatchedTitle).filter(WatchedTitle.user_id == user_id)
-            }
-        assert names == {"Watched Last Month": "4K Movies", "Watched Yesterday": "Movies (4K)"}
 
     def test_a_row_cached_before_the_name_existed_gets_one_on_the_next_sync(self, sessions, user_id):
         """The upgrade path: 0087 backfills nothing, because the name lives on the PMS."""
         cache = WatchCache(sessions)
-        sync_pms(cache, sessions, user_id, [watched("Dune", tmdb_id=1)])
+        sync(cache, sessions, user_id, [watched("Dune", tmdb_id=1)])
         assert self._names(sessions, user_id) == [""]
 
-        sync_pms(cache, sessions, user_id, [watched("Dune", tmdb_id=1)], name="Movies", force_full=True)
+        sync(cache, sessions, user_id, [watched("Dune", tmdb_id=1)], library="Movies")
 
         assert self._names(sessions, user_id) == ["Movies"]
 
@@ -876,13 +667,13 @@ class TestAKeylessRowIsNotChurnedEveryPass:
     def test_a_row_with_no_rating_key_survives_a_reconcile_intact(self, sessions, user_id):
         cache = WatchCache(sessions)
         items = [watched("Keyless", tmdb_id=42, rating_key=None), watched("Normal", tmdb_id=43)]
-        sync(cache, sessions, user_id, items, force_full=True, reconcile=True)
+        sync(cache, sessions, user_id, items, reconcile=True)
 
         with sessions() as session:
             before = {r.title: r.id for r in session.query(WatchedTitle).filter_by(user_id=user_id)}
         assert set(before) == {"Keyless", "Normal"}
 
-        sync(cache, sessions, user_id, items, force_full=True, reconcile=True, on_server=server_with(42, 43))
+        sync(cache, sessions, user_id, items, reconcile=True, on_server=server_with(42, 43))
 
         with sessions() as session:
             after = {r.title: r.id for r in session.query(WatchedTitle).filter_by(user_id=user_id)}
@@ -922,9 +713,8 @@ class TestAMarkedWatchedShowGetsItsRealDate:
                 user_id,
                 SECTION,
                 MediaType.SHOW,
-                lambda since: WatchedRead(items=list(items), covers_window=True),
+                lambda: WatchedRead(items=list(items), covers_window=True),
                 repair_dates=repair,
-                force_full=True,
                 reconcile=True,
             )
             session.commit()
@@ -1125,8 +915,7 @@ class TestAFutureDateIsNeverKept:
                 user_id,
                 SECTION,
                 MediaType.SHOW,
-                lambda since: WatchedRead(items=list(items), covers_window=True),
-                force_full=True,
+                lambda: WatchedRead(items=list(items), covers_window=True),
                 reconcile=True,
             )
             session.commit()
@@ -1175,9 +964,8 @@ class TestAShowWhoseWatchedEpisodesWereDeleted:
                     user_id,
                     SECTION,
                     MediaType.SHOW,
-                    lambda since: WatchedRead(items=[item], covers_window=True),
+                    lambda: WatchedRead(items=[item], covers_window=True),
                     repair_dates=lambda keys: asked.append(set(keys)) or {},
-                    force_full=True,
                     reconcile=True,
                 )
                 session.commit()
@@ -1272,7 +1060,7 @@ class TestADeadLibraryKeepsWatchesOfTitlesGoneFromTheServer:
                 user_id,
                 "2",
                 MediaType.SHOW,
-                lambda since: WatchedRead(items=[watched("Dune", tmdb_id=2)], covers_window=True),
+                lambda: WatchedRead(items=[watched("Dune", tmdb_id=2)], covers_window=True),
             )
             session.commit()
 
@@ -1295,7 +1083,7 @@ class TestADeadLibraryKeepsWatchesOfTitlesGoneFromTheServer:
         assert dropped == 1
         assert titles == {"Heat", "Alien"}
 
-    def test_the_dead_librarys_cursor_still_goes(self, sessions, user_id):
+    def test_the_dead_librarys_sync_state_still_goes(self, sessions, user_id):
         cache = WatchCache(sessions)
         self._two_in_a_dead_library(cache, sessions, user_id)
 
@@ -1326,7 +1114,6 @@ class TestAWatchSurvivesTheTitleLeaving:
             sessions,
             user_id,
             [watched("Heat", tmdb_id=1)],
-            force_full=True,
             reconcile=True,
             on_server=server_with(1),
         )
@@ -1343,7 +1130,6 @@ class TestAWatchSurvivesTheTitleLeaving:
             sessions,
             user_id,
             [],
-            force_full=True,
             reconcile=True,
             on_server=server_with(placeholders=(9999,)),
         )
@@ -1359,7 +1145,6 @@ class TestAWatchSurvivesTheTitleLeaving:
             sessions,
             user_id,
             [watched("Heat", tmdb_id=1)],
-            force_full=True,
             reconcile=True,
             on_server=server_with(1, 2),
         )
@@ -1376,7 +1161,6 @@ class TestAWatchSurvivesTheTitleLeaving:
             sessions,
             user_id,
             [watched("Heat", tmdb_id=1), re_added],
-            force_full=True,
             reconcile=True,
             on_server=server_with(1, 2),
         )
@@ -1396,7 +1180,6 @@ class TestAWatchSurvivesTheTitleLeaving:
             sessions,
             user_id,
             [],
-            force_full=True,
             reconcile=True,
             on_server=server_with(placeholders=(1,)),
         )
@@ -1421,7 +1204,6 @@ class TestAWatchSurvivesTheTitleLeaving:
                 sessions,
                 user_id,
                 [watched("Heat", tmdb_id=1)],
-                force_full=True,
                 reconcile=True,
                 capture=reads,
                 on_server=server_with(1),
@@ -1442,7 +1224,6 @@ class TestAWatchSurvivesTheTitleLeaving:
             sessions,
             user_id,
             [watched("Heat", tmdb_id=1)],
-            force_full=True,
             reconcile=True,
             on_server=server_with(),
         )
@@ -1453,7 +1234,7 @@ class TestAWatchSurvivesTheTitleLeaving:
         cache = WatchCache(sessions)
         self._two_watched(cache, sessions, user_id)
 
-        sync(cache, sessions, user_id, [], force_full=True, reconcile=True, on_server=None)
+        sync(cache, sessions, user_id, [], reconcile=True, on_server=None)
 
         assert self._titles(sessions) == {"Heat", "Dune"}
 
@@ -1474,7 +1255,6 @@ class TestAWatchSurvivesTheTitleLeaving:
                 sessions,
                 user_id,
                 now_watched,
-                force_full=True,
                 reconcile=True,
                 capture=reads,
                 on_server=server_with(1, 2, 3, 4),

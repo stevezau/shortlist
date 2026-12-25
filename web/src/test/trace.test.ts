@@ -352,6 +352,10 @@ describe("plain-English trace helpers", () => {
     expect(sourceRole("tmdb_discover")).toMatch(/genres they watch most/);
     expect(sourceRole("season")).toMatch(/season's titles in your libraries/);
     expect(sourceRole("cold_start")).toMatch(/highest-rated titles/);
+    expect(sourceRole("cold_start", ["season"])).toBe("Little watch history, so the season's titles were used.");
+    expect(sourceRole("cold_start", ["popular", "theme"])).toContain(
+      "the highest-rated titles on this server and the theme's titles",
+    );
     expect(sourceRole("unknown_source")).toMatch(/Candidate titles from this source/);
   });
 

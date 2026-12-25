@@ -12,8 +12,8 @@
 
   WHY THIS FIXTURE EXISTS.
 
-  `pms_watched_incremental.xml.txt` records the same endpoint against a MOVIE library, and until now
-  it was the only recording we had. The show case was assumed rather than measured, and the whole
+  Until this was recorded, the only recording of this endpoint was of a MOVIE library, where
+  `unwatched=0` is honoured. The show case was assumed rather than measured, and the whole
   already-watched rule turns on it — so the assumption was load-bearing and unverified.
 
   WHAT WAS MEASURED, on a show section, as the admin account:
@@ -41,7 +41,7 @@
   CORRECTION, 2026-09-01 (issue #108), in two parts — the second corrects the first.
 
   **The column was never recorded.** This fixture's `lastViewedAt` values are invented: the first
-  three are copied from `pms_watched_incremental.xml.txt` (a MOVIE library) and the rest are round
+  three are copied from a MOVIE library recording and the rest are round
   numbers. Only the viewed/total pairs listed above were ever measured. Treat every other value here
   as illustrative.
 
