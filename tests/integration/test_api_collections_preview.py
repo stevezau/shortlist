@@ -578,7 +578,7 @@ class TestAiInstructions:
         with client.app.state.sessions() as session:
             store = SettingsStore(session, client.app.state.secrets)
             specs = builder._build_rows(session, store, catalogue=load_catalogue(session))
-            config = builder._engine_config(session, store)
+            config = builder.engine_config(session, store)
         return next(s for s in specs if s.slug == slug), config
 
     def test_ai_instructions_round_trip_and_reach_the_spec(self, client: TestClient):

@@ -41,7 +41,7 @@ from tests.unit.pipeline_support import (
 
 def _run_two_row_user(ctx: EngineContext, mock_plextv) -> UserRunReport:
     """Two per-person rows sharing one pool (same media/sources/seeds), with enough watch history
-    to skip a cold start. Runs the real pipeline — which calls `_run_user` per person — and returns
+    to skip a cold start. Runs the real pipeline — which calls `run_user` per person — and returns
     this user's report."""
     ctx.config.rows = [
         RowSpec(slug="picked-for-you", name_template="Picked for You", size=5),
@@ -1483,7 +1483,7 @@ class TestRunUserCost:
         ctx.tmdb.discover.side_effect = RuntimeError("tmdb_discover down")
 
         def slow_fetch(*_args, **_kwargs) -> list:
-            # Keeps setup_s deterministically non-zero — round(x, 3) in _run_user collapses a sub-ms
+            # Keeps setup_s deterministically non-zero — round(x, 3) in run_user collapses a sub-ms
             # span to exactly 0.0, which would make `report.setup_s > 0` fail by rounding accident.
             time.sleep(0.01)
             return [make_watched(f"Film{i}", days_ago=i + 1, rating_key=999) for i in range(5)]

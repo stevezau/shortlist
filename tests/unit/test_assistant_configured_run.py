@@ -128,7 +128,7 @@ def test_configured_context_sends_normal_provider_request_through_durable_guard(
     sdk.responses.create.return_value = SimpleNamespace(output_text="[]", usage=None)
 
     def build_fake_context(**kwargs):
-        config = run_env.run_service._ctx._engine_config(
+        config = run_env.run_service.engine_config(
             kwargs["session"],
             SettingsStore(kwargs["session"], run_env.secrets),
             dry_run=kwargs["dry_run"],
@@ -174,7 +174,7 @@ def test_configured_image_and_acquisition_follow_saved_descriptors_and_per_run_c
         contract = run.stats["assistant_contract"]
         assert contract["acquisition_limit"] == 2
         assert {effect["kind"] for effect in contract["spend"]["providers"]} == {"native_search", "image"}
-        config = run_env.run_service._ctx._engine_config(
+        config = run_env.run_service.engine_config(
             session, SettingsStore(session, run_env.secrets), dry_run=False, collection_ids=[1]
         )
         cfg = resolve_request_config(config.requests, config.rows[0].request_overrides)
