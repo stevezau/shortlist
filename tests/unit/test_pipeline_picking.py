@@ -3,6 +3,7 @@
 # ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from datetime import date
 from typing import ClassVar
@@ -25,6 +26,7 @@ from tests.unit.pipeline_support import (
     ctx,  # noqa: F401
 )
 from tests.unit.test_pipeline_requests_row import _ledger, _requests_spec
+from tests.unit.test_trace_capture import _FakeSearch, make_result
 
 
 def _policy(ctx: EngineContext, user: UserProfile) -> RowPolicy:
@@ -1488,6 +1490,86 @@ class TestRowsDifferingOnlyByLimitsShareOneGather:
 
         assert [c["label"] for c in user.pool_costs] == ["both · tmdb_similar"]
         assert [g["pool"] for g in user.trace["gathers"]] == ["both · tmdb_similar"]
+
+
+class TestTheTraceVerdictCoversEveryRowSharingASearch:
+    """One search is traced once, however many rows rank it. A title any of them kept reads as kept."""
+
+    @staticmethod
+    def _row(slug: str, **kw) -> RowSpec:
+        return RowSpec(slug=slug, name_template=slug, size=3, media="movie", **kw)
+
+    @staticmethod
+    def _run(ctx: EngineContext, mock_plextv, rows: list[RowSpec], libraries: dict[str, list[int]], watched):
+        sections = [MagicMock(type="movie", key=key, title=f"Films {key}") for key in libraries]
+        _serve_libraries(ctx, *sections, MagicMock(type="show", key="9", title="TV Shows"))
+        index = {key: {i: int(key) * 1000 + i for i in ids} for key, ids in libraries.items()}
+        index["9"] = {900: 999}
+        ctx.plex.build_library_index.side_effect = lambda section, **_kw: index[section.key]
+        ctx.tmdb.suggestions.side_effect = lambda tid, mt: _ranked(
+            [
+                {
+                    "id": i,
+                    "title": f"T{i}",
+                    "genre_ids": [],
+                    "vote_average": 9.0 - (i - 10) * 0.1,
+                    "release_date": f"{1960 + (i - 10) * 7}-01-01",
+                }
+                for i in range(10, 20)
+            ]
+        )
+        ctx.history_source.fetch.return_value = [watched]
+        ctx.config.rows = rows
+        ctx.config.min_history = 1
+        ctx.config.recency = 0.0
+        ctx.config.candidates_pre_rank = 3
+        ctx.run_day = date(2026, 6, 15).toordinal()
+        mock_plextv.users = [plextv_user(100, "sarah")]
+        return pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)]).users[0]
+
+    @staticmethod
+    def _assert_every_pick_reads_kept(user) -> None:
+        (source,) = [s for g in user.trace["gathers"] for s in g["sources"]]
+        fates = {r["tmdb_id"]: r["fate"] for q in source["queries"] for r in q["returned"]}
+        assert {p.tmdb_id: fates[p.tmdb_id] for p in user.picks} == {p.tmdb_id: "kept" for p in user.picks}
+        assert source["disposition"]["kept"] == sum(1 for fate in fates.values() if fate == "kept")
+
+    @pytest.mark.parametrize(
+        "second",
+        [{"recency": 1.0}, {"min_year": 1981}],
+        ids=["own_release_date_weight", "own_limits"],
+    )
+    @pytest.mark.parametrize("reversed_order", [False, True], ids=["plain_row_first", "plain_row_second"])
+    def test_rows_that_rank_one_search_differently(self, ctx, mock_plextv, second, reversed_order):
+        rows = [self._row("plain"), self._row("other", **second)]
+        watched = make_watched("Fargo", days_ago=1, rating_key=1999, tmdb_id=900)
+
+        user = self._run(ctx, mock_plextv, rows[::-1] if reversed_order else rows, {"1": list(range(10, 20))}, watched)
+
+        assert len({p.tmdb_id for p in user.picks}) > 3, "the two rows must pick differently"
+        self._assert_every_pick_reads_kept(user)
+
+    def test_two_libraries_that_borrow_the_rows_search(self, ctx, mock_plextv):
+        """No film watched, so both film libraries rank the row's one search, each narrowed to what it holds. The
+        search is an AI web search: it is the source that can name films for someone who has only watched a show."""
+        watched = make_watched("The Wire", days_ago=1, rating_key=999, media_type=MediaType.SHOW, tmdb_id=900)
+        ids = [10, 11, 12, 15, 16]
+        ctx.curator = MagicMock(supports_native_web_search=False)
+        ctx.curator.complete.return_value = json.dumps([{"title": f"T{i}", "media": "movie"} for i in ids])
+        ctx.search = _FakeSearch([make_result("Best films")])
+        ctx.config.web_search_provider = "exa"
+        ctx.tmdb.search.side_effect = lambda title, mt, year=None: (
+            {"id": int(title[1:]), "title": title, "genre_ids": [], "vote_average": 7.0}
+            if mt is MediaType.MOVIE
+            else None
+        )
+        row = RowSpec(slug="all", name_template="all", size=5, media="both", candidate_sources=["llm_web"])
+
+        user = self._run(ctx, mock_plextv, [row], {"1": [10, 11, 12], "2": [15, 16]}, watched)
+
+        assert {p.tmdb_id for p in user.picks} == set(ids)
+        proposals = [p for g in user.trace["gathers"] for p in g.get("web", {}).get("proposals", [])]
+        assert {p["tmdb_id"]: p["fate"] for p in proposals} == {i: "kept" for i in ids}
 
 
 class TestARankingFault:

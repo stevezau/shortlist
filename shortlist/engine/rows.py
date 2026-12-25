@@ -1208,10 +1208,8 @@ def _stamp_disposition(
     final row — the per-library row build, downstream of here, decides that and is traced separately
     by the delivered-picks stage).
 
-    A gather is filed in the trace once, with the stamps of the first ranking of it. Rows that share a
-    gather but differ in limits or release-date weight rank it again, and those stamps are not recorded,
-    so a title one of them delivers can read ``lost_ranking_cutoff`` here. The delivered-picks stage is
-    the authority on what landed in a row.
+    A gather is filed in the trace once. A later ranking of the same gather (other limits, another
+    release-date weight, a library's share of it) is stamped on a copy and folded in by ``_fold_fates``.
     """
     ranked_ids = {(c.tmdb_id, c.media_type) for c in ranked}
     in_library_ids = {(c.tmdb_id, c.media_type) for c in in_library}
@@ -1235,7 +1233,6 @@ def _stamp_disposition(
         return drop_reason.get(key, "not_returned")
 
     for source in gather_stats.trace.get("sources", []):
-        tally: dict[str, int] = {}
         for query in source.get("queries", []):
             qmedia = MediaType.SHOW if query.get("media") == "show" else MediaType.MOVIE
             for ret in query.get("returned", []):
@@ -1250,9 +1247,7 @@ def _stamp_disposition(
                     # off or the title has no known year, which is the honest answer in both cases —
                     # and the UI omits it rather than printing a meaningless "x1.0".
                     ret["age_weight"] = round(ranking.recency_factor(cand.year, year_now, recency), 3)
-                tally[verdict] = tally.get(verdict, 0) + 1
-        if tally:
-            source["disposition"] = tally
+        _tally_fates(source)
 
     # The web-search source records its proposals under trace["web"], not as per-seed `queries`, so it
     # needs the same fate stamp separately: which AI-proposed titles made this library's shortlist vs
@@ -1326,6 +1321,37 @@ def _visible_candidates(
     kept = [c for c, keys in by_candidate if keys & seen]
     hidden = [c for c, keys in by_candidate if not keys & seen]
     return kept, hidden
+
+
+def _tally_fates(source: dict) -> None:
+    """Count one source's returned titles by fate, as ``source["disposition"]``."""
+    tally = Counter(ret["fate"] for query in source.get("queries", []) for ret in query.get("returned", []))
+    if tally:
+        source["disposition"] = dict(tally)
+
+
+#: How far a fate says a title got. A later ranking of a shared gather raises a filed fate, never lowers it;
+#: every other fate (already watched, excluded genre, ...) is the same for every ranking of one gather.
+_FATE_REACH = {"lost_ranking_cutoff": 1, "kept": 2}
+
+
+def _fold_fates(filed: dict, later: dict) -> None:
+    """Fold a later ranking's fates into the gather's filed trace entry, so ``kept`` means that some row using
+    this search kept the title. Both are stamped copies of one gather's trace, so their titles line up."""
+
+    def stamped(trace: dict) -> Iterator[dict]:
+        for source in trace.get("sources", []):
+            for query in source.get("queries", []):
+                yield from query.get("returned", [])
+        yield from trace.get("web", {}).get("proposals", [])
+
+    for had, new in zip(stamped(filed), stamped(later), strict=True):
+        if _FATE_REACH.get(new["fate"], 0) > _FATE_REACH.get(had["fate"], 0):
+            had["fate"] = new["fate"]
+            if new["fate"] == "kept" and "age_weight" in new:
+                had["age_weight"] = new["age_weight"]  # the weight of the ranking that kept it
+    for source in filed.get("sources", []):
+        _tally_fates(source)
 
 
 @dataclass
@@ -2922,10 +2948,12 @@ class RowPolicy:
             if limits.active:
                 pool_label += _LIMITED_LABEL
             if gather_key in self.gather_costs:
-                # A ranking of a gather another row already paid for and traced: it adds nothing to either,
-                # and a second copy of the queries would show every one twice. It joins that entry, which
+                # A ranking of a gather another row already paid for and traced: it adds no cost, and a second
+                # copy of the queries would show every one twice. Its fates fold into the filed entry, which
                 # then no longer describes a limited pool alone.
                 entry, traced = self.gather_costs[gather_key]
+                if traced is not None:
+                    _fold_fates(traced, gather_stats.trace)
                 if not limits.active:
                     entry["label"] = entry["label"].removesuffix(_LIMITED_LABEL)
                     if traced is not None:
