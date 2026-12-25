@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -22,10 +24,8 @@ class TestRowEffectiveness:
     reason but time — and this panel sits beside the settings someone would then go and change.
     """
 
-    def _picks(self, client: TestClient, slug: str, specs: list[tuple[int, int, bool, str]]) -> None:
-        """specs = (tmdb_id, days_ago, watched, library)."""
-        from datetime import UTC, datetime, timedelta
-
+    def _picks(self, client: TestClient, slug: str, specs: list[tuple[int, int, bool, str]]) -> datetime:
+        """specs = (tmdb_id, days_ago, watched, library). Returns the instant ``days_ago`` counts back from."""
         from shortlist.server.db.models import PickRow, Run
 
         with client.app.state.sessions() as session:
@@ -52,6 +52,7 @@ class TestRowEffectiveness:
                     )
                 )
             session.commit()
+        return now
 
     def _row_id(self, client: TestClient, slug: str = "picked") -> int:
         return next(c["id"] for c in client.get("/api/collections").json() if c["slug"] == slug)
@@ -140,8 +141,6 @@ class TestRowEffectiveness:
         """`runs.retention` deletes old runs and leaves the picks behind with a null `run_id`
         (migration 0040). Both the count and the list it links to then stop claiming that run —
         the alternative is a tile that counts history nobody can open."""
-        from datetime import UTC, datetime, timedelta
-
         from shortlist.server.db.models import Run
         from shortlist.server.services.run_persistence import prune_runs
 
@@ -165,14 +164,12 @@ class TestRowEffectiveness:
     def test_last_delivered_at_is_the_most_recent_delivery(self, client: TestClient):
         """`first_delivered_at` tells "never run" from "ran once"; this tells "ran last night" from
         "ran in March and has been idle since", which is the one a stalled row shows up in."""
-        from datetime import UTC, datetime, timedelta
-
-        self._picks(client, "picked", [(1, 60, False, "Movies"), (2, 3, False, "Movies")])
+        seeded_at = self._picks(client, "picked", [(1, 60, False, "Movies"), (2, 3, False, "Movies")])
 
         body = client.get(f"/api/collections/{self._row_id(client)}/effectiveness").json()
 
         assert body["first_delivered_at"] < body["last_delivered_at"]
-        assert body["last_delivered_at"].startswith((datetime.now(UTC) - timedelta(days=3)).strftime("%Y-%m-%d"))
+        assert body["last_delivered_at"].startswith((seeded_at - timedelta(days=3)).strftime("%Y-%m-%d"))
 
 
 class TestPerRowRequestSettingsApi:
