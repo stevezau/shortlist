@@ -27,6 +27,7 @@ from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
     CollectionAudience,
     CollectionUserOverride,
+    Job,
     PickRow,
     RequestCandidate,
     RestrictionSnapshotRow,
@@ -122,6 +123,8 @@ class BulkEnabledOut(PassthroughModel):
     updated: int
     cleaned: int
     enabled: bool
+    #: The Plex changes are still waiting: a run holds Plex, or it could not be reached.
+    queued: bool
 
 
 class BlockedSeedOut(PassthroughModel):
@@ -265,6 +268,15 @@ class UserSyncOut(PassthroughModel):
     added: int
     updated: int
     total: int
+    #: Nothing was read yet, so the counts are zero: a run holds Plex and the sync follows it.
+    queued: bool
+
+
+class UserPatchOut(UserOut):
+    """One person after an edit."""
+
+    #: The change still has to reach Plex: a run holds it, or it could not be reached.
+    queued: bool
 
 
 def _watch_depths(session) -> dict[int, int]:
@@ -399,7 +411,7 @@ async def set_all_users_enabled(body: BulkEnabled, request: Request) -> dict:
 
     state = request.app.state
 
-    def save() -> tuple[int, int, bool]:
+    def save() -> tuple[int, int, int | None]:
         with state.sessions() as session:
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
             # Enabling is for people still on the server. Disabling also reaches anyone who left while still
@@ -421,16 +433,28 @@ async def set_all_users_enabled(body: BulkEnabled, request: Request) -> dict:
             # privacy request must not prevent a later person's collections being removed.
             if privacy_step is not None:
                 steps.append(privacy_step)
-            if steps:
-                queue_convergence_in_session(session, steps, domain="people")
+            job = queue_convergence_in_session(session, steps, domain="people") if steps else None
             total = len(users)
             session.commit()
-            return total, cleaned, bool(steps)
+            return total, cleaned, job.id if job else None
 
-    total, cleaned, queued = await asyncio.to_thread(save)
-    if queued:
-        await jobs.drain_now(state, "people enablement changed")
-    return {"updated": total, "cleaned": cleaned, "enabled": body.enabled}
+    total, cleaned, job_id = await asyncio.to_thread(save)
+    queued = await _drain_queued(state, job_id, "people enablement changed")
+    return {"updated": total, "cleaned": cleaned, "enabled": body.enabled, "queued": queued}
+
+
+async def _drain_queued(state, job_id: int | None, reason: str) -> bool:
+    """Run the queued Plex changes now if nothing is in the way.
+
+    Returns:
+        True while job ``job_id`` is still waiting, so the caller must not say Plex has changed.
+    """
+    if job_id is None:
+        return False
+    await jobs.drain_now(state, reason)
+    with state.sessions() as session:
+        job = session.get(Job, job_id)
+        return job is not None and job.status in ("queued", "running")
 
 
 def fetch_seerr_identity(state, account_id: int) -> dict:
@@ -466,7 +490,7 @@ def fetch_seerr_identity(state, account_id: int) -> dict:
     return identities[account_id]
 
 
-@router.patch("/{user_id}", response_model=UserOut)
+@router.patch("/{user_id}", response_model=UserPatchOut)
 async def patch_user(user_id: int, patch: UserPatch, request: Request) -> dict:
     from shortlist.server.assistant.row_effects import queue_convergence_in_session
     from shortlist.server.services.person_changes import apply_person_in_session, prepare_person_in_session
@@ -480,20 +504,17 @@ async def patch_user(user_id: int, patch: UserPatch, request: Request) -> dict:
             None, fetch_seerr_identity, state, patch.seerr_user_id
         )
 
-    def save() -> tuple[dict, bool]:
+    def save() -> tuple[dict, int | None]:
         with state.sessions() as session:
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
             mutation = prepare_person_in_session(session, user_id, patch, seerr_identity=identity)
             user = apply_person_in_session(session, mutation)
-            if mutation.steps:
-                queue_convergence_in_session(session, mutation.steps, domain="people")
+            job = queue_convergence_in_session(session, mutation.steps, domain="people") if mutation.steps else None
             session.commit()
-            return _user_payloads(session, [user])[0], bool(mutation.steps)
+            return _user_payloads(session, [user])[0], job.id if job else None
 
-    result, queued = await asyncio.to_thread(save)
-    if queued:
-        await jobs.drain_now(state, "person preferences changed")
-    return result
+    result, job_id = await asyncio.to_thread(save)
+    return {**result, "queued": await _drain_queued(state, job_id, "person preferences changed")}
 
 
 def _change_blocked_seeds(request: Request, user_id: int, change: Callable[[list[dict]], list[dict]]) -> dict:
@@ -787,7 +808,6 @@ async def sync_users(request: Request) -> dict:
     # sync.users is a writer despite its name. The job runner's _claimable refuses to start a writer while a run
     # is in flight, and the runner holds plex_writer_lock() for the duration. Calling the function directly
     # bypassed both, so a rename mid-run could make a live row look orphaned, and converge deletes orphans.
-    from shortlist.server.db.models import Job
     from shortlist.server.services.jobs import enqueue, run_pending
 
     state = request.app.state
@@ -805,7 +825,8 @@ async def sync_users(request: Request) -> dict:
     # A failed attempt leaves the job queued for a retry with its error set, so the status alone reads as
     # "waiting for a run".
     if error:
-        raise HTTPException(status_code=502, detail=redact(error))
+        retry = " Shortlist will try again." if status == "queued" else ""
+        raise HTTPException(status_code=502, detail=redact(error) + retry)
     # Still queued means a run holds the writer lock. The row stays, the worker retries — say so
     # rather than reporting a sync that has not happened yet.
     result.setdefault("added", 0)

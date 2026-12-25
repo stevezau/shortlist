@@ -129,7 +129,7 @@ class TestUsersApi:
         # all, so it was removed rather than left looking enforced.
         r = client.patch(f"/api/users/{target['id']}", json={"enabled": True, "prefs": {"excluded_genres": ["Horror"]}})
         assert r.status_code == 200
-        assert set(r.json()) == USER_KEYS, "the PATCH renders the same person as the list"
+        assert set(r.json()) == USER_KEYS | {"queued"}, "the PATCH renders the same person as the list"
         assert r.json()["enabled"] is True
         assert r.json()["prefs"]["excluded_genres"] == ["Horror"]
 
@@ -648,7 +648,7 @@ class TestUsersApi:
         # Enable all -> everyone on, and NOTHING removed from Plex.
         r = client.post("/api/users/set-enabled", json={"enabled": True})
         assert r.status_code == 200 and r.json()["enabled"] is True
-        assert set(r.json()) == {"updated", "cleaned", "enabled"}
+        assert set(r.json()) == {"updated", "cleaned", "enabled", "queued"}
         assert all(u["enabled"] for u in client.get("/api/users").json())
         assert removed_labels == []  # enabling never triggers a Plex write
 

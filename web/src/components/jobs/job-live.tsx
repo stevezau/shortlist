@@ -15,6 +15,7 @@ import {
 import { ProgressBar } from "@/components/ui/progress-bar";
 import type { api } from "@/lib/api";
 import { plural } from "@/lib/format";
+import { SYNC_QUEUED_REASON } from "@/lib/user-sync";
 import { driftFindings } from "@/lib/job-drift";
 import type { SyncFinishedEvent, SyncProgressEvent } from "@/lib/types";
 
@@ -106,7 +107,7 @@ export function SyncUsersLive({
       {/* Queued means nothing was read: the counts are zeros, waiting on a run or a retry. */}
       {syncUsers.data?.queued && !syncUsers.isPending && (
         <p className="text-sm text-muted-foreground">
-          Not refreshed yet. The refresh is queued and Shortlist will run it.
+          Not refreshed yet. {SYNC_QUEUED_REASON}
         </p>
       )}
       {syncUsers.data && !syncUsers.data.queued && !syncUsers.isPending && (
