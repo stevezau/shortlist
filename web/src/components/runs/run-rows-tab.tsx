@@ -19,7 +19,7 @@ import { UserTabs } from "@/components/runs/user-tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { bannerListsPeople, failuresByReason, startedLatest } from "@/lib/run-format";
-import { formatDuration, runStatusLabel, runStatusVariant } from "@/lib/format";
+import { formatDuration, runStatusLabel, runStatusVariant, plural } from "@/lib/format";
 import {
   groupRunByRow,
   libraryLabel,
@@ -467,7 +467,7 @@ export function RunRowsTab({
                 : run.status === "aborted"
                   ? "Stopped before anyone’s turn. The Log tab has anything it recorded first."
                   : notInRun.length > 0
-                  ? `Nothing was due to run. ${notInRun.length} row${notInRun.length === 1 ? " was" : "s were"} considered and skipped.`
+                  ? `Nothing was due to run. ${plural(notInRun.length, "row was", "rows were")} considered and skipped.`
                   : "Older runs recorded results per person. See the Log tab."}
           </p>
         </div>
@@ -498,9 +498,7 @@ export function RunRowsTab({
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs text-muted-foreground">
           <Layers aria-hidden="true" className="h-3.5 w-3.5" />
           <span>
-            {notInRun.length === 1
-              ? "1 row wasn’t in this run"
-              : `${notInRun.length} rows weren’t in this run`}
+            {plural(notInRun.length, "row wasn’t in this run", "rows weren’t in this run")}
           </span>
           {showSkipped ? (
             <span>

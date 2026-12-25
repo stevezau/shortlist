@@ -1,5 +1,5 @@
 import { toInput } from "@/lib/collections";
-import { settingString } from "@/lib/format";
+import { settingString, plural } from "@/lib/format";
 import { dayTime } from "@/lib/when";
 import { DEFAULT_ROW_SLUG } from "@/lib/constants";
 import { AI_KIND_META, KIND_META } from "@/lib/row-kind-meta";
@@ -64,5 +64,5 @@ export function rowKindTitle(collection: Collection, settings: Settings | undefi
 export function overridesHint(input: CollectionInput, keys: readonly (keyof CollectionInput)[]): string | null {
   const count = keys.filter((key) => input[key] !== null && input[key] !== undefined).length;
   if (count === 0) return null;
-  return count === 1 ? "1 override" : `${count} overrides`;
+  return plural(count, "override");
 }

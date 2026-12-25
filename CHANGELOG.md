@@ -20,6 +20,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Changed
 
+- Adding a row asks who gets it the same way the row editor does.
 - You stay signed in while you keep using Shortlist. A sign-in used to end 14 days after you made it. Now opening Shortlist restarts the 14 days, until 90 days after you signed in, when you sign in again. ([#289](https://github.com/stevezau/shortlist/issues/289))
 - A row now comes up short when it has few good matches, where loosely related titles were added before. A **Watch it again** row offers a series only once 80% of its episodes have been watched.
 - Posters that use a name, a watched title or someone's own theme are now drawn with Shortlist adding the text, so your image provider never sees it. Those posters are generated once more.
@@ -33,6 +34,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
+- A count of one reads in the singular, such as "1 collection" or "1 rating".
 - Deleting, muting, renaming or resetting the poster of a row no longer touches another row's collection that still has the same name, for example after a rename that failed on Plex.
 - AI posters work again. OpenAI and Google shut down the image models Shortlist used.
 - Choosing Trakt as the rating source for requests now works. Trakt scores were read as out of 10 instead of 100, so every title passed your minimum rating.

@@ -359,8 +359,7 @@ function RatingsNote({ page }: { page: WatchedPage }) {
   if (page.dislike_threshold === null) {
     return (
       <p>
-        They’ve rated {page.rated_count}{" "}
-        {page.rated_count === 1 ? "title" : "titles"}. Turn on{" "}
+        They’ve rated {plural(page.rated_count, "title")}. Turn on{" "}
         <strong className="text-foreground">Respect Plex ratings</strong> in
         Settings to stop using the ones they disliked for picks.
       </p>
@@ -369,9 +368,8 @@ function RatingsNote({ page }: { page: WatchedPage }) {
   const stars = page.dislike_threshold / 2;
   return (
     <p>
-      They’ve rated {page.rated_count}{" "}
-      {page.rated_count === 1 ? "title" : "titles"} in Plex. Anything at or
-      below {stars} {stars === 1 ? "star" : "stars"} stops being used to find
+      They’ve rated {plural(page.rated_count, "title")} in Plex. Anything at or
+      below {plural(stars, "star")} stops being used to find
       similar titles for them.
     </p>
   );

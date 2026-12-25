@@ -429,7 +429,7 @@ export const SETTING_LABELS: Readonly<Record<RowSettingKey, string>> = {
   libraries: "Libraries",
   size: "How many titles",
   sorted_by: "Who sorts this row",
-  pick_order: "Order",
+  pick_order: "What order the titles appear in",
   rated_by: "Rated by",
   max_seeds: "Recent watches to match",
   based_on: "Based on",

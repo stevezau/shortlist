@@ -9,6 +9,7 @@ import { UserBadges } from "@/components/user-badges";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { plural } from "@/lib/format";
 import { usePatchUser, useStartRun } from "@/lib/queries";
 import type { User } from "@/lib/types";
 import { profileBlocksRows, userState } from "@/lib/user-state";
@@ -39,7 +40,7 @@ export function UserDetailHeader({ user }: { user: User }) {
   const meta: string[] = [];
   if (user.display_name && user.display_name !== user.username) meta.push(`Plex username: ${user.username}`);
   if (user.picks_watched_30d !== null) {
-    meta.push(`${user.picks_watched_30d} ${user.picks_watched_30d === 1 ? "pick" : "picks"} watched in 30 days`);
+    meta.push(`${plural(user.picks_watched_30d, "pick")} watched in 30 days`);
   }
 
   return (

@@ -40,7 +40,7 @@ import { Link } from "react-router";
 
 import { Select } from "@/components/ui/select";
 import { clickedControl } from "@/lib/click-target";
-import { formatDate, people } from "@/lib/format";
+import { formatDate, people, plural } from "@/lib/format";
 import { type TitleLink, titleLinks } from "@/lib/title-links";
 import { languageName } from "@/lib/request-language";
 import { sourceShortLabel } from "@/lib/sources";
@@ -184,7 +184,7 @@ export function WhyBreakdown({
           >
             {expanded
               ? "Show fewer"
-              : `+${hidden} more ${hidden === 1 ? "reason" : "reasons"}`}
+              : `+${plural(hidden, "more reason")}`}
           </button>
         </li>
       )}
@@ -1130,7 +1130,7 @@ export function PeopleFilter({
                   // asked for anything", when it only means "nothing of theirs is on this tab".
                   aria-label={
                     person.count
-                      ? `${person.label}, ${person.count} ${person.count === 1 ? "title" : "titles"}`
+                      ? `${person.label}, ${plural(person.count, "title")}`
                       : person.label
                   }
                   aria-selected={selected.has(person.name)}

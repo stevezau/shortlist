@@ -116,7 +116,7 @@ export function RecentRuns({
           </ul>
           {others > 0 && (
             <p className="text-xs text-muted-foreground">
-              {others} other {others === 1 ? "run" : "runs"} didn&rsquo;t
+              {plural(others, "other run")} didn&rsquo;t
               include this person.{" "}
               <Link
                 to="/runs"

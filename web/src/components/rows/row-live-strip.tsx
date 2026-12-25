@@ -9,16 +9,19 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { Collection, RowEffectiveness } from "@/lib/types";
 
-const MEDIA_PLURAL: Record<string, string> = { movie: "movies", show: "shows" };
+const MEDIA_ORDER: Record<string, number> = { movie: 0, show: 1 };
+
+/** Not `plural()`, which would drop the thousands separator. */
+const countOf = (count: number, noun: string) => `${count.toLocaleString()} ${count === 1 ? noun : `${noun}s`}`;
 
 /** "40 movies and 40 shows", or "40 titles" when the copy is one kind; null when nothing is on record. */
 function sharedTitlesLabel(counts: Record<string, number> | null | undefined): string | null {
   const entries = Object.entries(counts ?? {}).filter(([, count]) => count > 0);
   if (entries.length === 0) return null;
-  if (entries.length === 1) return `${entries[0]?.[1].toLocaleString()} titles`;
+  if (entries.length === 1) return countOf(entries[0]?.[1] ?? 0, "title");
   return entries
-    .sort(([a], [b]) => Object.keys(MEDIA_PLURAL).indexOf(a) - Object.keys(MEDIA_PLURAL).indexOf(b))
-    .map(([type, count]) => `${count.toLocaleString()} ${MEDIA_PLURAL[type] ?? "titles"}`)
+    .sort(([a], [b]) => (MEDIA_ORDER[a] ?? -1) - (MEDIA_ORDER[b] ?? -1))
+    .map(([type, count]) => countOf(count, type in MEDIA_ORDER ? type : "title"))
     .join(" and ");
 }
 

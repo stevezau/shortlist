@@ -1,5 +1,6 @@
 import { changesSummary, type DraftChange } from "@/components/rows/row-draft-diff";
 import { Button } from "@/components/ui/button";
+import { plural } from "@/lib/format";
 
 /**
  * The one place the editor's draft is saved, pinned to the bottom of the viewport.
@@ -49,7 +50,7 @@ export function RowSaveBar({
           <>
             <span aria-hidden="true" className="mr-2 inline-block size-1.5 rounded-full bg-warning align-middle" />
             <b className="font-semibold text-foreground">
-              {changes.length} unsaved change{changes.length === 1 ? "" : "s"}
+              {plural(changes.length, "unsaved change")}
             </b>
             {" · "}
             {summary}

@@ -433,7 +433,7 @@ function ListCard({
         <p className="text-sm text-muted-foreground">
           {`Topped up once on ${formatDate(theme.topped_up_at, { dateOnly: true })}`}
           {theme.stats.topped_up != null &&
-            `, ${theme.stats.topped_up} more ${theme.stats.topped_up === 1 ? "title" : "titles"}`}
+            `, ${plural(theme.stats.topped_up, "more title")}`}
         </p>
       )}
       {counts && (
@@ -446,14 +446,14 @@ function ListCard({
       {counts?.ai_kept !== undefined && (
         <div className="space-y-0.5 text-sm">
           <p>
-            {`${counts.ai_kept} of the AI’s ${counts.named} ${counts.named === 1 ? "title is" : "titles are"} on your server.`}
+            {`${counts.ai_kept} of the AI’s ${plural(counts.named, "title is", "titles are")} on your server.`}
           </p>
           {tagMatches > 0 && <p>{`Plus ${tagMatches} more that match its tags and genres.`}</p>}
         </div>
       )}
       {counts?.truncated && (
         <p role="status" className="text-sm text-warning">
-          The AI’s list was cut short; {counts.named} {counts.named === 1 ? "title" : "titles"} kept. Rewrite it for a
+          The AI’s list was cut short; {plural(counts.named, "title")} kept. Rewrite it for a
           fuller list.
         </p>
       )}

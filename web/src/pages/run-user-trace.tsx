@@ -1305,7 +1305,7 @@ function ratingsSummary(ratings: TraceRatings): string {
   if (ratings.rated === 0)
     return "Plex ratings are on, but they haven’t rated anything.";
   if (ratings.rated_human === 0)
-    return `Plex ratings are on, but none of their ${ratings.rated} ratings were typed in Plex, so none were counted.`;
+    return `Plex ratings are on, but none of their ${plural(ratings.rated, "rating was", "ratings were")} typed in Plex, so none were counted.`;
   // A partly tool-written account stays "trusted" (the account-level check tolerates a fifth of them),
   // so the skipped values have to be owned up to rather than folded into a clean-sounding total.
   const uncounted = ratings.rated - ratings.rated_human;
@@ -1319,7 +1319,7 @@ function ratingsSummary(ratings: TraceRatings): string {
   // library's recent sample. The sentence names its own scope so the two never read as one number
   // disagreeing with itself — a movie rated out years ago is counted here and shown nowhere.
   if (ratings.blocked === 0)
-    return `Plex ratings are on. Across everything they’ve watched, none of their ${ratings.rated_human} ratings are ${line} or lower.${skipped}`;
+    return `Plex ratings are on. Across everything they’ve watched, none of their ${plural(ratings.rated_human, "rating is", "ratings are")} ${line} or lower.${skipped}`;
   // "can't be used as seeds", not "stopped being seeds": most of these were never in the running.
   // Seeds come from the most recent watches, so a title rated low years ago is excluded from a set it
   // would never have reached — claiming it was removed would overstate what the run did.
@@ -1941,9 +1941,7 @@ function WebSourceCard({
 
         {failedSeeds.length > 0 && (
           <p className="text-xs text-muted-foreground">
-            {failedSeeds.length === 1
-              ? "1 search failed and was skipped"
-              : `${failedSeeds.length} searches failed and were skipped`}
+            {plural(failedSeeds.length, "search failed and was skipped", "searches failed and were skipped")}
             , so the web had less to go on: {failedSeeds.join(", ")}. They are
             tried again on the next run.
           </p>

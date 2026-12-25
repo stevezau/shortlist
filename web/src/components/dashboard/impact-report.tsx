@@ -481,7 +481,7 @@ function ZeroDisclosure({
   if (count === 0) return null;
   return (
     <Disclosure
-      label={`${count} ${count === 1 ? noun : nounPlural} with none in this window`}
+      label={`${plural(count, noun, nounPlural)} with none in this window`}
     >
       {children}
     </Disclosure>
@@ -714,12 +714,11 @@ function DeletedRows({
   const clear = useClearDeletedRows();
   const doomed = history.data ?? [];
   const totalPicks = doomed.reduce((n, r) => n + r.picks, 0);
-  const noun = count === 1 ? "row" : "rows";
 
   return (
     <Disclosure
-      label={`Show ${count} deleted ${noun}`}
-      openLabel={`Hide ${count} deleted ${noun}`}
+      label={`Show ${plural(count, "deleted row")}`}
+      openLabel={`Hide ${plural(count, "deleted row")}`}
     >
       <p className={cn("text-[13px] text-muted-foreground", panelRowClass)}>
         These rows were removed from Shortlist. Their history still counts in

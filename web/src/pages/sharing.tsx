@@ -254,7 +254,7 @@ function Summary({
     return (
       <Banner tone="bad" role="alert">
         <p>
-          {exposed === 1 ? "1 account isn’t" : `${exposed} accounts aren’t`} hiding every row that isn’t theirs.
+          {plural(exposed, "account isn’t", "accounts aren’t")} hiding every row that isn’t theirs.
           The accounts below say which.
         </p>
       </Banner>
@@ -425,7 +425,7 @@ function AccountSummaryLine({ account, data }: { account: AccountPrivacy; data: 
   if (counts.unchecked > 0) {
     return (
       <Badge variant="warning" className="font-semibold">
-        Nobody could check {counts.unchecked} {counts.unchecked === 1 ? "row" : "rows"}
+        Nobody could check {plural(counts.unchecked, "row")}
       </Badge>
     );
   }

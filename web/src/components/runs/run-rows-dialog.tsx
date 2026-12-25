@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { plural } from "@/lib/format";
 import { useCollections } from "@/lib/queries";
 
 /**
@@ -119,7 +120,7 @@ export function RunRowsDialog({
                 setOpen(false);
               }}
             >
-              Run {selected.length} {selected.length === 1 ? "row" : "rows"}
+              Run {plural(selected.length, "row")}
             </Button>
           </DialogFooter>
         </DialogContent>

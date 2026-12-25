@@ -1,6 +1,7 @@
 import { ChevronRight } from "lucide-react";
 import { useId } from "react";
 
+import { plural } from "@/lib/format";
 import {
   encode,
   hasHome,
@@ -147,7 +148,7 @@ export function PlacementToggles({
           </p>
           {users.length > 0 && (
             <p className="text-sm font-normal normal-case text-muted-foreground/70">
-              {others === 1 ? "1 other person" : `${others} other people`}
+              {plural(others, "other person", "other people")}
             </p>
           )}
         </div>
