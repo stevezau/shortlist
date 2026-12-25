@@ -17,15 +17,17 @@ from shortlist.server.assistant.operation_models import AssistantChange, Assista
 from shortlist.server.assistant.policy import ChangeError
 from shortlist.server.assistant.row_effects import (
     convergence_effect,
+    poster_reset_step,
     privacy_sync_step,
     queue_convergence_in_session,
     validate_convergence_steps,
+    visibility_step,
 )
 from shortlist.server.assistant.run_effects import paid_effect_contract
 from shortlist.server.assistant.runtime import settings_from_environment
 from shortlist.server.assistant_auth.destinations import provider_destination
-from shortlist.server.db.models import Job
-from shortlist.server.services import jobs
+from shortlist.server.db.models import Collection, Job
+from shortlist.server.services import collection_reconcile, jobs
 from tests.db_helpers import create_schema, disposing_engine
 
 
@@ -269,3 +271,65 @@ def test_exact_canonical_path(base, url):
 def test_ambiguous_or_insecure_canonical_urls_are_rejected(url):
     with pytest.raises(ValueError):
         settings_from_environment({"SHORTLIST_MCP_URL": url}, base_path="")
+
+
+def _queued_convergence(app_sessions, steps):
+    payload = {"domain": "rows", "steps": steps}
+    with app_sessions() as session:
+        job = Job(kind="assistant.converge", payload=payload, status="running")
+        session.add(job)
+        session.commit()
+        return job.id, payload
+
+
+def test_a_failed_poster_reset_runs_the_later_steps_and_is_the_only_step_retried(monkeypatch, app_sessions):
+    """No later run puts Plex's own artwork back, so a swallowed failure would keep the old poster for good."""
+    state = SimpleNamespace(sessions=app_sessions)
+    with app_sessions() as session:
+        session.add(Collection(slug="quiet", name="Quiet", poster={}))
+        session.commit()
+    ran: list[str] = []
+    errors = ["ConnectionError: Plex is unreachable", None]
+
+    async def reset(state, **payload):
+        ran.append("poster")
+        return [], errors.pop(0)
+
+    monkeypatch.setattr(collection_reconcile, "run_poster_reset", reset)
+    monkeypatch.setitem(jobs._HANDLERS, "rows.visibility", lambda state, payload: ran.append("visibility") or {})
+    job_id, payload = _queued_convergence(
+        app_sessions,
+        [poster_reset_step("quiet", build="shared", scope="collection.poster"), visibility_step("quiet")],
+    )
+
+    with pytest.raises(RuntimeError, match="Plex is unreachable"):
+        asyncio.run(jobs._HANDLERS["assistant.converge"](state, payload, job_id=job_id))
+    with app_sessions() as session:
+        saved = session.get(Job, job_id).payload
+    assert saved["completed_steps"] == [1]
+
+    asyncio.run(jobs._HANDLERS["assistant.converge"](state, saved, job_id=job_id))
+    assert ran == ["poster", "visibility", "poster"]
+
+
+@pytest.mark.parametrize("row", [{"poster": {"mode": "text"}}, None], ids=["new poster", "row deleted"])
+def test_a_poster_reset_that_has_been_overtaken_leaves_plex_alone(monkeypatch, app_sessions, row):
+    """A retry can run after the owner gave the row a new poster."""
+    if row is not None:
+        with app_sessions() as session:
+            session.add(Collection(slug="quiet", name="Quiet", **row))
+            session.commit()
+
+    async def reset(state, **payload):
+        pytest.fail("the artwork was reset")
+
+    monkeypatch.setattr(collection_reconcile, "run_poster_reset", reset)
+    job_id, payload = _queued_convergence(
+        app_sessions, [poster_reset_step("quiet", build="shared", scope="collection.poster")]
+    )
+
+    result = asyncio.run(
+        jobs._HANDLERS["assistant.converge"](SimpleNamespace(sessions=app_sessions), payload, job_id=job_id)
+    )
+
+    assert result["completed_steps"] == 1
