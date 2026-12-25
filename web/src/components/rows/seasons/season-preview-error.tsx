@@ -8,7 +8,7 @@ const LINK =
   "rounded-sm font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /**
- * Why a season's films couldn't be counted, in the server's words, and what to do: open Settings for a
+ * Why a season's titles couldn't be counted, in the server's words, and what to do: open Settings for a
  * missing TMDB key — in a new tab, so a season half made here isn't lost — or try again for anything
  * that might pass next time (a 502 from TMDB or Plex, a dropped connection).
  */
@@ -16,13 +16,16 @@ export function SeasonPreviewError({
   error,
   onRetry,
   compact = false,
+  titles = "films",
 }: {
   error: unknown;
   onRetry: () => void;
   /** One small line, for a list entry or a card; the editor's summary has room for a button. */
   compact?: boolean;
+  /** The row's word for what it holds. */
+  titles?: string;
 }) {
-  const message = apiErrorMessage(error, "Couldn’t count the films. Check Shortlist is running, then try again.");
+  const message = apiErrorMessage(error, `Couldn’t count the ${titles}. Check Shortlist is running, then try again.`);
   const setup = needsSetup(error);
   const settingsLink = setup && NO_TMDB_KEY.test(message) && (
     <Link to="/settings#connections" target="_blank" rel="noreferrer" className={LINK}>

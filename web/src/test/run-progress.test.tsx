@@ -13,13 +13,14 @@ function fixture(): RunDetail {
       { slug: "active", username: "Robin", status: "pending", error: null }],
   } as unknown as RunDetail;
 }
-const entries = [{ seq: 1, user: "active", stage: "delivering", counts: { row: "✨ {library_name} Picked for You", library: "Movies", added: 20, removed: 9 } }] as RunLogEntry[];
+// The write line as `delivery.on_write` sends it: the row's rendered name, and what the write changes.
+const entries = [{ seq: 1, user: "active", stage: "delivering", counts: { row: "✨ Movies Picked for You", library: "Movies", adding: 20, removing: 9 } }] as RunLogEntry[];
 function show(run: RunDetail) { render(<MemoryRouter><RunProgress run={run} entries={entries} /></MemoryRouter>); }
 describe("Live run progress", () => {
   it("shows every processed person, including distinct failures and skips, without disclosure", () => {
     show(fixture());
-    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "3");
-    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "4");
+    // Three of four people, as a percentage.
+    expect(screen.getByRole("progressbar", { name: "People done" })).toHaveAttribute("aria-valuenow", "75");
     expect(screen.getByRole("link", { name: /Alex/ })).toBeVisible();
     expect(screen.getByRole("link", { name: /Sam · failed/ })).toBeVisible();
     expect(screen.getByRole("link", { name: /Jess · skipped/ })).toBeVisible();
@@ -28,6 +29,7 @@ describe("Live run progress", () => {
     const robin = screen.getByRole("link", { name: /^Robin/ });
     expect(robin).toHaveAttribute("href", "/?user=active#run-rows");
     expect(robin).toHaveTextContent("Writing to Movies");
+    expect(screen.getByText("Adding 20 titles, removing 9 titles")).toBeVisible();
   });
   it("explains slow Plex writes only while someone is writing to Plex", () => {
     show(fixture());
@@ -38,11 +40,16 @@ describe("Live run progress", () => {
     expect(screen.getByRole("link", { name: /^Robin/ })).toHaveTextContent("Curating with AI");
     expect(screen.queryByText("Why is this slow?")).not.toBeInTheDocument();
   });
+  it("drops an unfilled placeholder from a row name that has no library to fill it", () => {
+    render(<MemoryRouter><RunProgress run={fixture()} entries={[{ seq: 1, user: "active", stage: "curating", counts: { row: "✨ {library_name} Picked for You" } }] as RunLogEntry[]} /></MemoryRouter>);
+    expect(screen.getByText("✨ Picked for You")).toBeVisible();
+    expect(screen.queryByText(/library_name/)).not.toBeInTheDocument();
+  });
   it("labels a queued run as waiting rather than in progress", () => {
     const run = fixture(); run.status = "queued"; run.began_at = null; run.users = []; show(run);
     expect(screen.getByText("Waiting to start")).toBeVisible();
     expect(screen.getByRole("heading", { name: "Queued" })).toBeVisible();
-    expect(screen.queryByText("In progress")).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "In progress" })).not.toBeInTheDocument();
   });
   it("does not invent a denominator for older runs without a roster", () => {
     const run = fixture();run.stats = { users_ok: 0, users_error: 0 };show(run);

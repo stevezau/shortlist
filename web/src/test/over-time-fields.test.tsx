@@ -80,6 +80,28 @@ describe("OverTimeFields", () => {
     expect(screen.queryByLabelText("Days before a title can repeat")).toBeNull();
   });
 
+  it("shows a share the list does not offer instead of replacing it", async () => {
+    api.listCollections.mockResolvedValue([]);
+    renderFields({ start: { ...blankInput(), refresh_share: 0.3 } });
+
+    const select = await screen.findByLabelText("How much changes each time");
+    expect(select).toHaveDisplayValue("About 30%");
+  });
+
+  it("keeps a day count outside the limits from being saved, and shows the last good one again", async () => {
+    api.listCollections.mockResolvedValue([]);
+    renderFields({ start: { ...blankInput(), repeat_cooldown_days: 30 } });
+    const days = await screen.findByLabelText("Days before a title can repeat");
+    changes.mockClear();
+
+    await userEvent.clear(days);
+    await userEvent.type(days, "900");
+    expect(changes).not.toHaveBeenCalledWith({ repeat_cooldown_days: 900 });
+    await userEvent.tab();
+
+    expect(days).toHaveValue(90);
+  });
+
   it("lists only the other per-person rows to keep titles out of", async () => {
     api.listCollections.mockResolvedValue([
       row("mine"),

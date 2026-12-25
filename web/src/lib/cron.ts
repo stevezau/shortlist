@@ -83,16 +83,14 @@ const DAY_NAMES = [
   "Saturday",
 ];
 
-/** Written-out weekday → cron day-of-week number. Each pattern also accepts the plural ("mondays"). */
-const DAY_ALIASES: Array<[RegExp, number]> = [
-  [/\bsun(day)?s?\b/, 0],
-  [/\bmon(day)?s?\b/, 1],
-  [/\btue(s|sday)?s?\b/, 2],
-  [/\bwed(nesday)?s?\b/, 3],
-  [/\bthu(r|rs|rsday)?s?\b/, 4],
-  [/\bfri(day)?s?\b/, 5],
-  [/\bsat(urday)?s?\b/, 6],
-];
+/** A written-out weekday or its abbreviation, plural or not ("mondays", "thurs"). */
+const DAY =
+  "(sun(?:day)?|mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?)s?";
+const DAY_RANGE = new RegExp(`\\b${DAY} ?(?:-|to|through|thru) ?${DAY}\\b`);
+const ONE_DAY = new RegExp(`\\b${DAY}\\b`);
+
+/** Words that add nothing to a schedule, so they may be left over once it has been read. */
+const FILLER_WORDS = new Set(["a", "and", "at", "each", "every", "on", "run", "runs", "the"]);
 
 const MONTH_TOKENS = [
   "jan",
@@ -132,19 +130,24 @@ function isValidField(
     if (step !== undefined && (!/^\d+$/.test(step) || Number(step) < 1)) {
       return false;
     }
-    if (range === "*") return true;
-    const bounds = range.split("-");
-    if (bounds.length > 2) return false;
-    const values = bounds.map((bound) => boundValue(bound, min, max, names));
-    if (values.some((value) => value === null)) return false;
-    const [first = 0, last = first] = values as number[];
-    // The scheduler refuses a reversed range. A named one ending on Sunday is not reversed: the
-    // scheduler reads `sat-sun` as 6-7, Sunday's second number (server/scheduler.py crontab_trigger).
-    const end =
-      names === DOW_TOKENS && bounds[1]?.toLowerCase() === "sun" && first > 0
-        ? 7
-        : last;
-    return first <= end;
+    // The first and last value the part walks: `*` and `N/step` run to the end of the field.
+    let [first, last] = [min, max];
+    if (range !== "*") {
+      const bounds = range.split("-");
+      if (bounds.length > 2) return false;
+      const values = bounds.map((bound) => boundValue(bound, min, max, names));
+      if (values.some((value) => value === null)) return false;
+      const [low = min, high] = values as number[];
+      // The scheduler refuses a reversed range. A named one ending on Sunday is not reversed: the
+      // scheduler reads `sat-sun` as 6-7, Sunday's second number (server/scheduler.py crontab_trigger).
+      const endsOnSunday =
+        names === DOW_TOKENS && bounds[1]?.toLowerCase() === "sun" && low > 0;
+      [first, last] = [low, endsOnSunday ? 7 : (high ?? max)];
+      if (first > last) return false;
+    }
+    // The scheduler refuses a step wider than the values it walks, except on the day of week, which
+    // it expands itself (crontab_trigger).
+    return step === undefined || names === DOW_TOKENS || Number(step) <= last - first;
   });
 }
 
@@ -173,82 +176,128 @@ export function isValidCron(expression: string): boolean {
 
 type TimeOfDay = { hour: number; minute: number };
 
-function parseTimeOfDay(text: string): TimeOfDay | null {
-  if (/\b(noon|midday)\b/.test(text)) return { hour: 12, minute: 0 };
-  if (/\bmidnight\b/.test(text)) return { hour: 0, minute: 0 };
-  // An explicit "at …" wins, so a number that belongs to an interval ("every 4 hours") is never
-  // mistaken for a clock time. Without it, only unambiguous forms count: "9pm" or "21:30".
-  const match =
-    text.match(/\bat\s+(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?/) ??
-    text.match(/\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b/) ??
-    text.match(/\b(\d{1,2}):(\d{2})\b/);
-  if (!match) return null;
+/** Finds `pattern` in what is left of the input and removes it, unless `accept` refuses the match. */
+type Take = (pattern: RegExp, accept?: (match: RegExpMatchArray) => boolean) => RegExpMatchArray | null;
+
+// An explicit "at …" comes first. Without it, only unambiguous forms count: "9pm" or "21:30".
+const CLOCK_TIMES = [
+  /\bat (\d{1,2})(?:[:.](\d{2}))? ?(am|pm)?\b/,
+  /\b(\d{1,2})(?:[:.](\d{2}))? ?(am|pm)\b/,
+  /\b(\d{1,2}):(\d{2})\b/,
+];
+
+function toTimeOfDay(match: RegExpMatchArray): TimeOfDay {
   let hour = Number(match[1]);
   const minute = match[2] ? Number(match[2]) : 0;
   if (match[3] === "pm" && hour < 12) hour += 12;
   if (match[3] === "am" && hour === 12) hour = 0;
-  if (hour > 23 || minute > 59) return null;
   return { hour, minute };
 }
 
-function parseDayOfWeek(text: string): string | null {
-  if (/\bweekdays?\b/.test(text)) return "1-5";
-  if (/\bweekends?\b/.test(text)) return "0,6";
-  for (const [pattern, day] of DAY_ALIASES) {
-    if (pattern.test(text)) return String(day);
+function takeTimeOfDay(take: Take): TimeOfDay | null {
+  if (take(/\b(noon|midday)\b/)) return { hour: 12, minute: 0 };
+  if (take(/\bmidnight\b/)) return { hour: 0, minute: 0 };
+  const isClockTime = (match: RegExpMatchArray) => {
+    const { hour, minute } = toTimeOfDay(match);
+    return hour <= 23 && minute <= 59;
+  };
+  for (const pattern of CLOCK_TIMES) {
+    const match = take(pattern, isClockTime);
+    if (match) return toTimeOfDay(match);
   }
   return null;
 }
 
-/** "17 past" / "at 17 minutes past" → 17, so "every 4 hours at 17 past" keeps its offset. */
-function minutesPast(text: string): number {
-  const match = text.match(/\b(\d{1,2})\s*(?:minutes?|mins?)?\s+past\b/);
-  const value = match ? Number(match[1]) : 0;
-  return value <= 59 ? value : 0;
+/** Every weekday named, as the cron day-of-week field. `*` when none is. */
+function takeDaysOfWeek(take: Take): string {
+  const days = new Set<number>();
+  const dayNumber = (name = "") => DOW_TOKENS.indexOf(name.slice(0, 3));
+  const addRange = (from: number, to: number) => {
+    for (let day = from; ; day = (day + 1) % 7) {
+      days.add(day);
+      if (day === to) return;
+    }
+  };
+
+  if (take(/\bweekdays?\b/)) addRange(1, 5);
+  if (take(/\bweekends?\b/)) addRange(6, 0);
+  for (let range = take(DAY_RANGE); range; range = take(DAY_RANGE)) {
+    addRange(dayNumber(range[1]), dayNumber(range[2]));
+  }
+  for (let day = take(ONE_DAY); day; day = take(ONE_DAY)) days.add(dayNumber(day[1]));
+
+  if (days.size === 0 || days.size === 7) return "*";
+  const list = [...days].sort((a, b) => a - b).join(",");
+  return list === "1,2,3,4,5" ? "1-5" : list;
+}
+
+/** Whether cron can repeat every `step` of `size` evenly. `*\/45` minutes fires at :00 and :45. */
+function isEvenStep(step: number, size: number): boolean {
+  return step >= 1 && step < size && size % step === 0;
+}
+
+/**
+ * The minute and hour fields of "every 15 minutes", "every 4 hours at 17 past" or "hourly".
+ * `undefined` when the text names no interval, null when cron cannot keep the one it names.
+ */
+function takeInterval(take: Take): [string, string] | null | undefined {
+  if (take(/\btwice (?:a|per|each) day\b/)) return ["0", "*/12"];
+  if (take(/\bevery minute\b/)) return ["*", "*"];
+
+  const everyMinutes = take(/\bevery (\d+) ?(?:minutes?|mins?|m)\b/);
+  if (everyMinutes) {
+    const n = Number(everyMinutes[1]);
+    if (!isEvenStep(n, 60)) return null;
+    return [n === 1 ? "*" : `*/${n}`, "*"];
+  }
+
+  const everyHours = take(/\bevery (\d+) ?(?:hours?|hrs?|h)\b/);
+  if (!everyHours && !take(/\b(hourly|every hour)\b/)) return undefined;
+  const n = everyHours ? Number(everyHours[1]) : 1;
+  if (!isEvenStep(n, 24)) return null;
+  // "at 17 past" keeps its offset.
+  const past = take(
+    /\b(?:at )?(\d{1,2}) ?(?:(?:minutes?|mins?) )?past\b/,
+    (match) => Number(match[1]) <= 59,
+  );
+  return [String(Number(past?.[1] ?? 0)), n === 1 ? "*" : `*/${n}`];
 }
 
 /**
  * Read a schedule written however the owner thinks about it and return a cron expression.
  *
  * Understands intervals ("every 15 minutes", "every 4 hours at 17 past", "hourly"), clock times
- * ("every day at 3:30am", "nightly at 4am") and weekdays ("mondays at 9pm", "weekdays at 6am").
- * An input that is already valid cron passes straight through. Returns null when nothing is
- * recognisable, so the caller can say so rather than saving a guess.
+ * ("every day at 3:30am", "nightly at 4am") and weekdays ("mondays and thursdays at 9pm", "monday to
+ * friday at 6am"). An input that is already valid cron passes straight through. Returns null unless
+ * the whole input was understood, so the caller can say so rather than saving a guess.
  */
 export function parseNaturalSchedule(input: string): string | null {
   const text = input.trim().toLowerCase().replace(/\s+/g, " ");
   if (!text) return null;
   if (isValidCron(text)) return text;
 
-  const everyMinutes = text.match(/\bevery\s+(\d+)\s*(?:minutes?|mins?|m)\b/);
-  if (everyMinutes) {
-    const n = Number(everyMinutes[1]);
-    if (n < 1 || n > 59) return null;
-    return n === 1 ? "* * * * *" : `*/${n} * * * *`;
-  }
-  if (/\bevery minute\b/.test(text)) return "* * * * *";
+  let rest = text.replace(/[,&]|\.$/g, " ").replace(/\s+/g, " ");
+  const take: Take = (pattern, accept = () => true) => {
+    const match = rest.match(pattern);
+    if (!match || !accept(match)) return null;
+    rest = `${rest.slice(0, match.index)} ${rest.slice((match.index ?? 0) + match[0].length)}`.replace(/\s+/g, " ");
+    return match;
+  };
 
-  const everyHours = text.match(/\bevery\s+(\d+)\s*(?:hours?|hrs?|h)\b/);
-  if (everyHours) {
-    const n = Number(everyHours[1]);
-    if (n < 1 || n > 23) return null;
-    const past = minutesPast(text);
-    return n === 1 ? `${past} * * * *` : `${past} */${n} * * *`;
-  }
-  if (/\bhourly\b/.test(text) || /\bevery hour\b/.test(text)) {
-    return `${minutesPast(text)} * * * *`;
-  }
-  if (/\btwice\s+(?:a|per|each)\s+day\b/.test(text)) return "0 */12 * * *";
+  const daily = take(/\b(everyday|every day|daily|nightly|each day|once (?:a|per|each) day)\b/) !== null;
+  const dow = takeDaysOfWeek(take);
+  if (dow !== "*") take(/\b(weekly|every week)\b/);
+  const interval = takeInterval(take);
+  if (interval === null) return null;
+  // With no time given, midnight is the literal reading of "every Monday" — the caller shows the
+  // description back, so it self-corrects.
+  const time = interval ? null : takeTimeOfDay(take);
+  if (rest.split(" ").some((word) => word && !FILLER_WORDS.has(word))) return null;
 
-  // Anything left is a clock time, optionally pinned to a weekday. With no time given, midnight is
-  // the literal reading of "every Monday" — the caller shows the description back, so it self-corrects.
-  const { hour, minute } = parseTimeOfDay(text) ?? { hour: 0, minute: 0 };
-  const dow = parseDayOfWeek(text);
-  if (dow !== null) return `${minute} ${hour} * * ${dow}`;
-  if (/\b(everyday|every day|daily|nightly|each day)\b/.test(text)) {
-    return `${minute} ${hour} * * *`;
-  }
-  return parseTimeOfDay(text) ? `${minute} ${hour} * * *` : null;
+  if (interval) return `${interval[0]} ${interval[1]} * * ${dow}`;
+  if (!time && !daily && dow === "*") return null;
+  const { hour, minute } = time ?? { hour: 0, minute: 0 };
+  return `${minute} ${hour} * * ${dow}`;
 }
 
 function formatClock(hour: number, minute: number): string {
@@ -308,11 +357,14 @@ export function describeCron(expression: string): string {
     .split(/\s+/);
   if (dom !== "*" || month !== "*") return "";
 
-  const everyN = (field: string) =>
-    /^\*\/\d+$/.test(field) ? Number(field.slice(2)) : null;
+  // Only an even step reads as "every N": the others restart at the top of the hour or day.
+  const everyN = (field: string, size: number) => {
+    const n = /^\*\/\d+$/.test(field) ? Number(field.slice(2)) : 0;
+    return isEvenStep(n, size) ? n : null;
+  };
 
   if (dow === "*") {
-    const minuteStep = everyN(minute);
+    const minuteStep = everyN(minute, 60);
     if (minute === "*" && hour === "*") return "Every minute";
     if (minuteStep && hour === "*") return `Every ${minuteStep} minutes`;
 
@@ -323,7 +375,7 @@ export function describeCron(expression: string): string {
     if (hour === "*") {
       return past === 0 ? "Every hour, on the hour" : `Every hour${offset}`;
     }
-    const hourStep = everyN(hour);
+    const hourStep = everyN(hour, 24);
     if (hourStep) return `Every ${hourStep} hours${offset}`;
   }
 

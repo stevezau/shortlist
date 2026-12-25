@@ -4,9 +4,9 @@ import { Link } from "react-router";
 import { ChosenItem } from "@/components/rows/seasons/season-search";
 import { SeasonPicksPicker } from "@/components/rows/seasons/season-picks-picker";
 import { SeasonTagPicker } from "@/components/rows/seasons/season-tag-picker";
-import { SELECT_CLASS } from "@/components/rows/seasons/select-class";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { TMDB_MOVIE_GENRES } from "@/lib/season-draft";
 import { CONNECTIONS_SETTINGS } from "@/lib/row-kinds";
 import { selectsNothing, type PendingTheme } from "@/lib/themes";
@@ -80,6 +80,8 @@ export function AiHandEdit({
   const emojiId = useId();
   const genreId = useId();
   const draft = pending?.draft ?? saved ?? blankTheme(input.media);
+  // A genre is only ever looked up for films, so on a TV row it can add nothing.
+  const showsOnly = input.media === "show";
   const update = (patch: Partial<Theme>) =>
     onPending({ draft: { ...draft, ...patch, origin: "manual" }, stats: null, origin: "manual" });
 
@@ -115,45 +117,51 @@ export function AiHandEdit({
         </div>
       </div>
 
-      <SeasonTagPicker tags={draft.tags} onChange={(tags) => update({ tags })} perTag={undefined} counting={false} />
+      <SeasonTagPicker tags={draft.tags} onChange={(tags) => update({ tags })} perTag={undefined} counting={false} media={input.media} />
 
-      <section className="space-y-3">
-        <h4 className="text-sm font-semibold">Genres</h4>
-        <div className="space-y-2">
-          <Label htmlFor={genreId}>Add a genre</Label>
-          <select
-            id={genreId}
-            className={SELECT_CLASS}
-            value=""
-            onChange={(event) => {
-              const genre = event.target.value;
-              if (genre && !draft.genres.includes(genre)) update({ genres: [...draft.genres, genre] });
-            }}
-          >
-            <option value="">Choose a genre</option>
-            {TMDB_MOVIE_GENRES.map((genre) => (
-              <option key={genre.id} value={genre.name.toLowerCase()}>
-                {genre.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        {draft.genres.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No genres yet.</p>
-        ) : (
-          <ul aria-label="Chosen genres" className="flex flex-wrap gap-1.5">
-            {draft.genres.map((genre) => (
-              <ChosenItem
-                key={genre}
-                removeLabel={`Remove genre ${genre}`}
-                onRemove={() => update({ genres: draft.genres.filter((g) => g !== genre) })}
+      {(!showsOnly || draft.genres.length > 0) && (
+        <section className="space-y-3">
+          <h4 className="text-sm font-semibold">Genres</h4>
+          <p className="text-sm text-muted-foreground">
+            {showsOnly ? "Genres add films only, so they add nothing to this row." : "Adds that genre's well-rated films."}
+          </p>
+          {!showsOnly && (
+            <div className="space-y-2">
+              <Label htmlFor={genreId}>Add a genre</Label>
+              <Select
+                id={genreId}
+                value=""
+                onChange={(event) => {
+                  const genre = event.target.value;
+                  if (genre && !draft.genres.includes(genre)) update({ genres: [...draft.genres, genre] });
+                }}
               >
-                {TMDB_MOVIE_GENRES.find((g) => g.name.toLowerCase() === genre)?.name ?? genre}
-              </ChosenItem>
-            ))}
-          </ul>
-        )}
-      </section>
+                <option value="">Choose a genre</option>
+                {TMDB_MOVIE_GENRES.map((genre) => (
+                  <option key={genre.id} value={genre.name.toLowerCase()}>
+                    {genre.name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
+          {draft.genres.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No genres yet.</p>
+          ) : (
+            <ul aria-label="Chosen genres" className="flex flex-wrap gap-1.5">
+              {draft.genres.map((genre) => (
+                <ChosenItem
+                  key={genre}
+                  removeLabel={`Remove genre ${genre}`}
+                  onRemove={() => update({ genres: draft.genres.filter((g) => g !== genre) })}
+                >
+                  {TMDB_MOVIE_GENRES.find((g) => g.name.toLowerCase() === genre)?.name ?? genre}
+                </ChosenItem>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       <section className="space-y-3">
         <h4 className="text-sm font-semibold">Limits</h4>
@@ -172,6 +180,7 @@ export function AiHandEdit({
       </section>
 
       <SeasonPicksPicker
+        media={input.media}
         picks={draft.picks.map((pick) => ({
           tmdb_id: pick.tmdb_id,
           media_type: pick.media,
@@ -180,21 +189,25 @@ export function AiHandEdit({
         }))}
         onChange={(picks) =>
           update({
-            picks: picks.map((pick) => ({
-              tmdb_id: pick.tmdb_id,
-              media: pick.media_type,
-              origin: "owner",
-              reason: null,
-              title: pick.title,
-              year: pick.year ?? null,
-            })),
+            // The picker hands back the whole list. A title already on it keeps who chose it and why.
+            picks: picks.map(
+              (pick) =>
+                draft.picks.find((old) => old.tmdb_id === pick.tmdb_id && old.media === pick.media_type) ?? {
+                  tmdb_id: pick.tmdb_id,
+                  media: pick.media_type,
+                  origin: "owner",
+                  reason: null,
+                  title: pick.title,
+                  year: pick.year ?? null,
+                },
+            ),
           })
         }
       />
 
-      {selectsNothing(draft) && (
+      {selectsNothing(showsOnly ? { ...draft, genres: [] } : draft) && (
         <p className="text-sm text-muted-foreground">
-          Add a tag, genre or title.
+          {showsOnly ? "Add a tag or title." : "Add a tag, genre or title."}
         </p>
       )}
     </div>

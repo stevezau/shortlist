@@ -26,6 +26,12 @@ import { resolveRowName } from "@/lib/run-rows";
 export function RowSchedules() {
   const query = useSchedule();
   const groups = (query.data?.rows ?? []).filter((entry) => entry.cron);
+  const heading = (
+    <div className="flex flex-wrap items-baseline gap-x-2 px-1">
+      <h2 className="text-sm font-semibold text-muted-foreground">Rows</h2>
+      <p className="text-xs text-muted-foreground">· built on their own schedule</p>
+    </div>
+  );
 
   // Loading, a failed fetch and "genuinely nothing on its own schedule" all produced an empty list
   // and rendered nothing at all — three different situations collapsed into one blank space, so a
@@ -34,7 +40,7 @@ export function RowSchedules() {
   if (query.isPending) {
     return (
       <section className="space-y-2">
-        <h2 className="text-sm font-medium">Rows</h2>
+        {heading}
         <Skeleton className="h-16 w-full" />
       </section>
     );
@@ -42,7 +48,7 @@ export function RowSchedules() {
   if (query.isError) {
     return (
       <section className="space-y-2">
-        <h2 className="text-sm font-medium">Rows</h2>
+        {heading}
         <p className="text-sm text-destructive-text" role="alert">
           Couldn&rsquo;t load row schedules.{" "}
           <button
@@ -60,12 +66,7 @@ export function RowSchedules() {
 
   return (
     <section className="space-y-2">
-      <div className="flex flex-wrap items-baseline gap-x-2 px-1">
-        <h2 className="text-sm font-semibold text-muted-foreground">Rows</h2>
-        <p className="text-xs text-muted-foreground">
-          · built on their own schedule
-        </p>
-      </div>
+      {heading}
 
       <div className="overflow-hidden rounded-md border">
         {groups.map((entry, index) => {

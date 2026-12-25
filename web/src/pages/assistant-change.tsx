@@ -40,7 +40,7 @@ export function AssistantChangePage() {
   const queryClient = useQueryClient();
   const session = useSession();
   const change = useQuery({
-    queryKey: ["assistant", "change", changeId],
+    queryKey: queryKeys.assistantChange(changeId),
     queryFn: () => api.getAssistantChange(changeId),
     enabled: session.data?.authenticated === true && Boolean(changeId),
   });

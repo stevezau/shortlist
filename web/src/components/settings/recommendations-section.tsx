@@ -5,7 +5,6 @@ import { Link } from "react-router";
 import { MAX_SEEDS_LABEL } from "@/components/max-seeds-field";
 import { HistoryMixField, HISTORY_MIX_HELP, HISTORY_MIX_LABEL } from "@/components/history-mix-field";
 import { RECENT_COUNT_LABEL } from "@/components/recent-count-field";
-import { SaveStatus } from "@/components/save-status";
 import { AiWebSearchCard } from "@/components/settings/ai-web-search-card";
 import { RefreshDaysField } from "@/components/settings/refresh-days-field";
 import { IdleHoldField } from "@/components/settings/idle-hold-field";
@@ -35,6 +34,7 @@ import {
   COLD_START_LABELS,
   COLD_STARTS,
 } from "@/lib/cold-start";
+import { queryKeys } from "@/lib/queries";
 import type { RatingSource } from "@/lib/rating-sources";
 import {
   asRatingSource,
@@ -199,7 +199,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
   // Shortlist's built-in guidance: shown until the owner writes their own, and the template (placeholders
   // unfilled) that "Write your own" starts from and that saving compares against.
   const builtin = useQuery({
-    queryKey: ["web-prompt-preview", "builtin", String(settings["llm_web.search_provider"] || "native")],
+    queryKey: queryKeys.webPromptPreviewBuiltin(String(settings["llm_web.search_provider"] || "native")),
     queryFn: () => api.previewWebPrompt({}),
     enabled: webSearchOn,
   });
@@ -245,7 +245,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
     }),
   );
 
-  const inSaveBar = useSaveBarReport("recommendations", save);
+  useSaveBarReport("recommendations", save);
 
   // Each setting that differs from its built-in default, in the units this section holds it in.
   // `reset` goes through the section's own state, so the usual auto-save writes it.
@@ -358,7 +358,6 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
         title="Title sources"
         description="Where candidate titles come from. Each row can override these."
       >
-        {!inSaveBar && <SaveStatus isPending={save.isPending} isError={save.isError} error={save.error} saved={save.saved} onRetry={save.retry} />}
         <ModifiedDefault modified={mSources} name="Title sources" />
         <SettingsPanel>
           {SIMPLE_SOURCES.map((source) => (

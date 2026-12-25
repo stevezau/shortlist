@@ -136,6 +136,21 @@ describe("rowOverrides", () => {
     expect(rowOverrides(collection(), LIBRARIES)).toEqual([]);
   });
 
+  it.each([
+    ["a row that skips people with no history", { cold_start: "skip" }, ["Skipped without watch history"]],
+    ["a row that fills in for them", { cold_start: "popular" }, []],
+    ["a row that follows the global cold start", { cold_start: null }, []],
+    ["a row that cycles watches", { seed_window: 3 }, ["Cycles 3 recent watches"]],
+    ["a row on the latest watch only", { seed_window: 1 }, []],
+    [
+      "a row placed after another on the shelf",
+      { hub_anchor: { "1": { anchor: "Recently Added", row: "", before: false, top: false, enabled: true } } },
+      ["Custom shelf position"],
+    ],
+  ] as const)("badges %s", (_, patch, badges) => {
+    expect(rowOverrides(collection(patch as Partial<Collection>), LIBRARIES)).toEqual(badges);
+  });
+
   it("names the row's own sources by their short labels", () => {
     const parts = rowOverrides(
       collection({ candidate_sources: ["trakt", "llm_web"] }),

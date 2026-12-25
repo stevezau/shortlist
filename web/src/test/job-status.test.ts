@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { jobDuration, jobStatusTone } from "@/lib/job-status";
+import { jobDuration, jobStatusLabel, jobStatusTone } from "@/lib/job-status";
 import type { Job } from "@/lib/types";
 
 function job(patch: Partial<Job> & { id: number }): Job {
@@ -19,6 +19,13 @@ function job(patch: Partial<Job> & { id: number }): Job {
     ...patch,
   };
 }
+
+describe("jobStatusLabel", () => {
+  it("counts a single failed attempt in the singular", () => {
+    expect(jobStatusLabel({ status: "failed", attempts: 1 })).toBe("Failed after 1 attempt");
+    expect(jobStatusLabel({ status: "failed", attempts: 3 })).toBe("Failed after 3 attempts");
+  });
+});
 
 describe("jobDuration", () => {
   it("reports how long a finished job took", () => {

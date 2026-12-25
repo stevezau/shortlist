@@ -1,6 +1,8 @@
 import { asColdStart, COLD_START_LABELS } from "@/lib/cold-start";
 import {
   IDLE_HOLD_DAYS_DEFAULT,
+  MAX_SEEDS_DEFAULT,
+  RECENT_COUNT_DEFAULT,
   REFRESH_DAYS_DEFAULT,
   RECENCY_DEFAULT,
   WATCHED_PCT_DEFAULT,
@@ -17,11 +19,6 @@ import {
 } from "@/lib/sonarr-monitor";
 import { mixName } from "@/lib/history-mix";
 import type { Settings } from "@/lib/types";
-
-/** Mirrors the server's `recommendations.*` defaults (shortlist/server/settings_store.py) — used
- *  only as the seed when settings haven't loaded, never to display a value as if it were real. */
-const RECENT_COUNT_DEFAULT = 10;
-const MAX_SEEDS_DEFAULT = 30;
 
 /**
  * The globals a row can inherit, resolved and formatted for reading.
@@ -158,6 +155,30 @@ export function maxSeedsSeed(settings: Settings | undefined): number {
   return num(settings, "recommendations.max_seeds") ?? MAX_SEEDS_DEFAULT;
 }
 
+/** The request dials a row can override, as a toggle should first set them. The fallbacks while
+ *  settings load are the server's own defaults (`settings_store.py`). */
+export function requestRatingSeed(settings: Settings | undefined): number {
+  return num(settings, "requests.min_rating") ?? 7;
+}
+
+export function requestDemandSeed(settings: Settings | undefined): number {
+  return num(settings, "requests.min_demand") ?? 1;
+}
+
+/** 0 is "no limit at that end", for the server-wide setting and a row alike. */
+export function requestYearSeed(settings: Settings | undefined): { min: number; max: number } {
+  return { min: num(settings, "requests.min_year") ?? 0, max: num(settings, "requests.max_year") ?? 0 };
+}
+
+export function requestMaxPerRunSeed(settings: Settings | undefined): number {
+  return num(settings, "requests.max_per_run") ?? 5;
+}
+
+export function requestAutoSendSeed(settings: Settings | undefined): boolean {
+  const raw = settings?.["requests.auto_send"];
+  return typeof raw === "boolean" ? raw : true;
+}
+
 /** The request globals a row can inherit, phrased for the caption under its inherit toggle.
  *
  * Same contract as the recommendation getters above: `null` while settings are loading, so the UI
@@ -258,7 +279,8 @@ export function requestLanguageGlobal(
   const names = codes.map(languageName).join(", ") || "no languages";
   if (mode === "only") return `only ${names}`;
 
-  const minRating = num(settings, "requests.min_rating") ?? 7;
+  const minRating = num(settings, "requests.min_rating");
+  if (minRating === null) return null;
   const explicit = num(settings, "requests.min_rating_other");
   return `prefer ${names}, others need ${otherLanguageBar(minRating, explicit)}`;
 }

@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import type { LogLine, LogPage } from "@/lib/types";
@@ -46,17 +46,19 @@ function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <LogsPanel />
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 describe("LogsPage", () => {
   beforeEach(() => getLogs.mockReset());
+  afterEach(() => vi.unstubAllGlobals());
 
   it("pauses following when the reader scrolls up and resumes at the latest line", async () => {
     getLogs.mockResolvedValue(page([line()]));
@@ -68,6 +70,21 @@ describe("LogsPage", () => {
     expect(screen.getByRole("switch", { name: "Follow new log lines" })).not.toBeChecked();
     await userEvent.click(screen.getByRole("button", { name: "Jump to latest" }));
     expect(screen.getByRole("switch", { name: "Follow new log lines" })).toBeChecked();
+  });
+
+  it("keeps following when a full view swaps old lines for new ones", async () => {
+    // A view at its line limit gets new lines without getting any longer.
+    getLogs.mockResolvedValueOnce(page([line({ message: "first" }), line({ message: "second" })]));
+    getLogs.mockResolvedValue(page([line({ message: "second" }), line({ message: "third" })]));
+    const client = renderPage();
+    await screen.findByText("first");
+    const scrollTo = vi.fn();
+    Object.assign(screen.getByRole("log", { name: /Application logs/i }), { scrollTo });
+
+    await client.refetchQueries();
+
+    await screen.findByText("third");
+    expect(scrollTo).toHaveBeenCalled();
   });
 
   it("shows log lines with their level and message", async () => {
@@ -249,6 +266,5 @@ describe("LogsPage", () => {
     release(
       new Response("zip", { headers: { "content-type": "application/zip" } }),
     );
-    vi.unstubAllGlobals();
   });
 });

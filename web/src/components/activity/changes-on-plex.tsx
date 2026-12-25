@@ -2,6 +2,7 @@ import { FileDiff, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { EmptyState, ErrorState } from "@/components/query-boundary";
 import { Segmented } from "@/components/segmented";
 import { Badge } from "@/components/ui/badge";
@@ -264,7 +265,7 @@ export function ChangesOnPlex() {
 
       {changes.isPending ? (
         <Skeleton className="h-72 w-full" />
-      ) : changes.isError ? (
+      ) : changes.isError && changes.data === undefined ? (
         <ErrorState error={changes.error} onRetry={() => void changes.refetch()} />
       ) : events.length === 0 ? (
         <EmptyState
@@ -274,7 +275,7 @@ export function ChangesOnPlex() {
       ) : shown.length === 0 ? (
         <EmptyState
           title="No changes match"
-          hint="No match in the loaded changes. Load older ones below."
+          hint={`No match in the loaded changes.${changes.hasNextPage ? " Load older ones below." : ""}`}
           action={
             <Button
               variant="outline"
@@ -358,6 +359,15 @@ export function ChangesOnPlex() {
             </TableBody>
           </Table>
         </div>
+      )}
+
+      {/* A failed refresh or older page keeps what is already on screen, so it is reported beside it. */}
+      {changes.isError && changes.data !== undefined && (
+        <MutationAlert
+          error={changes.error}
+          fallback="Couldn’t load the changes. Check the server log if it keeps failing."
+          onRetry={() => void (changes.isFetchNextPageError ? changes.fetchNextPage() : changes.refetch())}
+        />
       )}
 
       {events.length > 0 && (

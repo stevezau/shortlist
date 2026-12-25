@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 
 const CUSTOM_MODEL = "__custom__";
 
@@ -36,7 +37,7 @@ export function ModelField({
     value && !models.includes(value) ? [value, ...models] : models;
   return (
     <div className="space-y-2">
-      <select
+      <Select
         id={id}
         value={custom ? CUSTOM_MODEL : value}
         onChange={(e) => {
@@ -48,7 +49,6 @@ export function ModelField({
             onChange(next);
           }
         }}
-        className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
       >
         <option value="">
           {loading
@@ -63,11 +63,11 @@ export function ModelField({
           </option>
         ))}
         <option value={CUSTOM_MODEL}>Custom…</option>
-      </select>
+      </Select>
       {error && !loading && (
         <p className="text-xs text-destructive-text" role="alert">
-          Couldn&rsquo;t load the model list. Check the key and the URL. You can
-          still type a model name below.
+          Couldn&rsquo;t load the model list. Check the key and the URL. To enter
+          one yourself, choose Custom… and type its name.
         </p>
       )}
       {custom && (

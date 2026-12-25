@@ -65,6 +65,7 @@ export function CronPicker({
     <div className="flex flex-wrap items-start gap-2">
       <span className="pt-1.5 text-xs text-muted-foreground">Frequency:</span>
       <Segmented
+        ariaLabel="Frequency"
         value={custom ? "__custom__" : onDefault ? RESTORE_DEFAULT : value}
         onChange={(v) => {
           if (v === "__custom__") {
@@ -90,7 +91,7 @@ export function CronPicker({
           { value: "__custom__", label: "Custom" },
         ]}
       />
-      {custom && <CronInput value={value} onChange={onChange} />}
+      {custom && <CronInput ariaLabel="Custom schedule" value={value} onChange={onChange} />}
     </div>
   );
 }

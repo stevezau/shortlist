@@ -15,11 +15,14 @@ export function CronInput({
   value,
   onChange,
   id,
+  ariaLabel,
 }: {
   value: string;
   onChange: (cron: string) => void;
-  id?: string;
-}) {
+} & (
+  | { id: string; ariaLabel?: never }
+  | { id?: never; ariaLabel: string }
+)) {
   const [draft, setDraft] = useState(value);
   const trimmed = draft.trim();
   const cron = parseNaturalSchedule(draft);
@@ -28,22 +31,26 @@ export function CronInput({
   const commit = () => {
     if (!cron) return;
     setDraft(cron);
-    onChange(cron);
+    // Leaving the box without changing it must write nothing: on a job still on its built-in
+    // schedule, saving the time it shows would pin it there.
+    if (cron !== value) onChange(cron);
   };
 
   return (
-    // Full width so that inside a wrapping row (the Tools frequency pickers) this drops onto its own
+    // Full width so that inside a wrapping row (the Jobs frequency pickers) this drops onto its own
     // line rather than being squeezed beside the presets, where the hint would wrap to four lines.
     <div className="w-full space-y-1">
       <Input
         id={id}
+        aria-label={ariaLabel}
         className="h-8 w-52 font-mono text-xs"
         placeholder="every 4 hours"
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
-          if (e.key === "Enter") commit();
+          // Through blur, so Enter followed by leaving the box saves once.
+          if (e.key === "Enter") e.currentTarget.blur();
         }}
       />
       {trimmed !== "" &&

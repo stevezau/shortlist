@@ -1,13 +1,13 @@
 import { useId, useState, type ReactNode } from "react";
 
 import { RowName } from "@/components/rows/row-name";
-import { SELECT_CLASS } from "@/components/rows/seasons/select-class";
 import { QueryBoundary } from "@/components/query-boundary";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { Select } from "@/components/ui/select";
 import { usesTheme } from "@/lib/placeholders";
 import { useCollections } from "@/lib/queries";
 import type { Collection, CollectionInput } from "@/lib/types";
@@ -53,9 +53,8 @@ export function OverTimeFields({
 
       <div className="space-y-2">
         <Label htmlFor={shareId}>How much changes each time</Label>
-        <select
+        <Select
           id={shareId}
-          className={SELECT_CLASS}
           value={share === null ? "" : String(share)}
           onChange={(event) => onChange({ refresh_share: event.target.value === "" ? null : Number(event.target.value) })}
         >
@@ -66,7 +65,7 @@ export function OverTimeFields({
           ))}
           {/* A value set through the API that the list doesn't offer is shown, not silently replaced. */}
           {!known && share !== null && <option value={String(share)}>{`About ${Math.round(share * 100)}%`}</option>}
-        </select>
+        </Select>
         <p className="text-sm text-muted-foreground">
           Share of titles replaced on each refresh.
         </p>

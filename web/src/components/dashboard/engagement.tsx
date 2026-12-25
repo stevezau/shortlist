@@ -12,6 +12,13 @@ const SETTLED_AFTER_HOURS = 24;
 
 export const WHY_GAVE_UP = `Films only, counted after ${SETTLED_AFTER_HOURS}h with no further play. The count resets if they come back. Series are not counted.`;
 
+/** Below this many picks, nobody watching one says too little about a row to call it dead. */
+const DEAD_ROW_MIN_PICKS = 20;
+/** The card is a short list to act on, so it names a few dead rows and counts the rest. */
+const DEAD_ROWS_LISTED = 3;
+/** A handful of unwatched requests is ordinary. */
+const MIN_SENT_REQUESTS = 5;
+
 type Problem = {
   key: string;
   text: React.ReactNode;
@@ -36,7 +43,7 @@ function idlePeople(coverage: EffectivenessReport["coverage"]): Problem | null {
       </>
     ),
     hint:
-      idle >= coverage.users_with_picks / 2
+      idle > coverage.users_with_picks / 2
         ? "More than half. Usually the row is not where they look."
         : undefined,
   };
@@ -52,9 +59,10 @@ function deadRows(rows: EffectivenessReport["per_row"]): Problem[] {
     merged.watched += r.watched;
     bySlug.set(r.slug, merged);
   }
-  return [...bySlug.entries()]
-    .filter(([, r]) => r.delivered >= 20 && r.watched === 0)
-    .slice(0, 3)
+  const dead = [...bySlug.entries()].filter(([, r]) => r.delivered >= DEAD_ROW_MIN_PICKS && r.watched === 0);
+  const unlisted = dead.length - DEAD_ROWS_LISTED;
+  const problems: Problem[] = dead
+    .slice(0, DEAD_ROWS_LISTED)
     .map(([slug, r]) => ({
       key: `dead-${slug}`,
       text: (
@@ -64,6 +72,13 @@ function deadRows(rows: EffectivenessReport["per_row"]): Problem[] {
         </>
       ),
     }));
+  if (unlisted > 0) {
+    problems.push({
+      key: "dead-unlisted",
+      text: `${unlisted} more ${unlisted === 1 ? "row has" : "rows have"} had no picks watched`,
+    });
+  }
+  return problems;
 }
 
 /**
@@ -77,7 +92,7 @@ function deadRows(rows: EffectivenessReport["per_row"]): Problem[] {
 function unwatchedRequests(
   requests: EffectivenessReport["requests"],
 ): Problem | null {
-  if (requests.sent < 5 || requests.watched_after_sent > 0) return null;
+  if (requests.sent < MIN_SENT_REQUESTS || requests.watched_after_sent > 0) return null;
   return {
     key: "requests",
     text: (

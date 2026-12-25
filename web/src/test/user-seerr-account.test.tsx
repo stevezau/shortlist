@@ -127,6 +127,18 @@ describe("UserSeerrAccount", () => {
     );
   });
 
+  it("can try a failed save again, and then says it saved", async () => {
+    patchUser.mockRejectedValueOnce(new ApiError(503, "Shortlist is busy."));
+    renderPicker({ ...MIKE, seerr_user_id: 12 });
+    await userEvent.selectOptions(await screen.findByRole("combobox"), "30");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(patchUser).toHaveBeenCalledTimes(2));
+    expect(patchUser).toHaveBeenLastCalledWith(5, { seerr_user_id: 30 });
+    expect(await screen.findByText(/^saved$/i)).toBeInTheDocument();
+  });
+
   it("warns when the chosen account is the one Shortlist files its own requests as", async () => {
     getSettings.mockResolvedValue({ "requests.overseerr.request_as_user_id": 12 });
     renderPicker({ ...SARAH, seerr_user_id: 12 });

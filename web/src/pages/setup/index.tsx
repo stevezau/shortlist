@@ -132,7 +132,8 @@ export function SetupPage() {
   if (session.isPending || setup.isPending) {
     return <Skeleton className="mx-auto mt-16 h-96 w-full max-w-2xl" />;
   }
-  if (session.isError) {
+  // Only with nothing to show: a failed refetch must not unmount a half-finished wizard.
+  if (session.data === undefined) {
     return (
       <div className="mx-auto mt-16 max-w-2xl px-4">
         <ErrorState
@@ -149,7 +150,7 @@ export function SetupPage() {
     session.data.login_required,
   );
   if (area === "login") return <Navigate to="/login" replace />;
-  if (setup.isError) return <div className="mx-auto mt-16 max-w-2xl px-4"><ErrorState error={setup.error} onRetry={() => void setup.refetch()} /></div>;
+  if (setup.data === undefined) return <div className="mx-auto mt-16 max-w-2xl px-4"><ErrorState error={setup.error} onRetry={() => void setup.refetch()} /></div>;
   if (area === "app") return <Navigate to="/" replace />;
 
   return <Wizard />;

@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { CopyButton } from "@/components/settings/copy-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -107,12 +108,16 @@ function SsoForm({ settings, readOnly }: { settings: SsoSettings; readOnly: bool
             Save and connect my account
           </Button>
         )}
-        {save.isError && (
-          <p role="alert" className="text-sm text-destructive-text">
-            {apiErrorMessage(save.error, "Couldn't save single sign-on. Try again.")}
-          </p>
-        )}
       </form>
+
+      {/* Outside the form: a button inside it would also submit it. */}
+      {save.isError && (
+        <MutationAlert
+          error={save.error}
+          fallback="Couldn't save single sign-on. Try again."
+          onRetry={() => save.mutate(draft)}
+        />
+      )}
 
       {settings.connected_as !== null && (
         <div className="flex flex-wrap items-center gap-3 border-t pt-4">
@@ -123,9 +128,7 @@ function SsoForm({ settings, readOnly }: { settings: SsoSettings; readOnly: bool
         </div>
       )}
       {disconnect.isError && (
-        <p role="alert" className="text-sm text-destructive-text">
-          {apiErrorMessage(disconnect.error, "Couldn't disconnect. Try again.")}
-        </p>
+        <MutationAlert error={disconnect.error} fallback="Couldn't disconnect. Try again." onRetry={() => disconnect.mutate()} />
       )}
     </div>
   );

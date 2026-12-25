@@ -1,5 +1,6 @@
 import { type ReactNode, useId, useState } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -13,13 +14,9 @@ import {
   useSettings,
   useUsers,
 } from "@/lib/queries";
+import { Select } from "@/components/ui/select";
 import { personName } from "@/lib/user-names";
 import type { User } from "@/lib/types";
-
-const selectClass =
-  "h-9 w-full rounded-md border bg-elevated px-3 text-sm focus-visible:outline-none " +
-  "focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60 " +
-  "sm:w-auto sm:min-w-[20rem] sm:max-w-full";
 
 /**
  * Which Overseerr account a "Your requests" row reads this person's requests from.
@@ -145,9 +142,9 @@ export function UserSeerrAccount({ user }: { user: User }) {
                 Overseerr has no accounts yet. Add one there first.
               </p>
             ) : (
-              <select
+              <Select
                 id={selectId}
-                className={selectClass}
+                className="sm:w-auto sm:min-w-[20rem]"
                 disabled={patchUser.isPending}
                 value={chosenId}
                 onChange={(event) => save(Number(event.target.value))}
@@ -161,7 +158,7 @@ export function UserSeerrAccount({ user }: { user: User }) {
                     {optionName(account)}
                   </option>
                 ))}
-              </select>
+              </Select>
             )}
             {chosenId !== 0 && chosenId === requestAsId && (
               <p role="alert" className="text-sm text-warning">
@@ -174,12 +171,12 @@ export function UserSeerrAccount({ user }: { user: User }) {
           Only needed for a local Overseerr account, a managed profile, or when you request as one account and watch on another.
         </p>
         {patchUser.isError && (
-          <p role="alert" className="text-sm text-destructive-text">
-            {apiErrorMessage(
-              patchUser.error,
-              "Couldn’t save this account. Try again.",
-            )}
-          </p>
+          <MutationAlert
+            error={patchUser.error}
+            fallback="Couldn’t save this account. Try again."
+            // Through `save`, whose own callbacks say "Saved" and close the picker.
+            onRetry={() => save(patchUser.variables?.patch.seerr_user_id ?? chosenId)}
+          />
         )}
       </CardContent>
     </Card>,

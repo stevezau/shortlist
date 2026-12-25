@@ -2,7 +2,10 @@ import { Film, Inbox, Tv } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 
+import { ArrFilingFields } from "@/components/arr-filing-fields";
+import { NumberPresets } from "@/components/number-presets";
 import { RequestHoldsField } from "@/components/request-holds-field";
+import { LimitInput } from "@/components/rows/row-limits-fields";
 import { SaveStatus } from "@/components/save-status";
 import { Segmented } from "@/components/segmented";
 import { ShowSeasonsControl } from "@/components/show-seasons-control";
@@ -10,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { REDACTED } from "@/components/ui/secret-input";
+import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import type { RatingSource } from "@/lib/rating-sources";
 import { RATING_LABELS, RATING_SOURCES } from "@/lib/rating-sources";
@@ -25,11 +28,14 @@ import {
   otherLanguageBar,
   type LanguageMode,
 } from "@/lib/request-language";
+import { requestReadiness } from "@/lib/requests";
+import { SettingsNumberField } from "@/components/settings/number-field";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import { useAutosavedSettings } from "@/lib/autosave";
+import { REDACTED } from "@/lib/constants";
 import { settingBool, settingNumber, settingString } from "@/lib/format";
-import { readHolds, writeHolds, type HoldDraft } from "@/lib/request-holds";
-import { useArrOptions, useSeerrOptions } from "@/lib/queries";
+import { readHolds, writeHolds, type HoldDraft, type HoldMedia } from "@/lib/request-holds";
+import { useSeerrOptions } from "@/lib/queries";
 import {
   autoSendBarsMatchGuardrails,
   describeRequestFlow,
@@ -39,11 +45,18 @@ import type { SonarrMonitor } from "@/lib/sonarr-monitor";
 import { asSeasonCount, asSonarrMonitor } from "@/lib/sonarr-monitor";
 import { hasMdblist } from "@/lib/sources";
 import type { Settings } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, oneDecimal } from "@/lib/utils";
 
 const MAX_PER_RUN = [3, 5, 10];
+const MAX_PER_RUN_LABEL = "Most to send automatically in one run";
 
-// Which score gates a title. TMDB needs no setup; the rest come from MDBList (one call, cached).
+// The server's bounds (`settings_validation.py`). One value out of range refuses the whole save, so no
+// box hands the form one.
+const MAX_PER_RUN_LIMIT = 100;
+const MAX_RATING = 10;
+const MAX_DEMAND = 1000;
+const MAX_VOTES = 1_000_000;
+const MAX_YEAR = 2100;
 
 type ArrForm = {
   qualityProfileId: number;
@@ -85,6 +98,21 @@ interface RequestsForm {
   autoMinRating: number;
   tag: string;
   autoUserTag: boolean;
+}
+
+/** A rating exception above the top of the scale is held to it. 0 or less is left as typed: the box says
+ *  it needs a rating above 0, and `writeSavableHolds` keeps it out of the save meanwhile. */
+function capExceptionRating(draft: HoldDraft): HoldDraft {
+  return draft.minRating !== null && draft.minRating > MAX_RATING ? { ...draft, minRating: MAX_RATING } : draft;
+}
+
+/** One panel's picks as settings, without a rating exception the server would refuse. */
+function writeSavableHolds(draft: HoldDraft, media: HoldMedia): Settings {
+  const values = writeHolds(draft, media);
+  if (draft.minRating !== null && draft.minRating <= 0) {
+    return Object.fromEntries(Object.entries(values).filter(([key]) => !key.endsWith("except_min_rating")));
+  }
+  return values;
 }
 
 /** A stored language list, defensively cleaned — the API accepts any two-letter code, and this
@@ -163,15 +191,6 @@ function readForm(settings: Settings): RequestsForm {
   };
 }
 
-// Split so a caller can opt OUT of full width. Appending `w-auto` to a class string that already
-// contains `w-full` does not work: both utilities land in the same Tailwind layer, so the winner is
-// whichever comes later in the GENERATED stylesheet, not in the attribute. The language picker asked
-// for `w-auto` and rendered full-panel-width for a two-letter choice.
-const selectBase =
-  "h-9 rounded-md border bg-elevated px-3 text-sm focus-visible:outline-none " +
-  "focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60";
-const selectClass = `${selectBase} w-full`;
-
 /** One app's where-to-file choices for requests (Radarr for movies, Sonarr for shows). The
  *  connection itself — address + API key — lives in Settings → Connections; this only picks the
  *  quality profile, folder and (Sonarr) how much of a show to take, and only once that app is
@@ -194,9 +213,6 @@ function ArrCard({
   connected: boolean;
   onGoToConnections: () => void;
 }) {
-  const options = useArrOptions(service, connected);
-  const profileId = useId();
-  const folderId = useId();
   return (
     <div className="space-y-4">
       <div className="space-y-1">
@@ -228,73 +244,18 @@ function ArrCard({
           </Button>
         </div>
       ) : (
-        <>
-          {options.isError ? (
-            <p className="text-sm text-destructive-text">
-              Couldn&rsquo;t reach {title} to load its quality profiles and
-              folders. Check its address and API key on the {title} card in
-              Connections, and press Test there.
-            </p>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor={profileId}>Quality</Label>
-                <select
-                  id={profileId}
-                  className={selectClass}
-                  disabled={options.isPending}
-                  value={form.qualityProfileId}
-                  onChange={(e) =>
-                    onChange({
-                      ...form,
-                      qualityProfileId: Number(e.target.value),
-                    })
-                  }
-                >
-                  <option value={0} disabled>
-                    {options.isPending
-                      ? "Loading…"
-                      : "Choose a quality profile"}
-                  </option>
-                  {options.data?.quality_profiles.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor={folderId}>Save to</Label>
-                <select
-                  id={folderId}
-                  className={selectClass}
-                  disabled={options.isPending}
-                  value={form.rootFolder}
-                  onChange={(e) =>
-                    onChange({ ...form, rootFolder: e.target.value })
-                  }
-                >
-                  <option value="" disabled>
-                    {options.isPending ? "Loading…" : "Choose a folder"}
-                  </option>
-                  {options.data?.root_folders.map((f) => (
-                    <option key={f.id} value={f.path}>
-                      {f.path}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          )}
-        </>
+        <ArrFilingFields
+          service={service}
+          profileId={form.qualityProfileId}
+          rootFolder={form.rootFolder}
+          onProfileChange={(qualityProfileId) => onChange({ ...form, qualityProfileId })}
+          onFolderChange={(rootFolder) => onChange({ ...form, rootFolder })}
+        />
       )}
     </div>
   );
 }
 
-/** Where requests go when Overseerr/Jellyseerr is the target. Deliberately much smaller than
- *  `ArrCard`: quality profile, root folder and 4K routing are the *seerr's own rules, which is the
- *  whole reason to route through it. The only choice left is whose name the request goes out under. */
 /** What picking this account will DO, in the dropdown itself.
  *
  *  The difference between "filed for you to look at" and "already downloading" is the single most
@@ -314,6 +275,9 @@ function accountEffect(u: {
     : "shows approve automatically, films wait";
 }
 
+/** Where requests go when Overseerr/Jellyseerr is the target. Deliberately much smaller than
+ *  `ArrCard`: quality profile, root folder and 4K routing are the *seerr's own rules, which is the
+ *  whole reason to route through it. The only choice left is whose name the request goes out under. */
 function OverseerrCard({
   userId,
   onUserChange,
@@ -388,7 +352,7 @@ function OverseerrCard({
             {/* The error is shown ABOVE the control, never instead of it. An unreachable Overseerr
               cannot name its accounts, but the choice already saved is still the owner's to see
               and to undo — hiding the select left someone whose instance was briefly down unable
-              to put it back to Server default. Same reasoning as the Sonarr monitor select. */}
+              to put it back to Server default. */}
             {options.isError && (
               <p className="text-sm text-destructive-text">
                 Couldn&rsquo;t reach Overseerr to load its accounts. Check its
@@ -397,9 +361,9 @@ function OverseerrCard({
                 default in the meantime.
               </p>
             )}
-            <select
+            <Select
               id={userSelectId}
-              className={`${selectBase} w-full sm:w-auto sm:min-w-[24rem] sm:max-w-full`}
+              className="sm:w-auto sm:min-w-[24rem]"
               disabled={options.isPending}
               value={userId}
               onChange={(e) => onUserChange(Number(e.target.value))}
@@ -415,8 +379,6 @@ function OverseerrCard({
                     ? `Server default (${defaultAccount.name}): ${accountEffect(defaultAccount)}`
                     : "Server default (whoever owns the API key)"}
               </option>
-              {/* Only accounts made FOR this. The default is already the option above, and real
-                people are deliberately absent — see `peopleHidden` below. */}
               {/* Accounts made for this first, then real people. People ARE offered: on most
                   instances every account that does not auto-approve belongs to one, so hiding
                   them left owners with nothing to pick and every title downloading immediately.
@@ -448,7 +410,7 @@ function OverseerrCard({
               {userId !== 0 && !chosen && (
                 <option value={userId}>Account #{userId}</option>
               )}
-            </select>
+            </Select>
           </div>
           {/* Only the ACTION. The dropdown above already states whether this account approves,
               and the summary below states what that means for a title — saying it a third time
@@ -527,12 +489,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
   // "Connected" for the dropdown fetch means the SAVED settings already have a URL and key on file
   // (the key comes back redacted). A just-typed-but-unsaved value doesn't count — the server reads
   // the saved config to reach the app, so profiles/folders reflect what's saved.
-  const radarrConnected =
-    Boolean(settingString(settings, "requests.radarr.url")) &&
-    settingString(settings, "requests.radarr.apikey") === REDACTED;
-  const sonarrConnected =
-    Boolean(settingString(settings, "requests.sonarr.url")) &&
-    settingString(settings, "requests.sonarr.apikey") === REDACTED;
+  const { radarrReady: radarrConnected, sonarrReady: sonarrConnected } = requestReadiness(settings);
   const overseerrConnected =
     Boolean(settingString(settings, "requests.overseerr.url")) &&
     settingString(settings, "requests.overseerr.apikey") === REDACTED;
@@ -605,18 +562,18 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
       "requests.max_year": form.maxYear,
       "requests.max_per_run": form.maxPerRun,
       "requests.auto_send": form.autoSend,
-      ...writeHolds(form.movieHolds, "movie"),
-      ...writeHolds(form.showHolds, "show"),
+      ...writeSavableHolds(form.movieHolds, "movie"),
+      ...writeSavableHolds(form.showHolds, "show"),
       "requests.auto_min_demand": form.autoMinDemand,
       "requests.auto_min_rating": form.autoMinRating,
       "requests.tag": form.tag.trim(),
       "requests.auto_user_tag": form.autoUserTag,
     };
     return values;
-  });
+  }, { changedOnly: true });
 
-  // In Settings the page's save bar reports this section like every other one, so the card doesn't
-  // open on an empty status line.
+  // The Requests tab has no save bar, so this form shows its own readout there, and only once there
+  // is something to say: an idle card doesn't open on an empty status line.
   const inSaveBar = useSaveBarReport("requests", save);
 
   return (
@@ -836,20 +793,12 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                           label starts: "wanted by [4] people". Without it the label is a fragment
                           and the number could be anything. */}
                       <div className="flex items-center gap-2">
-                        <Input
+                        <SettingsNumberField
                           id={autoDemandId}
-                          type="number"
                           min={1}
-                          step={1}
+                          max={MAX_DEMAND}
                           value={form.autoMinDemand}
-                          onChange={(e) =>
-                            set({
-                              autoMinDemand: Math.max(
-                                1,
-                                Number(e.target.value),
-                              ),
-                            })
-                          }
+                          onCommit={(autoMinDemand) => set({ autoMinDemand })}
                           className="w-24"
                         />
                         <span className="text-sm text-muted-foreground">
@@ -864,16 +813,13 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                       {/* Names the source the number is measured on — it follows the rating source
                           above, so this reads "or higher on IMDb" when that is what is judging. */}
                       <div className="flex items-center gap-2">
-                        <Input
+                        <SettingsNumberField
                           id={autoRatingId}
-                          type="number"
                           min={0}
-                          max={10}
+                          max={MAX_RATING}
                           step={0.1}
                           value={form.autoMinRating}
-                          onChange={(e) =>
-                            set({ autoMinRating: Number(e.target.value) })
-                          }
+                          onCommit={(rating) => set({ autoMinRating: oneDecimal(rating) })}
                           className="w-24"
                         />
                         <span className="text-sm text-muted-foreground">
@@ -903,14 +849,14 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                     {/* Lives here, not in Guardrails: the cap is only ever applied to automatic
                         sends (`request_missing` checks it after the auto bars), and with this
                         switch off it is never reached at all. */}
-                    <Segmented
-                      legend="Most to send automatically in one run"
-                      value={String(form.maxPerRun)}
-                      options={MAX_PER_RUN.map((n) => ({
-                        value: String(n),
-                        label: String(n),
-                      }))}
-                      onChange={(v) => set({ maxPerRun: Number(v) })}
+                    <p className="text-sm font-medium">{MAX_PER_RUN_LABEL}</p>
+                    <NumberPresets
+                      ariaLabel={MAX_PER_RUN_LABEL}
+                      value={form.maxPerRun}
+                      presets={MAX_PER_RUN.map((n) => ({ value: n, label: String(n) }))}
+                      min={0}
+                      max={MAX_PER_RUN_LIMIT}
+                      onChange={(maxPerRun) => set({ maxPerRun })}
                     />
                     {/* "per run", not "per night": `max_per_run` is counted once per run, and rows
                         carry their own schedules, so a server can run more than once a night. */}
@@ -929,8 +875,8 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                 movies={form.movieHolds}
                 shows={form.showHolds}
                 ratingLabel={ratingLabel}
-                onMovies={(movieHolds) => set({ movieHolds })}
-                onShows={(showHolds) => set({ showHolds })}
+                onMovies={(movieHolds) => set({ movieHolds: capExceptionRating(movieHolds) })}
+                onShows={(showHolds) => set({ showHolds: capExceptionRating(showHolds) })}
               />
             )}
 
@@ -1035,10 +981,11 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                           </Button>
                         </span>
                       ))}
-                      <select
+                      <Select
+                        compact
                         id={addLanguageId}
                         aria-label="Add a language"
-                        className={`${selectBase} h-8 w-auto`}
+                        className="text-sm"
                         value=""
                         onChange={(e) => {
                           const code = e.target.value;
@@ -1059,7 +1006,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                             {languageName(c)} ({c})
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     </div>
                     {form.preferredLanguages.length === 0 && (
                       <p role="alert" className="text-sm text-destructive-text">
@@ -1075,14 +1022,13 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor={ratingId}>Minimum {ratingLabel} rating</Label>
-                  <Input
+                  <SettingsNumberField
                     id={ratingId}
-                    type="number"
                     min={0}
-                    max={10}
+                    max={MAX_RATING}
                     step={0.1}
                     value={form.minRating}
-                    onChange={(e) => set({ minRating: Number(e.target.value) })}
+                    onCommit={(rating) => set({ minRating: oneDecimal(rating) })}
                     className="w-28"
                   />
                   <p className="text-sm text-muted-foreground">
@@ -1094,29 +1040,17 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                     <Label htmlFor={ratingOtherId}>
                       Minimum {ratingLabel} rating, other languages
                     </Label>
-                    <Input
+                    {/* Blank is null, "follow the minimum rating", never 0: 0 is a real bar that nothing
+                        fails, so it would turn "Prefer these" into "Any language" for auto-send. */}
+                    <LimitInput
                       id={ratingOtherId}
-                      type="number"
+                      label={`Minimum ${ratingLabel} rating, other languages`}
                       min={0}
-                      max={10}
+                      max={MAX_RATING}
                       step={0.1}
-                      value={otherLanguageBar(
-                        form.minRating,
-                        form.minRatingOther,
-                      )}
-                      onChange={(e) =>
-                        // "" must become null, not 0. `Number("") === 0`, and 0 is a REAL bar here
-                        // (nothing can fail it) — so clearing the box would silently turn "Prefer
-                        // these" into "Any language" for auto-send. Clearing is the natural inverse
-                        // of the hint's "Type a number to set it yourself", so it has to mean un-pin.
-                        set({
-                          minRatingOther:
-                            e.target.value === ""
-                              ? null
-                              : Number(e.target.value),
-                        })
-                      }
-                      className="w-28"
+                      whole={false}
+                      value={otherLanguageBar(form.minRating, form.minRatingOther)}
+                      onChange={(minRatingOther) => set({ minRatingOther })}
                     />
                     <p className="text-sm text-muted-foreground">
                       {form.minRatingOther === null
@@ -1149,13 +1083,12 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                 )}
                 <div className="space-y-2">
                   <Label htmlFor={votesId}>Minimum votes</Label>
-                  <Input
+                  <SettingsNumberField
                     id={votesId}
-                    type="number"
                     min={0}
-                    step={10}
+                    max={MAX_VOTES}
                     value={form.minVotes}
-                    onChange={(e) => set({ minVotes: Number(e.target.value) })}
+                    onCommit={(minVotes) => set({ minVotes })}
                     className="w-28"
                   />
                   {/* Rotten Tomatoes and Metacritic are critics' verdicts, and MDBList reports no
@@ -1169,15 +1102,12 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor={demandId}>Wanted by at least</Label>
-                  <Input
+                  <SettingsNumberField
                     id={demandId}
-                    type="number"
                     min={1}
-                    step={1}
+                    max={MAX_DEMAND}
                     value={form.minDemand}
-                    onChange={(e) =>
-                      set({ minDemand: Math.max(1, Number(e.target.value)) })
-                    }
+                    onCommit={(minDemand) => set({ minDemand })}
                     className="w-28"
                   />
                   {/* Deliberately not "whose picks it appears in": a missing title can never BE
@@ -1189,17 +1119,14 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor={yearId}>Released on or after</Label>
-                  <Input
+                  <LimitInput
                     id={yearId}
-                    type="number"
+                    label="Released on or after"
                     min={0}
-                    step={1}
+                    max={MAX_YEAR}
                     placeholder="Any year"
-                    value={form.minYear || ""}
-                    onChange={(e) =>
-                      set({ minYear: Number(e.target.value) || 0 })
-                    }
-                    className="w-28"
+                    value={form.minYear || null}
+                    onChange={(year) => set({ minYear: year ?? 0 })}
                   />
                   <p className="text-sm text-muted-foreground">
                     Skip anything older than this year. Blank = no lower limit.
@@ -1207,17 +1134,14 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor={yearMaxId}>Released on or before</Label>
-                  <Input
+                  <LimitInput
                     id={yearMaxId}
-                    type="number"
+                    label="Released on or before"
                     min={0}
-                    step={1}
+                    max={MAX_YEAR}
                     placeholder="Any year"
-                    value={form.maxYear || ""}
-                    onChange={(e) =>
-                      set({ maxYear: Number(e.target.value) || 0 })
-                    }
-                    className="w-28"
+                    value={form.maxYear || null}
+                    onChange={(year) => set({ maxYear: year ?? 0 })}
                   />
                   <p className="text-sm text-muted-foreground">
                     Skip anything newer than this year. Blank = no upper limit.

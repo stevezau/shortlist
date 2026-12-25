@@ -2,7 +2,6 @@ import { ChevronRight } from "lucide-react";
 import { useId, useState } from "react";
 
 import { RowSizeField } from "@/components/row-size-field";
-import { SaveStatus } from "@/components/save-status";
 import { countModified, useModifiedMarks, useReportModifiedCount } from "@/components/settings/modified-marks";
 import { ModifiedBadge, ModifiedDefault } from "@/components/settings/modified";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
@@ -35,7 +34,7 @@ export function DefaultsSection({ settings }: { settings: Settings }) {
     "row.size": rowSize,
   }));
 
-  const inSaveBar = useSaveBarReport("row-defaults", save);
+  useSaveBarReport("row-defaults", save);
 
   const mark = useModifiedMarks();
   const mName = mark("row.name_template", rowNameTpl, { label: (template) => template, reset: setRowNameTpl });
@@ -53,15 +52,6 @@ export function DefaultsSection({ settings }: { settings: Settings }) {
       title="Row defaults"
       description="The name and size of the Picked for You row. A new name is applied on Plex for everyone straight away."
     >
-      {!inSaveBar && (
-        <SaveStatus
-          isPending={save.isPending}
-          isError={save.isError}
-          error={save.error}
-          saved={save.saved}
-          onRetry={save.retry}
-        />
-      )}
       <SettingsPanel>
         <div className="space-y-3 px-4 py-4 sm:px-5">
           <Label htmlFor={rowNameId}>

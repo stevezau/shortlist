@@ -136,7 +136,7 @@ export function LogsPanel() {
       top: pane.scrollHeight,
       behavior: "auto",
     });
-  }, [lines.length, follow]);
+  }, [lines, follow]);
 
   return (
     <div>

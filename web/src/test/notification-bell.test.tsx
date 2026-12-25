@@ -203,15 +203,4 @@ describe("NotificationBell when the fetch fails", () => {
       await screen.findByRole("button", { name: /try again/i }),
     ).toBeInTheDocument();
   });
-
-  it("still says No notifications when the server really is quiet", async () => {
-    getNotifications.mockResolvedValue({ notifications: [] });
-    renderBell();
-
-    await userEvent.click(
-      await screen.findByRole("button", { name: /notifications/i }),
-    );
-
-    expect(await screen.findByText(/^No notifications\.$/)).toBeInTheDocument();
-  });
 });

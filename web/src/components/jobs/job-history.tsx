@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
+import { queryKeys } from "@/lib/queries";
 import { formatDate, timeAgo } from "@/lib/format";
 import { isInFlight } from "@/lib/job-activity";
 import { fieldRows } from "@/lib/job-fields";
@@ -112,7 +113,7 @@ function HistoryRow({ job, first }: { job: Job; first: boolean }) {
  */
 export function JobHistory({ kind }: { kind: string }) {
   const jobs = useQuery({
-    queryKey: ["jobs", kind],
+    queryKey: queryKeys.jobsOfKind(kind),
     queryFn: () => api.getJobs(kind, 50),
     refetchInterval: (query) =>
       (query.state.data ?? []).some(isInFlight) ? 3_000 : false,

@@ -43,6 +43,8 @@ export function RowSortPrefixField({
   value,
   rowName,
   media,
+  season,
+  theme,
   onChange,
 }: {
   value: string;
@@ -50,11 +52,15 @@ export function RowSortPrefixField({
   rowName: string;
   /** The row's media type, which decides the library the example fills {library_name} with. */
   media: CollectionInput["media"];
+  /** What the example fills {season} and {theme} with: the row's own, as on the Plex card. Left out,
+   *  the shared samples. */
+  season?: { name: string; emoji: string };
+  theme?: { name: string; emoji: string };
   onChange: (sortTitlePrefix: string) => void;
 }) {
   const hasPrefix = value.trim() !== "";
   const sampleLibrary = sampleLibraryName(media);
-  const shownName = renderRowName(rowName, "Fargo", "Sarah", sampleLibrary);
+  const shownName = renderRowName(rowName, "Fargo", "Sarah", sampleLibrary, season, theme);
   return (
     <div className="space-y-2 border-t pt-4">
       <Label htmlFor="row-sort-title-prefix">Sort title prefix</Label>

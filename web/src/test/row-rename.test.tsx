@@ -4,11 +4,13 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import { RowRenamePage } from "@/pages/row-rename";
 
-const { listCollections, updateCollection, getUsers } = vi.hoisted(() => ({
+const { listCollections, updateCollection, getUsers, getSettings } = vi.hoisted(() => ({
   listCollections: vi.fn(),
+  getSettings: vi.fn((): Promise<Record<string, unknown>> => Promise.resolve({})),
   updateCollection: vi.fn(),
   // Resolved by default so no test reaches for `fetch`, which several of them stub for the stream.
   getUsers: vi.fn((): Promise<unknown[]> => Promise.resolve([])),
@@ -16,7 +18,7 @@ const { listCollections, updateCollection, getUsers } = vi.hoisted(() => ({
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
-  return { ...actual, api: { ...actual.api, listCollections, updateCollection, getUsers } };
+  return { ...actual, api: { ...actual.api, listCollections, updateCollection, getUsers, getSettings } };
 });
 
 function streamOf(events: object[]) {
@@ -68,6 +70,8 @@ describe("RowRenamePage — what each person's rename came to", () => {
     await userEvent.type(input, "My draft");
     listCollections.mockResolvedValue([{ id: 7, slug: "comedy", name: "Refreshed", name_template: "Refreshed" }]);
     await client.invalidateQueries({ queryKey: ["collections"] });
+    // The page title shows the row's name, so this proves the refreshed row has rendered.
+    expect(await screen.findByText("Refreshed")).toBeInTheDocument();
     expect(screen.getByDisplayValue("My draft")).toBeInTheDocument();
   });
 
@@ -125,12 +129,20 @@ describe("RowRenamePage — what each person's rename came to", () => {
   it("still stops on an error that is not about one person", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(streamOf([{ error: "Plex isn't reachable." }, { done: true, total: 0 }])),
+      vi.fn().mockResolvedValue(
+        streamOf([
+          { error: "Plex isn't reachable." },
+          { user: "mike", display_name: "Mike", old: "Old Name", new: "New Name", libraries: ["Movies"] },
+          { done: true, total: 1 },
+        ]),
+      ),
     );
 
     renderRename();
 
     expect(await screen.findByText("Plex isn't reachable.")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: /rename results/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("Mike")).not.toBeInTheDocument();
   });
 });
 
@@ -157,9 +169,17 @@ describe("RowRenamePage — where the name was saved", () => {
   });
 
   it.each([
-    ["the stream reports an error", () => fetchMock.mockResolvedValue(streamOf([{ error: "Plex isn't reachable." }]))],
-    ["the request fails", () => fetchMock.mockRejectedValue(new Error("Plex isn't reachable."))],
-  ])("says the name was saved but Plex wasn't renamed when %s", async (_, fail) => {
+    [
+      "the stream reports an error",
+      () => fetchMock.mockResolvedValue(streamOf([{ error: "Plex isn't reachable." }])),
+      "Plex isn't reachable.",
+    ],
+    [
+      "the request fails",
+      () => fetchMock.mockRejectedValue(new TypeError("Failed to fetch")),
+      "Couldn't reach the Shortlist server. Check that it is running.",
+    ],
+  ])("says the name was saved but Plex wasn't renamed when %s", async (_, fail, message) => {
     fail();
     renderRename({ proposedName: "New Name", oldTemplate: "{season} picks", alreadySaved: true });
 
@@ -168,7 +188,8 @@ describe("RowRenamePage — where the name was saved", () => {
         "Saved. Plex hasn’t been renamed yet; it will be at the next run.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText("Plex isn't reachable.")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(screen.queryByText(/Failed to fetch/)).not.toBeInTheDocument();
   });
 
   it("still saves the name with the rename deferred, then streams, when it arrives from Rename…", async () => {
@@ -243,6 +264,42 @@ describe("RowRenamePage — how far a rename reaches, before the button", () => 
     ).toBeInTheDocument();
   });
 
+  it("keeps Rename locked when the count fails to load, and unlocks it on Try again", async () => {
+    row({ audience: "everyone", audience_user_ids: [] });
+    getUsers.mockRejectedValueOnce(new Error("boom")).mockResolvedValue([person(1)]);
+    renderRename({});
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Rename stays locked until this count loads.");
+    expect(screen.getByRole("button", { name: "Rename on Plex" })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Rename on Plex" })).toBeEnabled());
+  });
+
+  it("offers to load the row again when it fails to load", async () => {
+    listCollections
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValue([{ id: 7, slug: "comedy", name: "Old Name", name_template: "Old Name" }]);
+    getUsers.mockResolvedValue([person(1)]);
+    renderRename({});
+
+    expect(await screen.findByText("Couldn’t load this row.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByDisplayValue("Old Name")).toBeInTheDocument();
+  });
+
+  it("says only the name changes when nobody enabled has the row", async () => {
+    row({ audience: "everyone", audience_user_ids: [] });
+    getUsers.mockResolvedValue([person(1, false), person(2, true, true)]);
+    renderRename({});
+
+    expect(
+      await screen.findByText("Nobody enabled has this row yet, so only its name changes."),
+    ).toBeInTheDocument();
+  });
+
   it("holds the Rename button until the count has loaded", async () => {
     row({ audience: "everyone", audience_user_ids: [] });
     let resolveUsers: (value: unknown[]) => void = () => {};
@@ -253,5 +310,136 @@ describe("RowRenamePage — how far a rename reaches, before the button", () => 
     expect(button).toBeDisabled();
     resolveUsers([person(1)]);
     await waitFor(() => expect(button).toBeEnabled());
+  });
+});
+
+describe("RowRenamePage — after something goes wrong", () => {
+  const fetchMock = vi.fn();
+  const row = { id: 7, slug: "comedy", name: "Old Name", name_template: "Old Name" };
+  const renamed = () =>
+    streamOf([
+      { user: "mike", display_name: "Mike", old: "Old Name", new: "New Name", libraries: ["Movies"] },
+      { done: true, total: 1 },
+    ]);
+  const body = (call: number) => JSON.parse((fetchMock.mock.calls[call]?.[1] as RequestInit).body as string);
+  const heading = () => screen.getByRole("heading", { level: 1 });
+
+  beforeEach(() => {
+    Element.prototype.scrollTo = vi.fn();
+    listCollections.mockReset().mockResolvedValue([row]);
+    updateCollection.mockReset().mockResolvedValue({});
+    getSettings.mockClear();
+    getUsers.mockReset().mockResolvedValue([]);
+    fetchMock.mockReset().mockImplementation(async () => renamed());
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("returns to the form with the typed name when the auto-started save is refused", async () => {
+    updateCollection.mockRejectedValueOnce(new ApiError(409, "Another row already has that name."));
+    renderRename({ proposedName: "New Name" });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Another row already has that name.");
+    expect(screen.getByDisplayValue("New Name")).toBeInTheDocument();
+    expect(heading()).not.toHaveTextContent("Renaming");
+
+    await userEvent.click(screen.getByRole("button", { name: "Rename on Plex" }));
+
+    expect(await screen.findByText(/renamed 1 row on Plex/i)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("clears a refused save's error when the next click succeeds", async () => {
+    updateCollection.mockRejectedValueOnce(new ApiError(409, "Another row already has that name."));
+    renderRename({});
+
+    const button = await screen.findByRole("button", { name: "Rename on Plex" });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Another row already has that name.");
+    await userEvent.click(screen.getByRole("button", { name: "Rename on Plex" }));
+
+    expect(await screen.findByText(/renamed 1 row on Plex/i)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("streams again from the old title, without saving again, after a failed stream", async () => {
+    fetchMock.mockImplementationOnce(async () => streamOf([{ error: "Plex isn't reachable." }]));
+    renderRename({ proposedName: "New Name" });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText(/renamed 1 row on Plex/i)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(updateCollection).toHaveBeenCalledTimes(1);
+    expect(body(1)).toEqual({ name_template: "New Name", old_template: "Old Name" });
+  });
+
+  it("stops saying Renaming once the rename has finished", async () => {
+    renderRename({ proposedName: "New Name" });
+
+    await screen.findByText(/renamed 1 row on Plex/i);
+    expect(heading()).not.toHaveTextContent("Renaming");
+  });
+
+  it.each([
+    ["the rows fail to load", () => listCollections.mockRejectedValue(new Error("boom")), "Couldn’t load this row."],
+    ["the row is gone", () => listCollections.mockResolvedValue([]), "That row no longer exists."],
+  ])("says so, not Renaming, when arriving with a name and %s", async (_, arrange, message) => {
+    arrange();
+    renderRename({ proposedName: "New Name" });
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(heading()).not.toHaveTextContent("Renaming");
+    expect(updateCollection).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["after its own save", { proposedName: "New Name" }],
+    ["when the editor already saved", { proposedName: "New Name", oldTemplate: "Old Name", alreadySaved: true }],
+  ])("marks Settings, which holds the default row's name, as out of date %s", async (_, state) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(["settings"], { "row.name_template": "Old Name" });
+    renderRename(state, client);
+
+    await screen.findByText(/renamed 1 row on Plex/i);
+    await waitFor(() => expect(client.getQueryState(["settings"])?.isInvalidated).toBe(true));
+  });
+});
+
+describe("RowRenamePage — the {top_seed} note", () => {
+  beforeEach(() => {
+    Element.prototype.scrollTo = vi.fn();
+    getUsers.mockReset().mockResolvedValue([]);
+    getSettings.mockReset().mockResolvedValue({ "recommendations.max_seeds": 12 });
+  });
+
+  function row(overrides: object) {
+    listCollections.mockResolvedValue([
+      { id: 7, slug: "byw", name: "Because {top_seed}", name_template: "Because {top_seed}", ...overrides },
+    ]);
+  }
+
+  it.each([
+    ["its own count", { media: "movie", max_seeds: 5 }, 5],
+    ["the server's count when it has none", { media: "movie", max_seeds: null }, 12],
+  ])("says how many watches the row is built from, using %s", async (_, overrides, count) => {
+    row(overrides);
+    renderRename({});
+
+    expect(await screen.findByText(new RegExp(`mix their last ${count} watches`))).toBeInTheDocument();
+    expect(screen.queryByText(/Recent watches to match/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["one film", { media: "movie", max_seeds: 1 }],
+    ["one film and one show", { media: "both", max_seeds: 2 }],
+  ])("says nothing when the name is already accurate: %s", async (_, overrides) => {
+    row(overrides);
+    renderRename({});
+
+    await screen.findByText(/Nobody enabled has this row yet/);
+    await waitFor(() => expect(getSettings).toHaveBeenCalled());
+    expect(screen.queryByText(/names one title/)).not.toBeInTheDocument();
   });
 });

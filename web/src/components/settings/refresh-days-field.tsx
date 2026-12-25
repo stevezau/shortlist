@@ -1,12 +1,10 @@
-import { useState } from "react";
-
 import {
   MAX_REFRESH_DAYS,
   clampRefreshDays,
   refreshDaysDescription,
 } from "@/lib/constants";
 import { selectedClass } from "@/lib/selected";
-import { changedWithoutFocus } from "@/lib/unfocused-change";
+import { useNumberBuffer } from "@/lib/use-number-buffer";
 import { cn } from "@/lib/utils";
 
 interface RefreshDaysFieldProps {
@@ -32,9 +30,6 @@ const PRESETS: { label: string; days: number }[] = [
  * translated for the reader — it showed "55%" and the helper text underneath explained that meant
  * about every 7 days — and a slider is the wrong control now the range runs to a year: a pixel would
  * be worth several days, so the value people want could not reliably be hit. Typing "30" can.
- *
- * Keeps its own text buffer so the box can be cleared and retyped without the value snapping back to
- * a clamped number mid-keystroke; the committed value is only ever a clamped whole number.
  */
 export function RefreshDaysField({
   id,
@@ -42,24 +37,10 @@ export function RefreshDaysField({
   onChange,
   className,
 }: RefreshDaysFieldProps) {
-  const [text, setText] = useState(String(value));
-  // Re-sync the buffer when the value changes from elsewhere — a preset button here, or the row
-  // editor's inherit toggle seeding the global. Adjusted during render rather than in an effect, the
-  // same way `row-size-field` does it: React re-runs the component immediately without committing
-  // the discarded render, so the input never paints the stale text. An effect paints stale first,
-  // then corrects on the next frame — and `react-hooks/set-state-in-effect` rejects it outright.
-  const [syncedValue, setSyncedValue] = useState(value);
-  if (syncedValue !== value) {
-    setSyncedValue(value);
-    setText(String(value));
-  }
-
-  const commit = (raw: string) => {
-    const parsed = Number(raw);
-    const next = raw.trim() === "" ? value : clampRefreshDays(parsed);
-    setText(String(next));
+  const buffer = useNumberBuffer(value, (typed) => {
+    const next = typed.trim() === "" ? value : clampRefreshDays(Number(typed));
     if (next !== value) onChange(next);
-  };
+  });
 
   const custom = !PRESETS.some((preset) => preset.days === value);
 
@@ -100,12 +81,7 @@ export function RefreshDaysField({
             inputMode="numeric"
             min={0}
             max={MAX_REFRESH_DAYS}
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value);
-              if (changedWithoutFocus(e.currentTarget)) commit(e.target.value);
-            }}
-            onBlur={(e) => commit(e.target.value)}
+            {...buffer}
             aria-label="Titles refresh every, in days"
             className="h-7 w-14 rounded border border-input bg-background px-2 text-xs tabular-nums text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />

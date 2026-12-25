@@ -1,19 +1,19 @@
-import { useId, useState } from "react";
+import { useId } from "react";
 
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { CollectionInput } from "@/lib/types";
-import { changedWithoutFocus } from "@/lib/unfocused-change";
+import { useNumberBuffer } from "@/lib/use-number-buffer";
+import { oneDecimal } from "@/lib/utils";
 
 /** Round (to a whole number, or one decimal) and clamp into the API's range. */
 function clamp(n: number, min: number, max: number, whole: boolean): number {
-  const rounded = whole ? Math.round(n) : Math.round(n * 10) / 10;
+  const rounded = whole ? Math.round(n) : oneDecimal(n);
   return Math.max(min, Math.min(max, rounded));
 }
 
-/** One optional number. Buffers what is typed and commits on blur/Enter, so a save never fires
- *  mid-type; blank commits null, which the API reads as "no limit". */
-function LimitInput({
+/** One optional number, saved once it is finished (`useNumberBuffer`); blank commits null. */
+export function LimitInput({
   id,
   label,
   value,
@@ -22,6 +22,7 @@ function LimitInput({
   max,
   step,
   whole = true,
+  placeholder = "No limit",
   className = "w-28",
 }: {
   id?: string;
@@ -33,24 +34,15 @@ function LimitInput({
   step?: number;
   /** Whole numbers only; false allows one decimal. */
   whole?: boolean;
+  placeholder?: string;
   className?: string;
 }) {
-  const [text, setText] = useState(value === null ? "" : String(value));
-  // Re-sync when the value changes from elsewhere (reset, another tab); adjusted during render
-  // rather than in an effect — see the note in row-size-field.tsx.
-  const [syncedValue, setSyncedValue] = useState(value);
-  if (syncedValue !== value) {
-    setSyncedValue(value);
-    setText(value === null ? "" : String(value));
-  }
-
-  const commit = (raw: string) => {
-    const parsed = raw.trim() === "" ? null : Number(raw);
+  const buffer = useNumberBuffer(value, (typed) => {
+    const parsed = typed.trim() === "" ? null : Number(typed);
     const next =
       parsed === null || Number.isNaN(parsed) ? null : clamp(parsed, min, max, whole);
-    setText(next === null ? "" : String(next));
     if (next !== value) onChange(next);
-  };
+  });
 
   return (
     <Input
@@ -61,19 +53,8 @@ function LimitInput({
       min={min}
       max={max}
       step={step}
-      value={text}
-      placeholder="No limit"
-      onChange={(event) => {
-        setText(event.target.value);
-        if (changedWithoutFocus(event.currentTarget)) commit(event.target.value);
-      }}
-      onBlur={() => commit(text)}
-      onKeyDown={(event) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          commit(text);
-        }
-      }}
+      {...buffer}
+      placeholder={placeholder}
       className={className}
     />
   );

@@ -2,7 +2,6 @@ import { ArrowUpDown } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 
-import { SaveStatus } from "@/components/save-status";
 import { countModified, useModifiedMarks, useReportModifiedCount } from "@/components/settings/modified-marks";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import { SettingRow, SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
@@ -27,7 +26,7 @@ export function RowPlacementSection({ settings }: { settings: Settings }) {
     "rows.manage_shelf_order": manageOrder,
   }));
 
-  const inSaveBar = useSaveBarReport("placement", save);
+  useSaveBarReport("placement", save);
 
   const mark = useModifiedMarks();
   const mOrder = mark("rows.manage_shelf_order", manageOrder, {
@@ -43,15 +42,6 @@ export function RowPlacementSection({ settings }: { settings: Settings }) {
       title="Row placement"
       description="Where Shortlist’s rows sit on each library’s Recommended shelf."
     >
-      {!inSaveBar && (
-        <SaveStatus
-          isPending={save.isPending}
-          isError={save.isError}
-          error={save.error}
-          saved={save.saved}
-          onRetry={save.retry}
-        />
-      )}
       <SettingsPanel>
         <SettingRow
           modified={mOrder}

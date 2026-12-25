@@ -46,4 +46,9 @@ describe("displayNameLookup", () => {
     expect(nameOf("Sarah P")).toBe("Sarah");
     expect(nameOf("sarah_p")).toBe("sarah_p");
   });
+
+  it("ignores letter case, as Plex does with usernames", () => {
+    const nameOf = displayNameLookup([user({ username: "Sarah_P", display_name: "Sarah" })]);
+    expect(nameOf("sarah_p")).toBe("Sarah");
+  });
 });

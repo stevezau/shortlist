@@ -106,7 +106,7 @@ export function PickOutcomes({ userId }: { userId: number }) {
               <span className="font-medium text-foreground tabular-nums">
                 {picks.length}
               </span>{" "}
-              picks played ·{" "}
+              {picks.length === 1 ? "pick" : "picks"} played ·{" "}
               <span className="font-medium text-success tabular-nums">
                 {finished}
               </span>{" "}

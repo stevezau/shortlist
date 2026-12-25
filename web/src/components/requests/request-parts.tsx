@@ -37,6 +37,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Link } from "react-router";
 
+import { Select } from "@/components/ui/select";
 import { formatDate } from "@/lib/format";
 import { type TitleLink, titleLinks } from "@/lib/title-links";
 import { languageName } from "@/lib/request-language";
@@ -102,7 +103,7 @@ type QuickLink = {
 };
 
 /** Quick look-it-up links: TMDB and Trakt jump straight to the title by its TMDB id; IMDb is a
- *  title search (Shortlist doesn't store an IMDb id). `lead` prepends extra links (e.g. the sent
+ *  too when its id is known, and otherwise searches by name. `lead` prepends extra links (e.g. the sent
  *  log's "Open in Sonarr/Radarr") so they sit in the same row. All open in a new tab. */
 function ExternalLinks({
   item,
@@ -231,7 +232,7 @@ function TitleMeta({
         ) : null}
         <span className="inline-flex items-center gap-1">
           <Star
-            className="h-3.5 w-3.5 fill-current text-amber-500"
+            className="h-3.5 w-3.5 fill-current text-primary"
             aria-hidden="true"
           />
           <span className="font-medium text-foreground">
@@ -360,7 +361,7 @@ function ArrStatusBadge({ view }: { view: ArrView }) {
           Can&rsquo;t reach {view.app}
         </Badge>
         <Why
-          text={`Shortlist couldn't reach ${view.app}. Check it is running and that its URL and API key are right in Settings → Requests.`}
+          text={`Shortlist couldn't reach ${view.app}. Check it is running and that its URL and API key are right in Settings › Connections.`}
         />
       </span>
     );
@@ -565,12 +566,11 @@ export function PendingRow({
         {/* Deliberately does NOT promise the row disappears next run: the tidy-up matches shows by
             the TMDB id Sonarr v4 reports, and Sonarr v3 doesn't report one at all (`_apply_arr_state`,
             `arr_present`), so on v3 a show sitting in Sonarr stays in this list. */}
-        {/* Only for a real status — "checking" and "couldn't reach it" are not evidence the title
-            is already there, and this sentence tells you not to send it. */}
+        {/* Only for a real status: "checking" and "couldn't reach it" are not evidence the title is
+            already there. */}
         {arrView.kind === "status" ? (
           <p className="order-4 text-xs text-muted-foreground sm:col-span-2">
-            Already in {app}. It was added there after it landed here, so
-            you don&rsquo;t need to send it again.
+            Already in {app}.
           </p>
         ) : null}
         {/* A weak claim, on purpose: nothing here proves the Arr refuses a hand-made
@@ -872,17 +872,18 @@ export function FilterSelect<T extends string>({
   return (
     <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
       {label}
-      <select
+      <Select
+        compact
         value={value}
         onChange={(e) => onChange(e.target.value as T)}
-        className="rounded-md border bg-background px-2 py-1 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="font-medium"
       >
         {options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
           </option>
         ))}
-      </select>
+      </Select>
     </label>
   );
 }
@@ -990,8 +991,8 @@ export function FilterChip({
 
 /** One person offered by the "Wanted by" filter, and how many titles on this tab they wanted.
  *  `name` is the Plex username stored in `wanters` — the key everything filters on, so two people
- *  who happen to answer to the same display name stay separate; `label` is what the chip shows. */
-/** `count` is how many titles ON THIS TAB they wanted, and 0 means "none here", NOT "none ever" —
+ *  who happen to answer to the same display name stay separate; `label` is what the chip shows.
+ *  `count` is how many titles ON THIS TAB they wanted, and 0 means "none here", NOT "none ever" —
  *  which is why the picker shows a count only when there is one. */
 type PersonOption = { name: string; label: string; count: number };
 

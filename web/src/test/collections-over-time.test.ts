@@ -60,12 +60,11 @@ describe("over-time fields in the row form", () => {
     expect(input.avoid_rows).toEqual(["because-you-watched"]);
   });
 
-  it("sends null for the cooldown once it is switched off", () => {
+  it("counts switching the cooldown off as an unsaved change", () => {
     const on = toInput(row({ repeat_cooldown_days: 60 }));
     const off = { ...on, repeat_cooldown_days: null };
 
     expect(hasUnsavedChanges(off, row({ repeat_cooldown_days: 60 }))).toBe(true);
-    expect(off.repeat_cooldown_days).toBeNull();
   });
 
   it("reads a row that predates the fields as the defaults", () => {

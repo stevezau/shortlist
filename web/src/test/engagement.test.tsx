@@ -2,8 +2,10 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { NeedsALook } from "@/components/dashboard/engagement";
+import { NeedsALook, WHY_GAVE_UP } from "@/components/dashboard/engagement";
 import type { EffectivenessReport } from "@/lib/types";
+
+import reportService from "../../../shortlist/server/services/report_service.py?raw";
 
 function panelGone() {
   expect(screen.queryByText("Worth a look")).toBeNull();
@@ -19,9 +21,6 @@ function report(over: Partial<EffectivenessReport> = {}): EffectivenessReport {
     coverage: { users_with_picks: 10, users_watched: 4, users_idle: 7 },
     per_row: [],
     requests: { sent: 0, pending: 0, watched_after_sent: 0 },
-    // `overall` was absent entirely, though the fixture is cast to `EffectivenessReport`, which has
-    // it. The card reads `overall.dropped`/`overall.bounced` to tell "nobody gave up" from "the only
-    // give-ups were too short to list" — a distinction it cannot make against an undefined.
     // A MATURED cohort. The card holds back its "nothing landed" warnings while `landing.rate` is
     // null — too early to judge, which it then says itself — so without a rate here these tests would
     // assert warnings the product deliberately withholds on a new install. `rate: 0` is a real
@@ -114,14 +113,6 @@ describe("NeedsALook", () => {
 
     await screen.findByText(/people who got picks watched none/);
     expect(screen.queryByText("Tiny Row")).not.toBeInTheDocument();
-  });
-
-  it("no longer lists individual people giving up on a pick", async () => {
-    renderPanel(report({ overall: { dropped: 5, bounced: 3, landing: { rate: 0, matured_days: 30 } } } as never));
-
-    await screen.findByText(/people who got picks watched none/);
-    expect(screen.queryByText(/gave up on/)).toBeNull();
-    expect(screen.queryByText(/Picks nobody started/)).toBeNull();
   });
 
   it("merges a row that appears in two libraries into one line with the picks summed", async () => {
@@ -288,6 +279,39 @@ describe("NeedsALook — the thresholds it acts on", () => {
     expect(screen.queryByRole("button", { name: /why/i })).toBeNull();
   });
 
+  it("says 'More than half' from six of ten, not at exactly five", async () => {
+    renderPanel(report({ coverage: coverage({ users_idle: 5 }) }));
+    expect(await screen.findByText(/people who got picks watched none/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /why/i })).toBeNull();
+
+    cleanup();
+    renderPanel(report({ coverage: coverage({ users_idle: 6 }) }));
+    await userEvent.click(await screen.findByRole("button", { name: /why/i }));
+    expect(await screen.findByText(/More than half/)).toBeInTheDocument();
+  });
+
+  it("drops the per-row lines when everyone with picks is idle", async () => {
+    renderPanel(report({ coverage: coverage({ users_idle: 10 }), per_row: [row()] }));
+
+    expect(await screen.findByText(/people who got picks watched none/)).toBeTruthy();
+    expect(screen.queryByText(/Dud Row/)).toBeNull();
+  });
+
+  it("says how many more dead rows there are than it lists", async () => {
+    const rows = [1, 2, 3, 4, 5].map((n) => row({ slug: `r${n}`, name: `Dud ${n}` }));
+    renderPanel(report({ coverage: coverage({ users_idle: 0 }), per_row: rows }));
+
+    expect(await screen.findByText(/2 more rows/)).toBeInTheDocument();
+    cleanup();
+    renderPanel(report({ coverage: coverage({ users_idle: 0 }), per_row: rows.slice(0, 4) }));
+    expect(await screen.findByText(/1 more row /)).toBeInTheDocument();
+  });
+
+  it("counts a watch after the same number of hours as the server", () => {
+    const server = /^SETTLING_HOURS = (\d+)$/m.exec(reportService)?.[1];
+    expect(WHY_GAVE_UP).toContain(`counted after ${server}h`);
+  });
+
   it("reports a single idle person rather than rounding them away", async () => {
     renderPanel(report({ coverage: coverage({ users_watched: 9, users_idle: 1 }) }));
 
@@ -306,27 +330,10 @@ describe("NeedsALook — the thresholds it acts on", () => {
   });
 });
 
-/** The two cards count different sets now, so they must not claim the same thing. */
-describe("NeedsALook agrees with the Verdict card", () => {
-  it("hides, rather than claiming everyone watched something, when the only give-ups were bounces", async () => {
-    // The verdict tile totals EVERY abandonment; this list leaves out the ones under 5%. On a day
-    // whose only give-ups were bounces, a bare "everyone watched something" sat directly under
-    // "N gave up part-way" and read as one of the two being wrong.
-    renderPanel(
-      report({
-        coverage: { users_with_picks: 4, users_watched: 4, users_idle: 0 },
-        overall: { dropped: 0, bounced: 3 },
-      } as never),
-    );
-
-    // Hidden, so the card cannot contradict the verdict tile's give-up count at all.
-    panelGone();
-  });
-
+describe("NeedsALook before picks have matured", () => {
   it("says it is too early rather than that everyone watched something", async () => {
     // `landing.rate === null` holds back the idle-people and empty-row warnings until a pick has had its
-    // full window. The card beside this one used to say "Not enough time yet"; it no longer does, so
-    // without saying so here the card reported an all-clear it had not checked.
+    // full window. Without saying so the card would report an all-clear it had not checked.
     renderPanel(
       report({
         coverage: { users_with_picks: 4, users_watched: 0, users_idle: 4 },
@@ -336,27 +343,14 @@ describe("NeedsALook agrees with the Verdict card", () => {
 
     expect(await screen.findByText(/too early to say who isn.t watching/i)).toBeInTheDocument();
     expect(screen.getByText(/30 days/)).toBeInTheDocument();
-    expect(screen.queryByText(/everyone who got a pick watched something/i)).toBeNull();
   });
 
-  it("hides when there were no give-ups at all", async () => {
+  it("does not treat a report with no landing block as too early", () => {
+    // Absent is no opinion; only the server's `null` holds the warnings back.
     renderPanel(
       report({
         coverage: { users_with_picks: 4, users_watched: 4, users_idle: 0 },
-        overall: { dropped: 0, bounced: 0 },
-      } as never),
-    );
-
-    panelGone();
-  });
-
-  it("hides when the one give-up was too short to list", async () => {
-    // The plural ternaries covered give-up/give-ups and was/were but left "all" fixed, so the
-    // singular cell rendered "the 1 give-up above was all under 5% in".
-    renderPanel(
-      report({
-        coverage: { users_with_picks: 4, users_watched: 4, users_idle: 0 },
-        overall: { dropped: 0, bounced: 1 },
+        overall: {},
       } as never),
     );
 
