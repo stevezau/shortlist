@@ -135,30 +135,20 @@ class ShareTokenWatchSource:
             raise NoWatchToken(f"no server token for {user.username}")
         return self._plex.newest_episode_dates(section.key, token, show_keys)
 
-    def fetch_section(
-        self,
-        user: UserProfile,
-        section: LibrarySection,
-        media_type: MediaType,
-        *,
-        since: datetime | None = None,
-    ) -> WatchedRead:
+    def fetch_section(self, user: UserProfile, section: LibrarySection, media_type: MediaType) -> WatchedRead:
         """One library's watched titles for this user — the unit the server's cache syncs.
 
-        Separate from `fetch` because the cache tracks a cursor PER (person, library): a single
-        section can legitimately be mid-way through a full re-read while its neighbour is already
-        incremental, and one cursor spanning both would have to take the older of the two for ever.
+        Separate from `fetch` because the cache records each (person, library) on its own.
 
         Raises rather than swallowing: the caller decides whether one unreadable library is fatal,
-        and for the cache it must be — advancing a cursor past a read that failed would silently
-        skip whatever it missed.
+        and for the cache it must be, since it deletes cached titles a read did not return.
 
-        That includes a missing token: the cache treats what a read returns as the truth for the window
-        it covers and deletes the rest, so an empty list for "plex.tv would not mint a token just now"
-        would wipe the person's cached history and stamp the sync a success.
+        That includes a missing token: the cache treats what a complete read returns as the truth and
+        deletes the rest, so an empty list for "plex.tv would not mint a token just now" would wipe the
+        person's cached history and stamp the sync a success.
 
         Returns:
-            A `WatchedRead` — the titles PLUS whether the read provably covered its window. The
+            A `WatchedRead` — the titles PLUS whether the read provably saw the whole library. The
             cache deletes cached titles the read did not return, so it needs to know the difference
             between "not watched any more" and "we did not read that far".
 
@@ -168,7 +158,7 @@ class ShareTokenWatchSource:
         token = self.server_token_for(user)
         if token is None:
             raise NoWatchToken(f"no server token for {user.username}")
-        read = self._plex.watched_titles(section.key, media_type, token, since=since)
+        read = self._plex.watched_titles(section.key, media_type, token)
         return self._note_unmatched(user, section, self._without_trailers(user, section, media_type, read))
 
     def _without_trailers(self, user: UserProfile, section, media_type: MediaType, read: WatchedRead) -> WatchedRead:

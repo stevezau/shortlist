@@ -2148,9 +2148,8 @@ def connection(request: Request) -> dict:
         # NOT stated as a fault, because it may not be one — and this ran on a real
         # healthy server and flagged two people whose only "problem" was a Sports library never
         # shared with them. An unshared library and a failing one are indistinguishable from here:
-        # `watch_sync` skips a 403 without recording state, and `force_full_next_time` only touches a
-        # row that already exists, so neither leaves a trace. The check that CAN tell them apart is
-        # the log — a real failure warns, an unshared library does not — so it points there.
+        # `watch_sync` records nothing for a 403 or for a failed read, so neither leaves a trace. The check that
+        # CAN tell them apart is the log — a real failure warns, an unshared library does not — so it points there.
         block.line(f"{len(unread)} person/people have a library we have never read:")
         block.line(f"  {', '.join(unread)}")
         block.line("That is expected if the library is not shared with them. If it IS shared,")

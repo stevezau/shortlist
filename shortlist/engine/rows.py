@@ -2510,10 +2510,9 @@ class RowPolicy:
         `max()` and can never read as recent activity.
 
         Both directions of being wrong matter, and they cost differently. Reading too NEW costs one
-        unnecessary rebuild. Reading too OLD — a watch the incremental read missed (the bug class of
-        #108), or a library that failed to read for this person — holds a row that should have
-        rebuilt, for up to the ceiling. That is the direction to worry about, and the ceiling is what
-        bounds it.
+        unnecessary rebuild. Reading too OLD — a watch a read missed (#108), or a library that failed to read
+        for this person — holds a row that should have rebuilt, for up to the ceiling. That is the direction
+        to worry about, and the ceiling is what bounds it.
         """
         return max((w.watched_at for w in self.user.history if w.watched_at), default=None)
 
