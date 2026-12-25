@@ -545,6 +545,16 @@ SHARED_SLUG_PREFIX = "shared"
 SHARED_LABEL_PREFIX = f"{LABEL_PREFIX}__shared_"
 
 
+def everyone_profile(*, slug: str = "everyone", history: list[WatchedItem] | None = None) -> UserProfile:
+    """The synthetic person a SHARED row is built and titled for.
+
+    A `{user}` in the row's name renders from this, at delivery and in every server-side title match.
+    """
+    return UserProfile(
+        username="Everyone", plex_account_id=0, user_type=UserType.SHARED, slug=slug, history=history or []
+    )
+
+
 @dataclass
 class PosterSpec:
     """How a row's Plex collection poster image is produced. Purely cosmetic — a poster never affects

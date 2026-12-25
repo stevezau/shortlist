@@ -101,6 +101,7 @@ from shortlist.server.services.request_actions import (
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.theme_store import spec_from_row
+from shortlist.server.services.user_profiles import user_profile
 from shortlist.server.settings_store import DEFAULTS, UNINSTALLED_AT_KEY, SettingsStore
 
 #: The season editor's PMS reads (#137). A page waits on them, so a stalled server fails in seconds rather
@@ -783,12 +784,7 @@ class ContextBuilder:
             user = session.get(User, user_id)
             if user is None:
                 return None
-            profile = UserProfile(
-                username=user.username,
-                plex_account_id=user.plex_account_id,
-                user_type=UserType(user.user_type),
-                slug=user.slug,
-            )
+            profile = user_profile(user)
             connection = self._connect(session, store)
             history = ShareTokenWatchSource(connection.plex, connection.plextv, owner_token=connection.token)
         # Distinct titles, newest first: a show's episodes collapse to the one show (keeping its most
@@ -1060,12 +1056,12 @@ class ContextBuilder:
     def enabled_profiles(self, session: Session, user_ids: list[int] | None = None) -> list[UserProfile]:
         """The people a run builds for (`BUILT_FOR`), optionally narrowed to user_ids — never widened past it.
 
-        The Danger Zone's "pause all" switch stops every run without disabling anyone, so the
+        The pause-all switch stops every run without disabling anyone, so the
         user list survives a pause/unpause round trip.
         """
         store = SettingsStore(session, self._secrets)
         if store.get("paused_all"):
-            logger.info("all runs are paused (Settings → Danger Zone) — no users will be processed")
+            logger.info("all runs are paused (Settings → System → Run speed) — no users will be processed")
             return []
         query = session.query(User).filter(*BUILT_FOR)
         if user_ids is not None:
@@ -1117,11 +1113,8 @@ class ContextBuilder:
         # under `requests.auto_user_tag` — is applied in the engine, not here: it is overridable
         # per row, so it cannot be baked into one value that every row then shares.
         request_tag = (user.request_tag or "").strip()
-        return UserProfile(
-            username=user.username,
-            plex_account_id=user.plex_account_id,
-            user_type=UserType(user.user_type),
-            slug=user.slug,
+        return user_profile(
+            user,
             nickname=user.nickname or user.friendly_name,
             excluded_genres=set(prefs.get("excluded_genres") or []),
             # Through the reader, not straight off prefs: the list holds bare ints on an
@@ -1477,10 +1470,9 @@ class ContextBuilder:
 
         A library with no entry here means "top of the shelf", which is the shipped default — not
         "leave it alone", and no longer a global default read from Settings (`rows.hub_anchor` is
-        not a setting). The editor migrates the legacy `pin_top` column into a per-library "Top" when
-        the row is saved; the engine never reads it.
+        not a setting). The legacy `pin_top` column places nothing: the API still accepts and returns it.
         """
-        return cls._parse_hub_anchors(collection.hub_anchor or {})
+        return cls.parse_hub_anchors(collection.hub_anchor or {})
 
     def _retired_rows(
         self, session: Session, store: SettingsStore, *, keep_ids: frozenset[int] = frozenset()
@@ -1533,7 +1525,7 @@ class ContextBuilder:
         return retired
 
     @staticmethod
-    def _parse_hub_anchors(raw: object) -> dict[str, HubAnchor]:
+    def parse_hub_anchors(raw: object) -> dict[str, HubAnchor]:
         """`{sectionKey: {"top": true} | {"row": slug, "before": bool} | {"anchor": title, "before": bool}}`
         -> section key -> HubAnchor.
 

@@ -590,7 +590,7 @@ def followed_rows(hub_anchor: object) -> dict[str, str]:
     Read with the engine's own parser, so an entry that is switched off or set to top follows nothing,
     whatever ``row`` it still carries.
     """
-    parsed = context_builder.ContextBuilder._parse_hub_anchors(hub_anchor)
+    parsed = context_builder.ContextBuilder.parse_hub_anchors(hub_anchor)
     return {library: anchor.anchor_row for library, anchor in parsed.items() if anchor.anchor_row}
 
 
@@ -639,23 +639,21 @@ def validate_anchor_rows(session: Session, body: CollectionIn, editing_slug: str
             hop = rows.get(hop, {}).get(lib, "")
 
 
-def anchored_to(entry: object, gone: str) -> bool:
-    """Whether one ``hub_anchor`` entry positions its row relative to row ``gone``.
+def anchored_to(hub_anchor: object, gone: str) -> set[str]:
+    """The libraries where a stored ``hub_anchor`` positions its row relative to row ``gone``.
 
     The single definition of that match, so the DELETE preview's warning and the delete that carries
-    it out cannot disagree about which rows lose their placement. Only ``row`` is matched: a
-    placement anchored to a foreign collection TITLE names no row and survives the delete.
+    it out cannot disagree about which rows lose their placement. Only an entry that FOLLOWS the row
+    counts: an off or top entry with a leftover ``row`` stays, because dropping it would put the row at
+    the top of a library the owner said never to position it in. A placement anchored to a foreign
+    collection TITLE names no row and survives the delete.
     """
-    return isinstance(entry, dict) and str(entry.get("row") or "").strip() == gone
+    return {library for library, target in followed_rows(hub_anchor).items() if target == gone}
 
 
 def rows_anchored_to(session: Session, gone: str) -> list[str]:
     """Slugs of the rows whose shelf placement is positioned relative to row ``gone`` — read only."""
-    return [
-        row.slug
-        for row in session.query(Collection).all()
-        if any(anchored_to(entry, gone) for entry in (row.hub_anchor or {}).values())
-    ]
+    return [row.slug for row in session.query(Collection).all() if anchored_to(row.hub_anchor, gone)]
 
 
 def validate_pairing(*, rewatch: bool, unstarted_only: bool, media: str) -> None:

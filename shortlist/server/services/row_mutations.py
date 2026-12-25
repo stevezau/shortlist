@@ -576,9 +576,8 @@ def steps_for_row_plan(plan: list[PlannedWork] | tuple[PlannedWork, ...], *, slu
 def _forget_anchor_row(session: Session, gone: str) -> tuple[str, ...]:
     changed = tuple(rows_anchored_to(session, gone))
     for row in session.query(Collection).filter(Collection.slug.in_(changed)).all():
-        row.hub_anchor = {
-            library: entry for library, entry in (row.hub_anchor or {}).items() if not anchored_to(entry, gone)
-        }
+        following = anchored_to(row.hub_anchor, gone)
+        row.hub_anchor = {library: entry for library, entry in row.hub_anchor.items() if library not in following}
     return changed
 
 
