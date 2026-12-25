@@ -284,6 +284,10 @@ class RunService:
         """One person's profile with their watch history filled in, as a run reads it — for theme authoring."""
         return self._ctx.profile_with_history(session, user_id)
 
+    def libraries(self) -> list:
+        """The server's video libraries, for the history-mix preview."""
+        return self._ctx.libraries()
+
     def build_request_sources_only(self) -> tuple[RequestSources | None, list[UserProfile], dict[int, int]]:
         """Request sources + enabled roster + plex id -> DB id for the requests-row setup check."""
         return self._ctx.build_request_sources_only()

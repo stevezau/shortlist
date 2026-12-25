@@ -693,7 +693,12 @@ class HistoryMixOut(PassthroughModel):
 
 
 @router.get("/{user_id}/history-mix", response_model=HistoryMixOut)
-async def user_history_mix(user_id: int, request: Request, collection_id: int = Query(..., ge=1)) -> dict:
+async def user_history_mix(
+    user_id: int,
+    request: Request,
+    collection_id: int = Query(..., ge=1),
+    section_key: str = Query("", max_length=64, description="The library of the row's card; empty for the whole row."),
+) -> dict:
     """This week's history mix for one person on one row: the recent, favourite and older titles it searches.
 
     Reads their live history from Plex, so the UI fetches it on demand rather than with the page.
@@ -709,6 +714,9 @@ async def user_history_mix(user_id: int, request: Request, collection_id: int = 
                     profile_for=state.run_service.profile_with_history,
                     user_id=user_id,
                     collection_id=collection_id,
+                    config_for=state.run_service.engine_config,
+                    libraries_for=state.run_service.libraries,
+                    section_key=section_key,
                 )
             except NotFoundError as e:
                 # Turned into the 404 in here: `off_loop` would read it as our own bug.

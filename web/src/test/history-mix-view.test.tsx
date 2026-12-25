@@ -9,8 +9,9 @@ import { ApiError } from "@/lib/api";
 import { useUsers } from "@/lib/queries";
 import { makeUser } from "@/test/user-fixtures";
 
-const { blockSeed, server } = vi.hoisted(() => ({
+const { blockSeed, mixRead, server } = vi.hoisted(() => ({
   blockSeed: vi.fn(),
+  mixRead: vi.fn(),
   server: { blocked: [] as { tmdb_id: number; title: string; media_type: "movie" | "show" }[] },
 }));
 
@@ -24,14 +25,16 @@ vi.mock("@/lib/api", async (importOriginal) => {
     ...actual,
     api: {
       getUsers: () => Promise.resolve([makeUser({ prefs: { blocked_seeds: server.blocked } })]),
-      getHistoryMix: () =>
-        Promise.resolve({
+      getHistoryMix: (...args: unknown[]) => {
+        mixRead(...args);
+        return Promise.resolve({
           recent: [],
           favourites: kept(item(1, "Alpha")),
           older: kept(item(2, "Beta")),
           favourite_count: 3,
           older_count: 3,
-        }),
+        });
+      },
       blockSeed: async () => {
         const result = (await blockSeed()) as { blocked_seeds: typeof server.blocked };
         server.blocked = result.blocked_seeds;
@@ -98,4 +101,14 @@ it("sends a refused block again when asked", async () => {
   expect(await screen.findByRole("button", { name: "Undo Alpha" })).toBeEnabled();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(blockSeed).toHaveBeenCalledTimes(2);
+});
+
+it("asks for the mix of the card's own library", async () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <HistoryMixView user={makeUser()} collectionId={3} sectionKey="7" />
+    </QueryClientProvider>,
+  );
+
+  await waitFor(() => expect(mixRead).toHaveBeenCalledWith(expect.any(Number), 3, "7"));
 });
