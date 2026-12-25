@@ -19,10 +19,6 @@ sys.modules["review_paths"] = review_paths
 spec.loader.exec_module(review_paths)
 
 
-def _reviewers(**stats: int) -> list[str]:
-    return review_paths.reviewers_for({path.replace("__", "/"): lines for path, lines in stats.items()})
-
-
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
     init_repo(tmp_path)
@@ -272,10 +268,10 @@ class TestNeedsOpusSafety:
         assert review_paths.needs_opus_safety(["tests/unit/test_x.py", "shortlist/engine/privacy.py"])
 
     def test_a_path_under_a_listed_folder_needs_opus(self):
-        assert review_paths.needs_opus_safety(["shortlist/server/db/migrations/versions/0001_x.py"])
+        assert review_paths.needs_opus_safety(["shortlist/server/db/alembic/versions/0001_x.py"])
 
     def test_an_unlisted_engine_file_does_not(self):
-        assert not review_paths.needs_opus_safety(["shortlist/engine/scoring.py", "web/src/App.tsx"])
+        assert not review_paths.needs_opus_safety(["shortlist/engine/ranking.py", "web/src/App.tsx"])
 
     def test_no_paths_do_not(self):
         assert not review_paths.needs_opus_safety([])
