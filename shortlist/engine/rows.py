@@ -32,6 +32,7 @@ from shortlist.engine.models import (
     MediaType,
     Pick,
     RowSpec,
+    Seed,
     UserProfile,
     UserRunReport,
     WatchedItem,
@@ -84,7 +85,7 @@ def _row_log_name(spec: RowSpec) -> str:
 def _cold_start(
     policy: RowPolicy,
     library_of_watch: Callable[[WatchedItem], str],
-    library_of_seed: Callable[[object], str],
+    library_of_seed: Callable[[Seed], str],
 ) -> None:
     """Set up a person whose history is too thin to seed from: finished titles for rewatch rows, the
     status, and the history stage of their trace. Each row then builds its own cold picks per library."""
@@ -123,7 +124,7 @@ def _warm_start(
     policy: RowPolicy,
     demand: requests_mod.RowDemand | None,
     library_of_watch: Callable[[WatchedItem], str],
-    library_of_seed: Callable[[object], str],
+    library_of_seed: Callable[[Seed], str],
 ) -> None:
     """Derive this person's seeds, build every row's candidate pool up front, and record what came
     back: the trace, the run counts, and (when requests are on) the titles no library holds.

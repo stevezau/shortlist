@@ -285,7 +285,9 @@ def _season_in_row_libraries(ctx: EngineContext, spec: RowSpec) -> set[tuple[int
     """Tonight's season's (or theme's) titles that this row's own libraries hold, of the kinds each library holds."""
     season = list_titles(ctx, spec)
     held: set[tuple[int, MediaType]] = set()
-    for section in target_sections(ctx.delivery_sections, spec) if season is not None else []:
+    if season is None:
+        return held
+    for section in target_sections(ctx.delivery_sections, spec):
         kind = section_kind(section)
         index = ctx.section_index.get(str(section.key), {})
         held |= {(tmdb_id, kind) for tmdb_id in season.ids.get(kind, frozenset()) if tmdb_id in index}
@@ -315,10 +317,10 @@ def why_season_row_empty(
     Returns:
         The sentence, or None for a season that could not be read tonight, which is reported as that.
     """
-    if (spec.season is None and spec.theme is None) or list_titles(ctx, spec) is None:
-        return None
     # An AI row (#138) reads the same way, from its theme: its empty night is not the rebuild schedule's doing.
     named = spec.theme if spec.theme is not None else spec.season
+    if named is None or list_titles(ctx, spec) is None:
+        return None
     season = f"{named.emoji or ''} {named.name}".strip()
     one, many = _TITLE_NOUNS.get(spec.media, _TITLE_NOUNS["both"])
     libraries = f"the {named.name} row's libraries" if several else "this row's libraries"

@@ -642,7 +642,8 @@ class RowPolicy:
             return None
         unknown = [k for k in dict.fromkeys(rating_keys) if k not in self.visibility]
         if unknown:
-            token = self.visibility_token or self.ctx.token_for_user(self.user)
+            read_token = self.ctx.token_for_user
+            token = self.visibility_token or (read_token(self.user) if read_token is not None else None)
             self.visibility_token = token
             if not token:
                 self.visibility_unreadable = True
@@ -1287,5 +1288,7 @@ def unreadable_season(ctx: EngineContext, spec: RowSpec) -> str:
     if spec.theme is not None:
         why = ctx.theme_failures.get(spec.theme.slug, "it was not loaded")
         return f"the {spec.theme.name} theme could not be read ({why})"
+    if spec.season is None:
+        raise ValueError(f"row {spec.slug} has no season or theme to be unreadable")
     why = ctx.season_failures.get(spec.season.slug, "it was not loaded")
     return f"the {spec.season.name} list could not be read ({why})"

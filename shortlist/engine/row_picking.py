@@ -298,7 +298,7 @@ def _rewatch_candidates(
 
     out: list[Candidate] = []
     reasons: dict[tuple[int, MediaType], str] = {}
-    limited = limits is not None and limits.active
+    active = limits if limits is not None and limits.active else None
     unjudged: list[Candidate] = []
     for _order, (tid, media), f in eligible:
         if len(out) >= limit:
@@ -313,21 +313,21 @@ def _rewatch_candidates(
             sources={"history"},
         )
         # The free year check first: the genre check below can cost a TMDB call.
-        if limited and not limits_mod.passes_year_and_rating(candidate, limits):
+        if active is not None and not limits_mod.passes_year_and_rating(candidate, active):
             continue
         if _in_excluded_genre(policy, tid, kind):
             continue
         reasons[(tid, media)] = _rewatch_reason(f, (tid, media) in taste)
-        if not limited:
+        if active is None:
             out.append(candidate)
             continue
         unjudged.append(candidate)
         if len(out) + len(unjudged) >= limit:
-            out.extend(limits_mod.apply_limits(unjudged, limits, policy.ctx.tmdb).kept)
+            out.extend(limits_mod.apply_limits(unjudged, active, policy.ctx.tmdb).kept)
             unjudged = []
-    if unjudged:
-        out.extend(limits_mod.apply_limits(unjudged, limits, policy.ctx.tmdb).kept)
-    if limited:
+    if active is not None and unjudged:
+        out.extend(limits_mod.apply_limits(unjudged, active, policy.ctx.tmdb).kept)
+    if active is not None:
         reasons = {c.key: reasons[c.key] for c in out}
     return out, reasons
 

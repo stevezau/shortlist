@@ -33,6 +33,7 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.row_pools import RowPolicy
 from shortlist.engine.row_settings import effective_cold_start, is_muted, rows_as_seen_by
+from shortlist.engine.themes import ThemeSpec
 
 
 def _blank_row_cost() -> dict[str, float]:
@@ -132,13 +133,13 @@ def _names_without_a_record(
     }
 
 
-def _own_titles_tonight(ctx: EngineContext, spec: RowSpec) -> frozenset[TitleKey]:
+def _own_titles_tonight(ctx: EngineContext, theme: ThemeSpec) -> frozenset[TitleKey]:
     """The theme's own titles as loaded tonight; empty when it names none, could not be read, or lost a collection.
 
     Empty means "judge by kind only": a collection missing tonight (Kometa churn) drops its members from the
     list, and a read we cannot vouch for never authorises a delete.
     """
-    found = ctx.theme_titles.get(spec.theme.slug)
+    found = ctx.theme_titles.get(theme.slug)
     return found.own if found is not None and found.own_complete else frozenset()
 
 
@@ -168,8 +169,11 @@ def leave_uncovered_libraries(
     with no picks, which would leave the old collection frozen with stale titles; the guarded
     ``remove_row`` takes it out, and only where the delivery ledger says this row wrote one.
     """
-    own = _own_titles_tonight(ctx, spec)
-    covered = [s for s in targets if section_kind(s) in spec.theme.media and (not own or _holds_any(ctx, s, own))]
+    theme = spec.theme
+    if theme is None:
+        return targets
+    own = _own_titles_tonight(ctx, theme)
+    covered = [s for s in targets if section_kind(s) in theme.media and (not own or _holds_any(ctx, s, own))]
     uncovered = [s for s in targets if s not in covered]
     ledger = _ledger_keys(ctx, user, spec)
     for section in uncovered:

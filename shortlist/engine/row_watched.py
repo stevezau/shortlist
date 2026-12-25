@@ -134,7 +134,7 @@ def started_shows(watched_shows: Mapping[int, tuple[int, int | None]]) -> set[tu
     return {(tid, MediaType.SHOW) for tid, (viewed, _total) in watched_shows.items() if viewed and viewed > 0}
 
 
-def library_resolvers(ctx: EngineContext) -> tuple[Callable[[WatchedItem], str], Callable[[object], str]]:
+def library_resolvers(ctx: EngineContext) -> tuple[Callable[[WatchedItem], str], Callable[[Seed], str]]:
     """Two lookups mapping a watch / a seed to the display NAME of the Plex library it lives in.
 
     Both are built from data the run already holds — no extra Plex reads. A server can have several
