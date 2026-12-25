@@ -2170,8 +2170,8 @@ def test_a_profiled_account_that_can_see_other_peoples_rows_is_measured_and_repo
     # It looked — and that fact is recorded separately from the findings, so a run that never got
     # here cannot publish an empty result and clear a live alert.
     assert report.unhideable_measured is True
-    assert kid.plex_account_id in report.unhideable_rows, "the profiled account's exposure was not reported"
-    assert report.unhideable_rows[kid.plex_account_id]["found"], "reported the account but named no rows"
+    assert kid.id in report.unhideable_rows, "the profiled account's exposure was not reported"
+    assert report.unhideable_rows[kid.id]["found"], "reported the account but named no rows"
     # Not a blocker: one account nothing can hide must not stop everyone else being served.
     assert report.ok
     assert not report.promotion_blockers
