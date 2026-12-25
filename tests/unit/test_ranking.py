@@ -159,16 +159,9 @@ class TestRecencyFactor:
         the control has usable range instead of being a soft on/off."""
         assert recency_factor(NOW - int(RECENCY_HALF_LIFE_YEARS) * 2, NOW, 0.5) == pytest.approx(0.5)
 
-    def test_recency_curve_matches_the_engine(self):
-        """The slider's strip draws this curve from `web/src/lib/constants.ts`; `recency.test.ts` pins the web
-        side to these exact numbers. Named by the comment on `RECENCY_HALF_LIFE_YEARS`, and missing until now,
-        so a change on this side alone went unnoticed by both suites."""
-        import re
-        from pathlib import Path
-
-        web = (Path(__file__).parents[2] / "web" / "src" / "lib" / "constants.ts").read_text()
-        (web_half_life,) = re.findall(r"export const RECENCY_HALF_LIFE_YEARS = ([\d.]+);", web)
-        assert float(web_half_life) == RECENCY_HALF_LIFE_YEARS
+    def test_the_newer_side_curve_has_these_exact_values(self):
+        """The slider's strip draws this curve in TypeScript; `recency.test.ts` pins the web side to these
+        same numbers, so a change on either side alone fails a suite."""
         assert recency_factor(NOW - 10, NOW, 1.0) == pytest.approx(0.42044820762685725, abs=1e-12)
         assert recency_factor(NOW - 20, NOW, 1.0) == pytest.approx(0.1767766952966369, abs=1e-12)
         assert recency_factor(NOW - 20, NOW, 0.5) == pytest.approx(0.42044820762685725, abs=1e-12)
@@ -207,6 +200,11 @@ class TestOlderLean:
         expected = 1 + OLDER_BOOST_MAX * (1 - math.exp(-25 / OLDER_BOOST_YEARS))
         assert recency_factor(NOW - 25, NOW, -1.0) == pytest.approx(expected)
         assert recency_factor(NOW - 25, NOW, -1.0) > 1.0
+
+    def test_the_older_side_curve_has_these_exact_values(self):
+        """`recency.test.ts` pins the web side to these same numbers."""
+        assert recency_factor(NOW - 10, NOW, -1.0) == pytest.approx(1.1105996084642975, abs=1e-12)
+        assert recency_factor(NOW - 40, NOW, -1.0) == pytest.approx(1.3160602794142788, abs=1e-12)
 
     def test_half_strength_gives_half_the_boost(self):
         full = recency_factor(NOW - 25, NOW, -1.0) - 1

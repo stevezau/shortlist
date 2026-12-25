@@ -30,7 +30,7 @@ _UNATTRIBUTED = "_unattributed"  # a hand-built candidate carrying no source tag
 # tighter so the slider has usable RANGE: at 8, 50% still means a clear lean (16 years to half) and
 # 100% is aggressive without being a ban. A smaller constant would make everything above ~40% feel
 # the same. Mirrored in web/src/lib/constants.ts (RECENCY_HALF_LIFE_YEARS) — the UI draws the same
-# curve it advertises, and test_recency_curve_matches_the_engine pins the two together.
+# curve it advertises, and tests/unit/test_web_constant_parity.py pins the two together.
 RECENCY_HALF_LIFE_YEARS = 8.0
 
 # The older side (#174, a negative `recency`) is a bounded boost, not a mirror of the decay above: mirrored
