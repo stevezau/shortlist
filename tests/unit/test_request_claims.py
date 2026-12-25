@@ -270,8 +270,8 @@ class TestAFailureBeforeSendingNeverBlocksTheTitle:
 
 
 class TestARefusalThatWillRepeatSitsOutAWhile:
-    """Release review 2026-10-12: a title refused with a standing reason won an auto-send slot every
-    night. The server hands such titles back so the next runs hold them in the inbox instead."""
+    """A title refused with a standing reason would win an auto-send slot every night, so the server hands such titles
+    back and the next runs hold them in the inbox instead."""
 
     def _refuse(self, env, status: str, detail: str, *, days_ago: float = 0):
         from datetime import UTC, datetime, timedelta

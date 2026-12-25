@@ -77,17 +77,6 @@ class TestReviewersFor:
     @pytest.mark.parametrize(
         "path",
         [
-            "AGENTS.md",
-            "web/AGENTS.md",
-            "web/CLAUDE.md",
-        ],
-    )
-    def test_docs_site_code_and_agent_prompts_need_code_review(self, path):
-        assert review_paths.reviewers_for({path: 1}) == ["code-review"]
-
-    @pytest.mark.parametrize(
-        "path",
-        [
             "web/index.html",
             "web/tailwind.config.ts",
             ".claude/settings.json",
@@ -104,6 +93,9 @@ class TestReviewersFor:
     @pytest.mark.parametrize(
         "path",
         [
+            "AGENTS.md",
+            "web/AGENTS.md",
+            "web/CLAUDE.md",
             "CLAUDE.local.md",
             "AGENTS.override.md",
             "docs/sub/CLAUDE.md",
@@ -310,6 +302,7 @@ class TestNeedsOpusSafety:
         [
             "shortlist/engine/discover_watched.py",
             "shortlist/engine/watch_replica.py",
+            "shortlist/engine/watchlist_row.py",
             "shortlist/server/oidc.py",
             "shortlist/server/sso_store.py",
             "shortlist/server/api/setup.py",
