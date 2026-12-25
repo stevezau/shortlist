@@ -299,7 +299,10 @@ class TestUninstallSurvivesADepartedUser:
             SimpleNamespace(id=555000100, filters=dict(live)),
             SimpleNamespace(id=555000200, filters={"filterMovies": "label!=Shortlist_sarah", "filterTelevision": ""}),
         ]
-        plextv.get_user.side_effect = lambda _id: SimpleNamespace(filters=dict(live))
+        mikes = {"filterMovies": "label!=Shortlist_sarah", "filterTelevision": ""}
+        plextv.get_user.side_effect = lambda account_id: SimpleNamespace(
+            filters=dict(mikes if account_id == 555000200 else live)
+        )
 
         def write(account_id, fields):
             if account_id == 555000200:

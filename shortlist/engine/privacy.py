@@ -38,6 +38,7 @@ from urllib.parse import unquote
 from loguru import logger
 
 from shortlist.engine.clients.http_retry import describe_error
+from shortlist.engine.clients.plextv import FilterWriteRefused
 from shortlist.engine.models import (
     GROUP_BITS,
     GROUP_LABEL_PREFIX,
@@ -585,12 +586,23 @@ def remove_label_excludes(raw: str, labels: set[str]) -> str:
     )
 
 
-def without_shortlist_values(raw: str, label_prefix: str = LABEL_PREFIX) -> str:
+def without_shortlist_values(
+    raw: str, label_prefix: str = LABEL_PREFIX, *, keep_allowed: Iterable[str] = frozenset()
+) -> str:
     """`raw` with every value Shortlist writes taken out: the person, shared-row and group excludes, and our
-    allow label."""
-    return serialize_filter(
-        _remove_values(parse_filter(raw), lambda c: c.field == "label", lambda value: is_ours(value, label_prefix))
+    allow labels other than `keep_allowed`."""
+    kept = tuple(keep_allowed)
+
+    def mine(value: str) -> bool:
+        return is_ours(value, label_prefix)
+
+    conditions = _remove_values(parse_filter(raw), lambda c: c.field == "label" and _is_exclude(c), mine)
+    conditions = _remove_values(
+        conditions,
+        lambda c: c.field == "label" and _is_allow(c),
+        lambda value: mine(value) and not any(_same_value(value, label) for label in kept),
     )
+    return serialize_filter(conditions)
 
 
 def _allow_groups(conditions: list[FilterCondition]) -> list[list[int]]:
@@ -654,10 +666,11 @@ def admit_own_rows(raw: str, own_label: str, *, show: bool, label_prefix: str = 
     as `|label=<own>` after the group. A label added to only one of two ANDed allow groups leaves the row
     hidden (`tests/fixtures/pms_share_filter_allow_lists.json`). This admits the collection, not its titles:
     a row's members carry no `shortlist_*` label, so what fills it is picking only titles the account can see.
+    Under a `label=` list, a row holding titles the list does not admit therefore shows none of them.
 
-    Touches `own_label` and nothing else. Every other allow value is the owner's (rule 3) — Shortlist never
-    wrote one before #115, so a shared row or a sibling's row in an allow list is a choice they made — and
-    stays byte-identical; the excludes still decide which rows show. Of `own_label`, it converges: added
+    Touches `own_label` and nothing else. Every other allow value is the owner's (rule 3), a shared row's or a
+    sibling's row's label included, and stays byte-identical; the excludes still decide which rows show.
+    Of `own_label`, it converges: added
     where a group needs it, taken out of a clause where no allow condition of the owner's is left beside
     it (Plex Web re-saves what its form shows, so an owner who removes "Kids" but not our label would
     otherwise leave "allow only this person's rows" — the whole library hidden), and taken out entirely
@@ -688,8 +701,8 @@ def admit_own_rows(raw: str, own_label: str, *, show: bool, label_prefix: str = 
 
     def repair_pending(index: int) -> bool:
         """Whether this condition's group still holds one of OUR excludes behind a `|`. Dropping a whole
-        clause there regroups what `merge_label_excludes` has yet to lift out — review 2026-09-13 found
-        that switching an owner's own exclude off — so the drop waits for `plan_share_filter`'s next pass."""
+        clause there regroups what `merge_label_excludes` has yet to lift out, which can switch an owner's own
+        exclude off, so the drop waits for `plan_share_filter`'s next pass."""
         group = next(g for g in _allow_groups(conditions) if index in g)
         return len(group) > 1 and any(
             _is_exclude(conditions[j]) and any(is_ours(v, label_prefix) for v in conditions[j].values) for j in group
@@ -845,6 +858,41 @@ def plan_trim(
     return remove_label_excludes(base, covered), covered
 
 
+class FilterWriteUnconfirmed(RuntimeError):
+    """A filter write raised and plex.tv could not be read back, so it may or may not be stored."""
+
+
+def put_filters(plextv: PlexTvClient, account_id: int, diff: Mapping[str, tuple[str, str]]) -> None:
+    """Write the ``after`` of each ``{field: (before, after)}`` to one account: every share-filter change goes
+    through here.
+
+    A write can raise after plex.tv stored it (a timeout, a 5xx), so a failure is read back. Returning means
+    plex.tv holds the new values, and the caller records the write (rule 10).
+
+    Raises:
+        FilterWriteRefused: plex.tv answered 422; nothing was stored.
+        FilterWriteUnconfirmed: The write raised and the account could not be read back.
+        Exception: The write's own error, when plex.tv does not hold the new values.
+    """
+    try:
+        plextv.update_user_filters(account_id, {name: after for name, (_before, after) in diff.items()})
+    except FilterWriteRefused:
+        raise
+    except Exception as e:
+        try:
+            held = plextv.get_user(account_id).filters
+        except Exception:
+            raise FilterWriteUnconfirmed(
+                f"the filter write may or may not be stored: it raised {describe_error(e)}, "
+                "and plex.tv could not be read back"
+            ) from e
+        if not all(held.get(name, "") == after for name, (_before, after) in diff.items()):
+            raise
+        logger.warning(
+            "plex.tv account {}: the filter write raised ({}) but plex.tv holds it", account_id, type(e).__name__
+        )
+
+
 class SnapshotStore(Protocol):
     """Persistence for pre-mutation snapshots; the server (and tests) provide implementations."""
 
@@ -980,9 +1028,8 @@ def _plan_restrictions(
         # 2026-07-29: the write comes back 422. Skipping is therefore NECESSARY — and it is what keeps
         # one such account from blocking promotion for the whole server (#14).
         #
-        # It is not, however, HARMLESS, which this comment claimed for a year: "the account sees ZERO
-        # collections of any kind anyway". True of `little_kid`, FALSE of `older_kid` — one listed
-        # three collections on a real server (2026-08-11, #76). Since Plex refuses the filter, nothing
+        # The skip is not HARMLESS. A `little_kid` account sees no collections at all, but an `older_kid`
+        # one listed three on a real server (#76). Since Plex refuses the filter, nothing
         # here can hide them; what the run does instead is MEASURE it (`unhidden_rows_visible_to`, and
         # `pipeline._record_unhideable`) and tell the owner, who has two fixes we do not.
         #
@@ -1028,20 +1075,14 @@ def _plan_restrictions(
     # 1 and 2 are two DIFFERENT reads of the same server, and that is the point. Rule 4: a label
     # re-read that succeeds carrying no `<Label>` is indistinguishable from a genuinely unlabelled row,
     # so guard 1 alone can be satisfied by a read that simply failed to see anything. The marker rides
-    # in the title, which the collections listing returns inline, so the two fail independently. Guard
-    # 2 was added 2026-08-12 after a review demonstrated the single-source version removing a live
-    # person's exclude from another account's filter on one label-less read.
+    # in the title, which the collections listing returns inline, so the two fail independently: one
+    # label-less read must not remove a live person's exclude from another account's filter.
     #
-    # (In the assembled pipeline a single bad read was already survivable — `stored_labels` is a union
-    # of two enumerations and `sweep_broken_rows` deletes marker-carrying label-less rows first — but
-    # that was accidental, undocumented and one refactor away from being lost. This makes it explicit.)
-    #
-    # Guard 2 is deliberately an ASSERTION that someone left, not the ABSENCE of them from tonight's
-    # user list. The first version of this was the latter, and it was unsound: `engine_run(ctx, [])`
+    # Guard 3 is deliberately an ASSERTION that someone left, not the ABSENCE of them from tonight's
+    # user list: `engine_run(ctx, [])`
     # is a real and frequent call — every `privacy.sync` job and `user.restore` — and a scoped or
     # paused run is narrower still, so "not in tonight's users" is true of almost everybody almost all
-    # the time. That reduced the pair back to guard 1 alone, which is the one the code already says can
-    # lie. Absence of scope proves nothing; departure is a fact we recorded. `departed_slugs=None`
+    # the time. Absence of scope proves nothing; departure is a fact we recorded. `departed_slugs=None`
     # means the caller could not say — and not knowing never licenses a removal.
     #
     # Foreign filters are untouched (both primitives byte-preserve them).
@@ -1110,7 +1151,7 @@ def _plan_restrictions(
             # A PRIVATE row's exclude whose collection is gone AND whose owner is nobody we still
             # build for. This is the ONE prune that removes another account's private-row exclude, so
             # it is the one pointed at the leak direction: get it wrong and a live row becomes visible
-            # to everyone, with no Privacy Check left to notice (removed 2026-07-16).
+            # to everyone, and nothing checks this removal afterwards.
             #
             # It needs TWO INDEPENDENT sources agreeing the collection is gone, because rule 4 says one
             # is not enough. `existing_lower` comes from `collection.labels`, i.e. plexapi's silent
@@ -1185,7 +1226,7 @@ def _plan_restrictions(
 def _filters_before_shortlist(remote: PlexTvUser, label_prefix: str) -> dict[str, str]:
     """The account's filters as a snapshot should record them: without anything Shortlist wrote. An account
     with no snapshot can already carry our labels (a recreated config folder, an older database), and uninstall
-    would restore those for good."""
+    would then keep our allow label as one the owner had set."""
     filters = dict(remote.filters)
     for fieldname in RESTRICTED_FILTER_FIELDS:
         with contextlib.suppress(AmbiguousFilterError):  # a field nothing can rewrite is recorded as read
@@ -1241,7 +1282,7 @@ def sync_user_restrictions(
 
     The owner is never restricted (Plex limitation — skipped, not an error).
 
-    Raises whatever the second read or the write raises, and `LookupError` when the second read does not list
+    Raises whatever the second read or `put_filters` raises, and `LookupError` when the second read does not list
     the account; nothing is written when the read fails.
     """
     plan = partial(
@@ -1291,7 +1332,7 @@ def sync_user_restrictions(
         logger.info("[dry-run] {}: would merge filters — {}", user.username, summarise_filter_diff(diff, label_prefix))
         return diff
 
-    plextv.update_user_filters(user.plex_account_id, {k: after for k, (_before, after) in diff.items()})
+    put_filters(plextv, user.plex_account_id, diff)
     # Verification is NOT done per-user here: each read-back was a full GET /api/users, so on a night
     # that writes A accounts it cost A full-roster fetches (~O(A²)). The caller instead reads the roster
     # ONCE after all writes and verifies every written account's shortlist excludes persisted, still
@@ -1348,8 +1389,8 @@ def clear_our_excludes(
 ) -> dict[str, tuple[str, str]] | None:
     """Take every Shortlist exclude back out of one account's share filters, and add none.
 
-    The "leave this account's Plex sharing alone" path. It is the only write in this module that makes
-    the server LESS private, and it does so because the owner asked: an account whose own Plex
+    The "leave this account's Plex sharing alone" path. It makes the server LESS private (the only other writes
+    that do are the group-label trim and uninstall), and it does so because the owner asked: an account whose own Plex
     restrictions conflict with our excludes (an "allow only" label list, discussion #92) needs its
     filters left as its owner wrote them, and the price is that the account can see other people's
     rows. Every OTHER account still excludes this one's label, so nothing here exposes a row to anyone
@@ -1365,7 +1406,7 @@ def clear_our_excludes(
     No snapshot is taken (rule 2 covers writes that RESTRICT). An account with our labels in its
     filter has been through `sync_user_restrictions`, which snapshotted the true pre-Shortlist value
     already; an account without them is a no-op here. Taking one now would capture our own pollution
-    and hand uninstall the wrong thing to restore.
+    and hand uninstall the wrong record of what was there before.
 
     Args:
         plextv: The plex.tv client.
@@ -1407,7 +1448,7 @@ def clear_our_excludes(
             summarise_filter_diff(changed, label_prefix),
         )
         return changed
-    plextv.update_user_filters(user.plex_account_id, {k: after for k, (_before, after) in changed.items()})
+    put_filters(plextv, user.plex_account_id, changed)
     logger.info(
         "{}: Shortlist's excludes removed — this account's sharing is left alone from now on ({})",
         user.username,
@@ -1458,15 +1499,15 @@ def summarise_filter_diff(diff: dict[str, tuple[str, str]], label_prefix: str) -
 class RestoreVerificationError(RuntimeError):
     """A restore write reached plex.tv but could not be confirmed.
 
-    Carries `attempted` — the fields that were PUT — because by the time this is raised the account's
-    filters have ALREADY changed on plex.tv. The caller has to be able to audit what was written even
-    though it could not verify it (rule 10): a failed restore with no recorded diff is a write nobody
+    Carries `diff` — the ``{field: (before, after)}`` that was PUT — because by the time this is raised the
+    account's filters may ALREADY have changed on plex.tv. The caller has to be able to audit what was written
+    even though it could not verify it (rule 10): a failed restore with no recorded diff is a write nobody
     has a record of, on the most privacy-sensitive path in the product.
     """
 
-    def __init__(self, message: str, attempted: dict[str, str]) -> None:
+    def __init__(self, message: str, diff: dict[str, tuple[str, str]]) -> None:
         super().__init__(message)
-        self.attempted = attempted
+        self.diff = diff
 
 
 def resolve_restore_targets(
@@ -1537,58 +1578,77 @@ def resolve_restore_targets(
     return targets, departed, unreachable
 
 
+def _plan_restore(snapshot: FilterSnapshot, remote: PlexTvUser, label_prefix: str) -> dict[str, tuple[str, str]]:
+    """The ``{field: (before, after)}`` that `restore_user_restrictions` would write over `remote`."""
+    changed: dict[str, tuple[str, str]] = {}
+    for fieldname in RESTRICTED_FILTER_FIELDS:
+        current = remote.filters.get(fieldname, "")
+        # A literal `&` label makes the values around it unreadable, so ours cannot be told apart from the
+        # owner's. Only a filter that may hold something of ours is worth reporting.
+        if label_prefix.casefold() in unquote(current).casefold() and plex_cannot_read(current):
+            raise AmbiguousFilterError(
+                f"{fieldname} has a label with an '&' in it, so Shortlist's entries cannot be taken out safely"
+            )
+        allowed_before = allowed_shortlist_labels(snapshot.filters.get(fieldname, ""), label_prefix)
+        cleaned = without_shortlist_values(current, label_prefix, keep_allowed=allowed_before)
+        if cleaned != current:
+            changed[fieldname] = (current, cleaned)
+    return changed
+
+
 def restore_user_restrictions(
     plextv: PlexTvClient,
     snapshot: FilterSnapshot,
     remote: PlexTvUser,
     *,
+    label_prefix: str = LABEL_PREFIX,
     dry_run: bool = False,
-) -> bool:
-    """Restore a user's filters byte-identical from their pre-Shortlist snapshot (uninstall path).
+) -> dict[str, tuple[str, str]] | None:
+    """Take Shortlist's own entries out of an account's share filters (uninstall path).
+
+    Works from the filter as it is now, never from the snapshot, so a condition the owner added or changed since
+    is left byte for byte. Only the two fields Shortlist writes are touched: every `shortlist_*` and group
+    exclude goes, and every `shortlist_*` allow value the snapshot does not hold. The snapshot is read for that
+    one question.
 
     Args:
-        plextv: plex.tv client, for the write and its read-back verification.
-        snapshot: the pre-Shortlist filters to put back.
-        remote: that account as plex.tv lists it NOW, from `resolve_restore_targets`. Resolved by the
-            caller on purpose: an account that has left is skipped there rather than raising through
-            here, which is what issue #96 was.
-        dry_run: log the would-be restore and write nothing (rule 8).
+        plextv: plex.tv client, for the second read, the write and its read-back.
+        snapshot: the account's filters as they were before Shortlist first wrote to it.
+        remote: that account as plex.tv lists it, from `resolve_restore_targets`. It decides whether there is
+            anything to write; the write starts from a second read made just before it.
+        label_prefix: The label prefix Shortlist owns.
+        dry_run: log the would-be write and write nothing (rule 8).
 
     Returns:
-        True if a write was needed (or would be, under dry-run); False if the account already matches
-        its snapshot.
+        The ``{field: (before, after)}`` written (or, under dry-run, that would be), or None when the account
+        holds nothing of ours.
 
     Raises:
+        FilterParseError: a filter cannot be read, so it is left exactly as it is.
+        LookupError: the second read no longer lists the account; nothing is written.
         RestoreVerificationError: the write reached plex.tv but the read-back disagreed or could not
-            be made. Carries `attempted` so the caller can audit a write it could not confirm.
+            be made. Carries `diff` so the caller can audit a write it could not confirm.
     """
-    # `.get` on BOTH sides. `snapshot.filters` is a JSON column holding whatever was persisted at
-    # snapshot time, not a validated five-field dict — so a snapshot missing a field the remote now
-    # has raised KeyError here, and back then that aborted the whole restore loop. A missing field
-    # restores as empty, which is what "this user had no filter here" means.
-    changed = {
-        k: snapshot.filters.get(k, "")
-        for k in FILTER_FIELDS
-        if remote.filters.get(k, "") != snapshot.filters.get(k, "")
-    }
+    changed = _plan_restore(snapshot, remote, label_prefix)
+    if changed and not dry_run:
+        changed = _plan_restore(snapshot, plextv.get_user(snapshot.plex_account_id), label_prefix)
     if not changed:
-        return False
+        return None
     if dry_run:
-        # Field names only: a restore payload is the user's ENTIRE original filter string per field.
-        logger.info("[dry-run] {}: would restore {} from the snapshot", snapshot.username, ", ".join(sorted(changed)))
-        return True
-    # The PUT is INSIDE the try, not before it. `update_user_filters` retries connect errors, pool
-    # timeouts, 429 and a short ladder of 5xx — every one of them safe because the PUT carries a full
-    # pre-merged value, so a repeat converges rather than doubling. It deliberately lets a READ
-    # timeout propagate, precisely because "the write may have applied" — so at or past this line the
-    # account's filters may already have changed. Every failure from here therefore carries
-    # `changed`: the caller has to audit a write it could not confirm (rule 10), and the ambiguous
-    # case is the one where that audit row is the only record anyone will ever have.
+        logger.info(
+            "[dry-run] {}: would remove Shortlist's entries — {}",
+            snapshot.username,
+            summarise_filter_diff(changed, label_prefix),
+        )
+        return changed
+    # The PUT is INSIDE the try, not before it: a write that raised may still have applied, so every failure
+    # from here carries `changed` for the caller to audit (rule 10). That audit row is the only record an
+    # ambiguous write will ever have.
     try:
-        plextv.update_user_filters(snapshot.plex_account_id, changed)
+        put_filters(plextv, snapshot.plex_account_id, changed)
         readback = plextv.get_user(snapshot.plex_account_id)
-        for fieldname, expected in changed.items():
-            if readback.filters.get(fieldname, "") != expected:
+        for fieldname, (_before, after) in changed.items():
+            if readback.filters.get(fieldname, "") != after:
                 raise RestoreVerificationError(f"{snapshot.username}: restore mismatch on {fieldname}", changed)
     except RestoreVerificationError:
         raise
@@ -1597,8 +1657,8 @@ def restore_user_restrictions(
             f"{snapshot.username}: the restore may have applied but could not be confirmed ({describe_error(e)})",
             changed,
         ) from e
-    logger.info("{}: filters restored from snapshot", snapshot.username)
-    return True
+    logger.info("{}: Shortlist's entries removed from the share filters", snapshot.username)
+    return changed
 
 
 _HUB_COLLECTION_KEY = re.compile(r"/library/collections/(\d+)")

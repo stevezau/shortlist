@@ -11,6 +11,7 @@ import httpx
 from fastapi import HTTPException
 
 from shortlist.engine.candidates import EXTERNAL_SEARCH_MODES
+from shortlist.engine.clients.http_retry import without_url_credentials
 from shortlist.engine.clients.mdblist import KNOWN_SOURCES as RATING_SOURCES
 from shortlist.engine.clients.search import EXA_SEARCH_TYPES
 from shortlist.engine.models import (
@@ -25,22 +26,16 @@ from shortlist.engine.models import (
 from shortlist.engine.placeholders import refusal
 from shortlist.engine.web_guidance import MAX_INSTRUCTIONS_CHARS
 from shortlist.logging_config import LOG_LEVELS
-from shortlist.server.net_guard import BlockedUrl, check_url, without_url_credentials
+from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.services.backup import MAX_BACKUPS_CEILING
 from shortlist.server.settings_store import (
-    DEFAULTS,
-    PRIVATE_KEYS,
+    KNOWN_KEYS,
     REDACTED_PLACEHOLDER,
     SECRET_KEYS,
     SettingsStore,
 )
-
-# Private keys (e.g. the API token) are managed only via their own endpoints — never settable here,
-# even though the token is a SECRET_KEY (which would otherwise make it PUT-able).
-KNOWN_KEYS = (set(DEFAULTS) | SECRET_KEYS) - PRIVATE_KEYS
-
 
 # What a secret's before/after reads as in the audit trail. The FACT of the change is auditable
 # (rule 10); the value never is, in either direction (rule 9).
@@ -158,7 +153,10 @@ def _app_address(value: object) -> str | None:
     """A Sonarr, Radarr or Overseerr address: what `service_destination` can name, so a send can be recorded."""
     if not isinstance(value, str):
         return "must be text"
-    parts = urlsplit(value.strip())
+    try:
+        parts = urlsplit(value.strip())
+    except ValueError:  # an unclosed IPv6 bracket
+        return "must be a valid URL"
     if parts.query or parts.fragment:
         return "must not have a ? or # part. Enter the app's address only, for example http://192.168.1.10:7878"
     return None
@@ -417,6 +415,7 @@ _MAX_SETUP_STEP = 100
 
 #: Settings that are free text, checked for type only.
 _TEXT_KEYS = (
+    "curator.image_model",
     "curator.model",
     "curator.ollama_url",
     "curator.openai_base_url",

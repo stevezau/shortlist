@@ -491,7 +491,7 @@ describe("the snapshot line", () => {
   it("counts the share-filter snapshots uninstall restores from", async () => {
     getPrivacyStatus.mockResolvedValue(status({ snapshots_kept: 4 }));
     renderPage();
-    expect(await screen.findByText("4 snapshots kept, restored on uninstall")).toBeVisible();
+    expect(await screen.findByText("4 snapshots kept for uninstall")).toBeVisible();
   });
 
   it("says 'snapshot' for one", async () => {

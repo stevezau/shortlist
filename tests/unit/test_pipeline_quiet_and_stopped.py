@@ -35,3 +35,5 @@ def test_a_stopped_run_sends_no_requests(monkeypatch, stopped, calls):
 
     assert send.call_count == calls
     assert (report.requests is None) is stopped
+    if not stopped:
+        assert send.call_args.kwargs["cancelled"] is ctx.cancelled

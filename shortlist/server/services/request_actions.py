@@ -11,12 +11,12 @@ from urllib.parse import urlsplit
 from sqlalchemy import or_, select, text
 from sqlalchemy.orm import Session
 
+from shortlist.engine.clients.http_retry import without_url_credentials
 from shortlist.engine.models import MediaType, MissingTitle, RequestConfig
 from shortlist.engine.request_config import resolve_request_config
-from shortlist.engine.requests import STANDING_REFUSALS, Refusal
+from shortlist.engine.requests import STANDING_REFUSALS, Refusal, SendSetup
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import Collection, RequestCandidate, User
-from shortlist.server.net_guard import without_url_credentials
 from shortlist.server.services.audit import add_audit
 
 MAX_ASSISTANT_REQUESTS = 25
@@ -29,6 +29,7 @@ __all__ = [
     "apply_request_action_in_session",
     "build_request_send_payload",
     "candidate_resources",
+    "changed_by_action",
     "clear_candidates",
     "delete_candidates",
     "durable_handled_requests",
@@ -70,28 +71,57 @@ def request_candidates_in_session(session: Session, ids: list[int] | tuple[int, 
     return [by_id[candidate_id] for candidate_id in wanted]
 
 
-# The inbox's status rules. Each takes rows already loaded, skips the ones its action does not own and returns
-# how many it changed.
+# The inbox's status rules, one per action: which of the rows already loaded it owns.
+
+
+def _rejectable(rows: list[RequestCandidate]) -> list[RequestCandidate]:
+    """Only a waiting title can be rejected: rejecting a sent one would lose the record that it was requested."""
+    return [row for row in rows if row.status == "pending"]
+
+
+def _restorable(rows: list[RequestCandidate]) -> list[RequestCandidate]:
+    return [row for row in rows if row.status == "rejected"]
+
+
+def _deletable(rows: list[RequestCandidate]) -> list[RequestCandidate]:
+    """Sent rows are kept: the record stops a title that is still downloading from being requested again."""
+    return [row for row in rows if row.status != "sent"]
+
+
+def _clearable(rows: list[RequestCandidate]) -> list[RequestCandidate]:
+    return [row for row in rows if row.status == "sent" and not row.hidden]
+
+
+def changed_by_action(action: str, rows: list[RequestCandidate]) -> list[RequestCandidate]:
+    """The rows an inbox action would change, without changing them."""
+    if action == "reject":
+        return _rejectable(rows)
+    if action == "restore":
+        return _restorable(rows)
+    if action == "archive":
+        return _deletable(rows) + _clearable(rows)
+    raise ValueError(f"unknown request action {action!r}")
+
+
+# Each of these skips the rows its action does not own and returns how many it changed.
 
 
 def reject_candidates(rows: list[RequestCandidate]) -> int:
-    """Only a waiting title can be rejected: rejecting a sent one would lose the record that it was requested."""
-    waiting = [row for row in rows if row.status == "pending"]
+    waiting = _rejectable(rows)
     for row in waiting:
         row.status = "rejected"
     return len(waiting)
 
 
 def restore_candidates(rows: list[RequestCandidate]) -> int:
-    rejected = [row for row in rows if row.status == "rejected"]
+    rejected = _restorable(rows)
     for row in rejected:
         row.status = "pending"
     return len(rejected)
 
 
 def delete_candidates(session: Session, rows: list[RequestCandidate]) -> int:
-    """Sent rows are kept: the record stops a title that is still downloading from being requested again."""
-    unsent = [row for row in rows if row.status != "sent"]
+    unsent = _deletable(rows)
     for row in unsent:
         session.delete(row)
     return len(unsent)
@@ -99,7 +129,7 @@ def delete_candidates(session: Session, rows: list[RequestCandidate]) -> int:
 
 def clear_candidates(rows: list[RequestCandidate]) -> int:
     """Hide sent titles from the send log."""
-    shown = [row for row in rows if row.status == "sent" and not row.hidden]
+    shown = _clearable(rows)
     for row in shown:
         row.hidden = True
     return len(shown)
@@ -123,34 +153,25 @@ def apply_request_action_in_session(session: Session, action: str, ids: list[int
 
 
 def target_snapshot(cfg: RequestConfig, media_type: str) -> dict:
-    if cfg.target == "overseerr":
-        target = cfg.overseerr
-        return {
-            "service": "overseerr",
-            "destination": app_destination(target.url) if target else "",
-            "configured": target is not None,
-            "request_as_user_id": target.request_as_user_id if target else 0,
-            **_show_scope(cfg, media_type),
-        }
+    setup = SendSetup.of(cfg, media_type)
+    # A film's snapshot has no season keys, so a film send approved before they existed still matches.
+    scope = {"monitor": setup.monitor, "season_count": setup.season_count} if media_type == "show" else {}
+    common = {
+        "service": setup.service,
+        "destination": service_destination(setup.destination) if setup.destination is not None else "",
+        "configured": setup.destination is not None,
+    }
+    if setup.service == "overseerr":
+        return {**common, "request_as_user_id": setup.request_as_user_id or 0, **scope}
     target = cfg.radarr if media_type == "movie" else cfg.sonarr
     return {
-        "service": "radarr" if media_type == "movie" else "sonarr",
-        "destination": app_destination(target.url) if target else "",
-        "configured": target is not None,
-        "quality_profile_id": target.quality_profile_id if target else None,
-        "root_folder": target.root_folder if target else None,
+        **common,
+        "quality_profile_id": setup.quality_profile_id,
+        "root_folder": setup.root_folder,
         "tag": target.tag if target else "",
-        "monitor": None,  # a film keeps this key; `_show_scope` sets it for a show
-        **_show_scope(cfg, media_type),
+        "monitor": None,  # a film keeps this key; `scope` sets it for a show
+        **scope,
     }
-
-
-def _show_scope(cfg: RequestConfig, media_type: str) -> dict:
-    """How much of a show is sent, for shows only. A film's snapshot keeps its old shape, so a film
-    send approved before these keys existed still matches at dispatch."""
-    if media_type != "show":
-        return {}
-    return {"monitor": cfg.sonarr_monitor, "season_count": cfg.season_count}
 
 
 def service_destination(url: str) -> str:
@@ -525,7 +546,10 @@ def recently_refused_requests(session: Session) -> dict[tuple[int, str], Refusal
             title = claim.request_body["title"]
             latest[(title["tmdb_id"], title["media_type"])] = claim
     return {
-        key: Refusal((claim.result or {}).get("detail") or "", claim.request_body.get("target") or {})
+        key: Refusal(
+            (claim.result or {}).get("detail") or "",
+            SendSetup.from_snapshot(claim.request_body.get("target") or {}),
+        )
         for key, claim in latest.items()
         if claim.status == "refused" and (claim.result or {}).get("outcome") in STANDING_REFUSALS
     }

@@ -42,6 +42,7 @@ hand. New rows default to nightly at 03:30 server time. To skip a person entirel
 their detail page.
 
 - A row run starts when it can, even if Shortlist was busy when it fell due.
+- A row run whose schedule comes round again while one is still waiting to start is not queued twice.
 - Other jobs on Jobs that start more than 30 seconds late are skipped until their next time, and the
   bell shows "A scheduled job didn't run".
 - A run that was due while Shortlist was stopped is not replayed.

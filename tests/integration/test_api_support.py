@@ -1567,7 +1567,8 @@ class TestSurfacesAnswersWhoCanSeeWhichRow:
             "_plex_client",
             lambda _store: _fake(
                 PlexClient,
-                list_owned_collections=lambda *_a, **_k: [],  # nothing matches by LABEL
+                # Ours by marker alone, which the client lists with an empty label.
+                list_owned_collections=lambda *_a, **_k: [{"rating_key": 1, "title": "Mine", "label": ""}],
                 owned_row_surfaces=lambda *_a, **_k: [self._row("", marked=True)],  # but it is there
             ),
         )

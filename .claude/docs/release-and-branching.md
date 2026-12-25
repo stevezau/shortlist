@@ -68,10 +68,12 @@ Read before pushing to `master`, cutting a release, or touching branch protectio
 Only the owner decides to release. The checklist, in order:
 
 1. On `dev`: add a dated `## [X.Y.Z]` section to `CHANGELOG.md`. The `release` CI job extracts it for the
-   GitHub Release notes. A missing or blank section fails the tag build, but only after the image is published.
-2. Bump `__version__` in `shortlist/__init__.py` (`pyproject.toml` reads it).
-3. Regenerate `web/openapi.snapshot.json` (command in `tests/unit/test_openapi_snapshot.py`) and the two
-   generated website files, `python scripts/build_feed.py` and `python scripts/build_llms_full.py`.
+   GitHub Release notes. A missing or blank section fails the tag build before it publishes anything
+   (`scripts/release_notes.py`).
+2. Bump `__version__` in `shortlist/__init__.py` (`pyproject.toml` reads it; the tag build fails if the tag differs).
+3. Regenerate `web/openapi.snapshot.json` (command in `tests/unit/test_openapi_snapshot.py`), set `stable_version`
+   and `stable_released` in `docs/_config.yml`, and regenerate the two generated website files,
+   `python scripts/build_feed.py` and `python scripts/build_llms_full.py`.
 4. Run `safety-review` on Opus on the release diff (`git diff origin/master...dev`; a release always gets one)
    BEFORE the release commit's branch run, so its fixes land ahead of the one CI run. Merge the release commit into
    `dev` by pull request; an agent opens the `dev` → `master` PR, and the owner merges it once its checks show green.

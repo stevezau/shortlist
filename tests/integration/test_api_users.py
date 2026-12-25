@@ -1105,6 +1105,28 @@ class TestUserSync:
         assert listed["sarah"]["departed"] is True
         assert listed["teen"]["departed"] is False
 
+    def test_a_removed_person_left_switched_on_is_turned_off_and_cleaned_up(
+        self, client: TestClient, plextv, remove_users_rows
+    ):
+        """An older bulk enable could switch on someone the owner had removed. No run builds for them any
+        more, so only this sweep can take their rows down, and the mass-departure guard must not refuse it."""
+        sync_users(client)
+        self._enable_everyone(client)
+        plextv.roster.mock(return_value=httpx.Response(200, text=self._roster_without("sarah")))
+        sync_users(client)
+        assert client.delete(f"/api/users/{self._users(client)['sarah']['id']}").status_code == 200
+        with client.app.state.sessions() as session:
+            # Everyone else off, so the removed person is 1 of 1 enabled.
+            session.query(User).update({User.enabled: User.slug == "sarah"})
+            session.commit()
+        remove_users_rows.reset_mock()
+
+        sync_users(client)
+
+        with client.app.state.sessions() as session:
+            assert session.query(User).filter_by(slug="sarah").one().enabled is False
+        assert any("sarah" in batch for batch in _removed(remove_users_rows))
+
     def test_an_old_unfiled_departure_cannot_veto_todays_real_one(self, client: TestClient, plextv, remove_users_rows):
         """The regression that made the two guards one `or`-ed check.
 

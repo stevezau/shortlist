@@ -4,7 +4,8 @@ Usage: python scripts/check_prose.py [paths...]   (no paths: the default set bel
 
 Covers README, the changelog, the docs site, the Docker Hub and Unraid descriptions, the SPA's source (comments
 excluded) and the string literals in the Python package (docstrings and log messages excluded). Catches only
-what a regex can: dashes used as punctuation and the padding words writing.md lists.
+what a regex can: dashes used as punctuation, the padding words writing.md lists and the few glossary words with
+one agreed replacement.
 The rest of `.claude/rules/writing.md` needs a reader.
 """
 
@@ -49,6 +50,8 @@ PADDING = re.compile(
     r"|worth knowing|it'?s important to note|under the hood|out of the box|the best part)\b",
     re.IGNORECASE,
 )
+# Glossary words with one agreed replacement: "share filter" and "person" (writing.md).
+BANNED = re.compile(r"\b(privacy filters?|viewers?)\b", re.IGNORECASE)
 FENCE = re.compile(r"^\s*(```|~~~)")
 SCRIPT_BLOCK = re.compile(r"(<script\b[^>]*>)(.*?)(</script>)", re.DOTALL)
 # The empty-value placeholder as a Python string: the dash alone, or after a label's colon.
@@ -116,7 +119,9 @@ def _python_strings(path: Path) -> list[tuple[int, str, bool]]:
 
 def _problems(number: int, line: str, has_dash: bool) -> list[str]:
     dashes = [f"{number}: dash used as punctuation"] if has_dash else []
-    return dashes + [f"{number}: padding word '{match.group()}'" for match in PADDING.finditer(line)]
+    padding = [f"{number}: padding word '{match.group()}'" for match in PADDING.finditer(line)]
+    banned = [f"{number}: '{match.group()}' is not in the glossary" for match in BANNED.finditer(line)]
+    return dashes + padding + banned
 
 
 def _check_python(path: Path) -> list[str]:
