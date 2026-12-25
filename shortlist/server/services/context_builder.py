@@ -97,7 +97,7 @@ from shortlist.server.services.request_actions import (
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.theme_store import spec_from_row
-from shortlist.server.settings_store import DEFAULTS, SettingsStore
+from shortlist.server.settings_store import DEFAULTS, UNINSTALLED_AT_KEY, SettingsStore
 
 #: The season editor's PMS reads (#137). A page waits on them, so a stalled server fails in seconds rather
 #: than holding the tab for a run's `plex.timeout_s` — `connection_choices.INTERACTIVE_TIMEOUT_S`'s reasoning.
@@ -1247,6 +1247,9 @@ class ContextBuilder:
             dislike_threshold=(dislike_threshold(store) if store.get("recommendations.use_plex_ratings") else None),
             hide_shared_from_disabled=bool(store.get("privacy.hide_shared_from_disabled")),
             group_labels=store.get("privacy.group_labels") == "auto",
+            # A row switched on ends it: there is something to hide again.
+            uninstalled=bool(store.get(UNINSTALLED_AT_KEY))
+            and session.query(Collection.id).filter_by(enabled=True).first() is None,
             dry_run=dry_run,
             rows=self._build_rows(
                 session, store, catalogue=catalogue, include_ids=self._dry_run_rows(collection_ids, dry_run)

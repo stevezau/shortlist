@@ -1618,6 +1618,9 @@ class EngineConfig:
     seasons: Mapping[str, Any] | None = None  # seasons.Catalogue; Any avoids an import cycle
     # Group labels on private rows, and share filters trimmed to group excludes. False keeps one exclude per person.
     group_labels: bool = False
+    # The owner uninstalled and has not switched a row on since: add no group exclude while the server holds no
+    # person's row, so the filters the uninstall restored stay as they were.
+    uninstalled: bool = False
     # Seconds to wait for Plex to apply a share-filter write before a check reads it back.
     filter_apply_wait_s: float = APPLY_WAIT_S
     # Seconds that must pass after the last share-filter write of a pass before it is re-sent unchanged so the PMS
