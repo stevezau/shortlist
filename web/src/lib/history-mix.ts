@@ -1,5 +1,6 @@
 import { hasCurator, webSearchProvider } from "@/lib/sources";
 import type { Settings } from "@/lib/types";
+import { MAX_PAST_COUNT } from "@/lib/constants";
 
 /** The presets only set the two history-mix counts; `recent_count` stays its own field. */
 export const MIX_PRESETS = [
@@ -9,7 +10,7 @@ export const MIX_PRESETS = [
   { id: "deep", label: "Deep", favourites: 10, older: 10 },
 ] as const;
 
-export const MIX_MAX = 10;
+export const MIX_MAX = MAX_PAST_COUNT;
 
 /** The preset whose two counts these are, or null when they match none (the Custom case). */
 export function presetFor(favourites: number, older: number) {
