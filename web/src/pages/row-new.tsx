@@ -411,7 +411,7 @@ export function RowNewPage() {
           <h2 className="mb-3 text-lg font-semibold">What this row will look like</h2>
           <div className="rounded-xl border bg-card shadow-elevated">
             <div className="p-4">
-              <RowPlexCard input={input} collectionId={null} hasImage={false} compact />
+              <RowPlexCard input={input} collectionId={null} hasImage={false} />
             </div>
             <dl className="divide-y border-t text-sm">
               <div className="flex justify-between gap-4 px-4 py-2.5">

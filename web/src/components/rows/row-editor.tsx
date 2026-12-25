@@ -864,11 +864,11 @@ export function RowEditor({
                   collectionId={collection?.id ?? null}
                   hasImage={collection?.poster?.has_image ?? false}
                   seasonal={isSeasonal}
+                  themed={aiRow}
                 />
               </div>
               <div className="border-t pt-4">
                 <RowPlexCard
-                  compact
                   // The name as typed: the card previews what the row will be called.
                   input={
                     pendingRename
@@ -1429,6 +1429,7 @@ export function RowEditor({
         onChange={setRenameDraft}
         changed={renamePending}
         seasonal={isSeasonal}
+        themed={aiRow}
         onConfirm={startRename}
       />
 
