@@ -1,4 +1,4 @@
-"""TMDB, Trakt and Tautulli clients."""
+"""TMDB and Trakt clients, and how every client names itself on an unusable reply."""
 
 from __future__ import annotations
 
@@ -569,32 +569,6 @@ class TestAnUnusableReplyNamesTheService:
         respx.get().mock(return_value=httpx.Response(200, json={"status": "ok"}))
         with pytest.raises(RuntimeError, match="Tautulli sent an unexpected reply"):
             TautulliClient("http://taut.test", "k").friendly_names()
-
-
-class TestTautulliClient:
-    @respx.mock
-    def test_ping_success(self):
-        route = respx.get("http://taut.test/api/v2").mock(
-            return_value=httpx.Response(200, json={"response": {"result": "success", "data": {}}})
-        )
-        assert TautulliClient("http://taut.test", "key").ping() is True
-        assert route.calls.last.request.url.params["cmd"] == "status"
-
-    @respx.mock
-    def test_api_failure_raises(self):
-        respx.get("http://taut.test/api/v2").mock(
-            return_value=httpx.Response(200, json={"response": {"result": "error", "message": "bad key"}})
-        )
-        with pytest.raises(RuntimeError, match="bad key"):
-            TautulliClient("http://taut.test", "key").friendly_names()
-
-    @respx.mock
-    def test_api_key_never_appears_in_error_messages(self):
-        respx.get("http://taut.test/api/v2").mock(return_value=httpx.Response(502))
-        with pytest.raises(RuntimeError) as excinfo:
-            TautulliClient("http://taut.test", "SUPERSECRETKEY").friendly_names()
-        assert "SUPERSECRETKEY" not in str(excinfo.value)
-        assert "502" in str(excinfo.value)
 
 
 class TestTraktClient:
