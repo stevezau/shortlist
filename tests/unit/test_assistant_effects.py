@@ -311,13 +311,65 @@ def test_a_refused_name_is_reported_and_not_retried(monkeypatch, app_sessions):
         assert session.get(Job, job_id).payload["step_results"][0]["result"]["error"] == refused.error
 
 
-def test_a_rename_overtaken_by_a_later_one_leaves_plex_alone(monkeypatch, app_sessions):
-    """A retry can run after the owner renamed the row again."""
-    ran, job_id, payload = _rename_job(monkeypatch, app_sessions, [], name="Treasures")
+def _plex_titles(monkeypatch, *, title: str) -> tuple[list[str], list[tuple[str, str]]]:
+    """A stub Plex holding the row under one title, which a rename changes only when it asked for that title."""
+    titles, asked = [title], []
 
-    _converge(app_sessions, job_id, payload)
+    async def rename(state, **payload):
+        asked.append((payload["old_template"], payload["new_template"]))
+        if titles[0] == payload["old_template"]:
+            titles[0] = payload["new_template"]
+        return collection_reconcile.RenameResult([])
 
-    assert ran == ["visibility"]
+    monkeypatch.setattr(collection_reconcile, "run_row_rename_from_plex", rename)
+    return titles, asked
+
+
+def _renames(app_sessions, *renames: tuple[str, str], name_now: str | None) -> list[tuple[int, dict]]:
+    """One queued job per rename of the row "quiet", which is now called `name_now`; None means it was deleted."""
+    if name_now is not None:
+        with app_sessions() as session:
+            session.add(Collection(slug="quiet", name=name_now, name_template=name_now))
+            session.commit()
+    return [
+        _queued_convergence(
+            app_sessions,
+            [
+                row_rename_step(
+                    "quiet", build="per_person", new_template=new, old_template=old, scope="collection.rename"
+                )
+            ],
+        )
+        for old, new in renames
+    ]
+
+
+def test_two_renames_queued_together_end_at_the_last_name(monkeypatch, app_sessions):
+    titles, asked = _plex_titles(monkeypatch, title="Gems")
+
+    for job_id, payload in _renames(app_sessions, ("Gems", "Jewels"), ("Jewels", "Treasures"), name_now="Treasures"):
+        _converge(app_sessions, job_id, payload)
+
+    assert titles == ["Treasures"]
+    assert asked == [("Gems", "Treasures"), ("Jewels", "Treasures")]
+
+
+def test_an_older_rename_retried_after_a_later_one_does_not_bring_back_its_name(monkeypatch, app_sessions):
+    titles, _asked = _plex_titles(monkeypatch, title="Gems")
+    older, later = _renames(app_sessions, ("Gems", "Jewels"), ("Jewels", "Treasures"), name_now="Treasures")
+
+    _converge(app_sessions, *later)
+    _converge(app_sessions, *older)
+
+    assert titles == ["Treasures"]
+
+
+def test_a_rename_of_a_deleted_row_leaves_plex_alone(monkeypatch, app_sessions):
+    _titles, asked = _plex_titles(monkeypatch, title="Gems")
+    [job] = _renames(app_sessions, ("Gems", "Jewels"), name_now=None)
+
+    assert _converge(app_sessions, *job)["completed_steps"] == 1
+    assert asked == []
 
 
 @pytest.mark.parametrize("build", ["per_person", "shared"])
