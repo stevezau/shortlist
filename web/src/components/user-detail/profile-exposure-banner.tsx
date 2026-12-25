@@ -9,7 +9,7 @@ import { profileName } from "@/lib/user-profile";
 /**
  * Shown on the page of a person who is NOT Off but has a Restriction Profile and can see rows that
  * are not theirs: Plex refuses hide rules for the profile, so the Privacy page's "How" link and the
- * Users list's "Fix in Plex" both land here. Says nothing unless the live reading, or failing that
+ * Users list's "How to fix in Plex" both land here. Says nothing unless the live reading, or failing that
  * the last run, found rows showing.
  */
 export function ProfileExposureBanner({ user }: { user: User }) {

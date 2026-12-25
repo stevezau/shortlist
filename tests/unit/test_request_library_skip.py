@@ -101,12 +101,12 @@ class TestRecordDemand:
         pool = [_movie(1), _show(2)]
         for overrides in (None, RequestOverrides(min_rating=5.0)):
             got = _record([(_row("r", overrides), [([MOVIES], pool)])], sections=[MOVIES])
-            assert got == {"r": {(MediaType.MOVIE, 1), (MediaType.SHOW, 2)}}
+            assert got == {"r": {(1, MediaType.MOVIE), (2, MediaType.SHOW)}}
 
     def test_tv_off_on_a_movies_and_tv_row_drops_shows_and_keeps_movies(self):
         spec = _row("r", _skip("3"))
         got = _record([(spec, [([MOVIES, SHOWS], [_movie(1), _show(2)])])], sections=[MOVIES, SHOWS])
-        assert got == {"r": {(MediaType.MOVIE, 1)}}
+        assert got == {"r": {(1, MediaType.MOVIE)}}
 
     def test_a_movie_surfaced_only_by_the_off_split_library_is_dropped(self):
         spec = _row("r", _skip("2"))
@@ -114,19 +114,19 @@ class TestRecordDemand:
             [(spec, [([MOVIES], [_movie(1)]), ([KIDS], [_movie(5)])])],
             sections=[MOVIES, KIDS],
         )
-        assert got == {"r": {(MediaType.MOVIE, 1)}}
+        assert got == {"r": {(1, MediaType.MOVIE)}}
 
     def test_a_movie_both_split_libraries_surface_stays_while_one_of_them_is_on(self):
         spec = _row("r", _skip("2"))
         got = _record([(spec, [([MOVIES], [_movie(1)]), ([KIDS], [_movie(1), _movie(5)])])], sections=[MOVIES, KIDS])
-        assert got == {"r": {(MediaType.MOVIE, 1)}}
+        assert got == {"r": {(1, MediaType.MOVIE)}}
 
     def test_a_stale_key_narrows_nothing(self):
         """A deleted library's key still sits in the saved list; every switch shows on, so nothing is skipped."""
         pool = [_movie(1), _show(2)]
         with_stale = _record([(_row("r", _skip("99")), [([MOVIES, SHOWS], pool)])], sections=[MOVIES, SHOWS])
         without = _record([(_row("r"), [([MOVIES, SHOWS], pool)])], sections=[MOVIES, SHOWS])
-        assert with_stale == without == {"r": {(MediaType.MOVIE, 1), (MediaType.SHOW, 2)}}
+        assert with_stale == without == {"r": {(1, MediaType.MOVIE), (2, MediaType.SHOW)}}
 
     def test_main_group_movies_are_asked_for_while_both_movie_libraries_are_on(self):
         """Movies and Kids Movies are split off; the main group is TV Shows alone, its pool holding movies too."""
@@ -144,7 +144,7 @@ class TestRecordDemand:
             ],
             sections=[MOVIES, KIDS, SHOWS],
         )
-        assert got == {"r": {(MediaType.MOVIE, 1), (MediaType.MOVIE, 5), (MediaType.MOVIE, 7)}}
+        assert got == {"r": {(1, MediaType.MOVIE), (5, MediaType.MOVIE), (7, MediaType.MOVIE)}}
 
     def test_main_group_movies_are_dropped_once_either_movie_library_is_off(self):
         spec = _row("r", _skip("2"))
@@ -152,7 +152,7 @@ class TestRecordDemand:
             [(spec, [([SHOWS], [_movie(7), _show(9)]), ([MOVIES], [_movie(1)]), ([KIDS], [_movie(5)])])],
             sections=[MOVIES, KIDS, SHOWS],
         )
-        assert got == {"r": {(MediaType.MOVIE, 1), (MediaType.SHOW, 9)}}
+        assert got == {"r": {(1, MediaType.MOVIE), (9, MediaType.SHOW)}}
 
     def test_every_library_off_records_nothing_for_that_row_and_leaves_the_others(self):
         off = _row("off", _skip("1", "2", "3"))
@@ -164,7 +164,7 @@ class TestRecordDemand:
             ]
         )
         assert got["off"] == set()
-        assert got["other"] == {(MediaType.MOVIE, 1)}
+        assert got["other"] == {(1, MediaType.MOVIE)}
 
     def test_a_row_with_every_pool_unreadable_is_still_skipped_entirely(self):
         got = _record([(_row("r", _skip("1")), [([MOVIES], None)])], sections=[MOVIES])
