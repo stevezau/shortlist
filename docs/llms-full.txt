@@ -2980,6 +2980,9 @@ Source: https://shortlistapp.dev/guides/single-sign-on/
 
 Sign in to Shortlist through Authentik, Authelia, Keycloak or any OpenID Connect provider: what to create at the provider, how to connect your account, and how to fix a failed sign-in.
 
+Single sign-on is not in a stable release yet. It is in the `:dev` image. See
+[release channels](https://shortlistapp.dev/getting-started/#release-channels).
+
 Single sign-on adds a second button to Shortlist's login page, so you can sign in through the login service you
 already run. It works with any OpenID Connect (OIDC) provider, such as Authentik, Authelia, Keycloak or Pocket ID.
 

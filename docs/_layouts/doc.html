@@ -165,6 +165,8 @@ would claim every page was revised on every deploy.
         <span class="docmeta__dot" aria-hidden="true">·</span>
         {%- if page.byline %}
         <span>By <a href="https://github.com/stevezau">Steven Adams</a></span>
+        {%- elsif page.unreleased %}
+        <span>not in a stable release yet</span>
         {%- else %}
         <span>applies to <a class="docmeta__chip" href="{{ site.repo }}/releases/tag/v{{ site.stable_version }}">v{{ site.stable_version }}</a></span>
         {%- endif %}

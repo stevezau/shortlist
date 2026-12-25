@@ -48,5 +48,7 @@ The browser check uses Playwright Chromium and checks generated links and assets
 The default installation follows `stable_version` in `_config.yml`; update it and `stable_released`
 at release, run `python scripts/build_feed.py` for the release feed, and remove a page's Development
 preview boxes (`<details class="dev-preview">`, plus `dev_preview: true` in its front matter once the
-last one goes) only when the corresponding features reach stable.
+last one goes) only when the corresponding features reach stable. A page that is wholly about an unreleased
+feature carries `unreleased: true` in its front matter and says so in its first paragraph. Remove both in the
+release commit.
 Recapture sample-account screenshots against the documented build, keeping their channel labels.
