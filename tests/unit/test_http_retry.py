@@ -157,6 +157,9 @@ class TestRedact:
         assert secret not in out
         assert "REDACTED" in out
 
+    def test_a_password_holding_an_at_sign_is_masked_up_to_the_host(self):
+        assert redact("http://bob:p@ss@plex:32400/x") == "http://bob:REDACTED@plex:32400/x"
+
     def test_the_line_still_reads_sensibly_afterwards(self):
         """The secret is replaced, not the context."""
         raw = "GET https://plex.tv/api/users?X-Plex-Token=abc123SECRET&foo=1 -> 200"
