@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import ClassVar
+from typing import ClassVar, Literal
 
 from sqlalchemy import (
     JSON,
@@ -531,11 +531,17 @@ class CollectionUserOverride(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+#: What started a run. `schedule` is the APScheduler tick, `manual` is POST /runs, `resume` is a run started
+#: again after a restart, `assistant` the durable MCP queue and `request_landed` a landed request. `wizard`
+#: remains for legacy rows.
+RunTrigger = Literal["schedule", "manual", "wizard", "resume", "assistant", "request_landed"]
+
+
 class Run(Base):
     __tablename__ = "runs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    trigger: Mapped[str] = mapped_column(String(16))  # schedule | manual | wizard | resume | assistant | request_landed
+    trigger: Mapped[str] = mapped_column(String(16))  # a `RunTrigger`
     #: When the run was QUEUED — this row is created the moment someone presses Run.
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     #: When the engine actually began, which is not the same moment: a run waits here behind whatever

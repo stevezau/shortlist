@@ -11,6 +11,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from shortlist.server.db.models import RunTrigger
 from shortlist.server.schema_base import PassthroughModel
 
 # --- runs -----------------------------------------------------------------------------
@@ -121,10 +122,8 @@ class RunSummaryOut(PassthroughModel):
     """One run, as the Runs list shows it."""
 
     id: int
-    #: What started it. `assistant` is the durable MCP queue trigger; `schedule` is the APScheduler
-    #: tick, `manual` is POST /runs and `resume` is a run started again after a restart. `wizard` remains
-    #: for legacy rows.
-    trigger: Literal["schedule", "manual", "wizard", "resume", "assistant", "request_landed"]
+    #: What started it; `RunTrigger` says which word means what.
+    trigger: RunTrigger
     #: Not optional: `runs.started_at` is NOT NULL (migration 0001) and carries an ORM-side `utcnow`
     #: default, so every run row has one. It read `str | None` only because `iso_utc` is typed that
     #: way — the serializer's signature, not this column's.

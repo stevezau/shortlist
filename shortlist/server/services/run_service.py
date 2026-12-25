@@ -22,6 +22,7 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from typing import get_args
 
 from loguru import logger
 from sqlalchemy.orm import Session, sessionmaker
@@ -35,7 +36,7 @@ from shortlist.engine.pipeline import run as engine_run
 from shortlist.engine.provider_calls import ProviderCallControls
 from shortlist.engine.requests import AcquisitionGuard
 from shortlist.engine.timestamps import as_utc
-from shortlist.server.db.models import Collection, Run, RunUser, User
+from shortlist.server.db.models import Collection, Run, RunTrigger, RunUser, User
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services import jobs, notify, run_persistence
 from shortlist.server.services.collection_reconcile import row_template
@@ -327,7 +328,14 @@ class RunService:
         collection_ids: list[int] | None = None,
         assistant_contract: dict | None = None,
     ) -> Run:
-        """Insert a run without committing or launching; a durable caller owns dispatch."""
+        """Insert a run without committing or launching; a durable caller owns dispatch.
+
+        Raises:
+            ValueError: `trigger` is not a `RunTrigger`.
+        """
+        # Every run is created here, so a new producer fails in its own test instead of on the Runs page.
+        if trigger not in get_args(RunTrigger):
+            raise ValueError(f"unknown run trigger: {trigger!r}")
         dry_run = force_dry_run() or dry_run
         named_dry = bool(dry_run and collection_ids)
         wanted = session.query(Collection).filter(

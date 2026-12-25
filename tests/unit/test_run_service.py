@@ -1410,6 +1410,17 @@ class TestTheRunLogCarriesTheEnginesWarnings:
         assert self._levelled(service, run_id) == []
 
 
+class TestAnUnknownTriggerIsRefused:
+    def test_it_fails_where_the_run_is_created_and_stores_nothing(self, sessions, service):
+        """`RunSummaryOut.trigger` is validated on the way out, so a stored word it does not know would 500
+        the Runs page instead."""
+        with sessions() as session:
+            with pytest.raises(ValueError, match="webhook"):
+                service.queue_run_in_session(session, trigger="webhook", dry_run=False)
+
+            assert session.query(Run).count() == 0
+
+
 class TestCancellingAQueuedRunIsImmediate:
     """A queued run must stop the moment you ask, not when the run in front of it finishes.
 
