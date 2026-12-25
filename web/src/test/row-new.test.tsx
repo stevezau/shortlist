@@ -157,17 +157,43 @@ describe("RowNewPage", () => {
     expect(createCollection.mock.calls[0]![0]).toMatchObject({ audience: "subset", audience_user_ids: [2] });
   });
 
-  it("does not add a row without a name", async () => {
+  it("names each switch by the name on screen and marks who gets no copy yet", async () => {
+    getUsers.mockResolvedValue([
+      person(1, "sarah_plex", { display_name: "Sarah" }),
+      person(2, "mike", { enabled: false }),
+      person(3, "jess", { prefs: { paused: true } }),
+    ]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Choose people" }));
+    const people = within(screen.getByRole("list", { name: "People" }));
+
+    expect(people.getByRole("switch", { name: "Sarah" })).toBeInTheDocument();
+    expect(people.getByText("Shortlist disabled")).toBeInTheDocument();
+    expect(people.getByText("Paused")).toBeInTheDocument();
+  });
+
+  it("says by the button why a row without a name cannot be added", async () => {
     renderPage();
     await userEvent.clear(await screen.findByRole("textbox", { name: "Row name" }));
-    expect(screen.getByRole("button", { name: "Add row" })).toBeDisabled();
+    const add = screen.getByRole("button", { name: "Add row" });
+    expect(add).toBeDisabled();
+    expect(add).toHaveAccessibleDescription("Give the row a name.");
+  });
+
+  it("says by the button that nobody is chosen", async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Choose people" }));
+    expect(screen.getByRole("button", { name: "Add row" })).toHaveAccessibleDescription("Choose at least one person.");
   });
 
   it("holds Your requests back when nothing can say who asked for what", async () => {
     getRequestRowSources.mockResolvedValue({ ...CONNECTED, overseerr: "off" });
     renderPage("/rows/new?template=your-requests");
     expect(await screen.findByText(/Needs Overseerr or Jellyseerr/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add row" })).toBeDisabled();
+    const add = screen.getByRole("button", { name: "Add row" });
+    expect(add).toBeDisabled();
+    // The note above the button says why and links to Settings; the button does not repeat it.
+    expect(add).not.toHaveAccessibleDescription();
   });
 
   it.each(["connected", "unreachable"] as const)("adds Your requests while Overseerr is %s", async (overseerr) => {
