@@ -60,13 +60,8 @@ class Server(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     machine_id: Mapped[str] = mapped_column(String(64), unique=True)
-    name: Mapped[str] = mapped_column(String(255), default="")
     url: Mapped[str] = mapped_column(String(512))
-    token_enc: Mapped[str] = mapped_column(Text)  # Fernet-encrypted; never stored in the clear
-    version: Mapped[str] = mapped_column(String(64), default="")
     owner_account_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    plex_pass: Mapped[bool] = mapped_column(Boolean, default=False)
-    capabilities: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
 class User(Base):
@@ -684,6 +679,8 @@ class PickRow(Base):
         # The dashboard report's two heavy reads (`_avg_days_to_watch` covering, `_viewing_share` first pick).
         Index("ix_picks_user_title_dates", "user_id", "tmdb_id", "media_type", "created_at", "watched_at"),
         Index("ix_picks_user_created", "user_id", "created_at"),
+        # The dashboard looks a few titles up across everyone.
+        Index("ix_picks_title", "tmdb_id", "media_type"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -773,6 +770,8 @@ class RestrictionSnapshotRow(Base):
     taken_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     reason: Mapped[str] = mapped_column(String(32), default="initial")  # only "initial" is written
     filters_before: Mapped[dict] = mapped_column(JSON, default=dict)
+    #: Always `{}` and never read: it does not say the person's filters were cleared. The column stays so that
+    #: this table, the only copy of `filters_before`, is not altered for tidiness.
     filters_after: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
@@ -827,6 +826,8 @@ class RowDeliverySnapshot(Base):
     __tablename__ = "row_delivery_snapshots"
     __table_args__ = (
         Index("ix_row_delivery_identity_time", "user_slug", "collection_slug", "library_key", "delivered_at"),
+        # The current rows are `ended_at IS NULL`, among a table that is mostly ended ones.
+        Index("ix_row_delivery_current", "ended_at", "user_id"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

@@ -2,11 +2,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NavBody } from "@/components/layout/app-shell";
 import { MobileNavigation } from "@/components/layout/mobile-navigation";
 import type * as ApiModule from "@/lib/api";
+import { queryKeys } from "@/lib/queries";
 import type { AccountPrivacy, PrivacyStatus } from "@/lib/types";
 
 const getPrivacyStatus = vi.fn<typeof ApiModule.api.getPrivacyStatus>();
@@ -98,6 +99,8 @@ it("traps keyboard focus, closes on Escape or a link, and restores the trigger",
 });
 
 describe("the drawer carries the same navigation as the rail", () => {
+  beforeEach(() => getPrivacyStatus.mockReset());
+
   it("lists the eight sections in order, Privacy and Activity included", async () => {
     getPrivacyStatus.mockResolvedValue(privacy(["hiding"]));
     getSettings.mockResolvedValue({ "requests.enabled": true });
@@ -134,9 +137,11 @@ describe("the drawer carries the same navigation as the rail", () => {
   it("leaves Privacy unmarked when every account hides every row", async () => {
     getPrivacyStatus.mockResolvedValue(privacy(["hiding", "owner"]));
     getSettings.mockResolvedValue({ "requests.enabled": true });
-    const drawer = await openRealNav(freshClient());
+    const client = freshClient();
+    const drawer = await openRealNav(client);
 
-    await vi.waitFor(() => expect(getPrivacyStatus).toHaveBeenCalled());
+    // Only an answered query can mark Privacy, so wait for the answer before asserting no mark.
+    await vi.waitFor(() => expect(client.getQueryState(queryKeys.privacyStatus)?.status).toBe("success"));
     expect(within(drawer).getByRole("link", { name: "Privacy" })).toBeInTheDocument();
     expect(within(drawer).queryByRole("link", { name: /needs attention/ })).toBeNull();
   });

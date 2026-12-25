@@ -714,7 +714,6 @@ class TestSetupApi:
                         "plex_url": f"https://8-8-8-8.{'a' * 32}.plex.direct:32400",
                         "machine_id": "m1",
                         "server_name": "Home Server",
-                        "version": "1.43.3.10793",
                         "owner_account_id": OWNER_ID,
                     },
                 )
@@ -734,10 +733,7 @@ class TestSetupApi:
                 "plex.url": store.get("plex.url"),
                 "plex.token": store.get("plex.token"),
                 "url": server.url,
-                "token_enc": server.token_enc,
-                "version": server.version,
                 "owner_account_id": server.owner_account_id,
-                "plex_pass": server.plex_pass,
             }
 
     def test_relinking_a_server_stores_the_new_address_and_token(self, client: TestClient, answering_pms):
@@ -755,21 +751,17 @@ class TestSetupApi:
                     "plex_url": "http://pms-moved:32400",
                     "machine_id": "m1",
                     "server_name": "Home Server",
-                    "version": "1.43.3.10793",
                     "owner_account_id": OWNER_ID,
                 },
             ).json()
 
         assert body == {"linked": True, "server_name": "Home Server"}
         stored = self._stored_link(client)
-        assert client.app.state.secrets.decrypt(stored.pop("token_enc")) == "owner-token"
         assert stored == {
             "plex.url": "http://pms-moved:32400",
             "plex.token": "owner-token",
             "url": "http://pms-moved:32400",
-            "version": "1.43.3.10793",
             "owner_account_id": OWNER_ID,
-            "plex_pass": False,
         }
 
     def test_linking_refuses_a_cloud_metadata_address_before_storing_anything(self, client: TestClient):

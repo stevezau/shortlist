@@ -271,7 +271,8 @@ CATALOG: tuple[JobKind, ...] = (
             "playback sessions recorded for every account) older than six months, or the “Runs kept” limit "
             "if that is longer. Finished background jobs are cleared on the “Runs kept” limit, keeping the "
             "newest of each kind. Cached posters nothing has used lately are dropped too (30 days for text "
-            "posters, 400 for AI ones); images you uploaded are kept. Nothing on Plex changes."
+            "posters, 400 for AI ones); images you uploaded are kept. AI row themes people moved on from are "
+            "deleted too, keeping each person's last six. Nothing on Plex changes."
             "\n\nIt never deletes the figures on your dashboard or the record of which collection "
             "belongs to whom. It also trims the change log to the “Change log kept” limit in the same "
             "place. That limit is Forever by default, so nothing there is deleted until you choose one."
@@ -1703,6 +1704,7 @@ def _maintenance_prune(state, payload: dict) -> dict:
     from shortlist.server.services.poster_service import prune_generated
     from shortlist.server.services.report_cache import invalidate_report_cache
     from shortlist.server.services.run_persistence import prune_events, prune_expired_cache, prune_runs
+    from shortlist.server.services.theme_store import prune_rotated_themes
 
     with state.sessions() as session:
         store = SettingsStore(session)
@@ -1715,6 +1717,7 @@ def _maintenance_prune(state, payload: dict) -> dict:
         runs = prune_runs(session, months if 0 < months <= 24 else 0)
         events = prune_events(session, event_months if 0 < event_months <= 24 else 0)
         cached = prune_expired_cache(session)
+        themes = prune_rotated_themes(session)
         finished_jobs = prune_jobs(session, months if 0 < months <= 24 else 0)
         posters = prune_generated(session)
         # Fixed windows, not owner settings: these rows are working state (codes, tokens, unapplied plans).
@@ -1727,11 +1730,13 @@ def _maintenance_prune(state, payload: dict) -> dict:
         "runs": runs,
         "events": events,
         "cache_rows": cached,
+        "themes": themes,
         "jobs": finished_jobs,
         "posters": posters,
         "assistant": assistant,
         "detail": (
             f"Pruned {runs} run(s), {events} audit event(s), {cached} expired cache row(s), "
+            f"{themes} old AI theme(s), "
             f"{finished_jobs} finished job(s), {posters} unused cached poster(s) and "
             f"{sum(assistant.values())} assistant row(s)"
         ),
@@ -2105,7 +2110,7 @@ def _watching_account_transfer(state, payload: dict, job_id: int | None = None) 
     from shortlist.engine.history import ShareTokenWatchSource
     from shortlist.server.db.models import User
     from shortlist.server.services.user_profiles import user_profile
-    from shortlist.server.services.watching_account import transfer_watch_history
+    from shortlist.server.services.watching_account import PlexStoppedAnswering, transfer_watch_history
 
     to_user_id = int(payload["to_user_id"])
     ctx, dry_run = _job_context(state, payload, plex_only=True)
@@ -2159,6 +2164,14 @@ def _watching_account_transfer(state, payload: dict, job_id: int | None = None) 
         session.commit()
         out = report.as_dict()
 
+    if report.unanswered:
+        # Raised only now, so the audit row and the copied play events are kept. The retry plans from a
+        # fresh read of both accounts and writes only what is still missing.
+        raise PlexStoppedAnswering(
+            f"Plex did not answer for {report.unanswered:,} change(s). What was written stays, and the rest is "
+            "tried again. If it keeps failing, run the copy again once Plex is back."
+        )
+
     out["detail"] = _transfer_detail(report, dry_run)
     return out
 
@@ -2188,7 +2201,8 @@ def _watching_account_undo(state, payload: dict, job_id: int | None = None) -> d
     to replay: the snapshot is stamped `restored_at` on success and a second pass refuses rather than
     planning against a state it no longer describes.
     """
-    from shortlist.server.services.watching_account import undo_transfer
+    from shortlist.server.db.models import User
+    from shortlist.server.services.watching_account import TransferReport, undo_refusal, undo_transfer
 
     snapshot_id = int(payload["snapshot_id"])
     with state.sessions() as session:
@@ -2196,24 +2210,31 @@ def _watching_account_undo(state, payload: dict, job_id: int | None = None) -> d
         if snapshot is None:
             raise LookupError("No snapshot with that id. Nothing to restore.")
         user_id = snapshot.user_id
-        from shortlist.server.db.models import User
-
         user = session.get(User, user_id)
         account_id = user.plex_account_id if user else 0
+        # Before plex.tv is asked for the account's token: it cannot mint one for someone who left, and
+        # that error is retried although no retry can succeed.
+        refusal = undo_refusal(user)
 
-    ctx, dry_run = _job_context(state, payload, plex_only=True)
-    token = ctx.plextv.home_user_server_token(account_id)
+    if refusal:
+        dry_run = force_dry_run() or bool(payload.get("dry_run"))
+    else:
+        ctx, dry_run = _job_context(state, payload, plex_only=True)
+        token = ctx.plextv.home_user_server_token(account_id)
 
     with state.sessions() as session:
-        report = undo_transfer(
-            session,
-            sessions=state.sessions,
-            job_id=job_id,
-            snapshot_id=snapshot_id,
-            plex=ctx.plex,
-            target_token=token,
-            dry_run=dry_run,
-        )
+        if refusal:
+            report = TransferReport(dry_run=dry_run, errors=[refusal])
+        else:
+            report = undo_transfer(
+                session,
+                sessions=state.sessions,
+                job_id=job_id,
+                snapshot_id=snapshot_id,
+                plex=ctx.plex,
+                target_token=token,
+                dry_run=dry_run,
+            )
         add_audit(
             session,
             "watching_account.undo",

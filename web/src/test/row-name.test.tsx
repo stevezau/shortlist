@@ -22,6 +22,6 @@ describe("RowName", () => {
     const { container } = render(<RowName name="Because you watched {top_seed}" plain />);
     expect(container).toHaveTextContent("Because you watched each person’s top title");
     expect(screen.getByText("each person’s top title").tagName).toBe("EM");
-    expect(screen.queryByText("top seed")).toBeNull();
+    expect(screen.queryByText("latest watch")).toBeNull();
   });
 });

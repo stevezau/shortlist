@@ -470,7 +470,8 @@ def test_oauth_roles_enforce_real_bearer_authority_and_keep_existing_grants(
             "request",
             lambda request: (
                 writes.append(request)
-                if request.method in {"POST", "PATCH"} and "/assistant/grants" in request.url
+                if request.method in {"POST", "PATCH"}
+                and ("/assistant/grants" in request.url or request.url.endswith("/assistant/oauth/consent"))
                 else None
             ),
         )
@@ -489,15 +490,23 @@ def test_oauth_roles_enforce_real_bearer_authority_and_keep_existing_grants(
         page.wait_for_url(callback + "*")
         values = parse_qs(urlsplit(page.url).query)
         assert values["state"] == ["browser-consent-proof"]
-        saved = next(grant for grant in app.api("GET", "/assistant/grants").json() if grant["client_id"] == client_id)
+        granted = [g for g in app.api("GET", "/assistant/grants").json() if g["client_id"] == client_id]
+        assert len(granted) == 1
+        saved = granted[0]
+        # Consent is the page's only write: it names a saved connection, or asks the server for a new one.
+        assert [urlsplit(write.url).path for write in writes] == ["/assistant/oauth/consent"]
+        decision = writes[0].post_data_json
+        assert decision.pop("flow_id") and decision.pop("csrf_token")
         if original:
-            assert writes == []
+            assert decision == {"approved": True, "grant_id": original["id"]}
             _assert_preserved(saved, original)
         else:
-            assert len(writes) == 1
-            assert writes[0].post_data_json["access_role"] == role
-            assert set(writes[0].post_data_json["capabilities"]) == requested
-            assert not {"constraints", "paid_enabled", "max_provider_calls"} & writes[0].post_data_json.keys()
+            # A name and a role are all the page may choose; the server takes the scopes from the sign-in.
+            assert decision == {
+                "approved": True,
+                "grant_id": None,
+                "new_connection": {"name": "Browser consent", "access_role": role},
+            }
             assert saved["access_role"] == role
             assert set(saved["capabilities"]) == expected
             assert saved["provider_call_quota"] == {"lifetime_limit": 0, "reserved": 0, "remaining": 0}

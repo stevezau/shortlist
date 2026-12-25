@@ -100,7 +100,6 @@ def _refuse_a_stale_spa() -> None:
 
 
 OWNER_ACCOUNT_ID = 555000001
-PMS_VERSION = "1.43.3.10793"
 
 # seed_state() gives sarah/mike 8 watches each — below EngineConfig.min_history (10), which would
 # push every user down the cold-start path and never exercise seeds -> TMDB -> curator. Top both
@@ -592,12 +591,7 @@ def _complete_setup(fastapi_app: FastAPI, state: FakePlexState) -> None:
             Server(
                 machine_id=state.machine_id,
                 url=pms_url,
-                token_enc=fastapi_app.state.secrets.encrypt("owner-token"),
-                name="FakeServer",
-                version=PMS_VERSION,
                 owner_account_id=OWNER_ACCOUNT_ID,
-                plex_pass=True,
-                capabilities={},
             )
         )
         for user in state.users.values():

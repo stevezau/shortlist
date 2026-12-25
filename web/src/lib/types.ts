@@ -463,8 +463,8 @@ export type ProbeCheck = Schemas["ProbeCheckOut"];
 /** POST /api/setup/probe response. */
 export type ProbeResult = Schemas["ProbeResultOut"];
 
-/** POST /api/setup/link body. */
-export type LinkRequest = Schemas["LinkRequest"];
+/** POST /api/setup/link body. `Omit` because the committed schema may still list the two removed fields. */
+export type LinkRequest = Omit<Schemas["LinkRequest"], "version" | "plex_pass">;
 
 /** GET/PUT /api/setup/state — wizard progress, persisted per step change. */
 export type SetupState = Schemas["WizardState"];

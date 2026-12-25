@@ -440,6 +440,15 @@ export function useRemoveUser() {
   });
 }
 
+/** Switching people changes the list, and switching someone off takes their row away, which changes who may
+ *  be picked as a watching account. */
+function refetchAfterSwitching(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: queryKeys.users }),
+    queryClient.invalidateQueries({ queryKey: queryKeys.homeUsers }),
+  ]);
+}
+
 export function usePatchUser() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -462,8 +471,7 @@ export function usePatchUser() {
       if (context?.previous)
         queryClient.setQueryData(queryKeys.users, context.previous);
     },
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.users }),
+    onSettled: () => refetchAfterSwitching(queryClient),
   });
 }
 
@@ -486,8 +494,7 @@ export function useSetAllUsersEnabled() {
       if (context?.previous)
         queryClient.setQueryData(queryKeys.users, context.previous);
     },
-    onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.users }),
+    onSettled: () => refetchAfterSwitching(queryClient),
   });
 }
 

@@ -61,7 +61,8 @@ read time, exceptions and failures.
 
 **Watching account** lets you move your own watching to a separate Plex account. Shortlist previews
 what will be copied, asks you to confirm, and can undo the copy. Copying doesn't give the account a row:
-turn it on under **Users** afterwards.
+make sure it is switched on under **Users** afterwards. An account that already has a row of its own can't
+be picked.
 
 ## Leaving someone's Plex sharing alone
 

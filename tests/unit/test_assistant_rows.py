@@ -67,7 +67,7 @@ def row_change_service(tmp_path):
         with sessions() as session:
             session.add_all(
                 [
-                    Server(machine_id="rows", url="http://unused.invalid", token_enc="unused", owner_account_id=42),
+                    Server(machine_id="rows", url="http://unused.invalid", owner_account_id=42),
                     Collection(id=1, slug="seasonal", name="Seasonal", library_keys=["1"]),
                     Collection(id=2, slug="popular", name="Popular", library_keys=["1"]),
                 ]
@@ -219,7 +219,7 @@ def test_current_libraries_are_read_before_the_write_lock_is_taken(tmp_path, mon
         sessions = sessionmaker(engine, expire_on_commit=False)
         secrets = SecretBox(tmp_path)
         with sessions() as session:
-            session.add(Server(machine_id="lock", url="http://unused.invalid", token_enc="x", owner_account_id=42))
+            session.add(Server(machine_id="lock", url="http://unused.invalid", owner_account_id=42))
             row = Collection(slug="picks", name="Picks", media="movie", library_keys=["1"])
             session.add(row)
             store = SettingsStore(session, secrets)
