@@ -77,25 +77,27 @@ describe("ActivityFeed repeats", () => {
 describe("ActivityFeed older jobs", () => {
   beforeEach(() => getJobs.mockReset());
 
-  /** A server with 250 failed jobs (failures never fold), which refuses a page above 200. */
-  const server = (_kind: unknown, limit: number) =>
-    limit > 200
-      ? Promise.reject(new Error("limit must be at most 200"))
-      : Promise.resolve(Array.from({ length: limit }, (_, i) => job(250 - i, "backup.take", "failed")));
+  /** A server with 250 failed jobs (failures never fold), paged by the id below the last one shown. */
+  const server = (_kind: unknown, limit: number, _status?: string, _routine?: boolean, beforeId = 251) =>
+    Promise.resolve(
+      Array.from({ length: Math.min(limit, beforeId - 1) }, (_, i) => job(beforeId - 1 - i, "backup.take", "failed")),
+    );
 
-  it("stops offering older jobs at the most the server returns", async () => {
+  it("stops offering older jobs once the history ends", async () => {
     getJobs.mockImplementation(server);
     renderFeed();
     await userEvent.click(await screen.findByRole("button", { name: "Show older" }));
-
     await waitFor(() => expect(screen.getAllByText("Back up")).toHaveLength(200));
+    await userEvent.click(screen.getByRole("button", { name: "Show older" }));
+
+    await waitFor(() => expect(screen.getAllByText("Back up")).toHaveLength(250));
     expect(screen.queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("keeps the list on screen while the older jobs load", async () => {
-    getJobs.mockImplementation((kind: unknown, limit: number) =>
-      limit > 100 ? new Promise(() => undefined) : server(kind, limit),
+    getJobs.mockImplementation((...args: Parameters<typeof server>) =>
+      args[4] === undefined ? server(...args) : new Promise(() => undefined),
     );
     renderFeed();
     await userEvent.click(await screen.findByRole("button", { name: "Show older" }));

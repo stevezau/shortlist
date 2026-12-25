@@ -1086,7 +1086,9 @@ def requests_ctx(engine_config: EngineConfig, mock_plextv, mock_tmdb, mock_curat
     plex.build_library_index.return_value = {900: 999}
     plex.owned_collections.return_value = {}
     plex.find_owned_collections.return_value = [EXISTING_ROW, SIBLING_ROW]
-    plex.stored_label.side_effect = lambda collection, label, *, extra=None: label.replace("shortlist", "Shortlist", 1)
+    plex.stored_label.side_effect = lambda collection, label, *, extra=None, required=(): label.replace(
+        "shortlist", "Shortlist", 1
+    )
     plex.fetch_items.side_effect = lambda keys: ([fake_media_item(k, f"item{k}") for k in keys], [])
     history = MagicMock()
     history.fetch.return_value = [make_watched("Fargo", days_ago=i, rating_key=999) for i in range(1, 5)]

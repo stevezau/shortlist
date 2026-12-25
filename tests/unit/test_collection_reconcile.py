@@ -724,7 +724,7 @@ class TestReconcilePosterReset:
         reset: list[str] = []
 
         dry_run = rec._reconcile_poster_reset(
-            _state(app_sessions, plex), slug="movienight", build="shared", reset=reset
+            _state(app_sessions, plex), slug="movienight", build="shared", reset=reset, failed=[]
         )
 
         assert dry_run is False
@@ -742,7 +742,7 @@ class TestReconcilePosterReset:
         reset: list[str] = []
 
         dry_run = rec._reconcile_poster_reset(
-            _state(app_sessions, plex), slug="comedy", build="per_person", reset=reset
+            _state(app_sessions, plex), slug="comedy", build="per_person", reset=reset, failed=[]
         )
 
         assert dry_run is False
@@ -758,7 +758,9 @@ class TestReconcilePosterReset:
         plex = _plex(owned={"shortlist_mike": [_collection("Comedy" + row_marker(200))]})
         reset: list[str] = []
 
-        rec._reconcile_poster_reset(_state(app_sessions, plex), slug="comedy", build="per_person", reset=reset)
+        rec._reconcile_poster_reset(
+            _state(app_sessions, plex), slug="comedy", build="per_person", reset=reset, failed=[]
+        )
 
         assert reset == []
         plex.find_owned_collections.assert_not_called()
@@ -777,7 +779,7 @@ class TestReconcilePosterReset:
         reset: list[str] = []
 
         dry_run = rec._reconcile_poster_reset(
-            _state(app_sessions, plex, dry_run=True), slug="comedy", build=build, reset=reset
+            _state(app_sessions, plex, dry_run=True), slug="comedy", build=build, reset=reset, failed=[]
         )
 
         assert dry_run is True
@@ -1843,7 +1845,9 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
         plex, movies_c, _shows_c = self._plex()
         reset: list[str] = []
 
-        rec._reconcile_poster_reset(_state(app_sessions, plex), slug="friday", build="per_person", reset=reset)
+        rec._reconcile_poster_reset(
+            _state(app_sessions, plex), slug="friday", build="per_person", reset=reset, failed=[]
+        )
 
         assert movies_c in [c.args[0] for c in plex.reset_poster.call_args_list]
 
@@ -1888,7 +1892,9 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
         plex, movies_c, _shows_c = self._plex()
         reset: list[str] = []
 
-        rec._reconcile_poster_reset(_state(app_sessions, plex), slug="friday", build="per_person", reset=reset)
+        rec._reconcile_poster_reset(
+            _state(app_sessions, plex), slug="friday", build="per_person", reset=reset, failed=[]
+        )
 
         plex.reset_poster.assert_called_once_with(movies_c)
 

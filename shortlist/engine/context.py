@@ -91,8 +91,8 @@ class EngineContext:
     snapshots: SnapshotStore
     # Optional 'related titles' candidate source; None when no Trakt key is configured.
     trakt: TraktClient | None = None
-    # Optional external web-search backend for the llm_web source (Exa); None when no key is
-    # configured. Native provider web-search tools don't need it; a local Ollama model does.
+    # Optional external web-search backend for the llm_web source (Exa, SearXNG or Keenable); None when
+    # none is configured. Native provider web-search tools don't need it; a local Ollama model does.
     search: WebSearchProvider | None = None
     # One per run, shared by everyone: once the search backend stops answering, nobody else waits on it.
     search_breaker: Breaker = field(default_factory=Breaker)
@@ -241,8 +241,8 @@ class EngineContext:
     # (item count + last-updated). An unchanged library skips its full scan next run. NullCache (the
     # default) disables it — safe, since a stale/missing entry only ever means a re-scan.
     index_cache: Cache = field(default_factory=NullCache)
-    # Cross-run cache for per-title web-search (Exa) results, keyed (media, tmdb_id). A title many
-    # users watched is searched ONCE server-wide (Exa bills per search). NullCache disables it — safe,
+    # Cross-run cache for per-title web-search results, keyed (media, tmdb_id). A title many
+    # users watched is searched ONCE server-wide (a paid backend bills per search). NullCache disables it — safe,
     # since a miss just re-searches.
     web_search_cache: Cache = field(default_factory=NullCache)
     # (user_slug, row_slug, section_key) -> the `row_recipe` the stored picks were built under.

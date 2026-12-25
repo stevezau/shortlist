@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
@@ -129,6 +129,19 @@ DemandMap = dict[TitleKey, MissingTitle]
 # One demand map PER ROW, keyed by row slug, in run order. `min_demand` is a per-row floor, so a
 # single flat map would have a row set to "3 people" counting wanters from other rows entirely.
 RowDemand = dict[str, DemandMap]
+
+
+def wanted_count(row_demands: Iterable[DemandMap], handled: set[tuple[int, str]]) -> int:
+    """How many titles the owner is missing: distinct across rows, and net of the ones already handled.
+
+    DISTINCT, not a sum over rows: a title two rows want is one title the owner does not have. The live
+    progress line and `RequestReport.wanted` both come from here, so they cannot disagree.
+
+    Args:
+        row_demands: Each row's demand map.
+        handled: ``(tmdb_id, str(media_type))`` of titles already requested or turned down.
+    """
+    return len({key for demand in row_demands for key in demand if key not in handled})
 
 
 def collect_missing(pool: list[Candidate], library_index: dict[MediaType, dict[int, int]]) -> list[Candidate]:
@@ -542,7 +555,7 @@ def request_missing(
     budget = _lookup_budget(base_cfg.max_per_run)
     # Before any floor, deduplicated across rows and net of handled titles: it tells "nothing was
     # missing" apart from "plenty was missing and your floors rejected all of it".
-    report.wanted = len({key for row in rows for key in row.demand if key not in handled})
+    report.wanted = wanted_count((row.demand for row in rows), handled)
 
     # Before any gate: "only" mode drops at the base gate, so a row holding a copy with no language
     # would otherwise request a title another row knows is excluded.
