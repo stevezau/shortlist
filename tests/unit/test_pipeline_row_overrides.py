@@ -1512,7 +1512,7 @@ class TestAutoUserTag:
         # A slug with an underscore, because that is what a two-word Plex name produces. It reaches
         # the client verbatim; turning it into `guest-user` for the Arr's charset is the CLIENT's job
         # and is pinned separately (`test_arr.py::TestRadarrAddMovie::test_tags_are_sanitized_to_the_arr_charset`).
-        steve = make_profile("Guest", account_id=100, slug="guest_user")
+        guest = make_profile("Guest", account_id=100, slug="guest_user")
         mock_plextv.users = [plextv_user(100, "Guest")]
         ctx.tmdb.genre_ids_for.side_effect = lambda tid, mt: [18]
         ctx.tmdb.discover.side_effect = lambda mt, gids, **kw: [
@@ -1525,7 +1525,7 @@ class TestAutoUserTag:
             auto_min_demand=1,  # one person is enough, or nothing is SENT and there is no call to assert
         )
 
-        pipeline_mod.run(ctx, [steve])
+        pipeline_mod.run(ctx, [guest])
 
         assert radarr.tag_calls == [{"guest_user"}], "the wanting person's slug never reached Radarr"
 
