@@ -1394,7 +1394,7 @@ class TestSyncWatched:
 
         ctx = _watch_ctx(boom, fetch=lambda p, **k: [complete])
 
-        history = service.refresh_watched(ctx, profile)
+        history = service._watch.refresh_watched(ctx, profile)
 
         assert [i.title for i in history] == ["From the complete read"]
         assert profile.history_complete is False, (
@@ -1519,7 +1519,7 @@ class TestSyncWatched:
         )
 
         # First pass seeds the counts; the second is where a rise can be detected.
-        service.refresh_watched(ctx, profile)
+        service._watch.refresh_watched(ctx, profile)
         seen.clear()
 
         def risen(_p, section, media):
@@ -1535,7 +1535,7 @@ class TestSyncWatched:
             return WatchedRead(items=[item], covers_window=True)
 
         ctx.history_source.fetch_section = risen
-        service.refresh_watched(ctx, profile)
+        service._watch.refresh_watched(ctx, profile)
 
         assert seen == [("sarah", "7", {1})], (
             f"the repair was not wired per-section for shows only (movies must not be asked): {seen}"
@@ -1579,7 +1579,7 @@ class TestSyncWatched:
             config=SimpleNamespace(),
         )
 
-        history = service.refresh_watched(ctx, profile)
+        history = service._watch.refresh_watched(ctx, profile)
 
         assert [i.title for i in history] == ["Dune"]
         assert fallback_calls == [], "a 403 must not trigger the complete-read fallback"
@@ -1609,14 +1609,14 @@ class TestSyncWatched:
                 )
             ]
 
-        service.refresh_watched(self._two_library_ctx(["1", "2"], read_section), profile)
+        service._watch.refresh_watched(self._two_library_ctx(["1", "2"], read_section), profile)
         with seeded_sessions() as session:
             assert {row.title for row in session.query(WatchedTitle).all()} == {"Dune", "Heat"}
 
         # Library 2 deleted from the server: it is simply absent from sections() now. Swept on the
         # weekly pass only — the sweep believes one cached `/library/sections` answer, so it runs at
         # the cadence of the full read rather than every sync.
-        history = service.refresh_watched(self._two_library_ctx(["1"], read_section), profile, sweep_dead=True)
+        history = service._watch.refresh_watched(self._two_library_ctx(["1"], read_section), profile, sweep_dead=True)
 
         assert [item.title for item in history] == ["Dune"]
         with seeded_sessions() as session:
@@ -1643,11 +1643,11 @@ class TestSyncWatched:
                 )
             ]
 
-        service.refresh_watched(self._two_library_ctx(["1", "2"], read_section), profile)
+        service._watch.refresh_watched(self._two_library_ctx(["1", "2"], read_section), profile)
 
         # A blip: sections() briefly answers with one library on an ordinary sync. Every read
         # is complete (issue #108), so the sweep is gated on `sweep_dead`, which only the weekly pass sets.
-        service.refresh_watched(self._two_library_ctx(["1"], read_section), profile)
+        service._watch.refresh_watched(self._two_library_ctx(["1"], read_section), profile)
 
         with seeded_sessions() as session:
             assert {row.title for row in session.query(WatchedTitle).all()} == {"T1", "T2"}
@@ -1680,11 +1680,11 @@ class TestSyncWatched:
                 )
             ]
 
-        service.refresh_watched(self._two_library_ctx(["1", "2"], read_section), profile)
+        service._watch.refresh_watched(self._two_library_ctx(["1", "2"], read_section), profile)
         shared["2"] = False  # access revoked, but the library is still on the server
 
         # The weekly pass: both flags, or the sweep never runs and this passes for the wrong reason.
-        service.refresh_watched(self._two_library_ctx(["1", "2"], read_section), profile, sweep_dead=True)
+        service._watch.refresh_watched(self._two_library_ctx(["1", "2"], read_section), profile, sweep_dead=True)
 
         with seeded_sessions() as session:
             assert {row.title for row in session.query(WatchedTitle).all()} == {"T1", "T2"}
@@ -1742,7 +1742,7 @@ class TestSyncWatched:
             return real_sync_section(cache, *args, **kwargs)
 
         monkeypatch.setattr(WatchCache, "sync_section", sync_section)
-        history = service.refresh_watched(self._two_library_ctx(["1", "2"], read_section), profile)
+        history = service._watch.refresh_watched(self._two_library_ctx(["1", "2"], read_section), profile)
 
         assert blocked == [], f"library 1's writes still held the write lock during library 2's read: {blocked}"
         assert {item.title for item in history} == {"T1", "T2"}

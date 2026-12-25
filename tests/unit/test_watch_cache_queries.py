@@ -37,7 +37,7 @@ def test_an_unchanged_resync_does_not_query_or_update_per_title(seeded_sessions,
     cache = WatchCache()
 
     def run():
-        sync(cache, seeded_sessions, user_id, items, reconcile=True, on_server=on_server)
+        sync(cache, seeded_sessions, user_id, items, on_server=on_server)
 
     run()
     statements = _statements(seeded_sessions, run)

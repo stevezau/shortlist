@@ -368,9 +368,8 @@ class TestWatchedWindowCoverage:
                         MediaType.MOVIE,
                         lambda: mock_plex.watched_titles("1", MediaType.MOVIE, "TOK"),
                         now=now,
-                        # Deleting is asked for and both titles are on the server, so only the missing
+                        # Both titles are on the server, so only the missing
                         # proof of coverage can stop it.
-                        reconcile=True,
                         on_server=OnServer(frozenset({1, 2}), frozenset()),
                     )
                     session.commit()
@@ -391,7 +390,7 @@ class TestWatchedWindowCoverage:
                     "an unproven complete read wiped a title nobody un-watched"
                 )
                 assert session.query(WatchSyncState).one().last_full_at == stamped, (
-                    "an unproven complete read reset the clock on the reconcile it never did"
+                    "an unproven complete read reset the clock on a full read it never made"
                 )
 
     @respx.mock

@@ -113,7 +113,6 @@ class TestTransferredRowsSurviveTheSync:
             "1",
             MediaType.MOVIE,
             lambda: WatchedRead(items=[reported], covers_window=True),
-            reconcile=True,
             on_server=OnServer(frozenset({100}), frozenset()),
         )
         session.commit()
@@ -137,7 +136,6 @@ class TestTransferredRowsSurviveTheSync:
             "1",
             MediaType.MOVIE,
             lambda: WatchedRead(items=[], covers_window=True),
-            reconcile=True,
             on_server=OnServer(frozenset({100, 101, 102}), frozenset()),
         )
         session.commit()
@@ -160,7 +158,6 @@ class TestTransferredRowsSurviveTheSync:
             "1",
             MediaType.MOVIE,
             lambda: WatchedRead(items=[], covers_window=True),
-            reconcile=True,
             on_server=OnServer(frozenset({100}), frozenset()),
         )
         session.commit()
