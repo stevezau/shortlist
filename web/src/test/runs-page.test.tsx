@@ -1,15 +1,17 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import { RunsPage } from "@/pages/runs";
 
-const { getRuns, startRun, getJobs, getRunsSummary, getSchedule } = vi.hoisted(() => ({
+const { getRuns, startRun, cancelRun, listCollections, getJobs, getRunsSummary, getSchedule } = vi.hoisted(() => ({
   getRuns: vi.fn(),
+  cancelRun: vi.fn(),
+  listCollections: vi.fn(async (): Promise<unknown[]> => []),
   getSchedule: vi.fn(async () => ({ rows: [], jobs: [] })),
   startRun: vi.fn(),
   // The page also renders the background-jobs history; unmocked it would error and put a second
@@ -44,7 +46,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getJobs: () => getJobs(),
       getRunsSummary: () => getRunsSummary(),
       getSchedule: () => getSchedule(),
-      listCollections: () => Promise.resolve([]),
+      cancelRun: (id: number) => cancelRun(id),
+      listCollections: () => listCollections(),
     },
   };
 });
@@ -77,14 +80,26 @@ vi.stubGlobal("EventSource", FakeEventSource);
 const START_FAILURE =
   "Service temporarily unavailable — try again in a moment.";
 
-function renderPage() {
+function LocationProbe() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return (
+    <>
+      <p data-testid="path">{location.pathname}</p>
+      <button onClick={() => void navigate(-1)}>back</button>
+    </>
+  );
+}
+
+function renderPage(url = "/runs") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[url]}>
         <RunsPage />
+        <LocationProbe />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -317,5 +332,77 @@ describe("RunsPage — the headline above the table", () => {
 
     expect(await screen.findByText(/added/)).toBeInTheDocument();
     expect(screen.queryByText(/removed/)).toBeNull();
+  });
+});
+
+const RUNNING = {
+  id: 4,
+  trigger: "manual",
+  status: "running",
+  started_at: "2026-07-15T04:18:00Z",
+  began_at: "2026-07-15T04:18:00Z",
+  finished_at: null,
+  dry_run: false,
+  stats: { users_ok: 0, users_error: 0 },
+};
+
+describe("RunsPage — a run's row", () => {
+  beforeEach(() => {
+    getRuns.mockReset();
+    getRuns.mockResolvedValue([RUNNING]);
+    cancelRun.mockReset();
+    getRunsSummary.mockReset();
+    getRunsSummary.mockResolvedValue({ total: 1, ok: 0, error: 0, last_finished: null, last_status: null });
+  });
+
+  it("navigates once when the run number is clicked", async () => {
+    renderPage();
+    await userEvent.click(await screen.findByRole("link", { name: "#4" }));
+    expect(screen.getByTestId("path")).toHaveTextContent("/runs/4");
+
+    await userEvent.click(screen.getByRole("button", { name: "back" }));
+
+    expect(screen.getByTestId("path")).toHaveTextContent(/^\/runs$/);
+  });
+
+  it("stays put on a Ctrl-click, which opens the run in a new tab", async () => {
+    renderPage();
+    const user = userEvent.setup();
+    const link = await screen.findByRole("link", { name: "#4" });
+
+    await user.keyboard("{Control>}");
+    await user.click(link);
+    await user.keyboard("{/Control}");
+
+    expect(screen.getByTestId("path")).toHaveTextContent(/^\/runs$/);
+  });
+
+  it("still says Stopping for a run asked to stop before the page was loaded", async () => {
+    getRuns.mockResolvedValue([{ ...RUNNING, stats: { ...RUNNING.stats, cancel_requested: true } }]);
+    renderPage();
+
+    expect(await screen.findByRole("button", { name: /stopping/i })).toBeDisabled();
+  });
+
+  it("says why a Stop was refused, and reads the runs again", async () => {
+    cancelRun.mockRejectedValue(new ApiError(409, "This run isn't currently running."));
+    renderPage();
+    const stop = await screen.findByRole("button", { name: /stop run/i });
+    const reads = getRuns.mock.calls.length;
+
+    await userEvent.click(stop);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("This run isn't currently running.");
+    await waitFor(() => expect(getRuns.mock.calls.length).toBeGreaterThan(reads));
+    expect(screen.getByTestId("path")).toHaveTextContent(/^\/runs$/);
+  });
+
+  it("names the filtered row without its template braces", async () => {
+    listCollections.mockResolvedValueOnce([{ slug: "picked", name: "{library_name} Picked for You" }]);
+    renderPage("/runs?row=picked");
+
+    const badge = (await screen.findByText("Showing runs that built")).parentElement!;
+    await waitFor(() => expect(badge).toHaveTextContent("Picked for You"));
+    expect(badge.textContent).not.toMatch(/[{}]/);
   });
 });
