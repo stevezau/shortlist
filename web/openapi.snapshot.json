@@ -684,6 +684,11 @@
         "properties": {
           "media_type": {
             "default": "",
+            "enum": [
+              "",
+              "movie",
+              "show"
+            ],
             "title": "Media Type",
             "type": "string"
           },
@@ -1285,8 +1290,8 @@
           "max_year": {
             "anyOf": [
               {
-                "maximum": 2100.0,
-                "minimum": 1870.0,
+                "maximum": 2200.0,
+                "minimum": 1850.0,
                 "type": "integer"
               },
               {
@@ -1328,8 +1333,8 @@
           "min_year": {
             "anyOf": [
               {
-                "maximum": 2100.0,
-                "minimum": 1870.0,
+                "maximum": 2200.0,
+                "minimum": 1850.0,
                 "type": "integer"
               },
               {
@@ -10605,6 +10610,13 @@
       "SettingsUpdate": {
         "additionalProperties": false,
         "properties": {
+          "resets": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Resets",
+            "type": "array"
+          },
           "values": {
             "additionalProperties": true,
             "title": "Values",
@@ -11199,11 +11211,16 @@
           "slug": {
             "title": "Slug",
             "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
           }
         },
         "required": [
           "slug",
           "display_name",
+          "username",
           "enabled"
         ],
         "title": "SupportSuggestedPersonOut",
@@ -13869,42 +13886,9 @@
         "additionalProperties": true,
         "description": "One recent watch, from the same source recommendations are built from.",
         "properties": {
-          "episode": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Episode"
-          },
-          "episode_title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Episode Title"
-          },
           "media_type": {
             "title": "Media Type",
             "type": "string"
-          },
-          "season": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Season"
           },
           "title": {
             "title": "Title",
@@ -13942,10 +13926,7 @@
           "tmdb_id",
           "media_type",
           "watched_at",
-          "year",
-          "season",
-          "episode",
-          "episode_title"
+          "year"
         ],
         "title": "WatchItemOut",
         "type": "object"
@@ -16911,7 +16892,7 @@
     },
     "/api/requests/send": {
       "post": {
-        "description": "Ask Sonarr or Radarr for the chosen pending titles.\n\nA dry run previews the outcomes without asking and leaves every row pending. A real send marks a row\nsent only when the app accepted it. Known skips leave the row available to try again. Uncertain outcomes\nkeep a claim on the row until the owner checks the destination and releases it.",
+        "description": "Ask Sonarr or Radarr for the chosen pending titles.\n\nA dry run previews the outcomes without asking and leaves every row pending. A real send marks a row\nsent only when the app accepted it. Known skips leave the row available to try again. Uncertain outcomes\nkeep a claim on the row until the owner checks the destination and releases it.\n\nSafe mode (``SHORTLIST_DRY_RUN``) makes every send a dry run, and ``sent`` is then 0.",
         "operationId": "send_requests_api_requests_send_post",
         "requestBody": {
           "content": {
@@ -18443,7 +18424,7 @@
     },
     "/api/support/config": {
       "get": {
-        "description": "Where each setting's value came from: an environment variable or the database.\n\nEnvironment variables seed the database on first boot and are ignored afterwards. Secret values are\nnever shown, only whether one is set.",
+        "description": "Where each setting an environment variable can fill on first start came from: the variable or the database.\n\nEnvironment variables seed the database on first boot and are ignored afterwards. Secret values are\nnever shown, only whether one is set.",
         "operationId": "config_api_support_config_get",
         "responses": {
           "200": {
@@ -18607,7 +18588,7 @@
     },
     "/api/support/funnel": {
       "get": {
-        "description": "Counts at each stage from the TMDB pool to the delivered row, showing why a row is short.",
+        "description": "Counts at each stage from the recorded suggestions to the delivered row, showing why a row is short.",
         "operationId": "funnel_api_support_funnel_get",
         "parameters": [
           {
@@ -18699,7 +18680,7 @@
     },
     "/api/support/libraries": {
       "get": {
-        "description": "Every library with its key, type and TMDB id coverage.",
+        "description": "Every library with its key, type and number of titles.",
         "operationId": "libraries_api_support_libraries_get",
         "responses": {
           "200": {
@@ -18721,7 +18702,7 @@
     },
     "/api/support/missing": {
       "get": {
-        "description": "Why a title never appeared.\n\nWalks the last run's trace for this person and reports the first stage that rejected the title: it was\nnever pooled, the library does not hold it, it counted as already watched, a genre filter dropped it, or\nit lost the ranking cut.",
+        "description": "Why a title is not in someone's rows.\n\nLooks at what is in their rows now, what was there before, and what became of it among the titles their\nlast run recorded: not in the library, already watched, a genre filter, or the ranking cut.",
         "operationId": "why_missing_api_support_missing_get",
         "parameters": [
           {
@@ -19126,7 +19107,7 @@
     },
     "/api/support/surfaces": {
       "get": {
-        "description": "Where every Shortlist row is showing on the server, compared with where it should be.\n\nTwo things are checked. An invariant: a per-person row that is not the owner's must never be on the\nowner's Home screen, and a violation is a bug. A consequence: the Recommended shelf is one flag per\ncollection and the owner has no share filter, so a row set to show on other people's library shelves\nalso appears on the owner's. That is reported as an explanation, and the fix is a settings change.",
+        "description": "Where every Shortlist row is showing on the server, compared with where it should be.\n\nTwo things are checked. An invariant: a per-person row that is not the owner's must never be on the\nowner's Home screen, and a violation is a bug. A consequence: the Recommended shelf is one flag per\ncollection and the owner has no share filter, so a row set to show on other people's Recommended shelves\nalso appears on the owner's. That is reported as an explanation, and the fix is a settings change.",
         "operationId": "surfaces_api_support_surfaces_get",
         "responses": {
           "200": {
@@ -20273,7 +20254,7 @@
     },
     "/api/users/{user_id}": {
       "delete": {
-        "description": "Archive someone Plex no longer has: drop their picks and run history and hide them from the list.\n\nThe person's record stays, because it anchors their saved share filter snapshot, which uninstall\nrestores from. Refused with 409 for anyone still on the share. Their share-filter excludes are not\ntouched here; once their collection is gone, the next privacy pass prunes the dead label.",
+        "description": "Archive someone Plex no longer has: erase their watching and run history and hide them from the list.\n\nThe person's record stays, because it anchors their saved share filter snapshot, which uninstall\nrestores from. Refused with 409 for anyone still on the share. Their share-filter excludes are not\ntouched here; once their collection is gone, the next privacy pass prunes the dead label.",
         "operationId": "remove_departed_user_api_users__user_id__delete",
         "parameters": [
           {
@@ -20419,7 +20400,7 @@
     },
     "/api/users/{user_id}/blocked-seeds/{tmdb_id}": {
       "delete": {
-        "description": "Unblock a title so it can be used as a seed again.",
+        "description": "Unblock a title so it can be used as a seed again.\n\nA movie and a show can share a TMDB number. ``media_type`` unblocks only that one; omitted, both.",
         "operationId": "unblock_seed_api_users__user_id__blocked_seeds__tmdb_id__delete",
         "parameters": [
           {
@@ -20438,6 +20419,22 @@
             "schema": {
               "title": "Tmdb Id",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "media_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/MediaType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Media Type"
             }
           }
         ],
