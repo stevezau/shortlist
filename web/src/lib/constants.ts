@@ -13,6 +13,17 @@ export const ROW_SIZE_MAX = 40;
 export const ROW_SIZE_DEFAULT = 15;
 
 /**
+ * What the row editor seeds a row's own counts with before settings load. MUST equal
+ * `recommendations.recent_count` and `recommendations.max_seeds` in settings_store.py, pinned by
+ * test_web_constant_parity_row_seeds.py.
+ */
+export const RECENT_COUNT_DEFAULT = 10;
+export const MAX_SEEDS_DEFAULT = 30;
+
+/** A saved secret always reads back as these dots, never the real value. */
+export const REDACTED = "•••••";
+
+/**
  * The seeded "Picked for You" row. Its name and size come from the global Settings, so the UI must
  * neither offer nor advertise per-row versions of those two on it. Its sources, libraries and
  * audience ARE its own, like any other row.

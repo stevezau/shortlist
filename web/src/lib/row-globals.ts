@@ -1,6 +1,8 @@
 import { asColdStart, COLD_START_LABELS } from "@/lib/cold-start";
 import {
   IDLE_HOLD_DAYS_DEFAULT,
+  MAX_SEEDS_DEFAULT,
+  RECENT_COUNT_DEFAULT,
   REFRESH_DAYS_DEFAULT,
   RECENCY_DEFAULT,
   WATCHED_PCT_DEFAULT,
@@ -17,11 +19,6 @@ import {
 } from "@/lib/sonarr-monitor";
 import { mixName } from "@/lib/history-mix";
 import type { Settings } from "@/lib/types";
-
-/** Mirrors the server's `recommendations.*` defaults (shortlist/server/settings_store.py) — used
- *  only as the seed when settings haven't loaded, never to display a value as if it were real. */
-const RECENT_COUNT_DEFAULT = 10;
-const MAX_SEEDS_DEFAULT = 30;
 
 /**
  * The globals a row can inherit, resolved and formatted for reading.
@@ -258,7 +255,8 @@ export function requestLanguageGlobal(
   const names = codes.map(languageName).join(", ") || "no languages";
   if (mode === "only") return `only ${names}`;
 
-  const minRating = num(settings, "requests.min_rating") ?? 7;
+  const minRating = num(settings, "requests.min_rating");
+  if (minRating === null) return null;
   const explicit = num(settings, "requests.min_rating_other");
   return `prefer ${names}, others need ${otherLanguageBar(minRating, explicit)}`;
 }
