@@ -31,6 +31,7 @@ All notable changes to this project are documented here. This project follows
 - Run pages, run lists, the Rows page and the dashboard load faster on large histories.
 - Screen reader and keyboard use is better across rows, runs, settings and the people lists.
 - Wording, counts, durations, tabs and copy buttons now read the same on every screen.
+- The Sent tab names the app a title was actually sent to. Titles with no recorded send, such as ones sent by 1.10.0 or earlier, show **Sent** with no **Open in** link.
 
 ### Fixed
 
