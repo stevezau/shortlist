@@ -185,7 +185,7 @@ describe("WatchingAccountPage", () => {
   it("scrolls the transfer step into view when it appears", async () => {
     // It mounts below the fold, so without this "Set it up" reads as having done nothing.
     const scrollIntoView = vi.fn();
-    window.HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
     renderPage();
 
     await userEvent.click(
