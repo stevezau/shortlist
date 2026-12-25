@@ -15,7 +15,6 @@ import asyncio
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
-from loguru import logger
 from sqlalchemy import or_
 
 from shortlist.engine.clients.http_retry import redact
@@ -230,7 +229,6 @@ async def transfer(body: TransferIn, request: Request) -> dict | JSONResponse:
             "from_user_id": source_id,
             "dry_run": force_dry_run() or body.dry_run,
         },
-        "watch-state replication",
     )
 
 
@@ -251,11 +249,10 @@ async def undo(body: UndoIn, request: Request) -> dict | JSONResponse:
         state,
         "watching_account.undo",
         {"snapshot_id": body.snapshot_id, "dry_run": force_dry_run() or body.dry_run},
-        "watch-state undo",
     )
 
 
-async def _via_job(state, kind: str, payload: dict, label: str) -> dict | JSONResponse:
+async def _via_job(state, kind: str, payload: dict) -> dict | JSONResponse:
     """Queue the work, drain it now, and return the job's report.
 
     The queue is the SAFETY NET, not a delay — the same pattern `POST /api/system/jobs` uses. It
@@ -271,31 +268,21 @@ async def _via_job(state, kind: str, payload: dict, label: str) -> dict | JSONRe
     Errors surface as the job's `error`, which is already redacted (rule 9) — a plex.tv failure can
     carry a tokened URL, and this is the response body.
     """
-    from shortlist.server.db.models import Job
-    from shortlist.server.services.jobs import enqueue, run_pending
+    from shortlist.server.services.jobs import run_now
 
-    job_id = enqueue(state.sessions, kind, payload)
-    try:
-        await run_pending(state)
-    except Exception as e:  # a drain failure is still a job row; report it, do not 500 blindly
-        logger.warning("{} drain failed ({})", label, type(e).__name__)
-
-    with state.sessions() as session:
-        job = session.get(Job, job_id)
-        if job is None:  # pragma: no cover — the row was committed a moment ago
-            raise HTTPException(status_code=500, detail="the job vanished before it could be read")
-        # An attempt that RAISED leaves the job queued for retry, not `failed` — `failed` means the
-        # attempts are exhausted. Both must surface the error: reporting a mid-retry failure as
-        # "queued, it'll finish" told the caller nothing was wrong while the cause sat in `job.error`.
-        if job.error:
-            raise HTTPException(status_code=502, detail=redact(job.error))
-        if job.status != "done":
-            # Genuinely just waiting — queued behind a run holding the Plex lock. The work is
-            # committed and the worker will finish it; the caller simply has no report yet.
-            if payload["dry_run"]:
-                raise HTTPException(status_code=503, detail="Plex is busy. Try again in a few minutes.")
-            return JSONResponse(
-                status_code=503,
-                content={"detail": "Plex is busy. The change is queued and will finish on its own.", "queued": True},
-            )
-        return {**TransferReport().as_dict(), **(job.result or {})}
+    job = await run_now(state, kind, payload)
+    # An attempt that RAISED leaves the job queued for retry, not `failed` — `failed` means the
+    # attempts are exhausted. Both must surface the error: reporting a mid-retry failure as
+    # "queued, it'll finish" told the caller nothing was wrong while the cause sat in `job.error`.
+    if job.error:
+        raise HTTPException(status_code=502, detail=redact(job.error))
+    if job.status != "done":
+        # Genuinely just waiting — queued behind a run holding the Plex lock. The work is
+        # committed and the worker will finish it; the caller simply has no report yet.
+        if payload["dry_run"]:
+            raise HTTPException(status_code=503, detail="Plex is busy. Try again in a few minutes.")
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Plex is busy. The change is queued and will finish on its own.", "queued": True},
+        )
+    return {**TransferReport().as_dict(), **job.result}

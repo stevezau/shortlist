@@ -21,7 +21,7 @@ import pytest
 from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import EngineConfig, RowSpec, RunReport, ShelfRecord
 from shortlist.server.db.models import Event, Job
-from shortlist.server.services import jobs
+from shortlist.server.services import jobs, run_persistence
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.settings_store import SettingsStore
 from tests.plex_doubles import placement
@@ -1718,7 +1718,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
 
         state.run_service.build_context = build
         written: list = []
-        monkeypatch.setattr(jobs, "write_audit", lambda st, scope, level, **kw: written.append((scope, kw)))
+        monkeypatch.setattr(run_persistence, "add_audit", lambda s, scope, level, **kw: written.append((scope, kw)))
 
         jobs._HANDLERS["sync.check"](state, {"confirmed": True})
 
@@ -1734,7 +1734,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         """
         self._converge_spy(monkeypatch)
         audits: list[tuple] = []
-        monkeypatch.setattr(jobs, "write_audit", lambda st, scope, level, **f: audits.append((scope, level, f)))
+        monkeypatch.setattr(run_persistence, "add_audit", lambda s, scope, level, **f: audits.append((scope, level, f)))
         state = self._state(sections=[MagicMock(type="movie", key="1", title="Movies")])
 
         jobs._HANDLERS["sync.check"](state, {"confirmed": True})
@@ -1748,7 +1748,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         """A shelf we asked for and did not get has to reach the operator, not just the log."""
         self._converge_spy(monkeypatch)
         audits: list[tuple] = []
-        monkeypatch.setattr(jobs, "write_audit", lambda st, scope, level, **f: audits.append((scope, level, f)))
+        monkeypatch.setattr(run_persistence, "add_audit", lambda s, scope, level, **f: audits.append((scope, level, f)))
         state = self._state(sections=[MagicMock(type="movie", key="1", title="Movies")])
 
         original = state.run_service.build_context
@@ -1776,7 +1776,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         """
         self._converge_spy(monkeypatch)
         audits: list[tuple] = []
-        monkeypatch.setattr(jobs, "write_audit", lambda st, scope, level, **f: audits.append((scope, level, f)))
+        monkeypatch.setattr(run_persistence, "add_audit", lambda s, scope, level, **f: audits.append((scope, level, f)))
         state = self._state(sections=[MagicMock(type="movie", key="1", title="Movies")])
         original = state.run_service.build_context
 
@@ -1809,7 +1809,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
 
     def test_a_dry_run_never_files_an_unplaceable_row_as_a_warning(self, monkeypatch):
         """A dry run asked Plex for nothing, so it is a preview either way — the rule
-        `run_persistence._emit_hub_ordering_events` already states for `verified`.
+        `run_persistence.audit_hub_orderings` already states for `verified`.
 
         Driven through `_audit_hub_orderings` directly: `sync.check` without `confirmed` previews
         DELETES but still writes, so it is not a dry run and cannot exercise this branch.
@@ -1817,7 +1817,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         from types import SimpleNamespace
 
         audits: list[tuple] = []
-        monkeypatch.setattr(jobs, "write_audit", lambda st, scope, level, **f: audits.append((scope, level, f)))
+        monkeypatch.setattr(run_persistence, "add_audit", lambda s, scope, level, **f: audits.append((scope, level, f)))
         report = SimpleNamespace(
             hub_orderings=[
                 ShelfRecord("Movies", 0, placed=False, reason="anchor not found"),
@@ -1825,9 +1825,14 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
             ]
         )
 
-        jobs._audit_hub_orderings(None, report, dry_run=True)
+        jobs._audit_hub_orderings(SimpleNamespace(sessions=MagicMock()), report, dry_run=True, job="sync.check")
 
         assert [(a[0], a[1]) for a in audits] == [("shelf.unplaced", "info"), ("shelf.order", "info")]
+
+    def test_a_row_with_nothing_built_yet_is_not_reported_as_a_failed_placement(self):
+        report = SimpleNamespace(hub_orderings=[ShelfRecord("TV", 0, placed=False, nothing_built=True)] * 2)
+
+        assert jobs._shelf_detail(report, False) == "; no row built yet to place in TV"
 
     def test_the_unattended_nightly_pass_still_has_no_delete_authority(self, monkeypatch):
         """The scheduled pass sends neither flag. It must demote and report, never destroy — upgrading

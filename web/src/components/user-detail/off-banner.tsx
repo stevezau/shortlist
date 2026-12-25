@@ -1,7 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useAccountExposure } from "@/components/user-detail/use-account-exposure";
-import { rowsNotTheirs } from "@/lib/privacy-attention";
 import type { User } from "@/lib/types";
 import { personName } from "@/lib/user-names";
 import { profileName } from "@/lib/user-profile";
@@ -17,7 +16,7 @@ export const PLEX_USERS_URL = "https://app.plex.tv/desktop/#!/settings/users";
  * is a larger number for the same account. A restriction profile gets the two-step Plex fix.
  */
 export function OffBanner({ user }: { user: User }) {
-  const { live, exposed, lastRun, isPending } = useAccountExposure(user);
+  const { live, exposed, sentence, lastRun, isPending } = useAccountExposure(user);
   const name = personName(user);
   const profile = profileBlocksRows(user) ? profileName(user) : "";
 
@@ -28,9 +27,7 @@ export function OffBanner({ user }: { user: User }) {
       </div>
       {live && exposed > 0 && (
         <div className="border-t bg-warning/10 px-6 py-3 text-sm text-warning">
-          <span className="font-medium">
-            {name} {rowsNotTheirs(exposed)}.
-          </span>
+          <span className="font-medium">{sentence}.</span>
           {profile && " Plex rejects share filters for accounts with a Restriction Profile."}{" "}
           Turning {name} off in Shortlist does not fix this.
         </div>

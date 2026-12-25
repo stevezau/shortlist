@@ -1,7 +1,6 @@
 import { Card } from "@/components/ui/card";
 import { LastRunExposure, ProfileFixSteps } from "@/components/user-detail/off-banner";
 import { useAccountExposure } from "@/components/user-detail/use-account-exposure";
-import { rowsNotTheirs } from "@/lib/privacy-attention";
 import type { User } from "@/lib/types";
 import { personName } from "@/lib/user-names";
 import { profileName } from "@/lib/user-profile";
@@ -13,7 +12,7 @@ import { profileName } from "@/lib/user-profile";
  * the last run, found rows showing.
  */
 export function ProfileExposureBanner({ user }: { user: User }) {
-  const { live, exposed, lastRun, isPending } = useAccountExposure(user);
+  const { live, exposed, sentence, lastRun, isPending } = useAccountExposure(user);
   const profile = user.restriction_profile ? profileName(user) : "";
   if (!profile) return null;
 
@@ -25,11 +24,7 @@ export function ProfileExposureBanner({ user }: { user: User }) {
     <Card data-testid="profile-exposure-banner" className="overflow-hidden p-0">
       <div className="bg-warning/10 px-6 py-3 text-sm text-warning">
         {live ? (
-          <>
-            <span className="font-medium">
-              {name} {rowsNotTheirs(exposed)}.
-            </span>
-          </>
+          <span className="font-medium">{sentence}.</span>
         ) : (
           <LastRunExposure name={name} lastRun={lastRun} />
         )}{" "}

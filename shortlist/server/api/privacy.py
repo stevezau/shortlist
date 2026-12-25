@@ -93,6 +93,9 @@ class EnforcementOut(PassthroughModel):
     unhideable_measured: bool
     unhideable_run_id: int | None
     unhideable_measured_at: str | None
+    #: The profiled accounts that same run could NOT look through, by username. Null when no run has measured
+    #: or the run did not record them, which the UI reads as "nobody checked".
+    unchecked: list[str] | None
 
 
 class PrivacyStatusOut(PassthroughModel):
@@ -307,6 +310,7 @@ def _enforcement(session) -> dict:
         "unhideable_measured": unhideable_run is not None,
         "unhideable_run_id": unhideable_run.id if unhideable_run else None,
         "unhideable_measured_at": iso_utc(unhideable_run.finished_at) if unhideable_run else None,
+        "unchecked": (unhideable_run.stats or {}).get("privacy_unchecked") if unhideable_run else None,
     }
     if run is None:
         return {

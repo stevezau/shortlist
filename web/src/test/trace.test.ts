@@ -671,11 +671,11 @@ describe("requestNote — what became of a wanted-but-missing title", () => {
     expect(
       requestNote({
         status: "pending",
-        detail: "rating below auto_min_rating (7.5)",
+        detail: "rated below 7.5, your minimum for automatic sending",
         excluded: false,
         arr_slug: null,
       }),
-    ).toBe("waiting for approval: rating below auto_min_rating (7.5)");
+    ).toBe("waiting for approval: rated below 7.5, your minimum for automatic sending");
   });
 
   it("falls back gracefully when an older run recorded no reason", () => {

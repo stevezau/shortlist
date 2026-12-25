@@ -56,8 +56,8 @@ function storedEvents(settings: Settings): string[] {
  * Where the messages go — the address and an optional auth header — is the Webhook card in
  * Connections, with every other service Shortlist talks to, where it gets Test and Remove like they do.
  *
- * The owner picks the events. The server's default is a failed run and a privacy exposure — the two
- * nobody can see before their next login — so a section nobody touches stays quiet. No message names a
+ * The owner picks the events. The server's default is a run that failed for someone or everyone and a
+ * privacy exposure — what nobody can see before their next login — so a section nobody touches stays quiet. No message names a
  * person: the server keeps names in the app.
  */
 export function useWebhookAlerts(settings: Settings) {

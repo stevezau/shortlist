@@ -223,6 +223,15 @@ describe("ExploreSection", () => {
     expect(within(card).getByText("Shortlist won’t pick these again soon.")).toBeInTheDocument();
   });
 
+  it("marks someone who muted the row and offers no new theme for them", async () => {
+    api.getThemeRotation.mockResolvedValue(rotation({ muted: true, next: null }));
+    renderSection(savedRow(), { ...blankInput(), theme_mode: "explore" });
+
+    expect(await screen.findByText("Muted")).toBeInTheDocument();
+    expect(screen.getByText("They muted this row, so it isn’t built for them.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pick another" })).toBeDisabled();
+  });
+
   it("asks the AI for another theme", async () => {
     api.getThemeRotation.mockResolvedValue(rotation());
     api.regenerateUpNext.mockResolvedValue(ref(4, "New"));
@@ -238,6 +247,7 @@ describe("ExploreSection", () => {
     renderSection(savedRow({ ai_paused: true }), { ...blankInput(), theme_mode: "explore" });
 
     expect(await screen.findByRole("button", { name: "Pick another" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Change it" })).toBeDisabled();
     expect(screen.getAllByText(/AI is paused for this row/).length).toBeGreaterThan(0);
   });
 

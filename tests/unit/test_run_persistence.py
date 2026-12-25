@@ -112,10 +112,10 @@ def _persist(sessions, report: RunReport, *, scope: str | None = None) -> tuple[
 
 
 class TestTheShelfEventsANightlyRunEmits:
-    """`_emit_hub_ordering_events` — the RUN path, which `jobs._audit_hub_orderings` mirrors for the
+    """`audit_hub_orderings` for a persisted RUN; `jobs._audit_hub_orderings` calls it without one for the
     on-demand handlers.
 
-    Tested separately from the jobs path because they are separate emitters with separate scope
+    Tested separately from the jobs path because the two write under separate scope
     names, and `docs/guides.md` tells owners to read THIS one back after a nightly run
     (`/api/events/log?scope=run.hub_unplaced` — the change log has no screen yet). The jobs-path
     tests in `test_jobs.py` cannot see a regression here.
@@ -129,9 +129,9 @@ class TestTheShelfEventsANightlyRunEmits:
         from shortlist.server.services import run_persistence as rp
 
         seen: list[tuple] = []
-        report = SimpleNamespace(hub_orderings=entries, dry_run=dry_run)
+        report = SimpleNamespace(hub_orderings=entries)
         with patch.object(rp, "add_audit", lambda session, scope, level, **f: seen.append((scope, level, f))):
-            rp._emit_hub_ordering_events(None, 7, report)
+            rp.audit_hub_orderings(None, report, dry_run=dry_run, run_id=7)
         return seen
 
     def test_a_placement_that_could_not_be_applied_gets_its_own_scope_and_no_verified(self):
@@ -144,6 +144,12 @@ class TestTheShelfEventsANightlyRunEmits:
         fields = seen[0][2]
         assert fields["reason"] == "anchor not found" and fields["verified"] is None
         assert fields["library"] == "Movies" and fields["run_id"] == 7
+
+    def test_a_row_with_nothing_built_in_a_library_is_recorded_without_a_warning(self):
+        seen = self._emit([ShelfRecord("TV", 0, placed=False, nothing_built=True)])
+
+        assert [(a[0], a[1]) for a in seen] == [("run.hub_unplaced", "info")]
+        assert seen[0][2]["nothing_built"] is True
 
     def test_a_move_still_uses_the_ordinary_scope(self):
         seen = self._emit([ShelfRecord("Movies", 1, moved=["Picked for You"], verified=True)])

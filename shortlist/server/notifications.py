@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
@@ -215,6 +216,23 @@ def run_failed_alert(run: Run) -> dict:
         "action_label": "See the run",
         "dismissable": True,  # id is per-run, so a NEW failed run re-surfaces
     }
+
+
+def run_outcome(status: str, stats: dict | None) -> Literal["ok", "partial", "failed"]:
+    """What a finished run amounted to, for the bell and the webhook alike.
+
+    A run is stored as `error` when anybody failed, so the status alone cannot tell "one person failed" from
+    "the run failed". It failed outright when it recorded an error of its own, or when nobody succeeded.
+
+    Args:
+        status: The run's finished status, `ok` or `error`.
+        stats: `Run.stats`.
+    """
+    stats = stats or {}
+    failed_people = stats.get("users_error")
+    if status == "error" and (stats.get("error") or not stats.get("users_ok") or not failed_people):
+        return "failed"
+    return "partial" if failed_people else "ok"
 
 
 def run_partial_alert(run: Run) -> dict:
@@ -505,12 +523,13 @@ def _last_run_problem(session: Session) -> dict | None:
     problem = unresolved_run_problem(session)
     if problem is None:
         return None
-    alert = run_failed_alert(problem) if problem.status == "error" else run_partial_alert(problem)
+    failed = run_outcome(problem.status, problem.stats) == "failed"
+    alert = run_failed_alert(problem) if failed else run_partial_alert(problem)
     later = session.query(Run.id).filter(Run.id > problem.id, Run.dry_run.is_(False), Run.status == "ok").first()
     if later is None:
         return alert
     # Runs since then did not cover the same people and rows, so this one is no longer "the last run".
-    if problem.status == "error":
+    if failed:
         alert["title"] = "A run failed"
         alert["body"] = "It ended in an error, and no run since has rebuilt everything it covered."
     else:
@@ -642,7 +661,7 @@ def _error_in_words(session: Session, event: Event) -> str | None:
     if event.scope == "theme.topped_up":
         return f"Adding titles to a theme failed{where}."
     person = session.get(User, message.get("user_id") or 0)
-    who = f" ({person.nickname or person.username})" if person else ""
+    who = f" ({person.display_name})" if person else ""
     return f"A theme change failed{where}{who}."
 
 

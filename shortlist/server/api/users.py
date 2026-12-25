@@ -750,31 +750,21 @@ async def sync_users(request: Request) -> dict:
     # sync.users is a writer despite its name. The job runner's _claimable refuses to start a writer while a run
     # is in flight, and the runner holds plex_writer_lock() for the duration. Calling the function directly
     # bypassed both, so a rename mid-run could make a live row look orphaned, and converge deletes orphans.
-    from shortlist.server.services.jobs import enqueue, run_pending
+    from shortlist.server.services.jobs import run_now
 
-    state = request.app.state
-    job_id = enqueue(state.sessions, "sync.users")
-    await run_pending(state)
-    with state.sessions() as session:
-        job = session.get(Job, job_id)
-        result = dict(job.result or {})
-        # Read INSIDE the session. It worked outside only because the factory is
-        # `expire_on_commit=False` and `close()` detaches without expiring — a property of the
-        # factory, not of this code, and one that would turn into a DetachedInstanceError the day it
-        # changed. `job` is never None (we just enqueued it), but reading it here says so.
-        status = job.status if job is not None else "queued"
-        error = job.error
+    job = await run_now(request.app.state, "sync.users")
     # A failed attempt leaves the job queued for a retry with its error set, so the status alone reads as
     # "waiting for a run".
-    if error:
-        retry = " Shortlist will try again." if status == "queued" else ""
-        raise HTTPException(status_code=502, detail=redact(error) + retry)
+    if job.error:
+        retry = " Shortlist will try again." if job.status == "queued" else ""
+        raise HTTPException(status_code=502, detail=redact(job.error) + retry)
+    # Nothing to read the list from. Zero counts would read as "everyone is up to date".
+    if job.result.get("skipped"):
+        raise HTTPException(status_code=409, detail=job.detail)
     # Still queued means a run holds the writer lock. The row stays, the worker retries — say so
     # rather than reporting a sync that has not happened yet.
-    result.setdefault("added", 0)
-    result.setdefault("updated", 0)
-    result.setdefault("total", 0)
-    result["queued"] = status in ("queued", "running")
+    result = {"added": 0, "updated": 0, "total": 0, **job.result}
+    result["queued"] = job.status in ("queued", "running")
     return result
 
 

@@ -8,7 +8,6 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { RunPrivacyCallout } from "@/components/runs/run-privacy-callout";
@@ -97,7 +96,7 @@ function ProgressCard({
   } else if (stage === "done" || stage === "cold_start") {
     const picks = progress.counts.picks ?? 0;
     const seconds = progress.counts.seconds;
-    detail = `${stage === "cold_start" ? `popular-title picks: ${picks} found` : `row built: ${picks} picks`}${seconds ? ` in ${seconds}s` : ""}`;
+    detail = `${stage === "cold_start" ? `popular-title picks: ${picks} found` : `row built: ${plural(Number(picks), "pick")}`}${seconds ? ` in ${seconds}s` : ""}`;
   } else if (stage === "skipped") {
     // The engine says WHY (no per-person row enabled, not in an audience, muted…). The old copy
     // hardcoded one of those reasons and stated it as fact for all of them (issue #3).
@@ -178,7 +177,6 @@ function ProgressCard({
  * owner can leave at any point — the run keeps going server-side.
  */
 export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
-  const navigate = useNavigate();
   const usersQuery = useUsers();
   const willGetRow = (usersQuery.data ?? []).filter((user) => user.enabled);
   const [progress, setProgress] = useState<Record<string, UserProgress>>({});
@@ -198,12 +196,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
   });
   // Every way out of the wizard goes through this: a server that refuses to finish setup says why here,
   // and nothing navigates away.
-  const finish = useMutation({
-    mutationFn: async (to?: string) => {
-      await complete();
-      if (to) navigate(to);
-    },
-  });
+  const finish = useMutation({ mutationFn: (to?: string) => complete(to) });
   const runId = run.data?.run_id ?? data.first_run_id;
   const savedRun = useRun(runId ?? 0, runId !== undefined);
   const storedStatus = savedRun.data?.status;

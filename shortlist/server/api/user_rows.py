@@ -20,6 +20,7 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services.person_row_overrides import (
+    RowOverrideNotFound,
     RowOverridePatch,
     apply_person_row_override_in_session,
     prepare_person_row_override_in_session,
@@ -171,9 +172,10 @@ async def set_user_row_override(user_id: int, collection_id: int, patch: RowOver
                 patch,
                 allow_legacy_shared=True,
             )
+        except RowOverrideNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from None
         except ValueError as exc:
-            status_code = 404 if "existing person" in str(exc) or "existing row" in str(exc) else 422
-            raise HTTPException(status_code=status_code, detail=str(exc)) from None
+            raise HTTPException(status_code=422, detail=str(exc)) from None
         override = apply_person_row_override_in_session(session, mutation)
         if mutation.steps:
             queue_convergence_in_session(session, mutation.steps, domain="people")

@@ -160,7 +160,9 @@ describe("AiTryIt", () => {
     const movies = await screen.findByRole("group", { name: "Movies" });
     expect(within(movies).getByText("The Prestige")).toBeInTheDocument();
     expect(within(movies).queryByText("Dark")).toBeNull();
-    expect(within(screen.getByRole("group", { name: "TV Shows" })).getByText("Dark")).toBeInTheDocument();
+    const shows = screen.getByRole("group", { name: "TV Shows" });
+    expect(within(shows).getByText("Dark")).toBeInTheDocument();
+    for (const group of [movies, shows]) expect(within(group).getByText("#1")).toBeInTheDocument();
   });
 
   it("says why nothing was picked, and what to do about it", async () => {

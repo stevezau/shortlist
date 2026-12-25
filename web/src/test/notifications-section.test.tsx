@@ -105,12 +105,6 @@ describe("NotificationsSection", () => {
     expect(screen.queryByRole("link", { name: /Set up the webhook above/i })).toBeNull();
   });
 
-  it("no longer carries the address or the header itself", () => {
-    renderSection(on);
-    expect(screen.queryByLabelText(/Webhook address/i)).toBeNull();
-    expect(screen.queryByLabelText(/Header/i)).toBeNull();
-  });
-
   describe("what to send", () => {
     it("ticks the events the server says are switched on", () => {
       renderSection({

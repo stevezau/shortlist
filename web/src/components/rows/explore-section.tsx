@@ -4,6 +4,7 @@ import { MutationAlert } from "@/components/mutation-alert";
 import { NumberInput } from "@/components/number-input";
 import { DiffCard } from "@/components/rows/ai-diff-card";
 import { QueryBoundary } from "@/components/query-boundary";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -28,6 +29,7 @@ const MAX_EXPLORE_BRIEF = 500;
 
 const PAUSED_REASON = "AI is paused for this row. Resume it below to write or change a theme.";
 const NO_AI_REASON = "Add an AI provider in Settings to write themes.";
+const MUTED_REASON = "They muted this row, so it isn’t built for them.";
 
 /**
  * Explore on an AI row (#138): keep one theme, or give each person a new one every few days. In Explore,
@@ -164,12 +166,15 @@ function PersonCard({
   const [editing, setEditing] = useState(false);
   const paused = collection.ai_paused;
   const noAi = capabilities.data?.ai === false;
-  const reason = paused ? PAUSED_REASON : noAi ? NO_AI_REASON : null;
+  const reason = target.muted ? MUTED_REASON : paused ? PAUSED_REASON : noAi ? NO_AI_REASON : null;
   const next = target.next;
 
   return (
     <section aria-label={target.name} className="space-y-3 rounded-lg border bg-elevated p-4">
-      <h4 className="text-sm font-semibold">{target.name}</h4>
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 className="text-sm font-semibold">{target.name}</h4>
+        {target.muted && <Badge variant="warning">Muted</Badge>}
+      </div>
       <p className="text-sm text-muted-foreground">
         {target.current ? `Now: ${label(target.current)}` : "No theme yet"}
       </p>
@@ -178,7 +183,7 @@ function PersonCard({
           Up next: {label(next)}
           {target.next_due_at && ` (starts ${formatDate(target.next_due_at, { dateOnly: true })})`}
         </p>
-      ) : (
+      ) : target.muted ? null : (
         <p className="text-sm text-muted-foreground">
           Nothing queued yet. The next theme is built a day before it starts.
         </p>

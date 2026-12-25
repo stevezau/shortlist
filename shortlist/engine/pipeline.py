@@ -2552,6 +2552,8 @@ def _shelf_sequence(
                     placed=False,
                     row=names.get(spec.slug, spec.slug),
                     reason="row not in the delivery ledger, so it was not placed this run",
+                    # Expected for a row nobody qualifies for yet, so it is recorded without a warning.
+                    nothing_built=True,
                 )
             )
             continue

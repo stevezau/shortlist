@@ -167,7 +167,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.hub_order",
-    source: "run_persistence.py:_emit_hub_ordering_events",
+    source: "run_persistence.py:audit_hub_orderings",
     event: event("run.hub_order", {
       run_id: 12,
       dry_run: false,
@@ -185,7 +185,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.hub_unplaced",
-    source: "run_persistence.py:_emit_hub_ordering_events",
+    source: "run_persistence.py:audit_hub_orderings",
     event: event(
       "run.hub_unplaced",
       {
@@ -204,6 +204,22 @@ const EXAMPLES: {
     who: "Movie night",
     what: "TV Shows",
     change: "Not placed on the shelf: anchor not found (Continue Watching)",
+  },
+  {
+    scope: "run.hub_unplaced",
+    source: "run_persistence.py:audit_hub_orderings (nothing built in the library yet)",
+    event: event("run.hub_unplaced", {
+      run_id: 12,
+      dry_run: false,
+      library: "TV Shows",
+      anchor: "",
+      moved: [],
+      row: "Movie night",
+      nothing_built: true,
+    }),
+    who: "Movie night",
+    what: "TV Shows",
+    change: "Nothing to place yet: the row hasn't been built in this library",
   },
   {
     // Queued titles that were already requested or already in the library wait nowhere, and an event
