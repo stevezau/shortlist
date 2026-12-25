@@ -273,7 +273,7 @@ def _show_was_watched(el: ET.Element) -> bool:
 #: `custom.collection.1.527794.527794` (section id, and the ratingKey DOUBLED —
 #: `pms_hubs_shared_account.json`, PMS 1.43.3) and `custom.collection.571285` (no section id at all —
 #: `pms_hubs_home.json`). plexapi's own `custom.collection.<sectionID>.<ratingKey>` (`collection.py`,
-#: `visibility()`) is what it SYNTHESIZES when a hub is missing, and matches neither capture — so
+#: `visibility()`) is what it SYNTHESIZES when a hub is missing, and matches neither `/hubs` capture — so
 #: anything stricter than the family name rejects a real collection and silently disables the guard.
 #: Built-ins are a different family (`home.television.recentlyadded`, `movie.recentlyadded`).
 #:
