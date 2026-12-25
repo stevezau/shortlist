@@ -16,8 +16,7 @@ Three external providers ship today, all behind the same ``WebSearchProvider`` p
   curator reads a title list rather than paragraphs of prose.
 * **SearXNG** — the self-hosted metasearch engine. Free to run, and it needs no vendor account or
   key, though it does forward each query on to real search engines. Returns those engines' result
-  SNIPPETS (a couple hundred characters) rather than page text, so it takes a wider slice of the one
-  page a search returns (see ``results_per_query``).
+  SNIPPETS (a couple hundred characters) rather than page text.
 * **Keenable** — a hosted web-search API. Snippets only, like SearXNG. It answers with no key at a
   rate-limited public endpoint, and a key moves the same search to the keyed one. Keenable logs the
   query and IP on both (docs.keenable.ai/data-privacy).
@@ -47,13 +46,8 @@ _KEENABLE_HOURLY_CAP = (
 _DEFAULT_RESULTS = 8
 _DEFAULT_MAX_CHARS = 800  # per-result text budget — enough to name titles, small enough to stay cheap
 
-# Exa's search modes, cheapest first. Measured on 2026-09-02: `deep-lite` returned 47 and 36 TMDB-resolvable titles
-# on two seeds against `auto`'s 13 and 8, for $0.012 a search against $0.007. `auto` is NOT a safe
-# default here — with `outputSchema` attached it returned ZERO titles on one run despite 26k
-# characters of page text, and `instant` puts a year on barely one title in nine, which the TMDB
-# resolver needs. The owner picks the mode; this list is what the settings dropdown offers.
-# Three of Exa's six `/search` types, because only these three do the job. Measured live against the
-# API on one query, with the `outputSchema` this client always sends:
+# Exa's search modes, cheapest first: the ones the settings dropdown offers. Measured live against the API on one
+# query, with the `outputSchema` this client always sends:
 #
 #   instant   11 extracted titles   2.8s
 #   fast       0                    1.5s   <- not offered
@@ -63,7 +57,9 @@ _DEFAULT_MAX_CHARS = 800  # per-result text budget — enough to name titles, sm
 #   deep-reasoning 32              13.4s   <- not offered: same titles as `deep`, ~2x the wait and cost
 #
 # `fast` and `auto` return results but usually decline to synthesise the structured output, and title
-# extraction is what lets Exa run with no AI provider at all.
+# extraction is what lets Exa run with no AI provider at all. On two seeds `deep-lite` returned 47 and
+# 36 TMDB-resolvable titles against `auto`'s 13 and 8, for $0.012 a search against $0.007, and
+# `instant` puts a year on barely one title in nine, which the TMDB resolver needs.
 #
 # `auto` is offered at the owner's request (2026-09-03) despite measuring worst: same price as
 # `instant` and 2 picks against its 7, end to end through `web_recommendations` on the same seed.
@@ -75,50 +71,22 @@ _DEFAULT_MAX_CHARS = 800  # per-result text budget — enough to name titles, sm
 # that is survivable (the source falls back to letting the model read the raw articles); with no AI
 # provider a run that extracts nothing produces nothing, which is why `deep-lite` is the default.
 #
-# All six remain valid API values; a stored setting naming a dropped one still resolves, because
-# `ExaClient.__init__` clamps anything unrecognised to the default.
+# A stored setting naming a mode not offered still works: `ExaClient.__init__` clamps it to the default.
 EXA_SEARCH_TYPES: tuple[str, ...] = ("instant", "auto", "deep-lite", "deep")
 DEFAULT_EXA_SEARCH_TYPE = "deep-lite"
 
-# How long to wait, by mode. These were calibrated at 45s from prestige-TV seeds measured ONE AT A
-# TIME, and the first real 46-user run showed that is far too tight: 13 of 21 searches died on
-# ReadTimeout. Two causes, both invisible in the original measurement:
+# How long to wait, by mode. The slow modes get 90s. A 45s ceiling, calibrated on prestige-TV seeds one at
+# a time, lost 13 of 21 searches to ReadTimeout on the first real 46-user run, because:
 #
-#   * MAINSTREAM titles are much slower than prestige TV, because there is vastly more "what to watch
-#     next" content to synthesise. Re-measured on the seeds that actually failed — "Anyone But You"
-#     35.6s / 109 titles, "Avatar: The Way of Water" 32.7s, "21 Jump Street" 21.0s / 103 titles —
-#     against 7-19s for Severance, The Bear, Andor and Shogun.
-#   * CONCURRENCY. The run processes `run.concurrency` users at once (8 here), and at that rate Exa
-#     also starts answering 429 (3 of 8 in the reproduction). Those are retried by `http_retry`, so
-#     they recover — but they add to the wall clock the ceiling has to cover.
+#   * MAINSTREAM titles are much slower, there being far more "what to watch next" content to synthesise:
+#     21-36s on the seeds that failed, against 7-19s for Severance, The Bear, Andor and Shogun.
+#   * CONCURRENCY. The run processes `run.concurrency` users at once, and Exa then also answers 429
+#     (3 of 8 in the reproduction). `http_retry` retries those, which adds to the wall clock.
 #
-# 90s, not higher: a request running past ~100s comes back as an HTML 524 from Exa's CDN instead of
-# JSON, so a longer wait buys nothing. Every second beyond the real spread is wall-clock a nightly
-# run spends on a search that is not coming, twice per hanging seed (see `attempts=2` below) — but
-# losing the search costs the
-# whole roster, since one result is cached for 14 days and shared by everyone.
-#
-# The ceiling matters because Exa does sometimes
-# hang rather than answer — 1 of 6 `deep-lite` searches never returned and hit the timeout, and a
-# request that runs past ~100s comes back as an HTML 524 from Exa's CDN instead of JSON. So the wait
-# is set a few times the mode's real spread and no more: every second beyond that is wall-clock a
-# THREE FIELDS, AND THAT IS THE CEILING. Asking Exa for a fourth does not just cost time — it
-# destroys the three that work. Retested live 2026-09-03 on `deep-lite`, one query each:
-#
-#   fields                secs  titles   year     media    the extra field
-#   title/year/media       9.0      38   38/38    38/38    -
-#   + blurb (<=15 words)  28.5      45    0/45     0/45    0/45   <- never populated
-#   + why (free text)     66.4      35    0/35     0/35    0/35   <- never populated
-#   + genres (array)      47.0      31   18/31    31/31    0/31   <- never populated
-#
-# The extra field comes back EMPTY every time, and asking for it makes Exa drop the year and media
-# from every title. The year is what TMDB resolution matches on, so that trade is strictly losing.
-# HTTP 524 timeouts are transient and are not why an extra field is left out.
-#
-# If more context is ever needed, the article snippets are already in the response and already
-# fetched — see `_web_via_search`, which keeps them for the fallback prompt. Do not ask the schema.
-
-# nightly run spends waiting for a search that is not coming, once per hanging seed per user.
+# Not higher than 90s: a request running past ~100s comes back as an HTML 524 from Exa's CDN, and some
+# searches simply hang (1 of 6 `deep-lite`), so every extra second is spent waiting on one that is not
+# coming, twice per hanging seed (`attempts=2` below). Losing a search costs everyone who has that seed,
+# since the result is cached (`candidates.WEB_SEARCH_CACHE_TTL_S`) and shared.
 _EXA_TIMEOUTS: dict[str, float] = {
     "instant": 30.0,
     "auto": 30.0,
@@ -144,11 +112,7 @@ class TitleCandidate:
     ``Silo (2023) [show]``, so the curator's prompt carries ~10 tokens per candidate instead of an
     800-character article block, and every seed's findings fit rather than being rationed by a cap.
 
-    Deliberately just the three fields. A ``why`` field — a one-line reason from the source article,
-    which would have given the curator more to match a taste profile against — was measured and
-    REMOVED: asking Exa for it made every ``deep-lite`` search exceed Cloudflare's 100s limit and
-    return an HTML **524** (5 of 5 attempts, ~125s each), where the same call without it answers 200
-    in about 10s with 31-44 titles. See ``_EXA_TITLE_SCHEMA``.
+    Deliberately just the three fields: see ``_EXA_TITLE_SCHEMA``.
 
     ``year`` is often None — the extraction can only report a year the article actually printed, and
     a recorded response carried one for 15 of 31 titles. The TMDB resolver has to cope without it.
@@ -187,11 +151,19 @@ def extracts_titles(provider: object) -> bool:
 # the answer is cached under the seed title and shared across every user on the server. Put a taste
 # profile in the systemPrompt and that cache stops being shareable, which is what makes the per-title
 # approach affordable at all. Personalisation stays in the curator, which reads the whole union.
-# KEEP THIS SCHEMA SMALL. Adding a fourth field — a one-line "why" reason per title — made every
-# `deep-lite` search time out at Cloudflare and return an HTML 524 after ~125s, 5 attempts out of 5,
-# while the identical request without it answered 200 in ~10s. Exa's synthesis cost scales with what
-# you ask it to write, and the ceiling is the CDN's, not ours: there is no timeout we can raise. Any
-# new field here needs the same live check before it ships.
+# THREE FIELDS, AND THAT IS THE CEILING. Asking Exa for a fourth does not just cost time, it destroys
+# the three that work. Tested live 2026-09-03 on `deep-lite`, one query each:
+#
+#   fields                secs  titles   year     media    the extra field
+#   title/year/media       9.0      38   38/38    38/38    -
+#   + blurb (<=15 words)  28.5      45    0/45     0/45    0/45   <- never populated
+#   + why (free text)     66.4      35    0/35     0/35    0/35   <- never populated
+#   + genres (array)      47.0      31   18/31    31/31    0/31   <- never populated
+#
+# The extra field comes back EMPTY every time, and asking for it makes Exa drop the year and media from
+# the titles. The year is what TMDB resolution matches on, so that trade is strictly losing. Any new
+# field needs the same live check before it ships. For more context, use the article snippets, which are
+# already in the response (`candidates._web_via_search` keeps them for the fallback prompt).
 _EXA_TITLE_SCHEMA: dict = {
     "type": "object",
     "properties": {
@@ -231,8 +203,7 @@ class ExaClient:
     Every search also carries an ``outputSchema``, so one request returns both the page text and the
     titles those pages recommend. The synthesis is free in money — measured across every mode,
     ``costDollars`` came back identical to the bare search — but NOT free in time: it is what pushes
-    a `deep-lite` search from 4s to ~10s, and asking for one more field per title pushed it past
-    Cloudflare's limit entirely (see ``_EXA_TITLE_SCHEMA``).
+    a `deep-lite` search from 4s to ~10s.
     """
 
     name = "exa"
@@ -256,10 +227,10 @@ class ExaClient:
         self._search_type = search_type if search_type in EXA_SEARCH_TYPES else DEFAULT_EXA_SEARCH_TYPE
         if self._search_type != search_type:
             logger.warning("exa: unknown search type {!r}; using {!r}", search_type, self._search_type)
-        # Per mode, not one number: a `deep-lite` search legitimately runs 18s where an `instant`
-        # one is done in 3, so a single timeout either cuts the slow mode off or leaves the fast mode
+        # Per mode, not one number: a `deep-lite` search legitimately runs far longer than an `instant`
+        # one, so a single timeout either cuts the slow mode off or leaves the fast mode
         # waiting half a minute on a search that has already hung. See `_EXA_TIMEOUTS`.
-        self._timeout = timeout if timeout is not None else _EXA_TIMEOUTS.get(self._search_type, 45.0)
+        self._timeout = timeout if timeout is not None else _EXA_TIMEOUTS[self._search_type]
 
     def search_detailed(
         self, query: str, *, num_results: int = _DEFAULT_RESULTS
@@ -276,12 +247,7 @@ class ExaClient:
             snippets, which the caller falls back to.
         """
         payload = self._post(query, num_results)
-        results: list[SearchResult] = []
-        for item in payload.get("results", []):
-            title = (item.get("title") or "").strip()
-            if not title:
-                continue
-            results.append(SearchResult(title=title, url=item.get("url") or "", text=(item.get("text") or "").strip()))
+        results = _parse_results(payload, text_key="text", limit=num_results)
         titles = _parse_extracted_titles(payload)
         logger.debug("exa {} · {!r} → {} results, {} titles", self._search_type, query[:60], len(results), len(titles))
         return results, titles
@@ -352,6 +318,20 @@ class ExaClient:
         return "Exa key works"
 
 
+def _parse_results(payload: dict, *, text_key: str, limit: int) -> list[SearchResult]:
+    """The first ``limit`` results of a provider's payload, minus any without a title.
+
+    ``text_key`` is the provider's name for the text the RAG prompt reads. A null list is an empty page.
+    """
+    results: list[SearchResult] = []
+    for item in (payload.get("results") or [])[: max(0, limit)]:
+        title = (item.get("title") or "").strip()
+        if title:
+            text = (item.get(text_key) or "").strip()
+            results.append(SearchResult(title=title, url=item.get("url") or "", text=text))
+    return results
+
+
 def _parse_extracted_titles(payload: dict) -> list[TitleCandidate]:
     """Pull the schema-shaped synthesis out of an Exa response.
 
@@ -402,11 +382,10 @@ class SearxngClient:
     """
 
     name = "searxng"
-    # Wider than Exa's five, and it costs nothing to ask: SearXNG returns a whole page per search
-    # either way, so this only changes how much of that page we keep. The depth is worth having
-    # because `content` is an upstream engine's SNIPPET (~150-400 chars measured) rather than Exa's
-    # page text. It cannot crowd other seeds out of the RAG prompt — `_interleave` shares that cap
-    # across seeds — so it adds depth exactly where there is room for it, i.e. when few seeds ran.
+    # It costs nothing to ask: SearXNG returns a whole page per search either way, so this only changes
+    # how much of that page we keep. The depth is worth having because `content` is an upstream engine's
+    # SNIPPET (~150-400 chars measured) rather than page text. It cannot crowd other seeds out of the RAG
+    # prompt (`_interleave` shares that cap across seeds), so it adds depth where there is room for it.
     results_per_query = 10
 
     def __init__(
@@ -466,15 +445,8 @@ class SearxngClient:
         nothing to say" — the caller must not remember it as an answer.
         """
         payload = self._fetch(query)
-        results: list[SearchResult] = []
-        for item in payload.get("results", [])[: max(0, num_results)]:
-            title = (item.get("title") or "").strip()
-            if not title:
-                continue
-            # `content` is SearXNG's name for the snippet; `text` is what the RAG prompt reads.
-            results.append(
-                SearchResult(title=title, url=item.get("url") or "", text=(item.get("content") or "").strip())
-            )
+        # `content` is SearXNG's name for the snippet.
+        results = _parse_results(payload, text_key="content", limit=num_results)
         dead = _unresponsive(payload)
         if not results and dead:
             logger.warning("searxng search · {!r} → no results; engines unresponsive: {}", query[:60], dead)
@@ -532,7 +504,7 @@ class SearxngClient:
         blocked. ``search`` deliberately shrugs that off (one bad seed must not fail the rest), but
         an owner pressing Test has to be told, and told WHICH engines died."""
         payload = self._fetch("popular movies and TV shows to watch this week")
-        results = [r for r in payload.get("results", []) if (r.get("title") or "").strip()]
+        results = [r for r in payload.get("results") or [] if (r.get("title") or "").strip()]
         if not results:
             dead = _unresponsive(payload)
             detail = f" ({', '.join(dead)} failed)" if dead else ""
@@ -599,15 +571,8 @@ class KeenableClient:
                 message never carries the key.
         """
         payload = self._post(query, num_results)
-        results: list[SearchResult] = []
-        for item in (payload.get("results") or [])[: max(0, num_results)]:
-            title = (item.get("title") or "").strip()
-            if not title:
-                continue
-            # `snippet` is page text chosen for the query; `text` is what the RAG prompt reads.
-            results.append(
-                SearchResult(title=title, url=item.get("url") or "", text=(item.get("snippet") or "").strip())
-            )
+        # `snippet` is page text chosen for the query.
+        results = _parse_results(payload, text_key="snippet", limit=num_results)
         logger.debug("keenable search · {!r} → {} results", query[:60], len(results))
         return results
 

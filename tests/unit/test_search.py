@@ -148,10 +148,9 @@ class TestExaStructuredExtraction:
         assert DEFAULT_EXA_SEARCH_TYPE == "deep-lite"
 
     def test_the_schema_stays_at_three_fields(self):
-        """A regression guard with a live cause: adding a fourth field (a one-line `why` per title)
-        made every `deep-lite` search exceed Cloudflare's 100s limit and return an HTML 524 — 5 of 5
-        attempts at ~125s each, against 200-in-10s without it. Exa's synthesis time scales with what
-        it is asked to write and the ceiling is the CDN's, so a new field needs a live check first."""
+        """A regression guard with a live cause: a fourth field came back empty every time and made Exa
+        drop the year and media from the titles (see the note above `_EXA_TITLE_SCHEMA`), so a new field
+        needs a live check first."""
         fields = _EXA_TITLE_SCHEMA["properties"]["titles"]["items"]["properties"]
         assert sorted(fields) == ["media", "title", "year"]
 
@@ -406,7 +405,7 @@ class TestExaTimeouts:
         """
         for mode in EXA_SEARCH_TYPES:
             assert ExaClient("k", search_type=mode)._search_type == mode, mode
-            assert mode in _EXA_TIMEOUTS, f"{mode} has no timeout, so it would fall back silently"
+            assert mode in _EXA_TIMEOUTS, f"{mode} has no timeout, so building the client would raise"
 
     def test_instant_is_first_because_the_test_button_pings_whatever_is(self):
         """`settings.py` pings `EXA_SEARCH_TYPES[0]`, so this order is load-bearing, not cosmetic.
@@ -625,3 +624,26 @@ class TestKeenableHourlyCap:
             with pytest.raises(RuntimeError, match="rate limited"):
                 client.search("q")
         assert len(route.calls) == 2
+
+
+class TestANullResultsList:
+    """`"results": null` is an empty page for every provider, never a TypeError that loses the search."""
+
+    @respx.mock
+    def test_exa_keeps_the_titles_it_extracted(self):
+        payload = {"results": None, "output": {"content": {"titles": [{"title": "Silo", "media": "show"}]}}}
+        respx.post(EXA_SEARCH_URL).mock(return_value=httpx.Response(200, json=payload))
+        results, titles = ExaClient("k").search_detailed("q")
+        assert results == []
+        assert [t.title for t in titles] == ["Silo"]
+
+    @respx.mock
+    def test_searxng_search_reads_it_as_an_empty_page(self):
+        respx.get("http://searx.test/search").mock(return_value=httpx.Response(200, json={"results": None}))
+        assert SearxngClient("http://searx.test").search("q") == []
+
+    @respx.mock
+    def test_searxng_test_button_explains_it_like_any_empty_page(self):
+        respx.get("http://searx.test/search").mock(return_value=httpx.Response(200, json={"results": None}))
+        with pytest.raises(RuntimeError, match="no engine returned anything"):
+            SearxngClient("http://searx.test").ping()
