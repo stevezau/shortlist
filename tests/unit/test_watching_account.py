@@ -14,12 +14,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import httpx
 import pytest
 
 from shortlist.engine.clients.plex_pms import PlayEvent, WatchedRead
 from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
 from shortlist.engine.watch_replica import ItemState, OpKind, WatchState
-from shortlist.server.db.models import User, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
+from shortlist.server.db.models import Delivery, User, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.on_server import OnServer
 from shortlist.server.services.watch_cache import WatchCache
@@ -28,6 +29,7 @@ from shortlist.server.services.watching_account import (
     candidate_home_users,
     stamp_true_dates,
     take_snapshot,
+    target_refusal,
     transfer_watch_history,
     undo_transfer,
 )
@@ -53,6 +55,12 @@ def session(sessions):
         db.add(User(id=2, plex_account_id=20, username="steve", slug="steve", user_type="managed"))
         db.commit()
         yield db
+
+
+def built_row(session, user_slug: str) -> None:
+    """A row on the server for this person, as the delivery ledger records it."""
+    session.add(Delivery(collection_slug="picked", user_slug=user_slug, library_key="1", rating_key=1))
+    session.commit()
 
 
 def watched(session, user_id: int, title: str, *, key: int, viewed_at: datetime, source: datetime | None = None):
@@ -195,9 +203,7 @@ class TestCandidateHomeUsers:
 
     def test_flags_an_account_that_already_has_its_own_row(self, session):
         """Transferring onto someone who already has a Picked-for-You merges two people's taste."""
-        with session.no_autoflush:
-            session.query(User).filter(User.id == 2).update({"enabled": True})
-            session.commit()
+        built_row(session, "steve")
         plextv = MagicMock()
         plextv.home_users.return_value = [{"id": 20, "title": "Steve"}, {"id": 40, "title": "Spare"}]
 
@@ -205,6 +211,58 @@ class TestCandidateHomeUsers:
 
         assert by_id[20]["already_a_shortlist_user"] is True
         assert by_id[40]["already_a_shortlist_user"] is False
+
+    def test_being_switched_on_is_not_having_a_row(self, session):
+        """The setup wizard switches everyone on at the first sync, before anything has been built."""
+        session.query(User).filter(User.id == 2).update({"enabled": True})
+        session.commit()
+        plextv = MagicMock()
+        plextv.home_users.return_value = [{"id": 20, "title": "Steve"}]
+
+        assert candidate_home_users(plextv, session)[0]["already_a_shortlist_user"] is False
+
+
+class TestWhoAHistoryMayBeCopiedOnto:
+    def test_an_account_with_its_own_row_is_refused_before_anything_is_written(self, session):
+        built_row(session, "steve")
+        plex = FakePlex({"ADMIN": {100: leaf(100, count=1)}, "TARGET": {77: leaf(77, count=1)}})
+
+        with pytest.raises(ValueError, match="already has a row of its own"):
+            replicate(session, plex)
+
+        assert plex.writes == []
+
+    def test_an_account_switched_on_with_no_row_yet_is_accepted(self, session):
+        session.query(User).filter(User.id == 2).update({"enabled": True})
+        session.commit()
+
+        assert target_refusal(session, session.get(User, 2)) is None
+
+    @pytest.mark.parametrize("field", ["departed_at", "removed_at"])
+    def test_someone_who_left_plex_home_is_refused_although_still_typed_managed(self, session, field):
+        session.query(User).filter(User.id == 2).update({field: utcnow()})
+        session.commit()
+        plex = FakePlex({"ADMIN": {100: leaf(100, count=1)}})
+
+        with pytest.raises(ValueError, match="no longer one of your own Plex Home users"):
+            replicate(session, plex)
+
+        assert plex.writes == []
+
+    @pytest.mark.parametrize("field", ["departed_at", "removed_at"])
+    def test_an_undo_is_refused_for_someone_who_left(self, session, field):
+        snapshot = WatchStateSnapshot(user_id=2, state=[[77, 1, 0, "movie", None]], taken_at=utcnow(), complete=True)
+        session.add(snapshot)
+        session.query(User).filter(User.id == 2).update({field: utcnow()})
+        session.commit()
+        plex = FakePlex({"TARGET": {88: leaf(88, count=1)}})
+
+        report = undo(session, plex, snapshot.id)
+
+        assert report.errors == [
+            "That account is no longer one of your own Plex Home users, so its watch history will not be overwritten."
+        ]
+        assert plex.writes == []
 
 
 class FakeSection:
@@ -345,6 +403,65 @@ def _factory_for(session):
     millisecond, because WAL plus `busy_timeout` (`db/session.py`) is what makes it safe.
     """
     return make_session_factory(session.get_bind())
+
+
+class TestAWriteThatRaisedIsReadBackBeforeItIsSentAgain:
+    class TimesOutOnce(FakePlex):
+        """The first scrobble times out, after the server has applied it or before."""
+
+        def __init__(self, *a, applied: bool, **kw):
+            super().__init__(*a, **kw)
+            self.applied_first = applied
+            self.failures = 0
+
+        def apply_watch_op(self, op, token, *, dry_run=False):
+            if op.kind is OpKind.MARK and not self.failures:
+                self.failures = 1
+                if self.applied_first:
+                    super().apply_watch_op(op, token, dry_run=dry_run)
+                raise httpx.ReadTimeout("slow")
+            return super().apply_watch_op(op, token, dry_run=dry_run)
+
+    @pytest.mark.parametrize("applied", [True, False], ids=["it landed", "it did not"])
+    def test_the_account_ends_on_the_sources_count(self, session, applied):
+        plex = self.TimesOutOnce({"ADMIN": {100: leaf(100, count=2)}}, applied=applied)
+
+        report = replicate(session, plex)
+
+        assert plex.state["TARGET"][100].view_count == 2
+        assert (report.applied, report.planned, report.failed, report.unanswered) == (1, 1, 0, 0)
+        assert (report.verify_mismatched, report.errors) == (0, [])
+
+    def test_a_write_that_keeps_failing_is_counted_and_said_first(self, session):
+        class Down(FakePlex):
+            def apply_watch_op(self, op, token, *, dry_run=False):
+                if op.rating_key == 100:
+                    raise httpx.ReadTimeout("slow")
+                return super().apply_watch_op(op, token, dry_run=dry_run)
+
+        report = replicate(session, Down({"ADMIN": {100: leaf(100, count=1), 101: leaf(101, count=1)}}))
+
+        assert (report.applied, report.failed, report.unanswered) == (1, 1, 1)
+        assert report.errors == ["1 change could not be written. Run the copy again.", "title 100: ReadTimeout"]
+
+    def test_a_title_the_second_read_cannot_see_is_not_sent_again(self, session):
+        """A read that did not cover every library cannot say a missing title is unwatched."""
+
+        class LosesSight(FakePlex):
+            def read_watch_state(self, sections, token):
+                state = super().read_watch_state(sections, token)
+                return replace(state, unreadable=("1",)) if token == "TARGET" and self.writes else state
+
+            def apply_watch_op(self, op, token, *, dry_run=False):
+                self.writes.append((op.kind, op.rating_key))
+                raise httpx.ReadTimeout("slow")
+
+        plex = LosesSight({"ADMIN": {100: leaf(100, count=1)}})
+
+        report = replicate(session, plex)
+
+        assert plex.writes == [(OpKind.MARK, 100)]
+        assert report.failed == 1
 
 
 class TestReplicatingWatchState:

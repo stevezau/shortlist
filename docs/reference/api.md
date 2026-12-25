@@ -110,16 +110,18 @@ Per-person, per-row settings. `recent_count` (1-25) overrides how many recent wa
 
 ## Watching account
 
-- `GET /api/watching-account/candidates` -> `[{plex_account_id, title, protected, already_a_shortlist_user}]`. Plex Home users the owner could move their watching to. The admin account is never one.
+- `GET /api/watching-account/candidates` -> `[{plex_account_id, title, protected, already_a_shortlist_user}]`. Plex Home users the owner could move their watching to. The admin account is never one. `already_a_shortlist_user` means the account has a row of its own.
 - `GET /api/watching-account/snapshots` -> `[{id, user_id, username, taken_at, entries, complete}]`. Transfers that can still be undone, newest first, without snapshots an undo took. `complete: false` means a library was unreadable when it was taken, so restoring could remove watches it never recorded.
 
 `POST /api/watching-account/transfer {to_user_id, from_user_id?, dry_run?}` -> `{planned, applied, unreachable, failed, marks, unmarks, offsets_set, offsets_cleared, removals_preview, verify_mismatched, verify_checked, shows_cleared, target_unreadable, events_copied, titles_cached, snapshot_id, dry_run, source_empty, errors}`. It replicates one account's watch state onto the watching account: the exact episodes, rewatch counts and position in anything part-watched.
 
+- The target is refused with `400` unless it is one of your own Plex Home users, still in your Plex Home, and without a row of its own.
 - `from_user_id` defaults to the owner. Name another account when the history to copy lives on one you already moved to. It is read with that account's own server token, never the admin's, so one person's history can't be copied under another's name.
 - The copy mirrors the source. `unmarks` and `offsets_cleared` count what it removes from the target because the source hasn't watched it. Dry-run first: `removals_preview` names up to 50 of them.
 - A snapshot of the target is taken before the first write. `snapshot_id` is what `/undo` needs.
-- `unreachable` counts titles in libraries that account can't see (PMS 404). Normal. `failed` counts writes that raised (a timeout, a 500) and stay in `verify_mismatched`.
+- `unreachable` counts titles in libraries that account can't see (PMS 404). Normal. `failed` counts writes that raised (a timeout, a 500) and still hadn't landed after the account was read again and they were retried once. `errors` then starts with a sentence to show the owner.
 - `verify_mismatched` comes from re-reading the target afterwards, so it shows what landed.
+- If writes failed because Plex didn't answer, the call answers `502` and the job is tried again.
 - `source_empty` means the source has nothing watched. `planned: 0` means the two already match.
 - `shows_cleared` counts show rows un-scrobbled because every episode was removed. `target_unreadable` lists libraries the target can't see. That isn't a failure, but it makes the snapshot partial, so undo is refused for it.
 
@@ -256,9 +258,9 @@ GET    /api/seasons/plex-collections?q=
 GET    /api/seasons/library-search?q=
 ```
 
-`GET /api/seasons` -> `[{slug, name, emoji, description, builtin, rule, rule_label, next_dates, next_windows, lead_days, after_days, preset, tags, genre, excluded_genres, collections, picks, used_by}]`. Every season in calendar order (owner only).
+`GET /api/seasons` -> `[{slug, name, emoji, description, builtin, rule, rule_label, next_dates, next_windows, today, lead_days, after_days, preset, tags, genre, excluded_genres, collections, picks, used_by}]`. Every season in calendar order (owner only).
 
-- `rule` is `{kind: fixed|nth|easter|month, month, day, nth, weekday, offset}`. `rule_label` is it in words ("4th Thursday of November"). `next_dates` is the next two dates it falls on.
+- `rule` is `{kind: fixed|nth|easter|month, month, day, nth, weekday, offset}`. `rule_label` is it in words ("4th Thursday of November"). `next_dates` is the next two dates it falls on. `today` is the server's date, which those dates are counted from.
 - Built-ins have empty sources and null `lead_days` and `after_days` (they follow the row's). `used_by` lists the rows that tick the season.
 - For `month`, `next_dates` anchors each showing on its last day and `next_windows` gives the two exact `{start, end}` calendar-month spans, including leap days. Other rules return `next_windows: []`.
 

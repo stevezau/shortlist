@@ -459,8 +459,8 @@ class ArrStatusOut(PassthroughModel):
     statuses: dict[int, str | None]
     radarr: ArrReach
     sonarr: ArrReach
-    # "off" whenever requests route to Radarr/Sonarr, and vice versa — the two targets are
-    # exclusive, so at most one of these three is ever anything but "off".
+    # Requests go either to Overseerr or to Radarr and Sonarr, so when this is anything but "off" the two
+    # above are "off".
     overseerr: ArrReach = "off"
 
 

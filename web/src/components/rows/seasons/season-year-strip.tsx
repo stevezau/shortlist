@@ -1,5 +1,3 @@
-import { useState } from "react";
-
 import {
   MONTH_NAMES,
   seasonDate,
@@ -16,11 +14,6 @@ const BAR_COLOURS = ["bg-primary/70", "bg-success/70", "bg-plex/70", "bg-warning
 
 /** A lane's label column beside its bar, from 640px; below that the label sits above the bar. */
 const LANE = "grid grid-cols-1 gap-x-2 gap-y-0.5 sm:grid-cols-[8rem_minmax(0,1fr)] sm:items-center";
-
-function localIso(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
 
 /** A window as stretches of one Jan-Dec year, in percent: one crossing New Year (Christmas with days
  *  after, Valentine's with a long lead) is drawn at both ends. */
@@ -62,12 +55,11 @@ export function SeasonYearStrip({
   /** The row's timing, which the built-ins follow. */
   leadDays: number;
   afterDays: number;
-  /** ISO date for the marker; the browser's today when absent. */
-  today?: string;
+  /** The server's ISO date, for the marker: seasons follow its clock, not the browser's. */
+  today: string;
 }) {
-  const [now] = useState(() => today ?? localIso(new Date()));
-  const year = now.slice(0, 4);
-  const todayAt = yearFraction(now) * 100;
+  const year = today.slice(0, 4);
+  const todayAt = yearFraction(today) * 100;
   const overlaps = seasonOverlaps(seasons, leadDays, afterDays);
   const lanes = seasons.map((season, index) => {
     const { lead, after } = seasonTiming(season, leadDays, afterDays);
@@ -76,7 +68,7 @@ export function SeasonYearStrip({
   });
   const described = `When this row shows each season: ${lanes
     .map(({ season, next }) => `${season.name}, ${next ? spanLabel(next) : "no date"}`)
-    .join("; ")}. Today is ${seasonDate(now)}.`;
+    .join("; ")}. Today is ${seasonDate(today)}.`;
   // Kept inside the strip at either end of the year.
   const captionShift = todayAt < 8 ? "translate-x-0" : todayAt > 92 ? "-translate-x-full" : "-translate-x-1/2";
 
@@ -114,7 +106,7 @@ export function SeasonYearStrip({
                   />
                 ))}
               <div
-                title={`Today, ${seasonDate(now)}`}
+                title={`Today, ${seasonDate(today)}`}
                 className="absolute inset-y-0 w-0.5 bg-foreground"
                 style={{ left: `${todayAt}%` }}
               />

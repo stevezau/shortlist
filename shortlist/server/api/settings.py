@@ -36,7 +36,7 @@ from shortlist.server.services.settings_mutations import (
     apply_settings_in_session,
     plan_settings_in_session,
 )
-from shortlist.server.services.settings_validation import check_settings_change
+from shortlist.server.services.settings_validation import check_settings_change, reject_blocked_urls
 from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, REDACTED_PLACEHOLDER, SECRET_KEYS, SettingsStore
 
 router = APIRouter(prefix="/settings", tags=["settings"], dependencies=[Depends(require_owner)])
@@ -70,7 +70,7 @@ async def _reject_a_different_server(state, values: dict[str, object]) -> None:
     Silently repointing at another server leaves all of that describing a machine nobody is talking to
     — and the next reconcile would go looking for those collections on a server that never had them.
 
-    Changing servers takes a new install, not a settings edit, so this says so instead of guessing.
+    Changing servers takes a new config folder, not a settings edit, so this says so instead of guessing.
     A read failure is NOT a rejection: the box may simply be down or the URL not reachable yet, and
     refusing to save a URL because it does not answer would make a broken connection unfixable.
     """
@@ -94,7 +94,8 @@ async def _reject_a_different_server(state, values: dict[str, object]) -> None:
 
     def probe() -> str | None:
         try:
-            return read_machine_id(url, token)
+            # No redirects: the address guard passed this host, not wherever it might send us.
+            return read_machine_id(url, token, follow_redirects=False)
         except Exception as e:
             logger.info("could not read the machine id while saving Plex settings ({})", type(e).__name__)
             return None
@@ -148,7 +149,9 @@ async def put_settings(
 
     def checked() -> dict:
         with state.sessions() as session:
-            return check_settings_change(SettingsStore(session, state.secrets), update.values, resets)
+            values = check_settings_change(SettingsStore(session, state.secrets), update.values, resets)
+        reject_blocked_urls(values)
+        return values
 
     # In a thread: the address guard resolves host names, and a slow resolver must not stall the loop. Checked
     # before the probe below, which fetches the address.

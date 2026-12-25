@@ -823,7 +823,7 @@ class TestFinalizeKeepsTheRunScope:
             status="running",
             stats={"scope": scope, "expected_users": [{"slug": "u0"}], "expected_rows": [{"slug": "reqs"}]},
         )
-        _finalize_run(run, RunReport(started_at=datetime.now(UTC)), "ok", None, ok=1, errors=0)
+        _finalize_run(run, RunReport(started_at=datetime.now(UTC)), "ok", ok=1, errors=0)
         assert run.stats["scope"] == scope
         assert "expected_users" not in run.stats and "expected_rows" not in run.stats
 
@@ -833,7 +833,7 @@ class TestSlowSmartCollectionsAreStored:
         report = RunReport(started_at=datetime.now(UTC))
         report.slow_smart_collections = found
         run = Run(trigger="schedule", status="running")
-        _finalize_run(run, report, None, None, ok=1, errors=0)
+        _finalize_run(run, report, None, ok=1, errors=0)
         return run.stats
 
     def test_slow_smart_collections_are_stored_when_measured(self):

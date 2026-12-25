@@ -141,7 +141,7 @@ export type WebPromptPreviewInput = Schemas["WebPromptPreviewIn"] & {
 /** The system prompt AI web search would send, the built-in wording, and whether instructions apply. */
 export type WebPromptPreview = { wide?: boolean } & Schemas["WebPromptPreviewOut"];
 /** A season a row can follow (GET /api/seasons): a built-in, or one of the owner's own (#137). */
-export type Season = Schemas["SeasonOut"];
+export type Season = Schemas["SeasonOut"] & { today: string };
 /** Where a seasonal row is today. */
 export type SeasonStatus = Schemas["SeasonStatusOut"];
 /** A ready-made season not added yet (GET /api/seasons/presets). */
@@ -467,8 +467,8 @@ export type ProbeCheck = Schemas["ProbeCheckOut"];
 /** POST /api/setup/probe response. */
 export type ProbeResult = Schemas["ProbeResultOut"];
 
-/** POST /api/setup/link body. */
-export type LinkRequest = Schemas["LinkRequest"];
+/** POST /api/setup/link body. `Omit` because the committed schema may still list the two removed fields. */
+export type LinkRequest = Omit<Schemas["LinkRequest"], "version" | "plex_pass">;
 
 /** GET/PUT /api/setup/state — wizard progress, persisted per step change. */
 export type SetupState = Schemas["WizardState"];

@@ -30,11 +30,7 @@ def client(tmp_path: Path):
                 Server(
                     machine_id="m1",
                     url="u",
-                    token_enc="x",
-                    version="1.43.3.10793",
                     owner_account_id=OWNER_ID,
-                    plex_pass=True,
-                    capabilities={},
                 )
             )
             user = User(plex_account_id=SARAH_ID, username="sarah", slug="sarah", enabled=True)

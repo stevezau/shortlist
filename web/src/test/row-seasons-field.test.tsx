@@ -102,6 +102,12 @@ describe("RowSeasonsField", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it("marks today on the year strip by the server's date, not the browser's", async () => {
+    mocks.getSeasons.mockResolvedValue(CATALOGUE.map((season) => ({ ...season, today: "2027-03-05" })));
+    renderField(ON);
+    expect(await screen.findByRole("img", { name: new RegExp(`Today is ${seasonDate("2027-03-05")}`) })).toBeInTheDocument();
+  });
+
   it("lists each season with its date, next day and when it would show", async () => {
     renderField(ON);
     const halloween = await screen.findByRole("checkbox", { name: /Halloween/ });
@@ -484,7 +490,7 @@ describe("RowSeasonsField", () => {
   });
 
   it("gives the server's reason when a count fails, and Settings rather than Try again for a missing TMDB key", async () => {
-    mocks.previewSeason.mockRejectedValue(new ApiError(503, "Add a TMDB API key in Settings first."));
+    mocks.previewSeason.mockRejectedValue(new ApiError(503, "Add a TMDB API key in Settings first.", { code: "tmdb_key_missing" }));
     renderField(ON);
     const item = (await screen.findByRole("checkbox", { name: /Thanksgiving/ })).closest("[data-season]") as HTMLElement;
     expect(await within(item).findByText(/Add a TMDB API key in Settings first\./)).toBeInTheDocument();

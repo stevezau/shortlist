@@ -1,11 +1,11 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { UserRequestedByTag } from "@/components/user-detail/user-requested-by-tag";
 import type { User, UserPatch } from "@/lib/types";
+import { renderWithProviders } from "@/test/render-app";
 import { makeUser } from "@/test/user-fixtures";
 
 const { patchUser } = vi.hoisted(() => ({ patchUser: vi.fn() }));
@@ -18,14 +18,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 const USER = makeUser({ id: 7, username: "kid", display_name: "Kid", slug: "kid", user_type: "managed" });
 
 function renderField(user: User = USER) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={client}>
-      <UserRequestedByTag user={user} />
-    </QueryClientProvider>,
-  );
+  return renderWithProviders(<UserRequestedByTag user={user} />);
 }
 
 describe("UserRequestedByTag", () => {

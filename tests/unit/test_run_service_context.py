@@ -314,9 +314,7 @@ class TestBuildContext:
         from shortlist.server.db.models import Server
 
         with sessions() as session:
-            session.add(
-                Server(machine_id="a-different-machine", name="elsewhere", url="http://elsewhere:32400", token_enc="x")
-            )
+            session.add(Server(machine_id="a-different-machine", url="http://elsewhere:32400"))
             session.commit()
 
         with pytest.raises(RuntimeError, match="different server"):
@@ -1918,7 +1916,7 @@ class TestSyncWatched:
 
         monkeypatch.setattr(service, "build_context", boom)
 
-        asyncio.run(service.sync_watched())  # must not raise — the scheduler relies on this
+        asyncio.run(service.sync_watched())  # an unconnected Plex is a skip, not a failed job
 
         finished = [d for e, d in published if e == "sync.finished"]
         assert finished == [{"kind": "watched", "ok": False, "error": "RuntimeError"}]

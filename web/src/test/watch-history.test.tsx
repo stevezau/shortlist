@@ -1,5 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,6 +8,7 @@ import {
 } from "@/components/user-detail/watch-history";
 import type * as ApiModule from "@/lib/api";
 import type { User, WatchedFilters, WatchedPage, WatchedTitle } from "@/lib/types";
+import { renderWithProviders } from "@/test/render-app";
 import { makeUser } from "@/test/user-fixtures";
 
 const { getUserWatched, blockSeed } = vi.hoisted(() => ({
@@ -70,14 +70,7 @@ function page(over: Partial<WatchedPage>): WatchedPage {
 }
 
 function renderPanel(user?: User) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={client}>
-      <WatchHistory userId={7} user={user} />
-    </QueryClientProvider>,
-  );
+  return renderWithProviders(<WatchHistory userId={7} user={user} />);
 }
 
 beforeEach(() => {

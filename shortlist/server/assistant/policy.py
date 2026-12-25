@@ -6,11 +6,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from shortlist.server.assistant_auth import Capability, GrantContext, ResourceSelection, require_authorized
-from shortlist.server.db.models import Server
+from shortlist.server.services.linked_server import linked_server
 
 
 class ChangeError(ValueError):
@@ -86,7 +85,8 @@ class AuthGrantPolicy:
         from shortlist.server.assistant_auth.repository import require_current_grant_in_session
 
         try:
-            owner_id = session.scalar(select(Server.owner_account_id).limit(1))
+            server = linked_server(session)
+            owner_id = server.owner_account_id if server else None
             if owner_id is None:
                 raise ChangeError("missing_permission", "The installation must have a verified owner.")
             return require_current_grant_in_session(session, principal, now=now, current_owner_account_id=owner_id)
