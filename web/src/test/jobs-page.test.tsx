@@ -86,6 +86,15 @@ const CATALOG = [
     label: "Clear out old records",
     schedule_setting: "maintenance.prune_cron",
   }),
+  entry("themes.rotate", {
+    label: "Pick new row themes",
+    schedule_setting: "themes.rotate_cron",
+    schedule_optional: true,
+  }),
+  entry("rows.visibility", {
+    label: "Show and hide rows for today",
+    schedule_setting: "rows.visibility_cron",
+  }),
   entry("user.cleanup", {
     label: "Remove a disabled person's rows",
     manual: false,
@@ -798,6 +807,41 @@ describe("JobsPage — sync check", () => {
     expect(
       screen.getByText("1 job that hasn’t needed to run"),
     ).toBeInTheDocument();
+  });
+
+  it("gives every job someone can start a row, a button and a schedule, known to this page or not", async () => {
+    getJobCatalog.mockResolvedValue([
+      ...CATALOG,
+      entry("example.invented", { label: "An invented job", schedule_setting: "example.invented_cron" }),
+    ]);
+    runJob.mockResolvedValue({ id: 3, kind: "example.invented", status: "queued" });
+    renderPage();
+
+    const row = await screen.findByTestId("job-example.invented");
+    for (const kind of ["themes.rotate", "rows.visibility"]) {
+      expect(screen.getByTestId(`job-${kind}`)).toBeInTheDocument();
+    }
+    await userEvent.click(within(row).getByRole("button", { name: "Run: An invented job" }));
+    // In the background: the page can't know how long a job it has never heard of takes.
+    expect(runJob).toHaveBeenCalledWith("example.invented", {}, true);
+    await userEvent.click(within(row).getByRole("button", { name: "An invented job" }));
+    expect(await within(row).findByRole("button", { name: /Daily/ })).toBeInTheDocument();
+  });
+
+  it("says the job that shows and hides rows changes Plex", async () => {
+    renderPage();
+
+    const row = await screen.findByTestId("job-rows.visibility");
+    expect(within(row).getByText("Changes Plex")).toBeInTheDocument();
+  });
+
+  it("says why a job would not start", async () => {
+    runJob.mockRejectedValue(new Error("offline"));
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Run: Pick new row themes" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t start that job. Try again.");
   });
 
   it("gives the retention prune a row of its own, with a button that runs it", async () => {

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  CalendarClock,
   ChevronRight,
   Cog,
   Database,
@@ -7,9 +8,11 @@ import {
   Lock,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   Users as UsersIcon,
+  type LucideIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { CronPicker } from "@/components/cron-picker";
@@ -57,12 +60,13 @@ const PENDING_LABELS: Record<string, string> = {
   "backup.take": "Back up the database",
   "maintenance.prune": "Clear out old records",
   "themes.rotate": "Pick new row themes",
+  "rows.visibility": "Show and hide rows for today",
 };
 
 /**
  * What each job you can press CHANGES, on the line rather than a paragraph deep.
  *
- * "Run now" mixes jobs with wildly different consequences: one only reads, two only touch
+ * The Upkeep list mixes jobs with wildly different consequences: one only reads, two only touch
  * Shortlist's own database, and one can delete a collection off your Plex server for good. They all
  * looked identical until you expanded them. A job with no tag here changes nothing outside
  * Shortlist's own records — which is a claim each of those three descriptions makes too.
@@ -95,6 +99,10 @@ const EFFECT_TAGS: Record<
     title:
       "Hides more rows in every account's share filter. It never makes a row visible.",
   },
+  "rows.visibility": {
+    text: "Changes Plex",
+    title: "Updates share filters, then shows or hides rows on the Plex shelves to match today.",
+  },
 };
 
 function pendingEntry(kind: string): JobCatalogEntry {
@@ -115,6 +123,17 @@ function pendingEntry(kind: string): JobCatalogEntry {
     failed: 0,
   };
 }
+
+const ICONS: Record<string, LucideIcon> = {
+  "sync.users": UsersIcon,
+  "sync.history": RefreshCw,
+  "sync.check": ShieldCheck,
+  "privacy.sync": Lock,
+  "backup.take": Database,
+  "maintenance.prune": Eraser,
+  "themes.rotate": Sparkles,
+  "rows.visibility": CalendarClock,
+};
 
 function GroupHeading({
   title,
@@ -236,6 +255,29 @@ function SchedulePanel({ entry }: { entry: JobCatalogEntry }) {
         }}
       />
     </div>
+  );
+}
+
+type RowProps = Omit<ComponentProps<typeof JobRow>, "action" | "live">;
+
+/**
+ * A job whose button only queues it: the row polls for the outcome, so a slow job (a Plex write, an AI
+ * call) can't end in a proxy timeout that reads as a failure. The default for any manual job with
+ * nothing of its own to show.
+ */
+function QueuedJobRow(row: RowProps) {
+  const queryClient = useQueryClient();
+  const run = useMutation({
+    mutationFn: () => api.runJob(row.entry.kind, {}, true),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.jobs }),
+  });
+  return (
+    <JobRow
+      {...row}
+      action={{ label: "Run", run: () => run.mutate(), pending: run.isPending }}
+      // Named for its first user; it shows any queued job's failure to start.
+      live={run.isError ? <PrivacySyncLive privacySync={run} /> : null}
+    />
   );
 }
 
@@ -396,12 +438,6 @@ export function JobsPanel() {
     onSuccess: () => driftPreview.reset(),
     onSettled: invalidateJobs,
   });
-  const privacySync = useMutation({
-    // background: returns as soon as the job is queued and the row polls for the outcome, so a slow
-    // job can't end in a proxy timeout that reads as a failure.
-    mutationFn: () => api.runJob("privacy.sync", {}, true),
-    onSettled: invalidateJobs,
-  });
   const backupNow = useMutation({
     mutationFn: api.createBackup,
     onSettled: () => {
@@ -423,6 +459,11 @@ export function JobsPanel() {
   const entries = catalog.data ?? [];
   const byKind = Object.fromEntries(entries.map((e) => [e.kind, e]));
   const entryFor = (kind: string) => byKind[kind] ?? pendingEntry(kind);
+  // Every job someone can start, in the catalogue's order, so a new one can't be left without a row.
+  // With no catalogue (it failed to load) the known ones keep their buttons.
+  const upkeep = catalog.data
+    ? entries.filter((e) => e.manual)
+    : Object.keys(PENDING_LABELS).map(pendingEntry);
   // Automatic jobs are queued by the mutation that knows their target (disabling someone, renaming
   // a row). No button may start them — but a cleanup that ran out of retries must still be visible.
   const automatic = entries.filter((e) => !e.manual);
@@ -537,137 +578,127 @@ export function JobsPanel() {
               hint="each on its own timer. Open one to change when it runs."
             />
             <div className="overflow-hidden rounded-md border">
-              <JobRow
-                first
-                entry={entryFor("sync.users")}
-                queuedTitle={queuedTitleFor("sync.users")}
-                tag={EFFECT_TAGS["sync.users"]}
-                icon={UsersIcon}
-                action={{
-                  label: "Run",
-                  run: () => syncUsers.mutate(),
-                  pending: syncUsers.isPending,
-                }}
-                live={
-                  syncUsers.isPending || syncUsers.isError || syncUsers.data ? (
-                    <SyncUsersLive syncUsers={syncUsers} usersProgress={usersProgress} />
-                  ) : null
+              {upkeep.map((entry, index) => {
+                const row: RowProps = {
+                  entry,
+                  first: index === 0,
+                  queuedTitle: queuedTitleFor(entry.kind),
+                  tag: EFFECT_TAGS[entry.kind],
+                  icon: ICONS[entry.kind] ?? Cog,
+                  panel: <SchedulePanel entry={entry} />,
+                };
+                switch (entry.kind) {
+                  case "sync.users":
+                    return (
+                      <JobRow
+                        key={entry.kind}
+                        {...row}
+                        action={{
+                          label: "Run",
+                          run: () => syncUsers.mutate(),
+                          pending: syncUsers.isPending,
+                        }}
+                        live={
+                          syncUsers.isPending || syncUsers.isError || syncUsers.data ? (
+                            <SyncUsersLive syncUsers={syncUsers} usersProgress={usersProgress} />
+                          ) : null
+                        }
+                      />
+                    );
+                  case "sync.history":
+                    return (
+                      <JobRow
+                        key={entry.kind}
+                        {...row}
+                        action={{
+                          label: "Run",
+                          run: () => {
+                            setFinishMissed(false);
+                            syncWatched.mutate();
+                          },
+                          pending: syncWatched.isPending || watchedRunning,
+                        }}
+                        live={
+                          watchedRunning ||
+                          syncWatched.isError ||
+                          watchedResult ||
+                          (syncWatched.isSuccess && !finishMissed) ? (
+                            <SyncWatchedLive
+                              syncWatched={syncWatched}
+                              watchedProgress={watchedProgress}
+                              watchedResult={watchedResult}
+                            />
+                          ) : null
+                        }
+                      />
+                    );
+                  case "sync.check":
+                    return (
+                      <JobRow
+                        key={entry.kind}
+                        {...row}
+                        action={{
+                          // Not "Check for drift": "drift" is our word for it, not anyone else's, and
+                          // the button has to read as the safe half of a two-step — this one only looks.
+                          label: "Run",
+                          run: () => driftPreview.mutate(),
+                          pending: driftPreview.isPending,
+                        }}
+                        // The preview's verdict is live, NOT panel: a result you have to expand a row
+                        // to read is a result you won't read, and the Fix button hangs off it.
+                        live={
+                          driftPreview.isError ||
+                          driftFix.isError ||
+                          driftPreview.data ||
+                          driftFix.data ? (
+                            <DriftLive
+                              driftPreview={driftPreview}
+                              driftFix={driftFix}
+                              onConfirmDelete={() => setConfirmDelete(true)}
+                            />
+                          ) : null
+                        }
+                      />
+                    );
+                  case "backup.take":
+                    return (
+                      <JobRow
+                        key={entry.kind}
+                        {...row}
+                        action={{
+                          label: "Run",
+                          run: () => backupNow.mutate(),
+                          pending: backupNow.isPending,
+                        }}
+                        live={
+                          backupNow.isError || backupNow.isSuccess ? (
+                            <BackupLive backupNow={backupNow} />
+                          ) : null
+                        }
+                        panel={<BackupPanel />}
+                      />
+                    );
+                  case "maintenance.prune":
+                    return (
+                      <JobRow
+                        key={entry.kind}
+                        {...row}
+                        action={{
+                          label: "Run",
+                          run: () => pruneNow.mutate(),
+                          pending: pruneNow.isPending,
+                        }}
+                        live={
+                          pruneNow.isError || pruneNow.data ? (
+                            <PruneLive pruneNow={pruneNow} />
+                          ) : null
+                        }
+                      />
+                    );
+                  default:
+                    return <QueuedJobRow key={entry.kind} {...row} />;
                 }
-                panel={<SchedulePanel entry={entryFor("sync.users")} />}
-              />
-
-              <JobRow
-                entry={entryFor("sync.history")}
-                queuedTitle={queuedTitleFor("sync.history")}
-                icon={RefreshCw}
-                action={{
-                  label: "Run",
-                  run: () => {
-                    setFinishMissed(false);
-                    syncWatched.mutate();
-                  },
-                  pending: syncWatched.isPending || watchedRunning,
-                }}
-                live={
-                  watchedRunning ||
-                  syncWatched.isError ||
-                  watchedResult ||
-                  (syncWatched.isSuccess && !finishMissed) ? (
-                    <SyncWatchedLive
-                      syncWatched={syncWatched}
-                      watchedProgress={watchedProgress}
-                      watchedResult={watchedResult}
-                    />
-                  ) : null
-                }
-                panel={<SchedulePanel entry={entryFor("sync.history")} />}
-              />
-
-              <JobRow
-                entry={entryFor("sync.check")}
-                queuedTitle={queuedTitleFor("sync.check")}
-                tag={EFFECT_TAGS["sync.check"]}
-                icon={ShieldCheck}
-                panel={<SchedulePanel entry={entryFor("sync.check")} />}
-                action={{
-                  // Not "Check for drift": "drift" is our word for it, not anyone else's, and the
-                  // button has to read as the safe half of a two-step — this one only looks.
-                  label: "Run",
-                  run: () => driftPreview.mutate(),
-                  pending: driftPreview.isPending,
-                }}
-                // The preview's verdict is live, NOT panel: a result you have to expand a row to
-                // read is a result you won't read, and the Fix button hangs off it.
-                live={
-                  driftPreview.isError ||
-                  driftFix.isError ||
-                  driftPreview.data ||
-                  driftFix.data ? (
-                    <DriftLive
-                      driftPreview={driftPreview}
-                      driftFix={driftFix}
-                      onConfirmDelete={() => setConfirmDelete(true)}
-                    />
-                  ) : null
-                }
-              />
-
-              <JobRow
-                entry={entryFor("privacy.sync")}
-                queuedTitle={queuedTitleFor("privacy.sync")}
-                tag={EFFECT_TAGS["privacy.sync"]}
-                icon={Lock}
-                panel={<SchedulePanel entry={entryFor("privacy.sync")} />}
-                action={{
-                  label: "Run",
-                  run: () => privacySync.mutate(),
-                  pending: privacySync.isPending,
-                }}
-                live={
-                  privacySync.isError ? (
-                    <PrivacySyncLive privacySync={privacySync} />
-                  ) : null
-                }
-              />
-
-              <JobRow
-                entry={entryFor("backup.take")}
-                queuedTitle={queuedTitleFor("backup.take")}
-                icon={Database}
-                action={{
-                  label: "Run",
-                  run: () => backupNow.mutate(),
-                  pending: backupNow.isPending,
-                }}
-                live={
-                  backupNow.isError || backupNow.isSuccess ? (
-                    <BackupLive backupNow={backupNow} />
-                  ) : null
-                }
-                panel={<BackupPanel />}
-              />
-
-              {/* The retention pass. It was `manual: true` — so the "Automatic" group filtered it
-                  out — and it was not one of the hardcoded rows here either, which left it in the
-                  page totals with no row anywhere. A prune that failed showed "1 failed" in the
-                  header and there was nothing to click, nothing to read, and no way to retry. */}
-              <JobRow
-                entry={entryFor("maintenance.prune")}
-                queuedTitle={queuedTitleFor("maintenance.prune")}
-                tag={EFFECT_TAGS["maintenance.prune"]}
-                icon={Eraser}
-                action={{
-                  label: "Run",
-                  run: () => pruneNow.mutate(),
-                  pending: pruneNow.isPending,
-                }}
-                live={
-                  pruneNow.isError || pruneNow.data ? (
-                    <PruneLive pruneNow={pruneNow} />
-                  ) : null
-                }
-                panel={<SchedulePanel entry={entryFor("maintenance.prune")} />}
-              />
+              })}
             </div>
           </section>
 
