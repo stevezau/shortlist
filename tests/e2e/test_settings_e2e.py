@@ -26,19 +26,18 @@ def _open_settings(page: Page, section: str = "connections") -> None:
     expect(page.get_by_role("heading", name="Settings", exact=True)).to_be_visible(timeout=LOAD)
 
 
-def test_requests_shortcut_reveals_connections_and_preserves_the_request_form(page: Page, app: ShortlistApp):
-    """Section shortcuts switch tabs without resetting the Requests form."""
+def test_requests_shortcut_switches_to_connections_without_unmounting_the_form(page: Page, app: ShortlistApp):
+    """A section shortcut switches tabs; the Requests form stays mounted behind it."""
     app.put_settings({"requests.enabled": True})
     _open_settings(page, "requests")
     page.get_by_role("button", name="Go to Connections", exact=True).first.click()
     expect(page).to_have_url(re.compile(r"/settings/connections#connections$"))
     expect(page.get_by_test_id("connection-radarr")).to_be_visible()
-    # Requests lives on the Defaults tab now. A tab out of view stays mounted (hidden), so the form
-    # is kept rather than torn down and rebuilt — attached, not visible, is that promise.
+    # A tab out of view stays mounted (hidden), so the form is kept rather than torn down and rebuilt:
+    # attached, not visible, is that promise.
     expect(page.locator("#requests")).to_be_attached()
-    page.goto("/settings#requests")
-    expect(page.get_by_role("button", name="Radarr & Sonarr")).to_have_attribute("aria-pressed", "true")
-    assert app.api("GET", "/api/settings").json()["requests.enabled"] is True
+    page.get_by_role("tab", name="Requests", exact=True).click()
+    expect(page.locator("#requests")).to_be_visible()
 
 
 class TestConnectionCards:

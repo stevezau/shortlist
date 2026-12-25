@@ -45,6 +45,7 @@ def receiver() -> Iterator[tuple[str, list[dict]]]:
         yield f"http://127.0.0.1:{server.server_address[1]}/hook", received
     finally:
         server.shutdown()
+        server.server_close()
 
 
 def _events(received: list[dict]) -> list[str]:

@@ -77,7 +77,7 @@ class TestRatingsOnScreen:
 
 
 class TestRatingSettings:
-    def test_the_switch_and_threshold_persist(self, page: Page, app: ShortlistApp):
+    def test_the_threshold_persists(self, page: Page, app: ShortlistApp):
         page.goto("/settings#recommendations")
         page.get_by_text("More recommendation controls", exact=True).click()
         threshold = page.get_by_role("spinbutton", name=re.compile("didn.t like it", re.IGNORECASE))
