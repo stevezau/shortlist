@@ -579,7 +579,7 @@ def _probe_tmdb(store: SettingsStore) -> tuple[bool, str]:
 
 
 #: Providers that run on the owner's own server, where an API key is optional.
-_KEYLESS_PROVIDERS = frozenset({"openai_compatible", "ollama"})
+_KEYLESS_PROVIDERS = frozenset({"openai_compatible"})
 
 
 def _probe_curator(store: SettingsStore) -> tuple[bool, str]:

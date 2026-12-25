@@ -70,9 +70,6 @@ class TestMakeCuratorDispatch:
             ("openai_compatible", {"base_url": "http://localhost:11434/v1"}, OpenAICompatibleCurator),
             ("openai-compatible", {"base_url": "http://localhost:11434/v1"}, OpenAICompatibleCurator),
             ("local", {"base_url": "http://localhost:11434/v1"}, OpenAICompatibleCurator),
-            # Pre-merge name for the same provider — 0034_merge_ollama_provider_for_real.py and
-            # the `ai.provider` setting both depend on this alias still resolving.
-            ("ollama", {"base_url": "http://localhost:11434/v1"}, OpenAICompatibleCurator),
             ("google", {"api_key": "AIzaTest"}, GoogleCurator),
             ("none", {}, NullCurator),
             ("null", {}, NullCurator),
@@ -86,7 +83,9 @@ class TestMakeCuratorDispatch:
 
     def test_provider_name_is_case_insensitive(self):
         assert isinstance(make_curator("ANTHROPIC", api_key="sk-ant-test"), AnthropicCurator)
-        assert isinstance(make_curator("Ollama", base_url="http://localhost:11434/v1"), OpenAICompatibleCurator)
+        assert isinstance(
+            make_curator("OpenAI_Compatible", base_url="http://localhost:11434/v1"), OpenAICompatibleCurator
+        )
 
     def test_unknown_provider_raises_value_error(self):
         with pytest.raises(ValueError, match="unknown curator provider"):
@@ -617,7 +616,7 @@ class TestOpenAICompatibleCurator:
         return client
 
     def test_send_model_skips_embedding_models_and_resolves_the_first_chat_model(self):
-        curator = make_curator("ollama", base_url="http://localhost:11434/v1")
+        curator = make_curator("openai_compatible", base_url="http://localhost:11434/v1")
         curator._client = self._models_client()
 
         resolved = curator._send_model()
@@ -628,13 +627,13 @@ class TestOpenAICompatibleCurator:
     def test_list_models_is_unfiltered_unlike_the_openai_parent(self):
         # The inherited OpenAICurator.list_models() keeps only gpt-/o1-/o3-/o4-/chatgpt families,
         # which would hide every model on a local server. The compatible override must not filter.
-        curator = make_curator("ollama", base_url="http://localhost:11434/v1")
+        curator = make_curator("openai_compatible", base_url="http://localhost:11434/v1")
         curator._client = self._models_client()
 
         assert curator.list_models() == ["bge-m3", "llama3.3", "nomic-embed-text"]
 
     def test_complete_sends_the_resolved_model_and_records_tokens(self):
-        curator = make_curator("ollama", base_url="http://localhost:11434/v1")
+        curator = make_curator("openai_compatible", base_url="http://localhost:11434/v1")
         curator._client = self._models_client()
         curator._client.chat.completions.create.return_value = openai.types.chat.ChatCompletion.model_validate(
             _load("curator_openai_chat_completion.json")
@@ -653,7 +652,7 @@ class TestOpenAICompatibleCurator:
         monkeypatch.setattr(
             openai_compatible_module, "ollama_context_warning", lambda _url, model: seen.append(model) or None
         )
-        curator = make_curator("ollama", base_url="http://localhost:11434/v1")
+        curator = make_curator("openai_compatible", base_url="http://localhost:11434/v1")
         curator._client = self._models_client()
 
         curator.ping()
@@ -661,7 +660,7 @@ class TestOpenAICompatibleCurator:
         assert seen == ["llama3.3"]
 
     def test_send_model_falls_back_to_the_only_model_when_nothing_chat_capable_is_available(self):
-        curator = make_curator("ollama", base_url="http://localhost:11434/v1")
+        curator = make_curator("openai_compatible", base_url="http://localhost:11434/v1")
         curator._client = MagicMock()
         curator._client.models.list.return_value = SimpleNamespace(
             data=[

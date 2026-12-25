@@ -947,10 +947,7 @@ class TestARestoreIsAppliedByTheRestartItAsksFor:
                             Server(
                                 machine_id="m1",
                                 url="http://pms:32400",
-                                token_enc="x",
                                 owner_account_id=555000001,
-                                plex_pass=True,
-                                capabilities={},
                             )
                         )
                         session.commit()

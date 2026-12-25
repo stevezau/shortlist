@@ -134,11 +134,9 @@ async def get_setting_defaults() -> dict:
 def _ai_key_destination(get: Callable[[str], object]) -> tuple[str, str]:
     """Where the saved AI key may be sent: the provider, plus the server address for a self-hosted one."""
     provider = str(get("curator.provider") or "none").lower()
-    if provider not in ("openai_compatible", "ollama"):
+    if provider != "openai_compatible":
         return provider, ""
-    url = str(get("curator.openai_base_url") or get("curator.ollama_url") or "")
-    # "ollama" is the pre-merge name of the same provider.
-    return "openai_compatible", url.strip().rstrip("/")
+    return provider, str(get("curator.openai_base_url") or "").strip().rstrip("/")
 
 
 def _drop_an_ai_key_bound_elsewhere(saved: Callable[[str], object], values: dict) -> dict:
@@ -451,9 +449,7 @@ async def curator_models(request: Request, body: CuratorModelsRequest | None = N
     overrides = {
         "curator.provider": body.provider,
         "curator.api_key": body.api_key,
-        # The picker sends a local server's URL under the pre-merge field name; it feeds the one
-        # local/OpenAI-compatible provider's base URL, so set both keys from it.
-        "curator.ollama_url": body.ollama_url,
+        # The request's field keeps its older name; renaming it would break API clients.
         "curator.openai_base_url": body.ollama_url,
     }
     state = request.app.state

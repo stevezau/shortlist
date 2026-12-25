@@ -7,7 +7,7 @@ provider with a configurable base URL covers all of them, including the next one
 accreting a class per runtime.
 
 Ollama used to have its own provider here (native `/api/tags`, `/api/chat`). It was merged into this
-one; `make_curator("ollama")` still resolves for instances configured before the merge.
+one.
 """
 
 from __future__ import annotations

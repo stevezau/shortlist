@@ -1801,7 +1801,6 @@ class TestClearDeletedRows:
         self._live_row(client, "zz_live")
         self._seed(client, "zz_live", n=7)  # a row that really exists
         self._seed(client, DEFAULT_SLUG, n=2)  # the default row's slug
-        self._seed(client, "", n=1)  # legacy picks recorded before rows had slugs
 
         listed = client.get("/api/report/deleted-rows").json()
 

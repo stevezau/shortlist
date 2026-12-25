@@ -93,7 +93,7 @@ const STORED: Required<Omit<CollectionInput, Reshaped>> = {
 };
 
 describe("toInput", () => {
-  const poster = { mode: "generate", title: "Picks", subtitle: "For you", style: "noir", has_image: true } as const;
+  const poster = { mode: "ai", title: "Picks", subtitle: "For you", style: "noir", has_image: true } as const;
   const instructions = { mode: "own", text: "Favour classics.", extra: "not a request field" } as const;
   const sent = toInput(fullCollection({ ...(STORED as Partial<Collection>), poster, ai_instructions: instructions }));
 

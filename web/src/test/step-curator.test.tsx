@@ -117,7 +117,7 @@ describe("StepCurator", () => {
   });
 
   it("seeds the server URL from the setting this step actually saves", async () => {
-    // The step writes `curator.openai_base_url` but used to re-read `curator.ollama_url`, so a
+    // The step writes `curator.openai_base_url` but used to re-read an older key, so a
     // Back/Next round trip silently reset a saved URL to the localhost placeholder.
     getSettings.mockResolvedValueOnce({
       "curator.provider": "openai_compatible",

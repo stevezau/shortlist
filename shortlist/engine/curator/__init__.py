@@ -26,9 +26,7 @@ def make_curator(provider: str, **kwargs) -> Curator:
         from shortlist.engine.curator.openai import OpenAICurator
 
         return OpenAICurator(**kwargs)
-    # "ollama" is the pre-merge name for the same thing — kept so an instance configured before the
-    # merge keeps working without the owner having to touch their settings.
-    if provider in ("openai_compatible", "openai-compatible", "local", "ollama"):
+    if provider in ("openai_compatible", "openai-compatible", "local"):
         from shortlist.engine.curator.openai_compatible import OpenAICompatibleCurator
 
         return OpenAICompatibleCurator(**kwargs)

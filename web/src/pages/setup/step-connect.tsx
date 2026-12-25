@@ -121,9 +121,7 @@ export function StepConnect({ data, update }: StepProps) {
         plex_url: url,
         machine_id: checked.machine_id,
         server_name: checked.server_name,
-        version: checked.checks.pms_version.value ?? "",
         owner_account_id: checked.owner_account_id,
-        plex_pass: checked.checks.plex_pass.ok,
       }),
     onSuccess: (_ignored, { url, checked }) => {
       update({

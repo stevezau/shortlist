@@ -381,11 +381,11 @@ def test_keenable_is_offered_only_while_it_is_the_chosen_search_backend(app_sess
 @pytest.mark.parametrize(
     ("provider", "address", "has_key", "offered"),
     [
-        pytest.param("ollama", "http://localhost:11434", False, "http://localhost:11434/v1", id="ollama"),
+        pytest.param("openai_compatible", "http://localhost:11434", False, "http://localhost:11434/v1", id="bare-host"),
         pytest.param("openai_compatible", "http://localhost:8000/v1", False, "http://localhost:8000/v1", id="keyless"),
         pytest.param("openai", "", False, None, id="openai-without-a-key"),
         pytest.param("none", "", True, None, id="switched-off-with-a-leftover-key"),
-        pytest.param("ollama", "", False, None, id="ollama-without-an-address"),
+        pytest.param("openai_compatible", "", False, None, id="local-without-an-address"),
     ],
 )
 def test_the_ai_provider_is_offered_only_when_it_can_be_called(
@@ -393,9 +393,7 @@ def test_the_ai_provider_is_offered_only_when_it_can_be_called(
 ) -> None:
     with app_sessions() as session:
         session.add(Setting(key="curator.provider", value={"v": provider}))
-        # Both, so that an empty address is not filled in by the Ollama default.
         session.add(Setting(key="curator.openai_base_url", value={"v": address}))
-        session.add(Setting(key="curator.ollama_url", value={"v": address}))
         if has_key:
             session.add(Setting(key="curator.api_key", value={"v": "ciphertext"}))
         session.commit()

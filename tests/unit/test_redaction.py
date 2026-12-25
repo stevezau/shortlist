@@ -118,7 +118,7 @@ class TestKnownIdentifiers:
 
         with self._sessions(tmp_path) as sessions, sessions() as session:
             session.query(Server).delete()
-            session.add(Server(machine_id=MACHINE_ID, url=url, name="Home Server", token_enc=""))
+            session.add(Server(machine_id=MACHINE_ID, url=url))
             session.commit()
             return known_identifiers(session)
 
@@ -130,7 +130,7 @@ class TestKnownIdentifiers:
 
         with self._sessions(tmp_path) as sessions, sessions() as session:
             session.query(Server).delete()
-            session.add(Server(machine_id=embedded, url=f"https://{host}:32400", name="Home Server", token_enc=""))
+            session.add(Server(machine_id=embedded, url=f"https://{host}:32400"))
             session.commit()
             found = known_identifiers(session)
 
@@ -160,8 +160,8 @@ class TestKnownIdentifiers:
 
         with self._sessions(tmp_path) as sessions, sessions() as session:
             session.query(Server).delete()
-            session.add(Server(machine_id="a" * 40, url="http://old:32400", name="old", token_enc=""))
-            session.add(Server(machine_id="b" * 40, url="http://new:32400", name="new", token_enc=""))
+            session.add(Server(machine_id="a" * 40, url="http://old:32400"))
+            session.add(Server(machine_id="b" * 40, url="http://new:32400"))
             session.commit()
 
             assert known_identifiers(session) == {

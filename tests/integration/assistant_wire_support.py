@@ -31,7 +31,7 @@ from shortlist.server.main import create_app
 from shortlist.server.services.watch_stream import WatchStream
 from shortlist.server.settings_store import SettingsStore
 from tests.assistant_grants import find_grant_for_client, replace_grant_authority
-from tests.e2e.conftest import OWNER_ACCOUNT_ID, PMS_VERSION, _make_fake_tmdb
+from tests.e2e.conftest import OWNER_ACCOUNT_ID, _make_fake_tmdb
 from tests.fakes.fake_plex import FakePlexState, make_fake_plex, make_fake_plextv, seed_state
 from tests.uvicorn_thread import UvicornThread
 
@@ -279,12 +279,7 @@ def _wire_app(
                 Server(
                     machine_id=state.machine_id,
                     url=pms_url,
-                    token_enc=app.state.secrets.encrypt("synthetic-owner-token"),
-                    name="Synthetic Plex",
-                    version=PMS_VERSION,
                     owner_account_id=OWNER_ACCOUNT_ID,
-                    plex_pass=True,
-                    capabilities={},
                 )
             )
             for fake_user in state.users.values():

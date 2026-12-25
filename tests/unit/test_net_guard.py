@@ -174,9 +174,7 @@ class TestTheGuardsAreWired:
         app = create_app(config_dir=config_dir)
         with TestClient(app) as client:
             with app.state.sessions() as session:
-                session.add(
-                    Server(machine_id="m1", url="http://pms:32400", token_enc="x", owner_account_id=7, capabilities={})
-                )
+                session.add(Server(machine_id="m1", url="http://pms:32400", owner_account_id=7))
                 session.commit()
             client.cookies.set(SESSION_COOKIE, session_serializer(app.state.session_secret).dumps({"account_id": 7}))
             client.headers[CSRF_HEADER] = "1"
@@ -208,7 +206,7 @@ class TestTheGuardsAreWired:
                 json={
                     "values": {
                         "requests.radarr.url": "http://192.168.1.50:7878",
-                        "curator.ollama_url": "http://ollama:11434",
+                        "curator.openai_base_url": "http://ollama:11434",
                     }
                 },
             )

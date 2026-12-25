@@ -1546,17 +1546,6 @@ class TestRetentionPruning:
 
         assert result[key.split(".")[0]] == 0  # unreadable retention means keep everything
 
-    @pytest.mark.parametrize("key", ["runs.retention", "events.retention"])
-    def test_a_legacy_count_based_retention_keeps_everything(self, app_sessions, key: str):
-        """An old database can still hold the count-based "100". Read as 100 months it would delete."""
-        self._seed_old_run(app_sessions, age_days=101 * 31)
-        with app_sessions() as session:
-            SettingsStore(session).set(key, 100)
-
-        result = jobs._HANDLERS["maintenance.prune"](SimpleNamespace(sessions=app_sessions), {})
-
-        assert result[key.split(".")[0]] == 0
-
 
 class TestSyncCheckPreviewsWhatItWouldDelete:
     """The sync check's preview has to NAME the collections a real pass would destroy.

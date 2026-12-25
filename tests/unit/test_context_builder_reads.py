@@ -93,7 +93,7 @@ class TestEveryPlexReadConnectsTheSameWay:
     @pytest.mark.parametrize("read", [*READS, "build_plex_reader"])
     def test_it_refuses_a_server_other_than_the_linked_one(self, builder, sessions, timeouts, read):
         with sessions() as session:
-            session.add(Server(machine_id="linked", url="http://pms:32400", token_enc="x"))
+            session.add(Server(machine_id="linked", url="http://pms:32400"))
             session.commit()
         call = READS.get(read, lambda builder, sessions: builder.build_plex_reader())
 

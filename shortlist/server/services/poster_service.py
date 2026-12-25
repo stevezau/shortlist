@@ -466,8 +466,8 @@ def _sample_text(field_value: str) -> str:
 
 
 def preview_engine(mode: str) -> str:
-    """Map a poster mode to a render engine ("text" | "ai"); legacy "generate" is "ai"."""
-    return "ai" if mode in ("ai", "generate") else "text"
+    """The render engine ("text" | "ai") a preview of this poster mode uses."""
+    return "ai" if mode == "ai" else "text"
 
 
 def preview_poster(studio: PosterStudio, mode: str, title: str, subtitle: str, style: str) -> bytes | None:

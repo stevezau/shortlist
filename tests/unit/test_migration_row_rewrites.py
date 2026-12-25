@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 
+import pytest
 from alembic import command
 
 from tests.migration_helpers import alembic_config, db_file, upgrade_to
@@ -107,3 +108,94 @@ def test_0077_clears_a_series_percentage_and_keeps_a_films(tmp_path: Path):
     with _database(tmp_path) as conn:
         percents = dict(conn.execute("SELECT media_type, max_percent FROM picks"))
     assert percents == {"show": None, "movie": 40}
+
+
+def test_0123_drops_the_second_copy_of_the_token_and_keeps_the_link(tmp_path: Path):
+    cfg = alembic_config(tmp_path)
+    upgrade_to(cfg, "0122")
+    with _database(tmp_path) as conn:
+        conn.execute(
+            "INSERT INTO server (machine_id, name, url, token_enc, version, owner_account_id, plex_pass, capabilities) "
+            "VALUES ('m1', 'Home', 'http://pms:32400', 'ciphertext', '1.43.3', 42, 1, '{}')"
+        )
+
+    command.upgrade(cfg, "0123")
+
+    with _database(tmp_path) as conn:
+        columns = [row[1] for row in conn.execute("PRAGMA table_info(server)")]
+        stored = conn.execute("SELECT machine_id, url, owner_account_id FROM server").fetchall()
+    assert columns == ["id", "machine_id", "url", "owner_account_id"]
+    assert stored == [("m1", "http://pms:32400", 42)]
+
+
+@pytest.mark.parametrize(
+    ("saved", "expected"),
+    [
+        (
+            {"curator.provider": "ollama"},
+            {"curator.provider": "openai_compatible", "curator.openai_base_url": "http://localhost:11434"},
+        ),
+        (
+            {"curator.provider": "openai_compatible", "curator.ollama_url": "http://nas:11434"},
+            {"curator.provider": "openai_compatible", "curator.openai_base_url": "http://nas:11434"},
+        ),
+        (
+            {
+                "curator.provider": "openai_compatible",
+                "curator.ollama_url": "http://old:11434",
+                "curator.openai_base_url": "http://llama:8080/v1",
+            },
+            {"curator.provider": "openai_compatible", "curator.openai_base_url": "http://llama:8080/v1"},
+        ),
+        ({"curator.provider": ""}, {"curator.provider": "none"}),
+        # Another provider never read the old address, and must not be pointed at it.
+        ({"curator.provider": "openai", "curator.ollama_url": "http://nas:11434"}, {"curator.provider": "openai"}),
+        ({"runs.retention": 100}, {"runs.retention": 0}),
+        ({"events.retention": 100}, {"events.retention": 0}),
+        ({"runs.retention": 24}, {"runs.retention": 24}),
+        ({}, {}),
+    ],
+    ids=[
+        "ollama-by-default-address",
+        "local-on-the-old-key",
+        "local-with-both",
+        "blank-provider",
+        "hosted-provider",
+        "old-run-count",
+        "old-event-count",
+        "months",
+        "nothing-saved",
+    ],
+)
+def test_0124_converts_settings_older_versions_saved(tmp_path: Path, saved: dict, expected: dict):
+    cfg = alembic_config(tmp_path)
+    upgrade_to(cfg, "0123")
+    with _database(tmp_path) as conn:
+        conn.execute("DELETE FROM settings")
+    for key, value in saved.items():
+        _write_setting(tmp_path, key, value)
+
+    command.upgrade(cfg, "0124")
+
+    assert _settings(tmp_path) == expected
+
+
+def test_0124_renames_the_generate_poster_mode_and_fills_blank_pick_rows(tmp_path: Path):
+    cfg = alembic_config(tmp_path)
+    upgrade_to(cfg, "0123")
+    with _database(tmp_path) as conn:
+        conn.execute("UPDATE collections SET poster = ?", (json.dumps({"mode": "generate", "title": "Hi"}),))
+        conn.executemany(
+            "INSERT INTO picks (user_id, tmdb_id, media_type, rating_key, rank, collection_slug, section_key, "
+            "library, title, reason, sources, affinity, created_at) "
+            "VALUES (1, ?, 'movie', 1, 1, ?, '', '', 'T', '', '', 1.0, ?)",
+            [(1, "", STAMP), (2, "gems", STAMP)],
+        )
+
+    command.upgrade(cfg, "0124")
+
+    with _database(tmp_path) as conn:
+        posters = [json.loads(poster) for (poster,) in conn.execute("SELECT poster FROM collections")]
+        slugs = conn.execute("SELECT collection_slug FROM picks ORDER BY tmdb_id").fetchall()
+    assert posters == [{"mode": "ai", "title": "Hi"}]
+    assert slugs == [("picked",), ("gems",)]

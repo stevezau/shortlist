@@ -409,7 +409,6 @@ _MAX_SETUP_STEP = 100
 #: Settings that are free text, checked for type only.
 _TEXT_KEYS = (
     "curator.model",
-    "curator.ollama_url",
     "curator.openai_base_url",
     "notify.webhook.url",
     "plex.url",
@@ -506,9 +505,7 @@ VALIDATORS = {
     "jobs.max_parallel_readonly": _bounded_int(1, 8),
     "privacy.group_labels": _one_of("auto", "off"),
     "log.level": _one_of("TRACE", "DEBUG", "INFO", "WARNING", "ERROR"),
-    # "ollama" stays accepted: it is the pre-merge name for openai_compatible, and an instance
-    # configured before the merge still has it stored.
-    "curator.provider": _one_of("anthropic", "openai", "openai_compatible", "google", "ollama", "none", ""),
+    "curator.provider": _one_of("anthropic", "openai", "openai_compatible", "google", "none"),
     "requests.rating_source": _one_of(*RATING_SOURCES),
     "requests.min_rating": _bounded_float(0.0, 10.0),
     "requests.auto_min_rating": _bounded_float(0.0, 10.0),
@@ -567,14 +564,13 @@ FETCHED_URL_KEYS = (
     "requests.overseerr.url",
     "requests.radarr.url",
     "requests.sonarr.url",
-    "curator.ollama_url",
     "curator.openai_base_url",
     "searxng.url",  # fetched by the Test button and by the llm_web source on every run
     # POSTed to by `notify.send` for every event the owner chose, and by the Send-a-test button. Being an
     # outbound alert rather than an integration does not change what it is: a URL the server fetches
     # because the owner typed it.
     "notify.webhook.url",
-    # NB: `curator_models` fetches an ollama_url WITHOUT saving it, so it checks the URL itself.
+    # NB: `curator_models` fetches a server URL WITHOUT saving it, so it checks the URL itself.
     # Anything else that fetches a caller-supplied URL without going through `PUT /settings` must
     # do the same — this tuple is not the only door.
 )

@@ -79,6 +79,16 @@ def prepare_settings_in_session(
     def after(key: str):
         return DEFAULTS.get(key) if key in reset_keys else normalized.get(key, store.get(key))
 
+    ai_server_keys = {"curator.provider", "curator.openai_base_url"}
+    if (
+        ai_server_keys & (set(normalized) | reset_keys)
+        and after("curator.provider") == "openai_compatible"
+        and not str(after("curator.openai_base_url") or "").strip()
+    ):
+        raise HTTPException(
+            status_code=422, detail="Enter the server URL to use a local or OpenAI-compatible AI provider."
+        )
+
     old_name = str(store.get("row.name_template") or "")
     new_name = str(after("row.name_template") or "")
     if new_name and new_name != old_name:

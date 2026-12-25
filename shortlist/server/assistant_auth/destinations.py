@@ -50,12 +50,10 @@ def provider_destination(store: SettingsStore) -> str:
         "openai": "https://api.openai.com/v1",
         "google": "https://generativelanguage.googleapis.com",
     }
-    if provider in ("openai_compatible", "ollama"):
+    if provider == "openai_compatible":
         from shortlist.engine.curator.openai_compatible import normalize_base_url
 
-        destination = normalize_base_url(
-            str(store.get("curator.openai_base_url") or store.get("curator.ollama_url") or "")
-        )
+        destination = normalize_base_url(str(store.get("curator.openai_base_url") or ""))
     else:
         destination = destinations.get(provider, "")
     parsed = urlsplit(destination)
@@ -107,7 +105,7 @@ def configured_destinations(session: Session) -> list[ConfiguredDestination]:
 
     provider = str(store.get("curator.provider") or "")
     if provider not in {"", "none", "null"} and (
-        provider in {"ollama", "openai_compatible"} or _has_secret(session, "curator.api_key")
+        provider == "openai_compatible" or _has_secret(session, "curator.api_key")
     ):
         with suppress(ValueError):
             add("curator", "AI provider", ["ai", "image", "search"], provider_destination(store))

@@ -122,12 +122,10 @@ def curator_kwargs(get: Callable[[str], object], *, provider_controls: ProviderC
     so a change to how a provider is configured can't drift between them."""
     kwargs: dict = {}
     provider = get("curator.provider")
-    if provider in ("openai_compatible", "ollama"):
+    if provider == "openai_compatible":
         # A local server usually wants no key at all, but a hosted gateway (OpenRouter) does — so
         # the key is passed when set and the curator substitutes a placeholder when it isn't.
-        # `curator.ollama_url` is read as a fallback for instances configured before the two
-        # providers were merged, whose URL still lives under the old key.
-        kwargs["base_url"] = get("curator.openai_base_url") or get("curator.ollama_url")
+        kwargs["base_url"] = get("curator.openai_base_url")
         if get("curator.api_key"):
             kwargs["api_key"] = get("curator.api_key")
     elif get("curator.api_key"):
@@ -143,7 +141,7 @@ def curator_kwargs(get: Callable[[str], object], *, provider_controls: ProviderC
         }
         if provider in endpoints:
             kwargs["base_url"] = endpoints[provider]
-        elif provider in ("openai_compatible", "ollama"):
+        elif provider == "openai_compatible":
             # Bounded runs use the reviewed model, never a later model-list discovery.
             kwargs["model"] = str(get("curator.model") or "")
     return kwargs
@@ -525,7 +523,7 @@ class ContextBuilder:
             # Build the poster studio only if a row actually renders a poster from text (built-in or
             # AI) — a server that never uses posters never touches Pillow or the image SDK. The studio
             # always provides the text engine; its AI engine is None when the provider can't make images.
-            render_modes = {"text", "ai", "generate"}
+            render_modes = {"text", "ai"}
             wants_studio = any((c.poster or {}).get("mode") in render_modes for c in session.query(Collection).all())
             poster_artist = make_studio(store, self._sessions, **provider_kwargs) if wants_studio else None
             config = self.engine_config(session, store, dry_run=dry_run, collection_ids=collection_ids)
@@ -1453,10 +1451,9 @@ class ContextBuilder:
         if mode == "upload":
             stored = load_upload(session, collection.id)
             return PosterSpec(mode="upload", image=stored[0]) if stored else None
-        # "text" (built-in Pillow) and "ai" (image provider) both render from title/subtitle/style;
-        # "generate" is the pre-rename name for "ai". apply_poster maps the mode to a render engine.
-        # All three must be handled: dropping one silently yields None and no poster is ever applied.
-        if mode in ("text", "ai", "generate"):
+        # "text" (built-in Pillow) and "ai" (image provider) both render from title/subtitle/style. Both
+        # must be handled: dropping one silently yields None and no poster is ever applied.
+        if mode in ("text", "ai"):
             return PosterSpec(
                 mode=mode,
                 title=cfg.get("title") or "",

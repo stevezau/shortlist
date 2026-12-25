@@ -9,7 +9,7 @@ render belongs here.
 from __future__ import annotations
 
 from shortlist.engine.models import UserType
-from shortlist.server.db.models import DEFAULT_SLUG, PickRow, User, iso_utc
+from shortlist.server.db.models import PickRow, User, iso_utc
 from shortlist.server.schema_base import PassthroughModel
 
 #: Every response model in this package sets it. A Pydantic response model does not merely DESCRIBE a
@@ -98,7 +98,7 @@ def pick_dict(pick: PickRow) -> dict:
         # `c.rating_key or 0`, so `0` is a real value meaning "never matched to a library item".
         "rating_key": pick.rating_key or 0,
         "media_type": pick.media_type,
-        "collection_slug": pick.collection_slug or DEFAULT_SLUG,  # legacy blank rows are the default row
+        "collection_slug": pick.collection_slug,
         "library": pick.library or "",
         "section_key": pick.section_key or "",
         "seed_title": pick.seed_title,

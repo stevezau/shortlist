@@ -835,12 +835,13 @@ class TestCollectionsSeed:
         created = client.post("/api/collections", json=body)
         assert created.status_code == 201
         poster = created.json()["poster"]
-        assert poster["mode"] == "generate" and poster["title"] == "{user}'s Picks" and poster["has_image"] is False
+        # "generate" is what clients were once told to send: taken, and stored under its current name.
+        assert poster["mode"] == "ai" and poster["title"] == "{user}'s Picks" and poster["has_image"] is False
         # An unknown mode is rejected.
         assert client.post("/api/collections", json={"name": "X", "poster": {"mode": "bogus"}}).status_code == 422
 
         spec = row_spec(client, "poster_row")
-        assert spec.poster is not None and spec.poster.mode == "generate" and spec.poster.style == "neon"
+        assert spec.poster is not None and spec.poster.mode == "ai" and spec.poster.style == "neon"
 
     def test_an_oversized_poster_is_refused_on_its_declared_length(self, client: TestClient, monkeypatch):
         """Content-Length is checked before the handler reads the upload into memory."""

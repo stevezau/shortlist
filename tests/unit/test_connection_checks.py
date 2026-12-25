@@ -122,7 +122,7 @@ class TestTheAiProbe:
     def _test_llm(self, app_sessions, monkeypatch: pytest.MonkeyPatch, curator: object) -> dict:
         monkeypatch.setattr("shortlist.engine.curator.make_curator", lambda *_a, **_k: curator)
         with app_sessions() as session:
-            SettingsStore(session).set("curator.provider", "ollama")
+            SettingsStore(session).set("curator.provider", "openai_compatible")
         state = SimpleNamespace(sessions=app_sessions, secrets=MagicMock())
         request = SimpleNamespace(app=SimpleNamespace(state=state))
         return asyncio.run(settings_api.test_connection("llm", request))

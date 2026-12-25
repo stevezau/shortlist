@@ -30,9 +30,7 @@ def _configured_run(
     from shortlist.server.assistant.budgets import AssistantBudget
 
     with state.sessions() as session:
-        session.add(
-            Server(id=1, machine_id="configured", url="http://fake.invalid", token_enc="fake", owner_account_id=42)
-        )
+        session.add(Server(id=1, machine_id="configured", url="http://fake.invalid", owner_account_id=42))
         store = SettingsStore(session, state.secrets)
         store.set_in_transaction("curator.provider", provider)
         store.set_in_transaction("curator.api_key", "fake-key-never-sent")

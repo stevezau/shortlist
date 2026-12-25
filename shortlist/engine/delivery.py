@@ -484,9 +484,9 @@ def render_poster_text(field_value: str, profile: UserProfile, picks: list[Pick]
     return render_row_name(field_value, profile, picks, library_name=library_name)
 
 
-# Poster modes that produce an image from text (vs "upload", which carries its own bytes). Each maps
-# to a render engine the injected artist understands. "generate" is the pre-text-engine name for "ai".
-_POSTER_TEXT_ENGINES = {"text": "text", "ai": "ai", "generate": "ai"}
+# Poster modes that produce an image from text (vs "upload", which carries its own bytes). Each is also
+# the name of the render engine the injected artist is asked for.
+_POSTER_TEXT_MODES = ("text", "ai")
 
 
 def apply_poster(
@@ -515,7 +515,7 @@ def apply_poster(
             return
         if poster.mode == "upload":
             image = poster.image
-        elif poster.mode in _POSTER_TEXT_ENGINES:
+        elif poster.mode in _POSTER_TEXT_MODES:
             if artist is None:
                 logger.debug("{}: no poster artist available — skipping poster in '{}'", profile.username, library_name)
                 return
@@ -523,7 +523,7 @@ def apply_poster(
                 title=render_poster_text(poster.title, profile, picks, library_name),
                 subtitle=render_poster_text(poster.subtitle, profile, picks, library_name),
                 style=poster.style,
-                engine=_POSTER_TEXT_ENGINES[poster.mode],
+                engine=poster.mode,
             )
         else:
             return

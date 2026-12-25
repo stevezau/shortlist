@@ -15,7 +15,7 @@ from shortlist.server.services import setup_workflow
 def linked(threaded_sessions):
     """A linked server with a TMDB key and one person, so only the library read is in question."""
     with threaded_sessions() as session:
-        session.add(Server(name="Home", machine_id="abc", url="http://plex.invalid", token_enc="x", owner_account_id=1))
+        session.add(Server(machine_id="abc", url="http://plex.invalid", owner_account_id=1))
         session.add(Setting(key="plex.token", value={"v": "stored"}))
         session.add(Setting(key="tmdb.apikey", value={"v": "stored"}))
         session.add(User(plex_account_id=10, username="sarah", slug="sarah", user_type="shared"))

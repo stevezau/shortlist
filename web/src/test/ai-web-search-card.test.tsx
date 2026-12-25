@@ -14,7 +14,7 @@ function renderCard(settings: Record<string, string>, enabled = true) {
   );
 }
 
-const OLLAMA = { "curator.provider": "ollama" };
+const OLLAMA = { "curator.provider": "openai_compatible" };
 const CLAUDE = { "curator.provider": "anthropic" };
 const SEARX = { "searxng.url": "http://searx.local:8080" };
 const EXA = { "exa.apikey": "•••••" };

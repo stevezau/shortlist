@@ -67,7 +67,7 @@ def _generates_picks(values: dict, sources: tuple[str, ...]) -> bool:
 
 
 def _has_ai_poster(values: dict) -> bool:
-    return (values.get("poster") or {}).get("mode") in {"ai", "generate"}
+    return (values.get("poster") or {}).get("mode") == "ai"
 
 
 @dataclass(frozen=True)

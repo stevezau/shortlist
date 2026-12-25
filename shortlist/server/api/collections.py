@@ -1448,7 +1448,7 @@ async def get_poster_image(collection_id: int, request: Request) -> Response:
             stored = poster_service.load_upload(session, collection_id)
             if stored is not None:
                 return Response(stored[0], media_type=stored[1])
-        elif mode in ("text", "ai", "generate"):
+        elif mode in ("text", "ai"):
             cached = poster_service.load_preview(
                 session, mode, cfg.get("title") or "", cfg.get("subtitle") or "", cfg.get("style") or ""
             )

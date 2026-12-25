@@ -256,15 +256,13 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "AI web search through Exa.",
         SettingGroup.RECOMMENDATIONS,
         options=_options(
-            ("none", "anthropic", "openai", "google", "openai_compatible", "ollama", ""),
+            ("none", "anthropic", "openai", "google", "openai_compatible"),
             {
                 "none": "None",
                 "anthropic": "Anthropic",
                 "openai": "OpenAI",
                 "google": "Google Gemini",
                 "openai_compatible": "OpenAI-compatible",
-                "ollama": "Ollama (legacy name)",
-                "": "None (legacy value)",
             },
         ),
         effects=_PROVIDER_EFFECTS,
@@ -277,7 +275,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         prerequisites=(
             _prerequisite(
                 "curator.provider",
-                ("anthropic", "openai", "google", "openai_compatible", "ollama"),
+                ("anthropic", "openai", "google", "openai_compatible"),
                 "Requires an AI provider.",
             ),
         ),
@@ -290,19 +288,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.RECOMMENDATIONS,
         assistant_writable=False,
         effects=_CREDENTIAL_EFFECTS + _PROVIDER_EFFECTS[1:],
-    ),
-    _setting(
-        "curator.ollama_url",
-        "Local AI server address",
-        "The Ollama or compatible local server address used for AI web search and AI-written rows.",
-        SettingGroup.RECOMMENDATIONS,
-        prerequisites=(
-            _prerequisite(
-                "curator.provider", ("ollama", "openai_compatible"), "Used by local or compatible providers."
-            ),
-        ),
-        assistant_writable=False,
-        effects=_CONNECTION_EFFECTS + _PROVIDER_EFFECTS[1:],
     ),
     _setting(
         "curator.openai_base_url",

@@ -591,12 +591,7 @@ def _complete_setup(fastapi_app: FastAPI, state: FakePlexState) -> None:
             Server(
                 machine_id=state.machine_id,
                 url=pms_url,
-                token_enc=fastapi_app.state.secrets.encrypt("owner-token"),
-                name="FakeServer",
-                version=PMS_VERSION,
                 owner_account_id=OWNER_ACCOUNT_ID,
-                plex_pass=True,
-                capabilities={},
             )
         )
         for user in state.users.values():
