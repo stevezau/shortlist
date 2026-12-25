@@ -33,6 +33,8 @@ uv pip compile pyproject.toml \
   --extra anthropic --extra openai --extra google --extra posters \
   --python-version 3.12 --python-platform linux \
   --output-file requirements.lock
+# A transitive pin never moves by itself. .github/workflows/dependency-audit.yml audits the lock weekly; for a
+# package it names, run the command above with `--upgrade-package <name>`.
 
 # Frontend
 pnpm -C web install
