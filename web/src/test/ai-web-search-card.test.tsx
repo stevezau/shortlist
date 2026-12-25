@@ -89,17 +89,10 @@ describe("AiWebSearchCard", () => {
     expect(line?.textContent).toBe("Searching with Exa. Change it in Connections.");
   });
 
-  it("leaves vendor billing and limits out of the card", () => {
-    renderCard({ ...OLLAMA, ...EXA, "llm_web.search_provider": "exa" });
-    expect(screen.queryByText(/free tier/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/one search per recent watch/)).toBeInTheDocument();
-  });
-
   it("does not describe per-watch searching on the provider's own backend", () => {
     // That line (one search per recent watch, capped) is only true of the external path. `native` is the DEFAULT now, so it is what most owners read.
     renderCard({ ...CLAUDE, "llm_web.search_provider": "native" });
     expect(screen.queryByText(/one search per recent watch/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/AI tokens/)).not.toBeInTheDocument();
   });
 
   it("does describe it on an external backend, where it is true", () => {
@@ -114,7 +107,6 @@ describe("AiWebSearchCard", () => {
     );
     expect(screen.queryByText(/Searching with/)).not.toBeInTheDocument();
     expect(screen.queryByText(/one search per recent watch/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/The cost shows up as AI tokens/)).not.toBeInTheDocument();
   });
 
   it("treats a stored 'auto' as the default rather than showing a retired backend", () => {

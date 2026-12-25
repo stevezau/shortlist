@@ -172,7 +172,7 @@ function schedule(rowsNext: string | null, jobNext: string | null = null): Sched
     jobs: [
       {
         type: "job",
-        kind: "privacy_sync",
+        kind: "privacy.sync",
         label: "Privacy sync",
         description: "",
         setting: "privacy.sync_cron",

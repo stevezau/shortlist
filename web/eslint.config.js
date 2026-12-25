@@ -26,6 +26,13 @@ const literalQueryKey = {
   message: "Add the key to queryKeys in lib/queries.ts and use it from there.",
 };
 
+// A mock that rewrites these can only agree with itself: keep the real ones with `importOriginal`.
+const rewrittenApiErrors = [
+  "ObjectExpression > Property[key.name='apiErrorMessage']",
+  "ObjectExpression > Property[key.name='ApiError'][value.type='ClassExpression']",
+  "ClassDeclaration[id.name='ApiError']",
+].map((selector) => ({ selector, message: "Mock @/lib/api with importOriginal and replace only `api`." }));
+
 export default tseslint.config(
   { ignores: ["dist", "node_modules"] },
   {
@@ -68,7 +75,7 @@ export default tseslint.config(
     // Tests spell a key out to check which one was used.
     files: ["src/test/**/*.{ts,tsx}"],
     rules: {
-      "no-restricted-syntax": ["error", ...restrictedSyntax],
+      "no-restricted-syntax": ["error", ...restrictedSyntax, ...rewrittenApiErrors],
     },
   },
   {
