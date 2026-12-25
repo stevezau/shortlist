@@ -37,6 +37,21 @@ class TestAShelfEntryThatIsOffOrTop:
 
         assert saved.status_code == 200, saved.text
 
+    @pytest.mark.parametrize("ignored", [{"enabled": False}, {"top": True}], ids=["off", "top"])
+    def test_deleting_the_leftover_row_keeps_the_entry(self, client: TestClient, ignored: dict):
+        # No entry means top of the shelf, so dropping an "off" one would move a row never to be moved.
+        gone = _create(client, "Row Gone")
+        kept = _create(client, "Row Kept", hub_anchor={"2": {**ignored, "row": gone["slug"]}})
+        following = _create(client, "Row Following", hub_anchor={"2": {"row": gone["slug"]}})
+
+        preview = client.delete(f"/api/collections/{gone['id']}", params={"dry_run": True})
+        assert client.delete(f"/api/collections/{gone['id']}").status_code == 204
+
+        rows = {row["id"]: row["hub_anchor"] for row in client.get("/api/collections").json()}
+        assert rows[kept["id"]] == kept["hub_anchor"]
+        assert rows[following["id"]] == {}
+        assert preview.json()["anchors_cleared"] == [following["slug"]]
+
 
 class TestResendingRequestsRow:
     def test_early_refresh_the_owner_switched_off_stays_off(self, client: TestClient):

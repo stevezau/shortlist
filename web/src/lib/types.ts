@@ -985,7 +985,8 @@ export interface TraceSelection {
    *  `refreshed` (kept the strongest two-thirds, swapped the rest) · `settings_changed` (rebuilt
    *  early because a setting that decides contents was edited) · `seed_moved` (a row named after a
    *  watch, rebuilt because that watch changed) · `held_idle` (it WAS its refresh night, but the
-   *  person has watched nothing since the row was built) · `cold_start`. */
+   *  person has watched nothing since the row was built) · `cold_start` · `requests` · `watchlist` ·
+   *  `sources_unreadable` (a requests row left alone because a request source could not be read). */
   decision:
     | "rebuilt"
     | "carried_forward"
@@ -995,7 +996,8 @@ export interface TraceSelection {
     | "held_idle"
     | "cold_start"
     | "requests"
-    | "watchlist";
+    | "watchlist"
+    | "sources_unreadable";
   size: number;
   delivered: number;
   candidates?: number;

@@ -3,24 +3,23 @@
 from __future__ import annotations
 
 import asyncio
-from types import SimpleNamespace
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from loguru import logger
 from pydantic import Field
 
-from shortlist.engine.clients.search import EXA_SEARCH_TYPES
 from shortlist.server.api.offload import service_error_detail
 from shortlist.server.auth import require_owner
 from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import actor_of, add_audit
-from shortlist.server.services.connection_checks import READ_ONLY_PROBES, probe_read_only_connection
+from shortlist.server.services.connection_checks import TESTABLE_SERVICES, probe_connection
 from shortlist.server.services.connection_choices import (
-    ArrNotConfigured,
+    AppNotConfigured,
     configured_arr_connection,
+    configured_seerr_connection,
     read_arr_choices,
     read_curator_models,
 )
@@ -170,14 +169,6 @@ async def put_settings(
     return result
 
 
-# A throwaway profile for the `native_search` probe: `build_web_prompt` reads only `.history` (via
-# `taste_summary`), and an empty one asks for "well-reviewed titles to watch right now" — enough to
-# prove the provider's web-search tool actually runs, without needing a real user.
-_PROBE_PROFILE = SimpleNamespace(history=[])
-
-_TESTABLE_SERVICES = READ_ONLY_PROBES | {"exa", "searxng", "keenable", "native_search", "notify", "llm"}
-
-
 class ConnectionTestOut(PassthroughModel):
     """`message` is plain English either way: the success line, or a redacted failure."""
 
@@ -189,94 +180,14 @@ class ConnectionTestOut(PassthroughModel):
 async def test_connection(service: str, request: Request) -> dict:
     """One tiny call per service; returns plain-English ok/error (design: everything re-testable)."""
     state = request.app.state
-    if service not in _TESTABLE_SERVICES:
+    if service not in TESTABLE_SERVICES:
         raise HTTPException(status_code=404, detail=f"unknown service {service!r}")
 
     def probe() -> str:
         # Own session in the executor thread, and only the tested service's secret is decrypted — no
         # reason to Fernet-decrypt every stored key just to ping one connection.
         with state.sessions() as session:
-            get = SettingsStore(session, state.secrets).get
-            if service in READ_ONLY_PROBES:
-                return probe_read_only_connection(service, get)
-            if service == "exa":
-                from shortlist.engine.clients.search import ExaClient
-
-                api_key = get("exa.apikey") or ""
-                if not api_key:
-                    raise RuntimeError("An Exa API key is required for AI web search")
-                # Ping on the CHEAPEST OFFERED mode, whatever the configured one: Test should answer
-                # in a couple of seconds and cost as little as possible, and proving the key is the
-                # only thing this button claims to do.
-                #
-                # Taken from EXA_SEARCH_TYPES rather than named literally: a literal for a dropped mode
-                # is clamped by `ExaClient` to the DEFAULT, so every auto-test on the Settings page
-                # would silently run `deep-lite` at 1.7x the price.
-                return ExaClient(api_key, search_type=EXA_SEARCH_TYPES[0]).ping()
-            if service == "native_search":
-                # A REAL web search, not a capability lookup. `supports_native_web_search` says the
-                # provider offers the tool; it cannot say this account's plan or model may use it.
-                # When it may not, the call fails at run time, logs a warning and returns no titles —
-                # so the source silently contributes nothing every night and nothing in the UI says
-                # so. One small live call at setup is what turns that into an answer.
-                from shortlist.engine.curator import make_curator
-                from shortlist.engine.curator.base import CuratorError
-                from shortlist.server.services.context_builder import curator_kwargs
-
-                curator = make_curator(get("curator.provider"), **curator_kwargs(get))
-                if not curator.supports_native_web_search:
-                    raise RuntimeError(
-                        "This AI provider cannot search the web on its own. Only Claude, GPT and "
-                        "Gemini can. Choose Exa, SearXNG or Keenable as the search backend, or change provider."
-                    )
-                try:
-                    found = curator.recommend_web(_PROBE_PROFILE, [], 3)
-                except CuratorError as e:
-                    # A plain completion tells a dead provider (a revoked key, a bad model, no outbound route)
-                    # from one that only refuses the web-search tool: if the ping raises, THAT is what to
-                    # report. Blaming the tool would send someone with an expired key off to sign up for a
-                    # paid search vendor, on the one button meant to diagnose them.
-                    curator.ping()
-                    raise RuntimeError(
-                        f"The provider answered, but its web search failed ({e}). That usually means the "
-                        "account's plan or model can't use the web-search tool. Choose Exa, SearXNG or "
-                        "Keenable as the search backend instead, or switch to a model that can."
-                    ) from None
-                if not found:
-                    raise RuntimeError(
-                        "The provider answered, but its web search returned no titles. That usually "
-                        "means the account's plan or model can't use the web-search tool. Choose Exa, "
-                        "SearXNG or Keenable as the search backend instead, or switch to a model that can."
-                    )
-                return f"ok. The provider's own web search returned {len(found)} titles"
-            if service == "notify":
-                # The one test on this page that is not a ping: it really posts a message, because a
-                # test button that exercised its own private send path would prove nothing about the
-                # 3am one. Same `deliver`, same body builder, same settings — only the trigger differs.
-                from shortlist.server.services import notify
-
-                return notify.deliver(SettingsStore(session, state.secrets), notify.sample_item())
-            if service == "searxng":
-                from shortlist.engine.clients.search import SearxngClient
-
-                url = (get("searxng.url") or "").strip()
-                if not url:
-                    raise RuntimeError("A SearXNG address is required for local AI web search")
-                return SearxngClient(
-                    url, username=get("searxng.username") or "", password=get("searxng.password") or ""
-                ).ping()
-            if service == "keenable":
-                from shortlist.engine.clients.search import KeenableClient
-
-                return KeenableClient(get("keenable.apikey") or "").ping()
-            # service == "llm"
-            from shortlist.engine.curator import make_curator
-            from shortlist.server.services.context_builder import curator_kwargs
-
-            curator = make_curator(get("curator.provider"), **curator_kwargs(get))
-            if curator.can_complete:
-                return f"Curator replied: {curator.ping()!r}"
-            return "Built-in picker. There is no AI to test."
+            return probe_connection(service, SettingsStore(session, state.secrets))
 
     try:
         message = await asyncio.get_running_loop().run_in_executor(None, probe)
@@ -313,7 +224,7 @@ async def arr_options(service: str, request: Request) -> dict:
     state = request.app.state
     try:
         connection = configured_arr_connection(state, service)
-    except ArrNotConfigured as error:
+    except AppNotConfigured as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
 
     try:
@@ -352,24 +263,22 @@ async def overseerr_options(request: Request) -> dict:
     """
     # Counterpart of arr_options, much smaller.
     state = request.app.state
-    with state.sessions() as session:
-        store = SettingsStore(session, state.secrets)
-        url = (store.get("requests.overseerr.url") or "").strip()
-        api_key = store.get("requests.overseerr.apikey") or ""
-    if not url or not api_key:
-        raise HTTPException(status_code=409, detail="Overseerr isn't connected yet")
+    try:
+        connection = configured_seerr_connection(state)
+    except AppNotConfigured as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
     def fetch() -> dict:
         from shortlist.engine.clients.seerr import SeerrClient
         from shortlist.engine.models import SeerrTarget
 
-        client = SeerrClient(SeerrTarget(url=url, api_key=api_key))
+        client = SeerrClient(SeerrTarget(url=connection.url, api_key=connection.api_key))
         return {"users": client.users(), "default_user_id": client.whoami()}
 
     try:
         return await asyncio.get_running_loop().run_in_executor(None, fetch)
     except Exception as e:
-        raise HTTPException(status_code=502, detail=service_error_detail("Overseerr", url, e)) from e
+        raise HTTPException(status_code=502, detail=service_error_detail("Overseerr", connection.url, e)) from e
 
 
 class CuratorModelsOut(PassthroughModel):

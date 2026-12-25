@@ -592,7 +592,7 @@ def followed_rows(hub_anchor: object) -> dict[str, str]:
     Read with the engine's own parser, so an entry that is switched off or set to top follows nothing,
     whatever ``row`` it still carries.
     """
-    parsed = context_builder.ContextBuilder._parse_hub_anchors(hub_anchor)
+    parsed = context_builder.ContextBuilder.parse_hub_anchors(hub_anchor)
     return {library: anchor.anchor_row for library, anchor in parsed.items() if anchor.anchor_row}
 
 
@@ -641,23 +641,21 @@ def validate_anchor_rows(session: Session, body: CollectionIn, editing_slug: str
             hop = rows.get(hop, {}).get(lib, "")
 
 
-def anchored_to(entry: object, gone: str) -> bool:
-    """Whether one ``hub_anchor`` entry positions its row relative to row ``gone``.
+def anchored_to(hub_anchor: object, gone: str) -> set[str]:
+    """The libraries where a stored ``hub_anchor`` positions its row relative to row ``gone``.
 
     The single definition of that match, so the DELETE preview's warning and the delete that carries
-    it out cannot disagree about which rows lose their placement. Only ``row`` is matched: a
-    placement anchored to a foreign collection TITLE names no row and survives the delete.
+    it out cannot disagree about which rows lose their placement. Only an entry that FOLLOWS the row
+    counts: an off or top entry with a leftover ``row`` stays, because dropping it would put the row at
+    the top of a library the owner said never to position it in. A placement anchored to a foreign
+    collection TITLE names no row and survives the delete.
     """
-    return isinstance(entry, dict) and str(entry.get("row") or "").strip() == gone
+    return {library for library, target in followed_rows(hub_anchor).items() if target == gone}
 
 
 def rows_anchored_to(session: Session, gone: str) -> list[str]:
     """Slugs of the rows whose shelf placement is positioned relative to row ``gone`` — read only."""
-    return [
-        row.slug
-        for row in session.query(Collection).all()
-        if any(anchored_to(entry, gone) for entry in (row.hub_anchor or {}).values())
-    ]
+    return [row.slug for row in session.query(Collection).all() if anchored_to(row.hub_anchor, gone)]
 
 
 def validate_pairing(*, rewatch: bool, unstarted_only: bool, media: str) -> None:
@@ -667,8 +665,7 @@ def validate_pairing(*, rewatch: bool, unstarted_only: bool, media: str) -> None
     hands `validate_row` its DEFAULTS for anything the request omitted, so a row already set to rewatch
     could be sent `unstarted_only: true` alone, `body.rewatch` would read as its default False, no
     contradiction would be seen, and the invalid pair would land in the database one field at a time.
-    Same for `unstarted_only` surviving a narrowing to a movies-only row. This used to be written out
-    twice, which is how the two copies could have drifted.
+    Same for `unstarted_only` surviving a narrowing to a movies-only row.
     """
     # Contradictory, and it fails SILENTLY rather than loudly: `unstarted_only` leaves the pool holding
     # only never-opened series, so the rewatch ordering finds nothing finished to lead with and the row
@@ -1289,7 +1286,7 @@ def validate_audience_ids(session: Session, body: CollectionIn) -> None:
 
     Raises:
         HTTPException: 422 naming the unknown ids. `CollectionAudience.user_id` is a foreign key and
-            the connection runs with ``PRAGMA foreign_keys=ON``, so an unknown id otherwise surfaced
+            the connection runs with ``PRAGMA foreign_keys=ON``, so an unknown id otherwise surfaces
             as an `IntegrityError` at commit — an unhandled 500 carrying a SQL string, where every
             other bad input on this router is a 422. And on a SHARED row this list decides who is
             excluded from the share filter, so silently dropping an unrecognised id is the wrong
@@ -1513,8 +1510,8 @@ def merged_template(collection: Collection, body: CollectionIn, sent: set[str]) 
 
     Delivery renders from ``name_template or name``, and a PATCH may send either half — so both are
     taken from the request when the request sent them and off the row when it did not. One
-    definition because the duplicate-title check and the rename plan must agree on the title: they
-    used to compute it separately, and a check that disagrees with the rename is a check of nothing.
+    definition because the duplicate-title check and the rename plan must agree on the title: a check
+    that disagrees with the rename is a check of nothing.
     """
     return (body.name_template if "name_template" in sent else collection.name_template) or (
         body.name if "name" in sent else collection.name

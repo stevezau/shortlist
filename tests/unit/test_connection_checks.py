@@ -10,7 +10,14 @@ import pytest
 
 from shortlist.engine.curator.null import NullCurator
 from shortlist.server.api import settings as settings_api
-from shortlist.server.services.connection_checks import app_address, probe_read_only_connection
+from shortlist.server.services.connection_checks import (
+    OWNER_ONLY_PROBES,
+    READ_ONLY_PROBES,
+    TESTABLE_SERVICES,
+    app_address,
+    probe_connection,
+    probe_read_only_connection,
+)
 from shortlist.server.settings_store import SettingsStore
 
 SAVED = {
@@ -109,6 +116,16 @@ def test_an_app_address_is_trimmed_and_blank_when_unset():
 
     assert app_address(saved.get, "requests.radarr") == ("http://radarr.example/", "k")
     assert app_address({}.get, "requests.radarr") == ("", "")
+
+
+def test_no_probe_that_spends_or_sends_is_one_the_assistant_may_run():
+    assert not READ_ONLY_PROBES & set(OWNER_ONLY_PROBES)
+    assert set(TESTABLE_SERVICES) == READ_ONLY_PROBES | set(OWNER_ONLY_PROBES)
+
+
+def test_a_name_with_no_probe_of_its_own_is_not_taken_for_the_ai_provider():
+    with pytest.raises(KeyError):
+        probe_connection("something-new", MagicMock())
 
 
 class TestTheAiProbe:

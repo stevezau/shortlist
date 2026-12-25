@@ -44,6 +44,7 @@ from shortlist.engine.models import (
     RowSpec,
     UserProfile,
     UserType,
+    everyone_profile,
     in_audience,
 )
 from shortlist.engine.pipeline import identity_map
@@ -66,6 +67,7 @@ from shortlist.server.services.context_builder import BUILT_FOR, ContextBuilder
 from shortlist.server.services.pick_history import latest_delivered
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.services.theme_store import spec_from_row
+from shortlist.server.services.user_profiles import user_profile
 from shortlist.server.settings_store import SettingsStore
 
 
@@ -162,7 +164,7 @@ def _claimed_titles(ctx, udata: dict, other_rows: _OtherRows) -> set[tuple[str, 
     this: a Movies-only and a TV-only row may share a title, and matching it in every library deleted,
     renamed or reset the other row's collection.
     """
-    profile = replace(_profile_of(udata), row_name_template=udata["prefs"].get("row_name_tpl"))
+    profile = replace(udata["profile"], row_name_template=udata["prefs"].get("row_name_tpl"))
     config = EngineConfig(row_name_template=other_rows.global_template, seasons=other_rows.catalogue)
     claimed = titles_other_rows_build(ctx.plex.sections(), profile, config, other_rows.specs, slug="")
     # A `{top_seed}` title cannot be rendered without picks, so rendering never claims one — yet two such
@@ -644,30 +646,6 @@ def _forget_deliveries(
     query.delete(synchronize_session=False)
 
 
-def _profile_of(udata: dict) -> UserProfile:
-    """The engine profile a title renders from. `nickname` matters: without it a `{user}` row renders
-    to the PLEX username here and to the nickname at delivery, so every computed title would miss."""
-    return UserProfile(
-        username=udata["username"],
-        plex_account_id=udata["plex_account_id"],
-        user_type=UserType(udata["user_type"]),
-        slug=udata["slug"],
-        nickname=udata["nickname"],
-        group_code=udata.get("group_code"),
-    )
-
-
-def _shared_profile() -> UserProfile:
-    """The synthetic profile a SHARED row's title renders from — the same one the engine uses, so a
-    `{user}` placeholder resolves identically here and at delivery."""
-    return UserProfile(
-        username="Everyone",
-        plex_account_id=0,
-        user_type=UserType.SHARED,
-        slug="everyone",
-    )
-
-
 def _users_data(session) -> list[dict]:
     """Every user as a plain dict, so the Plex walk below runs outside the session.
 
@@ -678,12 +656,11 @@ def _users_data(session) -> list[dict]:
         {
             "id": u.id,
             "slug": u.slug,
-            "username": u.username,
-            "nickname": u.nickname or u.friendly_name,
             "plex_account_id": u.plex_account_id,
-            "group_code": u.group_code,
-            "user_type": u.user_type,
             "prefs": u.prefs or {},
+            # `nickname` matters: without it a `{user}` row renders to the PLEX username here and to the
+            # nickname at delivery, so every computed title would miss.
+            "profile": user_profile(u, nickname=u.nickname or u.friendly_name, group_code=u.group_code),
         }
         for u in session.query(User).all()
     ]
@@ -703,7 +680,7 @@ def _rendered_titles(ctx, udata: dict, template: str, slug: str) -> set[str]:
     # last one it was built for (discussion #124).
     if not template or needs_a_run(template):
         return set()
-    profile = _profile_of(udata)
+    profile = udata["profile"]
     titles = {
         render_row_name(template, profile, [], library_name=getattr(section, "title", "") or "")
         for section in ctx.plex.sections()
@@ -1183,15 +1160,15 @@ def _rename_shared_row(
             _renamed_titles(
                 old_template or "",
                 new_template,
-                _shared_profile(),
-                _shared_profile(),
+                everyone_profile(),
+                everyone_profile(),
                 lib_name,
                 catalogue=other_rows.catalogue,
             )
             if seasonal
             else None
         )
-        new_display = "" if seasonal else render_row_name(new_template, _shared_profile(), [], library_name=lib_name)
+        new_display = "" if seasonal else render_row_name(new_template, everyone_profile(), [], library_name=lib_name)
         if not seasonal and not new_display:  # unnameable — see render_row_name
             continue
         owned = [c for c in ctx.plex.find_owned_collections(section, label) if not is_name_freeing_helper(c.title)]
@@ -1217,7 +1194,7 @@ def _rename_shared_row(
                 new_display,
                 user_slug=slug,
                 display_name="Everyone",
-                profile=_shared_profile(),
+                profile=everyone_profile(),
                 section=section,
                 label=label,
                 marker=row_marker(0),
@@ -1245,7 +1222,7 @@ def _rename_per_person_rows(
         override = udata["prefs"].get("row_name_tpl") if slug == DEFAULT_SLUG else None
         effective_template = override or new_template
         effective_old = override or old_template
-        profile = _profile_of(udata)
+        profile = udata["profile"]
         # The profile the OLD title was rendered from. Identical to `profile` except after a rename of
         # the PERSON rather than the row, where the only thing that moved is what `{user}` renders to.
         was = old_display_names.get(udata["slug"]) if old_display_names else None
