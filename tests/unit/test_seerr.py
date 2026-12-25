@@ -1012,3 +1012,63 @@ class TestRecentlyCompleted:
             respx.get(f"{BASE}/request").mock(return_value=httpx.Response(200, json={"message": "nope"}))
             with pytest.raises(SeerrError):
                 _client().recently_completed(self.SINCE)
+
+    def test_a_server_that_caps_take_is_still_walked_to_the_end(self):
+        page = _fixture("overseerr_requests_page.json")
+        rows = page["results"][:3]
+        info = {"pageInfo": {"results": len(rows)}}
+        with respx.mock:
+            route = respx.get(f"{BASE}/request").mock(
+                side_effect=[
+                    httpx.Response(200, json={**info, "results": rows[:2]}),
+                    httpx.Response(200, json={**info, "results": rows[2:]}),
+                ]
+            )
+            got = _client().recently_completed(self.SINCE)
+        assert [r["id"] for r in got] == [r["id"] for r in rows]
+        assert [c.request.url.params["skip"] for c in route.calls] == ["0", "2"]
+
+
+class TestAReplyThatDoesNotConfirmTheRequest:
+    """A 2xx is not proof: only a reply carrying the new request's id is. Anything else is the uncertain
+    `error` outcome, never `requested`, which would block the title from ever being asked for again."""
+
+    def _file(self, reply: httpx.Response) -> str:
+        with respx.mock:
+            respx.get(f"{BASE}/media").mock(
+                return_value=httpx.Response(200, json={"pageInfo": {"pages": 1}, "results": []})
+            )
+            respx.post(f"{BASE}/request").mock(return_value=reply)
+            with pytest.raises(SeerrError) as raised:
+                _client().request_title(603, MediaType.MOVIE, dry_run=False)
+        return str(raised.value)
+
+    def test_a_proxy_page_answering_200_is_not_a_filed_request(self):
+        assert "non-JSON body" in self._file(httpx.Response(200, text="<html>sign in</html>"))
+
+    def test_a_reply_without_a_request_id_carries_the_apps_own_message(self):
+        message = self._file(httpx.Response(202, json={"message": "No seasons available to request"}))
+        assert "No seasons available to request" in message
+
+
+class TestAFailedBlocklistReadIsSaid:
+    """Failing open is deliberate. Doing it without a word, when the app has the feature, is not."""
+
+    def _warnings(self, status: int) -> list[str]:
+        lines: list[str] = []
+        sink = seerr_mod.logger.add(lines.append, level="WARNING", format="{message}")
+        try:
+            with respx.mock:
+                respx.get(f"{BASE}/blocklist").mock(return_value=httpx.Response(status))
+                respx.get(f"{BASE}/blacklist").mock(return_value=httpx.Response(status))
+                assert _client().blocklisted() == set()
+        finally:
+            seerr_mod.logger.remove(sink)
+        return lines
+
+    def test_a_missing_permission_is_warned_about_by_name(self):
+        (line,) = self._warnings(403)
+        assert "View Blocklist" in line
+
+    def test_a_build_with_no_blocklist_stays_quiet(self):
+        assert self._warnings(404) == []
