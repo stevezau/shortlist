@@ -181,6 +181,18 @@ class TestRedact:
         error = RuntimeError("GET /x?X-Plex-Token=abc123SECRET failed")
         assert http_retry.describe_error(error) == "RuntimeError: GET /x?X-Plex-Token=REDACTED failed"
 
+    @pytest.mark.parametrize(
+        ("text", "cleaned"),
+        [
+            ("http://tok3n@plex:32400/x", "http://REDACTED@plex:32400/x"),
+            ("http://tok3n:@plex/x", "http://REDACTED@plex/x"),
+            ("http://plex:32400/a@b", "http://plex:32400/a@b"),
+            ("https://example.com?q=a@b", "https://example.com?q=a@b"),
+        ],
+    )
+    def test_a_user_name_alone_in_an_address_is_masked_as_a_token(self, text: str, cleaned: str):
+        assert redact(text) == cleaned
+
 
 class TestErrorText:
     """The one reader for a refusal body, shared by the Radarr/Sonarr and Overseerr clients."""
