@@ -26,11 +26,11 @@ from shortlist.server.services.person_row_overrides import (
 from shortlist.server.services.person_up_next import apply_up_next_in_session, prepare_up_next_in_session
 from shortlist.server.services.season_changes import apply_season_in_session, prepare_season_in_session
 from shortlist.server.services.theme_models import CollectionIO, TagIO
-from shortlist.server.services.theme_store import TitleClash
 
 from .changes import AccessRequirements, DomainPlan, DomainResult, fingerprint
 from .contracts import StrictModel
 from .snapshots import audience_ids, configuration_dependencies, table_snapshot
+from .theme_adapter import title_refusals
 
 
 class PersonBlockedSeed(BlockSeedBody):
@@ -160,15 +160,12 @@ class PeopleAdapter:
             if override.up_next_theme_id is None:
                 continue
             try:
-                selections.append(
-                    prepare_up_next_in_session(
-                        session, override.row_id, body.person_id, override.up_next_theme_id, secrets=self.secrets
+                with title_refusals():
+                    selections.append(
+                        prepare_up_next_in_session(
+                            session, override.row_id, body.person_id, override.up_next_theme_id, secrets=self.secrets
+                        )
                     )
-                )
-            except TitleClash:
-                # The owner may see which private sibling collides; a proposing
-                # connection must not learn its title before authorization.
-                raise ValueError("The selected theme conflicts with another row title.") from None
             except LookupError as error:
                 raise ValueError(str(error)) from None
         return selections

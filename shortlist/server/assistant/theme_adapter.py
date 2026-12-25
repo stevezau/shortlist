@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Literal
 
 from pydantic import ConfigDict, Field, model_validator
@@ -91,6 +93,18 @@ def resolved_theme_body(session, intent: ThemeIntent) -> ThemeSaveIn:
     return ThemeSaveIn(draft=draft, tokens=0)
 
 
+@contextmanager
+def title_refusals() -> Iterator[None]:
+    """Refuse a theme whose title collides with another row's, without naming that row.
+
+    The owner may see which row it is; a proposing connection must not learn a private row's title.
+    """
+    try:
+        yield
+    except theme_store.TitleClash:
+        raise ValueError("The selected theme conflicts with another row title.") from None
+
+
 class ThemeAdapter:
     kind = "theme"
 
@@ -128,7 +142,8 @@ class ThemeAdapter:
         projection = Theme(id=body.theme_id, slug=existing.slug if existing else "draft")
         theme_store.write_theme(projection, resolved)
         if existing:
-            theme_store.reject_title_clashes(session, self.secrets, projection)
+            with title_refusals():
+                theme_store.reject_title_clashes(session, self.secrets, projection)
         capabilities = {Capability.THEMES_WRITE.value, Capability.CONFIG_READ.value}
         if history:
             capabilities.add(Capability.HISTORY_EXPORT.value)
@@ -174,7 +189,8 @@ class ThemeAdapter:
     def apply(self, session, intent: dict) -> DomainResult:
         body = ThemeIntent.model_validate(intent)
         existing = session.get(Theme, body.theme_id) if body.theme_id else None
-        row = theme_store.save_theme(session, self.secrets, resolved_theme_body(session, body), existing=existing)
+        with title_refusals():
+            row = theme_store.save_theme(session, self.secrets, resolved_theme_body(session, body), existing=existing)
         row.origin = "assistant"
         session.flush()
         return DomainResult(
