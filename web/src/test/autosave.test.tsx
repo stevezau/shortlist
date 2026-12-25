@@ -58,6 +58,57 @@ describe("useAutosave", () => {
     act(() => void vi.advanceTimersByTime(AUTOSAVE_DELAY_MS));
     expect(save).toHaveBeenCalledTimes(2);
   });
+
+  function renderProbe(save: () => void) {
+    const view = (value: string) => (
+      <StrictMode>
+        <Probe value={value} save={save} />
+      </StrictMode>
+    );
+    const { rerender, unmount } = render(view("a"));
+    return { edit: (value: string) => rerender(view(value)), unmount };
+  }
+
+  it("turns quick edits into one save", () => {
+    const save = vi.fn();
+    const { edit } = renderProbe(save);
+
+    for (const value of ["b", "bc", "bcd"]) {
+      edit(value);
+      act(() => void vi.advanceTimersByTime(AUTOSAVE_DELAY_MS - 1));
+    }
+    act(() => void vi.advanceTimersByTime(AUTOSAVE_DELAY_MS));
+
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves a pending edit at once when the page is left, and only once", () => {
+    const save = vi.fn();
+    const { edit, unmount } = renderProbe(save);
+
+    edit("b");
+    unmount();
+    expect(save).toHaveBeenCalledTimes(1);
+    act(() => void vi.advanceTimersByTime(AUTOSAVE_DELAY_MS));
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not save again on leaving once the edit has been saved", () => {
+    const save = vi.fn();
+    const { edit, unmount } = renderProbe(save);
+
+    edit("b");
+    act(() => void vi.advanceTimersByTime(AUTOSAVE_DELAY_MS));
+    unmount();
+
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes nothing on leaving a page nothing was edited on", () => {
+    const save = vi.fn();
+    renderProbe(save).unmount();
+    expect(save).not.toHaveBeenCalled();
+  });
 });
 
 function Section({ tag, limit }: { tag: string; limit: number }) {

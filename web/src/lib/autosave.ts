@@ -7,8 +7,9 @@ import type { Settings } from "@/lib/types";
 export const AUTOSAVE_DELAY_MS = 600;
 
 /**
- * Persist `value` shortly after it stops changing — the app's single save paradigm. (The only
- * exception is Settings → Connections, where a half-typed token must never auto-commit.)
+ * Persist `value` shortly after it stops changing, or at once if the component unmounts first, so
+ * leaving the page cannot drop an edit. Forms where a half-finished value must never be sent
+ * (Settings → Connections, the row editor) have their own Save button instead.
  *
  * @param value - The edited state. Compared by content, so building it inline each render is fine.
  * @param save - Fires the mutation. Re-read on every render, so it always sees the latest state.
@@ -31,14 +32,29 @@ export function useAutosave(value: unknown, save: () => void): () => void {
   // rather than a "first render" flag: <StrictMode> runs every effect twice on mount in dev, and a
   // flag the first run flips lets the second run through, so opening a page PUT its whole form back.
   const seenKey = useRef(key);
+  // Whether an edit is still waiting out the debounce.
+  const pending = useRef(false);
 
   useEffect(() => {
     // Merely opening a page must write nothing.
     if (seenKey.current === key) return;
     seenKey.current = key;
-    const timer = setTimeout(() => saveRef.current(), AUTOSAVE_DELAY_MS);
+    pending.current = true;
+    const timer = setTimeout(() => {
+      pending.current = false;
+      saveRef.current();
+    }, AUTOSAVE_DELAY_MS);
     return () => clearTimeout(timer);
   }, [key]);
+
+  // Apart from the debounce above, whose cleanup also runs on every edit: this one runs only when the
+  // component goes. React Query still sends a mutation started here, but drops its per-call callbacks.
+  useEffect(
+    () => () => {
+      if (pending.current) saveRef.current();
+    },
+    [],
+  );
 
   return () => saveRef.current();
 }
