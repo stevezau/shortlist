@@ -5,11 +5,10 @@ from __future__ import annotations
 import asyncio
 from typing import Literal
 
-from fastapi import HTTPException
-from loguru import logger
-
 from shortlist.server.assistant.contracts import ToolResult
+from shortlist.server.assistant.discovery import paginate
 from shortlist.server.assistant.generation import provider_destination
+from shortlist.server.assistant.reads import service_errors
 from shortlist.server.assistant_auth import Capability, ResourceSelection, require_authorized
 from shortlist.server.services.connection_choices import (
     configured_arr_connection,
@@ -50,15 +49,8 @@ async def permitted_choices(
             [Capability.CONFIG_READ],
             ResourceSelection(library_keys=frozenset({library_key})),
         )
-        try:
+        with service_errors("Plex"):
             choices = await asyncio.to_thread(read_library_anchor_choices, state, library_key)
-        except HTTPException:
-            raise
-        except Exception as error:
-            logger.warning("assistant Plex choices read failed ({})", type(error).__name__)
-            raise ValueError(
-                "The configured Plex service could not be read. Check its owner connection card."
-            ) from error
         items = [{"kind": "plex_anchor", **choice} for choice in choices]
     elif kind in ("radarr", "sonarr"):
         require_authorized(principal, [Capability.CONNECTIONS_MANAGE])
@@ -68,25 +60,19 @@ async def permitted_choices(
             [],
             ResourceSelection(destination_ids=frozenset({connection.url})),
         )
-        try:
+        with service_errors(kind.title()):
             choices = await asyncio.to_thread(read_arr_choices, kind, connection)
-        except Exception as error:
-            logger.warning("assistant {} choices read failed ({})", kind, type(error).__name__)
-            raise ValueError(
-                f"The configured {kind.title()} service could not be read. Check its owner connection card."
-            ) from error
         items = [
             *({"kind": "quality_profile", **item} for item in choices["quality_profiles"]),
             *({"kind": "root_folder", **item} for item in choices["root_folders"]),
         ]
     else:
         require_authorized(principal, [Capability.CONNECTIONS_MANAGE])
+        kwargs: dict = {}
         with state.sessions() as session:
             store = SettingsStore(session, state.secrets)
             provider = str(store.get("curator.provider") or "").lower()
-            if provider in ("", "none", "null"):
-                listing = read_curator_models(provider, {})
-            else:
+            if provider not in ("", "none", "null"):
                 try:
                     destination = provider_destination(store)
                 except ValueError as error:
@@ -101,7 +87,8 @@ async def permitted_choices(
                 # environment default from redirecting a harmless model-list read elsewhere.
                 kwargs["base_url"] = destination
                 kwargs["follow_redirects"] = False
-                listing = await asyncio.to_thread(read_curator_models, provider, kwargs)
+        # Outside the session: a slow provider must not keep a database connection checked out.
+        listing = await asyncio.to_thread(read_curator_models, provider, kwargs)
         items = [{"kind": "curator_model", "id": model} for model in listing.models]
         extra["provider"] = listing.provider
         if listing.availability != "available":
@@ -110,11 +97,8 @@ async def permitted_choices(
                 "The saved provider did not supply a model list. Use the owner browser to diagnose its connection."
             )
 
-    total = len(items)
-    page = items[offset : offset + limit]
-    next_offset = offset + len(page) if offset + len(page) < total else None
     return ToolResult(
         summary="Paginated choices from the configured service.",
-        data={"kind": kind, **extra, "items": page, "next_offset": next_offset, "total": total},
+        data={"kind": kind, **extra, **paginate(items, limit, offset), "total": len(items)},
         warnings=warnings,
     )

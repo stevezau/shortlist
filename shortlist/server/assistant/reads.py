@@ -4,6 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+from fastapi import HTTPException
+from loguru import logger
 
 from shortlist.engine.models import MediaType
 from shortlist.server.assistant.contracts import ToolResult
@@ -11,11 +16,31 @@ from shortlist.server.assistant_auth import Capability, require_authorized
 from shortlist.server.db.adapters import DbCache
 
 
+@contextmanager
+def service_errors(service: str) -> Iterator[None]:
+    """Turn a configured service's failure into an error an assistant can act on, without its private text."""
+    try:
+        yield
+    except HTTPException:
+        raise
+    except Exception as error:
+        logger.warning("assistant {} read failed ({})", service, type(error).__name__)
+        raise ValueError(
+            f"The configured {service} service could not be read. Check its owner connection card."
+        ) from error
+
+
 async def permitted_libraries(state, principal) -> ToolResult:
     from shortlist.server.services.connection_choices import read_libraries
 
     require_authorized(principal, [Capability.CONFIG_READ])
-    libraries = await asyncio.to_thread(read_libraries, state)
+    try:
+        with service_errors("Plex"):
+            libraries = await asyncio.to_thread(read_libraries, state)
+    except HTTPException as error:
+        if error.status_code != 409:
+            raise
+        raise ValueError("Connect Plex in the owner browser first.") from None
     items = [
         item
         for item in libraries
@@ -38,7 +63,8 @@ def search_titles(state, *, query: str, media: str, year: int | None, limit: int
             data={"items": []},
             next_action="Enter the TMDB credential directly in Shortlist Settings.",
         )
-    found = tmdb.search_all(query, MediaType(media))
+    with service_errors("TMDB"):
+        found = tmdb.search_all(query, MediaType(media))
     items = []
     for hit in found:
         release = str(hit.get("release_date") or hit.get("first_air_date") or "")[:4]
