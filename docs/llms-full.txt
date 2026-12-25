@@ -3527,16 +3527,18 @@ because the owner has no share filter to exclude it with. Shortlist says so at t
 ### Position on the shelf
 
 The Position control sets where a row sits on the shelf (`collections.hub_anchor`, per library: `{"top":
-true}`, `{"row": "<row slug>", "before": bool}` or `{"anchor": "<collection>", "before": bool}`). A row
-with no Position set sits at the top. `row` and `anchor` are mutually exclusive, and `row` is read first.
+true}`, `{"row": "<row slug>", "before": bool}`, `{"anchor": "<collection>", "before": bool}` or
+`{"enabled": false}`, which means Shortlist never positions the row in that library). A row with no Position
+set sits at the top. `row` and `anchor` are mutually exclusive, and `row` is read first.
 A row is named by slug because a per-person row is one collection per person. Two rows pointing at each
 other, or a row pointing at itself, is refused on save. A relation is honoured only when Shortlist
 places both rows. If the row you named has Position switched off or has nothing in that library yet, the
 following row falls back to the top of the shelf, in your Rows order. A foreign `anchor` must be on one
 of that library's shelves. A collection switched off in the library's Manage Recommendations screen has
 no position to sit next to, so the rows pointing at it keep their current place and the events feed names
-the anchor that couldn't be used. `pin_top` is still accepted and returned by `POST` and `PATCH
-/api/collections`, but nothing reads it. Shelf order is Plex's Managed Recommendations, which are
+the anchor that couldn't be used. `pin_top` is a legacy field that `POST` and `PATCH
+/api/collections` still accept and return. It has no effect on Plex. The Rows page shows **Pinned to top** for
+it, and saving the row in the editor turns it into a Top position for each of its libraries that has none. Shelf order is Plex's Managed Recommendations, which are
 server-wide. See [Row placement](https://shortlistapp.dev/guides/rows/placement/).
 
 ### AI and candidate sources
