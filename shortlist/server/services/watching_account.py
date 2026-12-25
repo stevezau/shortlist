@@ -35,7 +35,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 
 from loguru import logger
-from sqlalchemy import false as sa_false
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from shortlist.engine.models import MediaType, UserType
@@ -59,6 +59,9 @@ REMOVAL_PREVIEW = 50
 #: How many values go into one `IN (...)`. SQLite's default SQLITE_MAX_VARIABLE_NUMBER is 32766, and
 #: these lists carry one entry per title on the account.
 _IN_CHUNK = 500
+
+#: The key `watched_titles` files a play under: the show's for an episode, the title's own for a film.
+_CACHE_KEY = func.coalesce(WatchEvent.show_rating_key, WatchEvent.rating_key)
 
 
 @dataclass
@@ -581,7 +584,7 @@ def stamp_true_dates(session: Session, user_id: int) -> int:
 
     newest: dict[int, datetime] = {}
     events = (
-        session.query(WatchEvent.rating_key, WatchEvent.show_rating_key, WatchEvent.viewed_at)
+        session.query(_CACHE_KEY, WatchEvent.viewed_at)
         .filter(
             WatchEvent.plex_account_id == account_id,
             WatchEvent.source == "transfer",
@@ -590,10 +593,9 @@ def stamp_true_dates(session: Session, user_id: int) -> int:
     )
     # Filtered in Python, not with a giant `IN`: `wanted` is one entry per un-stamped title, which on
     # a fresh transfer is every title the account has — far past SQLite's variable limit.
-    for rating_key, show_rating_key, viewed_at in events:
-        if rating_key not in wanted and show_rating_key not in wanted:
+    for key, viewed_at in events:
+        if key not in wanted:
             continue
-        key = show_rating_key or rating_key
         when = utc(viewed_at)
         if when > newest.get(key, datetime(1970, 1, 1, tzinfo=UTC)):
             newest[key] = when
@@ -752,47 +754,15 @@ def undo_transfer(
         report.errors.insert(0, "the restore did not complete, so this transfer can still be undone")
     if landed:
         snapshot.restored_at = utcnow()
-        # The copied play events describe watches that are no longer represented on the account, so
-        # they go with the restore. Only ours — `source='transfer'` — never Plex's own rows.
-        #
-        # Their rating keys are read FIRST, because they are also the scope of the cache cleanup
-        # below: they name exactly the titles this transfer put on the account.
+        # The copied play events describe watches that are no longer on the account, so they go with the
+        # restore. Only ours — `source='transfer'` — never Plex's own rows.
         copied = session.query(WatchEvent).filter(
             WatchEvent.plex_account_id == _account_for(session, snapshot.user_id),
             WatchEvent.source == "transfer",
         )
-        copied_keys = {key for (key,) in copied.with_entities(WatchEvent.rating_key).all() if key is not None}
+        # Before the events are deleted: they are what names the titles this transfer put on the account.
+        report.titles_cached = -_forget_copied_titles(session, snapshot.user_id, copied, wanted, knows_shows)
         report.events_copied = -copied.delete(synchronize_session=False)
-        # And the cached rows beside them. `watch_cache` EXEMPTS rows carrying a `source_viewed_at`
-        # from every deletion path — right while the transfer stands, wrong the moment it is undone.
-        # Left behind, they can never self-heal: Plex reports the account as no longer having watched
-        # the title, the cache keeps it anyway, and the engine's already-watched filter suppresses it
-        # for ever. On the one account this feature exists to set up, while the UI says "Put back
-        # exactly as it was."
-        #
-        # DELETED here rather than merely un-stamped and left for the periodic sweep. This is the
-        # undo's own mess and it should clear it up itself: the sweep only runs on the
-        # `sync.watch_full_days` cadence, only when the read can prove it saw the whole library, and
-        # NEVER on a PMS that does not report `totalSize` — so relying on it left the rows in place
-        # indefinitely on exactly the servers least able to recover. Doing it here also frees
-        # `sync_section` to refuse an empty answer, which is the shape that erases a whole section.
-        #
-        # SCOPED to the rating keys this transfer actually copied, never "every stamped row".
-        # `stamp_true_dates` matches on rating key alone, so it also stamps a title the account had
-        # watched ITSELF before the transfer — and an unscoped delete took those too. The re-read
-        # that was supposed to heal them is not guaranteed: a library the account is no longer shared
-        # raises `SectionNotShared` and is deliberately skipped with its rows kept, and a managed
-        # account whose token cannot be minted is never refilled at all. On those two shapes an
-        # over-delete is permanent, not a one-cycle blip.
-        report.titles_cached = -(
-            session.query(WatchedTitle)
-            .filter(
-                WatchedTitle.user_id == snapshot.user_id,
-                WatchedTitle.source_viewed_at.isnot(None),
-                WatchedTitle.rating_key.in_(copied_keys) if copied_keys else sa_false(),
-            )
-            .delete(synchronize_session=False)
-        )
 
     logger.info(
         "watch replication undo from snapshot {}: {} planned, {} applied, {} unreachable (dry_run={})",
@@ -803,6 +773,45 @@ def undo_transfer(
         dry_run,
     )
     return report
+
+
+def _forget_copied_titles(session: Session, user_id: int, copied, wanted: WatchState, knows_shows: bool) -> int:
+    """Take an undone transfer's titles out of the watched cache. Returns how many rows were deleted.
+
+    `watch_cache` exempts a row carrying `source_viewed_at` from every deletion path, so one left
+    stamped here is treated as watched for good. Deleted now rather than un-stamped for the periodic
+    sweep, which never runs on a PMS that reports no `totalSize`.
+
+    Scoped to what the transfer copied, and narrower still for what the account had before it: a title
+    the snapshot holds is only un-stamped, so the next full read decides. Over-deleting can be permanent
+    (a library no longer shared is skipped with its rows kept, and an account whose token cannot be
+    minted is never refilled). A snapshot without show keys cannot say which shows it holds, so every
+    show is only un-stamped.
+
+    Args:
+        copied: Query over the transfer's `watch_events` for this account.
+        wanted: The snapshot's state.
+        knows_shows: Whether every snapshot row carries its show key.
+    """
+    held = {item.show_rating_key or item.rating_key for item in wanted.items.values()}
+    rows = (
+        session.query(WatchedTitle)
+        .filter(
+            WatchedTitle.user_id == user_id,
+            WatchedTitle.source_viewed_at.isnot(None),
+            # A subquery, not a list of keys: one bound variable per title can pass SQLite's limit.
+            WatchedTitle.rating_key.in_(copied.with_entities(_CACHE_KEY)),
+        )
+        .all()
+    )
+    removed = 0
+    for row in rows:
+        if row.rating_key in held or (not knows_shows and row.media_type == MediaType.SHOW):
+            row.source_viewed_at = None
+        else:
+            session.delete(row)
+            removed += 1
+    return removed
 
 
 def _account_for(session: Session, user_id: int) -> int:

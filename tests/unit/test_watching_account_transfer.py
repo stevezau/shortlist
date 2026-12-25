@@ -11,9 +11,10 @@ from contextlib import closing
 from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy import event
 
 from shortlist.server.db.models import Event, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
-from shortlist.server.services.watching_account import undo_transfer
+from shortlist.server.services.watching_account import stamp_true_dates, undo_transfer
 from tests.unit import test_watching_account as base
 from tests.unit.test_watching_account import FakePlex, leaf, replicate
 
@@ -140,3 +141,64 @@ class TestAFailureAfterTheWritesStillLeavesItsAudit:
             replicate(session, plex, job_id=1)
 
         assert replicate(session, plex, job_id=1, dry_run=True).snapshot_id is None
+
+
+class TestUndoTakesCopiedShowsOutOfTheCache:
+    def _stamped(self, session, plex, *rows: tuple[int, str]):
+        transfer = replicate(session, plex)
+        session.commit()
+        for key, media_type in rows:
+            cached(session, key, media_type)
+        stamp_true_dates(session, 2)
+        session.commit()
+        assert all(cache_of(session).values())
+        return transfer
+
+    def test_a_copied_show_is_removed_by_its_show_key(self, session):
+        plex = FakePlex({"ADMIN": {11: episode(11), 100: leaf(100, count=1, at=WATCHED_AT)}})
+        transfer = self._stamped(session, plex, (9, "show"), (100, "movie"))
+
+        report = undo(session, plex, transfer.snapshot_id)
+
+        assert cache_of(session) == {}
+        assert report.titles_cached == -2
+
+    def test_a_title_the_account_already_had_is_only_unstamped(self, session):
+        had = {12: episode(12), 100: leaf(100, count=1)}
+        plex = FakePlex(
+            {"ADMIN": {11: episode(11), 12: episode(12), 100: leaf(100, count=1, at=WATCHED_AT)}, "TARGET": dict(had)}
+        )
+        transfer = self._stamped(session, plex, (9, "show"), (100, "movie"))
+
+        report = undo(session, plex, transfer.snapshot_id)
+
+        assert cache_of(session) == {9: False, 100: False}
+        assert report.titles_cached == 0
+
+    def test_a_snapshot_without_show_keys_unstamps_every_show(self, session):
+        plex = FakePlex({"ADMIN": {11: episode(11), 100: leaf(100, count=1, at=WATCHED_AT)}})
+        transfer = self._stamped(session, plex, (9, "show"), (100, "movie"))
+        snapshot = session.get(WatchStateSnapshot, transfer.snapshot_id)
+        snapshot.state = [[77, 1, 0, "episode"]]
+        session.commit()
+
+        undo(session, plex, transfer.snapshot_id)
+
+        assert cache_of(session) == {9: False}
+
+    def test_it_binds_no_variable_per_copied_title(self, session):
+        plex = FakePlex({"ADMIN": {k: leaf(k, count=1, at=WATCHED_AT) for k in range(1000, 1300)}})
+        transfer = self._stamped(session, plex, *[(k, "movie") for k in range(1000, 1300)])
+        engine = session.get_bind()
+        session.close()
+
+        def lower_the_limit(dbapi_conn, *_):
+            dbapi_conn.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 200)
+
+        event.listen(engine, "checkout", lower_the_limit)
+        try:
+            report = undo(session, plex, transfer.snapshot_id)
+        finally:
+            event.remove(engine, "checkout", lower_the_limit)
+
+        assert report.titles_cached == -300
