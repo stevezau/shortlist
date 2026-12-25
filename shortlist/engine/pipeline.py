@@ -829,7 +829,7 @@ def _deliver_phase(
     def first_row_hider(who: str) -> Callable[[], None]:
         """Hide `who`'s first row once, from inside the delivery that wrote it. Never raises.
 
-        A person's row calls this under the write lock; a shared row is delivered alone, after the pool joins.
+        Every row's delivery calls this under the write lock.
         """
         done = False
 
@@ -985,7 +985,6 @@ def _deliver_phase(
             spec,
             users,
             seed_index,
-            library_index,
             stored_labels,
             report,
             order_work,
@@ -1471,7 +1470,11 @@ def _privacy_sync_phase(
     # Nor when a row of ours reads as unlabelled: that read is not believed (`labels_unreadable`).
     row_groups = (
         group_labels.believed_row_groups(owned, marked_accounts, marked_keys)
-        if ctx.config.group_labels and collections_known and marked_accounts is not None
+        if ctx.config.group_labels
+        and collections_known
+        and marked_accounts is not None
+        # After an uninstall there is nothing to hide until a person's row exists again.
+        and (not ctx.config.uninstalled or group_labels.has_private_row(owned, marked_accounts))
         else None
     )
     # Every CONFIGURED shared row: label -> its audience (None = public, seen by all). This is the

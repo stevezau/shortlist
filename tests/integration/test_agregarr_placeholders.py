@@ -291,7 +291,7 @@ class TestAWatchSurvivesTheFilmLeaving:
             concurrency=1,
         )
         profile = UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED, slug="sarah")
-        watched = WatchSync(sessions, EventBus()).refresh_watched(ctx, profile, force_full=True)
+        watched = WatchSync(sessions, EventBus()).refresh_watched(ctx, profile)
         return {(w.tmdb_id, w.media_type) for w in watched}
 
     def _forget_the_play(self, state: FakePlexState) -> None:

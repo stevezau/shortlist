@@ -592,6 +592,7 @@ class TestRun:
             "status": "ok",
             "contributed": 1,
             "detail": "",
+            "drawn_from": ["popular"],
         }
 
     def _make_cold(self, ctx: EngineContext, mock_plextv) -> object:

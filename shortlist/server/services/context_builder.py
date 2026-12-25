@@ -91,13 +91,14 @@ from shortlist.server.services.plex_reachability import explained
 from shortlist.server.services.poster_service import load_upload, make_studio
 from shortlist.server.services.request_actions import (
     AutomaticRequestGuard,
+    app_destination,
     durable_handled_requests,
     recently_refused_requests,
 )
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.theme_store import spec_from_row
-from shortlist.server.settings_store import DEFAULTS, SettingsStore
+from shortlist.server.settings_store import DEFAULTS, UNINSTALLED_AT_KEY, SettingsStore
 
 #: The season editor's PMS reads (#137). A page waits on them, so a stalled server fails in seconds rather
 #: than holding the tab for a run's `plex.timeout_s` — `connection_choices.INTERACTIVE_TIMEOUT_S`'s reasoning.
@@ -1256,6 +1257,9 @@ class ContextBuilder:
             dislike_threshold=(dislike_threshold(store) if store.get("recommendations.use_plex_ratings") else None),
             hide_shared_from_disabled=bool(store.get("privacy.hide_shared_from_disabled")),
             group_labels=store.get("privacy.group_labels") == "auto",
+            # A row switched on ends it: there is something to hide again.
+            uninstalled=bool(store.get(UNINSTALLED_AT_KEY))
+            and session.query(Collection.id).filter_by(enabled=True).first() is None,
             dry_run=dry_run,
             rows=self._build_rows(
                 session, store, catalogue=catalogue, include_ids=self._dry_run_rows(collection_ids, dry_run)
@@ -1617,6 +1621,17 @@ class ContextBuilder:
 
         incomplete: list[str] = []
 
+        def unusable(app: str, url: str) -> bool:
+            """A stored address a send cannot be recorded against, which saving now refuses."""
+            try:
+                app_destination(url)
+            except ValueError:
+                msg = f"{app}'s address is not a plain http address. Re-enter it in Settings without any ? or # part"
+                logger.warning("{} — nothing will be requested from it", msg)
+                incomplete.append(msg)
+                return True
+            return False
+
         def seerr_target() -> SeerrTarget | None:
             """The Overseerr/Jellyseerr target, or None when it isn't fully connected.
 
@@ -1629,6 +1644,8 @@ class ContextBuilder:
                 logger.warning("{} — nothing will be requested", msg)
                 incomplete.append(msg)
                 return None
+            if unusable("Overseerr", url):
+                return None
             return SeerrTarget(
                 url=url,
                 api_key=api_key,
@@ -1637,7 +1654,7 @@ class ContextBuilder:
 
         def target(prefix: str) -> ArrTarget | None:
             url, api_key = _app_address(store, prefix)
-            if not url or not api_key:
+            if not url or not api_key or unusable(prefix.split(".")[-1].title(), url):
                 return None
             quality_profile_id = int(store.get(f"{prefix}.quality_profile_id") or 0)
             root_folder = (store.get(f"{prefix}.root_folder") or "").strip()

@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
+from shortlist.engine.breaker import Breaker
 from shortlist.engine.clients.mdblist import MdbListClient
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import PlexTvClient
@@ -55,6 +56,8 @@ class EngineContext:
     # Optional external web-search backend for the llm_web source (Exa); None when no key is
     # configured. Native provider web-search tools don't need it; a local Ollama model does.
     search: WebSearchProvider | None = None
+    # One per run, shared by everyone: once the search backend stops answering, nobody else waits on it.
+    search_breaker: Breaker = field(default_factory=Breaker)
     # Optional image-generation backend for generate-mode row posters, built from the AI curator's
     # provider/key. None when the curator provider can't make images (Anthropic, Ollama) or none is set.
     poster_artist: PosterArtist | None = None

@@ -1228,3 +1228,21 @@ class TestARestoreIsAppliedByTheRestartItAsksFor:
                 expired = session.query(Event).filter(Event.scope == "backup.restore_expired").one()
                 assert expired.message["backup"] == backup.name
         assert not marker.exists()
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/system/logs?limit=0",
+        "/api/system/logs?limit=5001",
+        f"/api/system/logs?q={'a' * 1001}",
+        f"/api/seasons/tmdb-tags?q={'a' * 201}",
+        f"/api/seasons/plex-collections?q={'a' * 201}",
+        f"/api/seasons/library-search?q={'a' * 201}",
+        f"/api/users/search/titles?q={'a' * 201}",
+        "/api/users/search/titles?q=up&media_type=music",
+        "/api/runs/1/log?format=txt",
+    ],
+)
+def test_a_query_outside_its_declared_bounds_is_refused(client: TestClient, path: str):
+    assert client.get(path).status_code == 422

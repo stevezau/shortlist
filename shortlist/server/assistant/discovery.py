@@ -29,8 +29,10 @@ from shortlist.server.catalogs.templates import (
     get_template_catalog,
 )
 from shortlist.server.db.models import Collection, Setting, Theme, ThemeHistory, User
+from shortlist.server.net_guard import without_url_credentials
 from shortlist.server.services.person_row_overrides import read_person_row_override_in_session
 from shortlist.server.services.row_views import ai_instructions_view, live_avoid_rows
+from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
 from shortlist.server.services.setup_workflow import setup_readiness_in_session
 from shortlist.server.settings_store import SettingsStore
 
@@ -327,8 +329,11 @@ class DiscoveryService:
                 if item.secret:
                     values[item.key] = {"configured": bool(row and (row.value or {}).get("v")), "secret": True}
                 else:
+                    value = store.get(item.key)
+                    if item.key in FETCHED_URL_KEYS and isinstance(value, str):
+                        value = without_url_credentials(value)
                     values[item.key] = {
-                        "value": store.get(item.key),
+                        "value": value,
                         "default": item.default,
                         "source": "saved" if row else "default",
                     }

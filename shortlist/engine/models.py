@@ -227,10 +227,10 @@ class Attribution:
     the database.
     """
 
-    signal: str  # "similarity" | "franchise" | "cast"
+    signal: str  # "similarity" | "genre" | "franchise" | "cast"
     seed_title: str
     seed_tmdb_id: int
-    detail: str = ""  # the shared actor's name, or the franchise's
+    detail: str = ""  # the shared genres, the shared actor's name, or the franchise's
 
 
 TitleKey = tuple[MediaType, int]  # (media, tmdb_id)
@@ -289,6 +289,8 @@ class Candidate:
     # arrive without one. The gate treats unknown as preferred — see `is_preferred_language`
     # in engine/requests.py (and `_language_allowed`, its base-gate wrapper).
     language: str = ""
+    # False until a TMDB item has described it: a title only Trakt named carries Trakt's genre words and no rating.
+    described: bool = True
     seeds: list[Seed] = field(default_factory=list)  # every seed that suggested it
     # The seeds the AI web search was credited to this title (#152): also in `seeds`, kept apart so
     # `naming_seed` can leave them out.
@@ -1454,6 +1456,8 @@ MAX_ROW_SIZE = 40
 
 # The slowest refresh cadence a row may be set to, in days. A VALIDATION bound (reject nonsense),
 # not a behaviour cap: the engine handles any period.
+#: The latest release year a request window may name, globally and on a row.
+MAX_REQUEST_YEAR = 2999
 MAX_REFRESH_DAYS = 365
 
 
@@ -1625,6 +1629,9 @@ class EngineConfig:
     seasons: Mapping[str, Any] | None = None  # seasons.Catalogue; Any avoids an import cycle
     # Group labels on private rows, and share filters trimmed to group excludes. False keeps one exclude per person.
     group_labels: bool = False
+    # The owner uninstalled and has not switched a row on since: add no group exclude while the server holds no
+    # person's row, so the filters the uninstall restored stay as they were.
+    uninstalled: bool = False
     # Seconds to wait for Plex to apply a share-filter write before a check reads it back.
     filter_apply_wait_s: float = APPLY_WAIT_S
     # Seconds that must pass after the last share-filter write of a pass before it is re-sent unchanged so the PMS

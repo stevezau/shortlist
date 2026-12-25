@@ -366,7 +366,7 @@ DELETE /api/runs
 - `users/{user_id}/trace` -> `{username, display_name, status, error, reason, trace, breakdown}`. The full per-person pipeline trace, fetched on demand. `trace` is `{}` on runs that predate it.
   - It holds history (true distinct-title watched totals per library, split by media type), seeds with each seed's weight ingredients, each source's queries and returns tagged with their fate (`kept`, `already_watched`, `not_in_your_libraries`, `excluded_genre`, `lost_ranking_cutoff`), the web-search and RAG prompts, and resolved versus hallucinated titles. The AI's resolved proposals carry the same fate, so the UI marks each kept or dropped.
   - `error` and `reason` cover a failed or skipped person. `breakdown` is the delivered picks per library.
-  - A cold-start user carries a trace too (their thin history plus a synthetic `cold_start` source), so `has_trace` is set and the "How we picked" page renders for them.
+  - A cold-start user carries a trace too (their thin history plus a synthetic `cold_start` source, whose `drawn_from` lists `popular`, `season` and/or `theme`), so `has_trace` is set and the "How we picked" page renders for them.
 - `rows/{slug}/trace` is the same pipeline trace for one shared row, with the row's title served as `username` and `display_name`. `{}` on a run recorded before shared rows were persisted.
 - `log` is the run's activity feed, kept in `run_log_lines` so an older run still has one. `after_seq` returns only what is new. `format=text` is the download.
 - `DELETE /api/runs` permanently clears the run list and step-by-step logs. It keeps Plex rows, saved picks, watched-pick counts and the delivery records needed for future watch tracking and row cleanup. 409 while any run is queued or running.
@@ -492,11 +492,13 @@ GET     /api/settings/overseerr/options
 POST    /api/settings/curator/models {provider?, api_key?, ollama_url?}
 ```
 
-- A PUT that changes anything also writes a `settings.change` audit event carrying `{changed: {key: {from, to}}, actor: {via, account_id, client}}`. `changed` covers the changed keys only (secrets record `<redacted>` on both sides, long object values are summarised). `via` is `browser` or `api_token`, and `client` is a truncated User-Agent. No client IP is recorded, because these rows are immutable and the support bundle exports them. Read it back with `/api/events/log?scope=settings.change` to see which thresholds a past run used, and what changed them.
+- A PUT that changes anything also writes a `settings.change` audit event carrying `{changed: {key: {from, to}}, actor: {via, account_id, client}}`. `changed` covers the changed keys only (secrets record `<redacted>` on both sides, long object values are summarised, and a password inside a service address is left out). A setting put back to its default also carries `reset: true`. `via` is `browser` or `api_token`, and `client` is a truncated User-Agent. No client IP is recorded, because these rows are immutable and the support bundle exports them. Read it back with `/api/events/log?scope=settings.change` to see which thresholds a past run used, and what changed them.
 - `defaults` -> `{key: default}`. Every setting's built-in default, with secrets and private keys left out. The Settings page uses it to mark a changed value and offer a reset.
 - `arr/{radarr|sonarr}/options` -> `{quality_profiles, root_folders}`.
 - `overseerr/options` -> `{users[], default_user_id}`. The instance's accounts for the "request as" dropdown, each with whether it auto-approves films and shows and whether it belongs to a real person. `default_user_id` is the account the API key itself is, so the UI can resolve "Server default". No profiles or folders, those are Overseerr's own.
-- `curator/models` -> `{provider, models[]}`. Models the provider offers. The body lets the picker list the provider being edited before it is saved: blank fields fall back to saved settings, and a redacted key means "use the saved key". `[]` means free-text fallback.
+- `curator/models` -> `{provider, models[]}`. Models the provider offers. The body lets the picker list the provider being edited before it is saved: blank fields fall back to saved settings, and a redacted key means "use the saved key". The saved key is used only for the saved provider and server address. `[]` means free-text fallback.
+
+Saving a different `curator.provider` or server address without a new `curator.api_key` clears the saved key.
 
 ## Reports and the dashboard
 

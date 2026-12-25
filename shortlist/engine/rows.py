@@ -52,6 +52,7 @@ from shortlist.engine.history import (
     group_watches,
     ratings_policy,
 )
+from shortlist.engine.ledger_rows import record_selection
 from shortlist.engine.models import (
     SHARED_SLUG_PREFIX,
     Candidate,
@@ -386,7 +387,7 @@ def _apply_watched_cap(
 
     The row shows unwatched titles first, however high a finished one ranked, and lets at most ``pct`` of it
     be things the person has already finished. Only used when ``pct`` > 0 — at 0 the pool already excludes
-    finished titles. Backfill prefers fresh candidates the curator didn't pick; it re-admits finished ones only
+    finished titles. Backfill prefers candidates not already in the row; it re-admits finished ones only
     if the row still can't reach ``k`` and the cap has room.
     """
     max_watched = int(k * pct)  # floor: 20% of a 15-row is 3
@@ -898,9 +899,8 @@ def _rated_by_source(picks: list[Pick], ctx: EngineContext) -> dict[tuple[int, M
         try:
             found = ctx.mdblist.rating(pick.tmdb_id, pick.media_type, source)
         except (MdbListRateLimitError, MdbListUnavailableError) as e:
-            # Latched for the whole run: without this every remaining rating-ordered row for every
-            # user re-attempts, and each 429 is retried three times honouring Retry-After (up to
-            # 60s) — minutes of stall for a result that is discarded anyway.
+            # Latched for the whole run: without this every remaining rating-ordered row for every user
+            # asks again, for an answer that is discarded.
             ctx.mdblist_off_for_run = True
             logger.warning("{}; ordering rows by TMDB score instead of {} for the rest of this run", e, source)
             return None
@@ -1118,7 +1118,7 @@ def _rank_against_pool(picks: list[Pick], sub: list[Candidate]) -> list[Pick]:
     ORDERING ONLY. It must not decide MEMBERSHIP: sorting the merged list by pool index and then
     truncating to `k` evicts exactly the picks `diversify_by_seed` fought for, because pool order is
     pure score and a heavily-watched title's look-alikes dominate it. The caller therefore chooses
-    its `k` first and hands only those here — see the refresh branch in `_build_section_picks`.
+    its `k` first and hands only those here — see the refresh branch in `_warm_section_picks`.
     """
     order = {(c.tmdb_id, c.media_type): i for i, c in enumerate(sub)}
     return sorted(picks, key=lambda p: order.get((p.tmdb_id, p.media_type), len(order)))
@@ -1418,6 +1418,7 @@ def _gather_pool(
         profile=profile,
         trakt=ctx.trakt,
         search=ctx.search,
+        search_breaker=ctx.search_breaker,
         web_search_mode=ctx.config.web_search_provider,
         web_search_cache=ctx.web_search_cache,
         recent_count=recent_count if recent_count is not None else ctx.config.recent_count,
@@ -1448,8 +1449,11 @@ def _gather_pool(
         in_season = [c for c in pool if season.contains(c.tmdb_id, c.media_type)]
         dropped.extend((c, "not_in_season") for c in pool if not season.contains(c.tmdb_id, c.media_type))
         pool = in_season
+    checkable = candidates_mod.describe_library_titles(
+        ctx.tmdb, pool, library_index, excluded_genres=excluded_genres, dropped=dropped
+    )
     valid = candidates_mod.filter_candidates(
-        pool,
+        checkable,
         library_index,
         watched_tmdb_ids=watched_ids,
         excluded_genres=excluded_genres,
@@ -1675,7 +1679,16 @@ def _library_resolvers(ctx: EngineContext) -> tuple[Callable[[WatchedItem], str]
     return library_of_watch, library_of_seed
 
 
-def _record_cold_start_trace(report: UserRunReport, built: dict[tuple[MediaType, str], set[int]]) -> None:
+def _cold_origin(spec: RowSpec) -> str:
+    """What a cold-start row is drawn from: "theme", "season" or "popular". The run page words itself from it."""
+    if spec.theme is not None:
+        return "theme"
+    return "season" if spec.season is not None else "popular"
+
+
+def _record_cold_start_trace(
+    report: UserRunReport, built: dict[tuple[MediaType, str], set[int]], origins: dict[MediaType, set[str]]
+) -> None:
     """File a minimal search stage for a COLD-START user: no TMDB/Trakt search ran, so the trace has
     no gathers, and without at least one the run page shows no "How we picked" button and a cold user
     reads as skipped. One synthetic ``cold_start`` source per media kind, so each library tab shows its
@@ -1685,17 +1698,20 @@ def _record_cold_start_trace(report: UserRunReport, built: dict[tuple[MediaType,
         report: The person's report.
         built: (media type, library key) -> the titles their rows were built with in that library. The
             source counts the fullest library of its kind.
+        origins: media type -> what those rows were drawn from (`_cold_origin`).
     """
     counts: dict[MediaType, int] = {}
     for (kind, _section_key), titles in built.items():
         counts[kind] = max(counts.get(kind, 0), len(titles))
     for kind, count in counts.items():
-        report.trace.setdefault("gathers", []).append(
-            {
-                "pool": f"{kind.value} · cold_start",
-                "sources": [{"source": "cold_start", "status": "ok", "contributed": count, "detail": ""}],
-            }
-        )
+        source = {
+            "source": "cold_start",
+            "status": "ok",
+            "contributed": count,
+            "detail": "",
+            "drawn_from": sorted(origins.get(kind, ())),
+        }
+        report.trace.setdefault("gathers", []).append({"pool": f"{kind.value} · cold_start", "sources": [source]})
 
 
 _TRACE_HISTORY_SAMPLE = 40  # most recent watches to record in the trace (display only — full count is in counts)
@@ -2527,10 +2543,9 @@ class RowPolicy:
         `max()` and can never read as recent activity.
 
         Both directions of being wrong matter, and they cost differently. Reading too NEW costs one
-        unnecessary rebuild. Reading too OLD — a watch the incremental read missed (the bug class of
-        #108), or a library that failed to read for this person — holds a row that should have
-        rebuilt, for up to the ceiling. That is the direction to worry about, and the ceiling is what
-        bounds it.
+        unnecessary rebuild. Reading too OLD — a watch a read missed (#108), or a library that failed to read
+        for this person — holds a row that should have rebuilt, for up to the ceiling. That is the direction
+        to worry about, and the ceiling is what bounds it.
         """
         return max((w.watched_at for w in self.user.history if w.watched_at), default=None)
 
@@ -3513,26 +3528,26 @@ def _cold_section_picks(
     ordered = _apply_order(ranked_cold, spec.pick_order, row_slug=spec.slug, user_slug=user.slug, run_day=ctx.run_day)
     # Recorded here too: the cold branch returns early, and a row missing from the trace
     # reads as "not built" rather than "built from the server's top-rated".
-    policy.report.trace.setdefault("selection", []).append(
-        {
-            "row": spec.slug,
-            "library": getattr(section, "title", str(section.key)),
-            "decision": "cold_start",
-            "size": k,
-            "delivered": len(ranked_cold),
-            "candidates": len(cands),
-            "pick_order": spec.pick_order,
-            **(
-                {
-                    "rewatch": True,
-                    "rewatches": rewatches,
-                    "cooling": library_cooling,
-                    "rewatch_cooldown_days": spec.rewatch_cooldown_days,
-                }
-                if spec.rewatch
-                else {}
-            ),
-        }
+    record_selection(
+        policy,
+        spec,
+        section,
+        decision="cold_start",
+        size=k,
+        delivered=len(ranked_cold),
+        candidates=len(cands),
+        pick_order=spec.pick_order,
+        drawn_from=[_cold_origin(spec)],
+        **(
+            {
+                "rewatch": True,
+                "rewatches": rewatches,
+                "cooling": library_cooling,
+                "rewatch_cooldown_days": spec.rewatch_cooldown_days,
+            }
+            if spec.rewatch
+            else {}
+        ),
     )
     return ordered
 
@@ -3846,37 +3861,36 @@ def _warm_section_picks(
     # anywhere: most nights a row is redelivered untouched and the report looked identical to a
     # rebuild. Cheap to write (a dict per row per library) and read straight from the values the
     # branch above already computed, so it cannot drift from what actually happened.
-    policy.report.trace.setdefault("selection", []).append(
-        {
-            "row": spec.slug,
-            "library": getattr(section, "title", str(section.key)),
-            "decision": decision,
-            "size": k,
-            "delivered": len(ranked),
-            "candidates": len(sub),
-            "cut_cap": ctx.config.candidates_pre_rank,
-            "carried": len(prior_valid),
-            "new": len(new_keys),
-            "refresh_night": due,  # the CADENCE's answer; `decision` says whether we acted on it
-            "rebuild_every_days": refresh_days or None,  # 0 = frozen, never rebuilt
-            "idle_hold_days": hold_days or None,  # 0/None = the hold is off for this row
-            "recency": policy.effective_recency(spec),
-            "watched_pct": pct,
-            "pick_order": spec.pick_order,
-            "rewatch": bool(spec.rewatch),
-            "unstarted_only": bool(spec.unstarted_only),
-            # How many finished titles this library could offer a rewatch row tonight, and how
-            # many the cooldown held back — the two numbers behind "why is it topped up?".
-            **(
-                {
-                    "rewatches": len(rewatch_reasons),
-                    "rewatch_cooldown_days": spec.rewatch_cooldown_days,
-                    "cooling": sum(1 for tid, media in cooling if media is kind and tid in sec_idx),
-                }
-                if spec.rewatch
-                else {}
-            ),
-        }
+    record_selection(
+        policy,
+        spec,
+        section,
+        decision=decision,
+        size=k,
+        delivered=len(ranked),
+        candidates=len(sub),
+        pick_order=spec.pick_order,
+        cut_cap=ctx.config.candidates_pre_rank,
+        carried=len(prior_valid),
+        new=len(new_keys),
+        refresh_night=due,  # the CADENCE's answer; `decision` says whether we acted on it
+        rebuild_every_days=refresh_days or None,  # 0 = frozen, never rebuilt
+        idle_hold_days=hold_days or None,  # 0/None = the hold is off for this row
+        recency=policy.effective_recency(spec),
+        watched_pct=pct,
+        rewatch=bool(spec.rewatch),
+        unstarted_only=bool(spec.unstarted_only),
+        # How many finished titles this library could offer a rewatch row tonight, and how
+        # many the cooldown held back — the two numbers behind "why is it topped up?".
+        **(
+            {
+                "rewatches": len(rewatch_reasons),
+                "rewatch_cooldown_days": spec.rewatch_cooldown_days,
+                "cooling": sum(1 for tid, media in cooling if media is kind and tid in sec_idx),
+            }
+            if spec.rewatch
+            else {}
+        ),
     )
     # "best" is a no-op, which is what keeps the rewatch/watched-cap orderings above intact
     # unless the owner explicitly asked for a different one.
@@ -4213,6 +4227,7 @@ def run_user(
 
     # (media type, library key) -> the titles a cold-start person's rows were built with there.
     cold_built: dict[tuple[MediaType, str], set[int]] = {}
+    cold_origins: dict[MediaType, set[str]] = {}
     try:
         if all(spec.ledger_row for spec in specs):
             # A requests or watchlist row is built from a ledger, not a pool: no seeds, no TMDB, no cold-start
@@ -4276,6 +4291,7 @@ def run_user(
             if cold and not spec.ledger_row:
                 # Counted per library, and filed even when nothing was built: see `_record_cold_start_trace`.
                 for section in targets:
+                    cold_origins.setdefault(section_kind(section), set()).add(_cold_origin(spec))
                     built = cold_built.setdefault((section_kind(section), str(section.key)), set())
                     built.update(p.tmdb_id for p in (section_picks or {}).get(section.key, []))
             if section_picks is None:
@@ -4312,7 +4328,7 @@ def run_user(
             all_picks.extend(picks)
             delivered_any = delivered_any or bool(picks)
 
-    _record_cold_start_trace(user_report, cold_built)
+    _record_cold_start_trace(user_report, cold_built, cold_origins)
 
     # Resolve the ratingKey of every pick before it is RECORDED, not just before it is delivered.
     #
@@ -4564,7 +4580,6 @@ def run_shared(
     spec: RowSpec,
     users: list[UserProfile],
     seed_index: dict[int, int],
-    library_index: dict[MediaType, dict[int, int]],
     stored_labels: dict[str, str],
     report,
     order_work: list[tuple] | None = None,
@@ -4585,9 +4600,7 @@ def run_shared(
     user_report = UserRunReport(username=f"Shared · {spec.slug}", slug=slug)
     report.users.append(user_report)
     try:
-        agg = _shared_row(
-            ctx, spec, users, seed_index, library_index, stored_labels, user_report, slug, order_work, on_first_row
-        )
+        agg = _shared_row(ctx, spec, users, seed_index, stored_labels, user_report, slug, order_work, on_first_row)
     except Exception as e:  # one shared row's failure never stops the next (rule 6 resume-safety)
         user_report.status = "error"
         user_report.error = describe_error(e)
@@ -4608,7 +4621,6 @@ def _shared_row(
     spec: RowSpec,
     users: list[UserProfile],
     seed_index: dict[int, int],
-    library_index: dict[MediaType, dict[int, int]],
     stored_labels: dict[str, str],
     user_report: UserRunReport,
     slug: str,
