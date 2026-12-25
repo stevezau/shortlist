@@ -39,6 +39,7 @@ from shortlist.server.db.models import (
     User,
 )
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.context_builder import BUILT_FOR, curator_kwargs
 from shortlist.server.services.library_index import library_index
 from shortlist.server.services.theme_author import BUILD_SYSTEM_GUIDANCE, ThemeAuthorError, ThemeDraft, author_theme
 from shortlist.server.services.theme_models import TagNames, ThemeIn, ThemeSaveIn, refuse_unusable, row_view, spec_view
@@ -199,7 +200,6 @@ class AuthoringTools:
 def authoring_tools(state) -> AuthoringTools:
     """The AI provider, TMDB client and Plex reader the way the themes API builds them. Connects to Plex."""
     from shortlist.engine.curator import make_curator
-    from shortlist.server.services.context_builder import curator_kwargs
     from shortlist.server.settings_store import SettingsStore
 
     with state.sessions() as session:
@@ -228,7 +228,7 @@ def authoring_tools(state) -> AuthoringTools:
 
 def audience_users(session: Session, collection: Collection) -> list[User]:
     """The people a per-person row builds for: enabled, still on the server, and in the subset if it has one."""
-    query = select(User).where(User.enabled.is_(True), User.departed_at.is_(None), User.removed_at.is_(None))
+    query = select(User).where(*BUILT_FOR)
     if collection.audience == "subset":
         query = query.where(
             User.id.in_(select(CollectionAudience.user_id).where(CollectionAudience.collection_id == collection.id))

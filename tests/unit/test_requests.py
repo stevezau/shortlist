@@ -340,16 +340,6 @@ class TestRequestMissing:
         report = _request_missing(_cfg(radarr=RADARR), FakeTmdb(), demand, dry_run=False)
         assert fake.movie_calls == [(5, False)] and report.requested == 1
 
-    def test_a_non_arr_error_on_the_state_fetch_also_fails_open(self, monkeypatch):
-        # A 200-with-HTML proxy response makes r.json() raise ValueError, not ArrError — still must
-        # fail open (request as if the Arr held nothing), never abort the whole pass.
-        fake = FakeArr(present={5})
-        fake.library_tmdb_ids = lambda: (_ for _ in ()).throw(ValueError("expecting value"))
-        monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: fake)
-        demand = demand_of(MissingTitle(5, "film", MediaType.MOVIE, 2020, rating=8.0, vote_count=500))
-        report = _request_missing(_cfg(radarr=RADARR), FakeTmdb(), demand, dry_run=False)
-        assert fake.movie_calls == [(5, False)] and report.requested == 1
-
     def test_an_excluded_show_is_flagged_via_tvdb_never_auto_sent(self, monkeypatch):
         # The one cell that exercises TVDB crossing AND the exclusion flag together.
         sonarr = FakeArr(excluded={55555})

@@ -155,7 +155,7 @@ def _app_address(value: object) -> str | None:
         return "must be text"
     try:
         parts = urlsplit(value.strip())
-    except ValueError:
+    except ValueError:  # an unclosed IPv6 bracket
         return "must be a valid URL"
     if parts.query or parts.fragment:
         return "must not have a ? or # part. Enter the app's address only, for example http://192.168.1.10:7878"
@@ -415,6 +415,7 @@ _MAX_SETUP_STEP = 100
 
 #: Settings that are free text, checked for type only.
 _TEXT_KEYS = (
+    "curator.image_model",
     "curator.model",
     "curator.ollama_url",
     "curator.openai_base_url",

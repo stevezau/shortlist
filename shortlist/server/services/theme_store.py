@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from shortlist.server.services.theme_models import ThemeSaveIn
 
 __all__ = [
+    "PAUSED",
     "RowPaused",
     "ThemeStoreError",
     "TitleClash",
@@ -35,6 +36,7 @@ __all__ = [
     "write_theme",
 ]
 
+PAUSED = "AI is paused for this row. Resume it from the row's menu to write or refine its theme."
 _STATS_KEYS = ("named", "resolved", "in_library", "after_rules", "ai_kept")
 
 

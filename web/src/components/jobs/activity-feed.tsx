@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { ChevronRight, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 
@@ -143,8 +143,6 @@ function RepeatGroup({ jobs, label, first }: { jobs: Job[]; label: string; first
  */
 /** How many job rows one page shows, and how many each "Show older" adds. */
 const PAGE = 100;
-/** The most `GET /api/system/jobs` returns; asking for more is refused outright. */
-const MAX_JOBS = 200;
 
 export function ActivityFeed({
   catalog,
@@ -155,31 +153,24 @@ export function ActivityFeed({
   initialFilter?: Filter;
 }) {
   const [filter, setFilter] = useState<Filter>(initialFilter);
-  // Every background job the server has ever run lands here, so the list only grows. A flat cap
-  // silently hid everything past it — "every background job this server has run" was a promise the
-  // view stopped keeping the moment you passed 100. Raise the ceiling on demand instead.
-  const [limit, setLimit] = useState(PAGE);
   // `filter` is part of the KEY and of the request, not a predicate applied afterwards. Filtering
-  // the fetched page client-side made the empty state lie: on a real server the eight failures sat
+  // the fetched pages client-side made the empty state lie: on a real server the eight failures sat
   // at job ids 587-596 while the newest hundred began at 680, so "Failed" rendered "No failed jobs.
   // Nothing has given up — that's the good outcome." underneath a badge reading "8 failed". A
   // confident wrong answer is worse than the dead end it replaced.
-  const jobs = useQuery({
-    queryKey: [...queryKeys.jobs, "activity", limit, filter],
-    queryFn: () =>
-      api.getJobs(undefined, limit, filter === "failed" ? "failed" : undefined),
+  const jobs = useInfiniteQuery({
+    queryKey: queryKeys.jobsActivityFeed(filter),
+    queryFn: ({ pageParam }) =>
+      api.getJobs(undefined, PAGE, filter === "all" ? undefined : filter, false, pageParam),
+    initialPageParam: undefined as number | undefined,
+    // A full page back means there is probably more; a short one means we reached the end.
+    getNextPageParam: (lastPage: Job[]) =>
+      lastPage.length < PAGE ? undefined : lastPage[lastPage.length - 1]?.id,
     // Slow when idle rather than stopping: a feed of "every background job this server has run" that
     // never refetches shows a job appearing only if you happen to reload.
     refetchInterval: (query) =>
-      (query.state.data ?? []).some(isInFlight) ? 3_000 : 15_000,
-    // Keep the list on screen while the older jobs load. Not across filters, where the previous
-    // rows would answer a different question.
-    placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey.at(-1) === filter ? previous : undefined,
+      (query.state.data?.pages.flat() ?? []).some(isInFlight) ? 3_000 : 15_000,
   });
-  // A full page back means there is probably more; a short one means we reached the end. The button
-  // stays, spinning, while the older jobs are still on their way.
-  const maybeMore = jobs.isPlaceholderData || (limit < MAX_JOBS && (jobs.data ?? []).length >= limit);
 
   const labels = Object.fromEntries(catalog.map((e) => [e.kind, e.label]));
 
@@ -205,10 +196,8 @@ export function ActivityFeed({
         query={jobs}
         skeleton={<Skeleton className="h-64 w-full" />}
       >
-        {(rows) => {
-          // "failed" arrives already narrowed by the server; only "active" is still a predicate,
-          // because queued-or-running is two statuses and the endpoint takes one.
-          const shown = filter === "active" ? rows.filter(isInFlight) : rows;
+        {(data) => {
+          const rows = data.pages.flat();
           if (rows.length === 0 && filter === "all") {
             // An empty state has to say WHY, or a working feature reads as a broken one.
             return (
@@ -219,7 +208,7 @@ export function ActivityFeed({
               </p>
             );
           }
-          if (shown.length === 0) {
+          if (rows.length === 0) {
             return (
               <p className="rounded-md border border-dashed bg-muted/30 p-4 text-sm text-muted-foreground">
                 No {filter === "active" ? "jobs in flight" : "failed jobs"}.
@@ -229,7 +218,7 @@ export function ActivityFeed({
           return (
             <>
               <div className="overflow-hidden rounded-md border">
-                {groupRepeats(shown).map((group, index) => {
+                {groupRepeats(rows).map((group, index) => {
                   const lead = group[0] as Job;
                   const label = labels[lead.kind] ?? lead.kind;
                   return group.length > 1 ? (
@@ -239,13 +228,13 @@ export function ActivityFeed({
                   );
                 })}
               </div>
-              {maybeMore && (
+              {jobs.hasNextPage && (
                 <div className="flex justify-center pt-1">
                   <Button
                     variant="outline"
                     size="sm"
-                    loading={jobs.isFetching}
-                    onClick={() => setLimit(Math.min(limit + PAGE, MAX_JOBS))}
+                    loading={jobs.isFetchingNextPage}
+                    onClick={() => void jobs.fetchNextPage()}
                   >
                     Show older
                   </Button>

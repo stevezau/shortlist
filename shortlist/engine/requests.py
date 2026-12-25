@@ -21,11 +21,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import NamedTuple
 
-import httpx
 from loguru import logger
 
 from shortlist.engine.clients import http_retry
-from shortlist.engine.clients.arr import ArrError, ArrNotSentError, RadarrClient, SonarrClient
+from shortlist.engine.clients.arr import ArrError, ArrNotSentError, ArrRefusedError, RadarrClient, SonarrClient
 from shortlist.engine.clients.mdblist import (
     RATING_CACHE_TTL_S,
     VOTE_SOURCES,
@@ -33,7 +32,7 @@ from shortlist.engine.clients.mdblist import (
     MdbListRateLimitError,
     MdbListUnavailableError,
 )
-from shortlist.engine.clients.seerr import SeerrClient, SeerrError
+from shortlist.engine.clients.seerr import SeerrClient, SeerrError, SeerrNotSentError, SeerrRefusedError
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.models import (
     OTHER_LANGUAGE_BAR_GAP,
@@ -1150,14 +1149,12 @@ def _fetch_or_empty[T](fetch: Callable[[], T], empty: T) -> T:
     """One Radarr/Sonarr read for the reconcile, failing open: ``empty`` when the read fails.
 
     Failing open costs a redundant request; failing closed would drop every wanted title. The client
-    reports connect, auth, HTTP and body problems as ``ArrError``. Two come through as themselves: an
-    address httpx cannot parse (``InvalidURL``) and an API key that cannot go in a header
-    (``UnicodeEncodeError``, a ``ValueError``). Anything else is a bug here and must not read as "the
-    app holds nothing".
+    reports every connect, address, auth, HTTP and body problem as ``ArrError``. Anything else is a bug
+    here and must not read as "the app holds nothing".
     """
     try:
         return fetch()
-    except (ArrError, httpx.InvalidURL, ValueError) as e:
+    except ArrError as e:
         logger.warning("Arr state fetch failed, skipping that check this run: {}", http_retry.redact(str(e)))
         return empty
 
@@ -1319,12 +1316,19 @@ def _tvdb_for_sonarr(title: MissingTitle, tmdb: TmdbClient) -> tuple[int | None,
 
 # Skips the inbox should still show. They are `skipped_*` rather than "error" because the request
 # claim records any other status as an uncertain send, which is never retried — "error" is kept for a
-# failure that may have reached the app. `skipped_not_sent` is any failure before anything was sent.
-_REQUEUED_SKIPS = ("skipped_unsupported", "skipped_no_seasons", "skipped_not_sent", "skipped_not_found")
+# failure that may have reached the app. `skipped_not_sent` is a send that certainly did not arrive,
+# `skipped_refused` one the app turned down.
+_REQUEUED_SKIPS = (
+    "skipped_unsupported",
+    "skipped_no_seasons",
+    "skipped_not_sent",
+    "skipped_not_found",
+    "skipped_refused",
+)
 # The ones that will say the same thing tomorrow. The server hands back the titles refused with one of
 # these lately (`recently_refused`), and they sit out auto-send for a while instead of winning a slot
 # every night; `skipped_not_sent` is a blip and is retried the next run.
-STANDING_REFUSALS = ("skipped_unsupported", "skipped_no_seasons", "skipped_not_found")
+STANDING_REFUSALS = ("skipped_unsupported", "skipped_no_seasons", "skipped_not_found", "skipped_refused")
 
 
 @dataclass(frozen=True)
@@ -1479,7 +1483,8 @@ def _request_one_seerr(
     except SeerrError as e:
         # A request failing is a footnote, never a run failure — the *seerr is optional plumbing.
         logger.warning("request for {!r} failed: {}", title.title, e)
-        status, detail, slug = "error", str(e), None
+        status = {SeerrNotSentError: "skipped_not_sent", SeerrRefusedError: "skipped_refused"}.get(type(e), "error")
+        detail, slug = str(e), None
     return _outcome(title, status, detail, slug)
 
 
@@ -1540,6 +1545,9 @@ def _request_one(
     except ArrNotSentError as e:
         logger.warning("request for {!r} failed before anything was sent: {}", title.title, e)
         return _outcome(title, "skipped_not_sent", str(e))
+    except ArrRefusedError as e:
+        logger.warning("request for {!r} was refused: {}", title.title, e)
+        return _outcome(title, "skipped_refused", str(e))
     except ArrError as e:
         # A request failing is a footnote, never a run failure — Sonarr/Radarr are optional plumbing.
         logger.warning("request for {!r} failed: {}", title.title, e)
