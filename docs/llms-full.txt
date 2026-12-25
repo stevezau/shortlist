@@ -1489,7 +1489,8 @@ library such as "4K Movies". See
   older ones. It reorders titles your sources already found and never removes any. To rule eras out,
   set the row's **minimum year** and **maximum year**. For a show, age is its first-air year. At `1.0`
   a title's weight halves about every 8 years of age, and at `0.5` about every 16. The slider shows
-  what each era is worth before you save.
+  what each era is worth before you save. If AI web search uses your AI provider's own search, it is
+  also asked for newer titles above `0`, titles from any year at `0`, and older titles below `0`.
 
 - **Already-watched titles**: the most of a row that may be titles the person has already finished. At
   0%, the default, finished titles and shows they have started are both left out. Above 0%, finished titles are
@@ -3305,7 +3306,7 @@ for what AI does and what it costs.
 | --- | --- | --- |
 | `curator.provider` | `none` | `anthropic`, `openai`, `openai_compatible` (any local or self-hosted OpenAI-API server), `google` or `none`. |
 | `curator.api_key` / `curator.model` | none | Your own key, with a default model per provider. Optional for `openai_compatible`: a server on your own network needs none, a hosted gateway on the same API (ollama.com, OpenRouter) does. Changing the provider or server address clears the saved key, so enter the new one with it. |
-| `curator.image_model` | none | The model that draws AI posters. Empty uses the built-in one: `gpt-image-1` for OpenAI, `imagen-3.0-generate-002` for Google. Google takes Imagen models only. Clear it if you change provider. |
+| `curator.image_model` | none | The model that draws AI posters. Empty uses the built-in one: `gpt-image-2.5-flare` for OpenAI, `gemini-nano-banana-3` for Google. Google takes Gemini image models only. Clear it if you change provider, or if the model you set is retired. |
 | `curator.openai_base_url` | none | The URL of your local or self-hosted server (Ollama, llama.cpp, LM Studio, vLLM, LocalAI, OpenRouter). A bare host gains `/v1` automatically. While empty, Shortlist uses `curator.ollama_url`. |
 | `curator.ollama_url` | `http://localhost:11434` | Older name for `curator.openai_base_url`, read only while that one is empty, so an OpenAI-compatible provider with no URL set calls this address. |
 | `llm_web.search_provider` | `native` | Which backend the `llm_web` source searches with, one of `native` (the provider's own web-search tool, Claude, GPT or Gemini only), `exa` (the hosted Exa search API), `searxng` (your own SearXNG, with no account, key or per-search bill) or `keenable` (the hosted Keenable search API, which works without a key; see `keenable.apikey`). Any external backend works with every provider, including a local model that can't search on its own. A named backend never falls back to another. |
@@ -3922,7 +3923,7 @@ Behaviour:
 ```
 POST /api/collections {ai_instructions: {mode, text}}
 PATCH /api/collections/{id} {ai_instructions: {mode, text}}
-POST /api/ai/web-prompt-preview {ai_instructions?, server_text?}
+POST /api/ai/web-prompt-preview {ai_instructions?, server_text?, recency?}
 GET  /api/picks/{rating_key}/poster
 POST /api/collections/{id}/rename {name_template?, old_template?, dry_run?}
 POST /api/collections/{id}/cleanup {dry_run?}
@@ -3932,7 +3933,7 @@ POST /api/collections/{id}/poster/preview {title, subtitle, style}
 ```
 
 - `ai_instructions.mode` is `default`, `add` or `own`: per-row instructions for AI web search. `default` follows the server-wide `llm_web.instructions` setting, `add` appends the row's text after it, `own` uses only the row's text. `text` is up to 2000 characters. `add` or `own` with no text is rejected with 422 "Write the AI instructions, or choose Use the default."
-- `web-prompt-preview` -> `{backend, system, builtin_guidance, builtin_template, inert}`. What AI web search would be told, without searching or saving anything (owner only). `builtin_template` is `builtin_guidance` with `{count}`, `{year}` and `{last_year}` left unfilled. `inert` is true when the instructions would have no effect: no AI provider is configured, or the backend is native and the provider can't search the web.
+- `web-prompt-preview` -> `{backend, system, builtin_guidance, builtin_template, inert}`. What AI web search would be told, without searching or saving anything (owner only). With the AI's own search, the release years asked for follow `recency` (the row's Recent releases; the server setting when omitted). `builtin_template` is `builtin_guidance` with `{count}`, `{year}` and `{last_year}` left unfilled. `inert` is true when the instructions would have no effect: no AI provider is configured, or the backend is native and the provider can't search the web.
 - `picks/{rating_key}/poster` returns image bytes: a pick's artwork, proxied from the PMS. Owner only. It refuses any thumb path that is not on this server.
 - `rename` -> `text/event-stream`. Renames this row's collections on Plex: one `rename` event per person, then a `done` event. `old_template` is the title the row rendered as before, which tells this row's collection apart from the person's other rows. `dry_run` previews and writes nothing. While a run or another change is writing to Plex, the new name is saved, the rename is queued to follow it, and the stream is a single event whose `error` says so, with no `done` event.
 - `cleanup` removes this row's Plex collections for everyone. `dry_run` previews.

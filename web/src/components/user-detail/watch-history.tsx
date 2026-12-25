@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { timeAgo } from "@/lib/format";
 import { useBlockSeed, useUserWatched } from "@/lib/queries";
-import { blockedSeeds } from "@/lib/types";
+import { blockedSeeds, isSeedBlocked } from "@/lib/types";
 import type { User, WatchedPage, WatchedTitle } from "@/lib/types";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { libraryOptions } from "@/lib/watched-libraries";
@@ -22,7 +22,7 @@ const PAGE = 25;
 /** How much of a show they've actually seen, or how often they've rewatched a film.
  *
  *  This is the line that answers "I've watched that — why was it recommended?". A part-watched show
- *  is CORRECTLY still eligible (the engine only drops one seen past `watched_show_pct`), and until
+ *  is CORRECTLY still eligible (the engine only drops one it counts as finished), and until
  *  the page said so the only way to find that out was to ask. Both counts are null for movies and
  *  for anything Plex reports no episode totals for — "0 of 0" would be a different, wrong claim.
  */
@@ -81,9 +81,7 @@ export function WatchHistory({
     limit,
   });
   const block = useBlockSeed(userId);
-  const alreadyBlocked = new Set(
-    blockedSeeds(user?.prefs).map((seed) => seed.tmdb_id),
-  );
+  const blocked = blockedSeeds(user?.prefs);
 
   // A new filter starts a new list — carrying the old "Show 50 more" over would ask the server for
   // 200 rows of a search that has three.
@@ -188,7 +186,7 @@ export function WatchHistory({
                   <li
                     // A watch has no id of its own; this tuple is unique per watch event, unlike
                     // an array index, which reuses DOM across titles when the page reorders.
-                    key={`${item.watched_at}|${item.media_type}|${item.tmdb_id}|${item.title}|${item.season}|${item.episode}`}
+                    key={`${item.watched_at}|${item.media_type}|${item.tmdb_id}|${item.title}`}
                     className="flex flex-wrap items-center gap-3 py-2"
                   >
                     {/* The artwork is how you recognise a title you only half-remember watching,
@@ -248,7 +246,7 @@ export function WatchHistory({
                         {/* No tmdb:// GUID means nothing a block could key on, so no button rather than one
                             that fails. */}
                         {item.tmdb_id !== null &&
-                          (alreadyBlocked.has(item.tmdb_id) ? (
+                          (isSeedBlocked(blocked, item.tmdb_id, item.media_type) ? (
                             <span
                               className="inline-flex items-center gap-1 text-muted-foreground/70"
                               title="Blocked: kept in their history, not used for picks"

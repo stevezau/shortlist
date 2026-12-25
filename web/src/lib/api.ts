@@ -497,8 +497,9 @@ export const api = {
   unblockSeed: (
     userId: number,
     tmdbId: number,
+    mediaType?: string,
   ): Promise<BlockedSeedsResult> =>
-    request(`/api/users/${userId}/blocked-seeds/${tmdbId}`, {
+    request(`/api/users/${userId}/blocked-seeds/${tmdbId}${mediaType ? `?media_type=${mediaType}` : ""}`, {
       method: "DELETE",
     }),
 
