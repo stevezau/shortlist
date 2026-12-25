@@ -25,6 +25,7 @@ from shortlist.server.services import jobs, run_persistence
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.settings_store import SettingsStore
 from tests.plex_doubles import placement
+from tests.write_events import announce
 
 
 @pytest.fixture
@@ -2824,6 +2825,7 @@ class TestRunlessPrivacyPassesAuditFilterWrites:
             report = RunReport(started_at=datetime.now(UTC), dry_run=ctx.config.dry_run)
             report.filter_writes = filter_writes
             report.swept_rows = swept_rows or {}
+            announce(ctx, report)
             if blocked:
                 report.promotion_blockers = ["kid (plex account 500): plex.tv 503"]
             return report
@@ -2882,6 +2884,7 @@ class TestRunlessPrivacyPassesAuditFilterWrites:
         def sweep_then_fail(ctx, users, *, report):
             report.dry_run = ctx.config.dry_run
             report.swept_rows = {"mike": ["Picked for mike"]}
+            announce(ctx, report)
             raise ConnectionError("plex went away")
 
         monkeypatch.setattr(pipeline_mod, "run", sweep_then_fail)
@@ -3035,6 +3038,7 @@ class TestRunlessPrivacyPassesAuditTheirDemotions:
             report = stub(ctx, users)
             report.converge_demotions = [dict(entry) for entry in demoted]
             report.converged = sorted(entry["label"] for entry in demoted)
+            announce(ctx, RunReport(started_at=report.started_at, converge_demotions=report.converge_demotions))
             return report
 
         monkeypatch.setattr(pipeline_mod, "run", engine_run_that_demoted)
@@ -3131,6 +3135,7 @@ class TestSyncCheckAuditsWhatItConverged:
                 report.converge_demotions.append({**self.ORPHAN, "reason": "unknown_owner"})
             report.converged = sorted(entry["label"] for entry in report.converge_demotions)
             report.orphans_removed = [entry["label"] for entry in report.orphan_deletions]
+            announce(ctx, report)
 
         monkeypatch.setattr(pipeline, "converge_phase", fake_converge)
         state = self._base_state(
@@ -3165,6 +3170,23 @@ class TestSyncCheckAuditsWhatItConverged:
         jobs._HANDLERS["sync.check"](state, {"confirmed": True})
 
         assert self._audited(app_sessions) == [self._demoted([self.PAUSED], dry_run=False)]
+
+    def test_a_converge_that_raises_has_already_audited_what_it_deleted(self, app_sessions, monkeypatch):
+        from shortlist.engine import pipeline
+
+        state = self._state(app_sessions, monkeypatch, orphan=True, paused=False)
+        converge = pipeline.converge_phase
+
+        def converge_then_fail(ctx, promoted, report, **kwargs):
+            converge(ctx, promoted, report, **kwargs)
+            raise ConnectionError("plex went away")
+
+        monkeypatch.setattr(pipeline, "converge_phase", converge_then_fail)
+
+        with pytest.raises(ConnectionError):
+            jobs._HANDLERS["sync.check"](state, {"confirmed": True})
+
+        assert self._audited(app_sessions) == [self._deleted(dry_run=False)]
 
     def test_the_nightly_pass_audits_its_demotions_as_real_writes(self, app_sessions, monkeypatch):
         """No `confirmed` withholds the DELETE, not the write: the orphan is still taken off every surface, so

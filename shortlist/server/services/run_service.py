@@ -789,7 +789,12 @@ class RunService:
         # and it stops existing the moment the run persists tonight's picks — so it has to be
         # read here, not at the reconcile below. See `reconcile_watched`.
         live_picks = await loop.run_in_executor(None, self._live_pick_ids)
-        report = await loop.run_in_executor(None, _engine_run_logged, run_id, log_sink, ctx, profiles, report)
+        writes = run_persistence.WriteRecorder(self._sessions, dry_run=ctx.config.dry_run, run_id=run_id)
+        ctx.on_write = writes
+        try:
+            report = await loop.run_in_executor(None, _engine_run_logged, run_id, log_sink, ctx, profiles, report)
+        finally:
+            await loop.run_in_executor(None, self._retried, run_id, "what it changed on Plex", writes.save)
         return ctx, profiles, report, live_picks, reached
 
     async def _drain_jobs_after_run(self, run_id: int) -> None:

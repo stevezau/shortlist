@@ -133,8 +133,11 @@ row is left alone, or one outage would remove everyone's row.
 season is hidden, never deleted. "This season" means the same season with a recorded day no further from tonight's
 than the window is wide. Comparing the year instead was wrong for a moving date such as Diwali.
 
-**Jobs that persist no run still audit what they changed** through `_audit_runless_pass`, which commits its events
-before any check that can raise (rule 10).
+**Sweep deletes, share-filter writes, trims, demotions, orphan deletes and cleared verifications are audited as they
+happen** (`EngineContext.on_write` → `run_persistence.WriteRecorder`), so a pass that raises or a process that is
+killed keeps the record. Group-label writes and what was verified and flushed are read off the report at the end:
+by `persist_report` for a run, and by `_audit_runless_pass` for a job that persists none, which commits before any
+check that can raise (rule 10).
 
 ## The delivery ledger
 

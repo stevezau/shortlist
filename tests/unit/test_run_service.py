@@ -33,6 +33,7 @@ from shortlist.server.services.sse import EventBus
 from shortlist.server.settings_store import SettingsStore
 from tests.log_support import captured_messages
 from tests.watch_fixtures import personal_delivery, watch_context
+from tests.write_events import announce
 
 
 def _fake_ctx() -> SimpleNamespace:
@@ -187,10 +188,11 @@ def cancel_while_queued(service: RunService) -> int:
     return asyncio.run(scenario())
 
 
-def _sweep_on(report: RunReport) -> None:
+def _sweep_on(ctx, report: RunReport) -> None:
     """What an engine run has recorded once it has deleted a row and written a shared one."""
     report.swept_rows = {"mike": ["Picked for mike"]}
     report.users = [UserRunReport(username="Shared", slug="shared_trending", status="ok")]
+    announce(ctx, report)
 
 
 def healthy_report() -> RunReport:
@@ -216,7 +218,7 @@ class TestARunThatRaisesKeepsItsAudit:
 
     def test_an_engine_that_raises_after_its_sweep(self, service, sessions, monkeypatch):
         def sweep_then_fail(ctx, profiles, *, report):
-            _sweep_on(report)
+            _sweep_on(ctx, report)
             raise ConnectionError("plex went away")
 
         monkeypatch.setattr(run_service_mod, "engine_run", sweep_then_fail)
@@ -228,7 +230,7 @@ class TestARunThatRaisesKeepsItsAudit:
 
     def test_a_save_that_raises(self, service, sessions, monkeypatch):
         def sweep(ctx, profiles, *, report):
-            _sweep_on(report)
+            _sweep_on(ctx, report)
             return report
 
         def refuse(*args, **kwargs):
@@ -244,7 +246,7 @@ class TestARunThatRaisesKeepsItsAudit:
 
     def test_a_run_that_raises_after_it_was_saved_is_not_audited_twice(self, service, sessions, monkeypatch):
         def sweep(ctx, profiles, *, report):
-            _sweep_on(report)
+            _sweep_on(ctx, report)
             return report
 
         def refuse(*args):

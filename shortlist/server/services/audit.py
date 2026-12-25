@@ -152,7 +152,7 @@ def audit_restored_restrictions(state, report) -> None:
 
 def add_audit(
     session: Session, scope: str, level: Level, *, ts: datetime | None = None, actor: dict | None = None, **message
-) -> None:
+) -> Event:
     """Add one audit Event to an OPEN session — the caller owns the commit.
 
     Use this from code that is already inside a transaction it wants the event to share. ``ts`` is for an
@@ -163,7 +163,9 @@ def add_audit(
         raise ValueError(f"audit level must be one of {sorted(LEVELS)}, got {level!r}")
     if actor is not None:
         message["actor"] = actor
-    session.add(Event(ts=ts, scope=scope, level=level, message=message))
+    event = Event(ts=ts, scope=scope, level=level, message=message)
+    session.add(event)
+    return event
 
 
 def write_audit(state, scope: str, level: Level, **message) -> None:

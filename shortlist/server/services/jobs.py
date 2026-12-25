@@ -30,6 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
 
 from loguru import logger
 from sqlalchemy import func, select, text
@@ -45,6 +46,9 @@ from shortlist.server.services.audit import add_audit, audit_restored_restrictio
 from shortlist.server.services.plex_reachability import log_failure
 from shortlist.server.services.task_drain import finish_tasks
 from shortlist.server.settings_store import DetachedSettings, SettingsStore
+
+if TYPE_CHECKING:
+    from shortlist.server.services.run_persistence import WriteRecorder
 
 # A job still marked `running` this long after it started is presumed dead — its process is gone.
 # Generous on purpose: a real sync check on a large server legitimately takes minutes, and requeuing
@@ -1270,6 +1274,22 @@ def _job_context(state, payload: dict, **kwargs) -> tuple:
     return ctx, bool(ctx.config.dry_run) or requested
 
 
+def _record_writes(state, ctx, dry_run: bool, kind: str) -> WriteRecorder:
+    """Have a pass that persists no run audit each Plex write as it is made (plex-safety rule 10)."""
+    from shortlist.server.services.run_persistence import WriteRecorder
+
+    ctx.on_write = WriteRecorder(state.sessions, dry_run=dry_run, job=kind)
+    return ctx.on_write
+
+
+def _save_writes(writes: WriteRecorder) -> None:
+    """Store anything the database would not take as it happened. Never raises, so the pass's own outcome stands."""
+    try:
+        writes.save()
+    except Exception as e:
+        log_failure("could not record what a job changed on Plex", e, "ERROR")
+
+
 def _merge_filters(state, ctx, dry_run: bool, kind: str, what: str):
     """Merge every account's share filter, building nothing, and raise unless all of them took.
 
@@ -1285,11 +1305,13 @@ def _merge_filters(state, ctx, dry_run: bool, kind: str, what: str):
 
     ctx.config.manage_shelf_order = False
     report = RunReport(started_at=datetime.now(UTC))
+    writes = _record_writes(state, ctx, dry_run, kind)
     # Audited however the pass ends, and before the check that may raise: a row swept or an account repaired in
     # a pass that then failed is still swept or repaired, and the retry will find nothing left to report.
     try:
         report = engine_run(ctx, [], report=report)
     finally:
+        _save_writes(writes)
         audit_restored_restrictions(state, report)
         _audit_runless_pass(state, report, dry_run, kind)
     _require_filters_merged(report, what)
@@ -1336,7 +1358,11 @@ def _sync_check(state, payload: dict) -> dict:
     # callout could never render and Fix deleted unannounced. Granting it here cannot delete
     # anything: `dry_run` is True only when `ctx.config.dry_run` is (it is one of the two terms it is
     # OR'd from), and converge checks that flag before every delete, logging the would-be removal.
-    converge_phase(ctx, set(), report, may_delete=confirmed or dry_run)
+    writes = _record_writes(state, ctx, dry_run, "sync.check")
+    try:
+        converge_phase(ctx, set(), report, may_delete=confirmed or dry_run)
+    finally:
+        _save_writes(writes)
     # Before the shelf pass, whose library read can raise: an orphan deleted here is gone from Plex, and the
     # retry's converge finds nothing left to record.
     _audit_runless_pass(state, report, dry_run, "sync.check")
@@ -1417,17 +1443,12 @@ def _audit_hub_orderings(state, report, dry_run: bool, *, job: str) -> None:
 
 
 def _audit_runless_pass(state, report, dry_run: bool, kind: str) -> None:
-    """Audit what a pass that persists no run did to Plex — the rows its sweep deleted, every share filter it
-    wrote, every row its converge took off Home and every orphan converge deleted (plex-safety rule 10).
+    """Audit what a pass that persists no run did to Plex and can only be told once it is over: group-label
+    writes, what was verified and flushed, and what converge could not finish (plex-safety rule 10).
 
-    The run persister is the only other place `report.swept_rows`, `report.filter_writes`,
-    `report.converge_demotions` and `report.orphan_deletions` become events: on 2026-09-27 a `privacy.sync`
-    took a deleted shared row's exclude off ~46 accounts with no event, and a swept row was deleted from Plex
-    with none either. Each emitter adds nothing for an empty list, so one call covers every job: the privacy
-    passes never delete an orphan (`engine_run(ctx, [])` hands converge no delete authority) and `sync.check`
-    neither sweeps nor writes a filter. Committed in its own session, as `write_audit` is, so the record
-    survives a raise later in the job — the deletes and writes that landed are on Plex, and the retry finds
-    nothing left to do.
+    Its sweep deletes, share-filter writes, demotions and orphan deletes were recorded as they happened
+    (`_record_writes`). Committed in its own session, as `write_audit` is, so the record survives a raise later
+    in the job.
     """
     from shortlist.server.services.run_persistence import audit_server_writes
 

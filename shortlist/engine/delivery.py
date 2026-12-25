@@ -2429,6 +2429,7 @@ def sweep_broken_rows(
     markers: dict[str, str] | None = None,
     dry_run: bool = False,
     deleted: dict[str, list[str]] | None = None,
+    on_delete: Callable[[str, str], None] | None = None,
 ) -> dict[str, list[str]]:
     """Delete every Shortlist row on the SERVER that is broken beyond repair-in-place.
 
@@ -2450,6 +2451,7 @@ def sweep_broken_rows(
     exception part-way through the walk. Deleting rows and then losing the record of it because
     the next PMS call timed out would leave "whose row did you delete at 03:31" unanswerable —
     which is the one question the audit trail exists to answer (plex-safety rule 10).
+    `on_delete` is told (slug, title) of each as it is recorded, so it survives the process dying too.
 
     A row whose type doesn't match its library is matched by neither `filterMovies` nor
     `filterTelevision`. Its `label!=` exclude does nothing, so it is visible to EVERY user on the
@@ -2472,6 +2474,12 @@ def sweep_broken_rows(
     markers = markers or {}
     slug_by_marker = {marker: slug for slug, marker in markers.items()}  # attribute an unlabelled orphan
     deleted = {} if deleted is None else deleted
+
+    def record(slug: str, title: str) -> None:
+        deleted.setdefault(slug, []).append(title)
+        if on_delete is not None:
+            on_delete(slug, title)
+
     # Whether ANY of our labels came back at all this pass. The per-collection re-read below defeats a
     # transient miss, but not a SYSTEMIC one: a PMS mid library-index rebuild, or a version that stops
     # serving labels, answers both reads the same way, and then every marked row looks like an orphan
@@ -2552,7 +2560,7 @@ def sweep_broken_rows(
             title = collection.title
             if not dry_run:
                 plex.delete_owned_collection(collection)
-            deleted.setdefault(orphan_slug, []).append(title)
+            record(orphan_slug, title)
             continue
         slug = label[len(LABEL_PREFIX) + 1 :].lower()
         marker = markers.get(slug)
@@ -2576,7 +2584,5 @@ def sweep_broken_rows(
         title = collection.title
         if not dry_run:
             plex.delete_owned_collection(collection)
-        deleted.setdefault(
-            f"{FREED_NAME_HELPER_KEY}{slug}" if leftover_helper and not (unhidable or shares_tag) else slug, []
-        ).append(title)
+        record(f"{FREED_NAME_HELPER_KEY}{slug}" if leftover_helper and not (unhidable or shares_tag) else slug, title)
     return deleted

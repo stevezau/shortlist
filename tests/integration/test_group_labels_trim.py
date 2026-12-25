@@ -18,7 +18,7 @@ from shortlist.engine.clients.plex_pms import SENTINEL_TITLE_PREFIX, PlexClient
 from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.context import EngineContext, MemoryFlushDebt
 from shortlist.engine.delivery import row_marker
-from shortlist.engine.models import FLUSH_GAP_S, RunReport
+from shortlist.engine.models import FLUSH_GAP_S, FilterWritten, RowSwept, RunReport, TrimChanged
 from shortlist.engine.pipeline import _exclude_first_rows, _trim_phase
 from shortlist.engine.pipeline import run as engine_run
 from shortlist.engine.privacy import PAIR_CODE, enforced_excludes, group_excludes, row_group_labels
@@ -204,6 +204,33 @@ class TestTrim:
         assert report.group_verifications.get(202) == 2
         assert world.foreign_rows_visible_to(201) == set(), "nobody's rows leak after the trim"
         assert report.filter_trims[201]["verified"] is True
+
+    def test_a_trim_is_announced_when_written_and_again_when_checked(self, world):
+        """A process killed between the two has still told the server what it took out of the filter."""
+        ctx, report = world.ctx(verified=(201,)), _report()
+        writes: list = []
+        ctx.on_write = writes.append
+
+        _run_step(world, ctx, [world.profile(a) for a in CODES], report)
+
+        trims = [w for w in writes if isinstance(w, TrimChanged)]
+        assert [(w.account_id, w.trim["verified"]) for w in trims] == [(201, False), (201, True)]
+        assert any(isinstance(w, FilterWritten) and w.account_id == 201 for w in writes[: writes.index(trims[0])])
+
+    def test_a_pass_that_dies_after_its_filter_writes_has_announced_each_one(self, world):
+        for account_id in CODES:
+            world.state.users[account_id].filters.update({"filterMovies": "", "filterTelevision": ""})
+        ctx = world.ctx()
+        ctx.config.group_labels = False
+        ctx.group_codes = {}
+        ctx.sleep = _die
+        writes: list = []
+        ctx.on_write = writes.append
+
+        with pytest.raises(_Died):
+            engine_run(ctx, [])
+
+        assert sorted(w.account_id for w in writes if isinstance(w, FilterWritten)) == sorted(CODES)
 
     def test_every_verified_account_is_trimmed_and_nobody_sees_a_foreign_row(self, world):
         ctx, report = world.ctx(verified=tuple(CODES)), _report()
@@ -1156,6 +1183,17 @@ class TestARowThatAppearsDuringDeliveryIsSweptBeforeTheMerge:
         assert any(world.filter_of(a) != before[a] for a in CODES), "the merge did not run"
         assert any("RuntimeError" in m for m in messages)
         assert not any("secret" in m for m in messages)
+
+    @pytest.mark.parametrize("dry_run", [False, True], ids=["live", "dry_run"])
+    def test_each_swept_row_is_announced_once(self, world, dry_run):
+        """A dry run's two sweeps both find the row; only one of them may say so."""
+        ctx = self._ctx_with_a_stray_appearing_mid_run(world, dry_run=dry_run)
+        writes: list = []
+        ctx.on_write = writes.append
+
+        engine_run(ctx, [])
+
+        assert [w for w in writes if isinstance(w, RowSwept)] == [RowSwept("mike", "Stray" + row_marker(202))]
 
     def test_a_dry_run_deletes_nothing_and_reports_the_delete(self, world):
         ctx = self._ctx_with_a_stray_appearing_mid_run(world, dry_run=True)

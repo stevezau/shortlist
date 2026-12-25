@@ -45,9 +45,12 @@ from shortlist.engine.models import (
     EngineConfig,
     HubAnchor,
     MediaType,
+    OrphanDeleted,
     OwnedRow,
     RequestReport,
+    RowDemoted,
     RowSpec,
+    RowSwept,
     RunReport,
     ShelfRecord,
     TitleKey,
@@ -685,8 +688,17 @@ def _read_server(
     return seed_index, library_index, ctx.plex.owned_collections()
 
 
-def _sweep(ctx: EngineContext, deleted: dict[str, list[str]]) -> None:
-    """One `sweep_broken_rows` pass over the whole server, recording every deletion in `deleted`."""
+def _sweep(ctx: EngineContext, deleted: dict[str, list[str]], *, listed: Mapping[str, list[str]] | None = None) -> None:
+    """One `sweep_broken_rows` pass over the whole server, recording every deletion in `deleted`.
+
+    ``listed`` is what an earlier pass of this run recorded: a dry run deletes nothing, so it finds those rows again
+    and must not announce them twice.
+    """
+
+    def announce(slug: str, title: str) -> None:
+        if not (ctx.config.dry_run and title in (listed or {}).get(slug, [])):
+            ctx.on_write(RowSwept(slug, title))
+
     # The accumulator is filled as the walk goes, so rows deleted before any mid-walk failure
     # are still audited — a destructive write must never go unrecorded (rule 10).
     sweep_broken_rows(
@@ -697,6 +709,7 @@ def _sweep(ctx: EngineContext, deleted: dict[str, list[str]]) -> None:
         markers={slug: row_marker(account_id) for account_id, slug in ctx.known_slugs.items()},
         dry_run=ctx.config.dry_run,
         deleted=deleted,
+        on_delete=announce,
     )
 
 
@@ -735,7 +748,7 @@ def _sweep_again_before_merge(ctx: EngineContext, report: RunReport) -> None:
     # only what it adds. Merged in `finally` so a mid-walk failure still leaves its deletes audited (rule 10).
     fresh: dict[str, list[str]] = {}
     try:
-        _sweep(ctx, fresh)
+        _sweep(ctx, fresh, listed=report.swept_rows)
     except Exception as e:
         # The type only: the message can carry a URL with a token (rule 9).
         logger.warning(
@@ -791,7 +804,8 @@ def _trim_phase(ctx: EngineContext, users: list[UserProfile], report: RunReport)
             for account_id, trim in report.filter_trims.items()
             if not trim["verified"] and not trim["undone"]
         ]
-        report.group_verifications_cleared.extend(unconfirmed)
+        for account_id in unconfirmed:
+            filter_flush.clear_group_verification(ctx, report, account_id)
         return not unconfirmed
 
 
@@ -1514,7 +1528,7 @@ def _privacy_sync_phase(
                 # "Plex refuses to hide these", and reporting a chosen state as a fault would train the
                 # owner to ignore the one that is a fault.
                 _leave_sharing_alone(ctx, user, roster.get(user.plex_account_id), report)
-                report.group_verifications_cleared.append(user.plex_account_id)
+                filter_flush.clear_group_verification(ctx, report, user.plex_account_id)
                 report.privacy_left_alone.append(user.username)
                 continue
             group_code, credited = credited_for_account(
@@ -2201,7 +2215,9 @@ def converge_phase(
                 if not write():
                     return
         demoted.append(label)
-        report.converge_demotions.append(_converged_row(section, collection, label, reason=why))
+        demotion = _converged_row(section, collection, label, reason=why)
+        report.converge_demotions.append(demotion)
+        ctx.on_write(RowDemoted(demotion))
 
     def converge_one(section, collection) -> bool:
         """Apply this pass to one collection. False when it is left alone without asking the server anything."""
@@ -2278,6 +2294,7 @@ def converge_phase(
                     ctx.plex.delete_owned_collection(collection)
             deleted.append(label)
             report.orphan_deletions.append(deletion)
+            ctx.on_write(OrphanDeleted(deletion))
             return True
 
         if label.lower() in allowed:

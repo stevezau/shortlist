@@ -19,6 +19,7 @@ from shortlist.engine.models import (
 from shortlist.server.db.models import Delivery, Event, RequestCandidate, Run, User
 from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.services.run_persistence import (
+    WriteRecorder,
     _cost_blob,
     _finalize_run,
     _persist_user_report,
@@ -29,6 +30,7 @@ from shortlist.server.services.run_persistence import (
 )
 from shortlist.server.services.sse import EventBus
 from tests.watch_fixtures import live_row, personal_delivery
+from tests.write_events import writes_of
 
 
 class TestCostBlob:
@@ -97,13 +99,18 @@ class TestARealFailureOutlivesAThresholdReason:
 
 
 def _persist(sessions, report: RunReport, *, scope: str | None = None) -> tuple[int, list]:
-    """Persist `report` onto a new running run, and read back its events (all of them, or one scope's)."""
+    """Persist `report` onto a new running run, and read back its events (all of them, or one scope's).
+
+    Its writes are announced first, one at a time, as the engine does while it runs."""
     with sessions() as session:
         run = Run(trigger="manual", status="running", dry_run=report.dry_run, stats={})
         session.add(run)
         session.commit()
         run_id = run.id
 
+    recorder = WriteRecorder(sessions, dry_run=report.dry_run, run_id=run_id)
+    for write in writes_of(report):
+        recorder(write)
     persist_report(sessions, run_id, report)
 
     with sessions() as session:
@@ -350,9 +357,9 @@ class TestGroupLabelAudit:
         with sessions() as session:
             got = {u.plex_account_id: u.group_verified_code for u in session.query(User)}
             assert got == {1: 3, 2: None, 3: -1}
-        check = next(e for e in events if e.scope == "run.privacy_check")
+        cleared, check = [e for e in events if e.scope == "run.privacy_check"]
+        assert cleared.message["cleared"] == [2]
         assert check.message["verified"] == {"1": 3, "3": -1}
-        assert check.message["cleared"] == [2]
 
     def test_a_dry_run_stores_no_verification_and_labels_its_events(self, sessions):
         with sessions() as session:

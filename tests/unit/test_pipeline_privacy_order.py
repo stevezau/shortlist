@@ -22,7 +22,9 @@ from shortlist.engine.delivery import (
     row_marker,
 )
 from shortlist.engine.models import (
+    OrphanDeleted,
     OwnedRow,
+    RowDemoted,
     RowSpec,
     UserType,
 )
@@ -1069,6 +1071,24 @@ class TestConvergeRecordsEachRowItTouched:
 
         assert report.orphan_deletions == [self._entry("Shortlist_ghost")]
         assert report.converge_demotions == []
+
+    @pytest.mark.parametrize("reason", list(DEMOTIONS))
+    def test_a_demotion_is_announced_as_it_is_made(self, ctx: EngineContext, reason):
+        label, setup, _, _ = self.DEMOTIONS[reason]
+        writes: list = []
+        ctx.on_write = writes.append
+
+        self._run(ctx, _converge_collection(1, label), **setup)
+
+        assert writes == [RowDemoted(self._entry(label, reason=reason))]
+
+    def test_an_orphan_deletion_is_announced_as_it_is_made(self, ctx: EngineContext):
+        writes: list = []
+        ctx.on_write = writes.append
+
+        self._run(ctx, _converge_collection(1, "Shortlist_ghost"), known={100: "steve"}, may_delete=True)
+
+        assert writes == [OrphanDeleted(self._entry("Shortlist_ghost"))]
 
     @pytest.mark.parametrize("dry_run", [False, True], ids=["live", "dry_run"])
     def test_an_orphan_deletion_makes_the_same_plex_calls(self, ctx: EngineContext, dry_run):
