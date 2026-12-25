@@ -178,11 +178,9 @@ class EngineContext:
     # request gate nor row ordering asks for one, or no MDBList key is set. Built by the server
     # adapter so it shares the persistent cache.
     mdblist: MdbListClient | None = None
-    # Latched by row ordering the first time MDBList answers 429, so the rest of the run orders on
-    # TMDB instead of re-attempting once per rating-ordered row PER USER — each attempt is retried
-    # three times honouring Retry-After (up to 60s), so an unlatched quota failure costs minutes of
-    # stall for results that are discarded anyway.
-    mdblist_rate_limited: bool = False
+    # Latched by row ordering once MDBList's quota is spent or it has stopped answering, so the rest of the run
+    # orders on TMDB instead of asking again once per rating-ordered row PER USER.
+    mdblist_off_for_run: bool = False
     # (user_slug, stage, counts, reason) -> None. `reason` explains a non-failing outcome (a
     # skipped user) in plain English; None for every stage that needs no explaining.
     progress: Callable[[str, str, dict, str | None], None] | None = None

@@ -3,24 +3,33 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 
 import httpx
 import pytest
 import respx
 from loguru import logger
 
+from shortlist.engine.breaker import TRIP_AFTER
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.mdblist import (
-    _BREAKER_TRIP,
     RATING_CACHE_TTL_S,
     MdbListClient,
     MdbListError,
+    MdbListNoAnswerError,
     MdbListRateLimitError,
+    MdbListUnavailableError,
 )
 from shortlist.engine.models import MediaType
 
 pytestmark = pytest.mark.integration
+
+
+def _no_answer(client: MdbListClient, tmdb_id: int) -> type[MdbListNoAnswerError]:
+    with pytest.raises(MdbListNoAnswerError) as raised:
+        client.rating(tmdb_id, MediaType.MOVIE, "imdb")
+    return raised.type
+
 
 # A movie/tmdb response: IMDb/Trakt/TMDB are 0..10; Rotten Tomatoes ("tomatoes") + Metacritic 0..100.
 RATINGS = {
@@ -99,7 +108,8 @@ class TestMdbListRating:
     def test_a_failed_call_still_counts_against_the_quota(self):
         respx.get("https://api.mdblist.com/tmdb/movie/9").mock(return_value=httpx.Response(500))
         client = MdbListClient("k", cache=_DictCache())
-        assert client.rating(9, MediaType.MOVIE, "imdb") is None
+        with pytest.raises(MdbListNoAnswerError):
+            client.rating(9, MediaType.MOVIE, "imdb")
         assert client.live_lookups == 1, "MDBList bills the request, not the useful answer"
 
     @respx.mock
@@ -117,28 +127,29 @@ class TestMdbListRating:
         )
         client = MdbListClient("k", cache=_DictCache())
 
-        for tmdb_id in range(1, 21):
-            assert client.rating(tmdb_id, MediaType.MOVIE, "imdb") is None
+        raised = [_no_answer(client, tmdb_id) for tmdb_id in range(1, 21)]
 
-        # 20 titles asked for, but the client stopped CALLING after it was sure — the point is that
-        # the caller still gets a clean None for every one, so nothing downstream has to change.
-        assert route.call_count == _BREAKER_TRIP * http_retry.DEFAULT_ATTEMPTS
-        assert client.live_lookups == _BREAKER_TRIP, "a title nothing was asked about cost no quota"
+        # One failed lookup each, then "stopped answering" from the call that opened the breaker onwards.
+        assert raised == [MdbListNoAnswerError] * (TRIP_AFTER - 1) + [MdbListUnavailableError] * (21 - TRIP_AFTER)
+        # 20 titles asked for, but the client stopped CALLING after it was sure.
+        assert route.call_count == TRIP_AFTER * http_retry.DEFAULT_ATTEMPTS
+        assert client.live_lookups == TRIP_AFTER, "a title nothing was asked about cost no quota"
 
     @respx.mock
     def test_one_good_answer_clears_the_failures_behind_it(self):
         """A blip must not creep the client toward giving up over a whole run."""
-        down = [httpx.Response(500)] * http_retry.DEFAULT_ATTEMPTS * (_BREAKER_TRIP - 1)
+        down = [httpx.Response(500)] * http_retry.DEFAULT_ATTEMPTS * (TRIP_AFTER - 1)
         route = respx.get(url__regex=r"https://api\.mdblist\.com/tmdb/movie/\d+").mock(
             side_effect=[*down, httpx.Response(200, json=RATINGS), *down, httpx.Response(200, json=RATINGS)]
         )
         client = MdbListClient("k", cache=_DictCache())
 
         # One title each: a repeated id would be served from the cache after the first answer.
-        for tmdb_id in range(1, 2 * _BREAKER_TRIP):
-            client.rating(tmdb_id, MediaType.MOVIE, "imdb")
+        for tmdb_id in range(1, 2 * TRIP_AFTER):
+            with suppress(MdbListNoAnswerError):
+                client.rating(tmdb_id, MediaType.MOVIE, "imdb")
 
-        assert client.rating(2 * _BREAKER_TRIP, MediaType.MOVIE, "imdb") == (8.2, 102000)
+        assert client.rating(2 * TRIP_AFTER, MediaType.MOVIE, "imdb") == (8.2, 102000)
         assert route.call_count == 2 * len(down) + 2
 
     @respx.mock
@@ -149,7 +160,7 @@ class TestMdbListRating:
         for _ in range(6):
             with pytest.raises(MdbListRateLimitError):
                 client.rating(9, MediaType.MOVIE, "imdb")
-        assert client._circuit_open is False
+        assert client._breaker.open is False
 
     @respx.mock
     def test_a_404_does_not_trip_the_breaker(self):
@@ -167,7 +178,7 @@ class TestMdbListRating:
         for tmdb_id in range(1, 21):
             assert client.rating(tmdb_id, MediaType.MOVIE, "imdb") is None
 
-        assert client._circuit_open is False
+        assert client._breaker.open is False
         # The real regression was invisible in the return values — every lookup answers None either
         # way. It only shows in whether the client KEPT ASKING, so assert the call count: with 404
         # counted as a failure this stopped at 5.
@@ -182,12 +193,13 @@ class TestMdbListRating:
         """
         respx.get("https://api.mdblist.com/tmdb/movie/9").mock(return_value=httpx.Response(404))
         client = MdbListClient("k", cache=_DictCache())
-        client._consecutive_failures = _BREAKER_TRIP - 1
+        for _ in range(TRIP_AFTER - 1):
+            client._breaker.failed()
 
         assert client.rating(9, MediaType.MOVIE, "imdb") is None
 
-        assert client._consecutive_failures == 0
-        assert client._circuit_open is False
+        assert client._breaker._streak == 0
+        assert client._breaker.open is False
 
     @respx.mock
     def test_a_title_mdblist_does_not_carry_is_asked_about_once(self):
@@ -303,9 +315,9 @@ class TestAnUnreadableReply:
 
         with _warnings() as lines:
             for tmdb_id in range(1, 21):
-                assert client.rating(tmdb_id, MediaType.MOVIE, "imdb") is None
+                _no_answer(client, tmdb_id)
 
-        assert route.call_count == _BREAKER_TRIP
+        assert route.call_count == TRIP_AFTER
         assert cache.store == {}
         assert "unreadable" in lines[0]
 

@@ -1327,6 +1327,33 @@ class TestCleanupForgetsTheLedger:
 
         assert sorted(self._ledger(app_sessions)) == [("mike", "1"), ("sarah", "1")]
 
+    def test_a_later_library_failing_still_forgets_and_audits_what_was_deleted(self, app_sessions):
+        from shortlist.server.db.models import Delivery, Event
+
+        self._seed(app_sessions)
+        with app_sessions() as session:
+            session.add(Delivery(collection_slug="picked", user_slug="sarah", library_key="2", rating_key=902))
+            session.commit()
+        state = self._state(app_sessions, removed=["✨ Picked for You"])
+        plex = state.run_service.build_context(dry_run=False).plex
+        plex.sections = lambda: [SimpleNamespace(title="Movies", key=1), SimpleNamespace(title="TV Shows", key=2)]
+        movies_only = plex.find_owned_collections
+
+        def find(section, label):
+            if section.key == 2:
+                raise RuntimeError("PMS stalled")
+            return movies_only(section, label)
+
+        plex.find_owned_collections = find
+
+        with pytest.raises(RuntimeError):
+            jobs._HANDLERS["user.cleanup"](state, {"slug": "sarah"})
+
+        assert sorted(self._ledger(app_sessions)) == [("mike", "1"), ("sarah", "2")]
+        with app_sessions() as session:
+            event = session.query(Event).filter_by(scope="user.disable.cleanup").one()
+        assert event.message["removed"] == ["✨ Picked for You"]
+
 
 class TestStaleSweepDoesNotDuplicate:
     """The periodic sweep exists to reclaim work a DEAD process abandoned. It must not touch work

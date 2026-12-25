@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Iterable
 
 _WHITESPACE = re.compile(r"\s+")
@@ -26,6 +27,18 @@ def split_title(title: object) -> tuple[str, int | None]:
     if not found:
         return text, None
     return _TRAILING_YEAR.sub("", text) or text, int(found.group(1))
+
+
+def title_words(text: str) -> str:
+    """``text`` as its words: case and accents folded, punctuation and symbols read as single spaces.
+
+    Only the combining accents U+0300-036F are dropped, so "Amélie" reads as "amelie" while the voicing marks of
+    Japanese kana and the vowel signs of Indic scripts, which change the word, stay.
+    """
+    folded = unicodedata.normalize("NFKD", text).casefold()
+    bare = unicodedata.normalize("NFC", "".join(c for c in folded if not "\u0300" <= c <= "\u036f"))
+    # Unicode categories: letters, marks and numbers are word characters; everything else separates words.
+    return " ".join("".join(c if unicodedata.category(c)[0] in "LMN" else " " for c in bare).split())
 
 
 def _whole_year(year: object) -> int | None:
