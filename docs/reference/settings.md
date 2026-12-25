@@ -176,7 +176,7 @@ Cron expressions for the background jobs. Empty means the default shown. See
 | <span id="key-sync-users-cron"></span>`sync.users_cron` | `""` (daily 04:47) | User-list sync schedule. |
 | <span id="key-privacy-sync-cron"></span>`privacy.sync_cron` | `""` (every 30 minutes) | The privacy sync: a re-merge of every account's share filter, which also picks up accounts newly shared with the server. It builds, delivers and promotes nothing, so it can only make the server more private. |
 | <span id="key-rows-visibility-cron"></span>`rows.visibility_cron` | `""` (daily 00:00) | Applies each row's day schedule (`collections.show_days`) and seasons (`collections.seasons`). It runs at midnight so a row changes on the day it should. It does nothing when no row narrows its days and no seasonal row has opened or closed a season in the last seven nights. |
-| <span id="key-sync-check-cron"></span>`sync.check_cron` | `""` (daily 05:45) | The drift check. This is the one schedule that can be switched off: it writes corrections to Plex, so **Off** in its frequency picker (Jobs → Check and fix rows on Plex) stores an empty value that the scheduler reads as "off". For every other schedule a blank means "use the built-in default". Its picker reads the effective cron from `GET /api/schedule`, because `GET /api/settings` can't tell the two apart. The **Built-in (05:45)** chip saves `null`, which deletes the stored value so the job inherits the default again. |
+| <span id="key-sync-check-cron"></span>`sync.check_cron` | `""` (daily 05:45) | The drift check. It writes corrections to Plex, so it can be switched off: **Off** in its frequency picker (Jobs → Check and fix rows on Plex) stores an empty value that the scheduler reads as "off". See [Resetting a schedule](#resetting-a-schedule). Its picker reads the effective cron from `GET /api/schedule`, because `GET /api/settings` can't tell the two apart. The **Built-in (05:45)** chip saves `null`, which deletes the stored value so the job inherits the default again. |
 | <span id="key-maintenance-prune-cron"></span>`maintenance.prune_cron` | `""` (daily 06:15) | The retention prune: applies `runs.retention` and `events.retention`, trims play history and drops expired cache rows. It is also queued after every run; this schedule covers a server with no runs, for example when every row has no cron or **Pause all people** is on. Local database housekeeping. Nothing on Plex changes. |
 | <span id="key-themes-rotate-cron"></span>`themes.rotate_cron` | `""` (daily 01:30) | **Pick new row themes**: for every AI row set to Explore, moves each person to their next theme when the current one has run its course, and writes the following theme a day early. Asks your AI provider only when a theme is needed. Changes nothing on Plex; a row picks up its new theme the next time it builds. Like `sync.check_cron`, it can be switched off (Jobs → Pick new row themes → **Off**), and **Built-in** deletes the stored value. |
 
@@ -242,8 +242,8 @@ checked against their known values.
 Setting a schedule key to `null` means "use the built-in default". For any of the eight schedule keys,
 `PUT /api/settings {"values": {"sync.check_cron": null}}` deletes the stored value and puts the job back
 on the built-in cron that `GET /api/schedule` reports as `default_cron`. The live trigger is rebuilt in
-the same request. It is the only way back for `sync.check_cron`, where a stored `""` means off. For the
-other seven, `null` and `""` do the same thing.
+the same request. For `sync.check_cron` and `themes.rotate_cron` a stored `""` means off, so only `null`
+restores the default. For the other six, `null` and `""` do the same thing.
 
 ### Row changes
 
