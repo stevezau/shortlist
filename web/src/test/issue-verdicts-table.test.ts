@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { verdictFor } from "@/lib/issue-verdicts";
+import { VERDICT_CHECKS, verdictFor } from "@/lib/issue-verdicts";
 
 type Case = [name: string, check: string, data: Record<string, unknown>, bad: boolean, says: RegExp];
 
@@ -43,7 +43,7 @@ const CASES: Case[] = [
   ["a row missing from Plex", "drift", { ...drift, missing_on_plex: [{}, {}] }, true, /2 row.*missing/],
   ["an extra collection", "drift", { ...drift, orphans_on_plex: [{}] }, true, /1 unexpected/],
   ["no drift", "drift", drift, false, /match/],
-  ["a change not yet built", "settings-history", { change_after_last_build: true }, true, /not taken effect/],
+  ["a change not yet built", "settings-history", { change_after_last_build: true }, true, /not reached every row/],
   ["no change waiting", "settings-history", { change_after_last_build: false }, false, /No setting changes/],
   ["failed jobs", "jobs", { failed: 2 }, true, /^2 /],
   ["no failed jobs", "jobs", { failed: 0 }, false, /No failed/],
@@ -113,6 +113,6 @@ describe("verdictFor", () => {
   });
 
   it("has a case for every check it knows", () => {
-    expect(new Set(CASES.map(([, check]) => check)).size).toBe(22);
+    expect(new Set(CASES.map(([, check]) => check))).toEqual(new Set(VERDICT_CHECKS));
   });
 });

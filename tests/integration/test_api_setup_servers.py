@@ -14,7 +14,7 @@ from shortlist.server.api.setup import LinkRequest
 from shortlist.server.db.models import Server
 from shortlist.server.services.server_link import save_link
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.conftest import OWNER_ID
+from tests.integration.conftest import OWNER_ID, store_plex_token
 
 SERVERS = "/api/setup/servers"
 RESOURCES = "https://plex.tv/api/v2/resources"
@@ -22,8 +22,7 @@ RESOURCES = "https://plex.tv/api/v2/resources"
 
 @pytest.fixture(autouse=True)
 def _stored_token(client: TestClient) -> None:
-    with client.app.state.sessions() as session:
-        SettingsStore(session, client.app.state.secrets).set("plex.token", "owner-token")
+    store_plex_token(client)
 
 
 def _server(name: str, *uris: str) -> dict:

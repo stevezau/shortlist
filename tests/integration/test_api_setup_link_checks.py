@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import Server
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.conftest import OWNER_ID
+from tests.integration.conftest import OWNER_ID, store_plex_token
 
 RESOURCES = "https://plex.tv/api/v2/resources"
 OWNED = [{"clientIdentifier": "m1", "provides": "server", "owned": True, "connections": []}]
@@ -22,11 +22,6 @@ def _link(client: TestClient, url: str = "http://typed:32400") -> httpx.Response
         return client.post("/api/setup/link", json={"plex_url": url, "machine_id": "m1", "owner_account_id": OWNER_ID})
 
 
-def _store_token(client: TestClient, token: str) -> None:
-    with client.app.state.sessions() as session:
-        SettingsStore(session, client.app.state.secrets).set("plex.token", token)
-
-
 def _stored(client: TestClient) -> tuple[str, str]:
     with client.app.state.sessions() as session:
         store = SettingsStore(session, client.app.state.secrets)
@@ -35,14 +30,14 @@ def _stored(client: TestClient) -> tuple[str, str]:
 
 class TestTheAddressIsReadBeforeItIsLinked:
     def test_the_address_is_read_with_redirects_off_and_the_callers_token(self, client, answering_pms: Callable):
-        _store_token(client, "owner-token")
+        store_plex_token(client)
         asked = answering_pms("m1")
 
         assert _link(client).status_code == 200
         assert asked == [("http://typed:32400", "owner-token", False)]
 
     def test_an_address_that_is_another_server_is_refused_and_nothing_is_stored(self, client, answering_pms: Callable):
-        _store_token(client, "owner-token")
+        store_plex_token(client)
         before = _stored(client)
         answering_pms("some-other-machine")
 
@@ -53,7 +48,7 @@ class TestTheAddressIsReadBeforeItIsLinked:
         assert _stored(client) == before
 
     def test_an_address_that_does_not_answer_is_refused_and_nothing_is_stored(self, client, answering_pms: Callable):
-        _store_token(client, "owner-token")
+        store_plex_token(client)
         before = _stored(client)
         answering_pms(None)
 
@@ -77,7 +72,7 @@ class TestSignInTokensAreForgottenOnceLinked:
         assert _link(client).status_code == 200
 
         assert pending == {}
-        _store_token(client, "token-saved-in-settings")
+        store_plex_token(client, "token-saved-in-settings")
         with respx.mock:
             servers = respx.get(RESOURCES).mock(return_value=httpx.Response(200, json=OWNED))
             assert client.get("/api/setup/servers").status_code == 200

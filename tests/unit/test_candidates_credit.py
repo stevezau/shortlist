@@ -17,15 +17,11 @@ from tests.unit.candidates_support import (
     FakeSnippetSearch,
     NativeCurator,
     TextCurator,
+    _by_watch,
     extracted,
     search_results,
     seed,
 )
-
-
-def _by_watch(found: dict[str, list[str]]) -> FakeExtractingSearch:
-    """An Exa whose extracted titles depend on which watched title the query is about."""
-    return FakeExtractingSearch(titles={watched: extracted(*names) for watched, names in found.items()})
 
 
 def _snippets_by_watch(found: dict[str, str | tuple[str, str]]) -> FakeSnippetSearch:

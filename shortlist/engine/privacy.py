@@ -1520,6 +1520,17 @@ class RestoreVerificationError(RuntimeError):
         self.diff = diff
 
 
+class PartlyRestoredError(FilterParseError):
+    """One share filter was restored and confirmed; the other holds our entries but cannot be read.
+
+    Carries `diff`, the ``{field: (before, after)}`` that was written, so the caller can audit it (rule 10).
+    """
+
+    def __init__(self, message: str, diff: dict[str, tuple[str, str]]) -> None:
+        super().__init__(message)
+        self.diff = diff
+
+
 def resolve_restore_targets(
     plextv: PlexTvClient,
     snapshots: list[FilterSnapshot],
@@ -1588,22 +1599,35 @@ def resolve_restore_targets(
     return targets, departed, unreachable
 
 
-def _plan_restore(snapshot: FilterSnapshot, remote: PlexTvUser, label_prefix: str) -> dict[str, tuple[str, str]]:
-    """The ``{field: (before, after)}`` that `restore_user_restrictions` would write over `remote`."""
+def _plan_restore(
+    snapshot: FilterSnapshot, remote: PlexTvUser, label_prefix: str
+) -> tuple[dict[str, tuple[str, str]], list[str]]:
+    """The ``{field: (before, after)}`` that `restore_user_restrictions` would write over `remote`, and the fields
+    that hold our entries but cannot be read."""
     changed: dict[str, tuple[str, str]] = {}
+    unreadable: list[str] = []
     for fieldname in RESTRICTED_FILTER_FIELDS:
         current = remote.filters.get(fieldname, "")
-        # A literal `&` label makes the values around it unreadable, so ours cannot be told apart from the
-        # owner's. Only a filter that may hold something of ours is worth reporting.
-        if label_prefix.casefold() in unquote(current).casefold() and plex_cannot_read(current):
-            raise AmbiguousFilterError(
-                f"{fieldname} has a label with an '&' in it, so Shortlist's entries cannot be taken out safely"
-            )
-        allowed_before = allowed_shortlist_labels(snapshot.filters.get(fieldname, ""), label_prefix)
-        cleaned = without_shortlist_values(current, label_prefix, keep_allowed=allowed_before)
+        # Every value Shortlist writes holds the prefix, so without it there is nothing to take out, and a filter
+        # nobody can read is not worth reporting.
+        if label_prefix.casefold() not in unquote(current).casefold():
+            continue
+        allowed_before: set[str] = set()
+        try:
+            # A literal `&` label makes the values around it unreadable, so ours cannot be told apart from the owner's.
+            if plex_cannot_read(current):
+                unreadable.append(fieldname)
+                continue
+            # An unreadable field is recorded as read (`_filters_before_shortlist`), so it vouches for no allow value.
+            with contextlib.suppress(AmbiguousFilterError):
+                allowed_before = allowed_shortlist_labels(snapshot.filters.get(fieldname, ""), label_prefix)
+            cleaned = without_shortlist_values(current, label_prefix, keep_allowed=allowed_before)
+        except FilterParseError:
+            unreadable.append(fieldname)
+            continue
         if cleaned != current:
             changed[fieldname] = (current, cleaned)
-    return changed
+    return changed, unreadable
 
 
 def restore_user_restrictions(
@@ -1634,16 +1658,23 @@ def restore_user_restrictions(
         holds nothing of ours.
 
     Raises:
-        FilterParseError: a filter cannot be read, so it is left exactly as it is.
+        FilterParseError: a filter holding our entries cannot be read, so it is left exactly as it is. When the
+            other one was restored first, this is a `PartlyRestoredError` carrying what was written.
         LookupError: the second read no longer lists the account; nothing is written.
         FilterWriteRefused: plex.tv answered 422; nothing was stored.
         RestoreVerificationError: the write reached plex.tv but the read-back disagreed or could not
             be made. Carries `diff` so the caller can audit a write it could not confirm.
     """
-    changed = _plan_restore(snapshot, remote, label_prefix)
+    changed, unreadable = _plan_restore(snapshot, remote, label_prefix)
     if changed and not dry_run:
-        changed = _plan_restore(snapshot, plextv.get_user(snapshot.plex_account_id), label_prefix)
+        changed, unreadable = _plan_restore(snapshot, plextv.get_user(snapshot.plex_account_id), label_prefix)
+    problem = (
+        f"{' and '.join(unreadable)} cannot be read (often a label with an '&' in its name), so Shortlist's entries "
+        "cannot be taken out safely"
+    )
     if not changed:
+        if unreadable:
+            raise FilterParseError(problem)
         return None
     if dry_run:
         logger.info(
@@ -1651,6 +1682,8 @@ def restore_user_restrictions(
             snapshot.username,
             summarise_filter_diff(changed, label_prefix),
         )
+        if unreadable:
+            raise PartlyRestoredError(problem, changed)
         return changed
     # The PUT is INSIDE the try, not before it: a write that raised may still have applied, so every failure
     # from here but a refusal carries `changed` for the caller to audit (rule 10). That audit row is the only record an
@@ -1668,7 +1701,9 @@ def restore_user_restrictions(
             f"{snapshot.username}: the restore may have applied but could not be confirmed ({describe_error(e)})",
             changed,
         ) from e
-    logger.info("{}: Shortlist's entries removed from the share filters", snapshot.username)
+    logger.info("{}: Shortlist's entries removed from {}", snapshot.username, " and ".join(changed))
+    if unreadable:
+        raise PartlyRestoredError(problem, changed)
     return changed
 
 

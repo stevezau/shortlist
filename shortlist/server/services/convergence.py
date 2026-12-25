@@ -318,12 +318,12 @@ def _wants_default_artwork(state, slug: str) -> bool:
         return row is not None and not (row.poster or {}).get("mode")
 
 
-def _wants_this_name(state, slug: str, template: str) -> bool:
-    """False once the row is gone or was renamed again, which makes a queued rename obsolete."""
+def _current_name_template(state, slug: str) -> str:
+    """The template the row is titled from now; empty once the row is gone."""
     from shortlist.server.services.title_clashes import row_template
 
     with state.sessions() as session:
-        return row_template(session, slug, state.secrets) == template
+        return row_template(session, slug, state.secrets)
 
 
 async def _run_step(state, step: dict) -> dict:
@@ -341,9 +341,12 @@ async def _run_step(state, step: dict) -> dict:
     if kind == "row.rename":
         from shortlist.server.services.collection_reconcile import run_row_rename_from_plex
 
-        if not _wants_this_name(state, payload["slug"], payload["new_template"]):
+        current = _current_name_template(state, payload["slug"])
+        if not current:
             return {"renamed": [], "error": None}
-        result = await run_row_rename_from_plex(state, **payload)
+        # The row may have been renamed again since this was queued. Plex still wears this step's old name, which
+        # the later step does not look for, so this one takes it straight to the current name.
+        result = await run_row_rename_from_plex(state, **{**payload, "new_template": current})
         if result.passing_error:
             raise _RetryLater(result.passing_error)
         return {"renamed": result.renames, "error": result.error}

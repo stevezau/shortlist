@@ -221,7 +221,7 @@ class TestPlexRatingsCannotReachSharedRows:
 class TestTrustIsJudgedPerPersonNotPerRow:
     """Whether someone's ratings are believed is an ACCOUNT-level verdict, decided once.
 
-    Added after review, which reproduced the bug: `derive_seeds` is handed a row's SLICE of history
+    `derive_seeds` is handed a row's SLICE of history
     (narrowed by the row's media and libraries), and `ratings_are_trustworthy` abstains below five
     ratings. Deriving the verdict inside `derive_seeds` therefore let a TV-only row see one whole
     rating, abstain, and act on it — while the account as a whole (five fractional tool-written

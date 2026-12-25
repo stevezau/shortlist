@@ -20,7 +20,7 @@ from shortlist.engine.models import MediaType, WatchedItem
 from shortlist.server.db.models import User, WatchedTitle, WatchSyncState
 from shortlist.server.services.watch_cache import WatchCache
 from tests.log_support import captured_messages
-from tests.unit.watch_cache_support import SECTION, profile, server_with, sync, user_id, watched  # noqa: F401
+from tests.unit.watch_cache_support import SECTION, server_with, sync, user_id, watched  # noqa: F401
 
 
 class TestCorrectness:

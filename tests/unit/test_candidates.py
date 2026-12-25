@@ -1752,9 +1752,9 @@ class TestTheTraceReportsRealSearchCounts:
 class TestTheWebSourceCanFillTheLargestRow:
     """`LLM_WEB_K` was a flat 20 while a row may be 40 (`MAX_ROW_SIZE`).
 
-    It only bit in a non-default setup — `llm_web` enabled ALONE, on a row above 20 — but there it was
-    the same shape as every other finding in this sweep: an invisible number quietly capping a visible
-    one, with the row simply coming up short and nothing saying why.
+    It only bit in a non-default setup — `llm_web` enabled ALONE, on a row above 20 — but there an
+    invisible number quietly capped a visible one, with the row simply coming up short and nothing saying
+    why.
     """
 
     def test_a_gather_asks_the_provider_for_enough_to_fill_the_largest_legal_row(self, mock_tmdb):

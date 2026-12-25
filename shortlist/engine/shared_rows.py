@@ -121,9 +121,9 @@ def _shared_row(
     watchers: dict[tuple[int, MediaType], set[int]] = {}
     example: dict[tuple[int, MediaType], WatchedItem] = {}
     for user in audience:
-        # Reuse the history run_user already fetched rather than re-fetching
-        # it per shared row — that was S*A redundant PMS calls. Fall back to a fetch only
-        # when it's empty (a user with genuinely none, or whose per-user pass errored before fetching).
+        # Reuse the history run_user already fetched: fetching it again would cost one PMS call per person per
+        # shared row. Fall back to a fetch only when it's empty (a user with genuinely none, or whose per-user
+        # pass errored before fetching).
         user_history = user.history or [item for item in ctx.history_source.fetch(user) if not item.only_played_earlier]
         for item in user_history:
             tmdb_id = resolve(item)
@@ -176,8 +176,7 @@ def _shared_row(
     # recommendation you have already watched is the thing a row shouldn't surface), and here the
     # seeds ARE the popular titles — so the most-watched titles on the server were structurally
     # barred from the row named after them, and every pick was a similar-title suggestion hard-stamped
-    # "Popular on this server". On a live server that cost ~10k AI tokens and a minute a night to
-    # produce a list this `sorted()` answers exactly (owner decision, 2026-08-13).
+    # "Popular on this server". A plain count answers this exactly, so no TMDB or AI call is made.
     # The owner's server-wide block list still applies, in this one place: blocking simply keeps the
     # title out, which is what the setting claims to do. Never the union of everyone's personal blocks:
     # a shared row is public, and one person's block must not reshape what everyone else sees.
@@ -280,6 +279,7 @@ def _shared_row(
     user_report.diff = CollectionDiff()
     emit(ctx, slug, "delivering", {"picks": len(picks)})
     artist = drawn_posters(ctx, agg, picks, cfg, spec, section_picks)
+    unwritten: dict[str, str] = {}
 
     def deliver(retry_state: RowDeliveryRetry) -> None:
         deliver_rows(
@@ -303,6 +303,7 @@ def _shared_row(
             written_details=written_details(ctx, slug, spec.slug),
             retry_state=retry_state,
             plex_sort=plex_sort(spec),
+            unwritten=unwritten,
         )
 
     delivered = deliver_with_retry(
@@ -310,8 +311,10 @@ def _shared_row(
     )
     if delivered:
         # Only once delivery returned: a failed row must not be saved listing picks it never wrote.
-        user_report.picks = picks
-        user_report.counts.picks = len(picks)
+        user_report.picks = [pick for pick in picks if pick.section_key not in unwritten]
+        user_report.counts.picks = len(user_report.picks)
+        if unwritten and not user_report.picks:
+            user_report.reason = " ".join(unwritten.values())
         user_report.status = "ok"
     else:
         user_report.status = "skipped"

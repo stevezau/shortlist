@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import Server
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.conftest import OWNER_ID
+from tests.integration.conftest import OWNER_ID, store_plex_token
 
 
 def _link(client: TestClient, machine_id: str, url: str) -> httpx.Response:
@@ -27,15 +27,9 @@ def _stored(client: TestClient) -> tuple[str, str, list[tuple[str, str]]]:
         return str(store.get("plex.url")), str(store.get("plex.token")), servers
 
 
-def _remember_token(client: TestClient) -> None:
-    with client.app.state.sessions() as session:
-        SettingsStore(session, client.app.state.secrets).set("plex.token", "owner-token")
-        session.commit()
-
-
 class TestLinkingASecondServer:
     def test_another_machine_is_refused_and_nothing_is_stored(self, client: TestClient, answering_pms):
-        _remember_token(client)
+        store_plex_token(client)
         answering_pms("m2")
         before = _stored(client)
 
@@ -47,7 +41,7 @@ class TestLinkingASecondServer:
         assert _stored(client) == before
 
     def test_the_linked_machine_can_be_linked_again_at_a_new_address(self, client: TestClient, answering_pms):
-        _remember_token(client)
+        store_plex_token(client)
         answering_pms("m1")
 
         r = _link(client, "m1", "http://moved:32400")

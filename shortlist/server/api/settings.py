@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from typing import Annotated
+from typing import Annotated, Literal
 
 import httpx
 import requests
@@ -364,6 +364,7 @@ class CuratorModelsOut(PassthroughModel):
 
     provider: str
     models: list[str]
+    availability: Literal["available", "disabled", "unavailable"]
 
 
 @router.post("/curator/models", response_model=CuratorModelsOut)
@@ -375,8 +376,8 @@ async def curator_models(request: Request, body: CuratorModelsRequest | None = N
     setting, and a redacted key means use the saved key. The saved key is used only for the saved provider and
     server address. The key builds the client in memory only and is never logged.
 
-    Best effort: no key yet, an offline Ollama, or a provider without a models endpoint returns an empty
-    list, and the UI falls back to a free-text field.
+    Best effort: a list that can't be read still answers 200 with no models and `availability: "unavailable"`,
+    and the model can be typed. `disabled` means there is no AI provider to ask.
     """
     # Only the exception class is logged, since an SDK can embed the key in error text.
     from shortlist.server.services.context_builder import curator_kwargs
@@ -416,4 +417,4 @@ async def curator_models(request: Request, body: CuratorModelsRequest | None = N
         provider = (get("curator.provider") or DEFAULTS["curator.provider"]).lower()
         kwargs = curator_kwargs(get)
     choices = await asyncio.get_running_loop().run_in_executor(None, read_curator_models, provider, kwargs)
-    return {"provider": provider, "models": choices.models}
+    return {"provider": provider, "models": choices.models, "availability": choices.availability}

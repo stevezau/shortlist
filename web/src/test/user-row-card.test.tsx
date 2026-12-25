@@ -228,8 +228,6 @@ describe("UserRowCard", () => {
     );
   });
 
-  // "15 titles" sat directly above a list offering "Show all 10 (+5)" — the configured ceiling
-  // beside the delivered count, reading as one number disagreeing with itself (audit, Sep 2026).
   it("keeps the other library's saved size when this library's card is edited", async () => {
     // One movies-and-shows row delivers to two libraries: two cards, one override on the server.
     let override = row().override;
@@ -262,6 +260,7 @@ describe("UserRowCard", () => {
     expect(setUserRowOverride).toHaveBeenLastCalledWith(7, 3, { recent_count: 10 });
   });
 
+  // The ceiling alone, above a list of fewer delivered titles, reads as one number disagreeing with itself.
   it("says what was delivered out of what the row allows, not just the ceiling", async () => {
     getUserRows.mockResolvedValue([
       row({

@@ -430,20 +430,36 @@ def _revisions_built_by(source: str) -> set[str]:
     }
 
 
+def _is_tested(corpus: list[tuple[str, set[str]]], revision: str, parent: str | None) -> bool:
+    """Whether one test file both builds `parent` and names `revision`; `corpus` pairs each source with what it builds.
+
+    The parent alone is not enough: the previous migration's own test builds it too.
+    """
+    return any(parent in built and re.search(rf"\b{revision}\b", source) for source, built in corpus)
+
+
+def test_a_test_of_the_previous_migration_does_not_count_for_the_next():
+    previous = 'command.upgrade(cfg, "0041")\ncommand.upgrade(cfg, "0042")\n'
+    own = 'command.upgrade(cfg, "0042")\ncommand.upgrade(cfg, "0043")\n'
+
+    assert not _is_tested([(previous, _revisions_built_by(previous))], "0043", "0042")
+    assert _is_tested([(own, _revisions_built_by(own))], "0043", "0042")
+
+
 def test_every_data_migration_has_a_test_that_starts_from_its_parent():
     """A migration that rewrites ROWS is invisible to every schema test in this repo.
 
     `0032` was a no-op on every real database on the day it was written — it compared the whole
     `{"v": …}` settings envelope to a bare string — and no test seeded a settings row and asserted it
     changed. `compare_metadata` cannot see that; only a seeded before/after can, and seeding old rows
-    needs a database built at the parent revision. A number in a comment or docstring does not count.
+    needs a database built at the parent revision. A parent number in a comment or docstring does not count.
 
     This file is excluded from the corpus it searches: scaffolding must not be able to satisfy the rule.
     """
-    built = set()
-    for path in sorted((REPO_ROOT / "tests").rglob("*.py")):
-        if path != Path(__file__):
-            built |= _revisions_built_by(path.read_text(encoding="utf-8"))
+    sources = [
+        p.read_text(encoding="utf-8") for p in sorted((REPO_ROOT / "tests").rglob("*.py")) if p != Path(__file__)
+    ]
+    corpus = [(source, _revisions_built_by(source)) for source in sources]
     missing = set()
     for path in sorted(VERSIONS_DIR.glob("[0-9]*.py")):
         source = path.read_text()
@@ -452,11 +468,12 @@ def test_every_data_migration_has_a_test_that_starts_from_its_parent():
             isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in _DML_CALLS
             for node in ast.walk(tree)
         )
-        if writes_rows and _down_revision(tree) not in built:
-            missing.add(freeze.revision_of(source, path.stem[:4]))
+        revision = freeze.revision_of(source, path.stem[:4])
+        if writes_rows and not _is_tested(corpus, revision, _down_revision(tree)):
+            missing.add(revision)
 
     assert missing <= UNTESTED_DML, (
-        f"migration(s) {sorted(missing - UNTESTED_DML)} rewrite rows but no test builds their parent revision. "
+        f"migration(s) {sorted(missing - UNTESTED_DML)} rewrite rows, untested from their parent. "
         "upgrade_to(cfg, '<parent>'), seed the pre-state, upgrade and assert the post-state — use "
         "tests/migration_helpers.py::write_setting for settings, so the fixture cannot be an easier shape than "
         "the product writes."

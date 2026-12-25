@@ -75,7 +75,7 @@ function effectiveRowName(
   return input.name_template || (ctx.isDefault ? ctx.defaultRowName : input.name);
 }
 
-/** Whether the row's title claims one particular watch. Mirrors the engine's `_names_a_seed`. */
+/** Whether the row's title claims one particular watch. Mirrors the engine's `title_names_a_watch`. */
 export function namesASeed(
   input: CollectionInput,
   ctx: Pick<RowKindContext, "isDefault" | "defaultRowName">,

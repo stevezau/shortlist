@@ -176,7 +176,6 @@ class TestBuildReadsTheUsersTableOnce:
         assert ctx.known_slugs[7] == "coded" and len(ctx.known_slugs) == 8
         assert ctx.group_codes[7] == 9
         assert ctx.group_verified == {7: 9}
-        # One for the account sets, one naming the owners of last run's picks, one for the tag roster.
         # One read for the account sets; the other five belong to the row specs, last run's picks and the tag
         # roster. A set read by its own query would raise this.
         assert len([s for s in statements if "FROM users" in s]) == 6

@@ -11,7 +11,6 @@ import {
   RejectedRow,
   SentRow,
   SETTINGS_LINK,
-  type ArrView,
 } from "@/components/requests/request-parts";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,7 +23,7 @@ import {
 } from "@/components/ui/dialog";
 import { settingBool } from "@/lib/format";
 import { SEND_BATCH, skippedLines } from "@/lib/request-batches";
-import { requestReadiness } from "@/lib/requests";
+import { type ArrView, requestReadiness } from "@/lib/requests";
 import type { BatchedSend, BatchSendProgress } from "@/lib/use-batched-send";
 import type {
   useClearRequests,

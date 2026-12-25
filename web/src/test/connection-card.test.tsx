@@ -629,3 +629,38 @@ describe("ConnectionCard when the service or the server fails", () => {
     expect(await screen.findByText("The database is locked.")).toBeInTheDocument();
   });
 });
+
+describe("ConnectionCard — a saved AI key and the server address", () => {
+  const settings = {
+    "curator.provider": "openai_compatible",
+    "curator.api_key": "•••••",
+    "curator.openai_base_url": "http://gateway.test",
+  };
+  const fields: ConnectionField[] = [
+    { key: "curator.api_key", label: "API key", kind: "password" },
+    { key: "curator.openai_base_url", label: "Server URL", kind: "text" },
+  ];
+  const warning = /server address changed, so enter the API key again/i;
+
+  beforeEach(() => putSettings.mockClear());
+
+  it("stops showing the key as saved once the address changes", async () => {
+    renderCard({ ...settings, "tmdb.apikey": "•••••" }, [
+      { key: "curator.provider", label: "Provider", kind: "select", options: [] },
+      ...fields,
+    ]);
+    await userEvent.click(screen.getByRole("button", { name: /Edit/i }));
+    const url = screen.getByLabelText("Server URL");
+
+    await userEvent.type(url, "/");
+    expect(screen.getByLabelText("API key")).toHaveValue("•••••");
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+
+    await userEvent.type(url, "v1");
+    expect(screen.getByLabelText("API key")).toHaveValue("");
+    expect(screen.getByText(warning)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+    expect(putSettings.mock.calls[0]?.[0]).not.toHaveProperty(["curator.api_key"]);
+  });
+});

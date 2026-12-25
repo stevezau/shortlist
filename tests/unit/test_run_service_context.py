@@ -801,7 +801,7 @@ class TestBuildRequests:
         with _store(seeded_sessions, tmp_path, base | {"requests.auto_user_tag": True}) as on:
             assert ContextBuilder.build_requests(on).auto_user_tag is True
 
-    def test_a_retired_row_mode_inherits_rather_than_overriding(self, seeded_sessions, tmp_path):
+    def test_a_retired_row_mode_inherits_rather_than_overriding(self):
         """The screen serves a retired mode as "inherits", so the run must agree — otherwise the row
         editor says one thing and tonight's request does another."""
         from shortlist.engine.models import row_monitor_or_inherit
@@ -969,7 +969,7 @@ class TestRequestTag:
     """`UserProfile.request_tag` carries only the tag the owner TYPED on a person.
 
     The automatic alternative — their slug, under `requests.auto_user_tag` — is applied in the engine
-    instead (`rows.py` `_record_demand`), because a row may override it either way and one value baked
+    instead (`row_demand.record_demand`), because a row may override it either way and one value baked
     in here would be shared by every row."""
 
     def test_the_profile_carries_only_the_explicit_tag(self, seeded_sessions, tmp_path):
@@ -1361,7 +1361,7 @@ class TestSyncWatched:
             sarah = s.query(User).filter_by(slug="sarah").one().id
             assert [t.title for t in s.query(WatchedTitle).filter_by(user_id=sarah)] == ["Dune"]
 
-    def test_an_unreadable_library_falls_back_to_a_complete_read(self, service, seeded_sessions, sarah, monkeypatch):
+    def test_an_unreadable_library_falls_back_to_a_complete_read(self, service, sarah):
         """A PARTIAL cache must never be served as if it were complete.
 
         The watched set is what stops an already-seen title being recommended again, so serving a
@@ -1462,9 +1462,7 @@ class TestSyncWatched:
             )
             assert pick.finished_at is not None
 
-    def test_the_date_repair_is_wired_to_the_history_source_per_SECTION(
-        self, service, seeded_sessions, sarah, monkeypatch
-    ):
+    def test_the_date_repair_is_wired_to_the_history_source_per_SECTION(self, service, sarah):
         """Nothing else covers `WatchSync -> ShareTokenWatchSource.episode_dates -> PlexClient`.
 
         Every cache test injects its own repair callable and every client test calls `PlexClient`
@@ -1528,7 +1526,7 @@ class TestSyncWatched:
             f"the repair was not wired per-section for shows only (movies must not be asked): {seen}"
         )
 
-    def test_an_unshared_library_is_skipped_and_keeps_the_cache(self, service, seeded_sessions, sarah, monkeypatch):
+    def test_an_unshared_library_is_skipped_and_keeps_the_cache(self, service, sarah):
         """A 403 is "not shared with them", NOT an unreadable section.
 
         `ctx.plex.sections()` is the OWNER's library list walked for every person, so every library
@@ -1575,7 +1573,7 @@ class TestSyncWatched:
         """A server still holding both libraries' titles (ids 1 and 2), so a sweep that runs deletes them."""
         return _watch_ctx(read_section, plex=_plex_holding(1, 2, keys=tuple(sections)))
 
-    def test_a_library_removed_from_the_server_is_forgotten(self, service, seeded_sessions, sarah, monkeypatch):
+    def test_a_library_removed_from_the_server_is_forgotten(self, service, seeded_sessions, sarah):
         """Nothing else sweeps these. `sync_section` only ever replaces sections it READ, so titles
         cached from a library that no longer exists would go on counting as watched for ever —
         suppressing recommendations on behalf of a library nobody can watch."""
@@ -1610,7 +1608,7 @@ class TestSyncWatched:
             assert [row.title for row in session.query(WatchedTitle).all()] == ["Dune"]
             assert [state.section_key for state in session.query(WatchSyncState).all()] == ["1"]
 
-    def test_an_ordinary_sync_does_not_sweep_libraries(self, service, seeded_sessions, sarah, monkeypatch):
+    def test_an_ordinary_sync_does_not_sweep_libraries(self, service, seeded_sessions, sarah):
         """One short `/library/sections` response would otherwise be applied to every user in the
         sync — `PlexClient` caches that list for the life of the client, so a bad answer is pinned
         for the whole run. Restricting the sweep to the weekly pass cuts the exposure ~168x."""
@@ -1640,9 +1638,7 @@ class TestSyncWatched:
             assert {row.title for row in session.query(WatchedTitle).all()} == {"T1", "T2"}
             assert {state.section_key for state in session.query(WatchSyncState).all()} == {"1", "2"}
 
-    def test_a_library_that_is_merely_unshared_keeps_its_cached_history(
-        self, service, seeded_sessions, sarah, monkeypatch
-    ):
+    def test_a_library_that_is_merely_unshared_keeps_its_cached_history(self, service, seeded_sessions, sarah):
         """The distinction the sweep turns on. An unshared library is still ON the server — it 403s
         per-person, on every sync, for every library someone isn't given — and what they watched there
         is still true. Only libraries gone server-wide may be forgotten."""
@@ -1670,7 +1666,7 @@ class TestSyncWatched:
         service._watch.refresh_watched(self._two_library_ctx(["1", "2"], read_section), profile)
         shared["2"] = False  # access revoked, but the library is still on the server
 
-        # The weekly pass: both flags, or the sweep never runs and this passes for the wrong reason.
+        # The weekly pass: without sweep_dead the sweep never runs and this passes for the wrong reason.
         service._watch.refresh_watched(self._two_library_ctx(["1", "2"], read_section), profile, sweep_dead=True)
 
         with seeded_sessions() as session:
@@ -1691,9 +1687,7 @@ class TestSyncWatched:
         finally:
             other.close()
 
-    def test_one_librarys_writes_are_committed_before_the_next_librarys(
-        self, service, seeded_sessions, sarah, tmp_path, monkeypatch
-    ):
+    def test_one_librarys_writes_are_committed_before_the_next_librarys(self, service, sarah, tmp_path, monkeypatch):
         """One library's writes are COMMITTED before the next library's PMS read begins.
 
         One transaction spanned every library, so SQLite's write lock was held through the next

@@ -1,4 +1,4 @@
-"""Timestamps: the one place a time is parsed from text, and where times with and without a zone convert.
+"""Timestamps: shared helpers for parsing an ISO 8601 time and converting between times with and without a zone.
 
 It lives in the engine so the server can share it: the engine may not import the server.
 """

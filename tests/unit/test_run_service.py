@@ -206,7 +206,7 @@ def cancel_while_queued(service: RunService) -> int:
     async def scenario() -> int:
         async with service._lock:
             run_id = await service.start_run(trigger="manual", dry_run=False)
-            assert service.cancel_run(run_id) is True
+            assert await service.cancel_run_off_loop(run_id) is True
         (task,) = service._tasks
         await asyncio.wait({task}, timeout=5)
         assert task.done()
@@ -276,8 +276,10 @@ class TestARunThatRaisesKeepsItsAudit:
             _sweep_on(ctx, report)
             return report
 
-        def refuse(*args):
-            raise OSError("no alert")
+        def refuse(*args, status=None):
+            # Only the finished run's alert fails: the real function never raises, so the failure path's must not.
+            if status is None:
+                raise OSError("no alert")
 
         monkeypatch.setattr(run_service_mod, "engine_run", sweep)
         monkeypatch.setattr(run_service_mod.notify, "enqueue_run_outcome", refuse)
@@ -325,13 +327,13 @@ class TestCancelRun:
             session.commit()
             run_id = run.id
 
-        assert service.cancel_run(run_id) is True
+        assert asyncio.run(service.cancel_run_off_loop(run_id)) is True
 
         with sessions() as session:
             run = session.get(Run, run_id)
             assert (run.status, run.stats["cancel_requested"]) == ("aborted", True)
             assert run.finished_at is not None
-        assert service.cancel_run(run_id) is False
+        assert asyncio.run(service.cancel_run_off_loop(run_id)) is False
 
     def test_signal_stop_says_whether_the_run_is_executing_here(self, service):
         assert service.signal_stop(7) is False
@@ -343,9 +345,9 @@ class TestCancelRun:
 class TestRunExecution:
     def test_cancel_run_signals_an_armed_run_and_ignores_others(self, sessions, tmp_path):
         service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        assert service.cancel_run(999) is False  # nothing in-flight with that id
+        assert asyncio.run(service.cancel_run_off_loop(999)) is False  # nothing in-flight with that id
         service._cancels[7] = threading.Event()  # simulate a run currently executing
-        assert service.cancel_run(7) is True
+        assert asyncio.run(service.cancel_run_off_loop(7)) is True
         assert service._cancels[7].is_set()  # the engine's cooperative cancel flag is now set
 
     def test_cancelling_twice_is_not_an_error(self, sessions, tmp_path):
@@ -354,8 +356,8 @@ class TestRunExecution:
         again is a no-op, and a no-op is a success."""
         service = RunService(sessions, EventBus(), SecretBox(tmp_path))
         service._cancels[7] = threading.Event()
-        assert service.cancel_run(7) is True
-        assert service.cancel_run(7) is True  # idempotent, not a lie
+        assert asyncio.run(service.cancel_run_off_loop(7)) is True
+        assert asyncio.run(service.cancel_run_off_loop(7)) is True  # idempotent, not a lie
 
     def test_a_skipped_user_is_counted_as_skipped_not_as_a_success(self, service, sessions, monkeypatch):
         """A skipped person built nothing. Folding them into `users_ok` is what made a run where
@@ -1171,7 +1173,7 @@ class TestAFinishedRunStartsTheWorkItWasBlocking:
         assert run.status == "ok"
 
     def test_a_run_stopped_with_cancel_run_still_drains(self, sessions, tmp_path, monkeypatch):
-        """`cancel_run` is not task cancellation. It sets the engine's flag, the engine stops between
+        """`cancel_run_off_loop` is not task cancellation. It sets the engine's flag, the engine stops between
         users and RETURNS, and the run ends normally with its thread finished — so it owes the queue its
         drain exactly like a finished run. The shutdown guard must not swallow this one."""
         service, drained = self._service_with_a_drain_spy(sessions, tmp_path, monkeypatch)
@@ -1190,7 +1192,7 @@ class TestAFinishedRunStartsTheWorkItWasBlocking:
             run_id = await service.start_run(trigger="manual", dry_run=False)
             (task,) = service._tasks
             await asyncio.get_running_loop().run_in_executor(None, engine_started.wait, 5)
-            assert service.cancel_run(run_id) is True
+            assert await service.cancel_run_off_loop(run_id) is True
             await asyncio.wait({task}, timeout=5)
             assert task.done() and not task.cancelled()
             return run_id
@@ -1571,7 +1573,7 @@ class TestCancellingAQueuedRunIsImmediate:
         service._cancels[run_id] = threading.Event()
 
         # Nothing is draining the queue here — as far as this run knows, the lock is held forever.
-        assert service.cancel_run(run_id) is True
+        assert asyncio.run(service.cancel_run_off_loop(run_id)) is True
 
         with sessions() as session:
             run = session.get(Run, run_id)
@@ -1623,7 +1625,7 @@ class TestCancellingAQueuedRunIsImmediate:
             run_id = run.id
         service._cancels[run_id] = threading.Event()
 
-        assert service.cancel_run(run_id) is True
+        assert asyncio.run(service.cancel_run_off_loop(run_id)) is True
 
         with sessions() as session:
             run = session.get(Run, run_id)
@@ -1816,7 +1818,7 @@ class TestARunSettlesOffTheEventLoop:
             results.append(asyncio.run_coroutine_threadsafe(_cancel(run_id), loop).result(5))
 
         async def _cancel(run_id):
-            return service.cancel_run(run_id)
+            return await service.cancel_run_off_loop(run_id)
 
         monkeypatch.setattr(run_service_mod.notify, "after_run", after_run_that_gets_cancelled)
 
@@ -1894,7 +1896,7 @@ class TestAFinishedRunDropsTheCachedReport:
         service._cancels[run_id] = threading.Event()
         report_cache.store_report("30", {"stale": True})
 
-        service.cancel_run(run_id)
+        asyncio.run(service.cancel_run_off_loop(run_id))
 
         assert report_cache.get_cached_report("30") is None
 
@@ -1935,7 +1937,7 @@ class TestAFinishedRunDropsTheCachedReport:
             (task,) = service._tasks
             await asyncio.get_running_loop().run_in_executor(None, engine_started.wait, 5)
             report_cache.store_report("30", {"stale": True})
-            service.cancel_run(run_id)
+            await service.cancel_run_off_loop(run_id)
             await asyncio.wait({task}, timeout=5)
             return run_id
 
@@ -1946,7 +1948,7 @@ class TestAFinishedRunDropsTheCachedReport:
         assert report_cache.get_cached_report("30") is None
 
     def test_a_run_cancelled_as_it_reaches_the_lock_clears_the_cache(self, service, sessions):
-        """The flag is set while the run waits behind another one, without `cancel_run` marking it
+        """The flag is set while the run waits behind another one, without `cancel_run_off_loop` marking it
         aborted first — so only the in-lock early exit can drop the cached report."""
         from shortlist.server.services import report_cache
 

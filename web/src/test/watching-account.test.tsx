@@ -4,10 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import type { Collection, CollectionBody, User } from "@/lib/types";
-import {
-  WatchingAccountPage,
-  rowsOnTheSharedShelf,
-} from "@/pages/watching-account";
+import { rowsOnTheSharedShelf } from "@/lib/collections";
+import { WatchingAccountPage } from "@/pages/watching-account";
 import { fullCollection } from "@/test/collection-builders";
 import { renderWithProviders } from "@/test/render-app";
 import { makeUser } from "@/test/user-fixtures";

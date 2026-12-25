@@ -568,6 +568,26 @@ class TestRun:
         assert [p.title for p in user_report.picks] == ["Top Rated"]
         assert user_report.picks[0].reason == "Popular on this server"
 
+    def test_a_row_with_no_name_for_someone_new_is_not_recorded_and_says_why(self, ctx: EngineContext, mock_plextv):
+        """Nothing is written to Plex for it, so the run must not list its picks as recommended."""
+        mock_plextv.users = [plextv_user(100, "sarah")]
+        ctx.history_source.fetch.return_value = []
+        ctx.history_source.fetch.side_effect = None
+        ctx.plex.top_rated.return_value = [(50, fake_media_item(1, "Top Rated", tmdb_id=50))]
+        ctx.plex.build_library_index.return_value = {50: 1}
+        ctx.config.rows = [
+            RowSpec(slug="picked", name_template="Because you watched {top_seed}", size=5, cold_start="popular")
+        ]
+
+        report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
+
+        (sarah,) = report.users
+        assert sarah.status == "cold_start"
+        assert sarah.picks == []
+        assert sarah.breakdown == []
+        assert "Fill in Name for new people on the row" in sarah.reason
+        ctx.plex.create_collection.assert_not_called()
+
     def test_cold_start_files_a_trace_so_the_how_we_picked_button_appears(self, ctx: EngineContext, mock_plextv):
         # A cold user used to file picks but NO trace, so the run page showed no "How we picked" button
         # so a cold-start person read as skipped when they were not. The cold path must file a history stage
@@ -1340,7 +1360,7 @@ class TestIdleHoldInARun:
     def test_a_row_whose_seed_moved_is_never_held(self, ctx: EngineContext, mock_plextv):
         """The one thing that CAN move a `{top_seed}` row's seed while nobody is watching: an
         un-watch. `last_watch_at` then moves BACKWARDS onto an older watch, which is `<=` the build,
-        so the hold engages — and `_seed_moved`, which would have caught the stale title, is only
+        so the hold engages — and `has_seed_moved`, which would have caught the stale title, is only
         consulted on the refresh branch. The row goes on claiming "Because you watched X" about a
         title the owner has un-watched, for up to the ceiling. Without the hold this is impossible,
         because a `{top_seed}` row is forced to a nightly cadence.

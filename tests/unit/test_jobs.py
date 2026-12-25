@@ -10,6 +10,8 @@ from __future__ import annotations
 import asyncio
 import re
 import threading
+import time
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -26,6 +28,8 @@ from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.settings_store import SettingsStore
 from tests.plex_doubles import placement
 from tests.write_events import announce
+
+pytestmark = pytest.mark.usefixtures("isolate_handlers")
 
 
 @pytest.fixture
@@ -57,13 +61,10 @@ def sessions_state_with_cap(app_sessions):
     return SimpleNamespace(sessions=app_sessions, run_service=None)
 
 
-@pytest.fixture(autouse=True)
-def _isolate_handlers():
-    """Each test registers its own handlers without leaking into the next."""
-    original = dict(jobs._HANDLERS)
-    yield
-    jobs._HANDLERS.clear()
-    jobs._HANDLERS.update(original)
+@pytest.fixture
+def engine_run(monkeypatch) -> Callable[[Callable], None]:
+    """Stands a fake in for `pipeline.run`."""
+    return lambda fake: monkeypatch.setattr("shortlist.engine.pipeline.run", fake)
 
 
 def _job(app_sessions, job_id: int) -> Job:
@@ -398,6 +399,32 @@ class TestAJobQueuedDuringADrainStillRuns:
         late = asyncio.run(scenario())
 
         assert _job(state.sessions, late).status == "queued"
+
+
+class TestAClaimThatFailsPartWayThroughADrain:
+    def test_the_jobs_already_started_finish_before_the_error_reaches_the_caller(self, state, monkeypatch):
+        def slow(st, payload) -> dict:
+            time.sleep(0.2)
+            return {}
+
+        jobs._HANDLERS["t.slow"] = slow
+        job_id = jobs.enqueue(state.sessions, "t.slow")
+        claim, claims = jobs._claim, []
+
+        def claim_once(*args, **kwargs):
+            claims.append(1)
+            if len(claims) > 1:
+                raise RuntimeError("database is locked")
+            return claim(*args, **kwargs)
+
+        monkeypatch.setattr(jobs, "_claim", claim_once)
+
+        async def scenario() -> str:
+            with pytest.raises(RuntimeError, match="database is locked"):
+                await jobs.run_pending(state)
+            return _job(state.sessions, job_id).status
+
+        assert asyncio.run(scenario()) == "done"
 
 
 class TestShutdown:
@@ -850,13 +877,8 @@ class TestRestoreAfterUnpause:
         )
 
     @pytest.fixture(autouse=True)
-    def _hold_monkeypatch(self, monkeypatch):
-        self._monkeypatch = monkeypatch
-
-    def _engine_run(self, fake) -> None:
-        import shortlist.engine.pipeline as pipeline_mod
-
-        self._monkeypatch.setattr(pipeline_mod, "run", fake)
+    def _hold_engine_run(self, engine_run):
+        self._engine_run = engine_run
 
     def _add_user(self, app_sessions, **overrides):
         from shortlist.server.db.models import User
@@ -2136,14 +2158,9 @@ class TestScheduledRowVisibility:
     TUESDAY = 2
 
     @pytest.fixture(autouse=True)
-    def _hold_fixtures(self, monkeypatch, tmp_path):
-        self._monkeypatch = monkeypatch
+    def _hold_fixtures(self, engine_run, tmp_path):
+        self._engine_run = engine_run
         self._scratch = tmp_path
-
-    def _engine_run(self, fake) -> None:
-        import shortlist.engine.pipeline as pipeline_mod
-
-        self._monkeypatch.setattr(pipeline_mod, "run", fake)
 
     @pytest.fixture(autouse=True)
     def _freeze_today(self, monkeypatch):

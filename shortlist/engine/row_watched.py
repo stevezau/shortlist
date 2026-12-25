@@ -31,11 +31,6 @@ def _section_of(watch: WatchedItem, by_rating_key: Mapping[int, str]) -> str:
     return watch.section_key or by_rating_key.get(watch.rating_key or -1, "")
 
 
-def history_for_row(ctx: EngineContext, history: list[WatchedItem], spec: RowSpec) -> list[WatchedItem]:
-    """`history_in_libraries` with the run's ratingKey index."""
-    return history_in_libraries(history, spec, sections_of(ctx) if spec.library_keys else {})
-
-
 def history_in_libraries(
     history: list[WatchedItem], spec: RowSpec, by_rating_key: Mapping[int, str]
 ) -> list[WatchedItem]:

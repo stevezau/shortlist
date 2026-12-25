@@ -448,6 +448,8 @@ class UninstallOut(PassthroughModel):
     # The same collections, each with its library and person.
     collections_detail: list[UninstallCollectionOut] = Field(default_factory=list)
     rows_disabled: int
+    # False when Plex may not have applied the restored share filters.
+    filters_flushed: bool
     dry_run: bool
     message: str
 
