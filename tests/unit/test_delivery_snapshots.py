@@ -10,6 +10,8 @@ from sqlalchemy.orm import sessionmaker
 from shortlist.engine.models import UserRunReport
 from shortlist.server.db.models import (
     Collection,
+    CollectionAudience,
+    CollectionUserOverride,
     Delivery,
     PickRow,
     RowDeliverySnapshot,
@@ -19,6 +21,7 @@ from shortlist.server.db.models import (
     User,
 )
 from shortlist.server.services.collection_reconcile import forget_user_deliveries
+from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.services.delivery_snapshots import current_pick_ids
 from shortlist.server.services.run_persistence import (
     _decide_outcomes,
@@ -26,7 +29,11 @@ from shortlist.server.services.run_persistence import (
     _persist_user_report,
     prune_runs,
 )
+from shortlist.server.services.season_catalogue import load_catalogue
+from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.sse import EventBus
 from shortlist.server.services.watch_events import RowMembership, tmdb_by_rating_key
+from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import create_schema, disposing_engine
 
 NOW = datetime(2026, 10, 5, 12, tzinfo=UTC)
@@ -60,8 +67,24 @@ def persist(session, report, status="ok") -> Run:
     return run
 
 
-def deliver(sessions, titles, *, at=NOW, shared=False, audience=None, muted=(), dry_run=False, status="ok"):
-    """Persist a genuine per-library delivery result through the production write seam."""
+def deliver(
+    sessions,
+    titles,
+    *,
+    at=NOW,
+    shared=False,
+    audience=None,
+    muted=(),
+    dry_run=False,
+    status="ok",
+    rating_key=700,
+    record_audience=True,
+):
+    """Persist a genuine per-library delivery result through the production write seam.
+
+    `record_audience=False` leaves the `audience` key off the result altogether, which is not the same as
+    `audience=None` (everyone).
+    """
     with sessions() as session:
         user = session.get(User, 1)
         slug = "shared" if shared else "picked"
@@ -76,7 +99,7 @@ def deliver(sessions, titles, *, at=NOW, shared=False, audience=None, muted=(), 
                 "row_slug": slug,
                 "library_key": "1",
                 "library_title": "Movies",
-                "rating_key": 700,
+                "rating_key": rating_key,
                 "audience": audience,
                 "muted": list(muted),
                 "picks": [
@@ -91,6 +114,8 @@ def deliver(sessions, titles, *, at=NOW, shared=False, audience=None, muted=(), 
                 ],
             }
         ]
+        if not record_audience:
+            del report.breakdown[0]["audience"]
         if shared:
             _persist_shared_row_report(session, run.id, report, dry_run)
         else:
@@ -120,12 +145,24 @@ def test_explicit_empty_delivery_closes_membership(sessions):
         assert membership.visible_rows(session.get(User, 1), {(10, "movie")}, NOW - timedelta(minutes=90))
 
 
-def test_dry_run_does_not_replace_delivered_contents(sessions):
-    deliver(sessions, [10], at=NOW - timedelta(hours=2))
-    deliver(sessions, [11], at=NOW - timedelta(hours=1), dry_run=True)
+@pytest.mark.parametrize("shared", [False, True])
+def test_dry_run_does_not_replace_delivered_contents(sessions, shared):
+    def ledger():
+        with sessions() as session:
+            return [(d.user_slug, d.collection_slug, d.library_key, d.rating_key) for d in session.query(Delivery)]
+
+    deliver(sessions, [10], at=NOW - timedelta(hours=2), shared=shared)
+    before = ledger()
+    # Another collection key, so a ledger write by the preview would show.
+    deliver(sessions, [11], at=NOW - timedelta(hours=1), shared=shared, dry_run=True, rating_key=777)
+
+    assert ledger() == before
     with sessions() as session:
         assert session.query(RowDeliverySnapshot).count() == 1
-        assert RowMembership(session).visible_rows(session.get(User, 1), {(10, "movie")}, NOW)
+        membership = RowMembership(session)
+        visible = membership.visible_shared_rows if shared else membership.visible_rows
+        assert visible(session.get(User, 1), {(10, "movie")}, NOW) == ["shared" if shared else "picked"]
+        assert visible(session.get(User, 1), {(11, "movie")}, NOW) == []
 
 
 def test_partial_success_records_confirmed_library_despite_overall_error(sessions):
@@ -145,6 +182,51 @@ def test_shared_only_titles_resolve_with_frozen_audience_and_mutes(sessions):
         membership = RowMembership(session)
         assert membership.visible_shared_rows(session.get(User, 1), {(10, "movie")}, NOW) == ["shared"]
         assert membership.visible_shared_rows(session.get(User, 2), {(10, "movie")}, NOW) == []
+
+
+def test_a_shared_result_with_no_recorded_audience_credits_nobody(sessions):
+    deliver(sessions, [10], at=NOW - timedelta(hours=1), shared=True, record_audience=False)
+    with sessions() as session:
+        assert session.query(RowDeliverySnapshot).count() == 0
+        assert RowMembership(session).visible_shared_rows(session.get(User, 1), {(10, "movie")}, NOW) == []
+
+
+def test_someone_invited_after_a_muted_public_delivery_still_sees_it(sessions):
+    deliver(sessions, [10], at=NOW - timedelta(hours=1), shared=True, muted=[100])
+    with sessions() as session:
+        session.add(User(id=7, plex_account_id=707, username="newbie", slug="newbie"))
+        session.commit()
+        membership = RowMembership(session)
+        assert membership.visible_shared_rows(session.get(User, 7), {(10, "movie")}, NOW) == ["shared"]
+        assert membership.visible_shared_rows(session.get(User, 2), {(10, "movie")}, NOW) == []
+
+
+def test_a_built_row_carries_its_audience_and_mutes(sessions, tmp_path):
+    """The step before the snapshot: what a run freezes is whatever its row spec says."""
+    with sessions() as session:
+        session.add_all(
+            [
+                Collection(id=3, slug="invited", name="Invited", enabled=True, build="shared", audience="subset"),
+                Collection(id=4, slug="hushed", name="Hushed", enabled=True, build="shared", audience="subset"),
+                CollectionAudience(collection_id=3, user_id=1),
+                CollectionAudience(collection_id=4, user_id=1),
+                CollectionAudience(collection_id=4, user_id=2),
+                CollectionUserOverride(collection_id=2, user_id=2, muted=True),
+                CollectionUserOverride(collection_id=4, user_id=1, muted=True),
+            ]
+        )
+        session.commit()
+    builder = ContextBuilder(sessions, SecretBox(tmp_path), EventBus())
+
+    with sessions() as session:
+        store = SettingsStore(session, SecretBox(tmp_path))
+        specs = {s.slug: s for s in builder._build_rows(session, store, catalogue=load_catalogue(session))}
+
+    assert {slug: (specs[slug].audience, specs[slug].muted_accounts) for slug in ("shared", "invited", "hushed")} == {
+        "shared": (None, {100}),
+        "invited": ({99}, set()),
+        "hushed": ({99, 100}, {99}),
+    }
 
 
 def test_shared_snapshot_and_current_personal_picks_survive_run_deletion(sessions):
