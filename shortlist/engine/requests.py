@@ -488,17 +488,7 @@ def _auto_eligible(
             # Named for the route: the Arrs call it an import-exclusion list and a *seerr calls it a
             # blocklist, and a reason line that names the wrong one sends the owner to the wrong app
             # to undo it. Both spellings are in QUEUE_REASON_PREFIXES.
-            #
-            # Written as a plain if/else with a literal in each arm, NOT a conditional expression:
-            # `test_every_queue_reason_the_gate_can_emit_classifies_as_a_threshold` walks this
-            # function's AST and refuses any reason it cannot read as a literal, precisely so a
-            # reason built by a lookup or a helper cannot slip past the classifier unchecked. Ruff's
-            # SIM108 asks for the ternary that test rejects, so it is silenced rather than obeyed —
-            # the linter is arguing about shape, the test is protecting a contract.
-            if cfg.target == "overseerr":  # noqa: SIM108 — see above; a ternary fails that test
-                reason = "on the blocklist"
-            else:
-                reason = "on an Arr exclusion list"
+            reason = "on the blocklist" if cfg.target == "overseerr" else "on an Arr exclusion list"
         elif hold := (holds or {}).get(m.key):
             reason = held_detail(hold)
         elif m.demand < cfg.auto_min_demand:
