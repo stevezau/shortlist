@@ -15,7 +15,7 @@ import { ProgressBar } from "@/components/ui/progress-bar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, streamRename, type RenameEvent } from "@/lib/api";
 import { TOP_SEED } from "@/lib/placeholders";
-import { useCollections, useUsers } from "@/lib/queries";
+import { queryKeys, useCollections, useUsers } from "@/lib/queries";
 import type { Collection, User } from "@/lib/types";
 
 /**
@@ -97,12 +97,12 @@ export function RowRenamePage() {
         setEvents((prev) => [...prev, event]);
         if (event.done) {
           setRunning(false);
-          queryClient.invalidateQueries({ queryKey: ["collections"] });
+          queryClient.invalidateQueries({ queryKey: queryKeys.collections });
         }
       });
       if (failed) return;
       setRunning(false);
-      queryClient.invalidateQueries({ queryKey: ["collections"] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.collections });
     } catch (e) {
       setError((e as Error).message);
       setRunning(false);

@@ -59,9 +59,12 @@ export const queryKeys = {
   settings: ["settings"] as const,
   collections: ["collections"] as const,
   requests: ["requests"] as const,
+  // The `...All` keys are prefixes, for invalidating every entry of a group at once.
+  arrOptionsAll: ["arr-options"] as const,
   arrOptions: (service: "radarr" | "sonarr") =>
     ["arr-options", service] as const,
   seerrOptions: ["seerr-options"] as const,
+  requestRowSourcesAll: ["request-row-sources"] as const,
   requestRowSources: (pattern: string, rowId: number | null) =>
     ["request-row-sources", pattern, rowId] as const,
   arrStatus: ["arrStatus"] as const,
@@ -73,6 +76,8 @@ export const queryKeys = {
   userRunsSummary: (id: number) => ["users", id, "runs", "summary"] as const,
   homeUsers: ["watching-account", "candidates"] as const,
   userHistory: (id: number) => ["users", id, "history"] as const,
+  // The prefix of `userHistoryMix`, for invalidating every row's mix at once.
+  userHistoryMixes: (id: number) => ["users", id, "history-mix"] as const,
   userHistoryMix: (id: number, collectionId: number) =>
     ["users", id, "history-mix", collectionId] as const,
   userWatched: (id: number, filters: WatchedFilters) =>
@@ -121,6 +126,24 @@ export const queryKeys = {
   collectionEffectiveness: (id: number | null) => ["collection-effectiveness", id] as const,
   jobsActivity: ["jobs", "activity"] as const,
   runsActive: ["runs", "active"] as const,
+  jobsOfKind: (kind: string) => ["jobs", kind] as const,
+  jobsActivityFeed: (limit: number, filter: string) => ["jobs", "activity", limit, filter] as const,
+  webPromptPreviewBuiltin: (backend: string) => ["web-prompt-preview", "builtin", backend] as const,
+  webPromptPreview: (backend: string, mode: string, text: string) =>
+    ["web-prompt-preview", backend, mode, text] as const,
+  assistantStatus: ["assistant", "status"] as const,
+  assistantGrants: ["assistant", "grants"] as const,
+  assistantGrantsFor: (clientId: string | undefined) => ["assistant", "grants", clientId] as const,
+  assistantChange: (changeId: string | undefined) => ["assistant", "change", changeId] as const,
+  uninstallPreview: ["uninstall", "preview"] as const,
+  // The prefix of every support key below.
+  support: ["support"] as const,
+  supportStatus: ["support", "status"] as const,
+  supportCheck: (checkId: string, args: unknown) => ["support", checkId, args] as const,
+  supportSuggestions: ["support", "suggestions"] as const,
+  supportLibraries: ["support", "libraries"] as const,
+  supportHealth: ["support", "health"] as const,
+  setupServers: ["setup", "servers"] as const,
 };
 
 /**
@@ -442,15 +465,34 @@ export function useCancelRun() {
   });
 }
 
+/**
+ * What was read through a saved connection, and so is stale once that connection changes. These
+ * queries are not keyed on the address or key, and the settings tabs stay mounted, so nothing else
+ * would read them again.
+ */
+const CONNECTION_DEPENDENTS = [
+  {
+    setting: /^requests\.(radarr|sonarr|overseerr)\.(url|apikey)$/,
+    queries: [queryKeys.arrOptionsAll, queryKeys.seerrOptions, queryKeys.requestRowSourcesAll],
+  },
+  { setting: /^curator\./, queries: [queryKeys.themeCapabilities, queryKeys.imageProvider] },
+];
+
 export function useSaveSettings() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (settings: Settings) => api.putSettings(settings),
     // The rows too: the default row's name and size are settings (`row.*`), and an editor opened
     // from a stale row list sends the old name on Save, which the server writes back into Settings.
-    onSuccess: () => {
+    onSuccess: (_saved, patch) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.settings });
       queryClient.invalidateQueries({ queryKey: queryKeys.collections });
+      // Only for a connection key: every auto-saving section saves through here, and these reads
+      // are slow calls to other apps.
+      for (const { setting, queries } of CONNECTION_DEPENDENTS) {
+        if (!Object.keys(patch).some((key) => setting.test(key))) continue;
+        queries.forEach((queryKey) => void queryClient.invalidateQueries({ queryKey }));
+      }
     },
   });
 }
@@ -872,7 +914,7 @@ export function useUserWatched(id: number, filters: WatchedFilters) {
   return useQuery({
     queryKey: queryKeys.userWatched(id, filters),
     queryFn: () => api.getUserWatched(id, filters),
-    placeholderData: (previous) => previous,
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -937,8 +979,12 @@ export function useSetUserRowOverride(userId: number) {
       collectionId: number;
       patch: RowOverridePatch;
     }) => api.setUserRowOverride(userId, collectionId, patch),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.userRows(userId) }),
+    // Here and not on the `mutate` call, so a save sent as the page is left still refreshes both.
+    onSuccess: () => {
+      // What the saved counts pick is no longer what a fetched mix shows.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.userHistoryMixes(userId) });
+      return queryClient.invalidateQueries({ queryKey: queryKeys.userRows(userId) });
+    },
   });
 }
 
@@ -969,7 +1015,7 @@ const ARR_DOWNLOADING = "downloading";
 /** An Arr that didn't answer. Worth re-asking — this one clears itself the moment it comes back. */
 const ARR_UNREACHABLE = "unreachable";
 
-/** How often to re-ask the Arrs, given what they last said. `false` = don't. */
+/** The two paces of the Arr poll: something is downloading, or an app is waiting to be reached. */
 const ARR_FAST_MS = 10_000;
 const ARR_RECOVER_MS = 30_000;
 
@@ -1035,8 +1081,8 @@ export function arrStatusInterval(
  * everything has already downloaded has no reason to re-read the library every 30 seconds for as
  * long as the tab happens to be open, and on a large library that is megabytes a minute for nothing.
  *
- * So the timer exists exactly while it can change something — a title `queued` or `downloading` —
- * and stops once everything has settled. The two other ways the answer moves are both covered
+ * So the timer exists exactly while it can change something (see `arrStatusInterval`) and stops once
+ * everything has settled. The two other ways the answer moves are both covered
  * without polling: sending a title invalidates this key outright (`useSendRequests`), and coming
  * back to the tab refetches on focus, which is when a title someone added to Radarr by hand shows
  * up. React Query also holds the interval to mounted components, so a closed page costs nothing.
@@ -1177,40 +1223,35 @@ export function useReleaseAcquisitionClaim() {
   });
 }
 
-export function useRejectRequests() {
+/**
+ * An inbox action over any number of titles. The list is re-read however it ends: a long one goes in
+ * chunks, so a later chunk can fail after earlier ones have applied.
+ */
+function useBulkRequestAction<K extends string>(
+  send: (ids: number[]) => Promise<Record<K, number>>,
+  countKey: K,
+) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (ids: number[]) => inChunks(ids, api.rejectRequests, "rejected"),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.requests }),
+    mutationFn: (ids: number[]) => inChunks(ids, send, countKey),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.requests }),
   });
+}
+
+export function useRejectRequests() {
+  return useBulkRequestAction((ids) => api.rejectRequests(ids), "rejected");
 }
 
 export function useDeleteRequests() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (ids: number[]) => inChunks(ids, api.deleteRequests, "deleted"),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.requests }),
-  });
+  return useBulkRequestAction((ids) => api.deleteRequests(ids), "deleted");
 }
 
 export function useRestoreRequests() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (ids: number[]) => inChunks(ids, api.restoreRequests, "restored"),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.requests }),
-  });
+  return useBulkRequestAction((ids) => api.restoreRequests(ids), "restored");
 }
 
 export function useClearRequests() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (ids: number[]) => inChunks(ids, api.clearRequests, "cleared"),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.requests }),
-  });
+  return useBulkRequestAction((ids) => api.clearRequests(ids), "cleared");
 }
 
 /** Every id the given filters match, for "select every title". */
@@ -1244,7 +1285,7 @@ export function useLogs(
     // Stop polling once it's failing: re-hitting a broken endpoint every 3s buys nothing and
     // buries the real error under a stream of identical ones. The error state offers Retry.
     refetchInterval: (query) => (follow && !query.state.error ? 3000 : false),
-    placeholderData: (previous) => previous,
+    placeholderData: keepPreviousData,
   });
 }
 

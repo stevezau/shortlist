@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 
 import { api } from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
@@ -7,6 +8,9 @@ import type { Job, JobCatalogEntry } from "@/lib/types";
 /** How many recent jobs the activity poll carries. Enough to catch a burst of automatic jobs (one
  *  `user.cleanup` per person on a "disable all") without pulling the whole history every 3 seconds. */
 const ACTIVITY_LIMIT = 30;
+
+/** Jobs that rewrite someone's watched set and leave an undo behind. */
+const WATCH_HISTORY_KINDS = new Set(["watching_account.transfer", "watching_account.undo"]);
 
 /** `queued` WITH attempts is a retry in flight, not work that has yet to start. */
 export function isInFlight(job: Job): boolean {
@@ -24,9 +28,13 @@ export function isInFlight(job: Job): boolean {
  *
  * Polls fast while something is in flight and slowly otherwise, so an idle server is not woken every
  * three seconds all day.
+ *
+ * It also re-reads what a watch-history copy or undo changes once that job has finished: the request
+ * that queued it can be answered (timed out, or "Plex is busy") long before the work is done.
  */
 export function useJobActivity() {
-  return useQuery({
+  const queryClient = useQueryClient();
+  const activity = useQuery({
     queryKey: queryKeys.jobsActivity,
     // `excludeRoutine`: the header is a feed of things worth telling you about, so the high-volume
     // automatic kinds are dropped by the SERVER (see `JobKind.routine`) rather than filtered here —
@@ -40,6 +48,19 @@ export function useJobActivity() {
       return jobs?.some(isInFlight) ? 3_000 : 30_000;
     },
   });
+
+  // As text, so the effect runs when another copy finishes and not on every poll.
+  const finishedCopies = (activity.data ?? [])
+    .filter((job) => WATCH_HISTORY_KINDS.has(job.kind) && !isInFlight(job))
+    .map((job) => job.id)
+    .join();
+  useEffect(() => {
+    if (!finishedCopies) return;
+    void queryClient.invalidateQueries({ queryKey: queryKeys.users });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.watchSnapshots });
+  }, [finishedCopies, queryClient]);
+
+  return activity;
 }
 
 /** The catalogue, for turning a kind into the label a human recognises. Cached hard — it only
