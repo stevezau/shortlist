@@ -8,7 +8,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  jobLabel,
   changeFailed,
   changeMode,
   changeRunId,
@@ -763,17 +762,6 @@ describe("describeChange — the day schedule, a muted row and the watching acco
       "12 of 12 changes made; the restore did not complete, so this transfer can still be undone",
     );
     expect(changeFailed(incomplete)).toBe(true);
-  });
-});
-
-describe("jobLabel", () => {
-  it.each([
-    ["sync.check", "Check and fix rows on Plex"],
-    ["privacy.sync", "Privacy sync"],
-    ["user.restore", "Put an un-paused person's rows back"],
-    ["rows.visibility", "Show and hide rows for today"],
-  ])("calls %s what the Jobs tab calls it", (kind, label) => {
-    expect(jobLabel(kind)).toBe(label);
   });
 });
 

@@ -646,15 +646,3 @@ export function isNoOpChange(event: AuditEvent): boolean {
   return diffSentence(record(event.message.diff), false) === "";
 }
 
-/** The jobs that run a privacy or shelf pass without a run, in the Jobs tab's words. */
-const JOB_LABELS: Record<string, string> = {
-  "privacy.sync": "Privacy sync",
-  "sync.check": "Check and fix rows on Plex",
-  "sync.users": "Sync people from Plex",
-  "user.restore": "Put an un-paused person's rows back",
-  "rows.visibility": "Show and hide rows for today",
-};
-
-export function jobLabel(kind: string): string {
-  return JOB_LABELS[kind] ?? kind;
-}
