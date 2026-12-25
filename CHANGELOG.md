@@ -36,7 +36,7 @@ All notable changes to this project are documented here. This project follows
 ### Fixed
 
 - A count of one reads in the singular, such as "1 collection" or "1 rating".
-- Deleting, muting, renaming or resetting the poster of a row no longer touches another row's collection that still has the same name, for example after a rename that failed on Plex. A row held back this way is no longer listed as delivered, and the run says why when the person got nothing else.
+- Deleting, muting, renaming or resetting the poster of a row no longer touches another row's collection that still has the same name, for example after a rename that failed on Plex. A row held back this way, or one with no name for someone new, is no longer listed as delivered, and the run says why when the person got nothing else.
 - AI posters work again. OpenAI and Google shut down the image models Shortlist used.
 - Choosing Trakt as the rating source for requests now works. Trakt scores were read as out of 10 instead of 100, so every title passed your minimum rating.
 - When Plex or plex.tv doesn't answer, a person's existing rows are left alone instead of being replaced with popular titles or removed.

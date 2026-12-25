@@ -729,7 +729,7 @@ class TestAnotherRowStillWearsThisRowsName:
         plex, profile = _plex(movies, shows), make_profile()
         _with_existing(plex, _existing(profile, smart=False), movies)
         breakdown: list[dict] = []
-        unwritten: set[str] = set()
+        unwritten: dict[str, str] = {}
 
         lines = _log_lines(
             lambda: deliver_rows(
@@ -751,5 +751,6 @@ class TestAnotherRowStillWearsThisRowsName:
         plex.delete_owned_collection.assert_not_called()
         plex.stored_label.assert_not_called()
         assert breakdown == []
-        assert unwritten == {"1"}
+        assert list(unwritten) == ["1"]
+        assert "another of their rows still has its name there" in unwritten["1"]
         assert any("another of their rows still has that name (ratingKey 555)" in line for line in lines), lines

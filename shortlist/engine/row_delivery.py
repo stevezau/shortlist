@@ -333,11 +333,11 @@ def deliver_row(
     stored_labels: dict[str, str],
     order_work: list[tuple] | None,
     on_first_row: Callable[[], None] | None = None,
-    unwritten: set[str] | None = None,
+    unwritten: dict[str, str] | None = None,
 ) -> bool:
     """Write one person's row to Plex (`deliver_with_retry`). False when a cancel stopped the write.
 
-    ``unwritten`` collects the libraries delivery left alone for a name clash (`deliver_rows`)."""
+    ``unwritten`` collects the libraries delivery left alone, and why (`deliver_rows`)."""
     ctx, user, cfg, user_report = policy.ctx, policy.user, policy.cfg, policy.report
     artist = drawn_posters(ctx, user, picks, cfg, spec, section_picks)
 

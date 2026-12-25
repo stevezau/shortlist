@@ -598,6 +598,8 @@ def test_no_write_result_establishes_no_retry_boundary(retry_delivery, mode):
     assert world.writes == []
     assert world.report.delivery_boundaries == []
     assert world.members == {"1": [1010], "3": [1020]}
+    if mode == "unnamed":
+        assert world.report.breakdown == [], "a row that was not built has nothing to list"
 
 
 def test_cancel_before_retry_keeps_the_confirmed_partial_delivery(sessions, retry_delivery):
