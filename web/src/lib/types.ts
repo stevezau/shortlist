@@ -253,11 +253,11 @@ export type WatchedPage = Schemas["WatchedPageOut"];
 /** DELETE /api/users/{id} */
 export type UserRemoved = Schemas["RemovedOut"];
 /** PATCH /api/users/{id}. `queued`: the change still has to reach Plex. */
-export type PatchedUser = User & { queued: boolean };
+export type PatchedUser = User & Schemas["UserPatchOut"];
 /** POST /api/users/set-enabled. `queued`: the Plex changes are still waiting. */
-export type BulkEnabledResult = Schemas["BulkEnabledOut"] & { queued: boolean };
+export type BulkEnabledResult = Schemas["BulkEnabledOut"];
 /** POST /api/users/sync. `queued`: nothing was read yet, so the counts are zeros. */
-export type UserSyncResult = Schemas["UserSyncOut"] & { queued: boolean };
+export type UserSyncResult = Schemas["UserSyncOut"];
 export type BlockedSeedsResult = Schemas["BlockedSeedsOut"];
 export type RowOverrideSaved = Schemas["RowOverrideSavedOut"];
 export type RunsDeleted = Schemas["RunsDeletedOut"];
@@ -274,11 +274,8 @@ export type RequestsDeleted = Schemas["DeletedOut"];
 export type RequestsCleared = Schemas["ClearedOut"];
 export type BackupCreated = Schemas["BackupCreatedOut"];
 export type BackupRestored = Schemas["BackupRestoredOut"];
-/** Looked up by path, so they follow the server's response model whatever it is named. */
-export type AssistantGrantRevoked = { revoked: boolean } &
-  paths["/assistant/grants/{grant_id}/revoke"]["post"]["responses"][200]["content"]["application/json"];
-export type AssistantConsentDecided = { redirect_to: string } &
-  paths["/assistant/oauth/consent"]["post"]["responses"][200]["content"]["application/json"];
+export type AssistantGrantRevoked = Schemas["GrantRevokedOut"];
+export type AssistantConsentDecided = Schemas["ConsentDecisionOut"];
 
 /** A Plex Home user the owner could move their watching to (GET /api/watching-account/candidates). */
 export type HomeUserCandidate = Schemas["HomeUserOut"];
