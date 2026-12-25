@@ -44,6 +44,21 @@ def _collection(title: str) -> MagicMock:
     return collection
 
 
+def _plex(sections: list[MagicMock] | None = None, owned: dict[str, list] | None = None) -> MagicMock:
+    """A server with these libraries (one, "Movies", by default) holding these collections under each label."""
+    plex = MagicMock(spec=PlexClient)
+    plex.sections.return_value = sections or [_section("Movies")]
+    plex.find_owned_collections.side_effect = lambda section, label: (owned or {}).get(label, [])
+    return plex
+
+
+def _movie_library_plex(worn: MagicMock) -> MagicMock:
+    """One movie library in which Sarah's only collection is `worn`."""
+    movies = _section("Movies", key="1")
+    movies.type = "movie"
+    return _plex([movies], {"shortlist_sarah": [worn]})
+
+
 def _add_user(app_sessions, *, slug: str, account_id: int, username: str | None = None, nickname: str = "") -> int:
     with app_sessions() as session:
         user = User(
@@ -341,11 +356,7 @@ class TestReconcileRowRemoval:
     def test_shared_build_removes_everything_under_the_double_underscore_shared_label(self, app_sessions):
         section = _section("Movies")
         collection = _collection("Movie Night")
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [section]
-        plex.find_owned_collections.side_effect = lambda sec, label: (
-            [collection] if label == "shortlist__shared_movienight" else []
-        )
+        plex = _plex([section], owned={"shortlist__shared_movienight": [collection]})
         removed: list[str] = []
 
         dry_run = rec.reconcile_row_removal(
@@ -373,11 +384,7 @@ class TestReconcileRowRemoval:
                     )
                 )
             session.commit()
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [_section("Movies")]
-        plex.find_owned_collections.side_effect = lambda sec, label: (
-            [_collection("Movie Night")] if label == "shortlist__shared_movienight" else []
-        )
+        plex = _plex(owned={"shortlist__shared_movienight": [_collection("Movie Night")]})
 
         rec.reconcile_row_removal(
             _state(app_sessions, plex), slug="movienight", build="shared", dry_run=dry_run, removed=[]
@@ -509,9 +516,7 @@ class TestReconcileRowRemoval:
         _add_user(app_sessions, slug="sarah", account_id=100)
         section = _section("Movies")
         collection = _collection("My Row" + row_marker(100))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [section]
-        plex.find_owned_collections.side_effect = lambda sec, label: [collection] if label == "shortlist_sarah" else []
+        plex = _plex([section], owned={"shortlist_sarah": [collection]})
         removed: list[str] = []
 
         dry_run = rec.reconcile_row_removal(
@@ -557,9 +562,7 @@ class TestReconcileRowRemoval:
         section = _section("Movies", key="1")
         collection = _collection("Because you watched Fargo" + row_marker(100))
         collection.ratingKey = 777
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [section]
-        plex.find_owned_collections.side_effect = lambda sec, label: [collection] if label == "shortlist_sarah" else []
+        plex = _plex([section], owned={"shortlist_sarah": [collection]})
         removed: list[str] = []
 
         rec.reconcile_row_removal(
@@ -580,9 +583,7 @@ class TestReconcileRowRemoval:
             session.commit()
         section = _section("Movies", key="1")
         collection = _collection("My Row" + row_marker(100))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [section]
-        plex.find_owned_collections.side_effect = lambda sec, label: [collection] if label == "shortlist_sarah" else []
+        plex = _plex([section], owned={"shortlist_sarah": [collection]})
         removed: list[str] = []
 
         rec.reconcile_row_removal(
@@ -605,9 +606,7 @@ class TestReconcileRowRemoval:
             session.commit()
         section = _section("Movies", key="1")
         collection = _collection("My Row" + row_marker(100))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [section]
-        plex.find_owned_collections.side_effect = lambda sec, label: [collection] if label == "shortlist_sarah" else []
+        plex = _plex([section], owned={"shortlist_sarah": [collection]})
         removed: list[str] = []
 
         dry_run = rec.reconcile_row_removal(
@@ -630,9 +629,7 @@ class TestReconcileRowRemoval:
         _add_user(app_sessions, slug="sarah", account_id=100)
         section = _section("Movies")
         collection = _collection("My Row" + row_marker(100))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [section]
-        plex.find_owned_collections.side_effect = lambda sec, label: [collection] if label == "shortlist_sarah" else []
+        plex = _plex([section], owned={"shortlist_sarah": [collection]})
         removed: list[str] = []
 
         dry_run = rec.reconcile_row_removal(
@@ -679,12 +676,13 @@ class TestReconcileRowRemoval:
         mike_id = _add_user(app_sessions, slug="mike", account_id=200)
         section = _section("Movies")
         sarah_c, mike_c = _collection("My Row" + row_marker(100)), _collection("My Row" + row_marker(200))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [section]
-        plex.find_owned_collections.side_effect = lambda sec, label: {
-            "shortlist_sarah": [sarah_c],
-            "shortlist_mike": [mike_c],
-        }.get(label, [])
+        plex = _plex(
+            [section],
+            owned={
+                "shortlist_sarah": [sarah_c],
+                "shortlist_mike": [mike_c],
+            },
+        )
         removed: list[str] = []
 
         rec.reconcile_row_removal(
@@ -708,11 +706,7 @@ class TestReconcilePosterReset:
     def test_shared_build_resets_every_collection_under_the_double_underscore_label(self, app_sessions):
         section = _section("Movies")
         collection = _collection("Movie Night")
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [section]
-        plex.find_owned_collections.side_effect = lambda sec, label: (
-            [collection] if label == "shortlist__shared_movienight" else []
-        )
+        plex = _plex([section], owned={"shortlist__shared_movienight": [collection]})
         reset: list[str] = []
 
         dry_run = rec._reconcile_poster_reset(
@@ -730,9 +724,7 @@ class TestReconcilePosterReset:
             session.commit()
         section = _section("Movies")
         collection = _collection("Comedy Nights" + row_marker(100))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [section]
-        plex.find_owned_collections.side_effect = lambda sec, label: [collection] if label == "shortlist_sarah" else []
+        plex = _plex([section], owned={"shortlist_sarah": [collection]})
         reset: list[str] = []
 
         dry_run = rec._reconcile_poster_reset(
@@ -746,37 +738,46 @@ class TestReconcilePosterReset:
     def test_per_person_build_skips_a_user_with_nothing_to_reset(self, app_sessions):
         _add_user(app_sessions, slug="mike", account_id=200)
         with app_sessions() as session:
-            session.add(Collection(slug="comedy", name="Comedy", name_template=""))
+            # A blank name would fall back to the row's name; only an unfillable one renders to nothing.
+            session.add(Collection(slug="comedy", name="Comedy", name_template="Because you watched {top_seed}"))
             session.commit()
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = []  # nothing renders, no recorded titles either -> empty displays
+        plex = _plex(owned={"shortlist_mike": [_collection("Comedy" + row_marker(200))]})
         reset: list[str] = []
 
         rec._reconcile_poster_reset(_state(app_sessions, plex), slug="comedy", build="per_person", reset=reset)
 
         assert reset == []
+        plex.find_owned_collections.assert_not_called()
         plex.reset_poster.assert_not_called()
 
-    def test_effective_dry_run_comes_entirely_from_the_context_not_a_caller_argument(self, app_sessions):
+    @pytest.mark.parametrize(
+        ("build", "label"),
+        [("per_person", "shortlist_sarah"), ("shared", "shortlist__shared_comedy")],
+    )
+    def test_effective_dry_run_comes_entirely_from_the_context_not_a_caller_argument(self, app_sessions, build, label):
+        _add_user(app_sessions, slug="sarah", account_id=100)
         with app_sessions() as session:
-            session.add(Collection(slug="comedy", name="Comedy", name_template=""))
+            session.add(Collection(slug="comedy", name="Comedy", name_template="Comedy Nights"))
             session.commit()
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = []
+        plex = _plex(owned={label: [_collection("Comedy Nights" + row_marker(100))]})
         reset: list[str] = []
 
         dry_run = rec._reconcile_poster_reset(
-            _state(app_sessions, plex, dry_run=True), slug="comedy", build="per_person", reset=reset
+            _state(app_sessions, plex, dry_run=True), slug="comedy", build=build, reset=reset
         )
 
         assert dry_run is True
+        assert reset == ["Movies"], "the preview still has to say what it would reset"
+        plex.reset_poster.assert_not_called()
 
 
 class TestReconcileRowRenameIter:
     """Finds collections directly from Plex by label, identifying THIS row's by its OLD rendered
     title — the one thing that must never be skipped, on pain of retitling a different row."""
 
-    def test_refuses_to_rename_when_there_is_no_previous_title_to_match_on(self, app_sessions):
+    # "" is what the API sends by default, so it needs refusing as much as a missing value.
+    @pytest.mark.parametrize("old_template", [None, ""], ids=["missing", "empty"])
+    def test_refuses_to_rename_when_there_is_no_previous_title_to_match_on(self, app_sessions, old_template):
         """The bug this guards: renaming "whatever we find" under a shared label can retitle a
         DIFFERENT row's collection, stranding it — addressable by nothing, duplicated next run."""
         _add_user(app_sessions, slug="sarah", account_id=100)
@@ -787,23 +788,7 @@ class TestReconcileRowRenameIter:
 
         events = list(
             rec.reconcile_row_rename_iter(
-                _state(app_sessions, plex), slug="comedy", new_template="New Name", old_template=None
-            )
-        )
-
-        collection.editTitle.assert_not_called()
-        assert events == [{"done": True, "total": 0, "dry_run": False}]
-
-    def test_an_empty_old_template_also_refuses_since_falsy_is_falsy(self, app_sessions):
-        _add_user(app_sessions, slug="sarah", account_id=100)
-        collection = _collection("Anything" + row_marker(100))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [_section("Movies")]
-        plex.find_owned_collections.return_value = [collection]
-
-        events = list(
-            rec.reconcile_row_rename_iter(
-                _state(app_sessions, plex), slug="comedy", new_template="New Name", old_template=""
+                _state(app_sessions, plex), slug="comedy", new_template="New Name", old_template=old_template
             )
         )
 
@@ -813,9 +798,7 @@ class TestReconcileRowRenameIter:
     def test_renames_the_collection_matching_the_old_rendered_title(self, app_sessions):
         _add_user(app_sessions, slug="sarah", account_id=100)
         collection = _collection("Old Name" + row_marker(100))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [_section("Movies")]
-        plex.find_owned_collections.side_effect = lambda sec, label: [collection] if label == "shortlist_sarah" else []
+        plex = _plex(owned={"shortlist_sarah": [collection]})
 
         events = list(
             rec.reconcile_row_rename_iter(
@@ -858,11 +841,7 @@ class TestReconcileRowRenameIter:
         # entry, so a recorded title can be worn by something else by now.
         same_title = _collection("Because you watched Dune" + row_marker(100))
         same_title.ratingKey = 773
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [_section("Movies")]
-        plex.find_owned_collections.side_effect = lambda sec, label: (
-            [same_title, this_row, another_row] if label == "shortlist_sarah" else []
-        )
+        plex = _plex(owned={"shortlist_sarah": [same_title, this_row, another_row]})
 
         events = list(
             rec.reconcile_row_rename_iter(
@@ -905,9 +884,7 @@ class TestReconcileRowRenameIter:
             session.commit()
         collection = _collection(worn + row_marker(100))
         collection.ratingKey = 771
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [_section("Movies")]
-        plex.find_owned_collections.side_effect = lambda sec, label: [collection] if label == "shortlist_sarah" else []
+        plex = _plex(owned={"shortlist_sarah": [collection]})
 
         events = list(
             rec.reconcile_row_rename_iter(
@@ -947,9 +924,7 @@ class TestReconcileRowRenameIter:
         back to a name it once had used to fail here with a raw 409 until the next run."""
         _add_user(app_sessions, slug="sarah", account_id=100)
         collection = self._refusing("Old Name" + row_marker(100))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [_section("Movies")]
-        plex.find_owned_collections.side_effect = lambda sec, label: [collection] if label == "shortlist_sarah" else []
+        plex = _plex(owned={"shortlist_sarah": [collection]})
         plex.collections_titled.return_value = []
         plex.create_collection.return_value = MagicMock(ratingKey=9)
 
@@ -968,9 +943,7 @@ class TestReconcileRowRenameIter:
         """Only a new collection can share that name, and a rename has no titles to build one from."""
         _add_user(app_sessions, slug="sarah", account_id=100)
         collection = self._refusing("Old Name" + row_marker(100))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [_section("Movies", key="1")]
-        plex.find_owned_collections.side_effect = lambda sec, label: [collection] if label == "shortlist_sarah" else []
+        plex = _plex([_section("Movies", key="1")], owned={"shortlist_sarah": [collection]})
         twin = MagicMock(ratingKey=42, title="New Name" + row_marker(100), librarySectionID="2")
         plex.collections_titled.return_value = [twin]
 
@@ -990,12 +963,13 @@ class TestReconcileRowRenameIter:
         _add_user(app_sessions, slug="mike", account_id=200)
         sarahs = self._refusing("Old Name" + row_marker(100))
         mikes = _collection("Old Name" + row_marker(200))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [_section("Movies", key="1")]
-        plex.find_owned_collections.side_effect = lambda sec, label: {
-            "shortlist_sarah": [sarahs],
-            "shortlist_mike": [mikes],
-        }.get(label, [])
+        plex = _plex(
+            [_section("Movies", key="1")],
+            owned={
+                "shortlist_sarah": [sarahs],
+                "shortlist_mike": [mikes],
+            },
+        )
         plex.collections_titled.side_effect = lambda title: (
             [MagicMock(ratingKey=42, title=title, librarySectionID="1")] if title.endswith(row_marker(100)) else []
         )
@@ -1019,9 +993,7 @@ class TestReconcileRowRenameIter:
 
         _add_user(app_sessions, slug="sarah", account_id=100)
         collection = self._refusing("Old Name" + row_marker(100))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [_section("Movies")]
-        plex.find_owned_collections.side_effect = lambda sec, label: [collection] if label == "shortlist_sarah" else []
+        plex = _plex(owned={"shortlist_sarah": [collection]})
         plex.collections_titled.return_value = []
         plex.create_collection.return_value = MagicMock(ratingKey=9)
         plex.stored_label.side_effect = BadRequest("(500) internal_server_error; http://pms/x")
@@ -1041,9 +1013,7 @@ class TestReconcileRowRenameIter:
         monkeypatch.setattr(jobs, "plex_writer_busy", lambda state: True)
         _add_user(app_sessions, slug="sarah", account_id=100)
         collection = self._refusing("Old Name" + row_marker(100))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [_section("Movies")]
-        plex.find_owned_collections.side_effect = lambda sec, label: [collection] if label == "shortlist_sarah" else []
+        plex = _plex(owned={"shortlist_sarah": [collection]})
         plex.collections_titled.return_value = []
 
         events = list(
@@ -1064,9 +1034,7 @@ class TestReconcileRowRenameIter:
         monkeypatch.setattr(jobs, "plex_writer_busy", lambda state: True)
         _add_user(app_sessions, slug="sarah", account_id=100)
         collection = self._refusing("Old Name" + row_marker(100))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [_section("Movies")]
-        plex.find_owned_collections.side_effect = lambda sec, label: [collection] if label == "shortlist_sarah" else []
+        plex = _plex(owned={"shortlist_sarah": [collection]})
         plex.collections_titled.return_value = []
         plex.create_collection.return_value = MagicMock(ratingKey=9)
 
@@ -1110,11 +1078,7 @@ class TestReconcileRowRenameIter:
         _add_user(app_sessions, slug="sarah", account_id=100)
         this_row = _collection("Old Name" + row_marker(100))
         other_row = _collection("Some Other Row" + row_marker(100))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [_section("Movies")]
-        plex.find_owned_collections.side_effect = lambda sec, label: (
-            [this_row, other_row] if label == "shortlist_sarah" else []
-        )
+        plex = _plex(owned={"shortlist_sarah": [this_row, other_row]})
 
         list(
             rec.reconcile_row_rename_iter(
@@ -1130,11 +1094,7 @@ class TestReconcileRowRenameIter:
         writes `row_marker(0)` on it and finds it again only by the marked title, or by that marker. A
         rename that dropped the marker left the next run unable to find it, so it built a second one."""
         collection = _collection("Old Shared Name" + row_marker(0))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [_section("Movies")]
-        plex.find_owned_collections.side_effect = lambda sec, label: (
-            [collection] if label == "shortlist__shared_movienight" else []
-        )
+        plex = _plex(owned={"shortlist__shared_movienight": [collection]})
 
         events = list(
             rec.reconcile_row_rename_iter(
@@ -1154,10 +1114,7 @@ class TestReconcileRowRenameIter:
     def _one_collection(self, app_sessions, title, label="shortlist_sarah"):
         _add_user(app_sessions, slug="sarah", account_id=100)
         collection = _collection(title)
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [_section("Movies")]
-        plex.find_owned_collections.side_effect = lambda sec, found_by: [collection] if found_by == label else []
-        return collection, plex
+        return collection, _plex(owned={label: [collection]})
 
     def test_a_seasonal_name_is_renamed_in_the_season_the_collection_wears(self, app_sessions):
         """Without a season the templates render nothing, so the rename matched nothing and reported success
@@ -1265,11 +1222,7 @@ class TestReconcileRowRenameIter:
         helper = _collection(FREED_NAME_PREFIX + "0123456789ab" + row_marker(0))
         unmarked_copy = _collection("Old Shared Name")
         the_row = _collection("Old Shared Name" + row_marker(0))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [_section("Movies")]
-        plex.find_owned_collections.side_effect = lambda sec, label: (
-            [helper, unmarked_copy, the_row] if label == "shortlist__shared_movienight" else []
-        )
+        plex = _plex(owned={"shortlist__shared_movienight": [helper, unmarked_copy, the_row]})
 
         list(
             rec.reconcile_row_rename_iter(
@@ -1297,9 +1250,7 @@ class TestReconcileRowRenameIter:
     def test_dry_run_reports_without_writing(self, app_sessions):
         _add_user(app_sessions, slug="sarah", account_id=100)
         collection = _collection("Old Name" + row_marker(100))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [_section("Movies")]
-        plex.find_owned_collections.side_effect = lambda sec, label: [collection] if label == "shortlist_sarah" else []
+        plex = _plex(owned={"shortlist_sarah": [collection]})
 
         events = list(
             rec.reconcile_row_rename_iter(
@@ -1320,12 +1271,12 @@ class TestReconcileRowRenameIter:
         ann_c = _collection("Old Name" + row_marker(100))
         bob_c = _collection("Old Name" + row_marker(200))
         bob_c.editTitle.side_effect = RuntimeError("PMS error at http://pms/x?X-Plex-Token=SEKRETVALUE")
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [_section("Movies")]
-        plex.find_owned_collections.side_effect = lambda sec, label: {
-            "shortlist_ann": [ann_c],
-            "shortlist_bob": [bob_c],
-        }.get(label, [])
+        plex = _plex(
+            owned={
+                "shortlist_ann": [ann_c],
+                "shortlist_bob": [bob_c],
+            }
+        )
 
         events = list(
             rec.reconcile_row_rename_iter(
@@ -1351,9 +1302,7 @@ class TestReconcileRowRenameIter:
             session.commit()
         collection = _collection("x Dune" + row_marker(100))
         collection.ratingKey = 771
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [_section("Movies")]
-        plex.find_owned_collections.side_effect = lambda sec, label: [collection] if label == "shortlist_sarah" else []
+        plex = _plex(owned={"shortlist_sarah": [collection]})
 
         events = list(
             rec.reconcile_row_rename_iter(
@@ -1390,9 +1339,7 @@ class TestReconcileRowRenameIter:
         leaving the old-titled collection on Plex for the next run to duplicate."""
         _add_user(app_sessions, slug="sarah", account_id=100, nickname="Sarah J")
         collection = _collection("For Old Nick" + row_marker(100))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [_section("Movies")]
-        plex.find_owned_collections.side_effect = lambda sec, label: [collection] if label == "shortlist_sarah" else []
+        plex = _plex(owned={"shortlist_sarah": [collection]})
 
         events = list(
             rec.reconcile_row_rename_iter(
@@ -1412,16 +1359,16 @@ class TestRunReconcileAudit:
     """`run_reconcile` runs the removal in an executor and writes the audit event (rule 10) — even a
     mid-loop failure must record what was already removed, and the error must be redacted (rule 9)."""
 
-    def test_a_successful_removal_is_audited_with_the_effective_dry_run_value(self, app_sessions):
+    @pytest.mark.parametrize("effective_dry_run", [True, False])
+    def test_a_successful_removal_is_audited_with_the_effective_dry_run_value(self, app_sessions, effective_dry_run):
+        """The caller asks for a real removal both times: safe mode, read from the context, decides."""
         _add_user(app_sessions, slug="sarah", account_id=100)
         with app_sessions() as session:
             session.add(Collection(slug="comedy", name="Comedy", name_template="My Row"))
             session.commit()
         collection = _collection("My Row" + row_marker(100))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [_section("Movies")]
-        plex.find_owned_collections.side_effect = lambda sec, label: [collection] if label == "shortlist_sarah" else []
-        state = _state(app_sessions, plex)
+        plex = _plex(owned={"shortlist_sarah": [collection]})
+        state = _state(app_sessions, plex, dry_run=effective_dry_run)
 
         removed, error = asyncio.run(
             rec.run_reconcile(state, slug="comedy", build="per_person", dry_run=False, scope="row.delete")
@@ -1433,7 +1380,8 @@ class TestRunReconcileAudit:
             event = session.query(Event).filter_by(scope="row.delete").one()
         assert event.level == "warning"
         assert event.message["removed"] == ["My Row"]
-        assert event.message["dry_run"] is False
+        assert event.message["dry_run"] is effective_dry_run
+        assert plex.delete_owned_collection.called is not effective_dry_run
 
     def test_a_mid_loop_pms_failure_still_audits_the_partial_removal_with_a_redacted_error(self, app_sessions):
         _add_user(app_sessions, slug="ann", account_id=100)
@@ -1469,17 +1417,14 @@ class TestRunReconcileAudit:
 
 
 class TestRunPosterResetAudit:
-    def test_a_successful_reset_is_audited(self, app_sessions):
+    @pytest.mark.parametrize("effective_dry_run", [True, False])
+    def test_a_successful_reset_is_audited(self, app_sessions, effective_dry_run):
         with app_sessions() as session:
             session.add(Collection(slug="movienight", name="Movie Night", name_template=""))
             session.commit()
         collection = _collection("Movie Night")
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [_section("Movies")]
-        plex.find_owned_collections.side_effect = lambda sec, label: (
-            [collection] if label == "shortlist__shared_movienight" else []
-        )
-        state = _state(app_sessions, plex)
+        plex = _plex(owned={"shortlist__shared_movienight": [collection]})
+        state = _state(app_sessions, plex, dry_run=effective_dry_run)
 
         reset, error = asyncio.run(
             rec.run_poster_reset(state, slug="movienight", build="shared", scope="row.reset_poster")
@@ -1490,16 +1435,15 @@ class TestRunPosterResetAudit:
         with app_sessions() as session:
             event = session.query(Event).filter_by(scope="row.reset_poster").one()
         assert event.message["poster_reset"] == ["Movies"]
-        assert event.message["dry_run"] is False
+        assert event.message["dry_run"] is effective_dry_run
+        assert plex.reset_poster.called is not effective_dry_run
 
 
 class TestRunRowRenameFromPlexAudit:
     def test_a_successful_rename_is_audited_with_its_entries(self, app_sessions):
         _add_user(app_sessions, slug="sarah", account_id=100)
         collection = _collection("Old Name" + row_marker(100))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [_section("Movies")]
-        plex.find_owned_collections.side_effect = lambda sec, label: [collection] if label == "shortlist_sarah" else []
+        plex = _plex(owned={"shortlist_sarah": [collection]})
         state = _state(app_sessions, plex)
 
         entries, error = asyncio.run(
@@ -1522,9 +1466,7 @@ class TestRunRowRenameFromPlexAudit:
         """Rules 8 and 10: under a forced preview the audit must not read as renames that happened."""
         _add_user(app_sessions, slug="sarah", account_id=100)
         collection = _collection("Old Name" + row_marker(100))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [_section("Movies")]
-        plex.find_owned_collections.side_effect = lambda sec, label: [collection] if label == "shortlist_sarah" else []
+        plex = _plex(owned={"shortlist_sarah": [collection]})
         state = _state(app_sessions, plex, dry_run=effective_dry_run)
 
         asyncio.run(
@@ -1536,6 +1478,7 @@ class TestRunRowRenameFromPlexAudit:
         with app_sessions() as session:
             event = session.query(Event).filter_by(scope="row.rename").one()
         assert event.message["dry_run"] is effective_dry_run
+        assert collection.editTitle.called is not effective_dry_run
 
     def test_a_per_user_failure_is_joined_into_the_audited_error_and_redacted(self, app_sessions):
         _add_user(app_sessions, slug="bob", account_id=200)
@@ -1576,20 +1519,12 @@ class TestASeasonalSiblingClaimsEverySeasonsTitle:
             session.add(Collection(slug="seasonal", name="{season} picks", media="movie", seasons=["christmas"]))
             session.commit()
 
-    def _plex(self, worn: MagicMock) -> MagicMock:
-        movies = _section("Movies", key="1")
-        movies.type = "movie"
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [movies]
-        plex.find_owned_collections.side_effect = lambda sec, label: [worn] if label == "shortlist_sarah" else []
-        return plex
-
     def test_the_claim_covers_every_catalogue_season(self, app_sessions):
         self._rows(app_sessions)
         with app_sessions() as session:
             other_rows = rec._other_rows(session, None, "plain")
             sarah = next(u for u in rec._users_data(session) if u["slug"] == "sarah")
-        ctx = SimpleNamespace(plex=self._plex(_collection("anything")))
+        ctx = SimpleNamespace(plex=_movie_library_plex(_collection("anything")))
 
         claimed = rec._claimed_titles(ctx, sarah, other_rows)
 
@@ -1597,7 +1532,7 @@ class TestASeasonalSiblingClaimsEverySeasonsTitle:
 
     def test_removing_a_plain_row_leaves_the_seasonal_rows_collection_alone(self, app_sessions):
         self._rows(app_sessions)
-        plex = self._plex(_collection("Halloween picks" + self.MARK))
+        plex = _movie_library_plex(_collection("Halloween picks" + self.MARK))
 
         rec.reconcile_row_removal(
             _state(app_sessions, plex), slug="plain", build="per_person", dry_run=False, removed=[]
@@ -1642,20 +1577,12 @@ class TestAnExploreSiblingClaimsEachPersonsOwnThemeTitle:
             )
             session.commit()
 
-    def _plex(self, worn: MagicMock) -> MagicMock:
-        movies = _section("Movies", key="1")
-        movies.type = "movie"
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [movies]
-        plex.find_owned_collections.side_effect = lambda sec, label: [worn] if label == "shortlist_sarah" else []
-        return plex
-
     def test_the_claim_is_the_title_the_persons_own_theme_gives(self, app_sessions):
         self._rows(app_sessions)
         with app_sessions() as session:
             other_rows = rec._other_rows(session, None, "plain")
             sarah = next(u for u in rec._users_data(session) if u["slug"] == "sarah")
-        ctx = SimpleNamespace(plex=self._plex(_collection("anything")))
+        ctx = SimpleNamespace(plex=_movie_library_plex(_collection("anything")))
 
         claimed = rec._claimed_titles(ctx, sarah, other_rows)
 
@@ -1664,7 +1591,7 @@ class TestAnExploreSiblingClaimsEachPersonsOwnThemeTitle:
 
     def test_removing_a_plain_row_leaves_the_explore_rows_collection_alone(self, app_sessions):
         self._rows(app_sessions)
-        plex = self._plex(_collection("Scary nights" + self.MARK))
+        plex = _movie_library_plex(_collection("Scary nights" + self.MARK))
 
         rec.reconcile_row_removal(
             _state(app_sessions, plex), slug="plain", build="per_person", dry_run=False, removed=[]
@@ -1944,10 +1871,6 @@ class TestSeasonalTitlesOutsideARun:
     ledger and the run history recorded."""
 
     def test_its_template_renders_no_titles_to_match_on(self):
-        from types import SimpleNamespace
-
-        from shortlist.server.services import collection_reconcile as reconcile
-
         ctx = SimpleNamespace(plex=SimpleNamespace(sections=lambda: [SimpleNamespace(title="Movies", key="1")]))
         udata = {
             "slug": "sarah",
@@ -1957,15 +1880,8 @@ class TestSeasonalTitlesOutsideARun:
             "user_type": "shared",
             "prefs": {},
         }
-        assert reconcile._rendered_titles(ctx, udata, "{season_emoji} {season} picks", "seasonal") == set()
+        assert rec._rendered_titles(ctx, udata, "{season_emoji} {season} picks", "seasonal") == set()
 
     def test_two_different_seasonal_names_have_different_title_keys(self):
-        from shortlist.server.services.collection_reconcile import title_key
-
-        assert title_key("{season} picks") != title_key("{season} for you")
-        assert title_key("{season} picks") != ""
-
-    def test_the_same_seasonal_name_has_the_same_title_key(self):
-        from shortlist.server.services.collection_reconcile import title_key
-
-        assert title_key("{season} picks") == title_key("{season} picks")
+        assert rec.title_key("{season} picks") != rec.title_key("{season} for you")
+        assert rec.title_key("{season} picks") != ""
