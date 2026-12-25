@@ -16,8 +16,6 @@ from tests.integration.assistant_wire_support import (
     _wire_app,
 )
 
-pytestmark = pytest.mark.integration
-
 BASE = {
     "build": "per_person",
     "audience": "subset",

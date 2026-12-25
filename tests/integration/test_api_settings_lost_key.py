@@ -4,14 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
-
-pytestmark = pytest.mark.integration
 
 
 def _lose_the_key(client: TestClient, tmp_path: Path, **stored: str) -> None:

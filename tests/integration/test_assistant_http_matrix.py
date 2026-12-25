@@ -30,8 +30,6 @@ from shortlist.server.db.models import Event, Server, Setting
 from tests.assistant_oauth import pkce_challenge
 from tests.shared_app import app_for
 
-pytestmark = pytest.mark.integration
-
 HTTP_CONTRACTS = frozenset(
     {
         ("GET", "/mcp"),

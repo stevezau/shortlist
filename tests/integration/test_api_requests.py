@@ -15,8 +15,6 @@ from fastapi.testclient import TestClient
 from shortlist.server.db.models import Collection, RequestCandidate, User
 from shortlist.server.settings_store import SettingsStore
 
-pytestmark = pytest.mark.integration
-
 _EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 
 

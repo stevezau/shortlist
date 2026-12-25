@@ -12,8 +12,6 @@ from shortlist.server.services.request_actions import AutomaticRequestGuard, acq
 from tests.integration.requests_support import _RADARR, FakeArr, _fake_requests_ctx
 from tests.integration.requests_support import client as client
 
-pytestmark = pytest.mark.integration
-
 
 def _assert_skipped_claimed(response) -> None:
     assert response.status_code == 200

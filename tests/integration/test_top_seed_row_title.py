@@ -40,8 +40,6 @@ from tests.fakes.fake_plex import (
 from tests.fakes.file_stores import FileSnapshotStore
 from tests.uvicorn_thread import UvicornThread
 
-pytestmark = pytest.mark.integration
-
 SARAH = 201
 
 MOVIE_A, MOVIE_B, MOVIE_C = 9001, 9002, 9003

@@ -28,8 +28,6 @@ from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import PRIVATE_KEYS, SECRET_KEYS, SettingsStore
 from tests.db_helpers import disposing_engine
 
-pytestmark = pytest.mark.integration
-
 WEBHOOK = "https://hooks.example.com/shortlist/AbCdEf0123456789"
 ALL_EVENTS = list(notify.EVENTS)
 

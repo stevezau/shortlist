@@ -15,8 +15,6 @@ from shortlist.engine.privacy import complete_code, row_group_labels
 from tests.fakes.fake_plex import FakeCollection, FakePlexState, FakeUser, make_fake_plex
 from tests.uvicorn_thread import UvicornThread
 
-pytestmark = pytest.mark.integration
-
 
 @pytest.fixture
 def pms():

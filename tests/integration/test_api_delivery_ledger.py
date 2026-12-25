@@ -4,13 +4,10 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import User
 from tests.integration.api_plex_support import MOVIES, TV
-
-pytestmark = pytest.mark.integration
 
 
 class TestDeliveryLedger:

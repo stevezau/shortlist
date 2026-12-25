@@ -29,8 +29,6 @@ from tests.integration.assistant_wire_support import McpWire, _idle_watch_stream
 from tests.integration.conftest import _wait_for_idle_jobs
 from tests.uvicorn_thread import UvicornThread
 
-pytestmark = pytest.mark.integration
-
 
 @dataclass
 class FreshInstallation:

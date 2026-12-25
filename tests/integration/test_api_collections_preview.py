@@ -11,8 +11,6 @@ from shortlist.server.settings_store import SettingsStore
 from tests.integration.api_collections_support import _plex_jobs
 from tests.integration.api_plex_support import MOVIES, TV, fake_collection_plex
 
-pytestmark = pytest.mark.integration
-
 
 class TestDryRunPreview:
     """`PATCH`/`DELETE /collections/{id}` previewing what they would owe Plex, writing nothing.

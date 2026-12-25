@@ -38,8 +38,6 @@ from shortlist.server.services import jobs, notify
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import SECRET_KEYS, SettingsStore
 
-pytestmark = pytest.mark.integration
-
 # A real Discord webhook's shape. The token is the second path segment — which is exactly why the
 # PATH is what has to be stripped from any error text, not merely the query string.
 WEBHOOK = "https://discord.com/api/webhooks/123456789012345678/AbCdEf-GhIjKl_MnOpQrStUvWxYz0123456789"

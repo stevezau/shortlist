@@ -16,8 +16,6 @@ from shortlist.server.services import theme_rotation
 from shortlist.server.services.theme_author import ThemeAuthorError, ThemeDraft, ThemeStats
 from shortlist.server.settings_store import SettingsStore
 
-pytestmark = pytest.mark.integration
-
 CONTROLS = {
     "theme_mode": "explore",
     "explore_brief": "cosy nights in",

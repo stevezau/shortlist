@@ -7,8 +7,6 @@ from fastapi.testclient import TestClient
 
 from tests.integration.api_collections_context_support import row_spec
 
-pytestmark = pytest.mark.integration
-
 REFUSAL = (
     "Plex can only sort by rating, release date or shuffle. Pick one of those orders, or let Shortlist sort the row."
 )
