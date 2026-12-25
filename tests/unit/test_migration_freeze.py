@@ -14,7 +14,6 @@ race dressed up as a test.
 from __future__ import annotations
 
 import ast
-import importlib.util
 import re
 import shutil
 import subprocess
@@ -24,6 +23,8 @@ from pathlib import Path
 
 import pytest
 
+from scripts import check_migration_freeze as freeze
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "scripts" / "check_migration_freeze.py"
 VERSIONS_DIR = REPO_ROOT / "shortlist" / "server" / "db" / "alembic" / "versions"
@@ -32,16 +33,6 @@ MANIFEST = VERSIONS_DIR.parent / "frozen_migrations.txt"
 #: The migration the mutation tests deform. Any would do; a recent, short one keeps the diff obvious.
 VICTIM = "0089_drop_row_shown_state.py"
 
-
-def _load():
-    """Import the checker by path — `scripts/` is not a package, deliberately."""
-    spec = importlib.util.spec_from_file_location("check_migration_freeze", SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-freeze = _load()
 
 BASE = '''\
 """A migration."""
@@ -353,11 +344,18 @@ class TestTheCheckerCatchesTheRealThing:
         """Each amendment is its own decision — an `amended:` line is not a permanent exemption."""
         victim = self._versions(sandbox) / VICTIM
         victim.write_text(victim.read_text().replace("def upgrade() -> None:", "def upgrade() -> None:\n    return"))
-        self._run(sandbox, "--amend", "0089", "--reason", "the first edit, explained at sufficient length")
+        amended = self._run(sandbox, "--amend", "0089", "--reason", "the first edit, explained at sufficient length")
+        assert amended.returncode == 0, amended.stderr
+        assert self._run(sandbox).returncode == 0
 
-        victim.write_text(victim.read_text().replace("    return", "    return None"))
+        edited = victim.read_text().replace(
+            "def upgrade() -> None:\n    return\n", "def upgrade() -> None:\n    return None\n"
+        )
+        victim.write_text(edited)
+        result = self._run(sandbox)
 
-        assert self._run(sandbox).returncode == 1
+        assert result.returncode == 1
+        assert "the executable content of migration 0089 changed" in result.stderr
 
     def test_every_fingerprint_moving_at_once_is_reported_as_one_interpreter_problem(self, sandbox: Path):
         """A systemic mismatch agrees with itself on every line, so the per-migration check reads it
@@ -402,11 +400,34 @@ class TestTheCheckerCatchesTheRealThing:
         assert expected in result.stderr
 
 
-#: Data migrations with no test. Empty on purpose — 0038, the last one, is covered by
-#: `test_migrations.py::TestMigration0038DropsTheWatchHistoryMirror`. Never grow this.
-UNTESTED_DML: set[str] = set()
+#: Data migrations with no seeded test, and why none is needed. Never add one that upgrade() can get wrong.
+UNTESTED_DML: set[str] = {
+    "0001",  # seeds a fresh install: there is no earlier database to put rows in
+    "0040",  # rewrites rows only in downgrade(), which the app never runs
+    "0069",  # its one execute() reads a PRAGMA
+    "0070",  # likewise
+}
 
 _DML_CALLS = {"execute", "bulk_insert"}
+
+
+def _down_revision(tree: ast.Module) -> str | None:
+    for node in tree.body:
+        target = node.targets[0] if isinstance(node, ast.Assign) else getattr(node, "target", None)
+        if isinstance(target, ast.Name) and target.id == "down_revision":
+            return ast.literal_eval(node.value)
+    return None
+
+
+def _revisions_built_by(source: str) -> set[str]:
+    """The revisions a test file passes, spelled out, to `upgrade_to(...)` or `command.upgrade(...)`."""
+    return {
+        argument.value
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call) and ast.unparse(node.func) in ("upgrade_to", "command.upgrade")
+        for argument in node.args
+        if isinstance(argument, ast.Constant) and isinstance(argument.value, str)
+    }
 
 
 def test_every_data_migration_is_named_in_a_test():
@@ -414,30 +435,29 @@ def test_every_data_migration_is_named_in_a_test():
 
     `0032` was a no-op on every real database on the day it was written — it compared the whole
     `{"v": …}` settings envelope to a bare string — and no test seeded a settings row and asserted it
-    changed. `compare_metadata` cannot see that; only a seeded before/after can.
+    changed. `compare_metadata` cannot see that; only a seeded before/after can, and seeding old rows
+    needs a database built at the parent revision. A number in a comment or docstring does not count.
 
-    This file is excluded from the corpus it searches: it names revisions as scaffolding (the
-    mutation victim, the sample source), and scaffolding must not be able to satisfy the rule.
+    This file is excluded from the corpus it searches: scaffolding must not be able to satisfy the rule.
     """
-    suite = "\n".join(
-        path.read_text(errors="ignore")
-        for path in sorted((REPO_ROOT / "tests").rglob("*.py"))
-        if path != Path(__file__)
-    )
+    built = set()
+    for path in sorted((REPO_ROOT / "tests").rglob("*.py")):
+        if path != Path(__file__):
+            built |= _revisions_built_by(path.read_text(encoding="utf-8"))
     missing = set()
     for path in sorted(VERSIONS_DIR.glob("[0-9]*.py")):
         source = path.read_text()
+        tree = ast.parse(source)
         writes_rows = any(
             isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in _DML_CALLS
-            for node in ast.walk(ast.parse(source))
+            for node in ast.walk(tree)
         )
-        revision = freeze.revision_of(source, path.stem[:4])
-        # Bounded so `0038` cannot be satisfied by an unrelated `10038` or `00381`.
-        if writes_rows and not re.search(rf"(?<![0-9]){re.escape(revision)}(?![0-9])", suite):
-            missing.add(revision)
+        if writes_rows and _down_revision(tree) not in built:
+            missing.add(freeze.revision_of(source, path.stem[:4]))
 
     assert missing <= UNTESTED_DML, (
-        f"migration(s) {sorted(missing - UNTESTED_DML)} rewrite rows but are named in no test. "
-        "Seed the pre-state and assert the post-state — use test_migrations.py::_write_setting for "
-        "settings, so the fixture cannot be an easier shape than the product writes."
+        f"migration(s) {sorted(missing - UNTESTED_DML)} rewrite rows but no test builds their parent revision. "
+        "upgrade_to(cfg, '<parent>'), seed the pre-state, upgrade and assert the post-state — use "
+        "test_migrations.py::_write_setting for settings, so the fixture cannot be an easier shape than "
+        "the product writes."
     )

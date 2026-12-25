@@ -10,15 +10,21 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).parents[2] / ".claude" / "hooks" / "review_paths.py"
+from tests.unit.git_support import git, init_repo
+
+REPO = Path(__file__).parents[2]
+SCRIPT = REPO / ".claude" / "hooks" / "review_paths.py"
 spec = importlib.util.spec_from_file_location("review_paths", SCRIPT)
 review_paths = importlib.util.module_from_spec(spec)
 sys.modules["review_paths"] = review_paths
 spec.loader.exec_module(review_paths)
 
 
-def _reviewers(**stats: int) -> list[str]:
-    return review_paths.reviewers_for({path.replace("__", "/"): lines for path, lines in stats.items()})
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    init_repo(tmp_path)
+    git(tmp_path, "switch", "-qc", "agent/x")
+    return tmp_path
 
 
 class TestReviewersFor:
@@ -179,20 +185,6 @@ class TestArchitectureReview:
 
 
 class TestDiffStats:
-    @pytest.fixture
-    def repo(self, tmp_path: Path) -> Path:
-        def git(*args: str) -> None:
-            subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
-
-        git("init", "-q", "-b", "dev")
-        git("config", "user.email", "t@example.com")
-        git("config", "user.name", "t")
-        (tmp_path / "a.py").write_text("one\n")
-        git("add", ".")
-        git("commit", "-qm", "base")
-        git("switch", "-qc", "agent/x")
-        return tmp_path
-
     def test_committed_changes_are_counted_per_file(self, repo):
         (repo / "b.py").write_text("1\n2\n3\n")
         subprocess.run(["git", "add", "b.py"], cwd=repo, check=True)
@@ -277,30 +269,22 @@ class TestNeedsOpusSafety:
         assert review_paths.needs_opus_safety(["tests/unit/test_x.py", "shortlist/engine/privacy.py"])
 
     def test_a_path_under_a_listed_folder_needs_opus(self):
-        assert review_paths.needs_opus_safety(["shortlist/server/db/migrations/versions/0001_x.py"])
+        assert review_paths.needs_opus_safety(["shortlist/server/db/alembic/versions/0001_x.py"])
 
     def test_an_unlisted_engine_file_does_not(self):
-        assert not review_paths.needs_opus_safety(["shortlist/engine/scoring.py", "web/src/App.tsx"])
+        assert not review_paths.needs_opus_safety(["shortlist/engine/ranking.py", "web/src/App.tsx"])
 
     def test_no_paths_do_not(self):
         assert not review_paths.needs_opus_safety([])
 
+    def test_every_listed_path_exists(self):
+        # A renamed or split module would otherwise drop to the cheaper review without a word.
+        missing = [path for path in review_paths.OPUS_SAFETY_PATHS if not (REPO / path).exists()]
+
+        assert missing == []
+
 
 class TestCli:
-    @pytest.fixture
-    def repo(self, tmp_path: Path) -> Path:
-        def git(*args: str) -> None:
-            subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
-
-        git("init", "-q", "-b", "dev")
-        git("config", "user.email", "t@example.com")
-        git("config", "user.name", "t")
-        (tmp_path / "a.py").write_text("one\n")
-        git("add", ".")
-        git("commit", "-qm", "base")
-        git("switch", "-qc", "agent/x")
-        return tmp_path
-
     def test_it_lists_the_reviewers_the_branch_needs_one_per_line(self, repo, monkeypatch, capsys):
         (repo / "shortlist" / "engine").mkdir(parents=True)
         (repo / "shortlist" / "engine" / "x.py").write_text("X = 1\n")

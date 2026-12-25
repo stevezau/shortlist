@@ -9,29 +9,21 @@ keeps serving a file that confidently describes the docs as they were months ago
 
 from __future__ import annotations
 
-import importlib.util
 import re
 from pathlib import Path
 
 import pytest
+
+from scripts import build_llms_full
 
 REPO = Path(__file__).resolve().parents[2]
 DOCS = REPO / "docs"
 GENERATED = DOCS / "llms-full.txt"
 
 
-def _load_builder():
-    """Import the build script by path — `scripts/` is not a package."""
-    spec = importlib.util.spec_from_file_location("build_llms_full", REPO / "scripts" / "build_llms_full.py")
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 @pytest.fixture(scope="module")
 def built() -> str:
-    return _load_builder().build()
+    return build_llms_full.build()
 
 
 def test_committed_file_matches_a_fresh_build(built: str) -> None:
@@ -64,8 +56,7 @@ def test_no_unrendered_liquid_reaches_the_reader(built: str) -> None:
     ["{{site.stable_version}}", "{{ site.stable_version }}", "{{ site.stable_version | escape }}"],
 )
 def test_site_version_is_rendered_with_optional_whitespace(expression: str) -> None:
-    builder = _load_builder()
-    actual = builder._render(
+    actual = build_llms_full._render(
         f"Install stable {expression}.", {}, {"stable_version": "1.9.3"}, DOCS / "getting-started.md"
     )
     assert actual == "Install stable 1.9.3."
@@ -93,10 +84,11 @@ def test_the_faq_answers_survive_the_strip(built: str) -> None:
 
 
 def test_the_privacy_write_order_is_carried_as_prose(built: str) -> None:
-    """The four-step ordering reaches the FAQ through an HTML include, not as markdown.
+    """The three-step ordering reaches the FAQ through an HTML include, not as markdown.
 
     It is the load-bearing claim in these docs — get the order wrong and rows leak — so an agent
     summarising Shortlist's privacy model must be able to read it here, not just see a dropped tag.
     """
-    for step in ("Create the row unpromoted", "Add the share filter to every other account", "Promote it onto Home"):
-        assert step in built
+    steps = ("Create the row unpromoted", "Add the share filter to every other account", "Promote it onto Home")
+    positions = [built.index(step) for step in steps]
+    assert positions == sorted(positions), "the published docs state the write order wrongly"

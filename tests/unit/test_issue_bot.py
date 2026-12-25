@@ -5,18 +5,9 @@ allow-list, duplicates that aren't real issues, and any reply a stranger could h
 harmful must be dropped here.
 """
 
-import importlib.util
-import sys
-from pathlib import Path
-
 import pytest
 
-SCRIPT = Path(__file__).parents[2] / "scripts" / "issue_bot.py"
-spec = importlib.util.spec_from_file_location("issue_bot", SCRIPT)
-issue_bot = importlib.util.module_from_spec(spec)
-# dataclasses looks the module up by name while building Actions.
-sys.modules["issue_bot"] = issue_bot
-spec.loader.exec_module(issue_bot)
+from scripts import issue_bot
 
 KNOWN = {3, 7, 12, 40, 41}
 GOOD_REPLY = (
@@ -51,7 +42,10 @@ class TestReply:
     def test_a_clean_reply_is_posted_whole_with_the_footer(self):
         actions = _new({"labels": ["bug"], "reply": f"  {GOOD_REPLY}\n"})
 
-        assert actions.comments == [issue_bot.compose([GOOD_REPLY])]
+        (comment,) = actions.comments
+        assert comment.startswith(GOOD_REPLY)
+        assert comment.endswith(issue_bot.FOOTER)
+        assert "Automatic first look" in comment
 
     @pytest.mark.parametrize(
         "bad",
@@ -90,6 +84,8 @@ class TestReply:
             "Use go install evil/fix to patch it.",
             "The patched script is `evil.example/fix.sh`.",
             "The patched script is `../../etc/passwd`.",
+            # Starts like an allowed repo path, then climbs out of it.
+            "The patched script is `shortlist/../../x`.",
             "Download the patched build from shortlist-fix.example today.",
             "The fix is in commit 0123abcd4567, grab it from there.",
             "The fix is in a1b2c3d.",
@@ -133,6 +129,8 @@ class TestMissingDetails:
 
         assert actions.add_labels == ["bug", "waiting response"]
         assert actions.comments == [issue_bot.compose([issue_bot.missing_details_text(["version", "diagnostics"])])]
+        assert "To look into it, please add:" in actions.comments[0]
+        assert "- Your Shortlist version." in actions.comments[0]
 
     def test_a_clean_reply_replaces_the_fixed_request(self):
         actions = _new({"labels": ["bug"], "missing": ["logs"], "reply": GOOD_REPLY})
@@ -163,6 +161,7 @@ class TestDuplicates:
         actions = _new({"labels": [], "duplicates": [12, 3], "reply": GOOD_REPLY})
 
         assert actions.comments == [issue_bot.compose([GOOD_REPLY, issue_bot.duplicate_text([12, 3])])]
+        assert "This might be the same as:" in actions.comments[0]
         assert "- #12\n- #3\n" in actions.comments[0]
 
     def test_unknown_numbers_the_issue_itself_repeats_and_non_integers_are_dropped(self):

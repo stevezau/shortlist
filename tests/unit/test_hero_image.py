@@ -11,24 +11,24 @@ Shortlist exists to fill was advertising films the viewer had already seen. Thre
 because the badge sits on artwork. The fourth is not, and is dropped rather than invented.
 
 It lives here, not under `tests/e2e/`, because it drives no browser and no Plex. `build_hero` asserts
-the source still carries the badges it repairs, so a changed source fails loudly. Regenerate with:
+the source still carries the badges it repairs, and the test below builds the image on every run, so a
+changed source fails loudly. Regenerate the committed picture with:
 
-    SHOTS_DIR=docs/images .venv/bin/python -m pytest tests/unit/test_hero_image.py --no-cov
+    .venv/bin/python -m tests.unit.test_hero_image
 
-Its siblings — `two-account.png` and `social-preview.jpg` — are captured by
+Its siblings — `two-account.webp` and `social-preview.jpg` — are captured by
 `tests/e2e/test_marketing_assets.py`, which does need a browser.
 """
 
 from __future__ import annotations
 
-import os
 import random
 from pathlib import Path
 
-import pytest
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
 
 SOURCE = Path(__file__).resolve().parents[1] / "e2e" / "assets" / "plex-shelf-source.jpg"
+COMMITTED = Path(__file__).resolve().parents[2] / "docs" / "images" / "plex-picked-for-you.jpg"
 
 #: Geometry of `assets/plex-shelf-source.jpg`, measured off the file rather than guessed: tiles sit
 #: on a 213px pitch from x=18, each poster 174x260 (2:3) starting at y=74. Plex's watched badge is a
@@ -171,14 +171,15 @@ def build_hero() -> Image.Image:
     return hero
 
 
-def test_regenerates_the_committed_image_when_asked() -> None:
-    """Writes only under SHOTS_DIR, so an ordinary test run never touches `docs/`."""
-    out = os.environ.get("SHOTS_DIR")
-    if not out:
-        pytest.skip("set SHOTS_DIR to write the image")
-    path = Path(out) / "plex-picked-for-you.jpg"
-    path.parent.mkdir(parents=True, exist_ok=True)
+def test_the_built_hero_has_no_watched_badge_and_is_the_committed_size() -> None:
+    hero = build_hero()
+
+    assert [slot for slot in range(LAST_SLOT) if _has_badge(hero, slot)] == []
+    with Image.open(COMMITTED) as committed:
+        assert hero.size == committed.size
+
+
+if __name__ == "__main__":
     # JPEG, not PNG: this is photography, and the same picture costs 613KB as a PNG against 120KB
     # here. It is the first image on the landing page, so that difference is the page's load time.
-    build_hero().save(path, "JPEG", quality=88, optimize=True, progressive=True)
-    assert path.exists()
+    build_hero().save(COMMITTED, "JPEG", quality=88, optimize=True, progressive=True)

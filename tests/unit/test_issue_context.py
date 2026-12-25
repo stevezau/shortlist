@@ -4,15 +4,11 @@ The model has no tools, so this script is its only window into the repo. It must
 only, chosen from `git ls-files`, and never let a path from the model's answer reach anything else.
 """
 
-import importlib.util
 import json
 import subprocess
 from pathlib import Path
 
-SCRIPT = Path(__file__).parents[2] / "scripts" / "issue_context.py"
-spec = importlib.util.spec_from_file_location("issue_context", SCRIPT)
-issue_context = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(issue_context)
+from scripts import issue_context
 
 
 def _repo(tmp_path: Path) -> Path:
@@ -81,6 +77,19 @@ class TestExcerpt:
         assert "500: def take_turns():" in out
         assert "1: line 1 " not in out
         assert len(out) <= issue_context.PER_FILE_CHARS
+
+    def test_a_file_with_more_hits_than_fit_is_cut_at_the_per_file_cap(self):
+        out = issue_context.excerpt("\n".join(f"take_turns {'x' * 80}" for _ in range(1000)), ["take_turns"])
+
+        assert len(out) == issue_context.PER_FILE_CHARS
+
+    def test_a_long_file_with_no_keyword_hit_shows_its_head(self):
+        lines = [f"line {n} filler {'x' * 80}" for n in range(1, 1001)]
+        head = 2 * issue_context.WINDOW_LINES
+
+        out = issue_context.excerpt("\n".join(lines), ["take_turns"])
+
+        assert out == "\n".join(f"{n}: {line}" for n, line in enumerate(lines[:head], start=1))
 
     def test_the_whole_context_stays_under_the_total_cap(self, tmp_path):
         for n in range(6):

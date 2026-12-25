@@ -8,26 +8,18 @@ feed readers keep showing the old newest release as if nothing had shipped since
 
 from __future__ import annotations
 
-import importlib.util
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
 
+from scripts import build_feed
+
 REPO = Path(__file__).resolve().parents[2]
 FEED = REPO / "docs" / "feed.xml"
 CHANGELOG = REPO / "CHANGELOG.md"
 ATOM = "{http://www.w3.org/2005/Atom}"
-
-
-def _load_builder():
-    """Import the build script by path — `scripts/` is not a package."""
-    spec = importlib.util.spec_from_file_location("build_feed", REPO / "scripts" / "build_feed.py")
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 @pytest.fixture(scope="module")
@@ -43,7 +35,7 @@ def _top_released_version() -> str:
 
 
 def test_committed_feed_matches_a_fresh_build() -> None:
-    built = _load_builder().build()
+    built = build_feed.build()
     assert FEED.read_text(encoding="utf-8") == built, "docs/feed.xml is stale. Run: python scripts/build_feed.py"
 
 
