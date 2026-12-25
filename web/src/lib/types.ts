@@ -765,6 +765,9 @@ export interface RunLibraryBreakdown {
   library_key: string;
   library_title: string;
   added: string[];
+  /** Rating keys of the titles in `added`, which tell two same-named titles apart. Absent on runs
+   *  recorded without them. */
+  added_keys?: number[];
   removed: string[];
   kept: string[];
   deleted: string[];

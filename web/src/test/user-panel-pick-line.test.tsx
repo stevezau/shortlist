@@ -263,3 +263,30 @@ describe("run report pick line — look-it-up links", () => {
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
   });
 });
+
+describe("run report new-this-run mark", () => {
+  const remake = [
+    { ...BASE, rank: 1, title: "Solaris", year: 1972, rating_key: 11 },
+    { ...BASE, rank: 2, title: "Solaris", year: 2002, rating_key: 22 },
+  ];
+
+  function renderAdded(entry: Record<string, unknown>) {
+    const run = result(remake);
+    Object.assign(run.breakdown[0]!, entry);
+    render(<UserPanel started={false} run={RUN} result={run} />);
+  }
+
+  it("marks only the added one of two titles with the same name", () => {
+    renderAdded({ added: ["Solaris"], added_keys: [22] });
+
+    const marked = screen.getAllByTitle("New this run").map((dot) => dot.closest("li")?.textContent);
+    expect(marked).toHaveLength(1);
+    expect(marked[0]).toContain("(2002)");
+  });
+
+  it("goes by title on a run recorded without rating keys", () => {
+    renderAdded({ added: ["Solaris"] });
+
+    expect(screen.getAllByTitle("New this run")).toHaveLength(2);
+  });
+});
