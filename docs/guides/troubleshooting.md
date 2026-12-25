@@ -173,6 +173,13 @@ history, until Shortlist restarts. A title with such a date still counts as watc
 play-history entry with one is skipped. Check that this machine's clock matches the Plex server's, then run
 **Activity → Jobs → Sync watch history**.
 
+### A run is cut off when the container stops
+
+When Shortlist is asked to stop, it tells any run to stop too. The run finishes the people it is working on, updates
+share filters and then ends, which usually takes longer than the 10 seconds Docker waits before it kills a container.
+Give it more time with `stop_grace_period: 2m` under the service in your compose file, or `--stop-timeout 120` on
+`docker run`. A scheduled run that was cut short is finished after the next start.
+
 ### Everything broke, get me out
 
 Settings → System → Danger zone → **Uninstall** removes Shortlist's entries from every user's
