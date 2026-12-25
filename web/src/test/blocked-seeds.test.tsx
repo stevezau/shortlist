@@ -32,8 +32,7 @@ function watch(patch: Partial<WatchItem> & { title: string }): WatchItem {
     watched_at: "2026-07-30T10:00:00Z",
     year: 2024,
     ...patch,
-    // Cast while api-schema.d.ts still names the three episode fields the server no longer returns.
-  } as WatchItem;
+  };
 }
 
 function renderList(prefs: Record<string, unknown> = {}) {

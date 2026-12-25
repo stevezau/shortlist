@@ -220,7 +220,7 @@ function verdictSurfaces(data: CheckData): Verdict | null {
   if (home) {
     return {
       bad: true,
-      text: `${home} row${home === 1 ? "" : "s"} belonging to someone else ${home === 1 ? "is" : "are"} on your own Home screen. That is wrong. The copy text below lists them.`,
+      text: `${plural(home, "row")} belonging to someone else ${home === 1 ? "is" : "are"} on your own Home screen. That is wrong. The copy text below lists them.`,
     };
   }
   // A CONSEQUENCE, not a fault: the Recommended shelf is one flag per collection and the owner
@@ -229,7 +229,7 @@ function verdictSurfaces(data: CheckData): Verdict | null {
   if (shelf) {
     return {
       bad: false,
-      text: `Nothing on your Home screen that should not be there. ${shelf} row${shelf === 1 ? "" : "s"} of other people's ${shelf === 1 ? "shows" : "show"} on your Recommended shelf. That is a Plex limitation. Turn off shelf placement to remove ${shelf === 1 ? "it" : "them"}.`,
+      text: `Nothing on your Home screen that should not be there. ${plural(shelf, "row")} of other people's ${shelf === 1 ? "shows" : "show"} on your Recommended shelf. That is a Plex limitation. Turn off shelf placement to remove ${shelf === 1 ? "it" : "them"}.`,
     };
   }
   return {
@@ -245,7 +245,7 @@ function verdictLibraries(data: CheckData): Verdict | null {
   return found
     ? {
         bad: false,
-        text: `Shortlist can see ${found} ${found === 1 ? "library" : "libraries"}.`,
+        text: `Shortlist can see ${plural(found, "library", "libraries")}.`,
       }
     : {
         bad: true,
@@ -312,7 +312,7 @@ function verdictRowSchedule(data: CheckData): Verdict | null {
   return waiting.length
     ? {
         bad: false,
-        text: `${waiting.length} ${waiting.length === 1 ? "row is" : "rows are"} not due to refresh yet. A change to which titles a row holds still rebuilds it on its next run; anything else waits. The table below gives each row’s next refresh.${held}`,
+        text: `${plural(waiting.length, "row is", "rows are")} not due to refresh yet. A change to which titles a row holds still rebuilds it on its next run; anything else waits. The table below gives each row’s next refresh.${held}`,
       }
     : {
         bad: false,
@@ -384,7 +384,7 @@ function verdictPick(data: CheckData): Verdict | null {
   if (picks) {
     return {
       bad: false,
-      text: `Found in ${picks} ${picks === 1 ? "row" : "rows"} for this person. The title it came from and the source are below.`,
+      text: `Found in ${plural(picks, "row")} for this person. The title it came from and the source are below.`,
     };
   }
   // Deliveries that have since left their row, newest first.
@@ -448,11 +448,11 @@ function verdictRuns(data: CheckData): Verdict | null {
   return people
     ? {
         bad: true,
-        text: `Every recent run finished, but ${people} ${people === 1 ? "person was" : "people were"} skipped with an error. They are named below.`,
+        text: `Every recent run finished, but ${plural(people, "person was", "people were")} skipped with an error. They are named below.`,
       }
     : {
         bad: false,
-        text: `The last ${runs.length} ${runs.length === 1 ? "run" : "runs"} finished with no failures.`,
+        text: `The last ${plural(runs.length, "run")} finished with no failures.`,
       };
 }
 
@@ -469,7 +469,7 @@ function verdictClocks(data: CheckData): Verdict | null {
   return fires
     ? {
         bad: false,
-        text: `This server runs on ${where}, and ${fires} scheduled ${fires === 1 ? "job is" : "jobs are"} due at the times below. The database stores UTC, so a log line and a database timestamp for the same event are ${plural(Math.abs(offset), "hour")} apart.`,
+        text: `This server runs on ${where}, and ${plural(fires, "scheduled job is", "scheduled jobs are")} due at the times below. The database stores UTC, so a log line and a database timestamp for the same event are ${plural(Math.abs(offset), "hour")} apart.`,
       }
     : {
         bad: true,
@@ -491,7 +491,7 @@ function verdictConfig(data: CheckData): Verdict | null {
   return ignored.length
     ? {
         bad: false,
-        text: `${ignored.length} setting${ignored.length === 1 ? " is" : "s are"} set by both an environment variable and the database. The database wins and the variable changes nothing: ${ignored.slice(0, 6).join(", ")}${ignored.length > 6 ? "…" : ""}.`,
+        text: `${plural(ignored.length, "setting is", "settings are")} set by both an environment variable and the database. The database wins and the variable changes nothing: ${ignored.slice(0, 6).join(", ")}${ignored.length > 6 ? "…" : ""}.`,
       }
     : {
         bad: false,

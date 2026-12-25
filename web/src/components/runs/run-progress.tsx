@@ -5,7 +5,7 @@ import { RowName } from "@/components/rows/row-name";
 import { PersonStatusIcon } from "@/components/runs/person-status-icon";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { rowDisplayName } from "@/lib/run-rows";
-import { formatDuration } from "@/lib/format";
+import { formatDuration, people } from "@/lib/format";
 import { currentPhase, inFlight, peopleProgress } from "@/lib/run-format";
 import { personStatus, sentenceCase, writeChange } from "@/lib/run-stages";
 import type { RunDetail, RunLogEntry } from "@/lib/types";
@@ -108,8 +108,7 @@ export function RunProgress({ run, entries }: { run: RunDetail; entries: RunLogE
           </div>
           {progress && (
             <p className="shrink-0 text-sm text-muted-foreground tabular-nums">
-              <span className="text-3xl font-semibold leading-none text-foreground">{progress.done}</span> of {progress.total}{" "}
-              {progress.total === 1 ? "person" : "people"}
+              <span className="text-3xl font-semibold leading-none text-foreground">{progress.done}</span> of {people(progress.total)}
             </p>
           )}
         </div>

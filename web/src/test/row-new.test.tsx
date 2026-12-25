@@ -174,6 +174,17 @@ describe("RowNewPage", () => {
     expect(people.getByText("Paused")).toBeInTheDocument();
   });
 
+  it("asks who gets the row the way the row editor does", async () => {
+    getUsers.mockResolvedValue([person(1, "sarah"), person(2, "mike", { enabled: false })]);
+    renderPage();
+
+    const who = within(await screen.findByRole("group", { name: "Who gets this row" }));
+    expect(who.getByRole("button", { name: "Everyone" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(/Everyone enabled \(1 of 2\)\./)).toBeInTheDocument();
+    await userEvent.click(who.getByRole("button", { name: "Choose people" }));
+    expect(screen.getByRole("button", { name: "Pick at least one person" })).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("says by the button why a row without a name cannot be added", async () => {
     renderPage();
     await userEvent.clear(await screen.findByRole("textbox", { name: "Row name" }));
@@ -227,7 +238,7 @@ describe("RowNewPage", () => {
     expect(await screen.findByRole("status", { name: "Loading people" })).toBeInTheDocument();
     expect(screen.queryByText(/No one is enabled yet/)).not.toBeInTheDocument();
     expect(screen.queryByText("No one yet")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Everyone with a row/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Everyone" })).not.toBeInTheDocument();
   });
 
   it("says the people could not be loaded, and Try again loads them", async () => {

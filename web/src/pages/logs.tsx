@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
+import { plural } from "@/lib/format";
 import { useLogs } from "@/lib/queries";
 import type { LogLine, LogPage } from "@/lib/types";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
@@ -251,7 +252,7 @@ export function LogsPanel() {
                 next to the line that already distinguishes this view from the download. */}
             <p className="text-xs text-muted-foreground">
               {!page.truncated
-                ? `${page.lines.length} ${page.lines.length === 1 ? "line" : "lines"}`
+                ? plural(page.lines.length, "line")
                 : context
                   ? `Showing the newest ${LIMIT} of ${page.total_matched} warnings and errors, with the lines around them`
                   : `Showing the newest ${page.lines.length} of ${page.total_matched} matching lines`}

@@ -18,7 +18,7 @@ import {
   type HoldDraft,
   type HoldMedia,
 } from "@/lib/request-holds";
-import { joinList } from "@/lib/format";
+import { joinList, plural } from "@/lib/format";
 import { TMDB_MOVIE_GENRES } from "@/lib/season-draft";
 import { selectedClass, unselectedClass } from "@/lib/selected";
 import type { HoldPreviewInput, SeasonTag } from "@/lib/types";
@@ -216,7 +216,6 @@ function HoldPanel({
         >
           {(tag) => {
             const count = (media === "show" ? tag.shows : tag.movies) ?? null;
-            const noun = media === "show" ? (count === 1 ? "show" : "shows") : count === 1 ? "film" : "films";
             return (
               <SearchResultRow
                 key={tag.id}
@@ -231,7 +230,7 @@ function HoldPanel({
                 <span className="font-medium">{tag.name}</span>{" "}
                 {count !== null && (
                   <span className="text-muted-foreground">
-                    {count} {noun} on TMDB
+                    {plural(count, media === "show" ? "show" : "film")} on TMDB
                   </span>
                 )}
               </SearchResultRow>
@@ -302,7 +301,7 @@ function HoldExceptions({
           Send anyway if&hellip;
         </span>
         <span className="flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
-          {count === 0 ? "none" : count === 1 ? "1 exception" : `${count} exceptions`}
+          {count === 0 ? "none" : plural(count, "exception")}
           <ChevronDown
             aria-hidden="true"
             className={cn("h-3.5 w-3.5 transition-transform motion-reduce:transition-none", open && "rotate-180")}
@@ -485,7 +484,7 @@ function HoldPreviewPanel({
           <p className="flex items-start gap-2 rounded-md bg-warning/10 p-2 text-sm text-warning">
             <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
-              {stories.length === 1 ? "1 of these is a story film" : `${stories.length} of these are story films`}. A pick may be broader than you
+              {plural(stories.length, "of these is a story film", "of these are story films")}. A pick may be broader than you
               meant.
             </span>
           </p>
@@ -575,7 +574,7 @@ function HoldPreviewPanel({
         )}
         {unread > 0 && (
           <p className="text-xs text-muted-foreground">
-            TMDB didn&rsquo;t answer for {unread} {unread === 1 ? panel.one : panel.many}. A run holds those until it
+            TMDB didn&rsquo;t answer for {plural(unread, panel.one, panel.many)}. A run holds those until it
             can check.
           </p>
         )}

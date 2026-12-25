@@ -34,6 +34,7 @@ import { NightlyRunCard } from "@/components/jobs/nightly-run-card";
 import { RowSchedules } from "@/components/jobs/row-schedules";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
+import { plural } from "@/lib/format";
 import { driftFindings } from "@/lib/job-drift";
 import { queuedReason, useRunActive, useWritesPlex } from "@/lib/job-activity";
 import {
@@ -750,9 +751,7 @@ export function JobsPanel() {
                       className="size-3.5 shrink-0 transition-transform group-open:rotate-90"
                       aria-hidden="true"
                     />
-                    {automaticIdle.length === 1
-                      ? "1 job that hasn’t needed to run"
-                      : `${automaticIdle.length} jobs that haven’t needed to run`}
+                    {plural(automaticIdle.length, "job that hasn’t needed to run", "jobs that haven’t needed to run")}
                   </summary>
                   <div className="border-t">
                     {automaticIdle.map((entry, index) => (

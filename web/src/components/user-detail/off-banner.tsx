@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useAccountExposure } from "@/components/user-detail/use-account-exposure";
+import { plural } from "@/lib/format";
 import type { User } from "@/lib/types";
 import { personName } from "@/lib/user-names";
 import { profileName } from "@/lib/user-profile";
@@ -85,8 +86,8 @@ export function ProfileFixSteps({ name, profile }: { name: string; profile: stri
 export function LastRunExposure({ name, lastRun }: { name: string; lastRun: number }) {
   return (
     <span className="font-medium">
-      Couldn&rsquo;t check live. The last run found {name} could see {lastRun}{" "}
-      {lastRun === 1 ? "collection" : "collections"} that aren&rsquo;t theirs.
+      Couldn&rsquo;t check live. The last run found {name} could see{" "}
+      {plural(lastRun, "collection that isn’t theirs", "collections that aren’t theirs")}.
     </span>
   );
 }

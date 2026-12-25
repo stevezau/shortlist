@@ -3,7 +3,7 @@ import { Eraser, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { MutationAlert } from "@/components/mutation-alert";
-import { people } from "@/lib/format";
+import { people, plural } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -167,9 +167,7 @@ export function RowDestructiveActions({
             <p className="text-sm">
               {preview.data.removed.length === 0
                 ? "Nothing to remove. This row has no collections on Plex."
-                : `This will remove ${preview.data.removed.length} collection${
-                    preview.data.removed.length === 1 ? "" : "s"
-                  } from Plex.`}
+                : `This will remove ${plural(preview.data.removed.length, "collection")} from Plex.`}
             </p>
           )}
           {cleanup.isSuccess && (

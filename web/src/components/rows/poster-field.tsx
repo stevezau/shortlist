@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { TemplateVarsHint } from "@/components/rows/template-vars-hint";
 import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
@@ -43,7 +44,7 @@ export function PosterField({
   const [replaced, setReplaced] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<{ error: unknown; fallback: string } | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -86,7 +87,7 @@ export function PosterField({
       await api.uploadPosterImage(collectionId, file);
       await imageSaved("upload");
     } catch (error) {
-      setUploadError(apiErrorMessage(error, "Couldn't upload that image."));
+      setUploadError({ error, fallback: "Couldn't upload that image." });
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = ""; // let the same file be re-picked
@@ -101,7 +102,7 @@ export function PosterField({
       await api.deletePosterImage(collectionId);
       await imageSaved("");
     } catch (error) {
-      setUploadError(apiErrorMessage(error, "Couldn't remove that image."));
+      setUploadError({ error, fallback: "Couldn't remove that image." });
     } finally {
       setRemoving(false);
     }
@@ -186,9 +187,7 @@ export function PosterField({
               {showImage && " Remove changes Plex straight away."}
             </p>
             {uploadError && (
-              <p role="alert" className="text-sm text-destructive-text">
-                {uploadError}
-              </p>
+              <MutationAlert error={uploadError.error} fallback={uploadError.fallback} />
             )}
           </div>
         ))}

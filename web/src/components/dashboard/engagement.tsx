@@ -4,7 +4,7 @@ import { panelRowClass, ReportPanel } from "@/components/dashboard/report-panel"
 import { Why } from "@/components/why";
 import { cn } from "@/lib/utils";
 import type { EffectivenessReport } from "@/lib/types";
-import { people } from "@/lib/format";
+import { people, plural } from "@/lib/format";
 
 /** What is NOT working: a short list of problems the owner can act on. With none, the card is gone. */
 
@@ -76,7 +76,7 @@ function deadRows(rows: EffectivenessReport["per_row"]): Problem[] {
   if (unlisted > 0) {
     problems.push({
       key: "dead-unlisted",
-      text: `${unlisted} more ${unlisted === 1 ? "row has" : "rows have"} had no picks watched`,
+      text: `${plural(unlisted, "more row has", "more rows have")} had no picks watched`,
     });
   }
   return problems;

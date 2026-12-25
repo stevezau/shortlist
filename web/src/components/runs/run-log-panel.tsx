@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { apiUrl } from "@/lib/api";
+import { plural } from "@/lib/format";
 import {
   describeCounts,
   isServerStage,
@@ -219,7 +220,7 @@ export function RunLogPanel({
 
       <p className="text-xs text-muted-foreground">
         {visible.length === entries.length
-          ? `${entries.length} ${entries.length === 1 ? "line" : "lines"}`
+          ? plural(entries.length, "line")
           : `${visible.length} of ${entries.length} lines`}
       </p>
     </div>

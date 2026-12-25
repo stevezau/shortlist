@@ -873,6 +873,15 @@ describe("TraceView · what Plex ratings did", () => {
     ).toBeTruthy();
   });
 
+  it.each([
+    [policy({ rated: 1, rated_human: 0 }), /none of their 1 rating was typed in Plex/],
+    [policy({ blocked: 0, rated: 1, rated_human: 1 }), /none of their 1 rating is 1★ or lower/],
+  ])("says one rating in the singular", (ratings, sentence) => {
+    render(<TraceView data={withRatings(ratings)} />);
+
+    expect(screen.getByText(sentence)).toBeTruthy();
+  });
+
   it("says a tool-managed account was disbelieved — the silent no-op this exists for", () => {
     render(
       <TraceView

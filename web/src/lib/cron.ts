@@ -1,4 +1,4 @@
-import { joinList } from "@/lib/format";
+import { joinList, plural } from "@/lib/format";
 /**
  * Cron helpers for the schedule pickers: read plain English into a cron expression, and read a cron
  * expression back out as a sentence.
@@ -368,7 +368,7 @@ export function describeCron(expression: string): string {
     const past = /^\d+$/.test(minute) ? Number(minute) : null;
     if (past === null) return "";
     const offset =
-      past === 0 ? "" : `, at ${past} minute${past === 1 ? "" : "s"} past`;
+      past === 0 ? "" : `, at ${plural(past, "minute")} past`;
     if (hour === "*") {
       return past === 0 ? "Every hour, on the hour" : `Every hour${offset}`;
     }

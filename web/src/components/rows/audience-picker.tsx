@@ -12,20 +12,23 @@ type AudiencePatch = Pick<CollectionInput, "audience" | "audience_user_ids">;
  * "Who gets this row?" — Everyone vs a hand-picked subset, above the people list. The list can be a long
  * scroll on a big server, so for a subset it's tucked behind a disclosure: expanded when you first choose
  * "Choose people", collapsed to a one-line summary when you reopen the editor.
- * Emits a patch the row editor merges into its draft.
+ * Emits a patch the caller merges into its draft.
  */
 export function AudiencePicker({
   audience,
   audienceUserIds,
   users,
   onChange,
+  hiddenLabel,
   children,
 }: {
   audience: CollectionInput["audience"];
   audienceUserIds: number[];
   users: User[];
   onChange: (patch: AudiencePatch) => void;
-  /** The people list: the row editor's table of library and privacy information. */
+  /** Names the group for screen readers where a heading above already asks the question. */
+  hiddenLabel?: string;
+  /** Under the choice: the people list, or who "Everyone" reaches. */
   children: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -34,7 +37,7 @@ export function AudiencePicker({
   return (
     <div className="space-y-2">
       <Segmented
-        legend="Audience"
+        {...(hiddenLabel ? { ariaLabel: hiddenLabel } : { legend: "Audience" })}
         value={audience}
         onChange={(next) => {
           if (next === "subset") setExpanded(true); // choosing people opens the list to pick them

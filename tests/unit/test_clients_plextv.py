@@ -569,23 +569,31 @@ class TestPlexTvClient:
         with pytest.raises(PermissionError, match="PIN-protected"):
             self._client().home_user_server_token(1)
 
+    def _shared_servers(self, body: str) -> dict[int, str]:
+        respx.get("https://plex.tv/api/servers/machine1/shared_servers").mock(
+            return_value=httpx.Response(200, text=body)
+        )
+        return self._client().shared_server_tokens()
+
     @respx.mock
     def test_shared_server_tokens_maps_each_users_id_to_their_server_token(self):
-        # The share-token watched read hinges on this: plex.tv mints a per-user accessToken for every
-        # shared invite, keyed by their plex.tv userID. Home users appear here too; entries missing
-        # either attribute are skipped rather than crashing the parse.
-        xml = (
+        # The second recorded share has no username, so only the plex.tv user id can name it.
+        recorded = (FIXTURES / "plextv_shared_servers.xml.txt").read_text()
+
+        assert self._shared_servers(recorded) == {555000100: "SARAH-SERVER-TOKEN", 55500200: "KID-SERVER-TOKEN"}
+
+    @respx.mock
+    def test_a_share_with_no_user_id_or_no_token_is_skipped(self):
+        # Hand-written: no recorded share lacks either one.
+        body = (
             '<MediaContainer size="3">'
             '<SharedServer userID="100" username="sarah" accessToken="SARAH-TOK"/>'
-            '<SharedServer userID="200" username="kid" accessToken="KID-TOK"/>'
-            '<SharedServer username="pending-invite"/>'  # no userID/accessToken yet — skipped
+            '<SharedServer userID="200" username="no-token"/>'
+            '<SharedServer username="no-id" accessToken="NOBODY-TOK"/>'
             "</MediaContainer>"
         )
-        respx.get("https://plex.tv/api/servers/machine1/shared_servers").mock(
-            return_value=httpx.Response(200, text=xml)
-        )
-        tokens = self._client().shared_server_tokens()
-        assert tokens == {100: "SARAH-TOK", 200: "KID-TOK"}
+
+        assert self._shared_servers(body) == {100: "SARAH-TOK"}
 
 
 DISCOVER_FIXTURE = json.loads((FIXTURES / "plex_discover_user_state.json").read_text())

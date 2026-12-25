@@ -47,6 +47,8 @@ import { SeasonCountLine, SeasonSummary } from "./season-summary";
 import { SeasonTagPicker } from "./season-tag-picker";
 import { SeasonWhenFields } from "./season-when-fields";
 
+const SAVE_FAILED = "Couldn’t save the season. Check Shortlist is running, then try again.";
+
 export type SeasonEditorTarget =
   | { kind: "create" }
   | { kind: "preset"; preset: SeasonPreset }
@@ -92,7 +94,7 @@ export function SeasonEditorDialog({
   const [draft, setDraft] = useState<SeasonDraft>(() =>
     target.kind === "create" ? blankDraft() : draftFrom(target.kind === "preset" ? target.preset : target.season),
   );
-  const [saveError, setSaveError] = useState<{ message: string; nameTaken: boolean } | null>(null);
+  const [saveError, setSaveError] = useState<{ error: unknown; nameTaken: boolean } | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const update = (patch: Partial<SeasonDraft>) => setDraft((prev) => ({ ...prev, ...patch }));
   const nameInput = useRef<HTMLInputElement>(null);
@@ -136,10 +138,10 @@ export function SeasonEditorDialog({
           : " Give this one another name."
       }`
     : saveError?.nameTaken
-      ? saveError.message
+      ? apiErrorMessage(saveError.error, SAVE_FAILED)
       : null;
   // A refused name belongs by the Name box; anything else by the buttons.
-  const footerError = saveError && !saveError.nameTaken ? saveError.message : null;
+  const footerError = saveError && !saveError.nameTaken ? saveError : null;
 
   const title =
     target.kind === "create"
@@ -183,7 +185,7 @@ export function SeasonEditorDialog({
       onSaved(saved.slug);
     } catch (error) {
       setSaveError({
-        message: apiErrorMessage(error, "Couldn’t save the season. Check Shortlist is running, then try again."),
+        error,
         nameTaken: error instanceof ApiError && error.code === ERROR_CODE.seasonNameTaken,
       });
     }
@@ -340,9 +342,7 @@ export function SeasonEditorDialog({
               </p>
             )}
             {footerError && (
-              <p role="alert" className="text-destructive-text">
-                {footerError}
-              </p>
+              <MutationAlert error={footerError.error} fallback={SAVE_FAILED} />
             )}
           </div>
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">

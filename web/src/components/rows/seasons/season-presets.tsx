@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/lib/api";
+import { plural } from "@/lib/format";
 import { useSeasonPresets, useSeasonPreview } from "@/lib/queries";
 import { previewInput } from "@/lib/season-draft";
 import { selectedClass, unselectedClass } from "@/lib/selected";
@@ -140,7 +141,7 @@ export function SeasonPresets({
                   ))}
                 </div>
                 <p className="text-xs text-muted-foreground" role="status">
-                  {`${filtered.length} ${filtered.length === 1 ? "season" : "seasons"} to explore`}
+                  {`${plural(filtered.length, "season")} to explore`}
                 </p>
               </div>
 

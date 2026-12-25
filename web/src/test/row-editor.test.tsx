@@ -169,7 +169,7 @@ describe("RowEditor — Live on Plex and the save bar", () => {
     await userEvent.click(screen.getByRole("button", { name: "Shuffled" }));
 
     expect(within(bar).getByText("1 unsaved change")).toBeInTheDocument();
-    expect(bar).toHaveTextContent("Order: Best match → Shuffled");
+    expect(bar).toHaveTextContent("What order the titles appear in: Best match → Shuffled");
     expect(updateCollection).not.toHaveBeenCalled();
 
     await userEvent.click(within(bar).getByRole("button", { name: "Save changes" }));
@@ -312,6 +312,24 @@ describe("RowEditor — Live on Plex and the save bar", () => {
     renderEditor(row({ build: "shared", placement: "both" }));
     const live = screen.getByRole("region", { name: "Live on Plex" });
     expect(await within(live).findByText(/40 titles, one shared row/)).toBeInTheDocument();
+  });
+
+  it("says one title in the singular", async () => {
+    effectivenessData.current = {
+      delivered: 0,
+      watched: 4,
+      finished: 1,
+      first_delivered_at: "2026-09-20T02:30:00Z",
+      last_delivered_at: "2026-09-28T02:30:00Z",
+      matured: null,
+      matured_days: 30,
+      shared_titles: { movie: 1 },
+      per_library: [],
+      runs: 3,
+    };
+    renderEditor(row({ build: "shared", placement: "both" }));
+    const live = screen.getByRole("region", { name: "Live on Plex" });
+    expect(await within(live).findByText(/1 title, one shared row/)).toBeInTheDocument();
   });
 
   it("does not claim a shared row delivered zero titles", async () => {

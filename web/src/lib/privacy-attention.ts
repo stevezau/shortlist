@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "@/lib/api";
+import { plural } from "@/lib/format";
 import { queryKeys } from "@/lib/queries";
 import type { AccountPrivacy, PrivacyStatus } from "@/lib/types";
 
@@ -153,13 +154,13 @@ export function rowsNotHidden(account: AccountPrivacy, status: PrivacyStatus): n
 
 /** "can see 3 rows that aren't theirs" — the words for {@link rowsNotHidden}, on every screen. */
 export function rowsNotTheirs(count: number): string {
-  return count === 1 ? "can see 1 row that isn’t theirs" : `can see ${count} rows that aren’t theirs`;
+  return `can see ${plural(count, "row that isn’t theirs", "rows that aren’t theirs")}`;
 }
 
 /** The sentence, without its full stop, for an account with a {@link rowsNotHidden} count above zero. */
 export function exposureSentence(name: string, account: AccountPrivacy, status: PrivacyStatus): string {
   const count = rowsNotHidden(account, status);
   if (!nobodyChecked(account, status)) return `${name} ${rowsNotTheirs(count)}`;
-  const rows = count === 1 ? "1 row that isn’t" : `${count} rows that aren’t`;
+  const rows = plural(count, "row that isn’t", "rows that aren’t");
   return `Nobody could check whether ${name} can see ${rows} theirs`;
 }

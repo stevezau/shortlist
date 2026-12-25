@@ -4,6 +4,7 @@ import { NumberInput } from "@/components/number-input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+import { plural } from "@/lib/format";
 import { MAX_AFTER_DAYS, MAX_EASTER_OFFSET, MAX_LEAD_DAYS, daysOffered } from "@/lib/season-draft";
 import { MONTH_NAMES, WEEKDAY_NAMES } from "@/lib/seasons";
 import { selectedClass, unselectedClass } from "@/lib/selected";
@@ -42,7 +43,7 @@ const EASTER_DAYS: Readonly<Record<number, string>> = {
 
 function easterDays(offset: number): string {
   const days = Math.abs(offset);
-  return `${days} day${days === 1 ? "" : "s"} ${offset < 0 ? "before" : "after"}`;
+  return `${plural(days, "day")} ${offset < 0 ? "before" : "after"}`;
 }
 
 /** "21 days before", or a day people know by its name alone — "Mothering Sunday", in its place in the

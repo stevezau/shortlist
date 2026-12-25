@@ -261,12 +261,12 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
   });
   const mMaxSeeds = mark("recommendations.max_seeds", maxSeeds, {
     fromDefault: Number,
-    label: (count) => `${count} watches`,
+    label: (count) => plural(count, "watch", "watches"),
     reset: setMaxSeeds,
   });
   const mRecentCount = mark("recommendations.recent_count", recentCount, {
     fromDefault: Number,
-    label: (count) => `${count} watches`,
+    label: (count) => plural(count, "watch", "watches"),
     reset: setRecentCount,
   });
   // One control for two settings, so one mark: its reset has to put both halves back together.
