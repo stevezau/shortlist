@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { verdictFor } from "@/lib/issue-verdicts";
+import { VERDICT_CHECKS, verdictFor } from "@/lib/issue-verdicts";
 
 type Case = [name: string, check: string, data: Record<string, unknown>, bad: boolean, says: RegExp];
 
@@ -113,6 +113,6 @@ describe("verdictFor", () => {
   });
 
   it("has a case for every check it knows", () => {
-    expect(new Set(CASES.map(([, check]) => check)).size).toBe(22);
+    expect(new Set(CASES.map(([, check]) => check))).toEqual(new Set(VERDICT_CHECKS));
   });
 });
