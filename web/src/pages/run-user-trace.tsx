@@ -463,7 +463,7 @@ function ShortlistTitles({ lib }: { lib: LibraryView }): ReactNode {
 /**
  * A row's NAME for these lines, from its slug.
  *
- * `TraceSelection.row` is the slug the engine writes (`rows.py`: `"row": spec.slug`), and both
+ * `TraceSelection.row` is the slug the engine writes (`ledger_rows.py`: `"row": spec.slug`), and both
  * lines below lead with it in bold — so a row configured as "✨ {library_name} Picked for You"
  * announced itself as **picked** in the middle of a sentence written for a person. `rowNames` is
  * the collections list keyed by slug; the slug remains the fallback for a row that has since been

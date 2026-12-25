@@ -2,7 +2,8 @@
 
 ``run()`` reads top to bottom as the ordered sequence of phases it is: build the library indexes,
 sweep unhidable rows, deliver every row UNPROMOTED, merge every share filter, promote, then request.
-Row construction itself lives in ``rows.py``; this module owns only the ordering and the privacy
+Row construction itself lives in ``rows.py``, ``shared_rows.py`` and the ``row_*.py`` modules;
+this module owns only the ordering and the privacy
 guarantees that depend on it.
 """
 
@@ -21,7 +22,7 @@ from loguru import logger
 from plexapi.collection import Collection
 
 import shortlist.engine.rows as rows
-from shortlist.engine import filter_flush, group_labels
+from shortlist.engine import filter_flush, group_labels, row_cadence, row_settings, shared_rows
 from shortlist.engine import requests as requests_mod
 from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.clients.http_retry import describe_error, redact
@@ -436,7 +437,7 @@ def build_indexes(
     section_index: dict[str, dict[int, int]] = {}
     # Read only the libraries some row targets (media type + library_keys). Retired rows are included
     # so a disabled row is still curated/indexed where it lives; the mute/retire CLEANUP scans every
-    # library independently (rows._remove_muted_and_retired), and the leak sweep covers everything else
+    # library independently (row_delivery.remove_muted_and_retired), and the leak sweep covers everything else
     # independently too. A library no row uses (e.g. a Sports library) is skipped entirely.
     #
     # The EFFECTIVE specs — per_person_rows() synthesizes the legacy default row when rows aren't
@@ -546,7 +547,7 @@ def _someone_uses_row_theme(spec: RowSpec, users: list[UserProfile]) -> bool:
     if not spec.person_themes:
         return True
     own = {slug for slug, _ in spec.person_themes}
-    return any(u.slug not in own and rows.wants_row(u, spec) for u in users)
+    return any(u.slug not in own and row_settings.wants_row(u, spec) for u in users)
 
 
 def _scope_person_themes(ctx: EngineContext, users: list[UserProfile], wanted: dict[str, ThemeSpec]) -> None:
@@ -655,7 +656,7 @@ def _load_watchlist_ledger(ctx: EngineContext, users: list[UserProfile]) -> None
     target = ctx.config.request_sources.overseerr if ctx.config.request_sources else None
     if not watchlist_rows or target is None:
         return
-    viewers = [user for user in users if any(rows.wants_row(user, spec) for spec in watchlist_rows)]
+    viewers = [user for user in users if any(row_settings.wants_row(user, spec) for spec in watchlist_rows)]
     if not viewers:
         return
     ledger = collect_watchlists(target, ctx.roster or users, viewers)
@@ -834,7 +835,7 @@ def _deliver_phase(
     # every shared account's Collections tab — collection mode "hide" does not cover that tab (measured,
     # tests/fixtures/pms_collections_tab_filter_visibility.json) — and the end-of-run merge waits for
     # every later person's delivery, an hour or more on a large library. So it is merged from inside the
-    # same hold of the write lock that wrote it (`rows._deliver_row`). A row that already existed was
+    # same hold of the write lock that wrote it (`row_delivery.deliver_row`). A row that already existed was
     # excluded by an earlier merge.
     already_on_server = set(stored_labels)
     early_merges = {"stopped": False}
@@ -988,7 +989,7 @@ def _deliver_phase(
         if spec.dormant:
             continue
         is_new = not spec.label or spec.label.lower() not in labels_on_server
-        _shared_report, agg = rows.run_shared(
+        _shared_report, agg = shared_rows.run_shared(
             ctx,
             spec,
             users,
@@ -1762,7 +1763,7 @@ def built_seasons(ctx: EngineContext, report: RunReport | None = None) -> dict[t
     keeps last season's collection — its title and its films (#137 C-1). Promotion hides a collection whose
     answer here is not tonight's season (`_unless_built_for_another_season`).
 
-    Three sources, later ones winning: the season part of the stored picks' recipe (`rows.recipe_season`),
+    Three sources, later ones winning: the season part of the stored picks' recipe (`row_cadence.recipe_season`),
     the delivery ledger's record, and — given ``report`` — what THIS run delivered or removed, laid over the
     ledger in the order `live_delivered_keys` replays it. The recipe covers PER-PERSON collections delivered
     before the ledger recorded seasons (0096); a shared row stores no picks recipe, so its deliveries from
@@ -1779,7 +1780,7 @@ def built_seasons(ctx: EngineContext, report: RunReport | None = None) -> dict[t
     Returns:
         ``slug@anchor`` per collection, or "" for one built while its row followed no season.
     """
-    built = {key: rows.recipe_season(recipe) for key, recipe in ctx.previous_recipes.items()}
+    built = {key: row_cadence.recipe_season(recipe) for key, recipe in ctx.previous_recipes.items()}
     built.update(ctx.delivered_seasons)
     for user in report.users if report is not None else []:
         for entry in user.removed_deliveries or []:
@@ -2230,7 +2231,7 @@ def converge_phase(
             return False  # not ours (rule 4)
 
         # A DISABLED shared row's collection is retired the same way. `retired_rows` only
-        # covers PER-PERSON rows (rows.py filters `not s.shared`), so switching a shared row
+        # covers PER-PERSON rows (`row_delivery` filters `not s.shared`), so switching a shared row
         # off left its collection claiming Friends' Home and the Recommended shelf for ever.
         # Non-owners stop seeing it (their filter excludes any label the config no longer
         # declares shared) but the OWNER has no filter, so it sat on their server unchanged.

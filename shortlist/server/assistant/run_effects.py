@@ -12,7 +12,7 @@ from shortlist.engine.clients.search import (
 from shortlist.engine.curator import provider_configured
 from shortlist.engine.provider_calls import ProviderCall
 from shortlist.engine.request_config import resolve_request_config
-from shortlist.engine.rows import effective_row_sources
+from shortlist.engine.row_settings import effective_row_sources
 from shortlist.server.assistant.policy import ChangeError
 from shortlist.server.assistant_auth.destinations import provider_destination
 from shortlist.server.services.request_actions import service_destination, target_snapshot

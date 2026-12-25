@@ -6713,7 +6713,6 @@
             "enum": [
               "",
               "ai",
-              "generate",
               "text",
               "upload"
             ],
@@ -6766,7 +6765,6 @@
             "enum": [
               "",
               "ai",
-              "generate",
               "text",
               "upload"
             ],
@@ -16051,6 +16049,18 @@
               "default": false,
               "description": "Only the scopes that record a write to Plex or plex.tv. Includes dry-run audit rows (`message.dry_run` true), which changed nothing on Plex; the UI labels them as dry runs.",
               "title": "Plex Writes",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Only the errors recorded outside a run that no other alert covers: what the bell's error count counts, without its one-day window.",
+            "in": "query",
+            "name": "errors",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only the errors recorded outside a run that no other alert covers: what the bell's error count counts, without its one-day window.",
+              "title": "Errors",
               "type": "boolean"
             }
           },

@@ -63,7 +63,7 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.provider_calls import ProviderCallControls
 from shortlist.engine.requests import AcquisitionGuard
-from shortlist.engine.rows import row_shown_today
+from shortlist.engine.row_settings import row_shown_today
 from shortlist.engine.themes import ThemeSpec
 from shortlist.engine.web_guidance import AiInstructions
 from shortlist.server.db.adapters import DbCache, DbFlushDebt, DbSnapshotStore, forget_group_verification

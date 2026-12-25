@@ -19,7 +19,7 @@ from starlette.datastructures import State
 from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.models import RowSeason
 from shortlist.engine.placeholders import fill_season, naming_season, uses_season
-from shortlist.engine.rows import row_shown_today
+from shortlist.engine.row_settings import row_shown_today
 from shortlist.engine.seasons import BUILTIN_SEASONS, DateRule, Season
 from shortlist.server.coded_error import SEASON_NAME_TAKEN, CodedError
 from shortlist.server.db.models import Collection, SeasonDef

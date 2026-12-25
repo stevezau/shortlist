@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from shortlist.engine.models import RowSpec
-from shortlist.engine.rows import row_recipe
+from shortlist.engine.row_cadence import row_recipe
 from shortlist.engine.web_guidance import BUILTIN, AiInstructions
 from tests.unit.candidates_support import NativeCurator
 from tests.unit.taste_support import make_policy

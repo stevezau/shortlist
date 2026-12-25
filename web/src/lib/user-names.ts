@@ -11,7 +11,7 @@ export type DisplayNameLookup = (username: string) => string;
  * list carrying both names; where two entries share a username, the later one wins.
  *
  * Some payloads carry a bare Plex username where the UI wants a person: the Requests inbox stores
- * `wanters`/`why[].user` as `UserProfile.username` (`engine/rows.py`), which is the raw Plex login.
+ * `wanters`/`why[].user` as `UserProfile.username` (`engine/row_demand.py`), which is the raw Plex login.
  * Everywhere else the app shows `display_name || username` — the owner's nickname, else the name
  * Tautulli knows them by, else the username (`User.display_name`). This closes that gap client-side,
  * from a list the page already has.

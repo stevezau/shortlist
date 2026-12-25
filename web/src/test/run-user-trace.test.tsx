@@ -1176,7 +1176,7 @@ describe("TraceView — why a title won or lost", () => {
 });
 
 describe("TraceView for a shared row", () => {
-  /** What the engine records for a shared row (`rows._shared_row`): a `history` tally of how many
+  /** What the engine records for a shared row (`shared_rows._shared_row`): a `history` tally of how many
    *  people watched each title, with no library on any entry, and a breakdown whose picks name no
    *  source and no watched title. No seeds and no gathers: nothing is searched for. */
   function sharedTrace(

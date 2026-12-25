@@ -6218,7 +6218,7 @@ export interface components {
              * @default
              * @enum {string}
              */
-            mode: "" | "ai" | "generate" | "text" | "upload";
+            mode: "" | "ai" | "text" | "upload";
             /**
              * Style
              * @default
@@ -6249,7 +6249,7 @@ export interface components {
              * @description Poster source; "" leaves Plex artwork alone.
              * @enum {string}
              */
-            mode: "" | "ai" | "generate" | "text" | "upload";
+            mode: "" | "ai" | "text" | "upload";
             /** Style */
             style: string;
             /** Subtitle */
@@ -10322,6 +10322,8 @@ export interface operations {
                 scope_prefix?: string | null;
                 /** @description Only the scopes that record a write to Plex or plex.tv. Includes dry-run audit rows (`message.dry_run` true), which changed nothing on Plex; the UI labels them as dry runs. */
                 plex_writes?: boolean;
+                /** @description Only the errors recorded outside a run that no other alert covers: what the bell's error count counts, without its one-day window. */
+                errors?: boolean;
                 limit?: number;
                 before_id?: number | null;
             };

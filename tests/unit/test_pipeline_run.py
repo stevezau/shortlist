@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine import rows as rows_mod
+from shortlist.engine import row_delivery, row_trace
 from shortlist.engine.clients.plextv import PlexTvUser
 from shortlist.engine.context import EngineContext
 from shortlist.engine.delivery import (
@@ -27,7 +27,7 @@ from shortlist.engine.models import (
     UserType,
 )
 from shortlist.engine.requests import wanted_count
-from shortlist.engine.rows import RowPolicy
+from shortlist.engine.row_pools import RowPolicy
 from shortlist.server.settings_store import DEFAULTS
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
 from tests.log_support import captured_logs, captured_messages
@@ -1168,7 +1168,7 @@ class TestIdleHoldInARun:
         (row, library), so a single row living in a movie and a TV library must not be reported as
         two rows.
         """
-        why = rows_mod._why_nothing_rebuilt
+        why = row_trace.why_nothing_rebuilt
 
         assert why([]) is None
         assert why([{"row": "picked", "decision": "refreshed"}]) is None
@@ -1387,14 +1387,14 @@ class TestCancelStopsWritingPromptly:
         # a new check is added, and this test is about the boundary, not about how often we look.
 
         cancelled = {"yes": False}
-        real_deliver = rows_mod.deliver_rows
+        real_deliver = row_delivery.deliver_rows
 
         def deliver_then_cancel(*args, **kwargs):
             result = real_deliver(*args, **kwargs)
             cancelled["yes"] = True
             return result
 
-        monkeypatch.setattr(rows_mod, "deliver_rows", deliver_then_cancel)
+        monkeypatch.setattr(row_delivery, "deliver_rows", deliver_then_cancel)
         ctx.cancelled = lambda: cancelled["yes"]
 
         report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
@@ -1411,7 +1411,7 @@ class TestCancelStopsWritingPromptly:
         minutes of "Stopping…" the per-row check could not explain.
         """
         wrote: list[str] = []
-        monkeypatch.setattr(rows_mod, "deliver_rows", lambda *a, **k: wrote.append(a[4].slug))
+        monkeypatch.setattr(row_delivery, "deliver_rows", lambda *a, **k: wrote.append(a[4].slug))
 
         cancelled = {"yes": False}
         real_lock = threading.Lock()
@@ -1445,7 +1445,7 @@ class TestCancelStopsWritingPromptly:
         )
         pick = Pick(tmdb_id=10, rating_key=2010, title="A", rank=1, reason="because", media_type=MediaType.MOVIE)
 
-        delivered = rows_mod._deliver_row(
+        delivered = row_delivery.deliver_row(
             policy, spec, [pick], {"1": [pick]}, sole_row=True, stored_labels={}, order_work=None
         )
 
@@ -1484,7 +1484,7 @@ class TestCancelStopsWritingPromptly:
                 raise requests.exceptions.ReadTimeout("PMS timed out on the second library")
             raise AssertionError("a cancelled row must not be re-attempted")
 
-        monkeypatch.setattr(rows_mod, "deliver_rows", flaky_deliver)
+        monkeypatch.setattr(row_delivery, "deliver_rows", flaky_deliver)
 
         spec = RowSpec(slug="two", name_template="Two", size=2, media="movie")
         policy = RowPolicy(
@@ -1498,7 +1498,7 @@ class TestCancelStopsWritingPromptly:
         )
         pick = Pick(tmdb_id=10, rating_key=2010, title="A", rank=1, reason="because", media_type=MediaType.MOVIE)
 
-        delivered = rows_mod._deliver_row(
+        delivered = row_delivery.deliver_row(
             policy, spec, [pick], {"1": [pick]}, sole_row=True, stored_labels={}, order_work=None
         )
 
@@ -1572,7 +1572,7 @@ class TestPoolCosts:
 
 
 class _FakeClock:
-    """A `time` stand-in for `rows_mod`: `monotonic()` moves only when the test says so."""
+    """A `time` stand-in for `row_delivery`: `monotonic()` moves only when the test says so."""
 
     def __init__(self) -> None:
         self.now = 100.0
@@ -1591,12 +1591,12 @@ class TestRowTiming:
     def clock(self, monkeypatch) -> _FakeClock:
         # Swap the module's `time` name, not `time.monotonic` itself: that is process-global.
         clock = _FakeClock()
-        monkeypatch.setattr(rows_mod, "time", clock)
+        monkeypatch.setattr(row_delivery, "time", clock)
         return clock
 
     def test_row_timer_records_duration_when_body_completes(self, clock):
         report = UserRunReport(username="alex", slug="alex")
-        with rows_mod._row_timer(report, "picked-for-you"):
+        with row_delivery.row_timer(report, "picked-for-you"):
             clock.advance(0.25)
         assert report.row_timing["picked-for-you"]["duration_s"] == 0.25
         assert report.row_timing["picked-for-you"]["blocked_s"] == 0.0
@@ -1606,7 +1606,7 @@ class TestRowTiming:
         """The delivery loop `break`s on cancel — an interrupted row still cost the time it spent."""
         report = UserRunReport(username="alex", slug="alex")
         for _ in range(1):
-            with rows_mod._row_timer(report, "because-you-watched"):
+            with row_delivery.row_timer(report, "because-you-watched"):
                 clock.advance(0.25)
                 break
         assert report.row_timing["because-you-watched"]["duration_s"] == 0.25
@@ -1614,7 +1614,7 @@ class TestRowTiming:
     def test_row_timer_records_duration_when_body_raises(self, clock):
         report = UserRunReport(username="alex", slug="alex")
         try:
-            with rows_mod._row_timer(report, "picked-for-you"):
+            with row_delivery.row_timer(report, "picked-for-you"):
                 clock.advance(0.25)
                 raise RuntimeError("boom")
         except RuntimeError:
@@ -1642,7 +1642,7 @@ class TestRowTiming:
         t = threading.Thread(target=hold)
         t.start()
         holder_has_lock.wait(timeout=2)
-        with rows_mod._row_timer(report, "picked-for-you"), rows_mod._timed_lock(ctx, report):
+        with row_delivery.row_timer(report, "picked-for-you"), row_delivery._timed_lock(ctx, report):
             pass
         t.join(timeout=2)
 
@@ -1653,6 +1653,6 @@ class TestRowTiming:
         ctx = EngineContext.__new__(EngineContext)
         ctx.write_lock = threading.Lock()
         report = UserRunReport(username="alex", slug="alex")
-        with rows_mod._timed_lock(ctx, report):
+        with row_delivery._timed_lock(ctx, report):
             pass
         assert report.row_timing == {}

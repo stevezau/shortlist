@@ -2,7 +2,7 @@
 
 `test_pipeline_row_overrides_refresh.py` proves each order is WIRED UP — that a row configured with it reaches Plex in
 that order through the real pipeline. This file proves each order is CORRECT, by calling
-`_apply_order` directly on a list whose five picks disagree about every axis at once: the ranking,
+`apply_order` directly on a list whose five picks disagree about every axis at once: the ranking,
 the rating, the year, which titles are new, and where a rotation lands.
 
 The fixture is built so no two orders can produce the same list (`test_no_two_orders_agree` holds
@@ -16,7 +16,7 @@ from __future__ import annotations
 import pytest
 
 from shortlist.engine.models import MediaType, Pick
-from shortlist.engine.rows import ROW_ORDERS, _apply_order
+from shortlist.engine.row_order import ROW_ORDERS, apply_order
 
 #: tmdb id -> (rating, year). Deliberately decorrelated: the ranking is 1..5, the ratings peak at 2
 #: and the years peak at 1, so "best", "highest rated" and "newest" are three different answers.
@@ -51,7 +51,7 @@ def _picks() -> list[Pick]:
 
 
 def _order(order: str, *, run_day: int = 2) -> list[int]:
-    ordered = _apply_order(
+    ordered = apply_order(
         _picks(),
         order,
         row_slug="picked",
@@ -117,18 +117,18 @@ class TestPickOrderEdgeCases:
     def test_rotate_survives_an_empty_row(self):
         """`run_day % len(picks)` divides by zero on an empty list. A row can legitimately be empty
         (nothing in the library matched), and an ordering must never be what fails the run."""
-        assert _apply_order([], "rotate", row_slug="picked", user_slug="sarah", run_day=3) == []
+        assert apply_order([], "rotate", row_slug="picked", user_slug="sarah", run_day=3) == []
 
     def test_rotate_on_a_single_title_row_is_a_no_op(self):
         picks = _picks()[:1]
 
-        ordered = _apply_order(picks, "rotate", row_slug="picked", user_slug="sarah", run_day=7)
+        ordered = apply_order(picks, "rotate", row_slug="picked", user_slug="sarah", run_day=7)
 
         assert [p.tmdb_id for p in ordered] == [1]
 
     def test_new_first_without_new_keys_keeps_the_ranking(self):
         """The carried-forward path passes nothing, and a row that did not change must not move."""
-        ordered = _apply_order(_picks(), "new_first", row_slug="picked", user_slug="sarah", run_day=2)
+        ordered = apply_order(_picks(), "new_first", row_slug="picked", user_slug="sarah", run_day=2)
 
         assert [p.tmdb_id for p in ordered] == [1, 2, 3, 4, 5]
 
@@ -137,6 +137,6 @@ class TestPickOrderEdgeCases:
         the ranking must survive intact rather than being reversed or re-sorted."""
         every = {(p.tmdb_id, p.media_type) for p in _picks()}
 
-        ordered = _apply_order(_picks(), "new_first", row_slug="picked", user_slug="sarah", run_day=2, new_keys=every)
+        ordered = apply_order(_picks(), "new_first", row_slug="picked", user_slug="sarah", run_day=2, new_keys=every)
 
         assert [p.tmdb_id for p in ordered] == [1, 2, 3, 4, 5]

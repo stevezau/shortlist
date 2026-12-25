@@ -1,9 +1,9 @@
-"""Which watches seed a row: only those from the libraries it delivers to (`rows._history_for_row`)."""
+"""Which watches seed a row: only those from the libraries it delivers to (`row_watched.history_for_row`)."""
 
 from types import SimpleNamespace
 
 from shortlist.engine.models import RowSpec
-from shortlist.engine.rows import _history_for_row
+from shortlist.engine.row_watched import history_for_row
 from tests.conftest import make_watched
 
 
@@ -23,7 +23,7 @@ class TestSeedsComeFromTheRowsOwnLibraries:
         ctx = _ctx(movie_keys={10: 100}, sport_keys={20: 200})
         history = [make_watched("Heat", rating_key=100), make_watched("Match of the Day", rating_key=200)]
 
-        kept = _history_for_row(ctx, history, RowSpec(slug="movies", name_template="", size=10, library_keys=["1"]))
+        kept = history_for_row(ctx, history, RowSpec(slug="movies", name_template="", size=10, library_keys=["1"]))
 
         assert [w.title for w in kept] == ["Heat"], "a sport watch must not seed a Movies row"
 
@@ -31,7 +31,7 @@ class TestSeedsComeFromTheRowsOwnLibraries:
         ctx = _ctx(movie_keys={10: 100}, sport_keys={20: 200})
         history = [make_watched("Heat", rating_key=100), make_watched("Match of the Day", rating_key=200)]
 
-        kept = _history_for_row(ctx, history, RowSpec(slug="all", name_template="", size=10))
+        kept = history_for_row(ctx, history, RowSpec(slug="all", name_template="", size=10))
 
         assert len(kept) == 2
 
@@ -40,7 +40,7 @@ class TestSeedsComeFromTheRowsOwnLibraries:
         ctx = _ctx(movie_keys={}, sport_keys={20: 200})
         history = [make_watched("Match of the Day", rating_key=200)]
 
-        kept = _history_for_row(ctx, history, RowSpec(slug="movies", name_template="", size=10, library_keys=["1"]))
+        kept = history_for_row(ctx, history, RowSpec(slug="movies", name_template="", size=10, library_keys=["1"]))
 
         assert [w.title for w in kept] == ["Match of the Day"]
 
@@ -52,6 +52,6 @@ class TestSeedsComeFromTheRowsOwnLibraries:
             make_watched("Match of the Day", rating_key=200, section_key="9"),
         ]
 
-        kept = _history_for_row(ctx, history, RowSpec(slug="movies", name_template="", size=10, library_keys=["1"]))
+        kept = history_for_row(ctx, history, RowSpec(slug="movies", name_template="", size=10, library_keys=["1"]))
 
         assert [w.title for w in kept] == ["Heat (Director's Cut)"]

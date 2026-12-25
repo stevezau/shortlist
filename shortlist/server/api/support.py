@@ -43,12 +43,8 @@ from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.plex_pms import watched_page_request
 from shortlist.engine.curator import make_curator, provider_configured
 from shortlist.engine.models import EngineConfig, RowSpec, is_shared_label
-from shortlist.engine.rows import (
-    effective_idle_hold_days,
-    effective_refresh_days,
-    follows_a_watch,
-    is_refresh_night,
-)
+from shortlist.engine.row_cadence import is_refresh_night
+from shortlist.engine.row_settings import effective_idle_hold_days, effective_refresh_days, follows_a_watch
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.api.offload import MAX_SEARCH_CHARS
 from shortlist.server.auth import require_owner
@@ -523,7 +519,7 @@ def _counts_as_watched(
     change took effect for a person, so it reporting the old rule made it useless for that too.
     """
     from shortlist.engine.models import MediaType
-    from shortlist.engine.rows import rewatchable_titles, started_shows, watched_titles
+    from shortlist.engine.row_watched import rewatchable_titles, started_shows, watched_titles
 
     if media_type == "movie":
         return True  # a watched movie is finished by definition — there is no fraction to apply
@@ -2063,7 +2059,7 @@ def timeline(request: Request, user: str = "") -> dict:
     }
 
 
-#: Settings `rows.row_recipe` fingerprints, plus the default row's name: a row picks them up on its next
+#: Settings `row_cadence.row_recipe` fingerprints, plus the default row's name: a row picks them up on its next
 #: run. A change to any other row setting waits for the row's next rebuild.
 _NEXT_RUN_SETTINGS = frozenset(
     {

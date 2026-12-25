@@ -219,7 +219,7 @@ def history_mix(
 ) -> HistoryMix:
     """The rendered taste text for the pick prompt, and the favourite and older titles to search for.
 
-    The one place a row (`rows.RowPolicy.taste_for`) and the history-mix endpoint turn a history into the wide
+    The one place a row (`row_pools.RowPolicy.taste_for`) and the history-mix endpoint turn a history into the wide
     profile. A row builds it from its own libraries and media. A title that resolves to no TMDB id is left out of
     the seeds.
 

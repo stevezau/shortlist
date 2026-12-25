@@ -13,8 +13,7 @@ from unittest.mock import call as plex_call
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine import filter_flush
-from shortlist.engine import rows as rows_mod
+from shortlist.engine import filter_flush, row_delivery
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import FilterWriteRefused
 from shortlist.engine.context import EngineContext
@@ -163,7 +162,7 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         ctx.plex.owned_collections.return_value = {"sarah": OwnedRow(label="Shortlist_sarah", rating_keys=[501])}
         mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
         events = self._record_writes(ctx, mock_plextv)
-        deliver = rows_mod.deliver_rows
+        deliver = row_delivery.deliver_rows
 
         def deliver_then_fail(plex, profile, *args, **kwargs):
             outcome = deliver(plex, profile, *args, **kwargs)
@@ -171,7 +170,7 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
                 raise ValueError("a failure after the row was written")
             return outcome
 
-        monkeypatch.setattr(rows_mod, "deliver_rows", deliver_then_fail)
+        monkeypatch.setattr(row_delivery, "deliver_rows", deliver_then_fail)
 
         report = pipeline_mod.run(ctx, [make_profile("mike", account_id=200), make_profile("sarah", account_id=100)])
 

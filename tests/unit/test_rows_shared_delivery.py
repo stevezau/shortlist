@@ -8,7 +8,7 @@ import pytest
 import requests
 
 import shortlist.engine.pipeline as pipeline_mod
-import shortlist.engine.rows as rows_mod
+from shortlist.engine import shared_rows
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import RowSpec
 from tests.conftest import make_profile, plextv_user
@@ -29,7 +29,7 @@ def _run(ctx: EngineContext, mock_plextv, *slugs: str):
 def _record_deliveries(monkeypatch, ctx: EngineContext, *, failures: int = 0, then=None) -> list[tuple[str, bool]]:
     """(row slug, write lock held) for each attempt at a delivery; the first ``failures`` time out."""
     attempts: list[tuple[str, bool]] = []
-    real = rows_mod.deliver_rows
+    real = shared_rows.deliver_rows
 
     def deliver(*args, **kwargs):
         attempts.append((args[4].slug, ctx.write_lock.locked()))
@@ -40,7 +40,7 @@ def _record_deliveries(monkeypatch, ctx: EngineContext, *, failures: int = 0, th
             then()
         return result
 
-    monkeypatch.setattr(rows_mod, "deliver_rows", deliver)
+    monkeypatch.setattr(shared_rows, "deliver_rows", deliver)
     return attempts
 
 

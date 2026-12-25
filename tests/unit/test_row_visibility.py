@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from shortlist.engine.pipeline import identity_map
-from shortlist.engine.rows import row_is_shown
+from shortlist.engine.row_settings import row_is_shown
 
 # A full week, Monday first. 2026-08-31 is a Monday, and the week crosses a month boundary on
 # purpose — the first draft of this test built the week with `31 + offset` and blew up on 32.

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
+from shortlist.engine import row_pools, shared_rows
 from shortlist.engine import rows as rows_mod
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import RowSpec, UserRunReport
@@ -38,7 +39,7 @@ class TestSavedErrorsCarryNoCredential:
     def test_a_gather_that_fails_saves_its_real_error_type_once_and_no_token(
         self, ctx: EngineContext, mock_plextv, monkeypatch, logged
     ):
-        monkeypatch.setattr(rows_mod, "_gather_pool", _boom)
+        monkeypatch.setattr(row_pools, "_gather_pool", _boom)
 
         user = _run_sarah(ctx, mock_plextv)
 
@@ -64,11 +65,11 @@ class TestSavedErrorsCarryNoCredential:
         assert user.error == "the Christmas list could not be read (TMDB 503)"
 
     def test_a_shared_row_that_fails_saves_no_token(self, ctx: EngineContext, monkeypatch):
-        monkeypatch.setattr(rows_mod, "_shared_row", _boom)
+        monkeypatch.setattr(shared_rows, "_shared_row", _boom)
         report = SimpleNamespace(users=[])
         spec = RowSpec(slug="popular", name_template="Popular", size=5, shared=True)
 
-        user, agg = rows_mod.run_shared(ctx, spec, [], {}, {}, report)
+        user, agg = shared_rows.run_shared(ctx, spec, [], {}, {}, report)
 
         assert agg is None
         assert user.error.startswith("ConnectionError: GET ")

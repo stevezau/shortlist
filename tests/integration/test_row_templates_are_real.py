@@ -259,7 +259,7 @@ class TestEveryTemplateDelivers:
     def test_fresh_finds_delivers_nothing_already_watched_and_rebuilds_nightly(self, engine_ctx, mock_plextv):
         """Nothing they have finished reaches the row, and it refreshes "Nightly"."""
         import shortlist.engine.pipeline as pipeline_mod
-        from shortlist.engine.rows import effective_idle_hold_days
+        from shortlist.engine.row_settings import effective_idle_hold_days
 
         engine_ctx.config.max_seeds = 1
         engine_ctx.config.watched_pct = 1.0
@@ -340,7 +340,7 @@ class TestEveryTemplateDelivers:
     def test_movie_night_is_movies_only_ten_picks_and_weekly(self, engine_ctx, mock_plextv):
         """Claims: "Movies only" and "Weekly", and the blurb's ten films."""
         import shortlist.engine.pipeline as pipeline_mod
-        from shortlist.engine.rows import effective_idle_hold_days
+        from shortlist.engine.row_settings import effective_idle_hold_days
 
         spec = _spec("movie-night")
         engine_ctx.config.idle_hold_days = 90

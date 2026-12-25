@@ -328,7 +328,7 @@ export function rowOverrides(
 
   // The instructions only reach AI web search, so a row that doesn't use it has nothing to badge.
   // Before settings load the global set is unknown, so a row with no sources of its own keeps the badge.
-  // An AI row is filled from its theme (`rows.effective_row_sources`), so it never searches the web.
+  // An AI row is filled from its theme (`row_settings.effective_row_sources`), so it never searches the web.
   const isAiRow = collection.theme_id != null;
   const usesAiWebSearch =
     !isAiRow &&

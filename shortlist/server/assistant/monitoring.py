@@ -8,7 +8,7 @@ from collections import defaultdict
 from sqlalchemy import func, or_, select
 
 from shortlist.engine.models import SkipReason
-from shortlist.engine.rows import SHARED_AI_ROW_REASON
+from shortlist.engine.shared_rows import SHARED_AI_ROW_REASON
 from shortlist.server.assistant.contracts import ToolResult
 from shortlist.server.assistant.discovery import paginate, restrict_to_ids
 from shortlist.server.assistant_auth import AuthorizationDenied, Capability, require_authorized

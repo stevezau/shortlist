@@ -738,7 +738,7 @@ class TestRowPickOrder(RowCtxHelpers):
         """Carried-forward picks delivered before 0056 have no rating or year. They must sort last
         and keep their order, so such a row degrades to its ranking for one cycle rather than
         scrambling — and the run must not raise on the None."""
-        from shortlist.engine.rows import _apply_order
+        from shortlist.engine.row_order import apply_order
 
         picks = [
             Pick(tmdb_id=1, rating_key=0, title="no data A", rank=1, reason="", media_type=MediaType.MOVIE),
@@ -746,8 +746,8 @@ class TestRowPickOrder(RowCtxHelpers):
             Pick(tmdb_id=3, rating_key=0, title="no data B", rank=3, reason="", media_type=MediaType.MOVIE),
         ]
 
-        by_rating = _apply_order(picks, "rating", row_slug="r", user_slug="u", run_day=5)
-        by_year = _apply_order(picks, "newest", row_slug="r", user_slug="u", run_day=5)
+        by_rating = apply_order(picks, "rating", row_slug="r", user_slug="u", run_day=5)
+        by_year = apply_order(picks, "newest", row_slug="r", user_slug="u", run_day=5)
 
         assert [p.tmdb_id for p in by_rating] == [2, 1, 3], "the rated pick leads; the rest keep their order"
         assert [p.tmdb_id for p in by_year] == [1, 2, 3], "no years at all leaves the order untouched"
