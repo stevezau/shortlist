@@ -90,6 +90,17 @@ class TestWrite:
         assert len(calls_500) == 1
 
 
+class TestAnAddressThatIsNotAUrl:
+    """httpx raises InvalidURL, which is not an HTTPError, so it slipped past every client's handler."""
+
+    @pytest.mark.parametrize("send", [http_retry.get, lambda url: http_retry.request("POST", url)], ids=["get", "write"])
+    def test_it_is_an_http_error_that_never_repeats_the_address(self, send, _no_real_sleep):
+        with pytest.raises(httpx.UnsupportedProtocol) as raised:
+            send("http://radarr:78x8/api/v3/movie")
+        assert "78x8" not in str(raised.value)
+        assert _no_real_sleep == []
+
+
 class TestRedact:
     def test_strips_a_plex_token_from_error_text(self):
         from shortlist.engine.clients.http_retry import redact

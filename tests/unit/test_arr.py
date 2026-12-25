@@ -922,6 +922,8 @@ STATE_READERS = [
     pytest.param(
         SonarrClient, SONARR, "/api/v3/importlistexclusion", "excluded_tvdb_ids", id="sonarr-excluded_tvdb_ids"
     ),
+    pytest.param(RadarrClient, RADARR, "/api/v3/qualityprofile", "quality_profiles", id="radarr-quality_profiles"),
+    pytest.param(SonarrClient, SONARR, "/api/v3/rootfolder", "root_folders", id="sonarr-root_folders"),
 ]
 EMPTY_RESULT = {
     "library_tmdb_ids": set(),
@@ -930,6 +932,8 @@ EMPTY_RESULT = {
     "status_by_ids": ({}, {}),
     "excluded_tmdb_ids": set(),
     "excluded_tvdb_ids": set(),
+    "quality_profiles": [],
+    "root_folders": [],
 }
 
 
@@ -995,3 +999,28 @@ class TestStateReadsRefuseAMalformedAnswer:
         with pytest.raises(ArrError):
             RadarrClient(RADARR).add_movie(273481, dry_run=False, extra_tags={"req-sarah"})
         assert not tag_post.called and not movie_post.called
+
+
+class TestAServerAddressThatIsNotAUrl:
+    TYPO = ArrTarget(url="http://radarr.test:78x8", api_key="rk", quality_profile_id=4, root_folder="/movies")
+
+    def test_the_test_button_reports_it_as_unreachable(self):
+        with pytest.raises(ArrError, match="Radarr unreachable"):
+            RadarrClient(self.TYPO).ping()
+
+    def test_an_add_is_reported_as_never_sent(self):
+        with pytest.raises(arr_mod.ArrNotSentError, match="Radarr unreachable"):
+            RadarrClient(self.TYPO).add_movie(273481, dry_run=False)
+
+
+@respx.mock
+def test_a_refused_tag_creation_is_not_sent_and_does_not_blame_an_add():
+    respx.get(f"{RADARR.url}/api/v3/movie/lookup/tmdb").mock(return_value=httpx.Response(200, json=MOVIE_LOOKUP))
+    respx.get(f"{RADARR.url}/api/v3/tag").mock(return_value=httpx.Response(200, json=[]))
+    respx.post(f"{RADARR.url}/api/v3/tag").mock(return_value=httpx.Response(400, json=[{"errorMessage": "bad tag"}]))
+    movie_post = respx.post(f"{RADARR.url}/api/v3/movie")
+
+    with pytest.raises(arr_mod.ArrNotSentError, match=r"Radarr refused the request \(HTTP 400\): bad tag"):
+        RadarrClient(RADARR).add_movie(273481, dry_run=False, extra_tags={"req-sarah"})
+
+    assert not movie_post.called

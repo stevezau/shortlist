@@ -1135,3 +1135,10 @@ class TestAFailedBlocklistReadIsSaid:
 
     def test_a_build_with_no_blocklist_stays_quiet(self):
         assert self._warnings(404) == []
+
+
+def test_a_server_address_that_is_not_a_url_reads_as_unreachable():
+    client = SeerrClient(SeerrTarget(url="http://overseerr.test:78x8", api_key="ok"))
+
+    with pytest.raises(SeerrError, match="Overseerr unreachable"):
+        client.ping()

@@ -213,6 +213,10 @@ def _send(
         started = time.monotonic()
         try:
             response = httpx.request(method, url, **kwargs)
+        except httpx.InvalidURL:
+            # Not an HTTPError, so it would pass every client's handler (a mistyped port does it). Re-raised as
+            # one that reads as unreachable. A fixed message: httpx's own can repeat part of the address.
+            raise httpx.UnsupportedProtocol("the server address is not a valid URL") from None
         except retry_exc as exc:
             elapsed = time.monotonic() - started
             if attempt >= attempts:  # the expensive budget
