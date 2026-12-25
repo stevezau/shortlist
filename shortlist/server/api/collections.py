@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, 
 from fastapi.concurrency import run_in_threadpool
 from loguru import logger
 from pydantic import BaseModel, Field
+from sqlalchemy import func, select
 from starlette.responses import JSONResponse, StreamingResponse
 
 import shortlist.server.services.context_builder as context_builder
@@ -1207,23 +1208,51 @@ def _audience_person(session, collection: Collection, user_id: int) -> User:
     return person
 
 
+def _shown_history(session, collection_id: int, user_ids: list[int]) -> dict[int, list]:
+    """Each person's newest history entries of every state, newest first: all the rotation view shows.
+
+    One query, cut in SQL: history grows by a row per person per theme period and is never pruned.
+    """
+    newest_first = (ThemeHistory.started_at.desc(), ThemeHistory.id.desc())
+    ranked = (
+        select(
+            ThemeHistory.id,
+            func.row_number()
+            .over(partition_by=(ThemeHistory.user_id, ThemeHistory.state), order_by=newest_first)
+            .label("age"),
+        )
+        .where(ThemeHistory.collection_id == collection_id, ThemeHistory.user_id.in_(user_ids))
+        .subquery()
+    )
+    query = (
+        select(ThemeHistory)
+        .join(ranked, ranked.c.id == ThemeHistory.id)
+        .where(ranked.c.age <= _HISTORY_SHOWN)
+        .order_by(*newest_first)
+    )
+    by_person: dict[int, list] = {}
+    for row in session.scalars(query):
+        by_person.setdefault(row.user_id, []).append(row)
+    return by_person
+
+
 @router.get("/{collection_id}/theme-rotation", response_model=ThemeRotationOut)
 async def get_theme_rotation(collection_id: int, request: Request) -> dict:
     """Where each person's Explore rotation stands: their current theme, the one queued next, and what came before."""
     with request.app.state.sessions() as session:
         collection = _ai_row(session, collection_id)
         days = collection.theme_days or theme_rotation.DEFAULT_THEME_DAYS
+        people = theme_rotation.audience_users(session, collection)
+        rows_by_person = _shown_history(session, collection.id, [person.id for person in people])
+        theme_ids = {row.theme_id for rows in rows_by_person.values() for row in rows if row.theme_id}
+        # Not the whole Theme: each carries its full list of picks.
+        themes = {
+            theme.id: theme
+            for theme in session.execute(select(Theme.id, Theme.name, Theme.emoji).where(Theme.id.in_(theme_ids)))
+        }
         targets = []
-        for person in theme_rotation.audience_users(session, collection):
-            rows = (
-                session.query(ThemeHistory)
-                .filter(ThemeHistory.collection_id == collection.id, ThemeHistory.user_id == person.id)
-                .order_by(ThemeHistory.started_at.desc(), ThemeHistory.id.desc())
-                .all()
-            )
-            themes = {
-                t.id: t for t in session.query(Theme).filter(Theme.id.in_([r.theme_id for r in rows if r.theme_id]))
-            }
+        for person in people:
+            rows = rows_by_person.get(person.id, [])
             current = next((r for r in rows if r.state == "current"), None)
             upcoming = next((r for r in rows if r.state == "next"), None)
             targets.append(
@@ -1234,7 +1263,7 @@ async def get_theme_rotation(collection_id: int, request: Request) -> dict:
                     "next": None if upcoming is None else _theme_ref(upcoming, themes),
                     "started_at": None if current is None else iso_utc(current.started_at),
                     "next_due_at": None if current is None else iso_utc(current.started_at + timedelta(days=days)),
-                    "history": [_theme_ref(r, themes) for r in rows if r.state == "past"][:_HISTORY_SHOWN],
+                    "history": [_theme_ref(r, themes) for r in rows if r.state == "past"],
                 }
             )
         return {"mode": collection.theme_mode or "fixed", "days": days, "targets": targets}
