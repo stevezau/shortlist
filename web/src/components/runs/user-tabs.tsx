@@ -121,15 +121,20 @@ function UserRow({
   notPrivate,
   running,
   live,
+  panelId,
+  tabStop,
 }: {
   result: RunUserResult;
   selected: string;
+  /** The panel the selected tab shows. */
+  panelId: string;
+  /** Whether Tab lands here. One person in the list does; the arrow keys reach the rest. */
+  tabStop: boolean;
   onSelect: (slug: string) => void;
   running: boolean;
   live?: RunLogEntry;
-  /** THIS row's own cost for this person. `undefined` when the caller passed no per-row costs at
-   *  all (a hypothetical non-row context); `null` on a legacy run that never measured it — either
-   *  way this is "not recorded", not "0s", so both fall back to a plain "Done". */
+  /** THIS row's own cost for this person. `null` on a legacy run that never measured it: "not
+   *  recorded", not "0s", so it falls back to a plain "Done". */
   cost?: RunRowCost | null;
   /** Did this row deliver anything to them? `null`/`undefined` = not recorded, so say nothing. */
   built?: boolean | null;
@@ -144,7 +149,10 @@ function UserRow({
     <button
       type="button"
       role="tab"
+      id={`${panelId}-${result.slug}`}
+      aria-controls={panelId}
       aria-selected={isSelected}
+      tabIndex={tabStop ? 0 : -1}
       onClick={() => onSelect(result.slug)}
       className={cn(
         "flex w-full items-center gap-3 border-l-2 px-3 py-2 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
@@ -179,7 +187,7 @@ export function UserTabs({
   results,
   selected,
   onSelect,
-  showSummary = true,
+  panelId,
   costBySlug,
   builtBySlug,
   newBySlug,
@@ -189,19 +197,17 @@ export function UserTabs({
   results: RunUserResult[];
   selected: string;
   onSelect: (slug: string) => void;
-  /** False where the caller already states the progress — the Rows tab's card header says
-   *  "10 of 46 people done" two lines above, so repeating it here in different words was noise. */
-  showSummary?: boolean;
-  /** THIS row's per-person cost, keyed by slug. Optional so a hypothetical future non-row caller
-   *  still compiles — every real caller today is row-scoped, so every `UserRow` gets one. */
-  costBySlug?: Map<string, RunRowCost | null>;
+  /** The id of the element showing the selected person. Each tab's id is `<panelId>-<slug>`. */
+  panelId: string;
+  /** THIS row's per-person cost, keyed by slug. */
+  costBySlug: Map<string, RunRowCost | null>;
   /** Whether THIS row delivered anything to each person, keyed by slug. Separate from `costBySlug`
    *  because a cost exists for rows that were never written — see `RunRowPerson.built`. */
-  builtBySlug?: Map<string, boolean | null>;
+  builtBySlug: Map<string, boolean | null>;
   /** Titles THIS row added for each person, keyed by slug. */
-  newBySlug?: Map<string, number>;
+  newBySlug: Map<string, number>;
   /** Lower-cased usernames the run's privacy measurement flagged. */
-  notPrivate?: Set<string>;
+  notPrivate: Set<string>;
   /** While the run is going: each started person's newest live-log line, keyed by slug, so a pending
    *  person missing from it has not started. Undefined once the run has finished. */
   liveBySlug?: Map<string, RunLogEntry>;
@@ -253,20 +259,13 @@ export function UserTabs({
     { label: "Skipped", results: skipped, labelled: bothGroups },
     { label: running ? "Waiting" : "Pending", results: waiting, labelled: true },
   ];
+  // A search or filter can hide the selected person; the list must still be reachable by keyboard.
+  const tabStop = shown.some((r) => r.slug === selected)
+    ? selected
+    : groups.flatMap((group) => group.results)[0]?.slug;
 
   return (
-    <div className="space-y-3" role="tablist" aria-label="Users in this run" aria-orientation="vertical"
-      onKeyDown={(event) => {
-        if (!(event.target instanceof HTMLElement) || event.target.getAttribute("role") !== "tab") return;
-        const tabs = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-        const index = tabs.indexOf(event.target as HTMLButtonElement);
-        const next = event.key === "ArrowDown" ? (index + 1) % tabs.length : event.key === "ArrowUp" ? (index + tabs.length - 1) % tabs.length : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : null;
-        if (next === null) return;
-        event.preventDefault();
-        tabs[next]?.focus();
-        tabs[next]?.click();
-      }}>
-
+    <div className="space-y-3">
       <div className="space-y-2">
         {mixed ? (
           <Segmented<"all" | "failed" | "ok">
@@ -279,30 +278,12 @@ export function UserTabs({
               { value: "ok", label: `No errors ${results.length - failedTotal}` },
             ]}
           />
-        ) : (
-          // Only the plain progress tally is suppressed by `showSummary`. Failures and skips are an
-          // EXPLANATION, not a restatement — "3 skipped — nothing was built" answers a question the
-          // card header's "10 of 46 done" does not, so it shows either way.
-          (() => {
-            const line =
-              pendingTotal > 0 && okTotal === 0 && failedTotal === 0 ? (
-                showSummary ? (
-                  `${pendingTotal} waiting to start`
-                ) : null
-              ) : failedTotal > 0 ? (
-                <span className="font-medium text-destructive-text">
-                  {failedTotal} failed
-                </span>
-              ) : okTotal === 0 && skippedTotal > 0 ? (
-                `${skippedTotal} skipped, nothing built`
-              ) : showSummary ? (
-                `${okTotal} succeeded${skippedTotal > 0 ? `, ${skippedTotal} skipped` : ""}${pendingTotal > 0 ? `, ${pendingTotal} pending` : ""}`
-              ) : null;
-            return line === null ? null : (
-              <p className="text-sm text-muted-foreground">{line}</p>
-            );
-          })()
-        )}
+        ) : failedTotal > 0 ? (
+          // Failures and skips explain the card header's "10 of 46 done", so they are said here.
+          <p className="text-sm font-medium text-destructive-text">{failedTotal} failed</p>
+        ) : pendingTotal === 0 && okTotal === 0 && skippedTotal > 0 ? (
+          <p className="text-sm text-muted-foreground">{skippedTotal} skipped, nothing built</p>
+        ) : null}
         {many && (
           <input
             type="search"
@@ -310,7 +291,7 @@ export function UserTabs({
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Find a person…"
             className="h-8 w-full rounded-md border bg-background px-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label="Search users in this run"
+            aria-label="Search people in this run"
           />
         )}
       </div>
@@ -318,7 +299,22 @@ export function UserTabs({
       {/* One scannable, scrollable list — failures first, so a partly-failed run opens on what you
           came for. A vertical list reads far better than a wrapped grid of 48 near-identical pills. */}
       <div>
-        <div className="max-h-96 divide-y divide-border/50 overflow-y-auto">
+        <div
+          role="tablist"
+          aria-label="Users in this run"
+          aria-orientation="vertical"
+          className="max-h-96 divide-y divide-border/50 overflow-y-auto"
+          onKeyDown={(event) => {
+            const tabs = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+            const index = tabs.indexOf(event.target as HTMLButtonElement);
+            if (index < 0) return;
+            const next = event.key === "ArrowDown" ? (index + 1) % tabs.length : event.key === "ArrowUp" ? (index + tabs.length - 1) % tabs.length : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : null;
+            if (next === null) return;
+            event.preventDefault();
+            tabs[next]?.focus();
+            tabs[next]?.click();
+          }}
+        >
           {groups.map(({ label, results: group, labelled }) => (
             <Fragment key={label}>
               {labelled && group.length > 0 && (
@@ -332,10 +328,12 @@ export function UserTabs({
                   result={result}
                   selected={selected}
                   onSelect={onSelect}
-                  cost={costBySlug?.get(result.slug)}
-                  built={builtBySlug?.get(result.slug)}
-                  added={newBySlug?.get(result.slug)}
-                  notPrivate={notPrivate?.has(result.username.toLowerCase())}
+                  panelId={panelId}
+                  tabStop={result.slug === tabStop}
+                  cost={costBySlug.get(result.slug)}
+                  built={builtBySlug.get(result.slug)}
+                  added={newBySlug.get(result.slug)}
+                  notPrivate={notPrivate.has(result.username.toLowerCase())}
                   running={running}
                   live={liveBySlug?.get(result.slug)}
                 />

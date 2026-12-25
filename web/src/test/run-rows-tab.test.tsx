@@ -195,6 +195,15 @@ describe("RunRowsTab", () => {
     ).toBeInTheDocument();
   });
 
+  it("names the panel by the person whose tab controls it", () => {
+    renderTab(run(), { focusUser: "sarah" });
+
+    const tab = screen.getByRole("tab", { name: /Sarah/ });
+    const panel = screen.getByRole("tabpanel", { name: /Sarah/ });
+    expect(tab).toHaveAttribute("aria-controls", panel.id);
+    expect(panel).toHaveAttribute("aria-labelledby", tab.id);
+  });
+
   it("gives the person list the search the People tab has, once there are enough people", () => {
     // Reusing `UserTabs` rather than a thinner list of names is what keeps the two tabs one design —
     // and it only offers a search box above ten people, which is the case that needs it.
@@ -207,7 +216,7 @@ describe("RunRowsTab", () => {
     );
 
     expect(
-      screen.getByLabelText(/Search users in this run/i),
+      screen.getByLabelText(/Search people in this run/i),
     ).toBeInTheDocument();
   });
 
