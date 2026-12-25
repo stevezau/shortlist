@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RowCard } from "@/components/rows/row-card";
+import type * as ApiModule from "@/lib/api";
 import type { Collection, User } from "@/lib/types";
 import { queryKeys } from "@/lib/queries";
 import { fullCollection } from "@/test/collection-builders";
@@ -17,9 +18,8 @@ const startRun = vi.fn((_body: unknown) => Promise.resolve({ run_id: 42 }));
 // Fails unless a test serves a history: a card must still render when the row's history can't load.
 const getCollectionEffectiveness = vi.fn((_id: number): Promise<unknown> => Promise.reject(new Error("no history")));
 
-vi.mock("@/lib/api", () => ({
-  apiErrorMessage: (_error: unknown, fallback: string) => fallback,
-  apiUrl: (path: string) => path,
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: {
     posterImageUrl: (id: number) => `/api/collections/${id}/poster/image`,
     // Not the size the rows below store, so a card shows which of the two it read.

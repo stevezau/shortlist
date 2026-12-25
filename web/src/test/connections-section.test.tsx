@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ConnectionsSection } from "@/components/settings/connections-section";
+import type * as ApiModule from "@/lib/api";
 import { findProvider } from "@/lib/providers";
 import { queryKeys } from "@/lib/queries";
 import type { Settings } from "@/lib/types";
@@ -16,8 +17,8 @@ const { putSettings, testConnection, getRuns } = vi.hoisted(() => ({
   getRuns: vi.fn(() => Promise.resolve([] as unknown[])),
 }));
 
-vi.mock("@/lib/api", () => ({
-  apiErrorMessage: (_e: unknown, f: string) => f,
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: {
     putSettings: (v: Settings) => putSettings(v),
     testConnection: (service: string) => testConnection(service),
