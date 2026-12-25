@@ -239,6 +239,49 @@ describe("SeasonEditorDialog", () => {
     })));
   });
 
+  it("stays open while a save is in flight, so Cancel and Escape can't pretend to stop it", async () => {
+    let finish: (season: typeof THANKSGIVING) => void = () => undefined;
+    mocks.updateSeason.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const { onClose, onSaved } = renderEditor({ kind: "edit", season: THANKSGIVING });
+
+    await userEvent.click(screen.getByRole("button", { name: "Save and add to this row" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled());
+    await userEvent.keyboard("{Escape}");
+
+    expect(onClose).not.toHaveBeenCalled();
+    finish(THANKSGIVING);
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith("thanksgiving"));
+  });
+
+  it("keeps the delete confirm open while the delete is in flight", async () => {
+    mocks.deleteSeason.mockReturnValue(new Promise(() => undefined));
+    renderEditor({ kind: "edit", season: THANKSGIVING });
+    await userEvent.click(screen.getByRole("button", { name: "Delete season" }));
+    const confirm = await screen.findByRole("dialog", { name: "Delete “Thanksgiving”?" });
+
+    await userEvent.click(within(confirm).getByRole("button", { name: "Delete season" }));
+    await waitFor(() => expect(within(confirm).getByRole("button", { name: "Cancel" })).toBeDisabled());
+    await userEvent.keyboard("{Escape}");
+
+    expect(confirm).toBeInTheDocument();
+  });
+
+  it("keeps a season's days before and after through a look at Full month", async () => {
+    mocks.updateSeason.mockResolvedValue(THANKSGIVING);
+    renderEditor({ kind: "edit", season: { ...THANKSGIVING, lead_days: 12, after_days: 3 } });
+
+    await userEvent.click(screen.getByRole("button", { name: "Full month" }));
+    await userEvent.click(screen.getByRole("button", { name: "A weekday in a month" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save and add to this row" }));
+
+    await waitFor(() =>
+      expect(mocks.updateSeason).toHaveBeenCalledWith(
+        "thanksgiving",
+        expect.objectContaining({ lead_days: 12, after_days: 3 }),
+      ),
+    );
+  });
+
   it("says one row keeps its other seasons, and two rows keep theirs", async () => {
     renderEditor({ kind: "edit", season: { ...THANKSGIVING, used_by: [{ id: 7, name: "🦃 Thanksgiving picks" }] } });
     await userEvent.click(screen.getByRole("button", { name: "Delete season" }));
