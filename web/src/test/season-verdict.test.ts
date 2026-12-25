@@ -10,6 +10,8 @@ describe("seasonVerdict", () => {
     [10, 15, true, "few"],
     [40, 15, true, "alike"],
     [40, 15, false, "ok"],
+    [99, 15, true, "alike"],
+    [100, 15, true, "ok"],
     [150, 15, true, "ok"],
     [15, 15, false, "ok"],
   ])("verdict(%i, %i, %s) is %s", (total, size, perPerson, level) => {
