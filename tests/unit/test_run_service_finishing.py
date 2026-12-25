@@ -84,7 +84,7 @@ def test_shutdown_returns_when_a_task_has_finished_but_not_yet_been_discarded(se
 def test_a_run_cancelled_while_queued_is_finished_and_announced_once(service: RunService) -> None:
     run_id = _queued_run(service)
     service._cancels[run_id] = threading.Event()
-    assert service.cancel_run(run_id) is True
+    assert asyncio.run(service.cancel_run_off_loop(run_id)) is True
     with service._sessions() as session:
         stopped_at = session.get(Run, run_id).finished_at
 
@@ -107,7 +107,7 @@ def test_cancelling_publishes_only_declared_fields(service: RunService) -> None:
         session.commit()
     for run_id in (queued, running):
         service._cancels[run_id] = threading.Event()
-        assert service.cancel_run(run_id) is True
+        assert asyncio.run(service.cancel_run_off_loop(run_id)) is True
 
     assert [event for event, _data in service._bus.published] == ["run.finished", "run.progress"]
     for event, data in service._bus.published:
