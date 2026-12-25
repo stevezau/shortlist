@@ -513,7 +513,7 @@ describe("the Policy panel", () => {
   it("carries 'Disabled people see no rows at all' and saves it the moment it is flipped", async () => {
     getSettings.mockResolvedValue({ "privacy.hide_shared_from_disabled": true });
     renderPage();
-    const toggle = await screen.findByRole("switch", { name: "Hide shared rows from disabled users" });
+    const toggle = await screen.findByRole("switch", { name: "Disabled people see no rows at all" });
     expect(toggle).toBeChecked();
     expect(screen.getByText("Disabled people see no rows at all")).toBeVisible();
 
@@ -526,13 +526,13 @@ describe("the Policy panel", () => {
 
   it("reads an unset value as on, the server's default", async () => {
     renderPage();
-    expect(await screen.findByRole("switch", { name: "Hide shared rows from disabled users" })).toBeChecked();
+    expect(await screen.findByRole("switch", { name: "Disabled people see no rows at all" })).toBeChecked();
   });
 
   it("stays reachable when plex.tv cannot be read", async () => {
     getPrivacyStatus.mockRejectedValue(new Error("boom"));
     renderPage();
-    expect(await screen.findByRole("switch", { name: "Hide shared rows from disabled users" })).toBeVisible();
+    expect(await screen.findByRole("switch", { name: "Disabled people see no rows at all" })).toBeVisible();
   });
 
   it("states the owner's own view as a Plex limit, not a control", async () => {
