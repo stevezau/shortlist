@@ -321,11 +321,16 @@ SECRET_KEYS = {
 # `api.token_hash`/`api.token_hint` are tombstones: an earlier hash-only version persisted them as
 # NON-secret keys, so they must stay listed here or an upgraded DB would leak them via all_public()
 # (they're also deleted on boot — see LEGACY_KEYS).
+#: When the owner last ran a real uninstall. While it is set and no row is switched on, a privacy sync adds no
+#: group exclude back into the filters the uninstall restored.
+UNINSTALLED_AT_KEY = "uninstall.started_at"
+
 PRIVATE_KEYS = {
     "api.token",
     "api.token_created_at",
     "api.token_hash",
     "api.token_hint",
+    UNINSTALLED_AT_KEY,
     # Not a secret, but must never be writable through the generic settings PUT: it is Support Mode's
     # own gate, and the whole point is that switching it on is audited and self-reversing. Its three
     # dedicated endpoints (`/support/status|enable|disable`) are the only way in.

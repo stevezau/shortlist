@@ -492,11 +492,13 @@ GET     /api/settings/overseerr/options
 POST    /api/settings/curator/models {provider?, api_key?, ollama_url?}
 ```
 
-- A PUT that changes anything also writes a `settings.change` audit event carrying `{changed: {key: {from, to}}, actor: {via, account_id, client}}`. `changed` covers the changed keys only (secrets record `<redacted>` on both sides, long object values are summarised). `via` is `browser` or `api_token`, and `client` is a truncated User-Agent. No client IP is recorded, because these rows are immutable and the support bundle exports them. Read it back with `/api/events/log?scope=settings.change` to see which thresholds a past run used, and what changed them.
+- A PUT that changes anything also writes a `settings.change` audit event carrying `{changed: {key: {from, to}}, actor: {via, account_id, client}}`. `changed` covers the changed keys only (secrets record `<redacted>` on both sides, long object values are summarised, and a password inside a service address is left out). A setting put back to its default also carries `reset: true`. `via` is `browser` or `api_token`, and `client` is a truncated User-Agent. No client IP is recorded, because these rows are immutable and the support bundle exports them. Read it back with `/api/events/log?scope=settings.change` to see which thresholds a past run used, and what changed them.
 - `defaults` -> `{key: default}`. Every setting's built-in default, with secrets and private keys left out. The Settings page uses it to mark a changed value and offer a reset.
 - `arr/{radarr|sonarr}/options` -> `{quality_profiles, root_folders}`.
 - `overseerr/options` -> `{users[], default_user_id}`. The instance's accounts for the "request as" dropdown, each with whether it auto-approves films and shows and whether it belongs to a real person. `default_user_id` is the account the API key itself is, so the UI can resolve "Server default". No profiles or folders, those are Overseerr's own.
-- `curator/models` -> `{provider, models[]}`. Models the provider offers. The body lets the picker list the provider being edited before it is saved: blank fields fall back to saved settings, and a redacted key means "use the saved key". `[]` means free-text fallback.
+- `curator/models` -> `{provider, models[]}`. Models the provider offers. The body lets the picker list the provider being edited before it is saved: blank fields fall back to saved settings, and a redacted key means "use the saved key". The saved key is used only for the saved provider and server address. `[]` means free-text fallback.
+
+Saving a different `curator.provider` or server address without a new `curator.api_key` clears the saved key.
 
 ## Reports and the dashboard
 

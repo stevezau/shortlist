@@ -1470,7 +1470,11 @@ def _privacy_sync_phase(
     # Nor when a row of ours reads as unlabelled: that read is not believed (`labels_unreadable`).
     row_groups = (
         group_labels.believed_row_groups(owned, marked_accounts, marked_keys)
-        if ctx.config.group_labels and collections_known and marked_accounts is not None
+        if ctx.config.group_labels
+        and collections_known
+        and marked_accounts is not None
+        # After an uninstall there is nothing to hide until a person's row exists again.
+        and (not ctx.config.uninstalled or group_labels.has_private_row(owned, marked_accounts))
         else None
     )
     # Every CONFIGURED shared row: label -> its audience (None = public, seen by all). This is the

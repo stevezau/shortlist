@@ -290,10 +290,12 @@ class TestSkippedCountUnderThreads:
     def test_every_skipped_lookup_is_counted_when_threads_race(self):
         from concurrent.futures import ThreadPoolExecutor
 
-        from shortlist.engine.limits import _MAX_CONSECUTIVE_FAILURES, _DetailsFetcher
+        from shortlist.engine.breaker import TRIP_AFTER
+        from shortlist.engine.limits import _DetailsFetcher
 
         fetcher = _DetailsFetcher(MagicMock())
-        fetcher._streak = _MAX_CONSECUTIVE_FAILURES  # the breaker is open: every get is skipped
+        for _ in range(TRIP_AFTER):  # open the breaker: every get after this is skipped
+            fetcher._breaker.failed()
         candidate = make_candidate(1, "1")
 
         with ThreadPoolExecutor(max_workers=16) as pool:

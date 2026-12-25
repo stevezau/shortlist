@@ -2,8 +2,10 @@ import json
 from dataclasses import replace
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
+from shortlist.engine.breaker import TRIP_AFTER, Breaker
 from shortlist.engine.candidates import (
     _THIN_CACHE_TTL_S,
     _TRACE_SEEDS_SAMPLE,
@@ -699,6 +701,39 @@ class TestWebSearchWithoutAnLlm:
             NullCurator(), retry, "exa", web_profile(), [seed(1, "Dune")], 5, GatherStats(), cache=cache
         )
         assert len(retry.queries) == 1, "an outage poisoned the cache"
+
+    def test_a_backend_that_stops_answering_is_not_asked_again_by_anyone_in_the_run(self):
+        class _Down(FakeExtractingSearch):
+            def search_detailed(self, query, *, num_results=8):
+                self.queries.append(query)
+                raise httpx.ReadTimeout("Exa took too long")
+
+        search = _Down([], [])
+        breaker = Breaker()
+        titles = ["Dune", "Arrival", "Heat", "Alien", "Jaws", "Brazil", "Solaris"]
+        seeds = [seed(tmdb_id, title) for tmdb_id, title in enumerate(titles, start=1)]
+
+        for _person in range(2):
+            with pytest.raises(RuntimeError, match="every web search failed"):
+                web_recommendations(
+                    NullCurator(), search, "exa", web_profile(), seeds, 5, GatherStats(), breaker=breaker
+                )
+
+        assert len(search.queries) == TRIP_AFTER
+
+    def test_an_answer_that_cannot_be_used_does_not_stop_the_searching(self):
+        class _Refused(FakeExtractingSearch):
+            def search_detailed(self, query, *, num_results=8):
+                self.queries.append(query)
+                raise RuntimeError("HTTP 402")
+
+        search = _Refused([], [])
+        seeds = [seed(tmdb_id, f"Title {tmdb_id}") for tmdb_id in range(1, TRIP_AFTER + 3)]
+
+        with pytest.raises(RuntimeError, match="every web search failed"):
+            web_recommendations(NullCurator(), search, "exa", web_profile(), seeds, 5, GatherStats())
+
+        assert len(search.queries) == len(seeds)
 
     def test_exa_searches_counts_every_request_that_got_an_http_answer(self):
         """Billing semantics. This test used to pin "only the searches that worked", which undercounted:

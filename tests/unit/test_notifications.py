@@ -154,6 +154,21 @@ class TestRecentServiceErrors:
         assert notif._recent_service_errors(session) is None
 
 
+class TestMdblistUnavailable:
+    def test_a_recent_outage_is_named(self, session):
+        session.add(Event(scope="requests.ratings_unavailable", level="warning", ts=datetime.now(UTC)))
+        session.commit()
+
+        result = notif._mdblist_unavailable(session)
+
+        assert result["title"] == "MDBList couldn't be reached"
+
+    def test_a_run_that_could_not_reach_mdblist_says_nothing_about_the_rating_floor(self):
+        event = Event(scope="requests.none_qualified", message={"ratings_unavailable": True})
+
+        assert notif._is_evidence_of_nothing_requested(event) is False
+
+
 class TestMdblistQuota:
     def test_fires_on_a_recent_rate_limited_event(self, session):
         event = Event(scope="requests.rate_limited", level="warning", ts=datetime.now(UTC))

@@ -135,30 +135,20 @@ class ShareTokenWatchSource:
             raise NoWatchToken(f"no server token for {user.username}")
         return self._plex.newest_episode_dates(section.key, token, show_keys)
 
-    def fetch_section(
-        self,
-        user: UserProfile,
-        section: LibrarySection,
-        media_type: MediaType,
-        *,
-        since: datetime | None = None,
-    ) -> WatchedRead:
+    def fetch_section(self, user: UserProfile, section: LibrarySection, media_type: MediaType) -> WatchedRead:
         """One library's watched titles for this user — the unit the server's cache syncs.
 
-        Separate from `fetch` because the cache tracks a cursor PER (person, library): a single
-        section can legitimately be mid-way through a full re-read while its neighbour is already
-        incremental, and one cursor spanning both would have to take the older of the two for ever.
+        Separate from `fetch` because the cache records each (person, library) on its own.
 
         Raises rather than swallowing: the caller decides whether one unreadable library is fatal,
-        and for the cache it must be — advancing a cursor past a read that failed would silently
-        skip whatever it missed.
+        and for the cache it must be, since it deletes cached titles a read did not return.
 
-        That includes a missing token: the cache treats what a read returns as the truth for the window
-        it covers and deletes the rest, so an empty list for "plex.tv would not mint a token just now"
-        would wipe the person's cached history and stamp the sync a success.
+        That includes a missing token: the cache treats what a complete read returns as the truth and
+        deletes the rest, so an empty list for "plex.tv would not mint a token just now" would wipe the
+        person's cached history and stamp the sync a success.
 
         Returns:
-            A `WatchedRead` — the titles PLUS whether the read provably covered its window. The
+            A `WatchedRead` — the titles PLUS whether the read provably saw the whole library. The
             cache deletes cached titles the read did not return, so it needs to know the difference
             between "not watched any more" and "we did not read that far".
 
@@ -168,7 +158,7 @@ class ShareTokenWatchSource:
         token = self.server_token_for(user)
         if token is None:
             raise NoWatchToken(f"no server token for {user.username}")
-        read = self._plex.watched_titles(section.key, media_type, token, since=since)
+        read = self._plex.watched_titles(section.key, media_type, token)
         return self._note_unmatched(user, section, self._without_trailers(user, section, media_type, read))
 
     def _without_trailers(self, user: UserProfile, section, media_type: MediaType, read: WatchedRead) -> WatchedRead:
@@ -261,6 +251,41 @@ class ShareTokenWatchSource:
         return items
 
 
+#: What makes two watches the same title: its media type and TMDB id, or for a watch no id is known for, its
+#: media type, title and year.
+WatchKey = tuple[MediaType, int] | tuple[MediaType, str, int | None]
+
+
+def group_watches(
+    history: list[WatchedItem], resolve_tmdb_id: Callable[[WatchedItem], int | None] | None = None
+) -> dict[WatchKey, list[WatchedItem]]:
+    """The watches of each title together, in the order each title first appears in ``history``.
+
+    The name alone does not identify a title (a film and its remake share it), and one title can carry two
+    names across libraries, so the TMDB id decides. A copy with no id joins the copy of the same title and
+    year that has one, else is resolved, else is grouped by title and year.
+
+    Args:
+        history: Watched titles, any order.
+        resolve_tmdb_id: Asked once per title and year that no copy gives an id for.
+    """
+    own_ids: dict[tuple[MediaType, str, int | None], int] = {}
+    for item in history:
+        if item.tmdb_id is not None:
+            own_ids.setdefault((item.media_type, item.title, item.year), item.tmdb_id)
+    resolved: dict[tuple[MediaType, str, int | None], int | None] = {}
+    groups: dict[WatchKey, list[WatchedItem]] = {}
+    for item in history:
+        name = (item.media_type, item.title, item.year)
+        tmdb_id = item.tmdb_id if item.tmdb_id is not None else own_ids.get(name)
+        if tmdb_id is None and resolve_tmdb_id is not None:
+            if name not in resolved:
+                resolved[name] = resolve_tmdb_id(item)
+            tmdb_id = resolved[name]
+        groups.setdefault(name if tmdb_id is None else (item.media_type, tmdb_id), []).append(item)
+    return groups
+
+
 def distinct_recent(history: list[WatchedItem], limit: int) -> list[WatchedItem]:
     """The most-recent DISTINCT titles, newest first — episodes of a show collapse to the one show.
 
@@ -273,17 +298,8 @@ def distinct_recent(history: list[WatchedItem], limit: int) -> list[WatchedItem]
         history: Meaningful watches, any order.
         limit: Max distinct titles to return.
     """
-    seen: set[tuple[str, MediaType]] = set()
-    out: list[WatchedItem] = []
-    for item in sorted(history, key=lambda w: w.watched_at, reverse=True):
-        key = (item.title, item.media_type)
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(item)
-        if len(out) >= limit:
-            break
-    return out
+    newest_first = sorted(history, key=lambda w: w.watched_at, reverse=True)
+    return [copies[0] for copies in group_watches(newest_first).values()][:limit]
 
 
 def _cycle_window(seeds: list[Seed], window: int, offset: int) -> list[Seed]:
@@ -462,7 +478,7 @@ def derive_seeds(
     disliked: set[tuple[int, MediaType]] | None = None,
     now: datetime | None = None,
 ) -> list[Seed]:
-    """Collapse history into weighted seeds: distinct titles, weighted purely by RECENCY.
+    """Collapse history into weighted seeds: distinct titles (`group_watches`), weighted purely by RECENCY.
 
     Weight is ``0.5 ** (recency_days / RECENCY_HALF_LIFE_DAYS)``, an exponential decay off the
     person's most-recent watch, with no frequency term: what someone reached for lately is the signal
@@ -473,9 +489,9 @@ def derive_seeds(
 
     Args:
         history: Watched titles, any order.
-        resolve_tmdb_id: Callable (WatchedItem) -> int | None, used only when an item carries no
-            ``tmdb_id`` of its own (adapters resolve via the library index or TMDB search). Items that
-            resolve to None are skipped.
+        resolve_tmdb_id: Callable (WatchedItem) -> int | None, used only for a title no copy of which carries
+            a ``tmdb_id`` (adapters resolve via the library index or TMDB search). One that resolves to None
+            is skipped.
         max_seeds: Cap (the most recently watched titles win).
         window: How many of the most recent watches this row may be built from, of which
             ``cycle_offset`` selects one per media type. 1 (the default) always takes the most recent,
@@ -497,17 +513,12 @@ def derive_seeds(
     if now is not None:
         history = [_without_future_date(item, now) for item in history]
     newest = max(item.watched_at for item in history)
-    by_title: dict[tuple[str, MediaType], list[WatchedItem]] = {}
-    for item in history:
-        by_title.setdefault((item.title, item.media_type), []).append(item)
-
     seeds = []
-    for (title, media_type), items in by_title.items():
-        # The item's own tmdb_id (the share-token source inlines it from the PMS GUID) wins; only
-        # fall back to the resolver for a source that didn't set one.
-        tmdb_id = items[0].tmdb_id if items[0].tmdb_id is not None else resolve_tmdb_id(items[0])
-        if tmdb_id is None:
-            continue
+    for key, items in group_watches(history, resolve_tmdb_id).items():
+        if len(key) != 2:
+            continue  # no TMDB id, so nothing to search from
+        media_type, tmdb_id = key
+        title = max(items, key=lambda i: i.watched_at).title
         if blocked and tmdb_id in blocked:
             continue
         # Checked HERE rather than unioned into `blocked`, because only here is the media type in
@@ -552,9 +563,7 @@ def derive_seeds(
     if not (movies and shows):
         return seeds[:max_seeds]  # single media type — nothing to balance
     per_type = max(1, max_seeds // 3)  # each present type keeps >= a third of the budget (if it has that many)
-    # Keyed on (tmdb_id, media_type) — the identity every other module uses — not object identity
-    # (`id(s)`): correct either way today since `by_title` already yields one Seed per title, but a
-    # stable key survives a future refactor that rebuilds equivalent Seeds rather than reusing them.
+    # Keyed on (tmdb_id, media_type), the identity every other module uses, not object identity.
     reserved = {(s.tmdb_id, s.media_type) for s in movies[:per_type]} | {
         (s.tmdb_id, s.media_type) for s in shows[:per_type]
     }

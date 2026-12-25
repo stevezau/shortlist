@@ -23,6 +23,8 @@ _NO_TMDB = "Add a TMDB API key in Settings first."
 
 #: A title, tag or company search shorter than this answers nothing: one letter matches half of TMDB.
 MIN_SEARCH_CHARS = 2
+#: No name or title searched for is longer, and the text goes to TMDB or Plex as typed.
+MAX_SEARCH_CHARS = 200
 
 #: What an unreachable, refusing or garbled TMDB or Plex raises. `OSError` covers `requests` errors,
 #: `RuntimeError` the TMDB client and our own client errors, `ValueError` a reply that is not JSON.

@@ -940,21 +940,20 @@ class WatchedTitle(Base):
 
 
 class WatchSyncState(Base):
-    """When one (person, library) was last read into the watched-title cache, and how far.
+    """When one (person, library) was last read into the watched-title cache.
 
-    `last_full_at` is stamped only by a read that proved it covered the whole library, and `cursor_viewed_at`
-    is left slightly behind the newest thing seen — see `WatchCache` for why. Every sync reads in full
-    whatever the cursor says; an incremental read, which resumes from it, sees no un-watch and deletes nothing.
+    `last_full_at` is stamped by a read that proved it covered the whole library and `last_incremental_at`
+    by one that could not (the name predates that). `cursor_viewed_at` is no longer read or written; dropping
+    it needs a migration.
     """
 
     __tablename__ = "watch_sync_state"
     __table_args__ = (UniqueConstraint("user_id", "section_key", name="uq_watch_sync_state"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    # CASCADE: this is a cursor into a cache, rebuilt by one full read. See User's cascade policy.
+    # CASCADE: this describes a cache, rebuilt by one full read. See User's cascade policy.
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     section_key: Mapped[str] = mapped_column(String(64))
-    # None means "never read" — which forces a full read, never a guess at where to resume.
     cursor_viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_full_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_incremental_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

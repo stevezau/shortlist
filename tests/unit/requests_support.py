@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from shortlist.engine import requests as requests_mod
 from shortlist.engine.clients.arr import ArrError
-from shortlist.engine.clients.mdblist import MdbListRateLimitError
+from shortlist.engine.clients.mdblist import MdbListRateLimitError, MdbListUnavailableError
 from shortlist.engine.models import ArrTarget, Candidate, MediaType, MissingTitle, RequestConfig
 
 RADARR = ArrTarget(url="http://radarr.test", api_key="rk", quality_profile_id=1, root_folder="/movies")
@@ -183,6 +183,7 @@ class FakeMdbList:
 
     ``error_on`` raises a generic error for one title (drops just that title); ``rate_limit_after``
     raises MdbListRateLimitError once that many LIVE lookups have happened (drives the TMDB fallback).
+    ``down`` raises MdbListUnavailableError for every title that is not cached, without a live lookup.
 
     ``cached`` are the ids whose rating is already in the persistent cache. Modelling it is not
     optional detail: the real client answers a cached title from SQLite and never calls the API, so a
@@ -197,11 +198,13 @@ class FakeMdbList:
         *,
         error_on: int | None = None,
         rate_limit_after: int | None = None,
+        down: bool = False,
         cached: set[int] | None = None,
     ):
         self._ratings = ratings
         self._error_on = error_on
         self._rate_limit_after = rate_limit_after
+        self._down = down  # the breaker is open: only cached titles still answer
         self._cached = set(cached or ())
         self.calls = 0  # every lookup asked for, cached or not
         self.live_lookups = 0  # only those that cost an API call — what the daily quota actually sees
@@ -210,6 +213,8 @@ class FakeMdbList:
     def rating(self, tmdb_id: int, media_type: MediaType, source: str) -> tuple[float, int] | None:
         self.calls += 1
         if tmdb_id not in self._cached:
+            if self._down:
+                raise MdbListUnavailableError("MDBList has stopped answering")
             self.live_lookups += 1
             # The real client caches the whole rating set on first fetch, so a second read of the
             # same title — by another row, or another source — is free. A fake that re-bills it is

@@ -47,7 +47,7 @@ def _warnings():
 
 def _read(*items) -> WatchedRead:
     """What the PMS client hands back. `covers_window` is False throughout: `fetch` always asks
-    for everything (`since=None`), so there is no window to have covered."""
+    for everything, and keeps every title whether or not the read proved it saw them all."""
     return WatchedRead(items=list(items), covers_window=False)
 
 
@@ -170,7 +170,7 @@ class TestShareTokenWatchSource:
     def test_selects_the_media_type_per_library_and_aggregates_across_them(self, mock_plex, mock_plextv):
         source = self._source(mock_plex, mock_plextv)
         mock_plextv.shared_server_tokens.return_value = {100: "SARAH-TOK"}
-        mock_plex.watched_titles.side_effect = lambda key, mt, tok, since=None: (
+        mock_plex.watched_titles.side_effect = lambda key, mt, tok: (
             _read(make_watched("Heat", media_type=MediaType.MOVIE))
             if mt is MediaType.MOVIE
             else _read(make_watched("Suits", media_type=MediaType.SHOW))
@@ -185,9 +185,6 @@ class TestShareTokenWatchSource:
             ("Heat", MediaType.MOVIE),
             ("Suits", MediaType.SHOW),
         }
-        # A direct engine run holds no state between runs, so it has nothing to be incremental
-        # against — it must always ask for everything.
-        assert all(call.kwargs.get("since") is None for call in mock_plex.watched_titles.call_args_list)
 
     def test_one_unreadable_library_degrades_to_empty_without_failing_the_others(self, mock_plex, mock_plextv):
         """A single library erroring must not lose the user's whole history — the other library's
@@ -195,7 +192,7 @@ class TestShareTokenWatchSource:
         source = self._source(mock_plex, mock_plextv)
         mock_plextv.shared_server_tokens.return_value = {100: "SARAH-TOK"}
 
-        def read(key, media_type, token, since=None):
+        def read(key, media_type, token):
             if media_type is MediaType.MOVIE:
                 raise RuntimeError("section unreadable")
             return _read(make_watched("Suits", media_type=MediaType.SHOW))
@@ -220,7 +217,7 @@ class TestShareTokenWatchSource:
         source = self._source(mock_plex, mock_plextv)
         mock_plextv.shared_server_tokens.return_value = {100: "SARAH-TOK"}
 
-        def read(key, media_type, token, since=None):
+        def read(key, media_type, token):
             if media_type is MediaType.SHOW:
                 raise SectionNotShared("section 12 is not shared with this user")
             return _read(make_watched("Dune", media_type=MediaType.MOVIE))
@@ -245,7 +242,7 @@ class TestTheUnmatchedWatchedSummary:
         mock_plextv.shared_server_tokens.return_value = {100: "SARAH", 200: "MIKE", 300: "ANN"}
         account_by_token = {"SARAH": 100, "MIKE": 200, "ANN": 300}
 
-        def watched_titles(section_key, media_type, token, *, since=None):
+        def watched_titles(section_key, media_type, token):
             keys = dropped.get((account_by_token[token], str(section_key)), set())
             return WatchedRead(items=[], covers_window=True, dropped_keys=frozenset(keys))
 
@@ -766,3 +763,47 @@ class TestWatchStampsRecordedFromARealServer:
     def test_the_show_reads_as_only_played_earlier(self):
         item = self._item("show")
         assert item is not None and item.only_played_earlier
+
+
+def _film(title: str, tmdb_id: int | None, year: int, days_ago: int = 1, **kw):
+    return make_watched(title, days_ago=days_ago, tmdb_id=tmdb_id, year=year, **kw)
+
+
+class TestOneTitleIsOneTmdbId:
+    """Two films can share a name, and one film can carry two names: the TMDB id says which is which."""
+
+    def test_two_same_named_films_are_two_seeds_and_two_recent_watches(self):
+        history = [_film("Dune", 438631, 2021, 1), _film("Dune", 841, 1984, 2)]
+
+        assert [s.tmdb_id for s in derive_seeds(history, lambda w: None)] == [438631, 841]
+        assert [w.tmdb_id for w in distinct_recent(history, limit=5)] == [438631, 841]
+
+    @pytest.mark.parametrize("ruled_out", ["blocked", "disliked"])
+    def test_ruling_one_same_named_film_out_leaves_the_other_seeding(self, ruled_out):
+        history = [_film("Dune", 438631, 2021, 1), _film("Dune", 841, 1984, 2)]
+        kwargs = {"blocked": {438631}} if ruled_out == "blocked" else {"disliked": {(438631, MediaType.MOVIE)}}
+
+        assert [s.tmdb_id for s in derive_seeds(history, lambda w: None, **kwargs)] == [841]
+
+    def test_one_film_under_two_library_titles_is_one_seed_named_by_its_newest_watch(self):
+        history = [_film("Amelie", 194, 2001, 9), _film("Amélie", 194, 2001, 1)]
+
+        [seed] = derive_seeds(history, lambda w: None)
+
+        assert (seed.title, seed.watch_count, seed.recency_days) == ("Amélie", 2, 0)
+        assert [w.title for w in distinct_recent(history, limit=5)] == ["Amélie"]
+
+    def test_a_copy_with_no_id_joins_the_copy_with_the_same_title_and_year(self):
+        history = [_film("Heat", None, 1995, 1), _film("Heat", 949, 1995, 2), _film("Heat", None, 1986, 3)]
+
+        seeds = derive_seeds(history, lambda w: None)
+
+        assert [(s.tmdb_id, s.watch_count) for s in seeds] == [(949, 2)]
+        assert [(w.tmdb_id, w.year) for w in distinct_recent(history, limit=5)] == [(None, 1995), (None, 1986)]
+
+    def test_a_copy_the_resolver_places_on_a_known_id_is_counted_with_it(self):
+        history = [_film("Heat", 949, 1995, 2), _film("Heat (Director's Cut)", None, 1995, 1)]
+
+        [seed] = derive_seeds(history, lambda w: 949)
+
+        assert (seed.watch_count, seed.title) == (2, "Heat (Director's Cut)")

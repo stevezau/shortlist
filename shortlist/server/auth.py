@@ -181,7 +181,8 @@ async def _seeded_token_account_id(state) -> int | None:
     owner", and treating it as one would reopen the very hole this closes.
     """
     with state.sessions() as session:
-        seeded = settings_store.SettingsStore(session, state.secrets).get("plex.token")
+        # A token this secret.key cannot read names nobody and opens nothing, like a dead one below.
+        seeded = settings_store.SettingsStore(session, state.secrets).readable_secret("plex.token")
     if not seeded:
         return None
 

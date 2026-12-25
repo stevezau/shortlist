@@ -680,6 +680,8 @@ export interface RunStats {
   requests_examined?: number;
   /** Live rating-API calls that cost quota; cached ratings are free and not counted. */
   requests_lookups?: number;
+  /** MDBList stopped answering, so titles it had not already rated were not requested. */
+  requests_ratings_unavailable?: boolean;
   /** Titles the pass held back instead of auto-sending. Includes ones already requested or already
    *  in the library, which wait nowhere; `requests_waiting` is the inbox count. */
   requests_queued?: number;
