@@ -11,14 +11,18 @@ import type { AccountPrivacy, Collection, PrivacyStatus, RowSources, User, UserP
 import { UsersPage } from "@/pages/users";
 import { makeUser } from "@/test/user-fixtures";
 
-const { toastSuccess } = vi.hoisted(() => ({ toastSuccess: vi.fn() }));
+const { toastSuccess, toastError, toastDismiss } = vi.hoisted(() => ({
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+  toastDismiss: vi.fn(),
+}));
 
 vi.mock("sonner", () => ({
   toast: {
     success: toastSuccess,
     loading: vi.fn(),
-    error: vi.fn(),
-    dismiss: vi.fn(),
+    error: toastError,
+    dismiss: toastDismiss,
   },
 }));
 
@@ -250,7 +254,7 @@ describe("UsersPage", () => {
     await userEvent.click(trigger);
     await userEvent.click(screen.getByRole("button", { name: /^Enable all$/ }));
     expect(screen.queryByRole("dialog", { name: "All user actions" })).not.toBeInTheDocument();
-    expect(screen.getByRole("dialog", { name: "Turn on all 1 users?" })).toBeVisible();
+    expect(screen.getByRole("dialog", { name: "Turn on every user?" })).toBeVisible();
     expect(setAllUsersEnabled).not.toHaveBeenCalled();
   });
 
@@ -357,7 +361,7 @@ describe("UsersPage", () => {
     );
     // Nothing happens until the confirm — mirrors the "Disable all" flow.
     expect(setAllUsersEnabled).not.toHaveBeenCalled();
-    expect(screen.getByText(/Turn on all 1 users\?/i)).toBeTruthy();
+    expect(screen.getByText(/Turn on every user\?/i)).toBeTruthy();
 
     // Confirm inside the dialog.
     const dialogConfirm = screen
@@ -1115,5 +1119,118 @@ describe("UsersPage — one state vocabulary and the privacy column", () => {
       "title",
       expect.stringMatching(/off Home and Recommended/),
     );
+  });
+});
+
+describe("UsersPage — two changes at once, and failures", () => {
+  beforeEach(() => {
+    getUsers.mockReset();
+    patchUser.mockReset();
+    setAllUsersEnabled.mockClear();
+    toastSuccess.mockClear();
+    toastError.mockClear();
+    toastDismiss.mockClear();
+    getRequestRowSources.mockReset();
+    getRequestRowSources.mockResolvedValue(sources([]));
+  });
+
+  const toggle = (name: string) => screen.findByRole("switch", { name: `Shortlist row for ${name}` });
+
+  /** Both PATCHes stay in flight until the test settles them. */
+  function holdPatches() {
+    const settle = new Map<number, { resolve: () => void; reject: (error: unknown) => void }>();
+    patchUser.mockImplementation(
+      (id: number) =>
+        new Promise((resolve, reject) => {
+          settle.set(id, { resolve: () => resolve(SARAH), reject });
+        }),
+    );
+    return settle;
+  }
+
+  it("still reports both toggles when the second is pressed before the first settles", async () => {
+    getUsers.mockResolvedValue([SARAH, MIKE]);
+    const settle = holdPatches();
+    renderPage();
+
+    await userEvent.click(await toggle("sarah"));
+    await userEvent.click(await toggle("mike"));
+    await waitFor(() => expect(settle.size).toBe(2));
+    settle.get(MIKE.id)?.resolve();
+    settle.get(SARAH.id)?.reject(new ApiError(500, "The database is locked."));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t turn off sarah. The database is locked.");
+    expect(toastDismiss).toHaveBeenCalledWith(`user-toggle-${SARAH.id}`);
+    await waitFor(() =>
+      expect(toastSuccess).toHaveBeenCalledWith("mike is off", expect.objectContaining({ id: `user-toggle-${MIKE.id}` })),
+    );
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("reports a failure in the toast when the page was left before the answer came", async () => {
+    getUsers.mockResolvedValue([SARAH]);
+    const settle = holdPatches();
+    const page = renderPage();
+
+    await userEvent.click(await toggle("sarah"));
+    await waitFor(() => expect(settle.size).toBe(1));
+    page.unmount();
+    settle.get(SARAH.id)?.reject(new ApiError(500, "The database is locked."));
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith("Couldn’t turn off sarah", {
+        id: `user-toggle-${SARAH.id}`,
+        description: "The database is locked.",
+      }),
+    );
+  });
+
+  it("reports a failed bulk pause once", async () => {
+    getUsers.mockResolvedValue([SARAH]);
+    patchUser.mockRejectedValue(new ApiError(500, "The database is locked."));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Select people" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Select sarah" }));
+    await userEvent.click(screen.getByRole("button", { name: "Pause rebuilding" }));
+
+    expect(await screen.findByText(/1 person couldn’t be updated/)).toBeInTheDocument();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  it("shows a failed Disable all inside its dialog, and not again on the next open", async () => {
+    getUsers.mockResolvedValue([SARAH]);
+    setAllUsersEnabled.mockRejectedValueOnce(new ApiError(500, "The database is locked."));
+    renderPage();
+    const openDialog = async () => {
+      await userEvent.click(screen.getByRole("button", { name: "All users…" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Disable all" }));
+      return screen.getByRole("dialog", { name: "Turn off every user?" });
+    };
+
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Disable all" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("The database is locked.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    expect(within(await openDialog()).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("leaves the switch usable for a profiled account Plex does not restrict", async () => {
+    getUsers.mockResolvedValue([{ ...SARAH, restricted: false, restriction_profile: "little_kid" }]);
+    renderPage();
+
+    const control = await toggle("sarah");
+    expect(control).toBeChecked();
+    expect(control).not.toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByTestId("restricted-pill")).not.toHaveAttribute("title");
+  });
+
+  it("names the switch by the name on screen, and counts one in the singular", async () => {
+    getUsers.mockResolvedValue([{ ...SARAH, display_name: "Sally", history_depth: 1 }]);
+    renderPage();
+
+    expect(await toggle("Sally")).toBeInTheDocument();
+    expect(screen.getByText("1 title watched")).toBeInTheDocument();
+    expect(screen.getByText("Showing 1 of 1 person")).toBeInTheDocument();
   });
 });

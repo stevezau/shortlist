@@ -1,12 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Eye, Info, Search, ShieldCheck, UserPlus } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { toast } from "sonner";
-
-import { apiErrorMessage } from "@/lib/api";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { HeaderPopover } from "@/components/layout/header-popover";
@@ -41,13 +39,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { api } from "@/lib/api";
+import { api, apiErrorMessage } from "@/lib/api";
 import { noRequestSource } from "@/lib/row-kinds";
 import { rowsNotHidden, rowsNotTheirs } from "@/lib/privacy-attention";
 import { profileName, restrictedTitle, USER_TYPE_LABEL } from "@/lib/user-profile";
 import { profileBlocksRows, userState, type UserState } from "@/lib/user-state";
 import type { AccountPrivacy, Collection, PrivacyStatus, RowSources, User } from "@/lib/types";
-import { capitalise, formatDate, timeAgo } from "@/lib/format";
+import { capitalise, formatDate, plural, timeAgo } from "@/lib/format";
 import { dayTime } from "@/lib/when";
 import { coarseHitArea } from "@/lib/hit-area";
 import {
@@ -120,7 +118,7 @@ function RestrictedPill({ user }: { user: User }) {
       data-testid="restricted-pill"
       // Never broken over two lines at 390px: the name row wraps the pill as one unit instead.
       className="whitespace-nowrap font-medium text-muted-foreground"
-      title={restrictedTitle(user)}
+      title={profileBlocksRows(user) ? restrictedTitle(user) : undefined}
     >
       Restricted · <span>{profileName(user)}</span>
     </Badge>
@@ -160,7 +158,7 @@ function PrivacyCell({ user, privacy }: { user: User; privacy: PrivacyQuery }) {
   const exposure =
     exposed > 0 ? (
       <p className="mt-0.5" title={capitalise(rowsNotTheirs(exposed))}>
-        <span className="font-medium">Sees {exposed} {exposed === 1 ? "row" : "rows"} not theirs</span>
+        <span className="font-medium">Sees {plural(exposed, "row")} not theirs</span>
         {" · "}
         <Link
           to={account?.state === "refused_by_plex" ? `/users/${user.id}` : "/privacy"}
@@ -208,7 +206,7 @@ function PrivacyCell({ user, privacy }: { user: User; privacy: PrivacyQuery }) {
 
 type CollectionsQuery = { data?: Collection[]; isPending: boolean; isError: boolean };
 
-/** How many switched-on rows have this person in their audience; a dash when they get none at all. */
+/** How many switched-on rows have this person in their audience; a dash when they are Off or the rows didn't load. */
 function RowsCell({ user, collections }: { user: User; collections: CollectionsQuery }) {
   if (collections.isPending) return <Skeleton className="h-5 w-6" />;
   if (collections.isError || !collections.data) {
@@ -372,7 +370,8 @@ function unreadableSources(data: RowSources | undefined): string {
     : "Couldn’t read the request sources";
 }
 
-/** Plex's word for each account type, as plain text under the name — every person has one. */
+type ToggleFailure = { user: User; enabled: boolean; error: unknown };
+
 function UsersSkeleton() {
   return (
     <div className="space-y-2">
@@ -406,6 +405,24 @@ export function UsersPage() {
     (personName(a)).localeCompare(personName(b)));
   const navigate = useNavigate();
   const patchUser = usePatchUser();
+  // Its own mutation, so a failed bulk pause is reported by the bulk message and nowhere else.
+  const bulkPatch = usePatchUser();
+  // Kept per person: a mutation only remembers its latest call, and two switches can be in flight.
+  const [toggleFailures, setToggleFailures] = useState<ReadonlyMap<number, ToggleFailure>>(new Map());
+  const onPage = useRef(true);
+  useEffect(() => {
+    onPage.current = true;
+    return () => {
+      onPage.current = false;
+    };
+  }, []);
+  const setToggleFailure = (id: number, failure: ToggleFailure | null) =>
+    setToggleFailures((before) => {
+      const next = new Map(before);
+      if (failure) next.set(id, failure);
+      else next.delete(id);
+      return next;
+    });
   const toggleSelected = (id: number) => setSelected((before) => { const next = new Set(before); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   const selectedUsers = users.filter((user) => selected.has(user.id));
   const selectedVisible = visibleUsers.filter((user) => selected.has(user.id));
@@ -414,11 +431,11 @@ export function UsersPage() {
     setBatchBusy(true); setBatchError("");
     const failed = new Set<number>();
     for (const user of selectedUsers) {
-      try { await patchUser.mutateAsync({ id: user.id, patch: { prefs: { paused } } }); }
+      try { await bulkPatch.mutateAsync({ id: user.id, patch: { prefs: { paused } } }); }
       catch { failed.add(user.id); }
     }
     setSelected(failed); setBatchBusy(false);
-    if (failed.size) setBatchError(`${failed.size} ${failed.size === 1 ? "person couldn’t" : "people couldn’t"} be updated. They stay selected; try again. Other changes were saved.`);
+    if (failed.size) setBatchError(`${plural(failed.size, "person couldn’t", "people couldn’t")} be updated. They stay selected; try again. Other changes were saved.`);
     // users.py: pausing takes their rows off every surface NOW (`user.pause.hide`) and resuming
     // re-promotes them — it is not "rows stay exactly as they are".
     else toast.success(paused ? "Paused. Their rows are off Home until you resume; nothing is deleted." : "Resumed for the people who are on. Their rows go back on Home.");
@@ -435,36 +452,43 @@ export function UsersPage() {
    * generic job toast ("Remove a disabled person's rows") that named the machinery rather than the
    * decision. This names the person and the consequence, up front, and resolves in place.
    */
-  const toggleUser = (user: User, enabled: boolean) => {
+  const toggleUser = async (user: User, enabled: boolean) => {
     const who = personName(user);
     const id = `user-toggle-${user.id}`;
+    setToggleFailure(user.id, null);
     toast.loading(enabled ? `Turning on ${who}…` : `Turning off ${who}…`, {
       id,
       description: enabled
         ? "They get a row on the next run. Restoring their access to the shared rows now."
         : "Removing their rows from Plex and updating everyone's share filters.",
     });
-    patchUser.mutate(
-      { id: user.id, patch: { enabled } },
-      {
-        onSuccess: () =>
-          toast.success(enabled ? `${who} is on` : `${who} is off`, {
-            id,
-            description: enabled
-              ? "Their row is rebuilt on the next run."
-              : "Their rows are off Plex and everyone else's filters are updated.",
-            action: {
-              label: "Jobs",
-              onClick: () => navigate("/activity?tab=jobs"),
-            },
-          }),
-        onError: (error) =>
-          toast.error(`Couldn't turn ${enabled ? "on" : "off"} ${who}`, {
-            id,
-            description: apiErrorMessage(error, "The change was not saved."),
-          }),
+    // Awaited, not mutate() callbacks: those run only for the latest call of a still-mounted page, which
+    // left an earlier person's loading toast up for good.
+    try {
+      await patchUser.mutateAsync({ id: user.id, patch: { enabled } });
+    } catch (error) {
+      if (onPage.current) {
+        // The alert on the page stays; a toast would repeat it and then vanish.
+        toast.dismiss(id);
+        setToggleFailure(user.id, { user, enabled, error });
+      } else {
+        toast.error(`Couldn’t turn ${enabled ? "on" : "off"} ${who}`, {
+          id,
+          description: apiErrorMessage(error, "The change was not saved."),
+        });
+      }
+      return;
+    }
+    toast.success(enabled ? `${who} is on` : `${who} is off`, {
+      id,
+      description: enabled
+        ? "Their row is rebuilt on the next run."
+        : "Their rows are off Plex and everyone else's filters are updated.",
+      action: {
+        label: "Jobs",
+        onClick: () => navigate("/activity?tab=jobs"),
       },
-    );
+    });
   };
   const setAll = useSetAllUsersEnabled();
   const queryClient = useQueryClient();
@@ -474,7 +498,20 @@ export function UsersPage() {
   // and run history, and that is not something to undo by clicking again.
   const [removing, setRemoving] = useState<User | null>(null);
   const removeUser = useRemoveUser();
-  const userCount = users.length;
+  // Shown in the confirm dialog while one is open: on the page it would sit behind the dialog's overlay.
+  const setAllAlert = setAll.isError && (
+    <MutationAlert
+      className="mb-4"
+      error={setAll.error}
+      fallback="Couldn’t update everyone at once. Try again."
+    />
+  );
+  const confirmSetAll = (enabled: boolean) => {
+    setAllActionsOpen(false);
+    // So an earlier attempt's error doesn't greet this one.
+    setAll.reset();
+    (enabled ? setConfirmEnableOpen : setConfirmDisableOpen)(true);
+  };
 
   // "Add people" is the roster sync: Shortlist finds people through Plex, so adding someone means
   // sharing the server with them in Plex and pulling the roster again. The wizard syncs on its way
@@ -512,8 +549,8 @@ export function UsersPage() {
             {/* Neither the trigger nor its items carry `loading` — they merely OPEN a confirmation; the
                 mutation (and its loading state) belongs to the confirm button inside it. */}
             <HeaderPopover open={allActionsOpen} onOpenChange={setAllActionsOpen} align="right" label="All user actions" width={192} className="grid gap-2 p-2" trigger={<Button variant="outline">All users…</Button>}>
-              <Button variant="outline" onClick={() => { setAllActionsOpen(false); setConfirmEnableOpen(true); }}>Enable all</Button>
-              <Button variant="outline" onClick={() => { setAllActionsOpen(false); setConfirmDisableOpen(true); }}>Disable all</Button>
+              <Button variant="outline" onClick={() => confirmSetAll(true)}>Enable all</Button>
+              <Button variant="outline" onClick={() => confirmSetAll(false)}>Disable all</Button>
             </HeaderPopover>
             <Button
               onClick={() => sync.mutate()}
@@ -538,24 +575,17 @@ export function UsersPage() {
 
       {/* The Switch reads the server's answer, so a rejected PATCH just snaps it back — which is
           indistinguishable from the click never landing unless we say what happened. */}
-      {patchUser.isError && (
+      {[...toggleFailures.values()].map(({ user, enabled, error }) => (
         <MutationAlert
+          key={user.id}
           className="mb-4"
-          error={patchUser.error}
-          fallback="Couldn’t change that user. Try again."
-          onRetry={() => {
-            const last = patchUser.variables;
-            if (last) patchUser.mutate(last);
-          }}
+          lead={`Couldn’t turn ${enabled ? "on" : "off"} ${personName(user)}.`}
+          error={error}
+          fallback="The change was not saved."
+          onRetry={() => void toggleUser(user, enabled)}
         />
-      )}
-      {setAll.isError && (
-        <MutationAlert
-          className="mb-4"
-          error={setAll.error}
-          fallback="Couldn’t update everyone at once. Try again."
-        />
-      )}
+      ))}
+      {!confirmEnableOpen && !confirmDisableOpen && setAllAlert}
 
       <Dialog
         open={removing !== null}
@@ -583,7 +613,7 @@ export function UsersPage() {
                 removeUser.mutate(target.id, {
                   onSuccess: (result) => {
                     toast.success(
-                      `${personName(target)} removed. ${result.picks_deleted} picks and ${result.runs_deleted} runs deleted.`,
+                      `${personName(target)} removed. ${plural(result.picks_deleted, "pick")} and ${plural(result.runs_deleted, "run")} deleted.`,
                     );
                     setRemoving(null);
                   },
@@ -599,14 +629,14 @@ export function UsersPage() {
       <Dialog open={confirmEnableOpen} onOpenChange={setConfirmEnableOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Turn on all {userCount} users?</DialogTitle>
-            {/* "each user gets a row" was an over-claim: an account with a Plex restriction
-                profile is skipped (Plex refuses the privacy filter for it), and a person still
-                needs to be in some row's audience. */}
+            <DialogTitle>Turn on every user?</DialogTitle>
+            {/* Don't promise everyone a row: an account with a Plex restriction profile is skipped (Plex
+                refuses the privacy filter for it), and a person still needs to be in a row's audience. */}
             <DialogDescription>
               Turns on every user. Accounts with a Plex restriction profile are skipped. Rows build at the next run.
             </DialogDescription>
           </DialogHeader>
+          {setAllAlert}
           <DialogFooter>
             <Button variant="ghost" onClick={() => setConfirmEnableOpen(false)}>
               Cancel
@@ -636,6 +666,7 @@ export function UsersPage() {
               Removes every Shortlist row from Plex now and updates share filters to match. Your original sharing settings stay saved for uninstall. Turning a person back on rebuilds their row.
             </DialogDescription>
           </DialogHeader>
+          {setAllAlert}
           <DialogFooter>
             <Button
               variant="ghost"
@@ -719,13 +750,9 @@ export function UsersPage() {
                 ) : (
                   <Button size="sm" variant="outline" onClick={() => setSelecting(true)} title="Pick people to pause or resume together">Select people</Button>
                 )}
-                <p role="status">Showing {visibleUsers.length} of {list.length} people</p>
+                <p role="status">Showing {visibleUsers.length} of {plural(list.length, "person", "people")}</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {/* Always here, and deliberately not behind the owner note — that note is dismissible,
-                    and dismissing "you see everyone's rows" is how people say "yes, I know" rather than
-                    "I never want the tool again". Before this, hiding the note hid the only way back to
-                    it short of remembering the URL. */}
                 {/* Beside the people it is about, not in a Settings section: "is everyone's row actually
                     hidden from everyone else" is a question the owner asks while looking at this list. */}
                 <Button size="sm" variant="ghost" asChild>
@@ -734,6 +761,8 @@ export function UsersPage() {
                     Privacy
                   </Link>
                 </Button>
+                {/* Always here, not only on the owner note: that note is dismissible, and dismissing "you see
+                    everyone's rows" must not hide the only way back to this tool. */}
                 {hasOwner && (
                   <Button size="sm" variant="ghost" asChild>
                     <Link to="/watching-account?setup=1">
@@ -768,7 +797,7 @@ export function UsersPage() {
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                               <span>{USER_TYPE_LABEL[user.user_type] ?? user.user_type}</span>
                               {user.display_name && user.display_name !== user.username && <span className="break-all" title="Plex username">{user.username}</span>}
-                              <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1"><span className="whitespace-nowrap tabular-nums">{user.history_depth} titles watched</span><ColdStartBadge user={user} /></span>
+                              <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1"><span className="whitespace-nowrap tabular-nums">{plural(user.history_depth, "title")} watched</span><ColdStartBadge user={user} /></span>
                             </div>
                             {(!user.manage_sharing || user.departed) && <div className="flex flex-wrap gap-1.5"><SharingUntouchedBadge user={user} /><DepartedBadge user={user} /></div>}
                             <div className="text-xs text-muted-foreground"><RequestsCell user={user} sources={requestSources} /></div>
@@ -782,16 +811,16 @@ export function UsersPage() {
                       <TableCell className="whitespace-nowrap text-sm" title={user.last_run_at ? formatDate(user.last_run_at) : undefined}><CellLabel>Last run</CellLabel>{builtAt(user.last_run_at)}</TableCell>
                       <TableCell className="col-span-2 flex items-center justify-end gap-2 whitespace-nowrap lg:table-cell lg:pr-4 lg:text-right">
                         <GatedSwitch
-                          checked={user.enabled && !user.restriction_profile}
+                          checked={user.enabled && !profileBlocksRows(user)}
                           reason={
-                            user.restriction_profile
+                            profileBlocksRows(user)
                               ? `Plex's ${profileName(user)} restriction profile blocks Shortlist from hiding rows here. Clear it in Plex (Settings → Users & Sharing).`
                               : undefined
                           }
                           onCheckedChange={(enabled) =>
-                            toggleUser(user, enabled)
+                            void toggleUser(user, enabled)
                           }
-                          aria-label={`Shortlist row for ${user.username}`}
+                          aria-label={`Shortlist row for ${personName(user)}`}
                         />
                         {/* Only for someone Plex no longer lists. On an active account this would
                             read as "delete this user" — dropping their history while the nightly
