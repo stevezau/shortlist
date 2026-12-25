@@ -11,6 +11,7 @@ import base64
 import hashlib
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
@@ -23,7 +24,7 @@ from sqlalchemy import select
 from shortlist.server.assistant.changes import ChangeError
 from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
 from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
-from shortlist.server.assistant_auth.models import AssistantOAuthCode
+from shortlist.server.assistant_auth.models import AssistantLocalCredential, AssistantOAuthCode
 from shortlist.server.assistant_auth.policy import basic_role_capabilities, owner_managed_capabilities
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
@@ -535,6 +536,30 @@ def test_owner_grant_lifecycle_changes_live_access_and_removes_revoked_record(
         assert client.delete(f"/assistant/grants/{grant_id}").status_code == 204
         assert client.get("/assistant/grants").json() == []
         assert _mcp_initialize(client, credential).status_code == 401
+
+
+def test_a_local_credential_never_claims_to_outlive_its_connection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with _owner_client(tmp_path, monkeypatch) as (client, app):
+        repository = app.state.assistant_auth.repository
+        connection_ends = datetime.now(UTC) + timedelta(days=3)
+        grant = repository.create_grant(
+            owner_account_id=42,
+            client_id="http-matrix",
+            name="Ends soon",
+            preset=GrantPreset.INSPECT,
+            constraints=GrantConstraints(),
+            expires_at=connection_ends,
+        )
+
+        issued = client.post(f"/assistant/grants/{grant.grant_id}/credentials", json={"expires_in_days": 90})
+
+        assert issued.status_code == 201
+        assert datetime.fromisoformat(issued.json()["expires_at"]) == connection_ends
+        with app.state.sessions() as session:
+            stored = session.scalars(select(AssistantLocalCredential)).one()
+            assert stored.expires_at.replace(tzinfo=UTC) == connection_ends
 
 
 @pytest.mark.parametrize("token_hint", ["access_token", "refresh_token"])

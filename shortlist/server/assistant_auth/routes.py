@@ -421,6 +421,8 @@ def create_owner_grant_router(repository: AssistantAuthRepository | None = None)
         if grant is None or grant.owner_account_id != owner.account_id:
             raise HTTPException(status_code=404, detail="assistant grant not found")
         expires_at = datetime.now(UTC) + timedelta(days=body.expires_in_days)
+        if grant.expires_at is not None:  # the credential stops working when its connection does
+            expires_at = min(expires_at, grant.expires_at)
         credential = current_repository.issue_local_credential(grant_id, expires_at=expires_at).take()
         return {"credential": credential, "expires_at": expires_at.isoformat()}
 
