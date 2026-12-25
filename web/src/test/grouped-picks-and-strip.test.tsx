@@ -27,6 +27,22 @@ describe("GroupedPicks provenance line", () => {
   });
 });
 
+describe("GroupedPicks for a pick nothing suggested", () => {
+  it.each([
+    ["requests", "They asked for this", "they asked for it"],
+    ["watchlist", "On their watchlist", "it's on their watchlist"],
+  ])("says why a %s pick is there once", (source, reason, repeated) => {
+    const pick = { rank: 1, title: "Harbour Lights", rating_key: "1", sources: [source], affinity: null } as unknown as Pick;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <GroupedPicks picks={[pick]} collapseAfter={10} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    expect(screen.queryByText(repeated)).toBeNull();
+  });
+});
+
 describe("StatusRow", () => {
   it("stacks one cell per row on a phone and goes two across from sm", () => {
     render(
