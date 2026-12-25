@@ -4,12 +4,19 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import { StepFirstRun } from "@/pages/setup/step-first-run";
+import type * as ApiModule from "@/lib/api";
 import type { SSEHandlers } from "@/lib/sse";
-const state = vi.hoisted(() => ({ header: vi.fn(), run: undefined as unknown, start: vi.fn(), handlers: {} as SSEHandlers, refetch: vi.fn() }));
-vi.mock("@/lib/api", () => ({ apiUrl: (path: string) => path, api: { startRun: () => state.start() }, apiErrorMessage: (_e: unknown, fallback: string) => fallback }));
+const state = vi.hoisted(() => ({ header: vi.fn(), run: undefined as unknown, start: vi.fn(), handlers: {} as SSEHandlers, refetch: vi.fn(), useRun: vi.fn() }));
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
+  api: { startRun: () => state.start() },
+}));
 vi.mock("@/lib/queries", () => ({
   useUsers: () => ({ data: [{ id: 1, slug: "sam", username: "sam", display_name: "Sam", enabled: true }] }),
-  useRun: () => ({ data: state.run, refetch: state.refetch }),
+  useRun: (id: number, enabled: boolean) => {
+    state.useRun(id, enabled);
+    return { data: state.run, refetch: state.refetch };
+  },
 }));
 vi.mock("@/lib/sse", () => ({ useSSE: (handlers: SSEHandlers) => { state.handlers = handlers; } }));
 function Location() {
@@ -20,10 +27,11 @@ function mount(id?: number) {
   render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><StepFirstRun data={{ first_run_id: id }} update={update} next={vi.fn()} complete={vi.fn()} setHeader={state.header} /></MemoryRouter></QueryClientProvider>);
   return update;
 }
-beforeEach(() => { state.header.mockReset(); state.run = undefined; state.start.mockReset(); state.refetch.mockReset(); });
+beforeEach(() => { state.header.mockReset(); state.run = undefined; state.start.mockReset(); state.refetch.mockReset(); state.useRun.mockReset(); });
 it("resumes the recorded run after reload and preserves each person's skipped result", () => {
   state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "skipped", picks: [], reason: "No row was due" }] };
   mount(42);
+  expect(state.useRun).toHaveBeenLastCalledWith(42, true);
   expect(screen.queryByRole("button", { name: "Build my rows" })).not.toBeInTheDocument();
   expect(screen.getByText(/skipped: no row was due/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Go to dashboard" })).toBeInTheDocument();
@@ -33,12 +41,36 @@ it("resumes the recorded run after reload and preserves each person's skipped re
 it("ignores completion events belonging to another run", () => {
   mount(42);
   act(() => state.handlers.onRunFinished?.({ run_id: 99, status: "ok" }));
-  expect(screen.queryByText("Your rows are on Plex")).not.toBeInTheDocument();
+  // The finished title goes to the wizard's header, never into this step's own text.
+  expect(state.header.mock.calls.every(([header]) => header === null)).toBe(true);
   expect(state.refetch).not.toHaveBeenCalled();
+});
+it("reads the run again and replaces the header when its own run finishes", () => {
+  mount(42);
+  act(() => state.handlers.onRunFinished?.({ run_id: 42, status: "ok" }));
+  expect(state.refetch).toHaveBeenCalledTimes(1);
+  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ title: "First run complete" }));
+});
+it("shows why a failed run failed and still lets setup finish", () => {
+  state.run = { id: 42, status: "error", error: "Plex refused the write", users: [] };
+  mount(42);
+  expect(screen.getByText("Plex refused the write")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Finish setup anyway" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Add more rows" })).not.toBeInTheDocument();
+  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ title: "The run needs attention" }));
+});
+it("says a stopped run kept what it built, and still offers the dashboard", () => {
+  state.run = { id: 42, status: "aborted", users: [] };
+  mount(42);
+  expect(screen.getByRole("button", { name: "Go to dashboard" })).toBeInTheDocument();
+  expect(state.header).toHaveBeenLastCalledWith(
+    expect.objectContaining({ title: "Stopped. Rows built before you stopped are live." }),
+  );
 });
 it("records the run identity immediately after start so reload cannot offer a duplicate build", async () => {
   state.start.mockResolvedValue({ run_id: 43 });
   const update = mount();
+  expect(state.useRun).toHaveBeenLastCalledWith(0, false);
   await userEvent.click(screen.getByRole("button", { name: "Build my rows" }));
   await waitFor(() => expect(update).toHaveBeenCalledWith({ first_run_id: 43 }));
 });
