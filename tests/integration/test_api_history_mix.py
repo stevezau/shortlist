@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
 
-from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
+from shortlist.engine.context import EngineContext
+from shortlist.engine.models import EngineConfig, MediaType, RowSpec, UserProfile, UserType, WatchedItem
+from shortlist.engine.rows import RowPolicy
+from shortlist.server.db.models import Collection, User
+from shortlist.server.services.history_mix import row_history_mix
 
 pytestmark = pytest.mark.integration
 
@@ -156,35 +162,82 @@ class TestHistoryMixEndpoint:
         assert client.get("/api/users/1/history-mix", params={"collection_id": 1}).status_code in (401, 403)
 
     def test_it_matches_what_a_run_searches(self, client: TestClient, history):
-        from shortlist.engine.history import derive_seeds, ratings_policy
-        from shortlist.engine.taste import history_mix
+        """The endpoint and the run's `RowPolicy`, given the same row, person, settings and date.
 
+        `history` supplies the blocked title; a low rating, a rotating seed window and a look-back limit are
+        added so each input the two callers pass is one that changes the answer.
+        """
+        service = client.app.state.run_service
+        items = service.profile_with_history(None, 0).history
+        items[1] = replace(items[1], user_rating=2.0)  # "Recent 1", at the dislike threshold
+        items += [_watch(f"Mid {n}", 100 + n, 500 + n) for n in range(20)]
         self._web(client)
-        client.put("/api/settings", json={"values": {"recommendations.favourite_count": 2}})
-        client.put("/api/settings", json={"values": {"recommendations.older_count": 4}})
-        client.put("/api/settings", json={"values": {"recommendations.recent_count": 5}})
+        values = {
+            "recommendations.favourite_count": 2,
+            "recommendations.older_count": 4,
+            "recommendations.recent_count": 5,
+            "recommendations.older_lookback_years": 1,
+        }
+        assert client.put("/api/settings", json={"values": values}).status_code == 200
         uid, cid = self._ids(client)
-        body = client.get(f"/api/users/{uid}/history-mix", params={"collection_id": cid}).json()
-        profile = client.app.state.run_service.profile_with_history(None, uid)
-        ratings = ratings_policy(profile.history, None)
-        max_seeds = client.get("/api/settings").json()["recommendations.max_seeds"]
-        searched = derive_seeds(
-            profile.history, lambda w: w.tmdb_id, max_seeds=max_seeds, blocked=profile.blocked_seeds
-        )[:5]
-        mix = history_mix(
-            profile.history,
-            blocked=profile.blocked_seeds,
-            ratings=ratings,
-            resolve=lambda w: w.tmdb_id,
-            favourites=2,
-            older=4,
-            now=NOW,
-            searched=frozenset((s.tmdb_id, s.media_type) for s in searched),
+        row = next(r for r in client.get("/api/collections").json() if r["id"] == cid)
+        patched = client.patch(f"/api/collections/{cid}", json={"name": row["name"], "seed_window": 3})
+        assert patched.status_code == 200, patched.text
+        settings = client.get("/api/settings").json()
+
+        with client.app.state.sessions() as session:
+            body = row_history_mix(
+                session,
+                client.app.state.secrets,
+                profile_for=service.profile_with_history,
+                user_id=uid,
+                collection_id=cid,
+                now=NOW,
+            )
+            slug = session.get(Collection, cid).slug
+            user_slug = session.get(User, uid).slug
+
+        config = EngineConfig(
+            candidate_sources=settings["candidates.sources"],
+            max_seeds=settings["recommendations.max_seeds"],
+            recent_count=5,
+            favourite_count=2,
+            older_count=4,
+            older_lookback_years=1,
+            dislike_threshold=settings["recommendations.dislike_threshold"],
         )
+        ctx = EngineContext(
+            config=config,
+            plex=MagicMock(),
+            plextv=MagicMock(),
+            tmdb=MagicMock(),
+            history_source=MagicMock(),
+            curator=MagicMock(),
+            snapshots=MagicMock(),
+            run_at=NOW,
+            run_day=NOW.toordinal(),
+        )
+        person = service.profile_with_history(None, uid)
+        person.slug = user_slug
+        spec = RowSpec(slug=slug, name_template=row["name"], size=row["size"], media=row["media"], seed_window=3)
+        policy = RowPolicy(
+            ctx=ctx,
+            user=person,
+            cfg=config,
+            specs=[spec],
+            library_index={},
+            report=MagicMock(),
+            resolve=lambda item: item.tmdb_id,
+        )
+        searched = policy.seeds_for(spec)[: policy.effective_recent_count(spec)]
+        mix = policy.taste_for(spec)
+
         assert [t["tmdb_id"] for t in body["recent"]] == [s.tmdb_id for s in searched]
         assert [t["tmdb_id"] for t in body["favourites"]] == [s.tmdb_id for s in mix.favourite_seeds[:2]]
         assert [t["tmdb_id"] for t in body["older"]] == [s.tmdb_id for s in mix.older_seeds[:4]]
-        assert not {t["tmdb_id"] for t in body["older"]} & {s.tmdb_id for s in searched}
+        older = [t["title"] for t in body["older"]]
+        assert len(older) == 4 and not [title for title in older if title.startswith("Old ")], older
+        assert 101 not in [t["tmdb_id"] for t in body["recent"]], "a title rated low still seeds"
 
     def _no_widening(self, client: TestClient, **row) -> dict:
         client.put("/api/settings", json={"values": {"recommendations.favourite_count": 2}})

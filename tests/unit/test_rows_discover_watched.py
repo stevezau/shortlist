@@ -84,6 +84,8 @@ class TestOwner:
         assert policy.watched_movies == set()
         assert policy.watched_shows == {}
         assert policy.played_earlier == set()
+        assert policy.user.history == []
+        assert policy.seeds_for(RowSpec(slug="picked", name_template="Picked", size=5)) == []
 
     def test_the_trace_counts_what_was_checked_answered_matched_and_watched(self):
         policy = _finished(UserType.OWNER)

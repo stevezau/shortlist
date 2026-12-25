@@ -1,6 +1,7 @@
 import pytest
 
 from shortlist.engine.models import (
+    _KEEP_FRACTION,
     MAX_ROW_SIZE,
     ArrTarget,
     EngineConfig,
@@ -11,7 +12,6 @@ from shortlist.engine.models import (
     UserType,
     slugify,
 )
-from shortlist.engine.rows import _KEEP_FRACTION
 
 
 class TestSlugify:

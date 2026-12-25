@@ -166,11 +166,11 @@ class TestApplyExclusions:
         ids=st.lists(st.integers(0, 20), unique=True),
         excluded_ids=st.sets(st.integers(0, 20)),
     )
-    def test_kept_is_an_ordered_subsequence_that_accounts_for_every_candidate(self, ids, excluded_ids):
-        candidates = [_candidate(i) for i in ids]
-        result = apply_exclusions(candidates, {(MediaType.MOVIE, i) for i in excluded_ids})
+    def test_exactly_the_excluded_titles_are_dropped_unless_that_would_empty_the_list(self, ids, excluded_ids):
+        result = apply_exclusions([_candidate(i) for i in ids], {(MediaType.MOVIE, i) for i in excluded_ids})
 
-        kept_ids = [c.tmdb_id for c in result.kept]
-        assert kept_ids == [i for i in ids if i in set(kept_ids)]
-        if not result.skipped:
-            assert len(result.kept) + result.dropped == len(candidates)
+        wanted = [i for i in ids if i not in excluded_ids]
+        everything_excluded = bool(ids) and not wanted
+        assert result.skipped is everything_excluded
+        assert [c.tmdb_id for c in result.kept] == (ids if everything_excluded else wanted)
+        assert result.dropped == (0 if everything_excluded else len(ids) - len(wanted))

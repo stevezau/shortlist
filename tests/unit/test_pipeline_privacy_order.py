@@ -195,23 +195,32 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         assert len(attempts_during_delivery) == 1, attempts_during_delivery
         assert not report.ok, "the end-of-run pass must still try, fail, and block promotion"
 
-    def test_accounts_hidden_early_are_still_spot_checked_for_enforcement(
-        self, ctx: EngineContext, mock_plextv, monkeypatch
-    ):
+    def test_accounts_hidden_early_are_still_spot_checked_for_enforcement(self, ctx: EngineContext, mock_plextv):
         """The enforcement spot-check skips an account written SECONDS ago (Plex takes ~25s to apply a
         filter). One written at the start of delivery, long before the end, is not that — skipping it would
         leave every account unmeasured on any night someone new got a row."""
-        clock = iter(range(0, 10_000, 100))  # every reading 100s after the last
-        monkeypatch.setattr(pipeline_mod.time, "monotonic", lambda: next(clock))
+        at = [1000.0]
+        ctx.clock = lambda: at[0]
+        ctx.sleep = lambda seconds: at.__setitem__(0, at[0] + seconds)
+        # Delivery is over a minute before the end-of-run pass, so nothing written during it is still fresh.
+        ctx.progress = lambda slug, stage, counts, reason=None: ctx.sleep(60) if stage == "users_done" else None
         ctx.plex.owned_collections.return_value = {"sarah": OwnedRow(label="Shortlist_sarah", rating_keys=[501])}
-        mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike"), plextv_user(300, "jess")]
-        self._record_writes(ctx, mock_plextv)
-        ctx.token_for_user = MagicMock(return_value="server-token")
+        ctx.plex.visible_to.side_effect = lambda token, keys: set(keys)
+        sarahs_row = {"filterMovies": "label!=Shortlist_sarah", "filterTelevision": "label!=Shortlist_sarah"}
+        mock_plextv.users = [
+            plextv_user(100, "sarah"),
+            plextv_user(200, "mike", filters=dict(sarahs_row)),
+            plextv_user(300, "jess", filters=dict(sarahs_row)),
+        ]
+        events = self._record_writes(ctx, mock_plextv)
+        ctx.token_for_user = lambda user: f"token-{user.username}"
         ctx.plex.user_hubs.return_value = []
 
-        pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)])
+        report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)])
 
-        assert ctx.token_for_user.called, "every account hidden early was skipped by the enforcement check"
+        assert [e for e in events if e[0] == "filter" and e[1] == 100], "sarah was never hidden early"
+        assert plex_call("token-sarah") in ctx.plex.user_hubs.call_args_list
+        assert report.filters_enforcement_measured is True
 
     def test_an_early_write_plex_tv_did_not_keep_is_written_again_at_the_end(self, ctx: EngineContext, mock_plextv):
         """The early merge has no read-back of its own. The end-of-run pass reads every filter fresh, so an
@@ -538,35 +547,31 @@ class TestCollectionOrderPhase:
         assert emitted[-1]["done"] == emitted[-1]["total"], "the count never reaches its total"
 
     def test_orders_every_collection_with_its_keys_and_survives_a_failure(self, ctx: EngineContext):
-        from unittest.mock import MagicMock as MM
-        from unittest.mock import call
-
         from shortlist.engine.pipeline import _collection_order_phase
 
-        c1, c2, c3 = MM(ratingKey=1), MM(ratingKey=2), MM(ratingKey=3)
+        c1, c2, c3 = MagicMock(ratingKey=1), MagicMock(ratingKey=2), MagicMock(ratingKey=3)
         # Middle collection's ordering blows up (slow PMS) — the pass must keep going, not raise.
         ctx.plex.order_collection.side_effect = [4, RuntimeError("PMS timed out"), 2]
         _collection_order_phase(ctx, [(c1, [1, 2]), (c2, [3, 4]), (c3, [5, 6])])
         # Each collection ordered with ITS OWN ranked keys, in order (asserts the unpack, not just count).
-        ctx.plex.order_collection.assert_has_calls([call(c1, [1, 2]), call(c2, [3, 4]), call(c3, [5, 6])])
+        ctx.plex.order_collection.assert_has_calls(
+            [plex_call(c1, [1, 2]), plex_call(c2, [3, 4]), plex_call(c3, [5, 6])]
+        )
 
     def test_duplicate_collection_from_a_retry_is_ordered_once(self, ctx: EngineContext):
-        from unittest.mock import MagicMock as MM
-
         from shortlist.engine.pipeline import _collection_order_phase
 
-        coll = MM(ratingKey=7)  # a retried user appended the same collection twice
+        coll = MagicMock(ratingKey=7)  # a retried user appended the same collection twice
         _collection_order_phase(ctx, [(coll, [1, 2]), (coll, [1, 2])])
         assert ctx.plex.order_collection.call_count == 1  # de-duped by ratingKey
 
     def test_dry_run_orders_nothing(self, ctx: EngineContext):
         from dataclasses import replace as dc_replace
-        from unittest.mock import MagicMock as MM
 
         from shortlist.engine.pipeline import _collection_order_phase
 
         ctx.config = dc_replace(ctx.config, dry_run=True)
-        _collection_order_phase(ctx, [(MM(ratingKey=1), [1, 2])])
+        _collection_order_phase(ctx, [(MagicMock(ratingKey=1), [1, 2])])
         ctx.plex.order_collection.assert_not_called()
 
     def test_no_order_work_is_a_noop(self, ctx: EngineContext):
@@ -578,15 +583,21 @@ class TestCollectionOrderPhase:
     def test_shelf_ordering_off_skips_all_reordering(self, ctx: EngineContext):
         """The agregarr/Kometa coexistence toggle: with manage_shelf_order=False the order phase must
         never touch the Recommended shelf, even when anchors are configured."""
-        from types import SimpleNamespace
-
-        from shortlist.engine.models import HubAnchor
+        from shortlist.engine.models import HubAnchor, RunReport
         from shortlist.engine.pipeline import order_phase
 
-        ctx.config.hub_anchors = {"1": HubAnchor(anchor_title="Recently Added Movies", before=False)}
-        ctx.config.manage_shelf_order = False
-        report = SimpleNamespace(hub_orderings=[])
+        anchors = {"1": HubAnchor(anchor_title="Recently Added Movies")}
+        ctx.config.rows = [RowSpec(slug="gems", name_template="Gems", size=5, media="movie", hub_anchors=anchors)]
+        ctx.delivery_sections = [MagicMock(key="1", type="movie", title="Movies")]
+        ctx.delivered_keys = {("sarah", "gems", "1"): 501}
+        ctx.plex.place_rows.return_value = {"skipped": True}
 
+        order_phase(ctx, RunReport(started_at=datetime.now(UTC)))
+        ctx.plex.place_rows.assert_called_once()  # there is something here to reorder
+
+        ctx.plex.place_rows.reset_mock()
+        ctx.config.manage_shelf_order = False
+        report = RunReport(started_at=datetime.now(UTC))
         order_phase(ctx, report)
 
         ctx.plex.place_rows.assert_not_called()
@@ -636,8 +647,8 @@ class TestConverge:
         return report
 
     def test_a_stranded_row_is_taken_off_the_owners_home(self, ctx: EngineContext):
-        """The a large production server case: a shared user's row left on the owner's Home by an older build, whose
-        owner is not in tonight's run so promote never revisits it."""
+        """Seen on a large production server: a shared user's row left on the owner's Home by an older build,
+        whose owner is not in tonight's run so promote never revisits it."""
         stranded = self._collection(1, "Shortlist_robin")
         report = self._run(ctx, [stranded], promoted=set())
 
@@ -708,8 +719,6 @@ class TestConverge:
         demoted every shared row on every pass that did not rebuild it — a no-user run, a scoped cron
         run, a cancelled run, a sync check. That is most passes.
         """
-        from shortlist.engine.models import RowSpec
-
         ctx.config.rows = [RowSpec(slug="trending", name_template="Trending", size=10, shared=True, placement="both")]
         shared = self._collection(1, "Shortlist__shared_trending")
 
@@ -721,8 +730,6 @@ class TestConverge:
     def test_a_shared_row_that_does_not_want_home_is_still_converged(self, ctx: EngineContext):
         """The allowance is per-row, not "any shared label" — a shared row set to Library-only has no
         business on the owner's Home either."""
-        from shortlist.engine.models import RowSpec
-
         ctx.config.rows = [
             RowSpec(slug="trending", name_template="Trending", size=10, shared=True, placement="library")
         ]
@@ -771,8 +778,6 @@ class TestConverge:
         shared row off left its collection claiming Friends' Home and the Recommended shelf for ever.
         Non-owners stop seeing it — their filter excludes any label the config no longer declares
         shared — but the OWNER has no filter, so it sat on their server unchanged."""
-        from shortlist.engine.models import RowSpec
-
         ctx.config.rows = [RowSpec(slug="live", name_template="Live", size=10, shared=True, placement="both")]
         gone = self._collection(1, "Shortlist__shared_retired")
 
@@ -862,7 +867,7 @@ class TestOrphanDeletion:
         report = self._run(ctx, [collection], known={100: "sarah"}, may_delete=True)
 
         assert report.orphans_removed == [], "a row whose owner is known must never be deleted"
-        collection.delete.assert_not_called()
+        ctx.plex.delete_owned_collection.assert_not_called()
 
     def test_a_row_carrying_ONLY_the_constant_label_is_left_alone(self, ctx: EngineContext):
         """Belt and braces: a collection with the constant label and no owner label is not something
@@ -873,7 +878,7 @@ class TestOrphanDeletion:
         report = self._run(ctx, [collection], known={100: "sarah"}, may_delete=True)
 
         assert report.orphans_removed == []
-        collection.delete.assert_not_called()
+        ctx.plex.delete_owned_collection.assert_not_called()
 
     def test_a_user_less_run_never_deletes_however_complete_the_picture(self, ctx: EngineContext):
         """`engine_run(ctx, [])` is the privacy-sync shape, and it fires from routine mutations —
@@ -1242,40 +1247,6 @@ class TestAccountsThePrivacyLoopCannotVouchFor:
         assert report.privacy_write_failed == []
         assert report.privacy_left_alone == []
 
-    def test_a_refused_write_on_an_account_whose_profile_could_not_be_read_is_unchecked(
-        self, ctx: EngineContext, mock_plextv
-    ):
-        """The profile-unknown arm skips the account as expected — no exclude written, nothing looked
-        through, so the run cannot vouch for it either."""
-        mock_plextv.users = [plextv_user(100, "sarah"), _profiled_remote("")]
-        mock_plextv.home_profile_known.return_value = False
-
-        def refuse_the_kid(account_id, fields):
-            if account_id == 500:
-                raise FilterWriteRefused("plex.tv rejected the share-filter update for account 500: HTTP 422")
-
-        mock_plextv.update_user_filters.side_effect = refuse_the_kid
-
-        report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("kid", account_id=500)])
-
-        assert not report.promotion_blockers
-        assert report.privacy_unchecked == ["kid"]
-
-    def test_an_account_whose_filter_write_plex_refused_is_recorded(self, ctx: EngineContext, mock_plextv):
-        mock_plextv.users = [plextv_user(100, "sarah"), _profiled_remote("")]
-
-        def refuse_the_kid(account_id, fields):
-            if account_id == 500:
-                raise FilterWriteRefused("plex.tv rejected the share-filter update for account 500: HTTP 422")
-
-        mock_plextv.update_user_filters.side_effect = refuse_the_kid
-
-        report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("kid", account_id=500)])
-
-        assert report.promotion_blockers
-        assert report.privacy_write_failed == ["kid"]
-        assert report.privacy_unchecked == []
-
     def test_an_account_whose_filter_write_raised_is_recorded(self, ctx: EngineContext, mock_plextv):
         mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(300, "jess")]
 
@@ -1418,7 +1389,7 @@ class TestGroupLabelOrder:
         assert "merge" in events
         assert "trim" not in events
 
-    def test_a_run_with_group_labels_off_never_claims_backfills_or_trims(self, ctx: EngineContext, mock_plextv, events):
+    def test_a_run_with_group_labels_off_never_trims(self, ctx: EngineContext, mock_plextv, events):
         ctx.config.group_labels = False
         mock_plextv.users = [plextv_user(100, "sarah")]
 

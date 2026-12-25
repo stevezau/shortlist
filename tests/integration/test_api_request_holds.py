@@ -17,7 +17,8 @@ CONCERT, CONCERT_FILM = 6029, 156205
 REALITY, TALK, ANIMATION, ANIME = 10764, 10767, 16, 210024
 A24, NETFLIX_STUDIO = 41077, 171251
 
-# What TMDB says about these real titles (read 2026-10-09).
+# The genre and tag ids are TMDB's (read 2026-10-09). The tmdb ids, title 3 and the studio lists are made up:
+# the tests check matching, not TMDB's response shape.
 _GENRES = {1: [DOCUMENTARY, MUSIC], 2: [MUSIC, DRAMA, ROMANCE], 3: [DRAMA], 4: [DOCUMENTARY, MUSIC]}
 _TAGS = {1: {CONCERT: "concert", CONCERT_FILM: "concert film"}, 2: {CONCERT: "concert"}, 3: {}, 4: {}}
 _TITLES = {1: "BTS: Permission to Dance on Stage", 2: "A Star Is Born", 3: "A drama", 4: "Amy"}
@@ -258,8 +259,13 @@ class TestHoldPreview:
 
     def test_a_long_inbox_reports_how_many_titles_it_did_not_read(self, inbox: TestClient, monkeypatch):
         monkeypatch.setattr("shortlist.server.api.requests.HOLD_PREVIEW_LIMIT", 2)
-        result = _preview(inbox, monkeypatch, tags=[CONCERT_FILM])
+        with inbox.app.state.sessions() as session:
+            # The last row added is now the most wanted, so only an ordered read reaches it.
+            session.query(RequestCandidate).filter_by(tmdb_id=4, media_type="movie").update({"demand": 99})
+            session.commit()
+        result = _preview(inbox, monkeypatch, genres=[DOCUMENTARY])
         assert (result["checked"], result["waiting"]) == (2, 4)
+        assert [h["tmdb_id"] for h in result["held"]] == [4, 1]
 
     def test_an_unknown_media_type_is_refused(self, inbox: TestClient):
         response = inbox.post("/api/requests/hold-preview", json={"media_type": "episode", "genres": [DOCUMENTARY]})

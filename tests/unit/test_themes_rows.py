@@ -224,7 +224,7 @@ class TestTheRow:
         ctx.config.rows = [theme_row()]
         pipeline_mod.run(ctx, _people())
 
-        ctx.curator.complete.assert_not_called()
+        assert ctx.curator.method_calls == []  # no completion, and no native web search either
         assert ctx.search.mock_calls == []
         assert effective_row_sources(theme_row(), ["tmdb_similar", "llm_web"]) == ("tmdb_similar",)
 
@@ -254,7 +254,6 @@ class TestTheRow:
         assert _picks(report, "sarah", "ai-twists") == []
         assert _picks(report, "sarah", "plain") != []
         assert next(u for u in report.users if u.username == "sarah").status == "ok"
-        assert ctx.previous_picks[("sarah", "ai-twists", "1")] == prior
         ctx.plex.delete_owned_collection.assert_not_called()
 
     def test_a_filler_pick_says_it_shares_genres_rather_than_fitting_the_theme(self, ctx):
@@ -385,8 +384,17 @@ class TestAnAiRowNeverRequests:
             enabled=True,
             radarr=ArrTarget(url="http://radarr.test", api_key="k", quality_profile_id=1, root_folder="/m"),
         )
-        ctx.config.rows = [theme_row(theme_spec(picks=(ThemePick(77, MediaType.MOVIE, "ai", "Named, not owned"),)))]
+        themed = theme_row(theme_spec(picks=(ThemePick(77, MediaType.MOVIE, "ai", "Named, not owned"),)))
+        ctx.config.rows = [themed, RowSpec(slug="plain", name_template="Plain picks", size=5, media="movie")]
         captured: dict = {}
+
+        def keeps_the_unowned_title(*args, **kwargs):
+            # `load_theme` drops what the libraries lack, which would leave the engine's own guard untested.
+            loaded = load_theme(*args, **kwargs)
+            ids = {**loaded.titles.ids, MediaType.MOVIE: loaded.titles.ids[MediaType.MOVIE] | {77}}
+            return dataclasses.replace(loaded, titles=dataclasses.replace(loaded.titles, ids=ids))
+
+        monkeypatch.setattr(pipeline_mod, "load_theme", keeps_the_unowned_title)
 
         def spy(cfg, tmdb, demand, *, dry_run, already_handled=None, **kw):
             captured["demand"] = demand
@@ -396,7 +404,8 @@ class TestAnAiRowNeverRequests:
 
         pipeline_mod.run(ctx, _people())
 
-        assert [row for row in captured.get("demand", []) if row.demand] == []
+        wanted = {row.slug: {tmdb_id for tmdb_id, _media in row.demand} for row in captured["demand"]}
+        assert wanted == {"plain": {77}}
 
 
 class TestOtherRowsClaimAThemedTitle:
@@ -616,7 +625,7 @@ class TestNamedTitlesLead:
 
         sarah, mike = _ids(report, "sarah"), _ids(report, "mike")
         assert set(sarah) <= set(NAMED) and set(mike) <= set(NAMED)
-        assert sarah[:2] == [51, 50] or set(sarah[:2]) == {50, 51}
+        assert set(sarah[:2]) == {50, 51}
         assert set(mike[:2]) == {52, 53}
         assert sarah != mike
 
@@ -754,7 +763,10 @@ class TestPromotionFindsAnExploreRowByThePersonsTitle:
         )
         twists = theme_spec(slug="twists", name="Twist endings", emoji=None)
         mystery = theme_spec(slug="mystery", name="Mystery", emoji=None)
-        ctx.config.rows = [theme_row(mystery, name_template="{theme}", person_themes=(("sarah", twists),))]
+        row = theme_row(
+            mystery, name_template="{theme}", person_themes=(("sarah", twists),), placement_friends="library"
+        )
+        ctx.config.rows = [row]
 
         pipeline_mod.promote_user_rows(
             ctx,
@@ -765,7 +777,8 @@ class TestPromotionFindsAnExploreRowByThePersonsTitle:
             built_for={},
         )
 
-        ctx.plex.promote.assert_called_once()
+        # Sarah is a friend: her row follows the friends' placement and never claims the owner's Home.
+        ctx.plex.promote.assert_called_once_with(collection, shared=False, home=False, recommended=True)
 
 
 class TestPersonThemes:

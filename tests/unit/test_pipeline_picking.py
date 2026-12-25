@@ -721,7 +721,8 @@ class TestRefreshNightVariety:
                 seed_tmdb_id=900 if t < 30 else 901,
                 seed_title="Heavy" if t < 30 else "Light",
             )
-            for i, t in enumerate([10, 11, 12, 30, 31, 32])
+            # The pool's weakest titles: a full rebuild delivers none of the first four.
+            for i, t in enumerate([29, 28, 27, 33, 26, 25])
         ]
         ctx.previous_picks = {("sarah", "picked", "1"): prior}
         mock_plextv.users = [plextv_user(100, "sarah")]
@@ -729,7 +730,7 @@ class TestRefreshNightVariety:
         report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
 
         ids = {p["tmdb_id"] for p in self._movies(report)}
-        assert {10, 11, 12, 30} <= ids, f"the strongest two-thirds did not survive: {sorted(ids)}"
+        assert {29, 28, 27, 33} <= ids, f"the strongest two-thirds did not survive: {sorted(ids)}"
 
 
 class TestSharedRowHonoursPickOrder:

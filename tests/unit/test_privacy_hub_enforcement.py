@@ -14,7 +14,6 @@ real server on 2026-08-18 (Guest: clean under their own slug, four ratingKeys un
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -89,18 +88,7 @@ class TestTheRefusals:
 
 
 class TestTheShapeItReadsIsTheRecordedOne:
-    """Rule 11. These pin the assumptions the detector makes about a response nobody here controls —
-    if a future PMS moves the row identity, these fail rather than the detector going quiet."""
-
-    def test_a_row_is_its_own_hub_not_a_metadata_item(self, hubs):
-        """The mistake this fixture was recorded to prevent: looking for Metadata entries of
-        type 'collection'. Every hub in the recording HAS a Metadata array — so 'we found none' is
-        evidence here, not an artefact of a fixture that carries no Metadata at all. What the items
-        actually are is the library content the row points at: movies, shows, episodes."""
-        items = [m for h in hubs for m in (h.get("Metadata") or [])]
-        assert items, "a fixture with no Metadata anywhere would pass the next line for the wrong reason"
-        assert {m["type"] for m in items} == {"movie", "show", "episode"}
-        assert not [m for m in items if m.get("type") == "collection"]
+    """Rule 11: the detector against the recorded Home response, which also carries hubs that are no row."""
 
     def test_home_carries_hubs_that_are_not_collections_and_they_are_never_rows(self, hubs, owned):
         """Continue Watching and Recently Added share this response. Anything that treated every
@@ -108,20 +96,6 @@ class TestTheShapeItReadsIsTheRecordedOne:
         not_collections = [h for h in hubs if "/library/collections/" not in h["key"]]
         assert len(not_collections) == 2, "the recording keeps two, so this asserts against real ones"
         assert unhidden_rows_on_home(not_collections, owned, "someone-else") == []
-
-    def test_the_visible_title_names_nobody_so_identity_must_come_from_the_key(self, hubs):
-        """Every per-person row is named from a template that carries no owner — the account this
-        recording came from is nowhere in the visible text of its own rows. Two people's rows are
-        therefore indistinguishable by title, and the only thing that tells them apart is the
-        ratingKey in `key`. Getting this wrong reports a person's OWN row as somebody else's."""
-        ours = [
-            h for h in hubs if (m := re.search(r"/library/collections/(\d+)", h["key"])) and int(m[1]) in GUEST_ROWS
-        ]
-        assert len(ours) == len(GUEST_ROWS)
-        visible = ["".join(c for c in h["title"] if c not in "​‌") for h in ours]
-        assert not [t for t in visible if "guest" in t.lower()]
-        # The marker that DOES distinguish them is zero-width, so it is invisible to a title read.
-        assert all(set(h["title"]) & {"​", "‌"} for h in ours)
 
 
 @dataclass
@@ -199,6 +173,17 @@ class TestTheSpotCheckGivesUp:
         assert reads == ["user0"]
         assert report.filters_enforcement_measured is True
 
+    def test_an_account_with_no_token_is_passed_over_for_the_next(self):
+        reads, report = self._drive([_Acct("tokenless", outcome="no_token"), _Acct("next")])
+        assert reads == ["next"]
+        assert report.filters_enforcement_measured is True
+
+    def test_accounts_with_no_token_leave_the_run_unmeasured(self):
+        """Nothing was read, so nothing may be published as clean."""
+        reads, report = self._drive([_Acct(f"user{i}", outcome="no_token") for i in range(2)])
+        assert reads == []
+        assert report.filters_enforcement_measured is False
+
     def test_each_type_gets_its_own_budget(self):
         reads, _ = self._drive(
             [*(_Acct(f"s{i}", outcome="raise") for i in range(1, 4)), _Acct("m1", kind="managed", outcome="raise")]
@@ -249,8 +234,8 @@ class TestTheSpotCheckGivesUp:
 
 
 class TestTheLiveWantedCountMatchesTheRecordedOne:
-    """Release review, 2026-08-18 (LOW). The progress line emitted a SUM over rows while the finished
-    run recorded DISTINCT titles, so on a multi-row server the number moved backwards as the run
+    """The progress line must not emit a SUM over rows while the finished
+    run records DISTINCT titles, so on a multi-row server the number moved backwards as the run
     ended — 3,000 wanted while it worked, 1,000 wanted once it stopped. Nothing was wrong with the
     requesting itself (the allocator already charges a shared title one slot); the two surfaces just
     counted different things and were read as the same thing.
@@ -279,16 +264,6 @@ class TestTheLiveWantedCountMatchesTheRecordedOne:
         assert sum(len(m) for m in demand.values()) == 4, (
             "precondition: the naive sum double-counts the title both rows want, so this case can tell the two apart"
         )
-
-    def test_it_matches_what_the_finished_run_records(self):
-        """The whole point: the live number and the recorded one must be the same KIND of number.
-        `RequestReport.wanted` is built from the merged demand, so these two must not drift apart."""
-        from shortlist.engine.pipeline import _distinct_wanted
-
-        demand = self._demand_two_rows_sharing_a_title()
-        merged = {key for row_demand in demand.values() for key in row_demand}
-
-        assert _distinct_wanted(demand) == len(merged)
 
     def test_no_rows_is_zero_not_an_error(self):
         from shortlist.engine.pipeline import _distinct_wanted

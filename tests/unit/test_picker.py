@@ -4,6 +4,8 @@
 whose three branches (genre / bare-seed / seedless) are otherwise only hit incidentally.
 """
 
+import pytest
+
 from shortlist.engine.models import MediaType, Seed
 from shortlist.engine.picker import build_picks, reason_for
 from tests.conftest import make_candidate
@@ -44,13 +46,24 @@ class TestReasonFor:
         """A season candidate is admitted on SEASON fit, not on genre overlap — `candidates.py` weights
         fit 0.5-1.0 and lets a title in with no shared genre at all — and `reason_for` never sees the
         person's genre profile, so it cannot honestly assert one. A failed genre lookup left the claim
-        empty for every title on the row (v1.9.1 release review)."""
+        empty for every title on the row."""
         no_genres = make_candidate(2, "Elf", seeds=[], genres=[], sources={"season"})
         assert reason_for(no_genres) == "Right for the season"
 
         unshared = make_candidate(3, "Krampus", seeds=[], genres=["Horror"], sources={"season"})
         assert reason_for(unshared) == "Right for the season"
         assert "genres you watch" not in reason_for(unshared)
+
+    @pytest.mark.parametrize(
+        ("sources", "reason"),
+        [
+            ({"season", "llm_web"}, "Right for the season"),
+            ({"season", "tmdb_discover"}, "Right for the season"),
+            ({"llm_web", "tmdb_discover"}, "Found by web search"),
+        ],
+    )
+    def test_a_title_several_sources_found_names_the_most_telling_one(self, sources, reason):
+        assert reason_for(make_candidate(2, "Elf", seeds=[], genres=[], sources=sources)) == reason
 
     def test_seedless_with_no_recognised_source_gets_a_safe_default(self):
         """Never fall back to a line that claims a provenance the pick doesn't have."""

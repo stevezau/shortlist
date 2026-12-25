@@ -1,29 +1,37 @@
-"""Helpers shared by the split test modules; moved verbatim from the original file."""
+"""The pipeline tests' `ctx` fixture (a mocked Plex server with one Movies library), and helpers for it."""
 
 from __future__ import annotations
 
+import threading
+from datetime import UTC, datetime
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
 import shortlist.engine.picker as picker_mod
+from shortlist.engine.clients.plextv import FilterWriteRefused
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
     EngineConfig,
     MediaType,
+    RunReport,
+    UserProfile,
+    UserRunReport,
+    UserType,
 )
 from tests.conftest import MemorySnapshotStore, fake_media_item, make_watched
 
 
 def _ranked(items: list[dict], affinity: float = 1.0) -> list[tuple[dict, float]]:
-    """`TmdbClient.suggestions` returns (item, affinity) pairs. These tests predate affinity and
-    don't exercise it, so everything sits at the neutral top-of-list 1.0."""
+    """`TmdbClient.suggestions` returns (item, affinity) pairs. Tests using this don't exercise
+    affinity, so everything sits at the neutral top-of-list 1.0."""
     return [(item, affinity) for item in items]
 
 
 def spy_build_picks(monkeypatch) -> list[list]:
     """Record the candidate pools handed to ``picker.build_picks`` — the code-based pick-selection
-    step that replaced the old LLM ``curate`` call. Returns one entry per call: the candidate list
+    step. Returns one entry per call: the candidate list
     that row+library was offered. ``build_picks`` still runs for real, so the picks are unchanged.
     """
     calls: list[list] = []
@@ -35,6 +43,67 @@ def spy_build_picks(monkeypatch) -> list[list]:
 
     monkeypatch.setattr(picker_mod, "build_picks", spy)
     return calls
+
+
+def label_collections(ctx: EngineContext) -> None:
+    """Make the fake server remember the labels each new collection is stored under, so promotion and the
+    privacy sync — which enumerate a person's rows by label — find the rows a run creates."""
+    by_label: dict[str, object] = {}
+
+    def stored_label(collection, label, *, extra=None):
+        by_label[label.lower()] = collection
+        if extra is not None:
+            # The constant label goes on in the same write on a new row; dropping it would show fewer
+            # labelled rows than the real client produces.
+            by_label[extra.lower()] = collection
+        return label.replace("shortlist", "Shortlist", 1)
+
+    ctx.plex.stored_label.side_effect = stored_label
+    ctx.plex.create_collection.side_effect = lambda section, title, items: MagicMock(items=items, title=title)
+    ctx.plex.find_owned_collections.side_effect = lambda section, label: (
+        [by_label[label.lower()]] if label.lower() in by_label else []
+    )
+
+
+def own_one_row(ctx: EngineContext) -> None:
+    """Give the server one existing collection. Without it promotion has nothing to promote, and
+    `promote.assert_not_called()` passes however broken the gate is."""
+    existing = MagicMock()
+    existing.title = "✨ Picked for You"
+    existing.items.return_value = []
+    ctx.plex.find_owned_collections.return_value = [existing]
+
+
+def refuse_writes_for(mock_plextv, account_id: int) -> None:
+    """plex.tv answers 422 for this account and keeps every other account's write."""
+    keep = mock_plextv.update_user_filters.side_effect
+
+    def write(target, fields):
+        if target == account_id:
+            raise FilterWriteRefused(f"plex.tv rejected the share-filter update for account {target}: HTTP 422")
+        keep(target, fields)
+
+    mock_plextv.update_user_filters.side_effect = write
+
+
+def shared_sarah() -> UserProfile:
+    return UserProfile(username="sarah", plex_account_id=100, user_type=UserType.SHARED, slug="sarah")
+
+
+def run_report(*users: UserRunReport) -> RunReport:
+    """The report of a run in progress, holding these people (none by default)."""
+    return RunReport(started_at=datetime.now(UTC), users=list(users))
+
+
+def sarah_run_report() -> RunReport:
+    return run_report(UserRunReport(username="sarah", slug="sarah"))
+
+
+def placement_ctx(place_rows) -> SimpleNamespace:
+    """The little of the engine context `_apply_placement` reads, with ``place_rows`` as the shelf write."""
+    return SimpleNamespace(
+        plex=SimpleNamespace(place_rows=place_rows), config=EngineConfig(dry_run=False), write_lock=threading.Lock()
+    )
 
 
 @pytest.fixture
@@ -60,8 +129,8 @@ def ctx(engine_config: EngineConfig, mock_plextv, mock_tmdb, mock_curator) -> En
     history = MagicMock()
     history.fetch.return_value = [make_watched("Fargo", days_ago=i, rating_key=999) for i in range(1, 5)]
 
-    # (item, affinity) pairs — see TmdbClient.suggestions. These predate affinity and don't
-    # exercise it, so both sit at the neutral top-of-list 1.0.
+    # (item, affinity) pairs — see TmdbClient.suggestions. Affinity is not exercised here, so both sit at
+    # the neutral top-of-list 1.0.
     mock_tmdb.suggestions.return_value = [
         ({"id": 10, "title": "Candidate Ten", "genre_ids": [], "vote_average": 8.0}, 1.0),
         ({"id": 20, "title": "Candidate Twenty", "genre_ids": [], "vote_average": 7.0}, 1.0),

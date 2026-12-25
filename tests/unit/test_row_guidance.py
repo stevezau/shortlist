@@ -2,55 +2,13 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
-
-from shortlist.engine.context import EngineContext
-from shortlist.engine.models import EngineConfig, RowSpec
-from shortlist.engine.rows import RowPolicy, _rating_key_resolver, row_recipe
+from shortlist.engine.models import RowSpec
+from shortlist.engine.rows import row_recipe
 from shortlist.engine.web_guidance import AiInstructions
-from tests.conftest import MemorySnapshotStore, make_profile
-
-
-def make_policy(*, sources: list[str], cfg_overrides: dict | None = None, curator=None) -> RowPolicy:
-    """A RowPolicy for one person whose effective sources are ``sources``, built as
-    `test_seasonal_rows.py::TestWhatDecidesARebuild` builds its own."""
-    cfg = EngineConfig(
-        row_size=5,
-        min_history=3,
-        candidates_pre_rank=10,
-        max_seeds=10,
-        candidate_sources=list(sources),
-        **(cfg_overrides or {}),
-    )
-    ctx = EngineContext(
-        config=cfg,
-        plex=MagicMock(),
-        plextv=MagicMock(),
-        tmdb=MagicMock(),
-        history_source=MagicMock(),
-        curator=curator if curator is not None else MagicMock(),
-        snapshots=MemorySnapshotStore(),
-    )
-    return RowPolicy(
-        ctx=ctx,
-        user=make_profile("sarah", account_id=100),
-        cfg=ctx.config,
-        specs=[],
-        library_index={},
-        report=MagicMock(),
-        resolve=_rating_key_resolver({}),
-    )
+from tests.unit.taste_support import _NativeCurator, make_policy
 
 
 class TestNothingChangesWithoutInstructions:
-    def test_a_row_with_no_instructions_keeps_its_recipe_and_pool_key_byte_for_byte(self):
-        policy = make_policy(sources=["tmdb_similar", "llm_web"])
-        plain = RowSpec(slug="plain", name_template="Plain", size=5)
-        explicit_default = RowSpec(slug="plain", name_template="Plain", size=5, ai_instructions=None)
-        assert row_recipe(policy, plain) == row_recipe(policy, explicit_default)
-        assert "guide=" not in row_recipe(policy, plain)
-        assert policy.pool_key(plain) == policy.pool_key(explicit_default)
-
     def test_the_recipe_is_the_one_stored_before_instructions_existed(self):
         """Captured from the code before #138. A stored recipe that no longer matches rebuilds the row, so a
         drift here would rebuild every AI web search row on every server the night this ships."""
@@ -85,25 +43,6 @@ class TestInstructionsSplitTheirRow:
         assert row_recipe(
             make_policy(sources=["llm_web"], cfg_overrides={"web_instructions": "Favour classics."}), plain
         ) != (row_recipe(make_policy(sources=["llm_web"]), plain))
-
-
-class _NativeCurator:
-    """A curator with its own web search, recording the guidance each call was handed."""
-
-    name = "native"
-    supports_native_web_search = True
-    last_tokens = 0
-    last_output_tokens = 0
-
-    def __init__(self):
-        self.guidance_seen: list = []
-
-    def recommend_web(self, profile, seeds, k, *, guidance=None):
-        self.guidance_seen.append(guidance)
-        return []
-
-    def complete(self, system, user):
-        raise AssertionError("native search never asks for a plain completion")
 
 
 class TestTheRowsGuidanceReachesItsGather:

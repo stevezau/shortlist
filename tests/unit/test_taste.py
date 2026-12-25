@@ -1,45 +1,13 @@
 """The wide taste profile (#152): what a person has watched, shaped for the AI's pick prompt."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from shortlist.engine.history import RatingsPolicy
-from shortlist.engine.models import MediaType, WatchedItem
+from shortlist.engine.models import MediaType
 from shortlist.engine.taste import build_taste
-
-NOW = datetime(2026, 10, 1, tzinfo=UTC)
-
-
-def movie(title, days_ago=0, *, plays=1, year=2000, tmdb_id=None, rating=None) -> WatchedItem:
-    return WatchedItem(
-        title=title,
-        media_type=MediaType.MOVIE,
-        watched_at=NOW - timedelta(days=days_ago),
-        year=year,
-        tmdb_id=tmdb_id,
-        watch_count=plays,
-        user_rating=rating,
-    )
-
-
-def show(title, days_ago=0, *, seen=3, total=10, year=2010, tmdb_id=None, rating=None) -> WatchedItem:
-    return WatchedItem(
-        title=title,
-        media_type=MediaType.SHOW,
-        watched_at=NOW - timedelta(days=days_ago),
-        year=year,
-        tmdb_id=tmdb_id,
-        watch_count=seen,
-        viewed_leaf_count=seen,
-        leaf_count=total,
-        user_rating=rating,
-    )
-
+from tests.unit.taste_support import NOW, movie, show, titles
 
 TRUSTED = RatingsPolicy(threshold=2, trusted=True)
-
-
-def titles(items) -> list[str]:
-    return [i.title for i in items]
 
 
 def test_recent_is_newest_first_and_capped():

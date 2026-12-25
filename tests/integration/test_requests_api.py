@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import httpx
 import pytest
@@ -12,116 +11,12 @@ from fastapi.testclient import TestClient
 
 from shortlist.engine import requests as requests_mod
 from shortlist.engine.models import ArrTarget, MediaType, RequestConfig, SeerrTarget
-from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
-from shortlist.server.db.models import Collection, RequestCandidate, Server
-from tests.shared_app import app_for
+from shortlist.server.auth import SESSION_COOKIE
+from shortlist.server.db.models import Collection, RequestCandidate
+from tests.integration.requests_support import _RADARR, FakeArr, FakeTmdb, _fake_requests_ctx
+from tests.integration.requests_support import client as client
 
 pytestmark = pytest.mark.integration
-
-OWNER_ID = 555000001
-
-
-@pytest.fixture
-def client(tmp_path: Path):
-    app = app_for(tmp_path)
-    with TestClient(app) as test_client:
-        with app.state.sessions() as session:
-            session.add(
-                Server(
-                    machine_id="m1",
-                    url="http://pms:32400",
-                    token_enc="x",
-                    owner_account_id=OWNER_ID,
-                    plex_pass=True,
-                    capabilities={},
-                )
-            )
-            # Explicit PK ids distinct from tmdb_ids — the API acts on the row id, and keeping them
-            # different guards against any id/tmdb_id mix-up.
-            session.add(
-                RequestCandidate(
-                    id=1,
-                    tmdb_id=10,
-                    media_type="movie",
-                    title="Wanted Film",
-                    year=2024,
-                    rating=8.4,
-                    vote_count=1000,
-                    demand=2,
-                    tags=["kids", "sarah"],  # per-user + per-row tags recorded when it was queued
-                    wanters=["Sarah", "Mike"],  # the two people whose picks wanted it
-                    poster_path="/wanted-film.jpg",  # the inbox shows the artwork
-                    overview="Two people want this one.",  # ...and the synopsis, to judge it by
-                )
-            )
-            session.add(
-                RequestCandidate(
-                    id=2,
-                    tmdb_id=20,
-                    media_type="show",
-                    title="Wanted Show",
-                    year=2024,
-                    rating=8.9,
-                    vote_count=2000,
-                    demand=5,
-                )
-            )
-            session.add(
-                RequestCandidate(
-                    id=3, tmdb_id=30, media_type="movie", title="Sent Film", rating=8.0, vote_count=500, status="sent"
-                )
-            )
-            session.commit()
-        cookie = session_serializer(app.state.session_secret).dumps({"account_id": OWNER_ID, "username": "owner"})
-        test_client.cookies.set(SESSION_COOKIE, cookie)
-        test_client.headers[CSRF_HEADER] = "1"
-        yield test_client
-
-
-class FakeArr:
-    def __init__(self):
-        self.movie_calls: list[tuple[int, bool]] = []
-        self.series_calls: list[tuple[int, bool]] = []
-        self.monitor_calls: list[str] = []  # the Sonarr monitor mode each approval was sent under
-        self.tag_calls: list[set[str]] = []
-
-    def add_movie(
-        self, tmdb_id: int, *, dry_run: bool, extra_tags: set[str] | None = None
-    ) -> tuple[str, str, str | None]:
-        self.movie_calls.append((tmdb_id, dry_run))
-        self.tag_calls.append(set(extra_tags or set()))
-        return ("would_request" if dry_run else "requested", "queued in Radarr", f"movie-{tmdb_id}")
-
-    def add_series(
-        self,
-        tvdb_id: int,
-        *,
-        dry_run: bool,
-        extra_tags: set[str] | None = None,
-        monitor: str = "all",
-        season_count: int = 1,
-        tmdb_seasons: dict[int, bool] | None = None,
-    ) -> tuple[str, str, str | None]:
-        self.series_calls.append((tvdb_id, dry_run))
-        self.monitor_calls.append(monitor)
-        self.tag_calls.append(set(extra_tags or set()))
-        return ("would_request" if dry_run else "requested", "queued in Sonarr", f"series-{tvdb_id}")
-
-
-class FakeTmdb:
-    def tvdb_id(self, tmdb_id: int, media_type) -> int | None:
-        return 7777
-
-    def imdb_id(self, tmdb_id: int, media_type) -> str | None:
-        return None
-
-    def poster_path(self, tmdb_id: int, media_type) -> str:
-        # Must exist: the engine's poster backfill runs inside a bare `except Exception`, so a stub
-        # missing this method turns into a swallowed AttributeError rather than a failing test.
-        return f"/poster-{tmdb_id}.jpg"
-
-    def overview(self, tmdb_id: int, media_type) -> str:
-        return f"synopsis for {tmdb_id}"  # must exist for the same reason poster_path must
 
 
 def _inbox(client: TestClient) -> list[dict]:
@@ -131,14 +26,6 @@ def _inbox(client: TestClient) -> list[dict]:
         page = client.get("/api/requests", params={"status": status, "limit": 200}).json()
         rows.extend(page["items"])
     return rows
-
-
-def _fake_requests_ctx(cfg: RequestConfig | None):
-    """Stand in for RunService.build_requests_context() -> (RequestConfig | None, TmdbClient)."""
-    return (cfg, FakeTmdb())
-
-
-_RADARR = ArrTarget(url="http://radarr", api_key="k", quality_profile_id=1, root_folder="/movies")
 
 
 class TestRequestsApi:
@@ -360,7 +247,8 @@ class TestArrStatusEndpoint:
         assert "1" not in self._statuses(client)
 
     def test_one_arr_failing_does_not_lose_the_other(self, client: TestClient, monkeypatch):
-        """Sonarr being down must not blank out every movie's status too."""
+        """Sonarr being down must not blank out every movie's status, and it must be reported: the blank it
+        leaves behind reads the same as "Sonarr tracks none of these"."""
 
         class Broken:
             def status_by_ids(self):
@@ -370,6 +258,7 @@ class TestArrStatusEndpoint:
         self._patch(monkeypatch, client, cfg, radarr=FakeRadarrStatus({10: "downloaded"}), sonarr=Broken())
 
         body = client.get("/api/requests/status").json()
+        assert (body["radarr"], body["sonarr"]) == ("ok", "unreachable")
         assert body["statuses"]["1"] == "downloaded"
         assert body["statuses"]["2"] is None
 
@@ -412,21 +301,6 @@ class TestArrStatusEndpoint:
         assert (body["radarr"], body["sonarr"]) == ("unreachable", "ok")
         assert body["statuses"]["1"] is None
         assert body["statuses"]["2"] == "downloading"
-
-    def test_an_unreachable_arr_is_reported_not_silently_blank(self, client: TestClient, monkeypatch):
-        """The blank a down Sonarr leaves behind is indistinguishable from "Sonarr tracks none of
-        these" — so the inbox showed no badges for ever with nothing anywhere saying why."""
-
-        class Broken:
-            def status_by_ids(self):
-                raise RuntimeError("sonarr down")
-
-        cfg = RequestConfig(enabled=True, radarr=_RADARR, sonarr=_SONARR)
-        self._patch(monkeypatch, client, cfg, radarr=FakeRadarrStatus({10: "downloaded"}), sonarr=Broken())
-
-        body = client.get("/api/requests/status").json()
-        assert body["sonarr"] == "unreachable"
-        assert body["radarr"] == "ok"
 
     def test_an_arr_that_is_not_configured_reads_off_not_unreachable(self, client: TestClient, monkeypatch):
         """ "Off" and "down" want different words on screen: one is a choice, the other is a fault."""
@@ -570,10 +444,8 @@ class TestApprovingAShowUsesItsRowsMonitorMode:
 
 
 class TestApprovingAcrossRowsSharesOneClient:
-    """Audit round 27, 2026-08-18: the approve path grouped by row and sent each group separately, so
-    approving titles from three rows built three Radarr clients — and several rows are usually the
-    SAME Radarr with different folders, so each got its own rate limiter and multiplied the write
-    rate to one server (plex-safety rule 6)."""
+    """Several rows are usually the SAME Radarr with different folders, so approving across rows must not
+    give each its own rate limiter and multiply the write rate to one server (plex-safety rule 6)."""
 
     def test_two_rows_on_one_server_share_a_write_clock(self, client: TestClient, monkeypatch):
         made: list = []
@@ -586,20 +458,19 @@ class TestApprovingAcrossRowsSharesOneClient:
         with client.app.state.sessions() as session:
             session.add(Collection(slug="kids", name="Kids", build="per_person", req_radarr_root_folder="/kids"))
             session.add(Collection(slug="main", name="Main", build="per_person", req_radarr_root_folder="/main"))
-            rows = session.query(RequestCandidate).all()
-            rows[0].row_slug = "kids"
-            if len(rows) > 1:
-                rows[1].row_slug = "main"
+            session.add(RequestCandidate(id=4, tmdb_id=40, media_type="movie", title="Other Film", rating=7.0))
+            session.query(RequestCandidate).filter_by(id=1).one().row_slug = "kids"
+            session.flush()
+            session.query(RequestCandidate).filter_by(id=4).one().row_slug = "main"
             session.commit()
-            ids = [r.id for r in rows]
 
         cfg = RequestConfig(enabled=True, radarr=_RADARR)
         monkeypatch.setattr(client.app.state.run_service, "build_requests_context", lambda: _fake_requests_ctx(cfg))
-        client.post("/api/requests/send", json={"ids": ids})
+        response = client.post("/api/requests/send", json={"ids": [1, 4]})
 
-        clocks = [c for c in made if c is not None]
-        assert clocks, "clients must be built with a shared clock, not their own"
-        assert all(c is clocks[0] for c in clocks), "one server, one write clock"
+        assert response.status_code == 200 and response.json()["sent"] == 2
+        assert len(made) == 2 and None not in made, "one client per row, each handed the shared clock"
+        assert made[0] is made[1], "one server, one write clock"
 
 
 class TestTheInboxNamesTheRowThatClaimedIt:

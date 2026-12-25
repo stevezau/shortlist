@@ -60,21 +60,25 @@ class TestGenreAvoidanceProfile:
         assert profile["Drama"] >= -candidates_mod.GENRE_LOG_CLAMP
 
     @given(
-        user_n=st.integers(min_value=0, max_value=500),
+        user_a=st.integers(min_value=0, max_value=500),
+        user_b=st.integers(min_value=0, max_value=500),
         pool_a=st.integers(min_value=1, max_value=1000),
         pool_b=st.integers(min_value=1, max_value=1000),
     )
-    def test_the_shrunk_share_always_lies_between_the_raw_and_the_pool(self, user_n, pool_a, pool_b):
+    def test_the_shrunk_share_always_lies_between_the_raw_and_the_pool(self, user_a, user_b, pool_a, pool_b):
         """The interpolation invariant. If shrinkage ever lands OUTSIDE the two values it is mixing,
-        it is not shrinking — it is inventing a preference nobody expressed."""
-        pool = {"A": pool_a, "B": pool_b}
-        profile = candidates_mod.genre_avoidance_profile({"A": user_n}, pool)
-        if not profile or user_n == 0:
+        it is not shrinking — it is inventing a preference nobody expressed. The avoided side is the one
+        scoring reads, so both genres are checked."""
+        watched, pool = {"A": user_a, "B": user_b}, {"A": pool_a, "B": pool_b}
+        profile = candidates_mod.genre_avoidance_profile(watched, pool)
+        if user_a + user_b == 0:
+            assert profile == {}
             return
-        pool_share = pool_a / (pool_a + pool_b)
-        raw_share = 1.0
-        implied = pool_share * (2 ** profile["A"])
-        assert min(raw_share, pool_share) - 1e-9 <= implied <= max(raw_share, pool_share) + 1e-9
+        for genre in pool:
+            pool_share = pool[genre] / (pool_a + pool_b)
+            raw_share = watched[genre] / (user_a + user_b)
+            implied = pool_share * (2 ** profile[genre])
+            assert min(raw_share, pool_share) - 1e-9 <= implied <= max(raw_share, pool_share) + 1e-9
 
     def test_no_history_or_no_library_yields_no_opinion(self):
         assert candidates_mod.genre_avoidance_profile({}, {"Horror": 10}) == {}
