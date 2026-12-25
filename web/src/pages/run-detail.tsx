@@ -49,7 +49,7 @@ import { personName } from "@/lib/user-names";
 /** The people a run failed for, grouped by the reason — because 45 people can share one cause.
  *
  * Grouped on `errorBucket`, NOT on the raw string. The engine stores
- * `f"{type(e).__name__}: {e}"` (`pipeline.py:361`), and a plexapi message embeds the per-user
+ * `f"{type(e).__name__}: {e}"` (`_deliver_phase` in pipeline.py), and a plexapi message embeds the per-user
  * ratingKey and row title — so two people felled by one PMS outage never produce equal strings, and
  * grouping on them reported "4 people didn't get their rows, for 4 different reasons" about a
  * single 500. That is the exact opposite of what this banner exists to tell you.
