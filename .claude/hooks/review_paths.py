@@ -157,6 +157,7 @@ OPUS_SAFETY_PATHS = (
     "shortlist/engine/filter_flush.py",
     "shortlist/engine/discover_watched.py",
     "shortlist/engine/watch_replica.py",
+    "shortlist/engine/watchlist_row.py",
     "shortlist/engine/clients/",
     "shortlist/server/db/",
     "shortlist/server/auth.py",
