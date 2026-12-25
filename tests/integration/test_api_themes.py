@@ -90,7 +90,7 @@ def author(client: TestClient, monkeypatch) -> _Author:
     monkeypatch.setattr(service, "build_tmdb_only", lambda: SimpleNamespace(search_keywords=lambda q, limit=10: []))
     monkeypatch.setattr(service, "build_plex_reader", lambda: object())
     monkeypatch.setattr(themes_api, "library_index", lambda plex, sessions, **kw: recorder.index_calls.append(kw) or {})
-    monkeypatch.setattr(themes_api, "make_curator", lambda provider, **kw: SimpleNamespace(name=provider))
+    monkeypatch.setattr("shortlist.engine.curator.make_curator", lambda provider, **kw: SimpleNamespace(name=provider))
     monkeypatch.setattr(themes_api, "author_theme", recorder)
     with client.app.state.sessions() as session:
         store = SettingsStore(session, client.app.state.secrets)
@@ -318,7 +318,7 @@ class TestPreview:
         def refuse(provider, **kwargs):
             raise ValueError(f"bad key {SECRET}")
 
-        monkeypatch.setattr(themes_api, "make_curator", refuse)
+        monkeypatch.setattr("shortlist.engine.curator.make_curator", refuse)
 
         r = client.post("/api/themes/preview", json={"brief": "x", "media": "movie"})
 

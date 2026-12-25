@@ -62,7 +62,7 @@ class _FakeCurator:
 @pytest.fixture
 def curator(app: ShortlistApp, monkeypatch) -> _FakeCurator:
     fake = _FakeCurator()
-    monkeypatch.setattr("shortlist.server.api.themes.make_curator", lambda provider, **kwargs: fake)
+    monkeypatch.setattr("shortlist.engine.curator.make_curator", lambda provider, **kwargs: fake)
     monkeypatch.setattr("shortlist.server.services.context_builder.make_curator", lambda provider, **kwargs: fake)
     # The settings the API reads to know an AI provider is set; the key is never used (the curator is faked).
     app.put_settings({"curator.provider": "anthropic", "curator.api_key": "sk-fake"})

@@ -44,6 +44,7 @@ import {
 import { api } from "@/lib/api";
 import { useAutosavedSettings } from "@/lib/autosave";
 import { plural } from "@/lib/format";
+import { recencySeed } from "@/lib/row-globals";
 import {
   IDLE_HOLD_DAYS_DEFAULT,
   REFRESH_DAYS_DEFAULT,
@@ -199,7 +200,10 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
   // Shortlist's built-in guidance: shown until the owner writes their own, and the template (placeholders
   // unfilled) that "Write your own" starts from and that saving compares against.
   const builtin = useQuery({
-    queryKey: queryKeys.webPromptPreviewBuiltin(String(settings["llm_web.search_provider"] || "native")),
+    queryKey: queryKeys.webPromptPreviewBuiltin(
+      String(settings["llm_web.search_provider"] || "native"),
+      recencySeed(settings),
+    ),
     queryFn: () => api.previewWebPrompt({}),
     enabled: webSearchOn,
   });
