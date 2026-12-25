@@ -1,20 +1,22 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import type { AssistantGrant, AssistantStatus } from "@/lib/types";
 import { AssistantAccessPage } from "@/pages/assistant-access";
 
-const { getAssistantStatus, getAssistantGrants, getAssistantDestinations, createAssistantGrant, updateAssistantGrant } = vi.hoisted(() => ({
+const { getAssistantStatus, getAssistantGrants, getAssistantDestinations, createAssistantGrant, updateAssistantGrant, issueAssistantCredential, revokeAssistantGrant, removeAssistantGrant } = vi.hoisted(() => ({
   getAssistantStatus: vi.fn(), getAssistantGrants: vi.fn(), getAssistantDestinations: vi.fn(),
   createAssistantGrant: vi.fn(), updateAssistantGrant: vi.fn(),
+  issueAssistantCredential: vi.fn(), revokeAssistantGrant: vi.fn(), removeAssistantGrant: vi.fn(),
 }));
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
-  return { ...actual, api: { ...actual.api, getAssistantStatus, getAssistantGrants, getAssistantDestinations, createAssistantGrant, updateAssistantGrant } };
+  return { ...actual, api: { ...actual.api, getAssistantStatus, getAssistantGrants, getAssistantDestinations, createAssistantGrant, updateAssistantGrant, issueAssistantCredential, revokeAssistantGrant, removeAssistantGrant } };
 });
 
 const status: AssistantStatus = {
@@ -42,7 +44,8 @@ function renderPage() {
 
 describe("simple assistant owner access", () => {
   beforeEach(() => {
-    for (const mock of [getAssistantStatus, getAssistantGrants, getAssistantDestinations, createAssistantGrant, updateAssistantGrant]) mock.mockReset();
+    for (const mock of [getAssistantStatus, getAssistantGrants, getAssistantDestinations, createAssistantGrant, updateAssistantGrant, issueAssistantCredential, revokeAssistantGrant, removeAssistantGrant]) mock.mockReset();
+    issueAssistantCredential.mockResolvedValue({ credential: "made-up-credential", expires_at: "2027-03-01T00:00:00Z" });
     getAssistantStatus.mockResolvedValue(status);
     getAssistantGrants.mockResolvedValue([grant()]);
     getAssistantDestinations.mockResolvedValue(Array.from({ length: 9 }, (_, i) => ({ service_id: `service-${i}`, label: `Service ${i}`, destination_id: `https://service-${i}.example` })));
@@ -119,5 +122,83 @@ describe("simple assistant owner access", () => {
     expect(screen.getByRole("button", { name: "Save access" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Save access" }));
     await waitFor(() => expect(updateAssistantGrant).toHaveBeenCalledWith("old-grant", { expected_revision: 4, access_role: "manage" }));
+  });
+
+  it("says so when the one-time credential cannot be copied", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
+    getAssistantGrants.mockResolvedValue([grant({ access_role: "manage" })]);
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "New local credential" }));
+    await user.click(await screen.findByRole("button", { name: "Copy credential" }));
+    expect(await screen.findByRole("button", { name: "Couldn’t copy" })).toBeVisible();
+  });
+
+  it.each([
+    [1, "1 local credential"],
+    [2, "2 local credentials"],
+  ])("counts %d local credentials in words that agree", async (count, shown) => {
+    getAssistantGrants.mockResolvedValue([grant({ local_credential_count: count })]);
+    renderPage();
+    expect(await screen.findByText(shown)).toBeVisible();
+  });
+
+  it("issues one credential however fast the button is pressed again", async () => {
+    const user = userEvent.setup();
+    issueAssistantCredential.mockReturnValue(new Promise(() => {}));
+    getAssistantGrants.mockResolvedValue([grant({ access_role: "manage" })]);
+    renderPage();
+    const button = await screen.findByRole("button", { name: "New local credential" });
+    await user.click(button);
+    await user.click(button);
+    expect(button).toBeDisabled();
+    expect(issueAssistantCredential).toHaveBeenCalledOnce();
+  });
+
+  it("creates a connection over plain HTTP, where browsers hide randomUUID", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "New connection" }));
+    await user.type(screen.getByLabelText("Connection name"), "Desk assistant");
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(createAssistantGrant).toHaveBeenCalledWith(
+      expect.objectContaining({ client_id: expect.stringMatching(/^local-[0-9a-f]{32}$/) }),
+    ));
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ["Disconnect", "Disconnect", revokeAssistantGrant, {}],
+    ["Remove", "Remove connection", removeAssistantGrant, { revoked_at: "2026-12-01T00:00:00Z" }],
+  ])("shows a failed %s inside its dialog, and not the next time it opens", async (open, confirm, call, patch) => {
+    const user = userEvent.setup();
+    call.mockRejectedValue(new ApiError(500, "The server said no."));
+    getAssistantGrants.mockResolvedValue([grant(patch)]);
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: open }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: confirm }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("The server said no.");
+
+    await user.click(within(dialog).getByRole("button", { name: "Keep connection" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: open }));
+    expect(within(await screen.findByRole("dialog")).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("forgets a failed create when the form is opened again", async () => {
+    const user = userEvent.setup();
+    createAssistantGrant.mockRejectedValue(new ApiError(500, "The server said no."));
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "New connection" }));
+    await user.type(screen.getByLabelText("Connection name"), "Desk assistant");
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The server said no.");
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByRole("button", { name: "New connection" }));
+    expect(screen.getByLabelText("Connection name")).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
