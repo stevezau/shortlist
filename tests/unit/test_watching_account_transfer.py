@@ -143,6 +143,48 @@ class TestAFailureAfterTheWritesStillLeavesItsAudit:
         assert replicate(session, plex, job_id=1, dry_run=True).snapshot_id is None
 
 
+class TestUndoChecksWhatItRestored:
+    class IgnoresWrites(FakePlex):
+        """Answers 200 to every write and changes nothing."""
+
+        def apply_watch_op(self, op, token, *, dry_run=False):
+            return True
+
+        def unscrobble_as(self, rating_key, token, *, dry_run=False):
+            return True
+
+    def _transferred(self, session):
+        plex = FakePlex({"ADMIN": {100: leaf(100, count=1, at=WATCHED_AT)}})
+        transfer = replicate(session, plex)
+        session.commit()
+        return plex, transfer
+
+    def test_an_accepted_write_that_did_nothing_keeps_the_snapshot(self, session):
+        plex, transfer = self._transferred(session)
+
+        report = undo(session, self.IgnoresWrites(plex.state), transfer.snapshot_id)
+
+        assert report.verify_mismatched == 1
+        assert report.errors[0] == "the restore did not complete, so this transfer can still be undone"
+        assert session.get(WatchStateSnapshot, transfer.snapshot_id).restored_at is None
+        assert session.query(WatchEvent).count() == 1
+
+    def test_a_check_that_could_not_be_read_keeps_the_snapshot_and_returns_the_report(self, session):
+        plex, transfer = self._transferred(session)
+
+        class CheckFails(FakePlex):
+            def read_watch_state(self, sections, token):
+                if self.writes:
+                    raise TimeoutError("boom")
+                return super().read_watch_state(sections, token)
+
+        report = undo(session, CheckFails(plex.state), transfer.snapshot_id)
+
+        assert report.applied == 1
+        assert report.errors[0] == "the restore did not complete, so this transfer can still be undone"
+        assert session.get(WatchStateSnapshot, transfer.snapshot_id).restored_at is None
+
+
 class TestUndoTakesCopiedShowsOutOfTheCache:
     def _stamped(self, session, plex, *rows: tuple[int, str]):
         transfer = replicate(session, plex)

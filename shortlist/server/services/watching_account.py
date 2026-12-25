@@ -311,27 +311,7 @@ def transfer_watch_history(
         # A retry that finds nothing left to write still has to name the first attempt's snapshot.
         report.snapshot_id = _pending_snapshot_id(session, to_user_id, job_id)
 
-    # The KEYS we could not write, not a count of them. The verify pass has to exclude exactly those
-    # from its mismatch tally, and subtracting one population's size from another's only happened to
-    # give the right answer when the two coincided — eight unreachable and two real failures reported
-    # a clean run.
-    could_not_write: set[int] = set()
-    for op in plan:
-        try:
-            if plex.apply_watch_op(op, target_token, dry_run=dry_run):
-                report.applied += 1
-            else:
-                # Refused: 401/403/404. Genuinely not writable for this account, so the verify pass
-                # must not count it as a mismatch.
-                report.unreachable += 1
-                could_not_write.add(op.rating_key)
-        except Exception as e:
-            # One failure must not abandon the other eleven thousand. Recorded, not raised — and
-            # deliberately NOT added to `could_not_write`: we do not know the title is unwritable, so
-            # it has to keep showing up as a mismatch rather than being excused into a clean report.
-            report.failed += 1
-            if len(report.errors) < 10:
-                report.errors.append(f"{op.title or op.rating_key}: {type(e).__name__}")
+    could_not_write = _apply_plan(plex, plan, target_token, report, dry_run=dry_run)
 
     # AFTER the leaf writes, never before: un-scrobbling a show key clears every episode under it, so
     # doing it first would wipe the very episodes the plan had just been asked to mark. Dry-run aware
@@ -389,6 +369,29 @@ def _audit_interrupted_transfer(
             **report.as_dict(),
         )
         audit.commit()
+
+
+def _apply_plan(plex, plan, target_token: str, report: TransferReport, *, dry_run: bool) -> set[int]:
+    """Send each write of the plan to Plex, counting the outcomes on `report`.
+
+    Returns the KEYS Plex refused (401/403/404: not writable for this account), which `_verify` leaves
+    out of its mismatches. A write that raised is not among them: we do not know the title is
+    unwritable, so it has to keep showing as a mismatch.
+    """
+    could_not_write: set[int] = set()
+    for op in plan:
+        try:
+            if plex.apply_watch_op(op, target_token, dry_run=dry_run):
+                report.applied += 1
+            else:
+                report.unreachable += 1
+                could_not_write.add(op.rating_key)
+        except Exception as e:
+            # One failure must not abandon the other eleven thousand. Recorded, not raised.
+            report.failed += 1
+            if len(report.errors) < 10:
+                report.errors.append(f"{op.title or op.rating_key}: {type(e).__name__}")
+    return could_not_write
 
 
 def _clear_emptied_shows(
@@ -709,16 +712,7 @@ def undo_transfer(
         # with nothing behind it.
         report.snapshot_id = take_snapshot(sessions, snapshot.user_id, current, job_id)
 
-    for op in plan:
-        try:
-            if plex.apply_watch_op(op, target_token, dry_run=dry_run):
-                report.applied += 1
-            else:
-                report.unreachable += 1
-        except Exception as e:
-            report.failed += 1
-            if len(report.errors) < 10:
-                report.errors.append(f"{op.rating_key}: {type(e).__name__}")
+    could_not_write = _apply_plan(plex, plan, target_token, report, dry_run=dry_run)
 
     # Same show-level residue the transfer has to clear: un-scrobbling an episode leaves its show
     # flagged, and the restore is the path that empties whole shows.
@@ -738,13 +732,27 @@ def undo_transfer(
         # reason — a preview that omits them understates what the real run does.
         _clear_emptied_shows(plex, plan, wanted, target_token, report, dry_run=dry_run)
 
+    if not dry_run:
+        # Read back for the same reason the transfer does: an accepted write may not have taken effect.
+        try:
+            _verify(plex, sections, wanted, target_token, report, could_not_write)
+        except Exception as e:
+            # Not raised: the writes are on Plex, so the caller still has to audit this report.
+            report.errors.append(f"check after restoring: {type(e).__name__}")
+
     # ONLY when the restore actually landed. Stamping unconditionally consumed the one recovery
     # record rule 2 exists to preserve: a PMS that 500s mid-undo — or a library un-shared since the
     # copy, which makes every write return False with no exception at all — left `applied=0` while
     # `restored_at` was set, the snapshot dropped out of `/snapshots`, and a retry answered "already
     # been undone". The handler re-plans from a fresh read, so leaving it pending is safe and a retry
     # writes only what is still missing.
-    landed = not dry_run and report.unreachable == 0 and report.failed == 0 and not report.errors
+    landed = (
+        not dry_run
+        and report.unreachable == 0
+        and report.failed == 0
+        and report.verify_mismatched == 0
+        and not report.errors
+    )
     if not dry_run and not landed:
         # INSERTED first, not appended. The UI renders `errors[0]`, and the per-op entries added
         # during the write loop are of the form "12345: ReadTimeout" — so the most likely real
