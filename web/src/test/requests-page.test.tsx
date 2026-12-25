@@ -10,6 +10,8 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as ApiModule from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import type { AcquisitionClaim, RequestCandidate, RequestListParams, RequestPage, RequestSendResult, User } from "@/lib/types";
 import { RequestsPage } from "@/pages/requests";
 import { makeUser } from "@/test/user-fixtures";
@@ -60,8 +62,8 @@ const {
   releaseAcquisitionClaim: vi.fn((_id: number, _token: string, _status: string) => Promise.resolve({ id: 1, status: "released" })),
 }));
 
-vi.mock("@/lib/api", () => ({
-  apiErrorMessage: (_error: unknown, fallback: string) => fallback,
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: {
     listRequestsPage: async (params: RequestListParams) => {
       listRequestsPage(params);
@@ -554,10 +556,10 @@ describe("RequestsPage", () => {
     await screen.findByText("Dune");
     expect(screen.getByText("Shogun")).toBeTruthy();
     // The media filter appears (with per-type counts) because the queue mixes both.
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Filter by library" }), "movie");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Filter by type" }), "movie");
     expect(screen.getByText("Dune")).toBeTruthy();
     expect(screen.queryByText("Shogun")).toBeNull();
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Filter by library" }), "show");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Filter by type" }), "show");
     expect(screen.getByText("Shogun")).toBeTruthy();
     expect(screen.queryByText("Dune")).toBeNull();
   });
@@ -766,7 +768,7 @@ describe("RequestsPage", () => {
     await userEvent.selectOptions(screen.getByLabelText("Rating"), "8+");
     await userEvent.selectOptions(screen.getByLabelText("Votes"), "1k+");
     await userEvent.selectOptions(screen.getByLabelText("Language"), "Japanese");
-    await userEvent.selectOptions(screen.getByLabelText("Filter by library"), "Shows (1)");
+    await userEvent.selectOptions(screen.getByLabelText("Filter by type"), "Shows (1)");
     await userEvent.type(screen.getByRole("combobox", { name: /who wanted them/i }), "sho");
 
     await waitFor(() =>
@@ -1264,7 +1266,7 @@ describe("RequestsPage", () => {
     renderPage();
     await screen.findByText("Dune");
     // All movies — a Movies/Shows split would be noise, so it isn't rendered.
-    expect(screen.queryByRole("combobox", { name: "Filter by library" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Filter by type" })).toBeNull();
   });
 
   it("keeps rejected titles on their own tab, offered only once something is rejected", async () => {
@@ -1883,6 +1885,224 @@ describe("RequestsPage", () => {
       expect(row.getByRole("button", { name: /^Dismiss/i })).toBeDisabled();
       expect(row.getByRole("button", { name: /Reject/i })).toBeDisabled();
     });
+  });
+  /** An answer the test holds back, so the page is seen while the next list is still loading. */
+  function holdNextList() {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const rows = listRequests();
+    listRequests.mockImplementationOnce(async () => {
+      await held;
+      return rows;
+    });
+    return release;
+  }
+
+  it("locks the old rows while the next list loads, so nothing is ticked or sent from them", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, title: "Harbour Lights" }),
+      candidate({ id: 2, tmdb_id: 2, title: "Night Ferry" }),
+    ]);
+    renderPage();
+    await screen.findByText("Harbour Lights");
+    const release = holdNextList();
+
+    await userEvent.selectOptions(screen.getByLabelText("Sort"), "rating");
+
+    const row = screen.getByRole("checkbox", { name: "Select Harbour Lights" });
+    expect(row).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: /waiting$/ })).toBeDisabled();
+    expect(rowActions("Harbour Lights").getByRole("button", { name: "Send to Radarr" })).toBeDisabled();
+    await userEvent.click(screen.getByText("Harbour Lights"));
+    expect(row).not.toBeChecked();
+
+    release();
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Select Harbour Lights" })).toBeEnabled());
+    expect(screen.getByRole("checkbox", { name: "Select Harbour Lights" })).not.toBeChecked();
+  });
+
+  it("shows no rows from the other tab while the new tab loads", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, title: "Harbour Lights" }),
+      candidate({ id: 2, tmdb_id: 2, title: "Night Ferry", status: "sent" }),
+    ]);
+    renderPage();
+    await screen.findByText("Harbour Lights");
+    const release = holdNextList();
+
+    await userEvent.click(screen.getByRole("tab", { name: /^Sent/ }));
+
+    expect(screen.queryByText("Harbour Lights")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Clear all/ })).toBeNull();
+    release();
+    expect(await screen.findByText("Night Ferry")).toBeTruthy();
+  });
+
+  it("drops the typed search from the very next request when the tab changes", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, title: "Harbour Lights" }),
+      candidate({ id: 3, tmdb_id: 3, title: "Harbour Town" }),
+      candidate({ id: 2, tmdb_id: 2, title: "Night Ferry", status: "sent" }),
+    ]);
+    renderPage();
+    await screen.findByText("Harbour Lights");
+    await userEvent.type(screen.getByRole("combobox", { name: /who wanted them/i }), "harbour");
+    await screen.findByRole("button", { name: "Clear the search" });
+    listRequestsPage.mockClear();
+
+    await userEvent.click(screen.getByRole("tab", { name: /^Sent/ }));
+
+    expect(await screen.findByText("Night Ferry")).toBeTruthy();
+    expect(listRequestsPage.mock.calls.length).toBeGreaterThan(0);
+    expect(listRequestsPage.mock.calls.filter(([params]) => params.q !== undefined)).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Clear the search" })).toBeNull();
+  });
+
+  const REFUSED = "The server said no to that.";
+  const refuse = () => Promise.reject(new ApiError(500, REFUSED));
+  const click = async (name: string | RegExp) => userEvent.click(screen.getByRole("button", { name }));
+  const openTab = async (name: RegExp) => userEvent.click(await screen.findByRole("tab", { name }));
+
+  it.each([
+    {
+      action: "a single send",
+      status: "pending",
+      run: async () => {
+        sendRequests.mockImplementationOnce(refuse);
+        await userEvent.click(rowActions("Harbour Lights").getByRole("button", { name: "Send to Radarr" }));
+      },
+    },
+    {
+      action: "Reject",
+      status: "pending",
+      run: async () => {
+        rejectRequests.mockImplementationOnce(refuse);
+        await userEvent.click(rowActions("Harbour Lights").getByRole("button", { name: /^Reject:/ }));
+      },
+    },
+    {
+      action: "Dismiss",
+      status: "pending",
+      run: async () => {
+        deleteRequests.mockImplementationOnce(refuse);
+        await userEvent.click(rowActions("Harbour Lights").getByRole("button", { name: /^Dismiss:/ }));
+      },
+    },
+    {
+      action: "Allow again",
+      status: "rejected",
+      run: async () => {
+        restoreRequests.mockImplementationOnce(refuse);
+        await click("Allow again");
+      },
+    },
+    {
+      action: "Clear",
+      status: "sent",
+      run: async () => {
+        clearRequests.mockImplementationOnce(refuse);
+        await click("Clear");
+      },
+    },
+    {
+      action: "Request again",
+      status: "sent",
+      run: async () => {
+        requestAgain.mockImplementationOnce(refuse);
+        await click("Request again");
+        await click("Move to Waiting");
+      },
+    },
+  ])("says why $action failed, and keeps the title listed", async ({ status, run }) => {
+    listRequests.mockResolvedValue([candidate({ id: 1, title: "Harbour Lights", status })]);
+    renderPage(`/requests?tab=${status === "pending" ? "waiting" : status}`);
+    await screen.findByText("Harbour Lights");
+
+    await run();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(REFUSED);
+    expect(screen.getByText("Harbour Lights")).toBeTruthy();
+  });
+
+  it("says why a retry could not be allowed", async () => {
+    listRequests.mockResolvedValue([]);
+    listAcquisitionClaims.mockResolvedValue({
+      items: [
+        { id: 1, candidate_id: 10, origin: "manual", title: "Unknown send", tmdb_id: 10, media_type: "movie", destination: "Radarr", status: "outcome_unknown", created_at: "2026-10-05T00:00:00+00:00", external_started_at: null, finished_at: null, review_token: "a".repeat(64) },
+      ],
+      next_offset: null,
+    });
+    releaseAcquisitionClaim.mockImplementationOnce(refuse);
+    renderPage();
+    await screen.findByText("Unknown send");
+
+    await click("Allow retry");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(REFUSED);
+  });
+
+  const manyTitles = (status: RequestCandidate["status"], count = 130) =>
+    Array.from({ length: count }, (_, i) => candidate({ id: i + 1, tmdb_id: i + 1, title: `Title ${i + 1}`, status }));
+
+  it.each([
+    { action: "Select all", status: "pending", press: /^Select all 130 waiting titles/ },
+    { action: "Clear all", status: "sent", press: /^Clear all \(130\)/ },
+    { action: "Allow all again", status: "rejected", press: /^Allow all again \(130\)/ },
+  ])("says why $action could not list every title", async ({ status, press }) => {
+    listRequests.mockResolvedValue(manyTitles(status));
+    renderPage(`/requests?tab=${status === "pending" ? "waiting" : status}`);
+    await screen.findByText("Title 130");
+    if (status === "pending") await userEvent.click(screen.getByRole("checkbox", { name: /^130 waiting/ }));
+    listRequestIds.mockImplementationOnce(() => {
+      throw new ApiError(500, REFUSED);
+    });
+
+    await click(press);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(REFUSED);
+    expect(clearRequests).not.toHaveBeenCalled();
+    expect(restoreRequests).not.toHaveBeenCalled();
+  });
+
+  it("says why the list could not load, and loads it on Try again", async () => {
+    listRequests.mockResolvedValue([candidate({ id: 1, title: "Harbour Lights" })]);
+    listRequests.mockImplementationOnce(refuse);
+    renderPage();
+    expect(await screen.findByText(REFUSED)).toBeTruthy();
+
+    await click("Try again");
+
+    expect(await screen.findByText("Harbour Lights")).toBeTruthy();
+  });
+
+  it("moves back a page when an action empties the last one", async () => {
+    listRequests.mockResolvedValue(manyTitles("pending", 101));
+    renderPage();
+    await screen.findByText("Title 101");
+    await click("Next");
+    await screen.findByText("Title 1");
+    listRequests.mockResolvedValue(manyTitles("pending", 101).slice(1));
+
+    await userEvent.click(rowActions("Title 1").getByRole("button", { name: /^Dismiss:/ }));
+
+    expect(await screen.findByText("Title 101")).toBeTruthy();
+    expect(screen.queryByText("Title 1")).toBeNull();
+  });
+
+  it("goes back to All types once the picked type has nothing left", async () => {
+    const movie = candidate({ id: 1, title: "Harbour Lights" });
+    listRequests.mockResolvedValue([movie, candidate({ id: 2, tmdb_id: 2, title: "Night Ferry", media_type: "show" })]);
+    renderPage();
+    await screen.findByText("Harbour Lights");
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Filter by type" }), "show");
+    listRequests.mockResolvedValue([movie]);
+
+    await userEvent.click(rowActions("Night Ferry").getByRole("button", { name: /^Dismiss:/ }));
+
+    expect(await screen.findByText("Harbour Lights")).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: "Filter by type" })).toBeNull();
   });
 });
 
