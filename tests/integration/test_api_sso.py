@@ -350,7 +350,7 @@ class TestConnectAndSignIn:
 
 def _tampered(provider: FakeOidc, knob: str) -> None:
     changes = {
-        "another subject's issuer": {"claims": {"iss": "https://someone-else.example.com"}},
+        "another issuer": {"claims": {"iss": "https://someone-else.example.com"}},
         "another audience": {"claims": {"aud": "another-app"}},
         "another audience naming us as azp": {"claims": {"aud": "another-app", "azp": CLIENT_ID}},
         "no audience": {"claims": {"aud": None}},
@@ -375,7 +375,7 @@ def _tampered(provider: FakeOidc, knob: str) -> None:
 
 
 KNOBS = [
-    "another subject's issuer",
+    "another issuer",
     "another audience",
     "another audience naming us as azp",
     "no audience",

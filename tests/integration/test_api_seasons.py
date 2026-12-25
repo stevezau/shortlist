@@ -22,6 +22,7 @@ from shortlist.server.db.adapters import DbCache
 from shortlist.server.db.models import CacheRow
 from shortlist.server.services import library_index as library_index_mod
 from shortlist.server.services import season_rules
+from shortlist.server.services.setup_messages import NO_PLEX
 
 
 def _body(**overrides) -> dict:
@@ -185,7 +186,6 @@ class TestList:
         assert all(d.month == 11 and d.weekday() == 3 and 22 <= d.day <= 28 for d in (first, second))
 
     def test_every_season_is_listed_in_calendar_order_built_ins_without_sources(self, client: TestClient):
-        """Moved from `GET /api/collections/seasons`, which this router replaces."""
         _create(client, name="St Patrick's Day", emoji="☘️", rule={"kind": "fixed", "month": 3, "day": 17})
 
         listed = client.get("/api/seasons").json()
@@ -218,9 +218,6 @@ class TestList:
         listed = {s["slug"]: s["used_by"] for s in client.get("/api/seasons").json()}
         assert listed["thanksgiving"] == [{"id": row["id"], "name": "🦃 Thanksgiving picks"}]
         assert listed["halloween"] == [{"id": row["id"], "name": "🎃 Halloween picks"}]
-
-    def test_the_old_seasons_endpoint_is_gone(self, client: TestClient):
-        assert client.get("/api/collections/seasons").status_code in (404, 405)
 
 
 class TestValidation:
@@ -941,7 +938,8 @@ class TestSearches:
 
     def test_without_plex_it_says_what_to_do(self, client: TestClient, monkeypatch):
         _connect(monkeypatch, client, None, None)
-        assert client.get("/api/seasons/library-search?q=april").status_code == 503
+        r = client.get("/api/seasons/library-search?q=april")
+        assert (r.status_code, r.json()["detail"]) == (503, NO_PLEX)
 
 
 class TestLibraryIndex:

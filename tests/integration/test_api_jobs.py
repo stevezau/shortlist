@@ -535,14 +535,12 @@ class TestBackupRestoreSaysWhatItChanges:
         note = r.json()["privacy_note"]
         # Separate from `message` so the UI can render it as a warning rather than a receipt.
         assert "see" in note.lower() and "row" in note.lower()
-        # These three endpoints declared no response content at all before, so the key sets are
-        # These three endpoints declared no response content at all before, so the key sets are spelled out: a
-        # handler that stopped returning `privacy_note` would turn the one warning the owner gets about a
-        # visibility change back into a silent restore.
+        # The key sets are spelled out: a handler that stopped returning `privacy_note` would turn the one warning
+        # the owner gets about a visibility change back into a silent restore.
         assert set(r.json()) == {"restored", "message", "privacy_note"}
         # Queued, and audited when it is APPLIED at the next start, in the database it produced: written now,
         # the audit would go into the database the restore is about to replace. The audit is pinned where a
-        # real restart happens: test_api_system.py::TestARestoreIsAppliedByTheRestartItAsksFor.
+        # real restart happens: test_api_backups.py::TestARestoreIsAppliedByTheRestartItAsksFor.
         import json
 
         queued = json.loads((client.app.state.config_dir / "restore-pending.json").read_text())
