@@ -1358,16 +1358,16 @@ class TestLimitsAndRequestDemand:
         return {row.slug: set(row.demand) for row in captured.get("demand", [])}.get("picked", set())
 
     def test_a_row_with_no_limits_credits_every_missing_title(self, ctx, mock_plextv, monkeypatch):
-        assert self._demand(ctx, mock_plextv, monkeypatch) == {(30, MediaType.MOVIE), (31, MediaType.MOVIE)}
+        assert self._demand(ctx, mock_plextv, monkeypatch) == {(MediaType.MOVIE, 30), (MediaType.MOVIE, 31)}
 
     def test_a_row_with_a_max_year_credits_only_the_missing_titles_it_could_show(self, ctx, mock_plextv, monkeypatch):
-        assert self._demand(ctx, mock_plextv, monkeypatch, max_year=2000) == {(31, MediaType.MOVIE)}
+        assert self._demand(ctx, mock_plextv, monkeypatch, max_year=2000) == {(MediaType.MOVIE, 31)}
 
     def test_the_live_wanted_number_is_the_one_the_run_records(self, ctx, mock_plextv, monkeypatch):
         """A title already requested or turned down is not wanted, on the progress line or in the record."""
         emitted = []
         ctx.progress = lambda slug, stage, counts, reason: emitted.append((stage, counts))
-        ctx.handled_requests = {(30, "movie")}
+        ctx.handled_requests = {(MediaType.MOVIE, 30)}
         real = pipeline_mod.requests_mod.request_missing
         recorded = []
 

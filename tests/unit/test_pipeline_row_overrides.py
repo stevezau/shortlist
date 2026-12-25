@@ -1281,12 +1281,12 @@ class TestRequestsWiring:
         rows = {row.slug: row.demand for row in captured["demand"]}
         assert list(rows) == ["picked"]
         # The missing title reached the request pass; the in-library one did not.
-        assert (30, MediaType.MOVIE) in rows["picked"]
-        assert (10, MediaType.MOVIE) not in rows["picked"]
-        assert rows["picked"][(30, MediaType.MOVIE)].demand == 1
+        assert (MediaType.MOVIE, 30) in rows["picked"]
+        assert (MediaType.MOVIE, 10) not in rows["picked"]
+        assert rows["picked"][(MediaType.MOVIE, 30)].demand == 1
         # Its provenance names the row per library: a missing MOVIE renders {library_name} as the
         # movie library ("Movies"), so the inbox shows the same name the row is actually called...
-        why = rows["picked"][(30, MediaType.MOVIE)].why
+        why = rows["picked"][(MediaType.MOVIE, 30)].why
         assert why and why[0].row == "✨ Movies Picked for You"
         # ...and the SLUG beside it, which is the stable identity an approval months later needs to
         # resolve this row's Sonarr/Radarr target. The rendered name cannot serve: it carries the
@@ -1334,7 +1334,7 @@ class TestRequestsWiring:
         rows = {row.slug: row.demand for row in captured["demand"]}
         # Only the row whose pool actually surfaced a missing title is in the request pass at all.
         assert list(rows) == ["gems"]
-        missing = rows["gems"][(30, MediaType.MOVIE)]
+        missing = rows["gems"][(MediaType.MOVIE, 30)]
         assert missing.tags == {"sarah", "gems"}  # user tag + the row whose pool surfaced it, not "picked"
         assert missing.demand == 1  # counted once for this user despite multiple rows/pools
         # Distinct-union candidate count spans both pools: {10,20} (similar) and {30} (discover).
@@ -1383,13 +1383,13 @@ class TestRequestsWiring:
 
     def test_a_row_with_every_library_on_requests_the_film_and_the_show(self, ctx, mock_plextv, monkeypatch):
         got = self._demand_of_a_both_row(ctx, mock_plextv, monkeypatch, None)
-        assert got == {(30, MediaType.MOVIE), (40, MediaType.SHOW)}
+        assert got == {(MediaType.MOVIE, 30), (MediaType.SHOW, 40)}
 
     def test_turning_the_tv_library_off_drops_the_show_and_keeps_the_film(self, ctx, mock_plextv, monkeypatch):
         from shortlist.engine.models import RequestOverrides
 
         got = self._demand_of_a_both_row(ctx, mock_plextv, monkeypatch, RequestOverrides(skip_library_keys=("2",)))
-        assert got == {(30, MediaType.MOVIE)}
+        assert got == {(MediaType.MOVIE, 30)}
 
     def test_turning_every_library_off_requests_nothing_for_the_row(self, ctx, mock_plextv, monkeypatch):
         from shortlist.engine.models import RequestOverrides
@@ -1506,7 +1506,7 @@ class TestAutoUserTag:
         pipeline_mod.run(ctx, [sarah])
 
         rows = {row.slug: row.demand for row in captured["demand"]}
-        return rows["gems"][(30, MediaType.MOVIE)].tags
+        return rows["gems"][(MediaType.MOVIE, 30)].tags
 
     def test_off_by_default_tags_no_username(self, ctx: EngineContext, mock_plextv, monkeypatch):
         # The upgrade case: nobody has touched the setting, so the Arr sees only the row's own tag.

@@ -131,7 +131,7 @@ DemandMap = dict[TitleKey, MissingTitle]
 RowDemand = dict[str, DemandMap]
 
 
-def wanted_count(row_demands: Iterable[DemandMap], handled: set[tuple[int, str]]) -> int:
+def wanted_count(row_demands: Iterable[DemandMap], handled: set[TitleKey]) -> int:
     """How many titles the owner is missing: distinct across rows, and net of the ones already handled.
 
     DISTINCT, not a sum over rows: a title two rows want is one title the owner does not have. The live
@@ -139,7 +139,7 @@ def wanted_count(row_demands: Iterable[DemandMap], handled: set[tuple[int, str]]
 
     Args:
         row_demands: Each row's demand map.
-        handled: ``(tmdb_id, str(media_type))`` of titles already requested or turned down.
+        handled: Titles already requested or turned down.
     """
     return len({key for demand in row_demands for key in demand if key not in handled})
 

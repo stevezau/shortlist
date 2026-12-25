@@ -91,7 +91,7 @@ class TestAccumulate:
         demand: requests_mod.DemandMap = {}
         requests_mod.accumulate(demand, [replace(_cand(4, MediaType.MOVIE), year=None)])
         requests_mod.accumulate(demand, [replace(_cand(4, MediaType.MOVIE), year=2021)])
-        assert demand[(4, MediaType.MOVIE)].year == 2021
+        assert demand[(MediaType.MOVIE, 4)].year == 2021
 
     def test_tags_union_across_users_and_dedupe_blanks(self):
         demand: requests_mod.DemandMap = {}
@@ -153,6 +153,24 @@ class TestRequestMissing:
 
         assert [c[0] for c in fake.movie_calls] == [3]  # the slot went to the NEW title
         assert report.considered == 1
+
+    def test_a_missing_title_keeps_one_key_from_the_pool_to_the_claim(self, monkeypatch):
+        """Demand, the handled set, `wanted_count` and the claim all join on one key. A side that spells the pair
+        the other way round matches nothing and fails silently: titles requested twice, or credited to nobody.
+        """
+        fake = FakeArr()
+        monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: fake)
+        demand: requests_mod.DemandMap = {}
+        requests_mod.accumulate(demand, [_cand(1, MediaType.MOVIE), _cand(2, MediaType.MOVIE)], wanter="Sarah")
+        cfg = _cfg(radarr=RADARR, auto_min_demand=1)
+
+        # Spelled as the server reads it from its ledger: a plain media string, then the id.
+        report = _request_missing(cfg, FakeTmdb(), demand, dry_run=False, already_handled={("movie", 1)})
+
+        assert report.wanted == 1
+        assert [c[0] for c in fake.movie_calls] == [2]
+        assert report.claimed_by_row == {demand[(MediaType.MOVIE, 2)].row_slug: 1}
+        assert demand[(MediaType.MOVIE, 2)].row_slug
 
     def test_a_rejected_title_is_never_auto_sent(self, monkeypatch):
         """The owner said no in the inbox. The engine's auto-send never consulted that ledger, so a
