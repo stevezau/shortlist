@@ -132,9 +132,18 @@ class TestLibraryScope:
         assert (plan[0].kind, plan[0].scope, plan[0].in_sections) == (RECONCILE, "collection.libraries", ["2", "3"])
 
     def test_a_widened_row_strands_nothing(self):
-        """`stranded_sections` returning empty is the answer for a widening, and for a Plex we could
-        not reach — not knowing which libraries exist must mean "delete nothing"."""
+        """`stranded_sections` returning empty is the answer for a widening."""
         assert plan_row_changes(make_change(media_after="movie"), lambda: set()) == []
+
+    def test_an_unknown_library_list_owes_the_removal_with_the_scope_the_row_left(self):
+        """Nothing later looks in a library the row no longer targets, so "Plex could not say" must not
+        read as "nothing to remove"."""
+        plan = plan_row_changes(make_change(media_after="movie", libraries_before=("1", "2")), lambda: None)
+
+        assert len(plan) == 1
+        assert (plan[0].kind, plan[0].scope) == (RECONCILE, "collection.libraries")
+        assert plan[0].left_scope == ("both", ("1", "2"))
+        assert plan[0].in_sections is None
 
     def test_reordering_the_library_list_is_not_a_change(self):
         assert (

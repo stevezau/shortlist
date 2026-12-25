@@ -342,10 +342,8 @@ class CollectionOut(PassthroughModel):
     plan: list[PlanEntryOut] | None = None
     #: Why this preview may UNDER-report, in plain English, or null when it is complete.
     #:
-    #: The third state, and the reason it is a field rather than an inference. `stranded_sections`
-    #: answers an unreachable Plex with an EMPTY set — correct for a live edit ("not knowing which
-    #: libraries exist must mean delete nothing") and a lie in a preview, because the planner then
-    #: emits no reconcile at all and "this edit is harmless" and "I could not find out" arrive as the
+    #: The third state, and the reason it is a field rather than an inference. With Plex unreadable a preview
+    #: plans no library removal, so "this edit is harmless" and "I could not find out" would arrive as the
     #: same empty plan. Nothing can be read back off `plan` to tell them apart, so it is said here.
     preview_incomplete: str | None = None
 
@@ -413,6 +411,15 @@ def _moves_libraries(collection: Collection, body: CollectionIn, sent: set[str])
     return (media, keys) != (collection.media, old_keys)
 
 
+def _library_sections(state) -> list | None:
+    """The server's libraries, or None when Plex can't be read. Blocks: call it off the event loop."""
+    try:
+        return state.run_service.build_context(dry_run=True, plex_only=True).plex.sections()
+    except Exception as e:
+        logger.warning("could not read libraries to narrow row scope ({})", type(e).__name__)
+        return None
+
+
 @router.get("", response_model=list[CollectionOut])
 async def list_collections(request: Request) -> list[dict]:
     with request.app.state.sessions() as session:
@@ -465,13 +472,7 @@ async def update_collection(collection_id: int, body: CollectionIn, request: Req
         with state.sessions() as session:
             reads_libraries = _moves_libraries(_require_collection(session, collection_id), body, sent)
     if reads_libraries:
-        try:
-            section_snapshot = await run_in_threadpool(
-                lambda: state.run_service.build_context(dry_run=True, plex_only=True).plex.sections()
-            )
-        except Exception as e:
-            logger.warning("could not read libraries to narrow row scope ({}) — nothing removed", type(e).__name__)
-            section_snapshot = []
+        section_snapshot = await run_in_threadpool(_library_sections, state)
     queued_effects = False
     steps: list[dict] = []
     with state.sessions() as session:
@@ -732,14 +733,20 @@ async def update_collection(collection_id: int, body: CollectionIn, request: Req
         warnings: list[str] = []
 
         def preview_stranded() -> set[str]:
-            return stranded_sections(
-                state,
+            stranded = stranded_sections(
+                _library_sections(state),
                 old_media=preview_change.media_before,
                 old_keys=list(preview_change.libraries_before),
                 new_media=preview_change.media_after,
                 new_keys=list(preview_change.libraries_after),
-                unreadable=warnings,
             )
+            if stranded is None:
+                warnings.append(
+                    "Plex could not be reached, so which libraries this row would leave is unknown. "
+                    "It may remove collections this preview does not list. Check the connection and preview again."
+                )
+                return set()
+            return stranded
 
         plan = await run_in_threadpool(plan_row_changes, preview_change, preview_stranded)
         return {
