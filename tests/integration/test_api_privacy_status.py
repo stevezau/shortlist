@@ -87,7 +87,7 @@ def _rows_on_plex(
         privacy_status,
         "_plex_client",
         lambda _store: SimpleNamespace(
-            owned_collections=lambda _prefix: owned,
+            owned_collections=lambda: owned,
             owned_row_surfaces=lambda flags=False: surfaces,
         ),
     )
@@ -186,7 +186,7 @@ class TestTheVerdictIsAlwaysALiveRead:
             privacy_status,
             "_plex_client",
             lambda _store: SimpleNamespace(
-                owned_collections=lambda _prefix: (_ for _ in ()).throw(ConnectionError("PMS down"))
+                owned_collections=lambda: (_ for _ in ()).throw(ConnectionError("PMS down"))
             ),
         )
         _roster(monkeypatch, {"sarah": {"filterMovies": ""}}, ids={"sarah": 1000})
@@ -864,7 +864,7 @@ def _coded_rows_on_plex(monkeypatch, rows: dict[str, set[str]]) -> None:
         privacy_status,
         "_plex_client",
         lambda _store: SimpleNamespace(
-            owned_collections=lambda _prefix: owned,
+            owned_collections=lambda: owned,
             owned_row_surfaces=lambda flags=False: [],
         ),
     )

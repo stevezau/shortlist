@@ -15,18 +15,18 @@ export function targetsLibrary(
 }
 
 /** Where a row shows, in words. `Placement` has FOUR values — the "off" arm was missing, so a row
- *  hidden from every shelf was badged "Shows on: Home & Library": a confident, specific, false claim
+ *  hidden from every shelf was badged as showing on both: a confident, specific, false claim
  *  about who can see it. */
 export function placementLabel(placement: Placement): string {
   switch (placement) {
     case "home":
-      return "Home";
+      return "Home screen";
     case "library":
-      return "Library";
+      return "Recommended shelf";
     case "off":
       return "Nowhere";
     case "both":
-      return "Home & Library";
+      return "Home screen and Recommended shelf";
   }
 }
 
@@ -61,11 +61,8 @@ export function othersCount(users: User[]): number {
   return users.filter((user) => user.user_type !== "owner").length;
 }
 
-/** "a", "a and b", "a, b and c" — for reading a placement back as a sentence. */
-export const joinPhrases = joinList;
-
 function surfaces(home: boolean, library: boolean, whose: string): string {
-  return joinPhrases(
+  return joinList(
     [
       home ? `${whose} Home screen` : "",
       library ? `${whose} Recommended shelf` : "",
@@ -90,7 +87,7 @@ export function placementSummary(
     else if (ownerHome) where.push("your Home screen");
     else if (friendsHome) where.push("everyone else’s Home screen");
     if (ownerLibrary || friendsLibrary) where.push("the Recommended shelf");
-    return `This row shows on ${joinPhrases(where)}.`;
+    return `This row shows on ${joinList(where)}.`;
   }
 
   const yours = surfaces(ownerHome, ownerLibrary, "your");
@@ -110,7 +107,7 @@ function surfacesOn(placement: Placement): string | null {
     hasHome(placement) ? "the Home screen" : "",
     hasLibrary(placement) ? "the Recommended shelf" : "",
   ].filter(Boolean);
-  return surfaces.length > 0 ? joinPhrases(surfaces) : null;
+  return surfaces.length > 0 ? joinList(surfaces) : null;
 }
 
 /**

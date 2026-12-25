@@ -16,8 +16,8 @@ export type RowSection = {
  * The row editor's one way around the page: a sticky list of links to sections that are all on the
  * page at once.
  *
- * The sections stay open and the links only scroll: folding them would hide a section's warnings until
- * someone opened it, and one click could then scroll, unfold, or both.
+ * The sections are never folded: folding would hide each group's warnings until someone opened it,
+ * and a click would then have to scroll, unfold or both.
  *
  * The highlight follows the section in view, read by an IntersectionObserver over a band near the
  * top of the viewport. Between two sections (nothing in the band) the last one stays current rather

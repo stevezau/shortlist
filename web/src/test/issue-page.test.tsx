@@ -155,7 +155,21 @@ const TEACUP_BUG: SupportTitleLookup = {
       counts_as_watched: false,
       cap_pct: 0,
       cap_source: "global",
-      delivered: [{ row: "picked", rank: 2, library: "TV Shows" }],
+      rewatch: false,
+      delivered: [
+        {
+          row: "picked",
+          rank: 2,
+          library: "TV Shows",
+          counts_as_watched: false,
+          cap_pct: 0,
+          cap_source: "global",
+          rewatch: false,
+          watched_since_delivery: false,
+          problem: true,
+        },
+      ],
+      delivered_before: null,
       problem: true,
     },
   ],
@@ -300,7 +314,7 @@ describe("IssuePage — the title check", () => {
 
     expect(
       await screen.findByText(
-        /given even though the row is set to show nothing they've watched: robin_test \(Teacup\)/i,
+        /watched before it was delivered to a row set to show nothing they've watched: robin_test \(Teacup\)/i,
       ),
     ).toBeTruthy();
     expect(supportTitle).toHaveBeenCalledWith("Teacup");

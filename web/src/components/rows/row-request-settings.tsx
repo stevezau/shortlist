@@ -23,7 +23,7 @@ import { Link } from "react-router";
 
 import { ArrFilingFields } from "@/components/arr-filing-fields";
 import { GlobalDefaultToggle } from "@/components/rows/global-default-row";
-import { SettingsNumberField } from "@/components/settings/number-field";
+import { NumberInput } from "@/components/number-input";
 import { ShowSeasonsControl } from "@/components/show-seasons-control";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -57,7 +57,6 @@ import {
 import type { RowSonarrMonitor } from "@/lib/sonarr-monitor";
 import { asSeasonCount } from "@/lib/sonarr-monitor";
 import type { PlexLibrary, Settings } from "@/lib/types";
-import { oneDecimal } from "@/lib/utils";
 
 // The server's bounds on a row's request fields (`row_editing.py`). Where it sets no ceiling, the
 // server-wide setting's own.
@@ -351,7 +350,7 @@ export function RowRequestSettings({
         globalValue={requestMaxPerRunGlobal(settings)}
         onToggle={(on) => set({ req_max_per_row: on ? null : requestMaxPerRunSeed(settings) })}
       >
-        <SettingsNumberField
+        <NumberInput
           id="row-req-max"
           min={0}
           max={MAX_PER_ROW}
@@ -389,13 +388,13 @@ export function RowRequestSettings({
         globalValue={requestRatingGlobal(settings)}
         onToggle={(on) => set({ req_min_rating: on ? null : requestRatingSeed(settings) })}
       >
-        <SettingsNumberField
+        <NumberInput
           id="row-req-rating"
           min={0}
           max={MAX_RATING}
           step={0.1}
           value={input.req_min_rating ?? requestRatingSeed(settings)}
-          onCommit={(rating) => set({ req_min_rating: oneDecimal(rating) })}
+          onCommit={(req_min_rating) => set({ req_min_rating })}
         />
       </RequestField>
 
@@ -415,7 +414,7 @@ export function RowRequestSettings({
           ) : null
         }
       >
-        <SettingsNumberField
+        <NumberInput
           id="row-req-demand"
           min={1}
           max={MAX_DEMAND}
@@ -439,7 +438,7 @@ export function RowRequestSettings({
         }}
       >
         <div className="flex items-center gap-2">
-          <SettingsNumberField
+          <NumberInput
             id="row-req-min-year"
             aria-label="Earliest release year"
             min={0}
@@ -448,7 +447,7 @@ export function RowRequestSettings({
             onCommit={(req_min_year) => set({ req_min_year })}
           />
           <span className="text-sm text-muted-foreground">to</span>
-          <SettingsNumberField
+          <NumberInput
             id="row-req-max-year"
             aria-label="Latest release year"
             min={0}

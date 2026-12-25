@@ -348,6 +348,10 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm -C web install --frozen-lockfile
       - run: pnpm -C web lint
+      - name: API types match the committed OpenAPI snapshot
+        run: |
+          pnpm -C web gen:api
+          git diff --exit-code web/src/lib/api-schema.d.ts
       - run: pnpm -C web build
 
   # Keeps the required check name `test-web` whatever the matrix does; see the `test-python` gate.

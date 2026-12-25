@@ -12,18 +12,16 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from loguru import logger
 from pydantic import ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from shortlist.engine.curator import make_curator
+from shortlist.engine.curator import provider_configured
 from shortlist.engine.models import MediaType
-from shortlist.server.api.offload import off_loop, plex_reader, tmdb_or_503
+from shortlist.server.api.offload import off_loop
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import Collection, Theme
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import theme_store
-from shortlist.server.services.context_builder import curator_kwargs
 from shortlist.server.services.library_index import library_index
 from shortlist.server.services.theme_author import (
     BUILD_SYSTEM_GUIDANCE,
@@ -45,13 +43,12 @@ from shortlist.server.services.theme_models import (
     row_view,
     spec_view,
 )
+from shortlist.server.services.theme_rotation import authoring_tools
 from shortlist.server.services.theme_store import PAUSED, pick_titles, spec_from_row
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/themes", tags=["themes"], dependencies=[Depends(require_owner)])
 
-_NO_AI = "Writing a theme needs an AI provider. Add one in Settings, then try again."
-_NO_PROVIDERS = ("", "none", "null")
 _MAX_GUIDANCE = 4000
 
 
@@ -143,7 +140,7 @@ async def capabilities(request: Request) -> dict:
     state = request.app.state
     with state.sessions() as session:
         provider = _provider(SettingsStore(session, state.secrets))
-    return {"ai": provider not in _NO_PROVIDERS}
+    return {"ai": provider_configured(provider)}
 
 
 @router.get("/prompts", response_model=PromptsOut)
@@ -161,18 +158,7 @@ async def preview_theme(body: PreviewIn, request: Request) -> dict:
     state = request.app.state
     medias = (MediaType.MOVIE, MediaType.SHOW) if body.media == "both" else (MediaType(body.media),)
     with state.sessions() as session:
-        store = SettingsStore(session, state.secrets)
         library_keys = _row_libraries(session, body.collection_id)
-        if _provider(store) in _NO_PROVIDERS:
-            raise HTTPException(status_code=422, detail=_NO_AI)
-        try:
-            curator = make_curator(_provider(store), **curator_kwargs(store.get))
-        except Exception as e:
-            # Class name only: an SDK's message can carry a fragment of the key.
-            logger.warning("theme preview: could not set up the AI provider ({})", type(e).__name__)
-            raise HTTPException(
-                status_code=422, detail="The AI provider settings are invalid. Check them in Settings."
-            ) from None
         current, old_titles, known_tags, brief = None, {}, {}, body.brief
         if body.current_theme_id is not None or body.current_draft is not None:
             if body.current_theme_id is not None:
@@ -187,20 +173,21 @@ async def preview_theme(body: PreviewIn, request: Request) -> dict:
                 raise HTTPException(status_code=422, detail="Say what to change about the list.")
         elif not body.brief.strip():
             raise HTTPException(status_code=422, detail="Describe the row first.")
-    tmdb = tmdb_or_503(state)
 
     def write() -> tuple:
-        plex = plex_reader(state)
-        index = library_index(plex, state.sessions, media=body.media, library_keys=library_keys)
-        names = TagNames(tmdb)
+        tools = authoring_tools(state)
+        if tools.unavailable:
+            raise HTTPException(status_code=tools.status, detail=tools.unavailable)
+        index = library_index(tools.plex, state.sessions, media=body.media, library_keys=library_keys)
+        names = TagNames(tools.tmdb)
         try:
             draft = author_theme(
                 brief=brief,
                 change=body.change,
                 media=medias,
-                curator=curator,
+                curator=tools.curator,
                 tmdb=names,
-                plex=plex,
+                plex=tools.plex,
                 library_index=index,
                 current=current,
                 guidance=body.guidance,

@@ -717,8 +717,8 @@ class TestCarriedForwardPicksCarryNoRatingKey:
 
 class TestAnAccountWeDoNotKnowCreditsNobody:
     """The whole feature keys on `accountID == users.plex_account_id`, and a real server's play log
-    carries ids that match no user row — on a large production server, `1` (conventionally the owner in Plex's history
-    endpoint) and one id belonging to a share since removed.
+    carries ids that match no user row, such as one belonging to a share since removed. Plex files the owner's
+    plays under local account `1`, which ingest maps to the owner before storing, so a stored `1` is unknown too.
 
     Skipping them is the safe direction and the current behaviour; this pins it, because the unsafe
     alternative — guessing which user an unknown id belongs to — credits the wrong person, and that
@@ -729,7 +729,7 @@ class TestAnAccountWeDoNotKnowCreditsNobody:
         with world() as s:
             s.add(
                 WatchEvent(
-                    plex_account_id=1,  # the admin, per Plex's history endpoint
+                    plex_account_id=1,  # stored unmapped: no user row carries it
                     rating_key=10,
                     media_type="movie",
                     viewed_at=NOW - timedelta(hours=2),

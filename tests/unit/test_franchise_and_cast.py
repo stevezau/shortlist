@@ -128,6 +128,14 @@ class TestCastIdf:
         assert 0.0 < score < 0.5
 
 
+def test_a_pool_nothing_seeded_reads_no_cast_list():
+    tmdb = MagicMock()
+
+    candidates_mod.enrich_cast_affinity([Candidate(tmdb_id=1, title="x", media_type=MediaType.MOVIE)], tmdb)
+
+    tmdb.top_cast.assert_not_called()
+
+
 class TestEnrichCastAffinity:
     def _tmdb(self, casts: dict[int, list[str]]):
         tmdb = MagicMock()
@@ -141,7 +149,7 @@ class TestEnrichCastAffinity:
         before = {c.tmdb_id for c in ranked}
         tmdb = self._tmdb({1: ["Lead"], 10: ["Lead"], 11: [], 12: ["Someone"]})
 
-        candidates_mod.enrich_cast_affinity(ranked, tmdb, [seed(1, "Dune")])
+        candidates_mod.enrich_cast_affinity(ranked, tmdb)
 
         assert {c.tmdb_id for c in ranked} == before
         assert len(ranked) == 3
@@ -150,7 +158,7 @@ class TestEnrichCastAffinity:
         ranked = [candidate(10)]
         tmdb = self._tmdb({1: ["Timothee Chalamet"], 10: ["Timothee Chalamet"]})
 
-        candidates_mod.enrich_cast_affinity(ranked, tmdb, [seed(1, "Dune")])
+        candidates_mod.enrich_cast_affinity(ranked, tmdb)
 
         assert ranked[0].cast_overlap > 0
         assert ranked[0].attributions[0].signal == "cast"
@@ -160,7 +168,7 @@ class TestEnrichCastAffinity:
         ranked = [candidate(10)]
         tmdb = self._tmdb({1: ["A"], 10: ["B"]})
 
-        candidates_mod.enrich_cast_affinity(ranked, tmdb, [seed(1, "Dune")])
+        candidates_mod.enrich_cast_affinity(ranked, tmdb)
 
         assert ranked[0].cast_overlap == 0.0
         assert ranked[0].attributions == []
@@ -170,7 +178,7 @@ class TestEnrichCastAffinity:
         tmdb = MagicMock()
         tmdb.top_cast.side_effect = RuntimeError("tmdb down")
 
-        candidates_mod.enrich_cast_affinity(ranked, tmdb, [seed(1, "Dune")])  # must not raise
+        candidates_mod.enrich_cast_affinity(ranked, tmdb)  # must not raise
 
         assert ranked[0].cast_overlap == 0.0
 
@@ -350,8 +358,8 @@ class TestCastEnrichmentIsIdempotentAndLossless:
         c = candidate(10)
         tmdb = self._tmdb({1: ["Zendaya"], 10: ["Zendaya"]})
 
-        candidates_mod.enrich_cast_affinity([c], tmdb, [seed(1, "Dune")])
-        candidates_mod.enrich_cast_affinity([c], tmdb, [seed(1, "Dune")])
+        candidates_mod.enrich_cast_affinity([c], tmdb)
+        candidates_mod.enrich_cast_affinity([c], tmdb)
 
         assert len([a for a in c.attributions if a.signal == "cast"]) == 1
         assert reason_for(c).count("shares Zendaya") == 1
@@ -360,10 +368,10 @@ class TestCastEnrichmentIsIdempotentAndLossless:
         """The boost rides on `cast_overlap`, which survives a failed pass. Clearing the attribution
         first meant ranking kept the boost while the row stopped explaining it."""
         c = candidate(10)
-        candidates_mod.enrich_cast_affinity([c], self._tmdb({1: ["Zendaya"], 10: ["Zendaya"]}), [seed(1, "Dune")])
+        candidates_mod.enrich_cast_affinity([c], self._tmdb({1: ["Zendaya"], 10: ["Zendaya"]}))
         before = c.cast_overlap
 
-        candidates_mod.enrich_cast_affinity([c], self._tmdb({}, fail=True), [seed(1, "Dune")])
+        candidates_mod.enrich_cast_affinity([c], self._tmdb({}, fail=True))
 
         assert c.cast_overlap == before, "the boost survived"
         assert [a for a in c.attributions if a.signal == "cast"], "so the explanation must survive too"
@@ -371,8 +379,8 @@ class TestCastEnrichmentIsIdempotentAndLossless:
     def test_a_second_pass_that_finds_nothing_shared_clears_the_reason(self):
         """The honest case: a real read that finds no shared cast must remove a stale claim."""
         c = candidate(10)
-        candidates_mod.enrich_cast_affinity([c], self._tmdb({1: ["Zendaya"], 10: ["Zendaya"]}), [seed(1, "Dune")])
+        candidates_mod.enrich_cast_affinity([c], self._tmdb({1: ["Zendaya"], 10: ["Zendaya"]}))
 
-        candidates_mod.enrich_cast_affinity([c], self._tmdb({1: ["Zendaya"], 10: ["Someone Else"]}), [seed(1, "Dune")])
+        candidates_mod.enrich_cast_affinity([c], self._tmdb({1: ["Zendaya"], 10: ["Someone Else"]}))
 
         assert [a for a in c.attributions if a.signal == "cast"] == []

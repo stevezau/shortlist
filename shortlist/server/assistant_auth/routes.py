@@ -219,6 +219,36 @@ class GrantSummaryOut(GrantOut):
     provider_call_quota: ProviderCallQuotaOut
 
 
+class CredentialOut(PassthroughModel):
+    """A local credential, shown once."""
+
+    credential: str
+    expires_at: str
+
+
+class ConsentClientOut(PassthroughModel):
+    id: str
+    name: str
+
+
+class ConsentRedirectOut(PassthroughModel):
+    """Where approving sends the access."""
+
+    host: str
+    loopback: bool
+
+
+class ConsentFlowOut(PassthroughModel):
+    flow_id: str
+    csrf_token: str
+    client: ConsentClientOut
+    redirect: ConsentRedirectOut
+    requested_scopes: list[Capability]
+    read_only_scopes: list[Capability]
+    resource: str
+    expires_at: str
+
+
 class GrantRevokedOut(PassthroughModel):
     revoked: bool
 
@@ -386,7 +416,7 @@ def create_owner_grant_router(repository: AssistantAuthRepository | None = None)
             raise HTTPException(status_code=422, detail=str(error)) from error
         return _serialize_grant(grant)
 
-    @router.post("/{grant_id}/credentials", status_code=201)
+    @router.post("/{grant_id}/credentials", status_code=201, response_model=CredentialOut)
     def issue_credential(
         request: Request,
         grant_id: str,
@@ -442,7 +472,7 @@ def create_oauth_router(
             target = f"{target}?{request.url.query}"
         return RedirectResponse(target, status_code=303, headers={"Cache-Control": "no-store"})
 
-    @router.post("/authorize")
+    @router.post("/authorize", response_model=ConsentFlowOut)
     def begin_consent(request: Request, body: OAuthAuthorizeIn, owner: BrowserOwnerDep) -> dict[str, Any]:
         current_runtime = None if repository is not None and oauth is not None else _runtime(request)
         current_repository = repository or current_runtime.repository

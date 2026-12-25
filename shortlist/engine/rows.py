@@ -30,10 +30,12 @@ from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.clients.http_retry import describe_error, redact
 from shortlist.engine.clients.mdblist import MdbListRateLimitError, MdbListUnavailableError
 from shortlist.engine.clients.plex_pms import UNDATED, is_undated, retry_idempotent
+from shortlist.engine.clients.poster import PosterArtist
 from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.delivery import (
     RowDeliveryRetry,
     deliver_rows,
+    draw_posters,
     named_seed_pick,
     remove_row,
     render_row_name,
@@ -55,6 +57,7 @@ from shortlist.engine.history import (
 from shortlist.engine.ledger_rows import record_selection
 from shortlist.engine.models import (
     SHARED_SLUG_PREFIX,
+    BlockedSeed,
     Candidate,
     CollectionDiff,
     EngineConfig,
@@ -310,10 +313,10 @@ def _sections_of(ctx: EngineContext, library_keys: list) -> dict[int, str]:
     wanted = {str(k) for k in library_keys}
     out: dict[int, str] = {}
     for section_key, index in ctx.section_index.items():
-        if wanted and str(section_key) not in wanted:
+        if wanted and section_key not in wanted:
             continue
         for rating_key in index.values():
-            out[rating_key] = str(section_key)
+            out[rating_key] = section_key
     return out
 
 
@@ -349,19 +352,11 @@ def media_filter(items: list, media: str) -> list:
     return [item for item in items if item.media_type is kind]
 
 
-# How many episodes watched = the person is clearly watching this show, not discovering it. The
-# ``show_pct`` fraction alone is unreachable for a long RETURNING series: it keeps adding episodes, so
-# watched/total can stay under 80% however many episodes someone is deep. A per-show floor catches those:
-# someone far in has plainly seen it, not sampled it.
-#
-# So a show is finished at max(3, 15% of its episodes). From 4 episodes up that floor is below the usual
-# ``show_pct`` of 80%, so the floor decides; a show of 1 to 3 episodes needs all of them.
-#
-# The floor SCALES with series length rather than being flat. 3 episodes = "given it a real try" for a
-# limited series; but 3 of a 200-episode run is 1.5%, still plainly a discovery. ``_ENGAGED_FRACTION``
-# lifts the floor toward ~15% of length for long shows (200 eps -> 30) while ``_ENGAGED_EPISODES`` holds
-# the 3-episode minimum for short ones. The counts are Plex's own per-user ``viewedLeafCount`` (marks
-# included), so the floor needs no over-count to compensate for invisible marks.
+# How many episodes watched = the person is clearly watching this show, not discovering it: max(3, 15% of
+# its episodes), capped at all of them. The share of the whole is small on purpose, because a returning series
+# keeps adding episodes and someone far in has plainly seen it, not sampled it. The count SCALES with length:
+# 3 episodes of a limited series is a real try, 3 of a 200-episode run is still a discovery. The counts are
+# Plex's own per-user ``viewedLeafCount`` (marks included), so no over-count makes up for invisible marks.
 _ENGAGED_EPISODES = 3
 _ENGAGED_FRACTION = 0.15
 
@@ -374,26 +369,23 @@ def _engaged_floor(total: int) -> float:
 def watched_titles(
     watched_movies: set[int],
     watched_shows: Mapping[int, tuple[int, int | None]],
-    show_pct: float,
 ) -> set[tuple[int, MediaType]]:
     """The (tmdb_id, media_type) titles this person has already watched — the ones a watched-cap counts.
 
-    Every watched movie, plus every show they've clearly watched: the lower of ``show_pct`` of its
-    episodes and a length-scaled "engaged" floor of them (``_engaged_floor``). A returning series that
-    keeps airing never reaches the fraction, so the floor is what catches a person far in; scaling it
-    with length stops 3 episodes of a 200-episode run counting as finished. The fraction is the lower
-    of the two only for a series of 1 to 3 episodes, where it means every episode.
+    Every watched movie, plus every show they've clearly watched: a length-scaled "engaged" number of its
+    episodes (``_engaged_floor``), or all of them when it has fewer than that. A share of the whole would
+    never be reached by a returning series that keeps airing; scaling with length stops 3 episodes of a
+    200-episode run counting as finished.
 
     Args:
         watched_movies: tmdb_ids of watched movies (each is finished on its own).
         watched_shows: ``tmdb_id -> (viewed_leaf_count, leaf_count)`` — the user's own watched-episode
             count and the show's total, straight from Plex. A show whose total is unknown (None/0) is
             counted as watched rather than risk re-surfacing one they've worked through.
-        show_pct: The finished fraction (0..1).
     """
     finished: set[tuple[int, MediaType]] = {(tid, MediaType.MOVIE) for tid in watched_movies}
     for tid, (viewed, total) in watched_shows.items():
-        if not total or viewed >= min(total * show_pct, _engaged_floor(total)):
+        if not total or viewed >= min(total, _engaged_floor(total)):
             finished.add((tid, MediaType.SHOW))
     return finished
 
@@ -924,6 +916,7 @@ def _rated_by_source(picks: list[Pick], ctx: EngineContext) -> dict[tuple[int, M
             # Latched for the whole run: without this every remaining rating-ordered row for every user
             # asks again, for an answer that is discarded.
             ctx.mdblist_off_for_run = True
+            ctx.mdblist_quota_spent |= isinstance(e, MdbListRateLimitError)
             logger.warning("{}; ordering rows by TMDB score instead of {} for the rest of this run", e, source)
             return None
         except Exception as e:  # an order is cosmetic: this row goes by TMDB, and the run carries on
@@ -1028,6 +1021,12 @@ _RECIPE_THEME = "theme="
 _RECIPE_OVER_TIME = "over_time="
 
 
+def _blocked_repr(blocked: set[BlockedSeed]) -> bytes:
+    """One stable spelling of a block set. A set of bare ids spells as a sorted list of ints, the form stored
+    recipes already hold, so it does not rebuild their rows."""
+    return repr(sorted(blocked, key=lambda b: (b, "") if isinstance(b, int) else (b[0], b[1]))).encode()
+
+
 def row_recipe(policy: RowPolicy, spec: RowSpec) -> str:
     """A fingerprint of the settings that decide a row's CONTENTS, for change detection.
 
@@ -1071,7 +1070,7 @@ def row_recipe(policy: RowPolicy, spec: RowSpec) -> str:
             effective_max_seeds(spec, policy.cfg.max_seeds),
             effective_seed_window(spec),
             effective_cold_start(spec, policy.cfg),
-            *((hashlib.blake2b(repr(sorted(blocked)).encode(), digest_size=8).hexdigest(),) if blocked else ()),
+            *((hashlib.blake2b(_blocked_repr(blocked), digest_size=8).hexdigest(),) if blocked else ()),
             # Rewatch rows only, for the same reason the blocked seeds are conditional: an unconditional
             # part would mismatch every other row's stored recipe and rebuild the server on the night
             # this shipped. Rewatch rows DO rebuild once, which is what they need — they were broken.
@@ -1207,7 +1206,7 @@ def _stamp_disposition(
 
     * a per-source ``disposition`` tally: ``{kept, already_watched, not_in_your_libraries,
       excluded_genre, hidden_by_their_restrictions, lost_ranking_cutoff}`` counts, and
-    * a ``fate``/``fate_reason`` on each already-recorded per-seed return, keyed by tmdb_id, and
+    * a ``fate`` on each already-recorded per-seed return, keyed by tmdb_id, and
     * the numbers that DECIDED that fate — the title's year, its rating, and the release-date weight
       applied to it. Without them the trace could say a title lost the cut but never why, so "it
       picked a 2003 film over a 2024 one" had no answer on the page built to answer it.
@@ -1285,7 +1284,7 @@ def row_library_index(
     narrowed: dict[MediaType, dict[int, int]] = {MediaType.MOVIE: {}, MediaType.SHOW: {}}
     for section in sections_for_keys(ctx.delivery_sections, spec.library_keys):
         kind = section_kind(section)
-        narrowed[kind].update(ctx.section_index.get(section.key, {}))
+        narrowed[kind].update(ctx.section_index.get(str(section.key), {}))
     return narrowed
 
 
@@ -1314,7 +1313,7 @@ def _visible_candidates(
     library's items read exactly like filtered ones). The delivery loop re-checks each library's own copy.
     Nothing is dropped when the check could not be made.
     """
-    kinds = {section.key: section_kind(section) for section in ctx.delivery_sections}
+    kinds = {str(section.key): section_kind(section) for section in ctx.delivery_sections}
 
     def copies(c: Candidate) -> set[int]:
         keys = {c.rating_key} if c.rating_key is not None else set()
@@ -1554,7 +1553,7 @@ def _rank_pool(
     # the one signal whose cost scales with the pool. Bounded here to `candidates_pre_rank`
     # rather than the raw gather. It re-orders `ranked` and never changes its membership.
     if ctx.config.cast > 0:
-        candidates_mod.enrich_cast_affinity(ranked, ctx.tmdb, seeds)
+        candidates_mod.enrich_cast_affinity(ranked, ctx.tmdb)
         ranked = ranking.cut_per_media_type(
             ranked,
             kinds,
@@ -1654,6 +1653,9 @@ def _record_gather(
     report.llm_output_tokens += stats.output_tokens
     report.exa_searches += stats.exa_searches
     report.exa_cache_hits += stats.exa_cache_hits
+    report.failed_sources |= {s["source"] for s in stats.trace.get("sources", []) if s["status"] == "failed"}
+    if "ai_error" in stats.trace.get("web", {}):
+        report.failed_sources.add("llm_web")  # the search's own titles went out, so the source itself reads ok
     traced = {"pool": pool_label or "", **stats.trace} if stats.trace else None
     if traced is not None:
         report.trace.setdefault("gathers", []).append(traced)
@@ -1687,10 +1689,10 @@ def _library_resolvers(ctx: EngineContext) -> tuple[Callable[[WatchedItem], str]
     # TMDB ids separately, so the id alone can name the wrong one.
     seed_sections: dict[tuple[int, MediaType], str] = {}
     for section_key, index in ctx.section_index.items():
-        if (kind := kinds.get(str(section_key))) is None:
+        if (kind := kinds.get(section_key)) is None:
             continue
         for tmdb_id in index:
-            seed_sections.setdefault((tmdb_id, kind), str(section_key))
+            seed_sections.setdefault((tmdb_id, kind), section_key)
 
     def library_of_watch(item: WatchedItem) -> str:
         return section_titles.get(rating_key_to_section.get(item.rating_key or -1, ""), "")
@@ -1847,7 +1849,7 @@ def _record_history_trace(
             "rated_human": ratings.rated_human,
         }
     # How long before THIS RUN each seed was last watched. `recency_days` counts back from their newest
-    # watch instead (it is the weight's input), so labelled "days ago" it read every seed short by
+    # watch instead (it is what the weight decays with), so labelled "days ago" it read every seed short by
     # however long they had been away. Grouped as `derive_seeds` groups. None when nothing dates the
     # watch; absent on a direct engine call, which has no run time to count from.
     last_watched = {
@@ -1868,18 +1870,14 @@ def _record_history_trace(
             "library": library_of_seed(s),
             "tmdb_id": s.tmdb_id,
             "weight": round(s.weight, 3),
-            # The two ingredients behind the weight, so the UI can say "watched 4x, last seen 3 days
-            # ago" instead of an opaque bar — this is what makes the influence bar legible.
+            # What the UI says beside the bar, "watched 4x, last seen 3 days ago". The weight is the decay of
+            # `recency_days` alone; `watch_count` is shown, never scored.
             "watch_count": s.watch_count,
             "recency_days": s.recency_days,
             **({"days_ago": days_ago(s)} if run_moment is not None else {}),
         }
         for s in sorted(seeds, key=lambda s: s.weight, reverse=True)
     ]
-
-
-def _in_audience(user: UserProfile, spec: RowSpec) -> bool:
-    return spec.audience is None or user.plex_account_id in spec.audience
 
 
 def _kept_and_fresh(
@@ -1913,7 +1911,7 @@ def _is_muted(user: UserProfile, spec: RowSpec) -> bool:
 
 def wants_row(user: UserProfile, spec: RowSpec) -> bool:
     """Whether this person gets this row at all: in its audience and not muted. Scope and season are separate."""
-    return _in_audience(user, spec) and not _is_muted(user, spec)
+    return spec.is_for(user.plex_account_id) and not _is_muted(user, spec)
 
 
 def builds_anything_for(user: UserProfile, cfg: EngineConfig) -> bool:
@@ -1948,11 +1946,11 @@ def _why_no_rows(user: UserProfile, cfg: EngineConfig) -> str:
             if shared
             else "No rows are enabled, so there was nothing to build."
         )
-    if not any(_in_audience(user, spec) for spec in per_person):
+    if not any(spec.is_for(user.plex_account_id) for spec in per_person):
         return "This person isn't in the audience of any per-person row."
-    if all(_is_muted(user, spec) for spec in per_person if _in_audience(user, spec)):
+    if all(_is_muted(user, spec) for spec in per_person if spec.is_for(user.plex_account_id)):
         return "Every per-person row they're in is muted for this person."
-    if all(spec.dormant for spec in per_person if _in_audience(user, spec) and not _is_muted(user, spec)):
+    if all(spec.dormant for spec in per_person if spec.is_for(user.plex_account_id) and not _is_muted(user, spec)):
         return "Their rows are out of season, so they stay hidden until their next season starts."
     return "None of this person's rows were due to rebuild in this run."
 
@@ -2015,7 +2013,7 @@ def _season_in_row_libraries(ctx: EngineContext, spec: RowSpec) -> set[tuple[int
     held: set[tuple[int, MediaType]] = set()
     for section in target_sections(ctx.delivery_sections, spec) if season is not None else []:
         kind = section_kind(section)
-        index = ctx.section_index.get(section.key, {})
+        index = ctx.section_index.get(str(section.key), {})
         held |= {(tmdb_id, kind) for tmdb_id in season.ids.get(kind, frozenset()) if tmdb_id in index}
     return held
 
@@ -2113,16 +2111,21 @@ def _ledger_keys(
     }
 
 
-def _other_rows_keys(ctx: EngineContext, user: UserProfile, spec: RowSpec) -> dict[str, frozenset[int]]:
-    """{section key -> ratingKeys} the delivery ledger gives this user's OTHER rows.
+def _other_rows_keys(
+    ctx: EngineContext, user: UserProfile, spec: RowSpec, *, claimed_this_run: set[tuple[str, int]] | None = None
+) -> dict[str, frozenset[int]]:
+    """{section key -> ratingKeys} of this user's OTHER rows: the delivery ledger's, and what this run has
+    already written for them (`_claimed_this_run`), which the ledger does not hold yet.
 
-    Delivery's duplicate cleanup never deletes one of these: two rows rendering one title in a library look
-    like each other's strays, and deleting would make them rebuild each other every night.
+    Delivery never writes, rebuilds or deletes one of these: two rows rendering one title in a library look
+    like each other's collection.
     """
     keys: dict[str, set[int]] = {}
     for row_slug, section_key, key in _ledger_entries(ctx, user):
         if row_slug != spec.slug:
             keys.setdefault(section_key, set()).add(key)
+    for section_key, key in claimed_this_run or ():
+        keys.setdefault(section_key, set()).add(key)
     return {section_key: frozenset(found) for section_key, found in keys.items()}
 
 
@@ -2137,7 +2140,7 @@ def _own_titles_tonight(ctx: EngineContext, spec: RowSpec) -> frozenset[TitleKey
 
 
 def _holds_any(ctx: EngineContext, section, titles: frozenset[TitleKey]) -> bool:
-    index = ctx.section_index.get(section.key, {})
+    index = ctx.section_index.get(str(section.key), {})
     # An empty index (an unmounted share, a library whose agent lost its ids) is a read we cannot vouch for.
     # Known gap, accepted: a library whose only own title is deleted or re-matched flips to "holds none".
     if not index:
@@ -2254,8 +2257,8 @@ def _remove_row_and_forget(
     removed_in: list[str] = []
     try:
         with _timed_lock(ctx, report):
-            # The same list as `removed_in`, which is what is left to read when a later library fails.
-            removed_in = remove_row(
+            # Filled in place (`removed_in`), so what was deleted is still read when a later library fails.
+            remove_row(
                 ctx.plex,
                 user,
                 cfg,
@@ -2282,8 +2285,8 @@ def _remove_muted_and_retired(ctx: EngineContext, user: UserProfile, cfg: Engine
     whose every row was switched off is still cleaned up, and only ever makes the server MORE private,
     so it happens regardless of whether the user has any row this time.
     """
-    muted = [s for s in cfg.per_person_rows() if _in_audience(user, s) and _is_muted(user, s)]
-    retired = [s for s in cfg.retired_rows if not s.shared and _in_audience(user, s)]
+    muted = [s for s in cfg.per_person_rows() if s.is_for(user.plex_account_id) and _is_muted(user, s)]
+    retired = [s for s in cfg.retired_rows if not s.shared and s.is_for(user.plex_account_id)]
     for spec in (*muted, *retired):
         # EVERY library, not the run's (targeting-scoped) delivery_sections: a muted row whose library_keys
         # later dropped a library can still have a stale copy there. The ledger ratingKey is what reaches a
@@ -2465,7 +2468,7 @@ class RowPolicy:
                 # Plex libraries arrives here as two items with the same tmdb_id, and history is
                 # newest-first, so a plain assignment let the OLDER copy overwrite the newer: someone
                 # who finished all 28 episodes in one library but sampled three in another landed in
-                # the engine as 3 of 28, stayed under `watched_show_pct`, and got recommended a show
+                # the engine as 3 of 28, stayed under the finished bar, and got recommended a show
                 # they had finished (issue #111). Movies are unaffected — that side is a set.
                 progress = item.viewed_leaf_count or item.watch_count
                 seen = self.watched_shows.get(tid, (-1, None))[0]
@@ -2474,11 +2477,11 @@ class RowPolicy:
 
     def mark_finished_titles(self) -> None:
         """Derive the finished-title set from the breakdown, once. Must run before any pool is built."""
-        self.watched_titles |= watched_titles(self.watched_movies, self.watched_shows, self.cfg.watched_show_pct)
+        self.watched_titles |= watched_titles(self.watched_movies, self.watched_shows)
         if (discover := self.owner_discover()) is not None and discover.checked:
             # Kept apart from `watched_movies`/`watched_shows`: a Discover play is not history, so it
             # must seed nothing and count toward no rewatch or hit rate. It only keeps a title out.
-            self.watched_titles |= watched_titles(set(discover.movies), discover.shows, self.cfg.watched_show_pct)
+            self.watched_titles |= watched_titles(set(discover.movies), discover.shows)
             self.discover_started = frozenset(started_shows(discover.shows))
             self.report.trace["discover_watched"] = {
                 "checked": discover.checked,
@@ -2625,10 +2628,15 @@ class RowPolicy:
         return effective_row_sources(spec, self.cfg.candidate_sources)
 
     def effective_guidance(self, spec: RowSpec) -> Guidance:
-        """This row's AI web search guidance; built-in when the row does not use AI web search (#138)."""
+        """This row's AI web search guidance; built-in when the row does not use AI web search (#138).
+
+        The provider's own search is also asked for the release years the row's Recent releases leans to. An
+        external backend's prompts name none, so there the setting splits no search."""
         if "llm_web" not in self.effective_sources(spec):
             return BUILTIN
-        return resolve_guidance(spec.ai_instructions, self.cfg.web_instructions)
+        native = self.cfg.web_search_provider not in candidates_mod.EXTERNAL_SEARCH_MODES
+        recency = self.effective_recency(spec) if native else None
+        return resolve_guidance(spec.ai_instructions, self.cfg.web_instructions, recency=recency)
 
     def seeds_for(self, spec: RowSpec) -> list:
         """This row's seeds, from the watches its own libraries hold. Memoised per (media,
@@ -2898,7 +2906,7 @@ class RowPolicy:
                         if season is None:
                             # The season's list could not be read tonight. Failing the pool keeps the row as
                             # it is, exactly like a row whose every source is down; its siblings still build.
-                            raise RuntimeError(_unreadable_season(self.ctx, spec))
+                            raise candidates_mod.NoWorkingSource(_unreadable_season(self.ctx, spec))
                     self.gathers[gather_key] = _gather_pool(
                         self.ctx,
                         self.seeds_for(spec),
@@ -2921,11 +2929,16 @@ class RowPolicy:
                         older_seeds=mix.older_seeds,
                         older_count=self.effective_older_count(spec) if taste is not None and taste.wide else 0,
                     )
-            except Exception as e:
+            except candidates_mod.NoWorkingSource as e:
                 self.pool_failures[gather_key] = describe_error(e)
+                self.report.failed_sources |= e.sources
                 logger.warning(
                     "{}: row '{}' has no working candidate source ({})", self.user.username, spec.slug, redact(str(e))
                 )
+                return None
+            except Exception as e:
+                self.pool_failures[gather_key] = describe_error(e)
+                self._log_row_failure(spec, e)
                 return None
             shared = gathered = self.gathers[gather_key]
             # A rewatch row is built from what they finished, so it needs no source.
@@ -2953,8 +2966,7 @@ class RowPolicy:
                     # Nothing recorded the gather's cost, so the next row ranking it must.
                     shared.paid = False
                 self.pool_failures[key] = describe_error(e)
-                # The sources answered: this is a fault in ranking, so it keeps its traceback.
-                logger.exception("{}: row '{}' could not be built ({})", self.user.username, spec.slug, redact(str(e)))
+                self._log_row_failure(spec, e)
                 return None
             # Once per pool computation (this cache miss) — the gather's AI cost belongs to this user.
             # Label the pool by its media + sources, and by its seed count when this person's rows
@@ -3002,6 +3014,10 @@ class RowPolicy:
         if entry is not None and spec.slug not in entry["rows"]:
             entry["rows"].append(spec.slug)
         return self.pool_cache[key]
+
+    def _log_row_failure(self, spec: RowSpec, error: Exception) -> None:
+        """A fault that is not a source being down, so it keeps its traceback. Call from an ``except`` block."""
+        logger.exception("{}: row '{}' could not be built ({})", self.user.username, spec.slug, redact(str(error)))
 
     def _hold_for_setup(self, spec: RowSpec, gather_key: tuple, gathered: _Gathered) -> None:
         """Leave this row as it is, and put the gather that names its unusable sources on the run."""
@@ -3436,7 +3452,7 @@ def _build_section_picks(
                 hold_days=hold_days,
             )
         if picks is not None:
-            section_picks[section.key] = picks
+            section_picks[str(section.key)] = picks
     return section_picks
 
 
@@ -3485,7 +3501,7 @@ def _cold_section_picks(
             )
             return None
         cands = _season_cold_picks(
-            season, kind, ctx.section_index.get(section.key, {}), **_theme_reason_args(ctx, spec)
+            season, kind, ctx.section_index.get(str(section.key), {}), **_theme_reason_args(ctx, spec)
         )
     else:
         # Three times the row when this person's restrictions can be checked, so the titles
@@ -3498,12 +3514,12 @@ def _cold_section_picks(
     if not cands and spec.season is None and spec.theme is None:
         representative = ctx.plex.sections_by_type().get(kind)
         if representative is not None and representative.key != section.key:
-            held = ctx.section_index.get(section.key, {})
+            held = ctx.section_index.get(str(section.key), {})
             cands = [p for p in _popular_picks(policy, representative, kind, wanted) if p.tmdb_id in held]
     cands = _within_limits(policy, spec, cands)
     # Checked on THIS library's copy: borrowed titles carry another library's keys, and a
     # person not shared that one would read every title as hidden.
-    cold_copy = ctx.section_index.get(section.key, {})
+    cold_copy = ctx.section_index.get(str(section.key), {})
     cold_seen = policy.visible([cold_copy.get(p.tmdb_id, p.rating_key) for p in cands])
     if cold_seen is not None:
         cands = [p for p in cands if cold_copy.get(p.tmdb_id, p.rating_key) in cold_seen]
@@ -3513,7 +3529,7 @@ def _cold_section_picks(
         # Too little history to SEARCH from is not too little to rewatch from. The server's
         # top-rated titles under a "you've already seen" name are mostly things they haven't,
         # so what they did finish leads and the popular titles only fill what's left.
-        cold_idx = ctx.section_index.get(section.key, {})
+        cold_idx = ctx.section_index.get(str(section.key), {})
         history, reasons = _rewatch_candidates(
             policy,
             finished,
@@ -3612,7 +3628,7 @@ def _warm_section_picks(
     """
     ctx, user = policy.ctx, policy.user
     kind = section_kind(section)
-    sec_idx = ctx.section_index.get(section.key, {})
+    sec_idx = ctx.section_index.get(str(section.key), {})
     pct = policy.effective_watched_pct(spec)
     theme_reasons = _theme_reason_args(ctx, spec)
     sub = [c for c in pool_for_row if c.media_type is kind and c.tmdb_id in sec_idx]
@@ -3967,6 +3983,7 @@ def _deliver_row(
 ) -> bool:
     """Write one person's row to Plex (`_deliver_with_retry`). False when a cancel stopped the write."""
     ctx, user, cfg, user_report = policy.ctx, policy.user, policy.cfg, policy.report
+    artist = _drawn_posters(ctx, user, picks, cfg, spec, section_picks)
 
     def deliver(retry_state: RowDeliveryRetry) -> None:
         claimed_this_run = _claimed_this_run(user_report)
@@ -3986,7 +4003,9 @@ def _deliver_row(
             # breakdown is the record of what this run has already written, so excluding it
             # closes that window outright.
             delivered_keys=_ledger_keys(ctx, user, spec, claimed_this_run=claimed_this_run),
-            other_rows_keys=_other_rows_keys(ctx, user, spec),
+            other_rows_keys=_other_rows_keys(
+                ctx, user, spec, claimed_this_run=_claimed_this_run(user_report, other_than=spec.slug)
+            ),
             dry_run=cfg.dry_run,
             stored_labels=stored_labels,
             diff=user_report.diff,
@@ -3994,7 +4013,7 @@ def _deliver_row(
             section_index=ctx.section_index,
             section_picks=section_picks,
             breakdown=user_report.breakdown,
-            poster_artist=ctx.poster_artist,
+            poster_artist=artist,
             order_work=order_work,
             on_write=lambda counts: emit(ctx, user.slug, "delivering", counts),
             # Inside this lock hold, before the row's next library is written.
@@ -4011,6 +4030,29 @@ def _deliver_row(
         row_slug=spec.slug,
         libraries=len(section_picks),
         deliver=deliver,
+    )
+
+
+def _drawn_posters(
+    ctx: EngineContext,
+    profile: UserProfile,
+    picks: list[Pick],
+    cfg: EngineConfig,
+    spec: RowSpec,
+    section_picks: dict[str, list[Pick]],
+) -> PosterArtist | None:
+    """`draw_posters` for one row of this run, before it queues for the write-lock; nothing once cancelled."""
+    if ctx.cancelled():
+        return None
+    return draw_posters(
+        profile,
+        picks,
+        cfg,
+        spec,
+        sections=ctx.delivery_sections,
+        section_index=ctx.section_index,
+        section_picks=section_picks,
+        artist=ctx.poster_artist,
     )
 
 
@@ -4157,7 +4199,7 @@ def run_user(
     #     the ledger existed, or one whose entry two rows both claim (dropped as ambiguous), is still
     #     left alone by design. Its collection is then still on the server, and excluding it here
     #     re-opens the same takeover through a different door.
-    owned = [spec for spec in cfg.per_person_rows() if _in_audience(user, spec)]
+    owned = [spec for spec in cfg.per_person_rows() if spec.is_for(user.plex_account_id)]
     specs = [s for s in owned if not _is_muted(user, s) and cfg.should_build(s) and not s.dormant]
     # Each AI row as THIS person sees it, so the recipe, pool key and theme reads all see their theme (#138).
     specs = [s.for_person(user.slug) for s in specs]
@@ -4179,7 +4221,7 @@ def run_user(
     user_report.rows_considered = {
         spec.slug: (
             "not_in_audience"
-            if not _in_audience(user, spec)
+            if not spec.is_for(user.plex_account_id)
             else "muted"
             if _is_muted(user, spec)
             else "out_of_season"
@@ -4320,7 +4362,7 @@ def run_user(
                 for section in targets:
                     cold_origins.setdefault(section_kind(section), set()).add(_cold_origin(spec))
                     built = cold_built.setdefault((section_kind(section), str(section.key)), set())
-                    built.update(p.tmdb_id for p in (section_picks or {}).get(section.key, []))
+                    built.update(p.tmdb_id for p in (section_picks or {}).get(str(section.key), []))
             if section_picks is None:
                 continue
             section_picks, picks = _stamp_row_picks(policy, spec, targets, section_picks)
@@ -4429,7 +4471,7 @@ def _picks_or_remove_empty(
     """
     if complete:
         for section in targets:
-            if section_picks.get(section.key):
+            if section_picks.get(str(section.key)):
                 continue
             _remove_row_and_forget(policy.ctx, policy.user, policy.cfg, spec, policy.report, [section])
     if not any(section_picks.values()):
@@ -4476,7 +4518,7 @@ def _stamp_row_picks(
     user, cfg, user_report = policy.user, policy.cfg, policy.report
     # Stamp each pick with the row AND the library it belongs to, so the user page can group picks
     # per row and the effectiveness report can split a multi-library row into one line per library.
-    library_names = {section.key: getattr(section, "title", "") or "" for section in targets}
+    library_names = {str(section.key): getattr(section, "title", "") or "" for section in targets}
     section_picks = {
         key: [replace(p, collection_slug=spec.slug, section_key=key, library=library_names.get(key, "")) for p in sp]
         for key, sp in section_picks.items()
@@ -4514,7 +4556,7 @@ def _stamp_row_picks(
                 # this row's spec, and every OTHER unnameable row of theirs would collide on
                 # that same key — handing promote one arbitrary spec for all of them.
                 continue
-            key = (str(section_key), title + marker)
+            key = (section_key, title + marker)
             # Two of this person's rows rendering ONE title in one library is unrecoverable
             # silently: they share a label and a per-account marker, so delivery's title match
             # hands the second row the first row's collection and overwrites its membership —
@@ -4589,8 +4631,9 @@ def _explain_empty_user(
         )
 
 
-def _claimed_this_run(user_report) -> set[tuple[str, int]]:
-    """(library_key, ratingKey) pairs this run has already delivered to for this user.
+def _claimed_this_run(user_report, *, other_than: str | None = None) -> set[tuple[str, int]]:
+    """(library_key, ratingKey) pairs this run has already delivered to for this user, for any row or, with
+    ``other_than``, for every row but that one.
 
     Delivery may retitle a collection the ledger names — so a key that has ALREADY been written this
     run must not be offered to a second row, or the later row takes over the earlier one's brand-new
@@ -4599,7 +4642,7 @@ def _claimed_this_run(user_report) -> set[tuple[str, int]]:
     return {
         (str(entry.get("library_key") or ""), int(entry.get("rating_key") or 0))
         for entry in (user_report.breakdown or [])
-        if entry.get("rating_key")
+        if entry.get("rating_key") and (other_than is None or entry.get("row_slug") != other_than)
     }
 
 
@@ -4669,7 +4712,7 @@ def _shared_row(
         user_report.reason = SHARED_AI_ROW_REASON
         return None
     cfg = ctx.config
-    audience = [u for u in users if spec.audience is None or u.plex_account_id in spec.audience]
+    audience = [u for u in users if spec.is_for(u.plex_account_id)]
     if not audience:
         user_report.status = "skipped"
         user_report.reason = "Nobody in this row's audience is enabled, so there was no history to build it from."
@@ -4789,13 +4832,13 @@ def _shared_row(
     }
     k = spec.size
     targets = target_sections(ctx.delivery_sections, spec)
-    library_names = {section.key: getattr(section, "title", "") or "" for section in targets}
+    library_names = {str(section.key): getattr(section, "title", "") or "" for section in targets}
     # Built PER LIBRARY, exactly like a per-person row: each targeted library gets its own full k from
     # its own contents, so a 'both' row can never come back all-movies-no-shows.
     section_picks: dict[str, list[Pick]] = {}
     for section in targets:
         kind = section_kind(section)
-        sec_idx = ctx.section_index.get(section.key, {})
+        sec_idx = ctx.section_index.get(str(section.key), {})
         sec_picks: list[Pick] = []
         for (tmdb_id, media_type), count in ranked_titles:
             if media_type is not kind:
@@ -4817,8 +4860,8 @@ def _shared_row(
                     reason=f"{count} people watched it",
                     media_type=media_type,
                     collection_slug=spec.slug,
-                    section_key=section.key,
-                    library=library_names.get(section.key, ""),
+                    section_key=str(section.key),
+                    library=library_names.get(str(section.key), ""),
                     # No `sources`: the reason already says "19 people watched it", which IS the
                     # provenance, and a second line reading "suggested by watched" only repeated it
                     # more clumsily. seed_* stay None too, so a {top_seed} name template still has
@@ -4832,7 +4875,7 @@ def _shared_row(
             # `pick_order` is presentation and still applies. "Highest rated" has no score to sort on
             # here — no TMDB lookup happens — so it leaves the popularity order alone, which is the
             # honest fallback for a row whose ranking IS the count.
-            section_picks[section.key] = _apply_order(
+            section_picks[str(section.key)] = _apply_order(
                 sec_picks, spec.pick_order, row_slug=spec.slug, user_slug="", run_day=ctx.run_day
             )
     picks = [pick for sp in section_picks.values() for pick in sp]
@@ -4843,6 +4886,7 @@ def _shared_row(
         )
     user_report.diff = CollectionDiff()
     emit(ctx, slug, "delivering", {"picks": len(picks)})
+    artist = _drawn_posters(ctx, agg, picks, cfg, spec, section_picks)
 
     def deliver(retry_state: RowDeliveryRetry) -> None:
         deliver_rows(
@@ -4859,7 +4903,7 @@ def _shared_row(
             section_index=ctx.section_index,
             section_picks=section_picks,
             breakdown=user_report.breakdown,
-            poster_artist=ctx.poster_artist,
+            poster_artist=artist,
             order_work=order_work,
             on_write=lambda counts: emit(ctx, slug, "delivering", counts),
             on_label_stored=on_first_row,
@@ -4888,7 +4932,6 @@ def _shared_row(
 # not because it resembles anything the person watched. A row of four genuinely-similar titles is
 # worth more than ten where six are filler — and filler is what a beta user saw when a medical drama
 # produced The Sandman, Servant and Torchwood, each captioned "Because you watched The Pitt".
-# Sources with no ranking of their own sit at the neutral 1.0 and so are never filtered out here.
 MIN_FILLER_AFFINITY = 0.35
 #: The sources that measure how close a title is to the watch it came from. A title another source also vouches
 #: for (discover, Trakt, web search, a season, a theme) stays, whatever that measure says.

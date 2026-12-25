@@ -29,6 +29,7 @@ from shortlist.engine.models import (
     UserProfile,
     UserType,
     is_group_label,
+    is_shared_label,
 )
 from shortlist.engine.privacy import (
     RESTRICTED_FILTER_FIELDS,
@@ -39,7 +40,6 @@ from shortlist.engine.privacy import (
     expected_verified_code,
     group_excludes,
     has_allow_list,
-    is_shared_label,
     merge_label_excludes,
     plan_trim,
     put_filters,
@@ -180,7 +180,7 @@ def backfill_group_labels(ctx: EngineContext, report: RunReport) -> None:
         return
     ctx.plex.invalidate_collections_cache()
     owners = _owners(ctx)
-    owned = {slug: row for slug, row in ctx.plex.owned_collections(LABEL_PREFIX).items() if slug in owners}
+    owned = {slug: row for slug, row in ctx.plex.owned_collections().items() if slug in owners}
     _record_conflicts(owned, report)
     adds: dict[tuple[str, str], list[int]] = defaultdict(list)
     removes: dict[tuple[str, str], list[int]] = defaultdict(list)
@@ -500,6 +500,8 @@ def _undo_trims(ctx: EngineContext, leaked: list[_Candidate], report: RunReport,
                 written[name] = (before, merge_label_excludes(before, set(labels)))
             put_filters(ctx.plextv, account_id, written)
         except Exception as exc:
+            if isinstance(exc, FilterWriteUnconfirmed):
+                filter_flush.record_unconfirmed_write(ctx, report, candidate.user, exc.diff)
             entry["undo_error"] = describe_error(exc)
             logger.error("{}: the trim could not be put back ({})", candidate.user.username, describe_error(exc))
             continue
@@ -603,6 +605,7 @@ def _apply_trims(
         except FilterWriteUnconfirmed as exc:
             # Kept in the report and unverified: an unchecked trim must not pass as a failed one.
             logger.error("{}: {}", user.username, describe_error(exc))
+            filter_flush.record_unconfirmed_write(ctx, report, user, exc.diff)
             report.group_verifications_cleared.append(user.plex_account_id)
             unconfirmed = True
             continue
@@ -615,6 +618,8 @@ def _apply_trims(
         filter_flush.record_filter_write(ctx, report, user, written)
         trimmed.append(candidate)
     if not trimmed:
+        if unconfirmed:
+            filter_flush.flush_filters(ctx, report)  # plex.tv may hold the write
         return not unconfirmed, False
     flushed = filter_flush.flush_filters(ctx, report)
     if not flushed:

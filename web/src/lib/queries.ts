@@ -7,8 +7,9 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback } from "react";
+import { toast } from "sonner";
 
-import { api } from "./api";
+import { api, apiErrorMessage } from "./api";
 import { dailyCronTime, describeCron } from "./cron";
 import { inChunks } from "./request-batches";
 import { runRefetchIntervalMs, runsListRefetchIntervalMs } from "./run-format";
@@ -130,9 +131,11 @@ export const queryKeys = {
   runsActive: ["runs", "active"] as const,
   jobsOfKind: (kind: string) => ["jobs", kind] as const,
   jobsActivityFeed: (filter: string) => ["jobs", "activity", filter] as const,
-  webPromptPreviewBuiltin: (backend: string) => ["web-prompt-preview", "builtin", backend] as const,
-  webPromptPreview: (backend: string, mode: string, text: string) =>
-    ["web-prompt-preview", backend, mode, text] as const,
+  // The built-in wording and the preview both follow Recent releases, so it is part of their keys.
+  webPromptPreviewBuiltin: (backend: string, recency: number | null) =>
+    ["web-prompt-preview", "builtin", backend, recency] as const,
+  webPromptPreview: (backend: string, mode: string, text: string, recency: number | null) =>
+    ["web-prompt-preview", backend, mode, text, recency] as const,
   assistantStatus: ["assistant", "status"] as const,
   assistantGrants: ["assistant", "grants"] as const,
   assistantGrantsFor: (clientId: string | undefined) => ["assistant", "grants", clientId] as const,
@@ -249,6 +252,19 @@ export function useRecentRuns(limit = 10) {
   });
 }
 
+/**
+ * Re-reads people after a block or unblock, leaving an open history mix as it is: the blocked title stays
+ * listed there with its Undo, and the mix is read again the next time it is opened.
+ */
+function refreshAfterSeedChange(queryClient: QueryClient, userId: number) {
+  const mixes = queryKeys.userHistoryMixes(userId);
+  void queryClient.invalidateQueries({ queryKey: mixes, refetchType: "none" });
+  return queryClient.invalidateQueries({
+    queryKey: queryKeys.users,
+    predicate: (query) => query.queryKey[2] !== mixes[2],
+  });
+}
+
 export function useBlockSeed(userId: number) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -258,17 +274,16 @@ export function useBlockSeed(userId: number) {
       mediaType?: string;
       year?: number;
     }) => api.blockSeed(userId, seed),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.users }),
+    onSuccess: () => refreshAfterSeedChange(queryClient, userId),
   });
 }
 
 export function useUnblockSeed(userId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (tmdbId: number) => api.unblockSeed(userId, tmdbId),
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: queryKeys.users }),
+    mutationFn: ({ tmdbId, mediaType }: { tmdbId: number; mediaType?: string }) =>
+      api.unblockSeed(userId, tmdbId, mediaType),
+    onSuccess: () => refreshAfterSeedChange(queryClient, userId),
   });
 }
 
@@ -480,22 +495,36 @@ const CONNECTION_DEPENDENTS = [
   { setting: /^curator\./, queries: [queryKeys.themeCapabilities, queryKeys.imageProvider] },
 ];
 
-export function useSaveSettings() {
+/** Refetches whatever was read from the settings `keys`, after they change. */
+function useSettingsChanged() {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (settings: Settings) => api.putSettings(settings),
+  return (keys: string[]) => {
     // The rows too: the default row's name and size are settings (`row.*`), and an editor opened
     // from a stale row list sends the old name on Save, which the server writes back into Settings.
-    onSuccess: (_saved, patch) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.settings });
-      queryClient.invalidateQueries({ queryKey: queryKeys.collections });
-      // Only for a connection key: every auto-saving section saves through here, and these reads
-      // are slow calls to other apps.
-      for (const { setting, queries } of CONNECTION_DEPENDENTS) {
-        if (!Object.keys(patch).some((key) => setting.test(key))) continue;
-        queries.forEach((queryKey) => void queryClient.invalidateQueries({ queryKey }));
-      }
-    },
+    queryClient.invalidateQueries({ queryKey: queryKeys.settings });
+    queryClient.invalidateQueries({ queryKey: queryKeys.collections });
+    // Only for a connection key: every auto-saving section saves through here, and these reads
+    // are slow calls to other apps.
+    for (const { setting, queries } of CONNECTION_DEPENDENTS) {
+      if (!keys.some((key) => setting.test(key))) continue;
+      queries.forEach((queryKey) => void queryClient.invalidateQueries({ queryKey }));
+    }
+  };
+}
+
+export function useSaveSettings() {
+  const changed = useSettingsChanged();
+  return useMutation({
+    mutationFn: (settings: Settings) => api.putSettings(settings),
+    onSuccess: (_saved, patch) => changed(Object.keys(patch)),
+  });
+}
+
+export function useResetSettings() {
+  const changed = useSettingsChanged();
+  return useMutation({
+    mutationFn: (keys: string[]) => api.resetSettings(keys),
+    onSuccess: (_saved, keys) => changed(keys),
   });
 }
 
@@ -902,12 +931,11 @@ export function useUserHistory(id: number) {
   });
 }
 
-/** This week's history mix for one row; fetched only once `enabled` (a live per-user Plex read). */
-export function useHistoryMix(id: number, collectionId: number, enabled: boolean) {
+/** This week's history mix for one row. A live per-user Plex read, so mount its reader only when asked. */
+export function useHistoryMix(id: number, collectionId: number) {
   return useQuery({
     queryKey: queryKeys.userHistoryMix(id, collectionId),
     queryFn: () => api.getHistoryMix(id, collectionId),
-    enabled,
     retry: false,
   });
 }
@@ -1062,10 +1090,7 @@ export function arrStatusInterval(
   // real 26,941-row instance, against Radarr's one. An unreachable
   // instance still earns the recovery timer below, because that is the state that cannot clear
   // itself.
-  // Tested against the live values, never `!== "off"`: the field is absent from a response
-  // predating it, and `undefined !== "off"` would silently stop the fast poll on every Arr install.
-  const viaSeerr =
-    status.overseerr === "ok" || status.overseerr === "unreachable";
+  const viaSeerr = status.overseerr !== "off";
   if (
     !viaSeerr &&
     Object.values(status.statuses ?? {}).some(
@@ -1094,8 +1119,8 @@ export function arrStatusInterval(
  * everything has already downloaded has no reason to re-read the library every 30 seconds for as
  * long as the tab happens to be open, and on a large library that is megabytes a minute for nothing.
  *
- * So the timer exists exactly while it can change something (see `arrStatusInterval`) and stops once
- * everything has settled. The two other ways the answer moves are both covered
+ * So the timer runs only while a title is downloading (a queued one does not count) or an app could not
+ * be reached, which is retried every 30 seconds (see `arrStatusInterval`). The two other ways the answer moves are both covered
  * without polling: sending a title invalidates this key outright (`useSendRequests`), and coming
  * back to the tab refetches on focus, which is when a title someone added to Radarr by hand shows
  * up. React Query also holds the interval to mounted components, so a closed page costs nothing.
@@ -1124,6 +1149,8 @@ export function useDismissNotification() {
     mutationFn: (id: string) => api.dismissNotification(id),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: queryKeys.notifications }),
+    // A toast, because the panel has no room for a message and may be closed by the time it fails.
+    onError: (error) => toast.error(apiErrorMessage(error, "Couldn’t dismiss that notification. Try again.")),
   });
 }
 

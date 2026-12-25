@@ -265,6 +265,7 @@ class TestRatingSource:
         pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=101)])
 
         assert ctx.mdblist_off_for_run, "the run latched the spent quota"
+        assert ctx.mdblist_quota_spent, "so the run can tell the owner it was the quota"
         assert mdblist.calls == 1, f"one failed call for the whole run, not one per row per user, got {mdblist.calls}"
 
 
@@ -1317,7 +1318,7 @@ class TestLimitsReachRewatchAndColdStart:
 class TestLimitsAndRequestDemand:
     """A title a row's limits would never show must not be credited to that row's request tag."""
 
-    def _demand(self, ctx: EngineContext, mock_plextv, monkeypatch, **spec_kw):
+    def _demand(self, ctx: EngineContext, mock_plextv, monkeypatch, request_missing=None, **spec_kw):
         from shortlist.engine.models import ArrTarget, RequestConfig, RequestReport
 
         mock_plextv.users = [plextv_user(100, "sarah")]
@@ -1352,7 +1353,7 @@ class TestLimitsAndRequestDemand:
             captured["demand"] = demand
             return RequestReport()
 
-        monkeypatch.setattr(pipeline_mod.requests_mod, "request_missing", spy)
+        monkeypatch.setattr(pipeline_mod.requests_mod, "request_missing", request_missing or spy)
         pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
         return {row.slug: set(row.demand) for row in captured.get("demand", [])}.get("picked", set())
 
@@ -1361,6 +1362,23 @@ class TestLimitsAndRequestDemand:
 
     def test_a_row_with_a_max_year_credits_only_the_missing_titles_it_could_show(self, ctx, mock_plextv, monkeypatch):
         assert self._demand(ctx, mock_plextv, monkeypatch, max_year=2000) == {(31, MediaType.MOVIE)}
+
+    def test_the_live_wanted_number_is_the_one_the_run_records(self, ctx, mock_plextv, monkeypatch):
+        """A title already requested or turned down is not wanted, on the progress line or in the record."""
+        emitted = []
+        ctx.progress = lambda slug, stage, counts, reason: emitted.append((stage, counts))
+        ctx.handled_requests = {(30, "movie")}
+        real = pipeline_mod.requests_mod.request_missing
+        recorded = []
+
+        def keep(cfg, tmdb, rows, **kw):
+            recorded.append(real(cfg, tmdb, rows, **{**kw, "dry_run": True}))
+            return recorded[-1]
+
+        self._demand(ctx, mock_plextv, monkeypatch, request_missing=keep)
+
+        assert recorded[0].wanted == 1
+        assert [counts for stage, counts in emitted if stage == "requesting"] == [{"wanted": 1}]
 
 
 class TestTheInboxNamesTheRowThatWanted:
@@ -1399,7 +1417,7 @@ class TestTheInboxNamesTheRowThatWanted:
         pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
 
         (row,) = captured["demand"]
-        assert [why.row for why in row.demand[(30, MediaType.MOVIE)].why] == ["Tonight's picks"]
+        assert [why.row for why in row.demand[(MediaType.MOVIE, 30)].why] == ["Tonight's picks"]
 
 
 class TestRowsDifferingOnlyByLimitsShareOneGather:
@@ -1583,7 +1601,7 @@ class TestTheTraceVerdictCoversEveryRowSharingASearch:
         search is an AI web search: it is the source that can name films for someone who has only watched a show."""
         watched = make_watched("The Wire", days_ago=1, rating_key=999, media_type=MediaType.SHOW, tmdb_id=900)
         ids = [10, 11, 12, 15, 16]
-        ctx.curator = MagicMock(supports_native_web_search=False)
+        ctx.curator = MagicMock(supports_native_web_search=False, last_tokens=0, last_output_tokens=0)
         ctx.curator.complete.return_value = json.dumps([{"title": f"T{i}", "media": "movie"} for i in ids])
         ctx.search = _FakeSearch([make_result("Best films")])
         ctx.config.web_search_provider = "exa"

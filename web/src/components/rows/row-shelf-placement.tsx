@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { QueryBoundary } from "@/components/query-boundary";
+import { Select } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { targetsLibrary } from "@/lib/placement";
@@ -11,11 +12,6 @@ import {
   useLibraryCollections,
 } from "@/lib/queries";
 import type { CollectionInput, HubAnchorMap, PlexLibrary } from "@/lib/types";
-import { cn } from "@/lib/utils";
-
-const selectClass =
-  "h-9 w-full rounded-md border bg-elevated px-3 text-sm focus-visible:outline-none " +
-  "focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60";
 
 type Entry = HubAnchorMap[string];
 type Mode = "top" | "after" | "before" | "off";
@@ -106,9 +102,9 @@ function LibraryAnchor({
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1">
           <Label htmlFor={`row-mode-${library.key}`}>Position</Label>
-          <select
+          <Select
             id={`row-mode-${library.key}`}
-            className={cn(selectClass, "w-52")}
+            className="w-52"
             value={mode}
             onChange={(event) => setMode(event.target.value as Mode)}
           >
@@ -116,7 +112,7 @@ function LibraryAnchor({
             <option value="after">Right after…</option>
             <option value="before">Right before…</option>
             <option value="off">{OFF_LABEL}</option>
-          </select>
+          </Select>
         </div>
         {relative && (
           <div className="space-y-1">
@@ -130,9 +126,9 @@ function LibraryAnchor({
                 onRetry={() => void collections.refetch()}
               />
             ) : (
-              <select
+              <Select
                 id={`row-anchor-${library.key}`}
-                className={cn(selectClass, "w-64")}
+                className="w-64"
                 disabled={collections.isPending}
                 value={chosen}
                 onChange={(event) => setAnchor(event.target.value)}
@@ -181,7 +177,7 @@ function LibraryAnchor({
                     ))}
                   </optgroup>
                 )}
-              </select>
+              </Select>
             )}
           </div>
         )}

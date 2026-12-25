@@ -1,10 +1,10 @@
 import { useState } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
 import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { apiErrorMessage } from "@/lib/api";
 import { usePatchUser } from "@/lib/queries";
 import type { User } from "@/lib/types";
 import { personName } from "@/lib/user-names";
@@ -88,12 +88,7 @@ export function UserSharing({ user }: { user: User }) {
           </p>
         )}
         {patchUser.isError && (
-          <p role="alert" className="text-sm text-destructive-text">
-            {apiErrorMessage(
-              patchUser.error,
-              "Couldn’t save. Their Plex sharing is unchanged.",
-            )}
-          </p>
+          <MutationAlert error={patchUser.error} fallback="Couldn’t save. Their Plex sharing is unchanged." />
         )}
       </CardContent>
     </Card>

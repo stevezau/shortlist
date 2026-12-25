@@ -31,11 +31,9 @@ function watch(patch: Partial<WatchItem> & { title: string }): WatchItem {
     media_type: "movie",
     watched_at: "2026-07-30T10:00:00Z",
     year: 2024,
-    season: null,
-    episode: null,
-    episode_title: null,
     ...patch,
-  };
+    // Cast while api-schema.d.ts still names the three episode fields the server no longer returns.
+  } as WatchItem;
 }
 
 function renderList(prefs: Record<string, unknown> = {}) {
@@ -80,6 +78,14 @@ describe("BlockedSeedsList — picking from recent watches", () => {
         expect.objectContaining({ tmdbId: 11, title: "The Sports Thing", mediaType: "movie", year: 2024 }),
       ),
     );
+  });
+
+  it("leaves the show with a blocked movie's TMDB number blockable", async () => {
+    getUserHistory.mockResolvedValue([watch({ title: "The Series", tmdb_id: 11, media_type: "show" })]);
+
+    renderList({ blocked_seeds: [{ tmdb_id: 11, title: "The Film", media_type: "movie" }] });
+
+    expect(await screen.findByRole("button", { name: /The Series/ })).toBeEnabled();
   });
 
   it("marks an already-blocked watch instead of hiding it", async () => {
@@ -234,13 +240,13 @@ describe("BlockedSeedsList — blocking from the search and unblocking", () => {
     renderList({
       blocked_seeds: [
         { tmdb_id: 30, title: "Kept Out" },
-        { tmdb_id: 31, title: "Also Out" },
+        { tmdb_id: 31, title: "Also Out", media_type: "movie" },
       ],
     });
 
     await userEvent.click(screen.getByRole("button", { name: "Unblock Also Out" }));
 
-    await waitFor(() => expect(unblockSeed).toHaveBeenCalledWith(7, 31));
+    await waitFor(() => expect(unblockSeed).toHaveBeenCalledWith(7, 31, "movie"));
   });
 
   it("blocks a search result with everything TMDB said about it", async () => {

@@ -2,6 +2,7 @@ import { Check, Clock, Loader2, RefreshCw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 
+import { people } from "@/lib/format";
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { RowName } from "@/components/rows/row-name";
@@ -40,9 +41,9 @@ function renameReach(collection: Collection, users: User[]): number {
   return live.filter((user) => audience.has(user.id)).length;
 }
 
-function reachSentence(collection: Collection, people: number): string {
-  if (people === 0) return "Nobody enabled has this row yet, so only its name changes.";
-  const who = `${people} ${people === 1 ? "person" : "people"}`;
+function reachSentence(collection: Collection, reach: number): string {
+  if (reach === 0) return "Nobody enabled has this row yet, so only its name changes.";
+  const who = people(reach);
   return collection.build === "shared"
     ? `Renames this shared row, seen by ${who}.`
     : `Renames this row for ${who}.`;

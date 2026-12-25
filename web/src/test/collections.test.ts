@@ -287,14 +287,14 @@ describe("rowOverrides", () => {
         collection({ placement: "home", placement_friends: "home" }),
         LIBRARIES,
       ),
-    ).toContain("Shows on: Home");
+    ).toContain("Shows on: Home screen");
     // Split placement -> shows both
     expect(
       rowOverrides(
         collection({ placement: "library", placement_friends: "both" }),
         LIBRARIES,
       ),
-    ).toContain("Owner: Library · Friends: Home & Library");
+    ).toContain("Owner: Recommended shelf · Everyone else: Home screen and Recommended shelf");
     // The engine never reads `pin_top`, so a row carrying only that is not pinned anywhere.
     expect(rowOverrides(collection({ pin_top: true }), LIBRARIES)).not.toContain(
       "Pinned to top",
@@ -419,7 +419,8 @@ describe("rowOverrides", () => {
 
 describe("rowOverrides covers every setting of a row, or says why not", () => {
   // Each key holds a value that differs from the default, or null where the card deliberately says nothing:
-  // the row's identity and schedule, a kind's own fields, and an AI row's theme and over-time settings.
+  // the row's identity and schedule, a kind's own fields, an AI row's theme, and the over-time settings
+  // this row does not have (`ai-row-overrides.test.ts`).
   // Keyed by the whole input, so a new field fails the type check until it is put on one side.
   const CHANGED: { [K in keyof CollectionInput]: { value: CollectionInput[K] } | null } = {
     name: null,

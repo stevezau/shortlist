@@ -39,7 +39,7 @@ def _policy(
     return RowPolicy(
         ctx=ctx,
         user=MagicMock(history=[], user_type=user_type),
-        cfg=MagicMock(watched_show_pct=0.8, watched_pct=watched_pct),
+        cfg=MagicMock(watched_pct=watched_pct),
         specs=[],
         library_index={},
         report=MagicMock(trace={}),

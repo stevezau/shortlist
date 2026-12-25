@@ -31,6 +31,7 @@ from loguru import logger
 from pydantic import Field
 
 from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.models import LABEL_PREFIX, owner_labels
 from shortlist.logging_config import normalize_level
 from shortlist.server.auth import API_TOKEN_KEY, API_TOKEN_PREFIX, require_owner
 from shortlist.server.db.models import Collection, RestrictionSnapshotRow, User, iso_utc
@@ -338,7 +339,7 @@ async def owned_collections_audit(request: Request) -> dict:
     # slug (rule 10).
     from shortlist.engine.clients.plex_pms import PlexClient
     from shortlist.engine.marker import marker_account, strip_marker
-    from shortlist.engine.models import SHARED_LABEL_PREFIX
+    from shortlist.engine.models import SHARED_LABEL_PREFIX, is_shared_label
 
     state = request.app.state
 
@@ -356,7 +357,7 @@ async def owned_collections_audit(request: Request) -> dict:
         shared_prefix = SHARED_LABEL_PREFIX.lower()
         out: list[dict] = []
         with _reading_plex():
-            owned = PlexClient(url, token).list_owned_collections("shortlist")
+            owned = PlexClient(url, token).list_owned_collections()
         for row in owned:
             label = row["label"].lower()
             if not label:
@@ -365,10 +366,10 @@ async def owned_collections_audit(request: Request) -> dict:
                 kind = "user" if account else "shared"
                 slug = slugs_by_account.get(account, f"account {account}") if account else ""
                 known = not account or account in slugs_by_account
-            elif label.startswith(shared_prefix):
+            elif is_shared_label(label):
                 slug, kind, known = label[len(shared_prefix) :], "shared", label[len(shared_prefix) :] in coll_slugs
             else:
-                slug = label[len("shortlist_") :]
+                slug = label[len(LABEL_PREFIX) + 1 :]
                 kind, known = "user", slug in user_slugs
             out.append(
                 {
@@ -561,7 +562,7 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
     def do_uninstall() -> tuple[dict, list[dict], Exception | None]:
         from shortlist.engine import filter_flush
         from shortlist.engine.marker import has_marker, marker_account
-        from shortlist.engine.models import SHARED_LABEL_PREFIX, FilterSnapshot, RunReport, UserProfile, UserType
+        from shortlist.engine.models import FilterSnapshot, RunReport, UserProfile, UserType, is_shared_label
         from shortlist.engine.privacy import (
             RESTRICTED_FILTER_FIELDS,
             RestoreVerificationError,
@@ -641,9 +642,7 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
                 names_by_account = {u.plex_account_id: u.username for u in users}
             for section in ctx.plex.sections():
                 for collection in section.collections():
-                    label = next(
-                        (lb.tag.lower() for lb in collection.labels if lb.tag.lower().startswith("shortlist_")), None
-                    )
+                    label = next((tag.lower() for tag in owner_labels(lb.tag for lb in collection.labels)), None)
                     # The title marker alone proves a collection is ours. A label read can come back empty, and a
                     # row skipped here would be left with nothing hiding it once the filters are restored.
                     if label is None and not has_marker(collection.title):
@@ -652,17 +651,17 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
                         account = marker_account(collection.title)
                         # A shared row's marker carries account 0.
                         person = names_by_account.get(account, f"account {account}") if account else "Shared row"
-                    elif label.startswith(SHARED_LABEL_PREFIX.lower()):
+                    elif is_shared_label(label):
                         # A shared row's label is `shortlist__shared_<slug>`; slicing off "shortlist_" would name
                         # a person "_shared_<slug>".
                         person = "Shared row"
                     else:
-                        slug = label[len("shortlist_") :]
+                        slug = label[len(LABEL_PREFIX) + 1 :]
                         person = names_by_slug.get(slug, slug)
                     if not body.dry_run:
                         emit(f"Deleting collection “{collection.title}” from Plex…")
                     delete(
-                        partial(ctx.plex.delete_owned_collection, collection, "shortlist"),
+                        partial(ctx.plex.delete_owned_collection, collection),
                         collection,
                         section.title,
                         person,

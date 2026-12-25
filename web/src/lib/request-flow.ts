@@ -100,7 +100,7 @@ export function describeRequestFlow(input: RequestFlowInput): RequestFlow {
       ? {
           summary,
           doubleApproval:
-            "You will approve each title twice (here and in Overseerr). Match the bars below to your guardrails, or pick an account above that approves automatically.",
+            "You will approve each title twice (here and in Overseerr). Turn on automatic sending and match its bars to your guardrails, or pick an account above that approves automatically.",
         }
       : { summary };
   }
@@ -108,12 +108,12 @@ export function describeRequestFlow(input: RequestFlowInput): RequestFlow {
   if (everythingAutoSends) {
     // The setup that is possible today but undiscoverable: bars at the guardrails means Shortlist
     // stops deciding altogether and Overseerr becomes the only gate.
-    // "…up to N a night", never "nothing waits here". `max_per_run` queues the overflow whatever the
+    // "…up to N per run", never "nothing waits here". `max_per_run` queues the overflow whatever the
     // bars say — measured against the real engine, a run surfacing 12 qualifying titles at the
     // default cap of 5 left SEVEN waiting, each with reason "max_per_run (5) already filled", under
     // a sentence promising the inbox would be empty.
     return {
-      summary: `Your bars match your guardrails, so every qualifying title ${landsIn}, up to ${maxPerRun} a night. The rest wait here for the next run.`,
+      summary: `Your bars match your guardrails, so every qualifying title ${landsIn}, up to ${maxPerRun} per run. The rest wait here for your yes.`,
     };
   }
 

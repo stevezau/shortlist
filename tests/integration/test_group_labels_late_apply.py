@@ -65,7 +65,7 @@ def test_a_trim_that_exposes_a_row_is_caught_and_undone_although_the_filter_appl
     _LateApply(world, monkeypatch)
     ctx, report = world.ctx(verified=(201,)), trim._report()
     ctx.plex.invalidate_collections_cache()
-    owned = ctx.plex.owned_collections("shortlist")
+    owned = ctx.plex.owned_collections()
     # mike's row loses its group labels on the server after we read them: the trim then exposes it.
     world.state.collections[trim.ROW_KEYS[202]].labels = ["Shortlist", "Shortlist_mike"]
     # Another write just before (the merge's): the trim reaches the PMS only when the flush pushes it, so the

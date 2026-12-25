@@ -1,8 +1,8 @@
-import { Check, Copy, TriangleAlert } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { QueryBoundary, EmptyState } from "@/components/query-boundary";
 import { Segmented } from "@/components/segmented";
+import { CopyButton } from "@/components/copy-button";
 import { DownloadButton } from "@/components/download-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,6 @@ import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { useLogs } from "@/lib/queries";
 import type { LogLine, LogPage } from "@/lib/types";
-import { useCopy } from "@/lib/use-copy";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { cn } from "@/lib/utils";
 
@@ -113,7 +112,6 @@ export function LogsPanel() {
   const quieter = VIEWS.find((option) => option.value === MORE_VERBOSE[view]);
   const [search, setSearch] = useState("");
   const [follow, setFollow] = useState(true);
-  const { state: copyState, copy } = useCopy();
   const debouncedSearch = useDebouncedValue(search, 300);
   const query = useLogs(level, debouncedSearch, LIMIT, follow);
   const paneRef = useRef<HTMLDivElement>(null);
@@ -148,24 +146,12 @@ export function LogsPanel() {
           Secrets are redacted. Check names, titles and addresses before sharing.
         </p>
         <div className="flex shrink-0 gap-2">
-          <Button
-            variant="outline"
-            onClick={() => copy(toPlainText(lines))}
+          <CopyButton
+            size="default"
+            text={() => toPlainText(lines)}
+            failedLabel="Couldn’t copy. Try again."
             disabled={lines.length === 0}
-          >
-            {copyState === "copied" ? (
-              <Check aria-hidden="true" />
-            ) : copyState === "error" ? (
-              <TriangleAlert aria-hidden="true" />
-            ) : (
-              <Copy aria-hidden="true" />
-            )}
-            {copyState === "copied"
-              ? "Copied"
-              : copyState === "error"
-                ? "Couldn’t copy. Try again."
-                : "Copy"}
-          </Button>
+          />
           <DownloadButton
             url={api.logsDownloadUrl()}
             filename="shortlist-logs.zip"

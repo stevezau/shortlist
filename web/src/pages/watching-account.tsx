@@ -6,12 +6,14 @@ import { Link, useSearchParams } from "react-router";
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState, QueryBoundary } from "@/components/query-boundary";
+import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, ApiError } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { encode, hasHome, hasLibrary } from "@/lib/placement";
+import { scrollBehavior } from "@/lib/scroll-behavior";
 import {
   queryKeys,
   useCollections,
@@ -169,7 +171,7 @@ export function WatchingAccountPage() {
             <strong className="text-foreground">Recommended shelf</strong> inside Movies and TV Shows shows you{" "}
             <strong className="text-foreground">everyone&rsquo;s row</strong>
             {others.length > 0 &&
-              ` (${others.length} other ${others.length === 1 ? "person" : "people"} on this server)`}
+              ` (${plural(others.length, "other person", "other people")} on this server)`}
             . Your Home screen shows only your row.
           </p>
         </div>
@@ -311,14 +313,11 @@ function UndoOutcome({ failure }: { failure: UndoFailure }) {
 export function TransferSteps() {
   // "Set it up" mounts this section below the fold, so without moving the viewport the button reads
   // as having done nothing. Scrolled on mount rather than in the click handler: the section does not
-  // exist yet at click time. `prefers-reduced-motion` gets a jump instead of a glide.
+  // exist yet at click time.
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const reduced = window.matchMedia?.(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
     ref.current?.scrollIntoView({
-      behavior: reduced ? "auto" : "smooth",
+      behavior: scrollBehavior(),
       block: "start",
     });
   }, []);
@@ -514,8 +513,8 @@ export function TransferSteps() {
               <span className="text-muted-foreground">
                 Copy the history from
               </span>
-              <select
-                className="min-w-0 max-w-full rounded-md border bg-background px-2 py-1 text-sm"
+              <Select
+                className="w-auto min-w-0 px-2"
                 value={effectiveSource ?? ""}
                 onChange={(e) => {
                   setSource(e.target.value ? Number(e.target.value) : null);
@@ -535,7 +534,7 @@ export function TransferSteps() {
                     {option.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           )}
           <Button

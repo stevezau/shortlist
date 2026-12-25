@@ -38,7 +38,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Link } from "react-router";
 
 import { Select } from "@/components/ui/select";
-import { formatDate } from "@/lib/format";
+import { clickedControl } from "@/lib/click-target";
+import { formatDate, people } from "@/lib/format";
 import { type TitleLink, titleLinks } from "@/lib/title-links";
 import { languageName } from "@/lib/request-language";
 import { sourceShortLabel } from "@/lib/sources";
@@ -83,7 +84,7 @@ function wantedByLabel(
 ): string {
   const names = (item.wanters ?? []).map(nameOf);
   if (names.length === 0) {
-    return `Wanted by ${item.demand} ${item.demand === 1 ? "person" : "people"}`;
+    return `Wanted by ${people(item.demand)}`;
   }
   if (names.length <= 3) return `Wanted by ${names.join(", ")}`;
   return `Wanted by ${names.slice(0, 3).join(", ")} +${names.length - 3} more`;
@@ -520,8 +521,7 @@ export function PendingRow({
     // and expander added to this card later would each have to remember to opt out.
     <div
       onClick={(e) => {
-        if ((e.target as HTMLElement).closest("a,button,input,select,textarea,summary,details"))
-          return;
+        if (clickedControl(e)) return;
         if (!disabled) onToggle(item.id);
       }}
       className={cn(
@@ -1232,11 +1232,7 @@ export function arrViewFor(
   if (!status) return { kind: "none" }; // the fetch failed outright; the page says so elsewhere
   // Overseerr answers for films and shows alike, so when it is the route there is no per-media-type
   // app to name — and the two Arr fields are always "off", which must not read as "reachable".
-  // Tested against the two live values, never `!== "off"`: the field is absent from a response
-  // predating it, and `undefined !== "off"` would route every Arr install down the Overseerr branch
-  // and blank its badges.
-  const viaSeerr =
-    status.overseerr === "ok" || status.overseerr === "unreachable";
+  const viaSeerr = status.overseerr !== "off";
   const reach = viaSeerr
     ? status.overseerr
     : isMovie

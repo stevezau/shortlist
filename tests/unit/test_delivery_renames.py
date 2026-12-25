@@ -11,11 +11,11 @@ import pytest
 from plexapi.exceptions import BadRequest
 
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.delivery import deliver_rows, render_row_name, row_marker
+from shortlist.engine.delivery import render_row_name, row_marker
 from shortlist.engine.models import LABEL_PREFIX, EngineConfig, MediaType
 from tests.conftest import make_profile
 from tests.plex_doubles import plex_client
-from tests.unit.delivery_support import _labelling_plex_mock, _section, movies, picks, shows  # noqa: F401
+from tests.unit.delivery_support import _labelling_plex_mock, _section, deliver_rows, movies, picks, shows  # noqa: F401
 
 
 class TestAConflictingRenameDoesNotTakeThePersonDown:
@@ -191,7 +191,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         # killed there would leave a labelled collection the next run takes for the row itself.
         assert steps == ["row_rename", "helper_rename", "label", "row_rename", "delete"], steps
         # Labelled with this person's label, as a new row is: hidden from everyone the row is hidden from.
-        assert plex.stored_label.call_args == call(helper, "Shortlist_sarah", extra=LABEL_PREFIX)
+        assert plex.stored_label.call_args == call(helper, "Shortlist_sarah", extra=LABEL_PREFIX, required=())
         assert collection.title == target, "the cached object must carry the name Plex now has"
         freed = helper.editTitle.call_args.args[0]
         assert freed != target and freed.endswith(marker), "the helper must move away under a name that is ours"
@@ -199,7 +199,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         # marker on THAT title: a shared row's unmarked name would leave a helper whose label failed undeletable.
         assert helper.title == freed
         assert collection.editTitle.call_args_list[-1] == call(target)
-        plex.delete_owned_collection.assert_called_once_with(helper, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(helper)
 
     def test_a_rename_plex_accepts_updates_the_cached_title(self, movies):
         """plexapi's `editTitle` does not, and the run's collection cache keeps the object: a later lookup
@@ -260,7 +260,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         outcome, text = self._rename(plex, collection, "New", profile, movies)
 
         assert outcome == KEPT
-        plex.delete_owned_collection.assert_called_once_with(helper, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(helper)
         assert "freeing it failed" in text
 
     def test_a_helper_whose_own_rename_failed_is_still_deleted(self, movies):
@@ -271,7 +271,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         real = plex_client()
         plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
         plex.collections_titled.return_value = []
-        plex.delete_owned_collection.side_effect = lambda c, prefix: PlexClient.delete_owned_collection(real, c, prefix)
+        plex.delete_owned_collection.side_effect = lambda c: PlexClient.delete_owned_collection(real, c)
         helper = MagicMock(ratingKey=5555, labels=[])
         helper.title = "Popular on the server"
         helper.editTitle.side_effect = BadRequest("(500) internal_server_error; http://pms/x")
@@ -380,7 +380,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
 
         wanted = plex.create_collection.call_args.args[1]
         assert wanted.endswith(row_marker(profile.plex_account_id)) and not wanted.startswith("Old Name")
-        plex.delete_owned_collection.assert_called_once_with(existing, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(existing)
         (entry,) = breakdown
         assert entry["rating_key"] == 6001 and entry["created"] is True
 
@@ -429,7 +429,7 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
         plex.find_owned_collections.side_effect = lambda section, label: [
             SimpleNamespace(title=title, ratingKey=key) for title, key in owned_by_section[str(section.key)]
         ]
-        plex.delete_owned_collection.side_effect = lambda collection, prefix: deleted.append(collection.ratingKey)
+        plex.delete_owned_collection.side_effect = lambda collection: deleted.append(collection.ratingKey)
         return plex, [movies, shows], deleted
 
     def _remove(self, plex, sections, a: dict, others: list[dict], delivered_keys: dict[str, int] | None = None):
@@ -605,7 +605,6 @@ class TestOnDemandReconcilesNeverMatchAnotherRowsTitle:
 
         removed = remove_row_collections(
             plex,
-            engine_config,
             label="shortlist_sarah",
             displays={"Friday"},
             dry_run=False,
@@ -613,7 +612,7 @@ class TestOnDemandReconcilesNeverMatchAnotherRowsTitle:
         )
 
         assert removed == ["Friday"]
-        plex.delete_owned_collection.assert_called_once_with(a, "shortlist")
+        plex.delete_owned_collection.assert_called_once_with(a)
 
     def test_a_ledger_key_still_removes_a_collection_whose_title_is_claimed(self, engine_config: EngineConfig):
         """Callers hand this only UNAMBIGUOUS keys — a ratingKey two rows both hold is dropped upstream
@@ -624,7 +623,6 @@ class TestOnDemandReconcilesNeverMatchAnotherRowsTitle:
 
         remove_row_collections(
             plex,
-            engine_config,
             label="shortlist_sarah",
             displays={"Friday"},
             rating_keys={22},
@@ -643,7 +641,7 @@ class TestOnDemandReconcilesNeverMatchAnotherRowsTitle:
 
         reset = reset_row_posters(
             plex,
-            engine_config,
+            failed=[],
             label="shortlist_sarah",
             displays={"Friday"},
             dry_run=False,
@@ -669,7 +667,7 @@ class TestRetiringASharedRowsPersonalCopies:
         client = plex_client()
         client._section_collections = lambda section: by_section[section.key]
         deleted: list[int] = []
-        client.delete_owned_collection = lambda collection, prefix: deleted.append(collection.ratingKey)
+        client.delete_owned_collection = lambda collection: deleted.append(collection.ratingKey)
         sections = [SimpleNamespace(key=key, title=f"Movies {key}", type="movie") for key in by_section]
         remove_row(
             client,

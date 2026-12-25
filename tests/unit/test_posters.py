@@ -22,6 +22,8 @@ from shortlist.server.services.poster_service import (
     poster_seed,
     store_upload,
 )
+from tests.conftest import make_profile
+from tests.unit.delivery_support import _labelling_plex_mock, _section, picks
 
 
 def _profile(name: str = "Alex") -> UserProfile:
@@ -377,36 +379,6 @@ class TestProviderArtists:
         monkeypatch.setitem(sys.modules, "openai", fake_openai)
         assert _OpenAIArtist("sk").render(title="T", subtitle="", style="", engine="ai") is None
 
-    def test_google_artist_sends_the_right_request_and_reads_bytes(self, monkeypatch):
-        import sys
-
-        from shortlist.server.services.poster_service import GOOGLE_IMAGE_MODEL, _GoogleArtist
-
-        fake_genai = MagicMock()
-        fake_genai.types = MagicMock()
-        client = fake_genai.Client.return_value
-        image = MagicMock()
-        image.image.image_bytes = b"GIMG"
-        client.models.generate_images.return_value = MagicMock(generated_images=[image])
-        google_pkg = MagicMock()
-        google_pkg.genai = fake_genai
-        monkeypatch.setitem(sys.modules, "google", google_pkg)
-        monkeypatch.setitem(sys.modules, "google.genai", fake_genai)
-
-        out = _GoogleArtist("g-key").render(title="T", subtitle="", style="", engine="ai")
-
-        assert out == b"GIMG"
-        assert fake_genai.Client.call_args.kwargs["api_key"] == "g-key"
-        # Without its own timeout the SDK waits for ever, and takes the run with it.
-        assert fake_genai.Client.call_args.kwargs["http_options"] == {
-            "timeout": 120000,
-            "retry_options": {"attempts": 3},
-        }
-        call = client.models.generate_images.call_args
-        assert call.kwargs["model"] == GOOGLE_IMAGE_MODEL
-        assert "T" in call.kwargs["prompt"]  # the composed prompt actually reaches the SDK
-        assert fake_genai.types.GenerateImagesConfig.call_args.kwargs["aspect_ratio"] == "3:4"
-
 
 class TestPosterReset:
     """Reverting a row to Plex default — must scope to OUR labels and hand thumb control back to Plex."""
@@ -423,7 +395,7 @@ class TestPosterReset:
         plex.find_owned_collections.return_value = [keep, target]
 
         reset = reset_row_posters(
-            plex, engine_config, label=f"{LABEL_PREFIX}_alex", displays={"Weekend Picks"}, dry_run=False
+            plex, failed=[], label=f"{LABEL_PREFIX}_alex", displays={"Weekend Picks"}, dry_run=False
         )
         plex.reset_poster.assert_called_once_with(target)  # only the targeted title, not the other row
         assert reset == ["Movies"]
@@ -432,7 +404,7 @@ class TestPosterReset:
         from shortlist.engine.delivery import reset_row_posters
 
         plex = MagicMock()
-        assert reset_row_posters(plex, engine_config, label="kometa_movies", displays=None, dry_run=False) == []
+        assert reset_row_posters(plex, failed=[], label="kometa_movies", displays=None, dry_run=False) == []
         plex.sections.assert_not_called()  # never even scans under a non-Shortlist label
 
     def test_reset_row_posters_dry_run_reports_without_writing(self, engine_config):
@@ -445,9 +417,27 @@ class TestPosterReset:
         coll = MagicMock()
         coll.title = "Weekend Picks"
         plex.find_owned_collections.return_value = [coll]
-        reset = reset_row_posters(plex, engine_config, label=f"{LABEL_PREFIX}_alex", displays=None, dry_run=True)
+        reset = reset_row_posters(plex, failed=[], label=f"{LABEL_PREFIX}_alex", displays=None, dry_run=True)
         plex.reset_poster.assert_not_called()
         assert reset == ["Movies"]
+
+    def test_a_collection_plex_will_not_reset_does_not_stop_the_rest(self):
+        from shortlist.engine.delivery import reset_row_posters
+
+        section = MagicMock()
+        section.title = "Movies"
+        stuck, fine = MagicMock(title="Weekend Picks"), MagicMock(title="Weekend Picks")
+        plex = MagicMock()
+        plex.sections.return_value = [section, section]
+        plex.find_owned_collections.side_effect = [[stuck], [fine]]
+        plex.reset_poster.side_effect = [RuntimeError("http://pms?X-Plex-Token=secret"), None]
+        failed: list[str] = []
+
+        reset = reset_row_posters(plex, failed=failed, label=f"{LABEL_PREFIX}_alex", displays=None, dry_run=False)
+
+        assert [c.args[0] for c in plex.reset_poster.call_args_list] == [stuck, fine]
+        assert reset == ["Movies"]
+        assert failed == ["Movies (RuntimeError)"]
 
     def test_reset_poster_selects_a_plex_default_and_unlocks(self, mock_plex):
         coll = MagicMock()
@@ -569,3 +559,106 @@ class TestWhetherAPosterExists:
             assert has_preview(session, "text", "Title", "", "") is False
 
         assert statements and not any("poster_assets.image" in statement for statement in statements)
+
+
+class TestPostersAreDrawnOutsideTheWriteLock:
+    """An image model can take minutes, and every row on the run queues for the one Plex write lock."""
+
+    def test_a_delivered_row_uploads_a_poster_drawn_before_the_lock_was_taken(self):
+        from threading import Lock
+        from types import SimpleNamespace
+
+        from shortlist.engine import rows
+        from shortlist.engine.clients.plex_pms import PlexClient
+        from shortlist.engine.models import EngineConfig, PosterSpec, RowSpec, UserRunReport
+
+        movies = _section("Movies", "movie", 1)
+        plex = MagicMock(spec=PlexClient)
+        plex.find_owned_collections.return_value = []
+        _labelling_plex_mock(plex)
+        plex.fetch_items.side_effect = lambda keys: ([MagicMock(ratingKey=k) for k in keys], [])
+        plex.create_collection.return_value = MagicMock(ratingKey=9, labels=[])
+        lock = Lock()
+        held_while_drawing: list[bool] = []
+
+        class Artist:
+            def render(self, **request):
+                held_while_drawing.append(lock.locked())
+                return f"image of {request['title']}".encode()
+
+        ctx = SimpleNamespace(
+            plex=plex,
+            write_lock=lock,
+            cancelled=lambda: False,
+            progress=None,
+            delivered_keys={},
+            delivered_details={},
+            delivery_sections=[movies],
+            section_index={movies.key: {1: 1001, 2: 1002}},
+            poster_artist=Artist(),
+        )
+        policy = SimpleNamespace(
+            ctx=ctx, user=make_profile(), cfg=EngineConfig(), report=UserRunReport(username="sarah", slug="sarah")
+        )
+        spec = RowSpec(slug="gems", name_template="Gems", size=5, poster=PosterSpec(mode="ai", title="For {user}"))
+
+        rows._deliver_row(
+            policy, spec, picks(), {movies.key: picks()}, sole_row=True, stored_labels={}, order_work=None
+        )
+
+        assert held_while_drawing == [False]
+        collection = plex.create_collection.return_value
+        plex.upload_poster.assert_called_once_with(collection, b"image of For sarah")
+
+    def test_a_dry_run_draws_nothing(self):
+        from shortlist.engine.delivery import draw_posters
+        from shortlist.engine.models import EngineConfig, PosterSpec, RowSpec
+
+        movies = _section("Movies", "movie", 1)
+        artist = MagicMock()
+        spec = RowSpec(slug="gems", name_template="Gems", size=5, poster=PosterSpec(mode="ai", title="Gems"))
+
+        draw_posters(
+            make_profile(),
+            picks(),
+            EngineConfig(dry_run=True),
+            spec,
+            sections=[movies],
+            section_index={movies.key: {1: 1001}},
+            section_picks={movies.key: picks()},
+            artist=artist,
+        )
+
+        artist.render.assert_not_called()
+
+    def test_people_drawing_the_same_poster_at_once_pay_for_one_image(self, app_sessions):
+        import threading
+
+        from shortlist.server.services.poster_service import PosterStudio
+
+        drawing, release = threading.Event(), threading.Event()
+
+        def draw(**_):
+            drawing.set()
+            release.wait(5)
+            return b"image"
+
+        ai = MagicMock()
+        ai.render.side_effect = draw
+        studio = PosterStudio(app_sessions, ai)
+        results: list = []
+        threads = [
+            threading.Thread(
+                target=lambda: results.append(studio.render(title="Gems", subtitle="", style="", engine="ai"))
+            )
+            for _ in range(2)
+        ]
+        threads[0].start()
+        assert drawing.wait(5)
+        threads[1].start()
+        release.set()
+        for thread in threads:
+            thread.join(5)
+
+        assert results == [b"image", b"image"]
+        assert ai.render.call_count == 1

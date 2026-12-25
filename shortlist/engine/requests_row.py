@@ -704,7 +704,7 @@ def build_requests_picks(
         now: The moment the window is measured from.
 
     Returns:
-        ``{section.key: picks}`` for every target section, ranked newest arrival first.
+        ``{str(section.key): picks}`` for every target section, ranked newest arrival first.
     """
     user = policy.user
     mine = [t for t in ledger.for_person(user.plex_account_id) if t.pattern in ("", spec.requests_tag_pattern)]
@@ -742,7 +742,7 @@ def build_requests_picks(
                 keep.append((t, key))
         keep.sort(key=lambda tk: _arrival(tk[0]), reverse=True)
         picks = ledger_picks(policy, kind, keep, rows, k, reason=lambda t: _reason(t, now), source="requests")
-        out[section.key] = picks
+        out[str(section.key)] = picks
         _name_from_tmdb(policy, kind, rows)
         record_selection(
             policy,

@@ -28,11 +28,6 @@ export function savedTheme(row: Collection | null): { name: string; emoji: strin
   return row?.theme_name ? { name: row.theme_name, emoji: row.theme_emoji ?? "" } : undefined;
 }
 
-/** "1 person", "4 people". */
-export function peopleCount(count: number): string {
-  return count === 1 ? "1 person" : `${count} people`;
-}
-
 /** "Movies & TV Shows", the way the row's media reads in a sentence. */
 export function mediaLabel(media: CollectionInput["media"]): string {
   return media === "movie" ? "Movies" : media === "show" ? "TV Shows" : "Movies & TV Shows";

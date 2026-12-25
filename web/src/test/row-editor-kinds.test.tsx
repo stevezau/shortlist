@@ -1124,7 +1124,7 @@ describe("saving a kind switch that renames the row", () => {
     updateCollection.mockRejectedValueOnce(new ApiError(422, "That name is already used by another row."));
 
     await save();
-    expect(await screen.findByText("That name is already used by another row.")).toHaveAttribute("role", "alert");
+    expect((await screen.findByText("That name is already used by another row.")).closest('[role="alert"]')).not.toBeNull();
     expect(onClose).not.toHaveBeenCalled();
     expect(onRename).not.toHaveBeenCalled();
     const name = screen.getByLabelText("Name");

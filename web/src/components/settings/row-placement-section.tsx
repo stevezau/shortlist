@@ -1,13 +1,12 @@
 import { ArrowUpDown } from "lucide-react";
-import { useState } from "react";
 import { Link } from "react-router";
 
-import { countModified, useModifiedMarks, useReportModifiedCount } from "@/components/settings/modified-marks";
+import { countModified, useModifiedMarks } from "@/components/settings/modified-marks";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import { SettingRow, SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { useAutosavedSettings } from "@/lib/autosave";
+import { useSettingsForm } from "@/lib/autosave";
 import { settingBool } from "@/lib/format";
 import { DOCS_SHELF_CONTENTION_URL } from "@/lib/support";
 import type { Settings } from "@/lib/types";
@@ -15,16 +14,15 @@ import type { Settings } from "@/lib/types";
 /** The one switch for shelf ordering. WHERE each row goes is chosen on the row itself: a per-library
  *  default here would be a second source of truth for the same decision. */
 export function RowPlacementSection({ settings }: { settings: Settings }) {
-  const [manageOrder, setManageOrder] = useState<boolean>(() =>
-    settingBool(settings, "rows.manage_shelf_order", true),
-  );
-
   // `rows.hub_anchor` is not written from here: placement lives on the row. A per-library entry
   // here contradicted itself ("Wherever Plex puts them" meant the top of the shelf with no library
   // configured, and "leave alone" for every other library once one was).
-  const save = useAutosavedSettings({ manageOrder }, () => ({
-    "rows.manage_shelf_order": manageOrder,
-  }));
+  const { form, set, ...save } = useSettingsForm(
+    { manageOrder: settingBool(settings, "rows.manage_shelf_order", true) },
+    (next) => ({ "rows.manage_shelf_order": next.manageOrder }),
+  );
+  const { manageOrder } = form;
+  const setManageOrder = (value: boolean) => set({ manageOrder: value });
 
   useSaveBarReport("placement", save);
 
@@ -33,7 +31,6 @@ export function RowPlacementSection({ settings }: { settings: Settings }) {
     label: (on) => (on ? "on" : "off"),
     reset: setManageOrder,
   });
-  useReportModifiedCount("placement", countModified([mOrder]));
 
   return (
     <SettingsSection
@@ -88,7 +85,7 @@ export function RowPlacementSection({ settings }: { settings: Settings }) {
             <>
               Set on the row itself: top of the shelf, just after or before a
               collection you pick, or not positioned at all. Look for{" "}
-              <strong className="text-foreground">Plex placement</strong> in
+              <strong className="text-foreground">Placement</strong> in
               the row editor.
             </>
           }

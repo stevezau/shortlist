@@ -24,6 +24,7 @@ export function RowRenameDialog({
   onChange,
   changed,
   seasonal,
+  themed,
   onConfirm,
 }: {
   open: boolean;
@@ -34,6 +35,8 @@ export function RowRenameDialog({
   changed: boolean;
   /** The row follows seasons, so its name may carry the season too. */
   seasonal: boolean;
+  /** An AI row, so its name may carry its theme too. */
+  themed: boolean;
   onConfirm: () => void;
 }) {
   return (
@@ -50,7 +53,7 @@ export function RowRenameDialog({
           <Input id="row-rename" value={value} maxLength={ROW_NAME_MAX} onChange={(event) => onChange(event.target.value)} />
           {/* The placeholders a new row's name box lists: without them the box reads as plain text,
               and nothing says {user} or {library_name} would work here. */}
-          <TemplateVarsHint seasonal={seasonal} />
+          <TemplateVarsHint seasonal={seasonal} themed={themed} />
           {changed && (
             <p role="status" className="text-sm text-warning">
               Not applied yet. Press <strong>Rename on Plex</strong> to change it on

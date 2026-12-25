@@ -9,7 +9,8 @@ import { findProvider } from "@/lib/providers";
 import { queryKeys } from "@/lib/queries";
 import type { Settings } from "@/lib/types";
 
-const { putSettings, testConnection, getRuns } = vi.hoisted(() => ({
+const { putSettings, resetSettings, testConnection, getRuns } = vi.hoisted(() => ({
+  resetSettings: vi.fn((_keys: string[]) => Promise.resolve({} as Settings)),
   putSettings: vi.fn((v: Settings) => Promise.resolve(v)),
   testConnection: vi.fn((_service: string) =>
     Promise.resolve({ ok: true, message: "ok" }),
@@ -21,6 +22,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof ApiModule>()),
   api: {
     putSettings: (v: Settings) => putSettings(v),
+    resetSettings: (keys: string[]) => resetSettings(keys),
     testConnection: (service: string) => testConnection(service),
     getRuns: () => getRuns(),
   },
@@ -52,6 +54,7 @@ async function expectGated(button: HTMLElement) {
 describe("ConnectionsSection", () => {
   beforeEach(() => {
     putSettings.mockClear();
+    resetSettings.mockClear();
     testConnection.mockClear();
     getRuns.mockClear();
     getRuns.mockResolvedValue([]);
@@ -111,18 +114,14 @@ describe("ConnectionsSection", () => {
       expect(within(card).getByText(/Clear the name to stop sending a header/i)).toBeInTheDocument();
     });
 
-    describe("the way on to Notifications", () => {
+    describe("the line saying what the webhook sends", () => {
       const address = { "notify.webhook.url": "•••••" };
-      const nextStep = () =>
-        within(screen.getByTestId("connection-notify")).queryByRole("link", {
-          name: /Notifications/i,
-        });
+      const card = () => within(screen.getByTestId("connection-notify"));
 
-      it("says nothing is sent yet while the switch is off", () => {
+      it("says nothing is sent yet while the switch is off, with no link to the section it is in", () => {
         renderSection({ ...address, "notify.webhook.enabled": false });
-        const link = nextStep();
-        expect(link?.getAttribute("href")).toBe("#notifications");
-        expect(within(screen.getByTestId("connection-notify")).getByText(/Not sending yet/i)).toBeInTheDocument();
+        expect(card().getByText("Not sending yet. Turn on Send alerts.")).toBeInTheDocument();
+        expect(card().queryByRole("link", { name: /Notifications/i })).toBeNull();
       });
 
       it("counts what it sends once it is on", () => {
@@ -131,20 +130,19 @@ describe("ConnectionsSection", () => {
           "notify.webhook.enabled": true,
           "notify.webhook.events": ["run.failed", "privacy.exposure"],
         });
-        expect(nextStep()?.getAttribute("href")).toBe("#notifications");
-        expect(within(screen.getByTestId("connection-notify")).getByText(/Sends 2 kinds of alert/i)).toBeInTheDocument();
+        expect(card().getByText("Sends 2 kinds of alert, chosen below.")).toBeInTheDocument();
       });
 
       it("says when it is on with nothing ticked", () => {
         renderSection({ ...address, "notify.webhook.enabled": true, "notify.webhook.events": [] });
-        expect(within(screen.getByTestId("connection-notify")).getByText(/nothing is ticked/i)).toBeInTheDocument();
+        expect(card().getByText("On, but nothing is ticked. Choose what to send below.")).toBeInTheDocument();
       });
 
       it("appears as soon as an address is saved, not before", () => {
         const { refresh } = renderSection({});
-        expect(nextStep()).toBeNull();
+        expect(card().queryByText(/Not sending yet/)).toBeNull();
         refresh({ ...address });
-        expect(nextStep()).not.toBeNull();
+        expect(card().getByText(/Not sending yet/)).toBeInTheDocument();
       });
     });
 
@@ -153,13 +151,15 @@ describe("ConnectionsSection", () => {
       const card = screen.getByTestId("connection-notify");
       await userEvent.click(within(card).getByRole("button", { name: /Remove Webhook connection/i }));
       await userEvent.click(within(card).getByRole("button", { name: /^Remove$/i }));
+      // Reset, not blanked: a blank header name would replace the default "Authorization".
       await waitFor(() =>
-        expect(putSettings).toHaveBeenCalledWith({
-          "notify.webhook.url": "",
-          "notify.webhook.auth_header_name": "",
-          "notify.webhook.auth_header_value": "",
-        }),
+        expect(resetSettings).toHaveBeenCalledWith([
+          "notify.webhook.url",
+          "notify.webhook.auth_header_name",
+          "notify.webhook.auth_header_value",
+        ]),
       );
+      expect(putSettings).not.toHaveBeenCalled();
     });
   });
 
@@ -295,6 +295,30 @@ describe("ConnectionsSection", () => {
       const probed = testConnection.mock.calls.map((c) => c[0]);
       expect(probed).not.toContain("native_search");
       expect(probed).toContain("llm");
+    });
+
+    it("runs the provider's own search when its button is pressed, and shows what came back", async () => {
+      testConnection.mockImplementation((service: string) =>
+        Promise.resolve(
+          service === "native_search"
+            ? { ok: false, message: "The provider answered, but its web search returned no titles." }
+            : { ok: true, message: "ok" },
+        ),
+      );
+      renderSection({ "curator.provider": "anthropic", "llm_web.search_provider": "native" });
+
+      await userEvent.click(await screen.findByRole("button", { name: "Test web search" }));
+
+      expect(testConnection).toHaveBeenCalledWith("native_search");
+      expect(await screen.findByText(/web search returned no titles/)).toBeInTheDocument();
+      testConnection.mockImplementation(() => Promise.resolve({ ok: true, message: "ok" }));
+    });
+
+    it("offers no web search test when an external backend does the searching", async () => {
+      renderSection({ "curator.provider": "anthropic", "llm_web.search_provider": "searxng" });
+      await waitFor(() => expect(getRuns).toHaveBeenCalled());
+
+      expect(screen.queryByRole("button", { name: "Test web search" })).not.toBeInTheDocument();
     });
 
     it("does auto-probe an external backend, which is cheap", async () => {

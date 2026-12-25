@@ -35,7 +35,7 @@ export function NightlyRunCard() {
       ? "Couldn’t read the schedule"
       : [
           next ? `${describeCron(next.cron) || next.cron} · next ${timeUntil(next.at)}` : "No row has a schedule",
-          scheduledRows > 0 && `${plural(scheduledRows, "row")}${people === undefined ? "" : ` for ${people} ${people === 1 ? "person" : "people"}`}`,
+          scheduledRows > 0 && `${plural(scheduledRows, "row")}${people === undefined ? "" : ` for ${plural(people, "person", "people")}`}`,
         ]
           .filter(Boolean)
           .join(" · ");

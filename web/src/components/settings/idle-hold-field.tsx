@@ -1,5 +1,6 @@
-import { MAX_REFRESH_DAYS, clampRefreshDays } from "@/lib/constants";
-import { useNumberBuffer } from "@/lib/use-number-buffer";
+import { NumberInput } from "@/components/number-input";
+import { MAX_REFRESH_DAYS } from "@/lib/constants";
+import { plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { selectedClass, unselectedClass } from "@/lib/selected";
 
@@ -31,7 +32,7 @@ function description(days: number): string {
   if (days <= 0) {
     return "Off. Titles refresh on schedule.";
   }
-  return `Skips a refresh if the person has watched nothing since the row was built. The row refreshes anyway after ${days} days.`;
+  return `The row refreshes anyway after ${plural(days, "day")}.`;
 }
 
 /**
@@ -64,13 +65,13 @@ function inertBecause(
     scope === "row"
       ? "this row already refreshes"
       : "rows on this cadence already refresh";
-  return `No effect: ${subject} every ${cadence} days, before a ${days}-day hold can apply${caveat}. Set the hold above ${cadence} days.`;
+  return `No effect: ${subject} every ${plural(cadence, "day")}, before a ${days}-day hold can apply${caveat}. Set the hold above ${plural(cadence, "day")}.`;
 }
 
 /**
  * How long a row may wait when its owner has watched nothing since it was last built.
  *
- * Shares `clampRefreshDays` and `MAX_REFRESH_DAYS` with the cadence field beside it — same units,
+ * Shares `MAX_REFRESH_DAYS` with the cadence field beside it — same units,
  * same bounds, same server-side validator — but its own presets and copy, because the question is a
  * different one ("how patient?") and the cadence field's presets ("Nightly", "Never") answer it
  * misleadingly.
@@ -83,21 +84,15 @@ export function IdleHoldField({
   scope = "row",
   className,
 }: IdleHoldFieldProps) {
-  const buffer = useNumberBuffer(value, (typed) => {
-    const next = typed.trim() === "" ? value : clampRefreshDays(Number(typed));
-    if (next !== value) onChange(next);
-  });
-
   return (
     <div className={cn("space-y-2", className)}>
       <div className="flex items-center gap-2">
-        <input
+        <NumberInput
           id={id}
-          type="number"
-          inputMode="numeric"
           min={0}
           max={MAX_REFRESH_DAYS}
-          {...buffer}
+          value={value}
+          onCommit={onChange}
           aria-label="How long to hold a row for an inactive person, in days"
           className="h-9 w-24 rounded-md border border-input bg-background px-3 text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />

@@ -3,9 +3,8 @@ import { useState, type ReactNode } from "react";
 import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { apiErrorMessage } from "@/lib/api";
 import { useBlockSeed, useHistoryMix, useUnblockSeed } from "@/lib/queries";
-import { blockedSeeds } from "@/lib/types";
+import { blockedSeeds, isSeedBlocked } from "@/lib/types";
 import type { HistoryMixItem, User } from "@/lib/types";
 
 const RECENT_SHOWN = 5;
@@ -67,7 +66,7 @@ function MixGroup({
 
 /**
  * This week's mix for one row: the recent, favourite and older titles the AI web search draws on.
- * Fetched only once shown (`enabled`), because it is a live read of the person's Plex history.
+ * Mounted only once asked for, because it is a live read of the person's Plex history.
  */
 export function HistoryMixView({
   user,
@@ -76,10 +75,9 @@ export function HistoryMixView({
   user: User;
   collectionId: number;
 }) {
-  const query = useHistoryMix(user.id, collectionId, true);
+  const query = useHistoryMix(user.id, collectionId);
   const block = useBlockSeed(user.id);
   const unblock = useUnblockSeed(user.id);
-  const [blockedIds, setBlockedIds] = useState<Set<number> | null>(null);
   const [showAllRecent, setShowAllRecent] = useState(false);
 
   if (query.isPending) return <Skeleton className="h-24 w-full" />;
@@ -94,24 +92,24 @@ export function HistoryMixView({
   }
 
   const mix = query.data;
-  const blocked =
-    blockedIds ?? new Set(blockedSeeds(user.prefs).map((seed) => seed.tmdb_id));
+  // Fresh by the time a click finishes: the mutations wait for the people to be read again.
+  const blocked = blockedSeeds(user.prefs);
   const busy = block.isPending || unblock.isPending;
-  const remember = (seeds: { tmdb_id: number }[]) =>
-    setBlockedIds(new Set(seeds.map((seed) => seed.tmdb_id)));
 
   const toggle = (item: HistoryMixItem) => {
     if (item.tmdb_id === null) return;
     // One message covers both changes, so an older failure must not outlive this attempt.
     block.reset();
     unblock.reset();
-    if (blocked.has(item.tmdb_id)) {
-      unblock.mutate(item.tmdb_id, { onSuccess: (r) => remember(r.blocked_seeds) });
+    if (isSeedBlocked(blocked, item.tmdb_id, item.media_type)) {
+      unblock.mutate({ tmdbId: item.tmdb_id, mediaType: item.media_type });
     } else {
-      block.mutate(
-        { tmdbId: item.tmdb_id, title: item.title, mediaType: item.media_type, year: item.year ?? undefined },
-        { onSuccess: (r) => remember(r.blocked_seeds) },
-      );
+      block.mutate({
+        tmdbId: item.tmdb_id,
+        title: item.title,
+        mediaType: item.media_type,
+        year: item.year ?? undefined,
+      });
     }
   };
 
@@ -125,7 +123,7 @@ export function HistoryMixView({
         <MixItem
           key={`${item.media_type}-${item.tmdb_id ?? item.title}`}
           item={item}
-          blocked={item.tmdb_id !== null && blocked.has(item.tmdb_id)}
+          blocked={item.tmdb_id !== null && isSeedBlocked(blocked, item.tmdb_id, item.media_type)}
           busy={busy}
           onToggle={() => toggle(item)}
         />
@@ -160,9 +158,7 @@ export function HistoryMixView({
         </MixGroup>
       )}
       {failed && (
-        <p role="alert" className="text-sm text-destructive-text">
-          {apiErrorMessage(failed.error, "Couldn’t change that. Try again.")}
-        </p>
+        <MutationAlert error={failed.error} fallback="Couldn’t change that. Try again." />
       )}
     </div>
   );

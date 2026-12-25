@@ -149,7 +149,7 @@ class TestClosing:
         live.started_at -= timedelta(minutes=40)
         live.last_seen_at -= timedelta(minutes=30)
 
-        run(stream._housekeep(ctx))
+        run(stream._housekeep())
 
         with sessions() as s:
             row = s.query(WatchSession).one()
@@ -699,8 +699,8 @@ class TestAnUnreachablePlexIsAnOutageToo:
     def test_a_configured_but_unreachable_plex_marks_the_listener_down(self, sessions):
         # Written as raw rows, the way a box-less caller must: `plex.token` is a SECRET key and
         # `SettingsStore` without a `SecretBox` raises on it rather than returning a value. That is
-        # exactly why `_plex_is_configured` asks whether the rows EXIST instead of reading them — an
-        # earlier version went through the store, threw on every call, and silently answered False.
+        # exactly why `_plex_is_configured` reads the rows itself and asks whether they are SET: an earlier version
+        # went through the store, threw on every call, and silently answered False.
         from shortlist.server.db.models import Setting
         from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY
         from shortlist.server.settings_store import SettingsStore
@@ -1552,7 +1552,7 @@ class TestClosingWhileTheDatabaseIsBusy:
             s.query(Job).delete()
             s.commit()
 
-        run(stream._housekeep(ctx))
+        run(stream._housekeep())
 
         with sessions() as s:
             row = s.query(WatchSession).one()
@@ -1583,9 +1583,9 @@ class TestClosingWhileTheDatabaseIsBusy:
             s.commit()
         stored("recent", datetime.now(UTC))
 
-        run(stream._housekeep(ctx))
+        run(stream._housekeep())
         stored("abandoned", long_ago)
-        run(stream._housekeep(ctx))
+        run(stream._housekeep())
 
         with sessions() as s:
             assert [r.ended_at for r in s.query(WatchSession).all()] == [None, None, None]
