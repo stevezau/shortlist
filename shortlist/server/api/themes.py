@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.curator import make_curator
 from shortlist.engine.models import MediaType
-from shortlist.server.api.offload import off_loop, plex_reader
+from shortlist.server.api.offload import off_loop, plex_reader, tmdb_or_503
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import Collection, Theme
 from shortlist.server.schema_base import PassthroughModel
@@ -50,7 +50,6 @@ from shortlist.server.settings_store import SettingsStore
 router = APIRouter(prefix="/themes", tags=["themes"], dependencies=[Depends(require_owner)])
 
 _NO_AI = "Writing a theme needs an AI provider. Add one in Settings, then try again."
-_NO_TMDB = "Add a TMDB API key in Settings first."
 PAUSED = "AI is paused for this row. Resume it from the row's menu to write or refine its theme."
 _NO_PROVIDERS = ("", "none", "null")
 _MAX_GUIDANCE = 4000
@@ -192,9 +191,7 @@ async def preview_theme(body: PreviewIn, request: Request) -> dict:
                 raise HTTPException(status_code=422, detail="Say what to change about the list.")
         elif not body.brief.strip():
             raise HTTPException(status_code=422, detail="Describe the row first.")
-    tmdb = state.run_service.build_tmdb_only()
-    if tmdb is None:
-        raise HTTPException(status_code=503, detail=_NO_TMDB)
+    tmdb = tmdb_or_503(state)
 
     def write() -> tuple:
         plex = plex_reader(state)

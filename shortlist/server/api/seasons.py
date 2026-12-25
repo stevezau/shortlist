@@ -10,7 +10,7 @@ from __future__ import annotations
 import dataclasses
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import ConfigDict, Field
 from sqlalchemy import select
 
@@ -28,7 +28,7 @@ from shortlist.engine.seasons import (
     Preset,
     Season,
 )
-from shortlist.server.api.offload import off_loop, plex_reader
+from shortlist.server.api.offload import MIN_SEARCH_CHARS, off_loop, plex_reader, tmdb_or_503
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import SeasonDef
 from shortlist.server.schema_base import PassthroughModel
@@ -44,15 +44,11 @@ from shortlist.server.services.theme_models import CollectionIO, TagIO
 
 router = APIRouter(prefix="/seasons", tags=["seasons"], dependencies=[Depends(require_owner)])
 
-#: A search shorter than this answers nothing rather than everything.
-_MIN_QUERY = 2
 #: Titles one library search returns.
 _LIBRARY_SEARCH_LIMIT = 10
 #: Pages of one TMDB list the editor reads at once. A run reads with the client's default: only an owner
 #: waiting on a page is worth the burst.
 _PREVIEW_PAGE_WORKERS = 6
-
-_NO_TMDB = "Add a TMDB API key in Settings first."
 
 
 # Request and response share these, so they pass undeclared keys through (`schema_base.PassthroughModel`); the
@@ -309,9 +305,7 @@ async def preview_season(body: SeasonPreviewIn, request: Request) -> dict:
     shows the date problem beside the count.
     """
     state = request.app.state
-    tmdb = state.run_service.build_tmdb_only()
-    if tmdb is None:
-        raise HTTPException(status_code=503, detail=_NO_TMDB)
+    tmdb = tmdb_or_503(state)
     draft = _draft(body)
     today = context_builder.local_now().date()
 
@@ -339,9 +333,7 @@ async def next_date(body: DateRuleIO) -> dict:
     Depends on the rule alone, so a failed count (no TMDB key, Plex down) does not stop the date from
     showing. Uses only the server's clock.
     """
-    rule = DateRule(
-        kind=body.kind, month=body.month, day=body.day, nth=body.nth, weekday=body.weekday, offset=body.offset
-    )
+    rule = _rule_from_body(body)
     try:
         rule.validate()
     except ValueError as e:
@@ -363,11 +355,9 @@ async def tmdb_tags(request: Request, q: str = "", media: Literal["movie", "show
     many shows it would hold.
     """
     query = q.strip()
-    if len(query) < _MIN_QUERY:
+    if len(query) < MIN_SEARCH_CHARS:
         return []
-    tmdb = request.app.state.run_service.build_tmdb_only()
-    if tmdb is None:
-        raise HTTPException(status_code=503, detail=_NO_TMDB)
+    tmdb = tmdb_or_503(request.app.state)
     return await off_loop(lambda: tmdb.search_keywords(query, media_type=MediaType(media)), "TMDB tag search")
 
 
@@ -377,7 +367,7 @@ async def plex_collections(request: Request, q: str = "") -> list[dict]:
     Shortlist are excluded.
     """
     query = q.strip().casefold()
-    if len(query) < _MIN_QUERY:
+    if len(query) < MIN_SEARCH_CHARS:
         return []
     state = request.app.state
     found = await off_loop(lambda: plex_reader(state).list_collections(), "Plex collection list")
@@ -401,11 +391,17 @@ async def plex_collections(request: Request, q: str = "") -> list[dict]:
 async def library_search(request: Request, q: str = "") -> list[dict]:
     """Films and shows in the libraries whose title contains `q`, for picking by hand."""
     query = q.strip()
-    if len(query) < _MIN_QUERY:
+    if len(query) < MIN_SEARCH_CHARS:
         return []
     state = request.app.state
     titles = await off_loop(lambda: plex_reader(state).search_titles(query, _LIBRARY_SEARCH_LIMIT), "library search")
     return [{"tmdb_id": t.tmdb_id, "media_type": t.media_type.value, "title": t.title, "year": t.year} for t in titles]
+
+
+def _rule_from_body(rule: DateRuleIO) -> DateRule:
+    return DateRule(
+        kind=rule.kind, month=rule.month, day=rule.day, nth=rule.nth, weekday=rule.weekday, offset=rule.offset
+    )
 
 
 def _draft(body: SeasonPreviewIn) -> Season:
@@ -415,14 +411,7 @@ def _draft(body: SeasonPreviewIn) -> Season:
         slug="draft",
         name="Draft",
         emoji="",
-        rule=DateRule(
-            kind=body.rule.kind,
-            month=body.rule.month,
-            day=body.rule.day,
-            nth=body.rule.nth,
-            weekday=body.rule.weekday,
-            offset=body.rule.offset,
-        ),
+        rule=_rule_from_body(body.rule),
         description="",
         keywords=tuple(dict.fromkeys(tag.id for tag in body.tags)),
         movie_genres=(body.genre,) if body.genre is not None else (),

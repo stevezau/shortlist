@@ -8,7 +8,6 @@ worker thread (the Arr/TMDB clients are sync) and respects ``dry_run``.
 from __future__ import annotations
 
 import asyncio
-import contextvars
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -27,7 +26,7 @@ from shortlist.engine.models import HoldFilter, MediaType
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.request_holds import is_story_film, match_exception, match_hold
 from shortlist.engine.requests import RequestBatch, request_titles_by_row
-from shortlist.server.api.offload import off_loop
+from shortlist.server.api.offload import MIN_SEARCH_CHARS, off_loop, tmdb_or_503
 from shortlist.server.auth import BrowserOwnerDep, require_owner
 from shortlist.server.db.models import Collection, RequestCandidate, User, iso_utc
 from shortlist.server.schema_base import PassthroughModel
@@ -523,17 +522,11 @@ async def get_arr_status(request: Request) -> dict:
                 return None, e
 
         with ThreadPoolExecutor(max_workers=2, thread_name_prefix="requests-status") as pool:
-            # Each submit runs in a copy of this thread's context, or loguru's `contextualize` keys
-            # are lost on the pool threads.
             radarr_read = (
-                pool.submit(contextvars.copy_context().run, _guarded, lambda: RadarrClient(cfg.radarr).status_by_tmdb())
-                if cfg.radarr
-                else None
+                pool.submit(_guarded, lambda: RadarrClient(cfg.radarr).status_by_tmdb()) if cfg.radarr else None
             )
             sonarr_read = (
-                pool.submit(contextvars.copy_context().run, _guarded, lambda: SonarrClient(cfg.sonarr).status_by_ids())
-                if cfg.sonarr
-                else None
+                pool.submit(_guarded, lambda: SonarrClient(cfg.sonarr).status_by_ids()) if cfg.sonarr else None
             )
             if radarr_read:
                 radarr_reach = "ok"
@@ -632,8 +625,6 @@ class RowSourcesOut(PassthroughModel):
 #: time (cached after), so an inbox of thousands must not turn one chip click into a minute of calls.
 HOLD_PREVIEW_LIMIT = 100
 _HOLD_PREVIEW_WORKERS = 8
-#: As the season editor's searches: one letter matches half of TMDB.
-_MIN_SEARCH = 2
 #: No company name is longer, and the text goes to TMDB as typed.
 _MAX_COMPANY_SEARCH = 100
 
@@ -715,9 +706,7 @@ async def hold_preview(body: HoldPreviewIn, request: Request) -> dict:
     )
     if not holds.picked:
         return {"checked": len(rows), "waiting": waiting, "held": [], "unread": 0, "excepted": []}
-    tmdb = request.app.state.run_service.build_tmdb_only()
-    if tmdb is None:
-        raise HTTPException(status_code=503, detail="Add a TMDB API key in Settings first.")
+    tmdb = tmdb_or_503(request.app.state)
 
     def judge(row) -> tuple[str, bool, str, list[dict]] | None:
         """``(reason, story, exception, companies)`` — ``("", False, "", [])`` for an allowed title, None if
@@ -751,7 +740,7 @@ async def hold_preview(body: HoldPreviewIn, request: Request) -> dict:
 
     def judge_all() -> list[tuple[str, bool, str, list[dict]] | None]:
         with ThreadPoolExecutor(max_workers=_HOLD_PREVIEW_WORKERS, thread_name_prefix="hold-preview") as pool:
-            return list(pool.map(lambda row: contextvars.copy_context().run(judge, row), rows))
+            return list(pool.map(judge, rows))
 
     verdicts = await asyncio.to_thread(judge_all)
     held, excepted = [], []
@@ -790,11 +779,9 @@ async def tmdb_companies(
     an owner means under regional offices and archives of the same name.
     """
     query = q.strip()
-    if len(query) < _MIN_SEARCH:
+    if len(query) < MIN_SEARCH_CHARS:
         return []
-    tmdb = request.app.state.run_service.build_tmdb_only()
-    if tmdb is None:
-        raise HTTPException(status_code=503, detail="Add a TMDB API key in Settings first.")
+    tmdb = tmdb_or_503(request.app.state)
     return await off_loop(lambda: tmdb.search_companies(query), "TMDB company search")
 
 

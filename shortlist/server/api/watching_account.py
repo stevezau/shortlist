@@ -20,6 +20,7 @@ from sqlalchemy import or_
 
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import UserType
+from shortlist.server.api.offload import off_loop
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import Job, User, WatchStateSnapshot, iso_utc
 from shortlist.server.safe_mode import force_dry_run
@@ -128,12 +129,7 @@ async def list_candidates(request: Request) -> list[dict]:
         with request.app.state.sessions() as session:
             return candidate_home_users(ctx.plextv, session)
 
-    try:
-        return await asyncio.get_running_loop().run_in_executor(None, fetch)
-    except Exception as e:
-        # A plex.tv error can carry a tokened URL — redact before it reaches the response (rule 9).
-        logger.warning("home-user listing failed ({})", type(e).__name__)
-        raise HTTPException(status_code=502, detail=redact(f"{type(e).__name__}: {e}")) from e
+    return await off_loop(fetch, "home-user listing")
 
 
 # NO create-the-account endpoint, deliberately. Making a Home user is two taps in the Plex app, and
