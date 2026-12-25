@@ -26,7 +26,7 @@ A wrong change can show one person's row to someone else, and nothing checks it 
 4. Keep the write ordering: sweep, deliver unpromoted, merge excludes, then promote. Merge into the current
    filter, never rebuild it. Touch only collections labelled `shortlist_`. Take `dry_run` and emit an `events`
    row.
-5. Write the tests first (`.claude/rules/testing.md`):
+5. Write the tests with the code (`.claude/rules/testing.md`):
    - Filter parse, merge and serialize code gets hypothesis property tests, with the round trip as the property.
      Examples are in `tests/unit/test_privacy.py` and `tests/unit/test_privacy_filter_semantics.py`.
    - Flow tests use `tests/fakes/fake_plex.py`. A new PMS or plex.tv response shape needs a recorded fixture in

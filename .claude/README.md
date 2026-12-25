@@ -7,7 +7,7 @@ For how the app itself works, see [ARCHITECTURE.md](../ARCHITECTURE.md).
 ## From issue to pull request
 
 ```
-issue ─► scout (facts) ─► planner (plan) ─► owner approves ─► implementer (tests first, then code)
+issue ─► scout (facts) ─► planner (plan) ─► owner approves ─► implementer (code and tests)
       ─► verifier (tests, lint) ─► reviewers in parallel ─► fixes ─► draft PR ─► owner merges
 ```
 
@@ -21,7 +21,7 @@ or `master`, and never touch a real Plex server. "Merge" in chat means "ready fo
 |---|---|---|
 | [scout](agents/scout.md) | Haiku | Finds facts in the code, with `file:line`. No opinions. |
 | [planner](agents/planner.md) | Opus | Turns an issue into a plan an implementer can follow without asking. |
-| [implementer](agents/implementer.md) | Sonnet | Writes the tests first, then the code. |
+| [implementer](agents/implementer.md) | Sonnet | Writes the code and its tests. |
 | [verifier](agents/verifier.md) | Haiku | Runs tests, linters and builds. Reports pass or fail. |
 | [code-review](agents/code-review.md) | Sonnet | Simplest code, reuse, fits the architecture, no one-offs, tests with teeth. |
 | [safety-review](agents/safety-review.md) | Sonnet; Opus for risky changes | Privacy, Plex writes, identity, migrations, races. |
@@ -48,7 +48,7 @@ Each agent uses the cheapest model that does its job well.
 - After every edit to a Python file, ruff formats and lints it.
 - An edit to a migration that has already shipped is refused.
 - Only one test run at a time on a machine.
-- A session can't finish while the Python it changed fails ruff or its tests.
+- A session can't finish while the Python it changed fails ruff.
 - A command or MCP call that merges or approves a PR, adds the override label, calls the GitHub API, pushes
   `dev`, `master` or `main`, force-pushes, or deletes a tag or repository is refused. The exact forms are in
   [no_merge_guard.py](hooks/no_merge_guard.py). It catches honest mistakes; the GitHub rulesets are the security

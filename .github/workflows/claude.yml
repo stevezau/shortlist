@@ -191,7 +191,7 @@ jobs:
         with:
           enable-cache: true
           cache-dependency-glob: requirements.lock
-      # The Stop gate runs ruff and the edited files' tests before Claude may finish, so they must be installed.
+      # Claude runs ruff and the covering tests here, and the Stop gate needs ruff, so they must be installed.
       - if: steps.fork.outputs.fork != 'true'
         run: uv pip install --system -r requirements.lock && uv pip install --system -e ".[dev]"
       - if: steps.fork.outputs.fork != 'true'
@@ -224,7 +224,7 @@ jobs:
       - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         id: claude
         env:
-          # The stop gate runs pytest outside the sandbox; on a fork's checkout that would load the fork's conftest.
+          # The stop gate runs outside the sandbox, so it stays off on a fork's checkout.
           SHORTLIST_STOP_GATE: ${{ steps.fork.outputs.fork == 'true' && '0' || '1' }}
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

@@ -21,17 +21,17 @@ it names.
 
 **Output:**
 - What you changed, as `file:line` bullets.
-- The test and lint commands you ran, and their result in one line.
+- The lint and type-check commands you ran, and their result in one line.
 - Anything the plan didn't cover, and the call you made.
 
-**Done when:** the plan's tests exist and pass, `ruff check` and `ruff format --check` pass on the files you
+**Done when:** the plan's tests are written, `ruff check` and `ruff format --check` pass on the files you
 touched, and every point in the plan's "done when" holds.
 
 ## How to work
 
-- Test first: write the failing test, run it, see it fail, then write the code.
-- Run only the test files you touched or that cover what you changed. The full suite runs on GitHub, never
-  here. One pytest at a time: if the hook denies a run because another is in flight, wait and retry.
+- Write the test with the code. Run no tests while writing, only quick lint and type checks; the caller runs
+  them once before pushing. A bug you are debugging may run its one test as often as needed. One pytest at a
+  time: if the hook denies a run because another is in flight, wait and retry.
 - Anything that writes to Plex or plex.tv follows `.claude/rules/plex-safety.md`. If the plan conflicts with it,
   stop and say so.
 

@@ -1,12 +1,13 @@
 ---
 name: scoped-tests
-description: Use when you need to know which tests to run for a change, before running pytest or vitest, and before saying a change is done.
+description: Use when you need to know which tests to run for a change, before running pytest or vitest, and before pushing a change.
 ---
 
 # Run the tests that cover a change
 
 The full suite runs on GitHub, never locally. Locally you run only what covers your change, which takes
-seconds.
+seconds. Run it once, before pushing; while writing code, run only lint and type checks. A bug being debugged
+may run its one test as often as needed.
 
 ## Pick the files
 
@@ -29,5 +30,6 @@ seconds.
 
 ## When it's enough
 
-A green scoped run is the bar for a branch. Before anything reaches `dev`, push the branch and run the full
-suite there: `gh workflow run ci.yml --ref <branch>`.
+A green scoped run is the bar for a push. The full suite runs on the pull request, so open it as a draft
+straight away. For a release or a branch with no pull request, start it by hand:
+`gh workflow run ci.yml --ref <branch>`.
