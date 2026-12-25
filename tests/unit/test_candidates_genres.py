@@ -5,7 +5,8 @@ import math
 import pytest
 
 from shortlist.engine import candidates as candidates_mod
-from shortlist.engine.candidates import gather_candidates, stamp_genre_penalties
+from shortlist.engine.breaker import TRIP_AFTER
+from shortlist.engine.candidates import gather_candidates, mark_shared_genres, stamp_genre_penalties
 from shortlist.engine.models import Candidate, MediaType, Seed
 from shortlist.engine.picker import reason_for
 
@@ -75,6 +76,28 @@ class TestReasonGenres:
         (pick,) = gather_candidates(mock_tmdb, [_seed(1, "Dune")])
 
         assert reason_for(pick) == "Because you watched Dune"
+
+    def test_a_watch_whose_genres_fail_is_asked_once_however_many_picks_it_gave(self, mock_tmdb):
+        mock_tmdb.genre_ids_for.side_effect = RuntimeError("tmdb is down")
+        pool = [
+            Candidate(tmdb_id=n, title=f"Pick {n}", media_type=MediaType.MOVIE, seeds=[_seed(1, "Dune")])
+            for n in range(100, 150)
+        ]
+
+        mark_shared_genres(mock_tmdb, pool, lambda media_type: _MOVIE_GENRES)
+
+        mock_tmdb.genre_ids_for.assert_called_once_with(1, MediaType.MOVIE)
+
+    def test_genre_lookups_stop_after_repeated_failures(self, mock_tmdb):
+        mock_tmdb.genre_ids_for.side_effect = RuntimeError("tmdb is down")
+        pool = [
+            Candidate(tmdb_id=n, title=f"Pick {n}", media_type=MediaType.MOVIE, seeds=[_seed(n, f"Watch {n}")])
+            for n in range(1, 21)
+        ]
+
+        mark_shared_genres(mock_tmdb, pool, lambda media_type: _MOVIE_GENRES)
+
+        assert mock_tmdb.genre_ids_for.call_count == TRIP_AFTER
 
 
 def _penalties(mock_tmdb, seeds: list[Seed], library: dict[str, int], *genres: str) -> float:
