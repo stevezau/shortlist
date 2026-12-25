@@ -404,9 +404,8 @@ class TestDeliverRows:
         assert plex.fetch_items.call_args_list[1].args[0] == [1005, 1006, 1007]
         assert sorted(diff.added) == ["Movie 1", "Movie 2", "Show 5", "Show 6", "Show 7"]
         # Both collections carry the SAME owner label — that one label is what every other user's
-        # share filter excludes, so a DIFFERENT one per row would leave one of the two visible. (The
-        # constant `shortlist` label is on both too; it excludes nothing and is filtered out here.)
-        owner_labels = [c.args[1] for c in plex.stored_label.call_args_list if c.args[1] != "shortlist"]
+        # share filter excludes, so a DIFFERENT one per row would leave one of the two visible.
+        owner_labels = [c.args[1] for c in plex.stored_label.call_args_list]
         assert owner_labels == ["shortlist_sarah", "shortlist_sarah"]
 
     def test_a_library_with_no_picks_keeps_its_existing_row(self, engine_config: EngineConfig, movies, shows):
@@ -1109,7 +1108,7 @@ class TestServerWithTwoLibrariesOfTheSameType:
         # items of the library it lives in, so the other library's keys name items that are not there.
         assert [call.args[0] for call in plex.fetch_items.call_args_list] == [[4001, 4002], [1001, 1002]]
         # One label across both, because one `label!=` exclude on everyone else has to hide the pair.
-        owner_labels = [call.args[1] for call in plex.stored_label.call_args_list if call.args[1] != "shortlist"]
+        owner_labels = [call.args[1] for call in plex.stored_label.call_args_list]
         assert owner_labels == ["shortlist_sarah", "shortlist_sarah"]
 
     def test_a_pinned_row_builds_only_in_the_library_it_names(self, engine_config: EngineConfig):

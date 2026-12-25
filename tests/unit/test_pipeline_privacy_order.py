@@ -614,6 +614,19 @@ class TestCollectionOrderPhase:
         assert report.hub_orderings == []
 
 
+def _converge_collection(rating_key: int, label: str, *, on_owner_home: bool = True) -> MagicMock:
+    """A labelled row as the converge pass finds it on the server, promoted to every surface."""
+    collection = MagicMock()
+    collection.ratingKey = rating_key
+    collection.title = f"row-{rating_key}"
+    collection.labels = [MagicMock(tag=label)]
+    hub = collection.visibility.return_value
+    hub.promotedToOwnHome = on_owner_home
+    hub.promotedToRecommended = True
+    hub.promotedToSharedHome = True
+    return collection
+
+
 class TestConverge:
     """The converge phase: rows the promote phase never reaches must still come off the owner's Home.
 
@@ -621,17 +634,6 @@ class TestConverge:
     deselected, errored or promoted by an older build keeps stale flags for ever. This is the pass
     that catches them — and `promotedToOwnHome` is the one surface no share filter can hide.
     """
-
-    def _collection(self, rating_key: int, label: str, *, on_owner_home: bool = True):
-        collection = MagicMock()
-        collection.ratingKey = rating_key
-        collection.title = f"row-{rating_key}"
-        collection.labels = [MagicMock(tag=label)]
-        hub = collection.visibility.return_value
-        hub.promotedToOwnHome = on_owner_home
-        hub.promotedToRecommended = True
-        hub.promotedToSharedHome = True
-        return collection
 
     def _run(
         self,
@@ -659,7 +661,7 @@ class TestConverge:
     def test_a_stranded_row_is_taken_off_the_owners_home(self, ctx: EngineContext):
         """Seen on a large production server: a shared user's row left on the owner's Home by an older build,
         whose owner is not in tonight's run so promote never revisits it."""
-        stranded = self._collection(1, "Shortlist_robin")
+        stranded = _converge_collection(1, "Shortlist_robin")
         report = self._run(ctx, [stranded], promoted=set())
 
         stranded.visibility.return_value.updateVisibility.assert_called_once_with(
@@ -669,7 +671,7 @@ class TestConverge:
 
     def test_the_owners_own_row_is_left_alone(self, ctx: EngineContext):
         """The owner's row belongs on the owner's Home — converge must not strip it."""
-        owned = self._collection(1, "Shortlist_steve")
+        owned = _converge_collection(1, "Shortlist_steve")
         report = self._run(ctx, [owned], promoted=set())
 
         owned.visibility.return_value.updateVisibility.assert_not_called()
@@ -677,7 +679,7 @@ class TestConverge:
 
     def test_a_row_promoted_this_run_is_skipped(self, ctx: EngineContext):
         """Promote already set this one correctly; re-reading it would be pure churn."""
-        fresh = self._collection(7, "Shortlist_sarah")
+        fresh = _converge_collection(7, "Shortlist_sarah")
         report = self._run(ctx, [fresh], promoted={7})
 
         fresh.visibility.assert_not_called()
@@ -685,14 +687,14 @@ class TestConverge:
 
     def test_a_foreign_collection_is_never_touched(self, ctx: EngineContext):
         """Kometa and friends share these libraries — rule 4."""
-        foreign = self._collection(1, "Kometa_Marvel")
+        foreign = _converge_collection(1, "Kometa_Marvel")
         self._run(ctx, [foreign], promoted=set())
 
         foreign.visibility.return_value.updateVisibility.assert_not_called()
 
     def test_an_already_correct_row_is_not_rewritten(self, ctx: EngineContext):
         """Idempotence: a nightly converge over hundreds of rows must cost reads, not writes."""
-        settled = self._collection(1, "Shortlist_sarah", on_owner_home=False)
+        settled = _converge_collection(1, "Shortlist_sarah", on_owner_home=False)
         report = self._run(ctx, [settled], promoted=set())
 
         settled.visibility.return_value.updateVisibility.assert_not_called()
@@ -701,7 +703,7 @@ class TestConverge:
     def test_nothing_happens_when_the_owner_is_unknown(self, ctx: EngineContext):
         """Without an owner slug every label looks foreign, including the owner's own row. Guessing
         would strip the owner's row off their own Home, so converge must decline instead."""
-        anything = self._collection(1, "Shortlist_sarah")
+        anything = _converge_collection(1, "Shortlist_sarah")
         report = self._run(ctx, [anything], promoted=set(), owner_slug="")
 
         anything.visibility.assert_not_called()
@@ -714,8 +716,8 @@ class TestConverge:
         sync check would answer "corrected 0" forever, whatever the server actually holds.
         """
         ctx.config.dry_run = True
-        stranded = self._collection(1, "Shortlist_robin")
-        settled = self._collection(2, "Shortlist_sarah", on_owner_home=False)
+        stranded = _converge_collection(1, "Shortlist_robin")
+        settled = _converge_collection(2, "Shortlist_sarah", on_owner_home=False)
 
         report = self._run(ctx, [stranded, settled], promoted=set())
 
@@ -730,7 +732,7 @@ class TestConverge:
         run, a cancelled run, a sync check. That is most passes.
         """
         ctx.config.rows = [RowSpec(slug="trending", name_template="Trending", size=10, shared=True, placement="both")]
-        shared = self._collection(1, "Shortlist__shared_trending")
+        shared = _converge_collection(1, "Shortlist__shared_trending")
 
         report = self._run(ctx, [shared], promoted=set())
 
@@ -743,7 +745,7 @@ class TestConverge:
         ctx.config.rows = [
             RowSpec(slug="trending", name_template="Trending", size=10, shared=True, placement="library")
         ]
-        shared = self._collection(1, "Shortlist__shared_trending")
+        shared = _converge_collection(1, "Shortlist__shared_trending")
 
         report = self._run(ctx, [shared], promoted=set())
 
@@ -752,7 +754,7 @@ class TestConverge:
     def test_a_paused_users_row_comes_off_every_surface(self, ctx: EngineContext):
         """Pause means "stop showing it". A paused person is absent from every run by definition, so
         converge is the only pass that can act on them — without this their row stays up for ever."""
-        paused = self._collection(1, "Shortlist_sarah")
+        paused = _converge_collection(1, "Shortlist_sarah")
         report = self._run(ctx, [paused], promoted=set(), paused={"sarah"})
 
         paused.visibility.return_value.updateVisibility.assert_called_once_with(
@@ -763,7 +765,7 @@ class TestConverge:
     def test_an_active_users_row_is_not_stripped_by_the_pause_path(self, ctx: EngineContext):
         """Only the paused person's own label. Stripping an active user's row off every surface would
         make their row vanish for no reason."""
-        active = self._collection(1, "Shortlist_mike")
+        active = _converge_collection(1, "Shortlist_mike")
         self._run(ctx, [active], promoted=set(), paused={"sarah"})
 
         # Not the all-surfaces call — at most the own-home demote, since it is not the owner's label.
@@ -775,7 +777,7 @@ class TestConverge:
 
     def test_a_paused_row_already_hidden_is_not_rewritten(self, ctx: EngineContext):
         """Idempotence: converge runs every night over every collection."""
-        settled = self._collection(1, "Shortlist_sarah", on_owner_home=False)
+        settled = _converge_collection(1, "Shortlist_sarah", on_owner_home=False)
         settled.visibility.return_value.promotedToRecommended = False
         settled.visibility.return_value.promotedToSharedHome = False
         report = self._run(ctx, [settled], promoted=set(), paused={"sarah"})
@@ -789,7 +791,7 @@ class TestConverge:
         Non-owners stop seeing it — their filter excludes any label the config no longer declares
         shared — but the OWNER has no filter, so it sat on their server unchanged."""
         ctx.config.rows = [RowSpec(slug="live", name_template="Live", size=10, shared=True, placement="both")]
-        gone = self._collection(1, "Shortlist__shared_retired")
+        gone = _converge_collection(1, "Shortlist__shared_retired")
 
         report = self._run(ctx, [gone], promoted=set())
 
@@ -803,7 +805,7 @@ class TestConverge:
         paused branch reported every candidate without reading whether it claimed anything. The Tools
         button then offered to "fix" rows that were already hidden."""
         ctx.config.dry_run = True
-        settled = self._collection(1, "Shortlist_sarah", on_owner_home=False)
+        settled = _converge_collection(1, "Shortlist_sarah", on_owner_home=False)
         settled.visibility.return_value.promotedToRecommended = False
         settled.visibility.return_value.promotedToSharedHome = False
 
@@ -814,7 +816,7 @@ class TestConverge:
     def test_a_pms_failure_never_fails_the_run(self, ctx: EngineContext):
         """Converge runs after the real work and only ever removes visibility — a wobble here must
         not sink a run that already delivered everyone's rows. Next run retries."""
-        exploding = self._collection(1, "Shortlist_robin")
+        exploding = _converge_collection(1, "Shortlist_robin")
         exploding.visibility.side_effect = RuntimeError("PMS timeout")
 
         report = self._run(ctx, [exploding], promoted=set())  # must not raise
@@ -833,17 +835,6 @@ class TestOrphanDeletion:
     to claim deleting was the only way to clear the filters, which was the stated justification for
     choosing the irreversible option.
     """
-
-    def _collection(self, rating_key: int, label: str):
-        collection = MagicMock()
-        collection.ratingKey = rating_key
-        collection.title = f"row-{rating_key}"
-        collection.labels = [MagicMock(tag=label)]
-        hub = collection.visibility.return_value
-        hub.promotedToOwnHome = True
-        hub.promotedToRecommended = True
-        hub.promotedToSharedHome = True
-        return collection
 
     def _run(self, ctx, collections, *, known: dict, may_delete: bool, dry_run: bool = False):
         from shortlist.engine.models import RunReport
@@ -872,7 +863,7 @@ class TestOrphanDeletion:
         This is the blast radius of a one-character edit, so it is pinned against the real function
         rather than against the string prefix alone.
         """
-        collection = self._collection(1, "Shortlist")
+        collection = _converge_collection(1, "Shortlist")
         collection.labels = [MagicMock(tag="Shortlist"), MagicMock(tag="Shortlist_sarah")]
 
         report = self._run(ctx, [collection], known={100: "sarah"}, may_delete=True)
@@ -884,7 +875,7 @@ class TestOrphanDeletion:
         """Belt and braces: a collection with the constant label and no owner label is not something
         this app creates — delivery applies the owner label first and deletes the row if it fails. It
         must not be read as an orphan on the strength of a label that names nobody."""
-        collection = self._collection(1, "Shortlist")
+        collection = _converge_collection(1, "Shortlist")
 
         report = self._run(ctx, [collection], known={100: "sarah"}, may_delete=True)
 
@@ -900,7 +891,7 @@ class TestOrphanDeletion:
         from shortlist.engine.models import RunReport
         from shortlist.engine.pipeline import converge_phase
 
-        orphan = self._collection(1, "Shortlist_ghost")
+        orphan = _converge_collection(1, "Shortlist_ghost")
         ctx.owner_slug = "steve"
         ctx.known_slugs = {100: "steve", 200: "sarah"}
         ctx.may_delete_orphans = True  # the picture IS complete — that is not the question
@@ -918,14 +909,14 @@ class TestOrphanDeletion:
         assert report.converged == ["Shortlist_ghost"]
 
     def test_a_collection_whose_user_is_gone_is_deleted(self, ctx: EngineContext):
-        orphan = self._collection(1, "Shortlist_ghost")
+        orphan = _converge_collection(1, "Shortlist_ghost")
         report = self._run(ctx, [orphan], known={100: "steve", 200: "sarah"}, may_delete=True)
 
         ctx.plex.delete_owned_collection.assert_called_once()
         assert report.orphans_removed == ["Shortlist_ghost"]
 
     def test_a_known_users_collection_is_never_deleted(self, ctx: EngineContext):
-        live = self._collection(1, "Shortlist_sarah")
+        live = _converge_collection(1, "Shortlist_sarah")
         report = self._run(ctx, [live], known={100: "steve", 200: "sarah"}, may_delete=True)
 
         ctx.plex.delete_owned_collection.assert_not_called()
@@ -934,7 +925,7 @@ class TestOrphanDeletion:
     def test_an_incomplete_picture_demotes_instead_of_deleting(self, ctx: EngineContext):
         """ "I could not read the users" and "this user does not exist" look identical from here.
         Deleting on the first would wipe live rows, so it only ever hides."""
-        orphan = self._collection(1, "Shortlist_ghost")
+        orphan = _converge_collection(1, "Shortlist_ghost")
         report = self._run(ctx, [orphan], known={100: "steve"}, may_delete=False)
 
         ctx.plex.delete_owned_collection.assert_not_called()
@@ -943,14 +934,14 @@ class TestOrphanDeletion:
 
     def test_an_empty_roster_never_deletes_anything(self, ctx: EngineContext):
         """An empty `known_slugs` means the picture is missing, not that everyone left."""
-        orphan = self._collection(1, "Shortlist_ghost")
+        orphan = _converge_collection(1, "Shortlist_ghost")
         report = self._run(ctx, [orphan], known={}, may_delete=True)
 
         ctx.plex.delete_owned_collection.assert_not_called()
         assert report.orphans_removed == []
 
     def test_dry_run_reports_the_deletion_without_making_it(self, ctx: EngineContext):
-        orphan = self._collection(1, "Shortlist_ghost")
+        orphan = _converge_collection(1, "Shortlist_ghost")
         report = self._run(ctx, [orphan], known={100: "steve"}, may_delete=True, dry_run=True)
 
         ctx.plex.delete_owned_collection.assert_not_called()
@@ -969,8 +960,6 @@ class TestConvergeRecordsEachRowItTouched:
     happens. The four demotion branches are four cells because each decides on a different reason and three of
     them make a different write.
     """
-
-    _collection = TestConverge._collection
 
     # reason -> (the row's label, how the pass is set up, the Plex calls a live pass makes, the hub write)
     DEMOTIONS: ClassVar[dict[str, tuple]] = {
@@ -1030,7 +1019,7 @@ class TestConvergeRecordsEachRowItTouched:
     def test_a_demotion_is_recorded_with_its_collection_library_and_reason(self, ctx: EngineContext, reason):
         label, setup, _, _ = self.DEMOTIONS[reason]
 
-        report = self._run(ctx, self._collection(1, label), **setup)
+        report = self._run(ctx, _converge_collection(1, label), **setup)
 
         assert report.converge_demotions == [self._entry(label, reason=reason)]
         assert report.orphan_deletions == []
@@ -1040,7 +1029,7 @@ class TestConvergeRecordsEachRowItTouched:
         """The same rows `converged` lists in a preview — which is the actual list, not every candidate."""
         label, setup, _, _ = self.DEMOTIONS[reason]
 
-        report = self._run(ctx, self._collection(1, label), dry_run=True, **setup)
+        report = self._run(ctx, _converge_collection(1, label), dry_run=True, **setup)
 
         assert report.converge_demotions == [self._entry(label, reason=reason)]
 
@@ -1049,7 +1038,7 @@ class TestConvergeRecordsEachRowItTouched:
     def test_each_demotion_branch_makes_the_same_plex_calls(self, ctx: EngineContext, reason, dry_run):
         """Regression pin: the reads, the write and its kwargs, in order — and in a dry run the reads alone."""
         label, setup, plex_calls, hub_write = self.DEMOTIONS[reason]
-        row = self._collection(1, label)
+        row = _converge_collection(1, label)
 
         report = self._run(ctx, row, dry_run=dry_run, **setup)
 
@@ -1062,7 +1051,7 @@ class TestConvergeRecordsEachRowItTouched:
     def test_a_demote_plex_did_not_make_is_not_recorded(self, ctx: EngineContext):
         """`demote_all` reads the hub again and writes nothing when it no longer claims a surface — a row that
         came down between the check and the write. An entry says Plex changed, so it follows `converged`."""
-        row = self._collection(1, "Shortlist_sarah")
+        row = _converge_collection(1, "Shortlist_sarah")
         settled = MagicMock(promotedToRecommended=False, promotedToOwnHome=False, promotedToSharedHome=False)
         row.visibility.side_effect = [row.visibility.return_value, settled]
 
@@ -1074,7 +1063,7 @@ class TestConvergeRecordsEachRowItTouched:
 
     @pytest.mark.parametrize("dry_run", [False, True])
     def test_an_orphan_deletion_is_recorded_with_its_collection_and_library(self, ctx: EngineContext, dry_run):
-        row = self._collection(1, "Shortlist_ghost")
+        row = _converge_collection(1, "Shortlist_ghost")
 
         report = self._run(ctx, row, known={100: "steve"}, may_delete=True, dry_run=dry_run)
 
@@ -1084,7 +1073,7 @@ class TestConvergeRecordsEachRowItTouched:
     @pytest.mark.parametrize("dry_run", [False, True], ids=["live", "dry_run"])
     def test_an_orphan_deletion_makes_the_same_plex_calls(self, ctx: EngineContext, dry_run):
         """Regression pin: one delete, with Shortlist's label prefix as the ownership proof, and nothing else."""
-        row = self._collection(1, "Shortlist_ghost")
+        row = _converge_collection(1, "Shortlist_ghost")
 
         report = self._run(ctx, row, known={100: "steve"}, may_delete=True, dry_run=dry_run)
 
@@ -1099,7 +1088,7 @@ class TestConvergeRecordsEachRowItTouched:
         delete authority, so an orphan is DEMOTED (and recorded as one) even when the roster is complete and the
         context would allow it. Through the real `run`, not `converge_phase`, so the authority it passes is
         what is pinned."""
-        orphan = self._collection(1, "Shortlist_ghost")
+        orphan = _converge_collection(1, "Shortlist_ghost")
         section = ctx.plex.sections.return_value[0]
         section.key = 1
         section.collections.return_value = [orphan]
