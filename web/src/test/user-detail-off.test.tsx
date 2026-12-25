@@ -1,11 +1,11 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { queryKeys } from "@/lib/queries";
 import { UserDetailBody } from "@/pages/user-detail";
 import type * as ApiModule from "@/lib/api";
-import type { PrivacyStatus, User, UserRow } from "@/lib/types";
+import type { AccountPrivacy, PrivacyStatus, User, UserRow } from "@/lib/types";
+import { renderWithProviders } from "@/test/render-app";
 import { accountPrivacy, privacyReading, userPick, userRow } from "@/test/user-detail-fixtures";
 import { makeUser } from "@/test/user-fixtures";
 
@@ -38,17 +38,10 @@ const KID = makeUser({
 });
 
 function renderBody(user: User) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <UserDetailBody user={user} />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  return renderWithProviders(<UserDetailBody user={user} />);
 }
 
-const kidReading = (state: string, missing: string[]) =>
+const kidReading = (state: AccountPrivacy["state"], missing: string[]) =>
   privacyReading({ accounts: [accountPrivacy({ user_id: 2, user: "kid", state, missing })] });
 
 beforeEach(() => {
@@ -64,7 +57,7 @@ describe("an Off person's page", () => {
 
     expect(screen.getByRole("button", { name: /Run for kid/ })).toBeDisabled();
     expect(screen.getByText(/Clear kid’s Restriction Profile in Plex first/)).toBeInTheDocument();
-    expect(screen.queryByRole("switch", { name: /Pause or resume/ })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Active" })).toBeNull();
     expect(await screen.findByRole("switch", { name: /does not apply while kid is off/ })).toBeDisabled();
   });
 
@@ -171,7 +164,7 @@ describe("an Off person's page", () => {
     renderBody({ ...KID, enabled: true, restricted: false });
 
     expect(screen.queryByTestId("off-banner")).toBeNull();
-    expect(screen.getByRole("switch", { name: /Pause or resume kid/ })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Active" })).toBeChecked();
   });
 
   it("walks through the Plex fix for a profiled account that is exposed but not Off", async () => {
@@ -187,9 +180,11 @@ describe("an Off person's page", () => {
 
   it("shows no profile banner on a profiled account nothing is exposed on", async () => {
     privacyStatus.current = kidReading("hiding", []);
-    renderBody({ ...KID, enabled: true, restricted: false, unhidden_rows: 0 });
+    const { client } = renderBody({ ...KID, enabled: true, restricted: false, unhidden_rows: 0 });
 
     await screen.findByText("Title 1");
+    // The banner also draws nothing while the privacy reading is pending, so wait for the reading itself.
+    await waitFor(() => expect(client.getQueryState(queryKeys.privacyStatus)?.status).toBe("success"));
     expect(screen.queryByTestId("profile-exposure-banner")).toBeNull();
   });
 
@@ -205,7 +200,7 @@ describe("an active person's page", () => {
   it("shows an Active switch and an enabled Run now", () => {
     renderBody({ ...KID, enabled: true, restriction_profile: "" });
 
-    expect(screen.getByRole("switch", { name: /Pause or resume kid/ })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Active" })).toBeChecked();
     expect(screen.getByRole("button", { name: /Run for kid/ })).toBeEnabled();
     expect(screen.queryByTestId("off-banner")).toBeNull();
   });

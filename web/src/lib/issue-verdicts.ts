@@ -136,7 +136,7 @@ function verdictDatabase(data: CheckData): Verdict | null {
 }
 
 function verdictMissing(data: CheckData): Verdict | null {
-  return data.verdict ? { bad: true, text: String(data.verdict) } : null;
+  return data.verdict ? { bad: !data.in_row, text: String(data.verdict) } : null;
 }
 
 function verdictSharing(data: CheckData): Verdict | null {
@@ -312,7 +312,7 @@ function verdictRowSchedule(data: CheckData): Verdict | null {
   return waiting.length
     ? {
         bad: false,
-        text: `${waiting.length} ${waiting.length === 1 ? "row is" : "rows are"} not due to refresh yet, and a changed setting does not reach a row until it is. The table below says when.${held}`,
+        text: `${waiting.length} ${waiting.length === 1 ? "row is" : "rows are"} not due to refresh yet. A change to which titles a row holds still rebuilds it on its next run; anything else waits. The table below gives each row’s next refresh.${held}`,
       }
     : {
         bad: false,
@@ -469,7 +469,7 @@ function verdictClocks(data: CheckData): Verdict | null {
   return fires
     ? {
         bad: false,
-        text: `This server runs on ${where}, and ${fires} scheduled ${fires === 1 ? "job is" : "jobs are"} due at the times below. The database stores UTC, so a log line and a database timestamp for the same event are ${offset} hours apart.`,
+        text: `This server runs on ${where}, and ${fires} scheduled ${fires === 1 ? "job is" : "jobs are"} due at the times below. The database stores UTC, so a log line and a database timestamp for the same event are ${plural(Math.abs(offset), "hour")} apart.`,
       }
     : {
         bad: true,

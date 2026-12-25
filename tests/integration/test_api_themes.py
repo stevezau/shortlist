@@ -62,7 +62,7 @@ def _draft(spec: ThemeSpec | None = None, tokens: int = 321) -> ThemeDraft:
         brief="films with a twist",
         stats=ThemeStats(named=60, resolved=2, in_library=2, after_rules=2),
         tokens=tokens,
-        titles={(MediaType.MOVIE, 1): "Se7en", (MediaType.MOVIE, 2): "The Prestige"},
+        titles={(1, MediaType.MOVIE): "Se7en", (2, MediaType.MOVIE): "The Prestige"},
     )
 
 
@@ -87,7 +87,7 @@ def author(client: TestClient, monkeypatch) -> _Author:
     """A configured AI provider, TMDB and Plex, with `author_theme` replaced by a recorder."""
     recorder = _Author()
     service = client.app.state.run_service
-    monkeypatch.setattr(service, "build_tmdb_only", lambda: SimpleNamespace(search_keywords=lambda q, limit=10: []))
+    monkeypatch.setattr(service, "build_tmdb_only", lambda: SimpleNamespace(match_keywords=lambda q, limit=10: []))
     monkeypatch.setattr(service, "build_plex_reader", lambda: object())
     monkeypatch.setattr(themes_api, "library_index", lambda plex, sessions, **kw: recorder.index_calls.append(kw) or {})
     monkeypatch.setattr("shortlist.engine.curator.make_curator", lambda provider, **kw: SimpleNamespace(name=provider))

@@ -15,8 +15,6 @@ const updateCollection = vi.fn((_id: number, _body: unknown) =>
   Promise.resolve({}),
 );
 const startRun = vi.fn((_body: unknown) => Promise.resolve({ run_id: 42 }));
-// Fails unless a test serves a history: a card must still render when the row's history can't load.
-const getCollectionEffectiveness = vi.fn((_id: number): Promise<unknown> => Promise.reject(new Error("no history")));
 
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof ApiModule>()),
@@ -31,7 +29,6 @@ vi.mock("@/lib/api", async (importOriginal) => ({
       ]),
     updateCollection: (id: number, body: unknown) => updateCollection(id, body),
     startRun: (body: unknown) => startRun(body),
-    getCollectionEffectiveness: (id: number) => getCollectionEffectiveness(id),
   },
 }));
 
@@ -241,7 +238,10 @@ describe("RowCard", () => {
     expect(await screen.findByText("🎄 Christmas Favourites")).toBeInTheDocument();
     expect(await screen.findByText("From 4K Movies")).toBeInTheDocument();
     expect(container.querySelectorAll("img")).toHaveLength(0);
-    expect(container.querySelector("[data-poster-words]")).toHaveAttribute("data-poster-style", "midnight cinema");
+    // One neutral tile: the server picks the real colours, so a local tint would promise ones Plex won't show.
+    const tile = container.querySelector<HTMLElement>("[data-poster-words]")!;
+    expect(tile).toHaveTextContent("🎄 Christmas FavouritesFrom 4K Movies");
+    expect(tile.style.backgroundImage).toBe("");
   });
 
   it("falls back to the latest-pick collage when no configured poster can render", () => {
@@ -344,30 +344,17 @@ describe("RowCard", () => {
   it("says when the row last built, and that an off row is on nobody's Plex", async () => {
     const today = new Date();
     today.setHours(2, 30, 0, 0);
-    const history = { last_delivered_at: today.toISOString(), first_delivered_at: today.toISOString() };
     const time = today.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
-    getCollectionEffectiveness.mockResolvedValueOnce(history);
-    const { unmount } = renderCard(collection());
+    const { unmount } = renderCard(collection({ last_delivered_at: today.toISOString() }));
     expect(await screen.findByText(`Last built today ${time}`)).toBeInTheDocument();
     unmount();
 
-    getCollectionEffectiveness.mockResolvedValueOnce(history);
-    renderCard(collection({ enabled: false }));
+    renderCard(collection({ enabled: false, last_delivered_at: today.toISOString() }));
     expect(await screen.findByText(`Off (not on Plex), last built today ${time}`)).toBeInTheDocument();
   });
 
-  it("claims no build at all while the row's history can't be read", async () => {
-    const { client } = renderCard(collection());
-    // The failure itself, not the request: the read is asked for during the first render.
-    await waitFor(() =>
-      expect(client.getQueryState(queryKeys.collectionEffectiveness(1))?.status).toBe("error"),
-    );
-    expect(screen.queryByText(/Not built yet|Last built/)).toBeNull();
-  });
-
   it("says a row with no delivery on record is not built yet", async () => {
-    getCollectionEffectiveness.mockResolvedValueOnce({ last_delivered_at: null, first_delivered_at: null });
     renderCard(collection());
 
     expect(await screen.findByText(/Not built yet/)).toBeInTheDocument();
@@ -425,23 +412,19 @@ describe("RowCard", () => {
     expect(await screen.findByText(/, 25 titles,/)).toBeInTheDocument();
     unmount();
 
-    renderCard(collection({ size: 15 }));
-    // Waits on the settings read the default card above needed, so this can't pass before it lands.
-    await waitFor(() => expect(getCollectionEffectiveness).toHaveBeenCalled());
+    const { client } = renderCard(collection({ size: 15 }));
+    // After the settings land, so this can't pass before the default row's size could have been applied.
+    await waitFor(() => expect(client.getQueryState(queryKeys.settings)?.status).toBe("success"));
     expect(screen.getByText(/, 15 titles,/)).toBeInTheDocument();
   });
 
   it("says a row with no delivery behind it is not built yet", async () => {
-    getCollectionEffectiveness.mockResolvedValueOnce({ last_delivered_at: null, first_delivered_at: null });
-
     renderCard(collection());
 
     expect(await screen.findByText("Not built yet")).toBeInTheDocument();
   });
 
   it("says a shared row is one row for everyone it reaches", async () => {
-    getCollectionEffectiveness.mockResolvedValueOnce({ last_delivered_at: null, first_delivered_at: null });
-
     renderCard(collection({ build: "shared" }), PEOPLE);
 
     expect(await screen.findByText("Not built yet, one row for 2 people")).toBeInTheDocument();

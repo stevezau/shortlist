@@ -91,11 +91,11 @@ def service_error_detail(app: str, url: str, error: Exception) -> str:
     """Plain-English reason a Sonarr/Radarr/Overseerr call failed, safe to show in the UI.
 
     The clients' own messages ("Radarr rejected the API key") already read well and carry no secret,
-    so they pass through; an "unreachable (ConnectError)" and anything unexpected become a sentence
-    naming the address. The exception type and text go to the server log only.
+    so they pass through; an unreachable app and anything unexpected become a sentence naming the
+    address. The exception type and text go to the server log only.
     """
     logger.warning("{} request failed ({}): {}", app, type(error).__name__, redact(str(error)))
     text = redact(str(error))
-    if isinstance(error, ArrError | SeerrError) and "unreachable" not in text:
+    if isinstance(error, ArrError | SeerrError) and not error.unreachable:
         return text
     return f"{app} didn't answer at {_origin_of(url)}. Check the address and that it's running."

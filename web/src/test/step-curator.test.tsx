@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as ApiModule from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
 import type { Settings } from "@/lib/types";
 import type { CuratorProvider } from "@/lib/wizard";
@@ -20,8 +21,8 @@ const { getSettings, putSettings, testConnection, getCuratorModels } =
     ),
   }));
 
-vi.mock("@/lib/api", () => ({
-  apiErrorMessage: (_e: unknown, fallback: string) => fallback,
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: {
     getSettings: () => getSettings(),
     putSettings: (v: Settings) => putSettings(v),

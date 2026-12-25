@@ -199,7 +199,9 @@ def test_full_wizard_builds_real_rows(fresh_page: Page, fresh_app: ShortlistApp,
     page.get_by_role("button", name="Build my rows").click()
 
     expect(page.get_by_text("Your rows are on Plex")).to_be_visible(timeout=SLOW)
-    expect(page.get_by_text("OK", exact=True)).to_be_visible()
+    # kid's parental profile makes Plex refuse its share filter, so the finished run says so here.
+    expect(page.get_by_text("OK · 1 warning", exact=True)).to_be_visible()
+    expect(page.get_by_test_id("first-run-privacy")).to_contain_text("kid can see everyone else\u2019s rows.")
 
     # Every person's final counts remain visible, including the cold-start picks. A candidate set
     # is not proof of delivery: Jess has no watched seed for this row's name, so the existing Plex

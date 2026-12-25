@@ -9,13 +9,15 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from loguru import logger
 from sqlalchemy import String, and_, cast, func, or_
-from sqlalchemy.orm import Session, defer
+from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.tmdb import release_year
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE, MediaType
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.api.offload import MAX_SEARCH_CHARS, SearchText, off_loop, service_error_detail, tmdb_or_503
@@ -47,7 +49,7 @@ from shortlist.server.prefs import blocked_entries
 from shortlist.server.run_measurements import newest_run_with
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs, report_service
-from shortlist.server.services.audit import add_audit
+from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.context_builder import ON_SERVER
 from shortlist.server.services.history_mix import NotFoundError, row_history_mix
 from shortlist.server.settings_store import SettingsStore
@@ -338,7 +340,9 @@ def list_users(request: Request) -> list[dict]:
 
 
 @router.post("/set-enabled", response_model=BulkEnabledOut)
-async def set_all_users_enabled(body: BulkEnabled, request: Request) -> dict:
+async def set_all_users_enabled(
+    body: BulkEnabled, request: Request, auth: Annotated[dict, Depends(require_owner)]
+) -> dict:
     """Enable or disable every user at once.
 
     Disabling removes each newly disabled person's rows from Plex now and writes their share filters, the
@@ -362,7 +366,7 @@ async def set_all_users_enabled(body: BulkEnabled, request: Request) -> dict:
             steps = []
             privacy_step = None
             for mutation in mutations:
-                apply_person_in_session(session, mutation)
+                apply_person_in_session(session, mutation, actor=actor_of(auth, request))
                 for step in mutation.steps:
                     if step["kind"] == "privacy.sync":
                         privacy_step = step
@@ -429,7 +433,9 @@ def fetch_seerr_identity(state, account_id: int) -> dict:
 
 
 @router.patch("/{user_id}", response_model=UserPatchOut)
-async def patch_user(user_id: int, patch: UserPatch, request: Request) -> dict:
+async def patch_user(
+    user_id: int, patch: UserPatch, request: Request, auth: Annotated[dict, Depends(require_owner)]
+) -> dict:
     from shortlist.server.assistant.row_effects import queue_convergence_in_session
     from shortlist.server.services.person_changes import apply_person_in_session, prepare_person_in_session
 
@@ -446,7 +452,7 @@ async def patch_user(user_id: int, patch: UserPatch, request: Request) -> dict:
         with state.sessions() as session:
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
             mutation = prepare_person_in_session(session, user_id, patch, seerr_identity=identity)
-            user = apply_person_in_session(session, mutation)
+            user = apply_person_in_session(session, mutation, actor=actor_of(auth, request))
             job = queue_convergence_in_session(session, mutation.steps, domain="people") if mutation.steps else None
             session.commit()
             return _user_payloads(session, [user])[0], job.id if job else None
@@ -455,7 +461,9 @@ async def patch_user(user_id: int, patch: UserPatch, request: Request) -> dict:
     return {**result, "queued": await _drain_queued(state, job_id, "person preferences changed")}
 
 
-def _change_blocked_seeds(request: Request, user_id: int, change: Callable[[list[dict]], list[dict]]) -> dict:
+def _change_blocked_seeds(
+    request: Request, auth: dict, user_id: int, change: Callable[[list[dict]], list[dict]]
+) -> dict:
     """Apply ``change`` to a person's blocked titles through the same locked, audited write as their PATCH."""
     from shortlist.server.services.person_changes import apply_person_in_session, prepare_person_in_session
 
@@ -466,7 +474,8 @@ def _change_blocked_seeds(request: Request, user_id: int, change: Callable[[list
             raise HTTPException(status_code=404, detail="user not found")
         entries = change(blocked_entries(user.prefs or {}))
         patch = UserPatch(prefs=UserPrefs(blocked_seeds=entries))
-        apply_person_in_session(session, prepare_person_in_session(session, user_id, patch))
+        mutation = prepare_person_in_session(session, user_id, patch)
+        apply_person_in_session(session, mutation, actor=actor_of(auth, request))
         session.commit()
     return {"blocked_seeds": entries}
 
@@ -479,7 +488,9 @@ def _same_title(entry: dict, tmdb_id: int, media_type: str) -> bool:
 
 
 @router.post("/{user_id}/blocked-seeds", response_model=BlockedSeedsOut)
-def block_seed(user_id: int, body: BlockSeedBody, request: Request) -> dict:
+def block_seed(
+    user_id: int, body: BlockSeedBody, request: Request, auth: Annotated[dict, Depends(require_owner)]
+) -> dict:
     """Stop a title being used as a seed for this person's recommendations.
 
     The title is not banned. That watch stops shaping their picks, which suits a one-off that is not
@@ -490,17 +501,23 @@ def block_seed(user_id: int, body: BlockSeedBody, request: Request) -> dict:
         kept = [e for e in entries if not _same_title(e, body.tmdb_id, body.media_type)]
         return sorted([*kept, body.model_dump()], key=lambda e: (e["title"].lower(), e["tmdb_id"]))
 
-    return _change_blocked_seeds(request, user_id, add)
+    return _change_blocked_seeds(request, auth, user_id, add)
 
 
 @router.delete("/{user_id}/blocked-seeds/{tmdb_id}", response_model=BlockedSeedsOut)
-def unblock_seed(user_id: int, tmdb_id: int, request: Request, media_type: MediaType | None = None) -> dict:
+def unblock_seed(
+    user_id: int,
+    tmdb_id: int,
+    request: Request,
+    auth: Annotated[dict, Depends(require_owner)],
+    media_type: MediaType | None = None,
+) -> dict:
     """Unblock a title so it can be used as a seed again.
 
     A movie and a show can share a TMDB number. ``media_type`` unblocks only that one; omitted, both.
     """
     return _change_blocked_seeds(
-        request, user_id, lambda entries: [e for e in entries if not _same_title(e, tmdb_id, media_type or "")]
+        request, auth, user_id, lambda entries: [e for e in entries if not _same_title(e, tmdb_id, media_type or "")]
     )
 
 
@@ -522,13 +539,12 @@ async def search_titles(
     found = await off_loop(lambda: tmdb.search(query, media_type), "TMDB title search")
     if not found:
         return []
-    date = found.get("release_date") or found.get("first_air_date") or ""
     return [
         {
             "tmdb_id": found.get("id"),
             "title": found.get("title") or found.get("name") or query,
             "media_type": media_type,
-            "year": int(date[:4]) if date[:4].isdigit() else None,
+            "year": release_year(found),
         }
     ]
 
@@ -604,7 +620,6 @@ def user_runs(user_id: int, request: Request, limit: int = Query(15, ge=1, le=50
             raise HTTPException(status_code=404, detail="user not found")
         run_users = (
             session.query(RunUser)
-            .options(defer(RunUser.trace))  # about 100 KB a run, and not part of this response
             .filter_by(user_id=user_id)
             .join(RunUser.run)
             .order_by(RunUser.run_id.desc())
@@ -820,8 +835,8 @@ class RemovedOut(PassthroughModel):
 
 
 @router.delete("/{user_id}", response_model=RemovedOut)
-def remove_departed_user(user_id: int, request: Request) -> dict:
-    """Archive someone Plex no longer has: drop their picks and run history and hide them from the list.
+def remove_departed_user(user_id: int, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
+    """Archive someone Plex no longer has: erase their watching and run history and hide them from the list.
 
     The person's record stays, because it anchors their saved share filter snapshot, which uninstall
     restores from. Refused with 409 for anyone still on the share. Their share-filter excludes are not
@@ -854,6 +869,7 @@ def remove_departed_user(user_id: int, request: Request) -> dict:
             slug=user.slug,
             picks_deleted=picks,
             runs_deleted=runs,
+            actor=actor_of(auth, request),
         )
         session.commit()
         logger.warning("{} removed by the owner — {} picks and {} run rows dropped", user.username, picks, runs)

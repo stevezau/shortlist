@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ApiModule from "@/lib/api";
 import { ActivityPage } from "@/pages/activity";
 import { JobsPanel } from "@/pages/jobs";
+import { FakeEventSource } from "@/test/fake-event-source";
 
 const {
   syncWatched,
@@ -105,30 +106,10 @@ const CATALOG = [
   }),
 ];
 
-// useSSE opens an EventSource; jsdom has none. This capturing stub lets a test drive the sync bars
-// by emitting `sync.progress` / `sync.finished` frames the way the server would.
-type Listener = (event: MessageEvent<string>) => void;
-class FakeEventSource {
-  static latest: FakeEventSource | null = null;
-  readonly listeners = new Map<string, Listener[]>();
-  onopen: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  constructor() {
-    FakeEventSource.latest = this;
-  }
-  addEventListener(name: string, listener: Listener): void {
-    this.listeners.set(name, [...(this.listeners.get(name) ?? []), listener]);
-  }
-  close(): void {}
-  emit(name: string, data: unknown): void {
-    for (const listener of this.listeners.get(name) ?? []) {
-      listener({ data: JSON.stringify(data) } as MessageEvent<string>);
-    }
-  }
-}
-
+// useSSE opens an EventSource; jsdom has none. The fake one lets a test drive the sync bars by
+// emitting `sync.progress` / `sync.finished` frames the way the server would.
 function emitSse(name: string, data: unknown): void {
-  const source = FakeEventSource.latest;
+  const source = FakeEventSource.instances.at(-1);
   if (!source) throw new Error("no EventSource was created");
   act(() => source.emit(name, data));
 }
@@ -172,7 +153,7 @@ describe("JobsPage — sync users and watch history", () => {
     runJob.mockReset();
     getRuns.mockReset();
     getRuns.mockResolvedValue([]);
-    FakeEventSource.latest = null;
+    FakeEventSource.instances = [];
     vi.stubGlobal("EventSource", FakeEventSource);
   });
 
@@ -281,6 +262,17 @@ describe("JobsPage — sync users and watch history", () => {
     }
   });
 
+  it("reads the jobs again when the stream comes back", async () => {
+    renderPage();
+    await screen.findByTestId("job-sync.users");
+    emitSse("hello", {});
+    const reads = getJobCatalog.mock.calls.length;
+
+    emitSse("hello", {});
+
+    await waitFor(() => expect(getJobCatalog.mock.calls.length).toBeGreaterThan(reads));
+  });
+
   it("says when a schedule change was not saved, and tries the same value again", async () => {
     putSettings.mockRejectedValueOnce(new Error("refused")).mockResolvedValue({});
     renderPage();
@@ -365,7 +357,7 @@ describe("JobsPage — sync check", () => {
     syncUsers.mockReset();
     getRuns.mockReset();
     getRuns.mockResolvedValue([]);
-    FakeEventSource.latest = null;
+    FakeEventSource.instances = [];
     vi.stubGlobal("EventSource", FakeEventSource);
   });
 
@@ -611,6 +603,26 @@ describe("JobsPage — sync check", () => {
     // it, so only this button — pressed after reading the preview — can destroy a collection.
     expect(runJob).toHaveBeenLastCalledWith("sync.check", { confirmed: true });
     expect(await screen.findByText(/corrected 1/i)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["failed", "queued", "ConnectError"],
+    ["still waiting", "queued", null],
+  ])("keeps what the check found, and the Fix button, when the fix %s", async (_case, status, error) => {
+    const found = { kind: "sync.check", detail: "", fixed: ["Shortlist_robin"] };
+    runJob
+      .mockResolvedValueOnce({ ...found, id: 1, status: "done", error: null })
+      .mockResolvedValueOnce({ ...found, id: 2, status, error, fixed: [] });
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /^Run: Check and fix rows on Plex$/ }));
+
+    await userEvent.click(await screen.findByRole("button", { name: /^Fix 1 row$/ }));
+
+    expect(
+      await screen.findByText(error ? /Couldn’t fix those rows/ : /The fix runs after it/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/drifted onto your Home screen/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Fix 1 row$/ })).toBeInTheDocument();
   });
 
   it("shows each job's last outcome on its own card", async () => {
@@ -893,11 +905,11 @@ describe("JobsPage — sync check", () => {
     expect(await within(row).findByRole("button", { name: /Daily/ })).toBeInTheDocument();
   });
 
-  it("says the job that shows and hides rows changes Plex", async () => {
+  it("says the job that shows and hides rows can delete one, since it runs the same sweep", async () => {
     renderPage();
 
     const row = await screen.findByTestId("job-rows.visibility");
-    expect(within(row).getByText("Changes Plex")).toBeInTheDocument();
+    expect(within(row).getByText("Can delete")).toBeInTheDocument();
   });
 
   it("says why a job would not start", async () => {
@@ -977,7 +989,10 @@ describe("JobsPage — sync check", () => {
     const destructive = await screen.findByTestId("job-sync.check");
     expect(within(destructive).getByText("Can delete")).toBeInTheDocument();
 
-    const writes = await screen.findByTestId("job-privacy.sync");
+    // The privacy sync removes a row no share filter can hide.
+    const sync = await screen.findByTestId("job-privacy.sync");
+    expect(within(sync).getByText("Can delete")).toBeInTheDocument();
+    const writes = await screen.findByTestId("job-sync.users");
     expect(within(writes).getByText("Changes Plex")).toBeInTheDocument();
 
     // The three that never touch Plex carry no tag — which is what the group's note promises.
@@ -1010,7 +1025,7 @@ describe("JobsPage — sync check", () => {
         /Nothing is deleted until you read the preview/i,
       ),
     ).toBeVisible();
-    // Only the destructive tag earns a permanent line; the two "Changes Plex" rows stay one line.
+    // Only the check earns a permanent line: nothing else waits for a second press.
     const writes = await screen.findByTestId("job-privacy.sync");
     expect(within(writes).queryByText(/Nothing is deleted/i)).toBeNull();
   });
@@ -1118,7 +1133,7 @@ describe("JobsPage — one place for everything on a timer", () => {
         },
       ],
     });
-    FakeEventSource.latest = null;
+    FakeEventSource.instances = [];
   });
 
   it("offers Jobs and Job history — the schedule is not a third view", async () => {
@@ -1215,7 +1230,7 @@ describe("JobsPage — the schedule panel for a job you can switch off", () => {
     putSettings.mockResolvedValue({});
     getSchedule.mockReset();
     getSchedule.mockResolvedValue(scheduleWithCheck("45 5 * * *"));
-    FakeEventSource.latest = null;
+    FakeEventSource.instances = [];
     vi.stubGlobal("EventSource", FakeEventSource);
   });
 

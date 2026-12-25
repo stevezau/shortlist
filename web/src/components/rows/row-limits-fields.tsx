@@ -3,6 +3,7 @@ import { useId } from "react";
 import { NumberInput } from "@/components/number-input";
 import { Label } from "@/components/ui/label";
 import type { CollectionInput } from "@/lib/types";
+import { MAX_RUNTIME_MINUTES, MAX_TITLE_YEAR, MIN_TITLE_YEAR } from "@/lib/constants";
 
 /**
  * Length, release-year and rating limits for a row (`max_runtime`, `min_year`/`max_year`,
@@ -37,7 +38,7 @@ export function RowLimitsFields({
           value={input.max_runtime}
           onCommit={(max_runtime) => set({ max_runtime })}
           min={1}
-          max={600}
+          max={MAX_RUNTIME_MINUTES}
           placeholder="No limit"
           className="w-28"
         />
@@ -50,8 +51,8 @@ export function RowLimitsFields({
             aria-label="Released from year"
             value={input.min_year}
             onCommit={(min_year) => set({ min_year })}
-            min={1870}
-            max={2100}
+            min={MIN_TITLE_YEAR}
+            max={MAX_TITLE_YEAR}
             placeholder="No limit"
             className="w-28"
           />
@@ -61,8 +62,8 @@ export function RowLimitsFields({
             aria-label="Released up to year"
             value={input.max_year}
             onCommit={(max_year) => set({ max_year })}
-            min={1870}
-            max={2100}
+            min={MIN_TITLE_YEAR}
+            max={MAX_TITLE_YEAR}
             placeholder="No limit"
             className="w-28"
           />

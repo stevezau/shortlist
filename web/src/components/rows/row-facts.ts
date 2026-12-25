@@ -23,6 +23,11 @@ export function rowReach(row: Audience, users: User[]): number | null {
   return users.length === 0 ? null : reachedUsers(row, users).length;
 }
 
+/** A saved AI row's theme, as `{theme}` and `{theme_emoji}` take it; undefined when it follows none. */
+export function savedTheme(row: Collection | null): { name: string; emoji: string } | undefined {
+  return row?.theme_name ? { name: row.theme_name, emoji: row.theme_emoji ?? "" } : undefined;
+}
+
 /** "Movies & TV Shows", the way the row's media reads in a sentence. */
 export function mediaLabel(media: CollectionInput["media"]): string {
   return media === "movie" ? "Movies" : media === "show" ? "TV Shows" : "Movies & TV Shows";

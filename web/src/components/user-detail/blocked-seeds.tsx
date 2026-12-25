@@ -28,6 +28,11 @@ function seedLabel(seed: TitleMatch): string {
 
 const BLOCK_FAILED = "Couldn’t block that title. Try again.";
 
+/** One mutation serves a whole list, so the alert has to say which title it is about. */
+function notBlocked(title: string): string {
+  return `“${title}” isn’t blocked.`;
+}
+
 /** Recent watches a block can key on: one with no tmdb:// GUID has nothing to key on. */
 function blockable(history: WatchItem[] | undefined) {
   return (history ?? []).filter((item) => item.tmdb_id !== null);
@@ -109,7 +114,12 @@ function RecentWatchPicker({
         })}
       </div>
       {block.isError && (
-        <MutationAlert error={block.error} fallback={BLOCK_FAILED} onRetry={() => block.mutate(block.variables)} />
+        <MutationAlert
+          error={block.error}
+          lead={notBlocked(block.variables.title)}
+          fallback={BLOCK_FAILED}
+          onRetry={() => block.mutate(block.variables)}
+        />
       )}
       {candidates.length > 8 && (
         <Button
@@ -197,6 +207,8 @@ function AddBlockedSeed({ userId }: { userId: number }) {
         <MutationAlert
           error={search.error}
           fallback="Couldn’t search TMDB. Check the API key in Settings, then try again."
+          onRetry={runSearch}
+          retryDisabled={!query.trim()}
         />
       )}
 
@@ -232,7 +244,12 @@ function AddBlockedSeed({ userId }: { userId: number }) {
         </div>
       ))}
       {block.isError && (
-        <MutationAlert error={block.error} fallback={BLOCK_FAILED} onRetry={() => addBlock(block.variables)} />
+        <MutationAlert
+          error={block.error}
+          lead={notBlocked(block.variables.title)}
+          fallback={BLOCK_FAILED}
+          onRetry={() => addBlock(block.variables)}
+        />
       )}
     </div>
   );
@@ -248,6 +265,9 @@ export function BlockedSeedsList({ user }: { user: User }) {
   const blocked = blockedSeeds(user.prefs);
   const unblock = useUnblockSeed(user.id);
   const hasRecentWatches = blockable(useUserHistory(user.id).data).length > 0;
+  const stillBlocked = blocked.find(
+    (seed) => seed.tmdb_id === unblock.variables?.tmdbId && seed.media_type === unblock.variables.mediaType,
+  );
 
   return (
     <div className="space-y-4">
@@ -284,6 +304,7 @@ export function BlockedSeedsList({ user }: { user: User }) {
       {unblock.isError && (
         <MutationAlert
           error={unblock.error}
+          lead={stillBlocked?.title ? `“${stillBlocked.title}” is still blocked.` : undefined}
           fallback="Couldn’t unblock that title. Try again."
           onRetry={() => unblock.mutate(unblock.variables)}
         />

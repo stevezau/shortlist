@@ -70,6 +70,10 @@ assistants** card should say **Enabled**, and its **Manage connections** button 
 
 ## Approve a connection
 
+An app that signs in through your browser shows a consent page first. Before you press **Allow
+connection**, check where it says access will be sent: a web address, or **this computer** for an app running
+on your own machine. The app chooses its own name, so deny a request whose address you don't recognise.
+
 Give the connection a name, choose **View only** or **Manage Shortlist**, then press **Connect**.
 
 - **View only** can read settings, rows, people and activity. It can't prepare or apply changes,
@@ -285,6 +289,8 @@ unaffected.
 Revocation doesn't delete or disable work the connection already created. A schedule can continue
 after its connection expires or is revoked. Review **Activity → Jobs**, disable the schedule or row if
 needed, and use Shortlist's normal undo or repair flow for completed changes.
+
+A connection that has expired is already without access. Choose **Disconnect** on it first, then remove it.
 
 After revocation, **Remove** clears the old connection record and its credentials from the list. It
 doesn't erase Shortlist's activity history or audit record.

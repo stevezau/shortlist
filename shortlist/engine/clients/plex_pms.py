@@ -10,7 +10,6 @@ Plex quirks encoded here (all live-verified in Phase 0, 2026-07-12):
 from __future__ import annotations
 
 import contextlib
-import contextvars
 import hashlib
 import os
 import re
@@ -54,6 +53,7 @@ from shortlist.engine.models import (
     is_group_label,
     owner_labels,
 )
+from shortlist.engine.threads import map_in_context
 from shortlist.engine.watch_replica import ItemState, OpKind, WatchState, WriteOp
 
 # Label restrictions only apply on Home/Recommended/Related from this PMS build (PM-5174).
@@ -97,11 +97,9 @@ class WatchedRead:
 
     items: list[WatchedItem]
     covers_window: bool
-    #: Rows the server returned that carry no `tmdb://` guid, so nothing here could ever match them.
-    #: Zero on a healthy library; a whole library's worth when it is matched with a legacy agent.
-    dropped_no_guid: int = 0
-    #: The ratingKeys of those rows, so a run's summary can count one title once across the people it was
-    #: dropped for.
+    #: The ratingKeys of rows the server returned that carry no `tmdb://` guid, so nothing here could ever
+    #: match them. Empty on a healthy library; a whole library's worth when it is matched with a legacy agent.
+    #: Keys, so a run's summary can count one title once across the people it was dropped for.
     dropped_keys: frozenset[str] = frozenset()
 
 
@@ -955,12 +953,8 @@ def _remove_items(collection: Collection, items: list) -> None:
             return False
         return True
 
-    # In copies of the caller's contextvars, so those warnings stay with the run that caused them
-    # (see `pipeline._deliver_phase`); one copy per call, as a context can be entered by only one
-    # thread at a time.
-    contexts = [contextvars.copy_context() for _ in items]
     with ThreadPoolExecutor(max_workers=_REMOVE_WORKERS, thread_name_prefix="pms-remove") as pool:
-        landed = list(pool.map(lambda context, item: context.run(attempt, item), contexts, items))
+        landed = map_in_context(pool, attempt, items)
     for item, done in zip(items, landed, strict=True):
         if not done:
             retry_idempotent(
@@ -1057,7 +1051,7 @@ class PlexClient:
         self._sections_cache: list[LibrarySection] | None = None
         self._collections_cache: dict[str, list[Collection]] = {}
         # Per-run memo for cold-start top-rated: the highest-rated titles of a section are identical for
-        # every cold user, so a cold-heavy night (a Tautulli outage pushes many users below min_history)
+        # every cold user, so a cold-heavy night (failed plex.tv reads push many users below min_history)
         # otherwise repeats the same search O(cold_users x sections). Keyed (section.key, limit).
         self._top_rated_cache: dict[tuple[str, int], list[tuple[int, object]]] = {}
         # Each library's Agregarr trailers, and the lock that makes one thread read them.
@@ -3030,9 +3024,7 @@ class PlexClient:
         # refuses stamps for every person in every library, so unguarded this is one line per person
         # per library every night. The count and newest are those of the read that logged it.
         rejected.warn(self._warned_future_stamps, str(section_key), f"section {section_key}")
-        return WatchedRead(
-            items=items, covers_window=read_whole_library, dropped_no_guid=dropped, dropped_keys=frozenset(dropped_keys)
-        )
+        return WatchedRead(items=items, covers_window=read_whole_library, dropped_keys=frozenset(dropped_keys))
 
     def _dates_from_episodes(
         self,

@@ -172,4 +172,5 @@ def test_the_webhook_is_set_up_and_removed_from_its_connection_card(page: Page, 
     expect(card.get_by_role("button", name="Set up")).to_be_visible()
     cleared = app.api("GET", "/api/settings").json()
     assert (cleared["notify.webhook.url"], cleared["notify.webhook.auth_header_value"]) == ("", "")
-    assert cleared["notify.webhook.auth_header_name"] == ""
+    # Removing resets rather than blanks: the header name goes back to its default, with no value to send.
+    assert cleared["notify.webhook.auth_header_name"] == "Authorization"

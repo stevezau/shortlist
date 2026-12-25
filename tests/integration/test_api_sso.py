@@ -124,6 +124,21 @@ class TestSettings:
         assert client.get(SETTINGS).json() == saved
         assert [event["actor"]["via"] for event in _events(client, "sso.settings")] == ["browser"]
 
+    def test_each_save_records_what_changed_without_the_secret(self, client: TestClient, provider: FakeOidc):
+        _configure(client, provider)
+        _configure(client, provider, client_secret="")
+        _configure(client, provider, client_id="another-app", client_secret="another-secret")
+
+        events = _events(client, "sso.settings")
+
+        saved = {"issuer": provider.issuer, "client_id": CLIENT_ID}
+        assert [(e["before"], e["after"], e["secret_changed"]) for e in events] == [
+            ({"issuer": "", "client_id": ""}, saved, True),
+            (saved, saved, False),
+            (saved, {**saved, "client_id": "another-app"}, True),
+        ]
+        assert CLIENT_SECRET not in str(events) and "another-secret" not in str(events)
+
     def test_the_secret_is_encrypted_and_absent_from_the_general_settings(self, client: TestClient, provider: FakeOidc):
         _configure(client, provider)
 
@@ -474,7 +489,8 @@ class TestRefusals:
     def test_a_connect_past_the_cap_says_so_on_the_settings_page(self, client: TestClient, provider: FakeOidc):
         _configure(client, provider)
         callback = _visit_provider(client.post(CONNECT))
-        sso._REDEEMED.extend([time.monotonic()] * sso._REDEEM_MAX_PER_MINUTE)
+        for _ in range(sso._REDEEM_MAX_PER_MINUTE):
+            sso._REDEEMED.record()
 
         assert _follow(client, callback).headers["location"] == NOT_CONNECTED
 

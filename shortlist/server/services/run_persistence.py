@@ -1247,6 +1247,7 @@ def _persist_shared_row_report(session: Session, run_id: int, user_report, dry_r
     row.status = user_report.status
     row.error = _masked(user_report.error)
     row.reason = user_report.reason
+    row.reason_code = user_report.reason_code
     row.duration_ms = int(user_report.duration_s * 1000)
     row.llm_tokens = user_report.llm_tokens
     row.llm_tokens_by_step = dict(user_report.llm_tokens_by_step)
@@ -1768,8 +1769,8 @@ def persist_request_queue(session: Session, run_id: int, report) -> int:
     """
     if report.requests is None or report.dry_run:
         return 0
-    waiting: set[tuple[str, int]] = set()
-    existing = {(r.media_type, r.tmdb_id): r for r in session.query(RequestCandidate).all()}
+    waiting: set[tuple[int, str]] = set()
+    existing = {(r.tmdb_id, r.media_type): r for r in session.query(RequestCandidate).all()}
     # Drop pending candidates the library now holds; leave sent/rejected alone (owner-actioned).
     # `arr_present` is best-effort: empty when a check was skipped or failed.
     present = report.library_present | report.requests.arr_present
@@ -1920,6 +1921,8 @@ def _finalize_run(
         # recorded before it was measured — the UI then shows the total alone.
         "llm_output_tokens": sum(u.llm_output_tokens for u in report.users),
         "llm_tokens_by_step": tokens_by_step,
+        "ai_posters_made": report.ai_posters_made,
+        "ai_posters_failed": report.ai_posters_failed,
         "exa_searches": sum(u.exa_searches for u in report.users),
         # Cache hits served from the shared web-search cache (`WEB_SEARCH_CACHE_TTL_S`). Reported so the UI can read
         # "1 searched · N from cache" — without it a fully-cached run shows a bare exa_searches:1

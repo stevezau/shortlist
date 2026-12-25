@@ -25,8 +25,8 @@ from loguru import logger
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.arr import json_shape
 from shortlist.engine.clients.http_retry import describe_error
-from shortlist.engine.clients.keyed_api import KeyedApiClient, NotSentError, RefusedError
-from shortlist.engine.models import MediaType, SeerrTarget
+from shortlist.engine.clients.keyed_api import AppError, KeyedApiClient, NotSentError, RefusedError
+from shortlist.engine.models import MediaType, RequestStatus, SeerrTarget
 from shortlist.engine.show_seasons import describe_seasons
 from shortlist.engine.timestamps import parse_iso_utc
 
@@ -65,8 +65,9 @@ _STATUS_BY_CODE = {
 #: "moving right now" signal the API offers.
 _DOWNLOADING = "downloading"
 
-#: ``mediaType`` as Overseerr spells it, per Shortlist ``MediaType``.
-_MEDIA_TYPE = {MediaType.MOVIE: "movie", MediaType.SHOW: "tv"}
+#: ``mediaType`` as Overseerr spells it (``movie`` / ``tv``), both ways.
+SEERR_MEDIA_KIND = {MediaType.MOVIE: "movie", MediaType.SHOW: "tv"}
+SEERR_MEDIA_TYPE = {kind: media_type for media_type, kind in SEERR_MEDIA_KIND.items()}
 
 #: `userType` on a Seerr account: 2 is a local account created in Overseerr itself; 1 is a Plex user,
 #: and the live instance this was built against had nothing else. Only LOCAL is named, because the
@@ -108,7 +109,7 @@ _MANAGE_USERS = "Manage Users"
 _VIEW_BLOCKLIST = "View Blocklist"
 
 
-class SeerrError(RuntimeError):
+class SeerrError(AppError):
     """An Overseerr/Jellyseerr call failed — connection, auth, or a rejected request.
 
     Never carries the URL or api key: the message is surfaced in the UI and written to events, and a
@@ -600,7 +601,7 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
 
     def request_title(
         self, tmdb_id: int, media_type: MediaType, *, dry_run: bool, seasons: list[int] | None = None
-    ) -> tuple[str, str, str | None]:
+    ) -> tuple[RequestStatus, str, str | None]:
         """File one request. Returns ``(status, detail, slug)``; never raises for a normal skip.
 
         ``slug`` is None on this target — Overseerr's own URL for a title is
@@ -612,7 +613,7 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
 
         ``seasons`` names the seasons of a show to request; None asks for all of them. Movies ignore it.
         """
-        kind = _MEDIA_TYPE.get(media_type)
+        kind = SEERR_MEDIA_KIND.get(media_type)
         if kind is None:
             return "error", f"unsupported media type {media_type!r}", None
         try:
@@ -680,12 +681,8 @@ def _media_type_of(row: dict) -> str | None:
     optional rather than assumed, because getting it wrong would cross a movie's tmdb id with a
     show's — TMDB's two id spaces overlap, so id 550 is both a film and a series.
     """
-    raw = row.get("mediaType")
-    if raw == "movie":
-        return MediaType.MOVIE.value
-    if raw == "tv":
-        return MediaType.SHOW.value
-    return None
+    media_type = SEERR_MEDIA_TYPE.get(str(row.get("mediaType")))
+    return media_type.value if media_type else None
 
 
 def int_or_none(value: object) -> int | None:

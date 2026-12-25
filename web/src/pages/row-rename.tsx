@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { ProgressBar } from "@/components/ui/progress-bar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiErrorMessage, streamRename, type RenameEvent } from "@/lib/api";
+import { ROW_NAME_MAX } from "@/lib/constants";
 import { toInput } from "@/lib/collections";
 import { TOP_SEED } from "@/lib/placeholders";
 import {
@@ -29,9 +30,7 @@ import type { Collection, CollectionBody, User } from "@/lib/types";
 /**
  * How many people this row is built for: its audience, less anyone switched off or gone from the
  * server. It is the most a rename can reach — someone with too little history may have no collection
- * yet — and the stream's own total says how many were renamed in the end. An exact count before the
- * click needs a preview the server does not offer: the rename stream's `dry_run` saves the new name
- * before it previews anything.
+ * yet — and the stream's own total says how many were renamed in the end.
  */
 function renameReach(collection: Collection, users: User[]): number {
   const live = users.filter((user) => user.enabled && !user.departed);
@@ -266,6 +265,7 @@ export function RowRenamePage() {
             <Input
               id="rename-input"
               value={newName}
+              maxLength={ROW_NAME_MAX}
               onChange={(e) => setNewName(e.target.value)}
               placeholder="e.g. ✨ {library_name} Picked for You"
             />

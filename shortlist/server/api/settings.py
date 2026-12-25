@@ -24,7 +24,7 @@ from shortlist.server.services.connection_choices import (
     read_arr_choices,
     read_curator_models,
 )
-from shortlist.server.services.linked_server import linked_server
+from shortlist.server.services.linked_server import SWITCH_SERVERS_HELP, linked_server, read_machine_id
 from shortlist.server.services.local_effects import apply_local_steps
 from shortlist.server.services.plex_reachability import error_text
 from shortlist.server.services.settings_mutations import (
@@ -89,11 +89,9 @@ async def _reject_a_different_server(state, values: dict[str, object]) -> None:
         return
 
     def probe() -> str | None:
-        from shortlist.engine.clients.plex_pms import PlexClient
-
         try:
             # No redirects: the address guard passed this host, not wherever it might send us.
-            return PlexClient(url, token, follow_redirects=False).machine_id
+            return read_machine_id(url, token, follow_redirects=False)
         except Exception as e:
             logger.info("could not read the machine id while saving Plex settings ({})", type(e).__name__)
             return None
@@ -102,10 +100,7 @@ async def _reject_a_different_server(state, values: dict[str, object]) -> None:
     if machine_id and machine_id != server.machine_id:
         raise HTTPException(
             status_code=409,
-            detail=(
-                "That is a different Plex server. To switch servers, uninstall if the old server is still running, "
-                "then start Shortlist with a new, empty config folder."
-            ),
+            detail=f"That is a different Plex server. {SWITCH_SERVERS_HELP}",
         )
 
 

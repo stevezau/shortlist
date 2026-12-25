@@ -1,5 +1,5 @@
 import type { RunDetail, RunLogEntry } from "@/lib/types";
-import { joinList } from "@/lib/format";
+import { joinList, plural } from "@/lib/format";
 import { personName } from "@/lib/user-names";
 import {
   isServerStage,
@@ -103,6 +103,40 @@ export function errorBucket(raw: string): string | null {
   return knownError(raw);
 }
 
+/** The people whose rows failed for one reason: its raw text, and the plain sentence if it is a known one. */
+export type FailureGroup = { raw: string; known: string | null; people: string[] };
+
+/**
+ * A run's per-person failures, grouped by cause, most people first.
+ *
+ * Grouped on `errorBucket`, NOT on the raw string: the engine stores `f"{type(e).__name__}: {e}"` and a
+ * plexapi message embeds the person's own ratingKey and row title, so one PMS outage never produces two
+ * equal strings. An unrecognised error groups only with its exact text.
+ */
+export function failuresByReason(users: RunDetail["users"]): FailureGroup[] {
+  const groups = new Map<string, FailureGroup>();
+  for (const user of users) {
+    if (!user.error) continue;
+    const known = errorBucket(user.error);
+    const key = known ?? `raw:${user.error}`;
+    const group = groups.get(key) ?? { raw: user.error, known, people: [] };
+    group.people.push(personName(user));
+    groups.set(key, group);
+  }
+  return [...groups.values()].sort((a, b) => b.people.length - a.people.length);
+}
+
+/** Whether the run page's failure banner names the people who failed. Otherwise it is absent, or showing a
+ *  run-level error or refused share filters, and the Rows tab is where a shared cause gets said. */
+export function bannerListsPeople(run: RunDetail): boolean {
+  return (
+    run.status === "error" &&
+    !run.error &&
+    (run.promotion_blockers ?? []).length === 0 &&
+    run.users.some((user) => user.error)
+  );
+}
+
 /** Rank colour by tier — neutral, because amber marks the one primary action on a screen. The first
  *  ten read at full strength and lower ones recede. */
 export function rankClass(rank: number): string {
@@ -141,7 +175,7 @@ export function tokenStepBreakdown(byStep?: Record<string, number>): string {
  * serves Exa and a self-hosted SearXNG. */
 export function webSearchSummary(count?: number): string {
   if (!count) return "";
-  return ` · ${count} web search${count === 1 ? "" : "es"}`;
+  return ` · ${plural(count, "web search", "web searches")}`;
 }
 
 /**

@@ -1,7 +1,7 @@
 import type { ConnectionTestResult } from "@/lib/types";
 
 /** Exception classes whose message our own server code writes as a sentence for the owner. */
-const OUR_ERRORS = new Set(["ArrError", "SeerrError", "MdbListError", "TraktError", "RuntimeError"]);
+const OUR_ERRORS = new Set(["ArrError", "SeerrError", "MdbListError", "TraktError", "TmdbError", "RuntimeError"]);
 
 /** Messages of those classes that only report what broke: "Radarr unreachable (ConnectError)", or
  *  "TMDB API error HTTP 401 for /configuration". */

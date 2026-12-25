@@ -42,6 +42,9 @@ export const COFFEE_URL = "https://ko-fi.com/stevezau";
  *  duplicate. Q&A specifically because it is the one answerable category — a question posted to
  *  General can never be marked answered, so the next person searching finds a thread with no
  *  visible resolution. */
+/** How to report a privacy or security problem out of public view. */
+export const SECURITY_POLICY_URL = `${GITHUB_REPO}/security/policy`;
+
 export const DISCUSSIONS_URL =
   "https://github.com/stevezau/shortlist/discussions/categories/q-a";
 

@@ -753,7 +753,7 @@ class TestTheDatabaseBranchesForSharedRows:
             s.query(User).filter_by(id=1).one().departed_at = NOW
             s.commit()
 
-        remove_departed_user(1, _request(world))
+        remove_departed_user(1, _request(world), {"account_id": 1})
 
         with world() as s:
             assert s.query(SharedRowWatch).count() == 0

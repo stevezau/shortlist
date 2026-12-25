@@ -2,9 +2,12 @@
 
 # ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 
+from types import SimpleNamespace
+
 import pytest
 from sqlalchemy import select
 
+from shortlist.server.assistant import request_adapter
 from shortlist.server.assistant.changes import ChangeError
 from shortlist.server.assistant.operation_models import AssistantOperation, AssistantRequestDispatch
 from shortlist.server.assistant.request_adapter import dispatch_assistant_requests
@@ -36,7 +39,7 @@ def dispatch(env, job_id, payload):
     return asyncio.run(dispatch_assistant_requests(env.state, payload, job_id=job_id))
 
 
-@pytest.mark.parametrize("action", ["reject", "restore", "archive"])
+@pytest.mark.parametrize("action", ["reject", "restore", "archive", "delete"])
 def test_local_request_decisions_resolve_the_candidate_row_and_people(request_env, action):
     env = request_env
     with env.state.sessions() as session:
@@ -264,4 +267,39 @@ def test_a_lasting_refusal_is_held_for_the_week_with_its_real_reason(request_env
 
     with request_env.state.sessions() as session:
         assert session.get(RequestCandidate, 1).detail == reason
-        assert recently_refused_requests(session)[("movie", 101)].detail == reason
+        assert recently_refused_requests(session)[(101, "movie")].detail == reason
+
+
+def test_a_job_that_fails_between_titles_frees_the_ones_it_never_reached(request_env, monkeypatch):
+    env = request_env
+    with env.state.sessions() as session:
+        for candidate_id in (2, 3):
+            extra = candidate(candidate_id)
+            extra.row_slug = "movies"
+            session.add(extra)
+        session.commit()
+    plan = env.service.prepare(env.principal, "requests", {"action": "send", "candidate_ids": [1, 2, 3]})
+    receipt = env.service.apply(env.principal, plan["change_id"], "send")
+    with env.state.sessions() as session:
+        job = session.scalars(select(Job).where(Job.operation_id == receipt["operation_id"])).one()
+        job_id, payload = job.id, job.payload
+    begin = request_adapter._begin_dispatch
+
+    def locked_on_the_second(state, job_id, entry, planned_settings):
+        if entry["candidate_id"] == 2:
+            raise RuntimeError("database is locked")
+        return begin(state, job_id, entry, planned_settings)
+
+    monkeypatch.setattr(request_adapter, "_begin_dispatch", locked_on_the_second)
+    monkeypatch.setattr(
+        request_adapter,
+        "_send_once",
+        lambda *args: SimpleNamespace(status="requested", detail="accepted", arr_slug=None),
+    )
+
+    with pytest.raises(RuntimeError, match="locked"):
+        dispatch(env, job_id, payload)
+
+    with env.state.sessions() as session:
+        claims = session.scalars(select(AssistantRequestDispatch).order_by(AssistantRequestDispatch.candidate_id))
+        assert [claim.status for claim in claims] == ["succeeded", "refused", "refused"]

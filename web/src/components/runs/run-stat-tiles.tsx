@@ -1,12 +1,4 @@
-import {
-  Clock,
-  Download,
-  Layers,
-  Sparkles,
-  Search,
-  Shuffle,
-  Users,
-} from "lucide-react";
+import { Clock, Download, Layers, Sparkles, Search, Shuffle, Users, Image as ImageIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 
@@ -113,6 +105,8 @@ export function RunStatTiles({ run, displayName }: { run: RunDetail; displayName
     .join(", ");
   const showTokens = tokens > 0;
   const showExa = exa > 0 || exaCacheHits > 0;
+  const postersMade = s.ai_posters_made ?? 0;
+  const postersFailed = s.ai_posters_failed ?? 0;
   // Only a warning or a failure earns a dot in place of the icon: a green dot on every healthy
   // run is a light nobody reads.
   const peopleTone =
@@ -221,6 +215,16 @@ export function RunStatTiles({ run, displayName }: { run: RunDetail; displayName
             label="AI tokens"
             value={tokens.toLocaleString()}
             title={tokenTitle(tokens, s.llm_output_tokens, s.llm_tokens_by_step)}
+          />
+        )}
+        {(postersMade > 0 || postersFailed > 0) && (
+          <MetaFact
+            icon={ImageIcon}
+            label="AI posters"
+            value={postersMade.toLocaleString()}
+            hint={postersFailed > 0 ? `${postersFailed.toLocaleString()} failed` : undefined}
+            warn={postersFailed > 0}
+            title="Images the AI provider drew this run. A poster already drawn is reused and not counted."
           />
         )}
         {showExa && (

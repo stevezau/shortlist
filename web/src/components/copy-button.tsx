@@ -11,6 +11,7 @@ export function CopyButton({
   label = "Copy",
   copiedLabel = "Copied",
   failedLabel = "Couldn’t copy",
+  pendingLabel,
   size = "sm",
   disabled,
 }: {
@@ -18,21 +19,24 @@ export function CopyButton({
   label?: string;
   copiedLabel?: string;
   failedLabel?: string;
+  /** For text that takes a while to fetch: shown, with the button held, until it has been copied. */
+  pendingLabel?: string;
   size?: "sm" | "default";
   disabled?: boolean;
 }) {
   const { state, copy } = useCopy();
+  const pending = state === "copying" && pendingLabel !== undefined;
   const Icon = state === "copied" ? Check : state === "error" ? TriangleAlert : Copy;
   return (
     <Button
       type="button"
       variant="outline"
       size={size}
-      disabled={disabled}
+      disabled={disabled || pending}
       onClick={() => copy(typeof text === "function" ? text() : text)}
     >
       <Icon aria-hidden="true" />
-      <span aria-live="polite">{state === "copied" ? copiedLabel : state === "error" ? failedLabel : label}</span>
+      <span aria-live="polite">{pending ? pendingLabel : state === "copied" ? copiedLabel : state === "error" ? failedLabel : label}</span>
     </Button>
   );
 }

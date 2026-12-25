@@ -22,6 +22,7 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from typing import get_args
 
 from loguru import logger
 from sqlalchemy.orm import Session, sessionmaker
@@ -35,12 +36,13 @@ from shortlist.engine.pipeline import run as engine_run
 from shortlist.engine.provider_calls import ProviderCallControls
 from shortlist.engine.requests import AcquisitionGuard
 from shortlist.engine.timestamps import as_utc
-from shortlist.server.db.models import Collection, Run, RunUser, User
+from shortlist.server.db.models import Collection, Run, RunTrigger, RunUser, User
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services import jobs, notify, run_persistence
 from shortlist.server.services.collection_reconcile import row_template
 from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.services.plex_reachability import error_text
+from shortlist.server.services.poster_service import PosterStudio
 from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.run_log import RunLogBuffer, capture_warnings, problem_line
 from shortlist.server.services.sse import EventBus
@@ -115,7 +117,12 @@ def _engine_run_logged(run_id: int, log_sink: Callable[[dict], None], ctx: Engin
     the thread doing the work — set in the event loop it would reach nothing the engine does.
     """
     with capture_warnings(run_id, log_sink):
-        return engine_run(ctx, profiles)
+        report = engine_run(ctx, profiles)
+    # The engine sees only a poster artist; the images the AI one paid for are counted by the studio itself.
+    if isinstance(ctx.poster_artist, PosterStudio):
+        report.ai_posters_made = ctx.poster_artist.images_generated
+        report.ai_posters_failed = ctx.poster_artist.images_failed
+    return report
 
 
 def record_seerr_identities(sessions: sessionmaker[Session], seen: dict[int, dict]) -> int:
@@ -327,7 +334,14 @@ class RunService:
         collection_ids: list[int] | None = None,
         assistant_contract: dict | None = None,
     ) -> Run:
-        """Insert a run without committing or launching; a durable caller owns dispatch."""
+        """Insert a run without committing or launching; a durable caller owns dispatch.
+
+        Raises:
+            ValueError: `trigger` is not a `RunTrigger`.
+        """
+        # Every run is created here, so a new producer fails in its own test instead of on the Runs page.
+        if trigger not in get_args(RunTrigger):
+            raise ValueError(f"unknown run trigger: {trigger!r}")
         dry_run = force_dry_run() or dry_run
         named_dry = bool(dry_run and collection_ids)
         wanted = session.query(Collection).filter(

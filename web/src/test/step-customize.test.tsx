@@ -4,14 +4,14 @@
  * The wizard swaps the step COMPONENT per step, so going Back and forward again remounts this one
  * from scratch. Its three fields were plain `useState` literals and it never read settings at all,
  * so the remount silently reset them to defaults — and then Save wrote those defaults over whatever
- * was stored. The worst case is the "Skip for now" button, which is also a save: a control that
- * promises nothing changes was replacing a custom row name with the classic default.
+ * was stored.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as ApiModule from "@/lib/api";
 import { StepCustomize } from "@/pages/setup/step-customize";
 
 const { getSettings, putSettings } = vi.hoisted(() => ({
@@ -19,8 +19,8 @@ const { getSettings, putSettings } = vi.hoisted(() => ({
   putSettings: vi.fn((_values: Record<string, unknown>) => Promise.resolve({})),
 }));
 
-vi.mock("@/lib/api", () => ({
-  apiErrorMessage: (_error: unknown, fallback: string) => fallback,
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: {
     getSettings: () => getSettings(),
     putSettings: (values: Record<string, unknown>) => putSettings(values),

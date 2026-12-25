@@ -15,6 +15,8 @@ export type BatchSendProgress = {
   skipped: string[];
   running: boolean;
   stopped: boolean;
+  /** The server answered with a preview: safe mode is on, so nothing was asked for. */
+  dryRun: boolean;
   /** Set when a batch failed; the batches before it went through. */
   error: unknown;
 };
@@ -42,6 +44,7 @@ export function useBatchedSend() {
     stopRequested.current = false;
     let done = 0;
     let sent = 0;
+    let dryRun = false;
     // Kept whole, so a reason shared across batches is counted once.
     const outcomes: Parameters<typeof skippedLines>[0] = [];
     let error: unknown = null;
@@ -52,6 +55,7 @@ export function useBatchedSend() {
       skipped: skippedLines(outcomes),
       running,
       stopped: stopRequested.current,
+      dryRun,
       error,
     });
     const show = (running: boolean) => {
@@ -64,6 +68,7 @@ export function useBatchedSend() {
         const result = await api.sendRequests(batch);
         done += batch.length;
         sent += result.sent;
+        dryRun ||= result.dry_run;
         outcomes.push(...(result.outcomes ?? []));
         show(true);
       }

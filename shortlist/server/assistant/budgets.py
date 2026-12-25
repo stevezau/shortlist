@@ -21,7 +21,7 @@ def reserve_provider_calls(session: Session, grant_id: str, *, requested: int, l
     This limits dispatch count across the grant's lifetime, not currency. SDK
     retries must be disabled by consumers so one reservation is one paid request.
     """
-    from .policy import ChangeError
+    from shortlist.server.assistant.policy import ChangeError
 
     if requested == 0:
         return

@@ -1,8 +1,6 @@
 """REST output schemas derived from strict catalog definitions, retaining future fields."""
 
-from shortlist.server.schema_base import PassthroughModel
-
-from .models import (
+from shortlist.server.catalogs.models import (
     EffectReference,
     NumericRange,
     RowTemplateDefinition,
@@ -10,6 +8,7 @@ from .models import (
     SettingOption,
     SettingPrerequisite,
 )
+from shortlist.server.schema_base import PassthroughModel
 
 
 class NumericRangeOut(NumericRange, PassthroughModel):

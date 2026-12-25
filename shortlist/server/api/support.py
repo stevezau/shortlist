@@ -27,7 +27,7 @@ import textwrap
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from contextvars import ContextVar
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from functools import wraps
 from types import MappingProxyType
 from typing import Annotated, Any
@@ -37,14 +37,18 @@ from fastapi.responses import PlainTextResponse
 from loguru import logger
 from sqlalchemy import func, or_
 from sqlalchemy import text as sa_text
-from sqlalchemy.orm import defer
 
 import shortlist
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.plex_pms import watched_page_request
 from shortlist.engine.curator import make_curator, provider_configured
 from shortlist.engine.models import EngineConfig, RowSpec, is_shared_label
-from shortlist.engine.rows import effective_idle_hold_days, effective_refresh_days, follows_a_watch
+from shortlist.engine.rows import (
+    effective_idle_hold_days,
+    effective_refresh_days,
+    follows_a_watch,
+    is_refresh_night,
+)
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.api.offload import MAX_SEARCH_CHARS
 from shortlist.server.auth import require_owner
@@ -62,13 +66,20 @@ from shortlist.server.db.models import (
     WatchSyncState,
     iso_utc,
 )
+from shortlist.server.db.session import title_contains
+from shortlist.server.notifications import unresolved_run_problem
+from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import plex_reachability, privacy_status
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.context_builder import BUILT_FOR, curator_kwargs
 from shortlist.server.services.linked_server import linked_server
+
+# Under these names because the tools' tests replace them on this module.
+from shortlist.server.services.privacy_status import PROBE_TIMEOUT_S, _plex_client, _plextv_client
 from shortlist.server.services.redaction import known_identifiers, redact_all
 from shortlist.server.services.run_persistence import live_pick_ids
+from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
 from shortlist.server.settings_store import SettingsStore
 
 #: How long a single "turn it on" lasts. Long enough to survive a slow chat exchange across
@@ -83,10 +94,6 @@ _SUPPORT_HOURS = 24
 #: and no 24h lapse — which is both halves of the boundary this mode is supposed to be.
 ENABLED_UNTIL_KEY = "support.enabled_until"
 
-#: A short PMS timeout: this is a page, not a run. Past a few seconds the tab reads as broken and
-#: the person retries, which is the worst thing to do to an already-slow server.
-_PROBE_TIMEOUT_S = 8
-
 #: Copy blocks are pasted into Discord, Reddit and GitHub, all of which mangle or truncate wide
 #: text. Everything rendered here stays inside this many columns.
 _WIDTH = 76
@@ -99,6 +106,10 @@ _MATCH_CAP = 2000
 #: How many WARNING+ log lines ride along in a report. Enough to show a repeating failure, few enough
 #: that the whole thing still pastes into a chat window. The full log zip is a separate download.
 _ERROR_LINES = 40
+
+#: The labels of checks on the Have an issue page that this module's text sends people to.
+_CHECK_WHY_NOT_IN_ROW = "Why a title is not in a row"
+_CHECK_LOGGED_ERRORS = "Logged errors"
 
 # --------------------------------------------------------------------------------------------
 # mode
@@ -135,7 +146,7 @@ async def require_support_mode(request: Request) -> None:
         # `async def` is load-bearing: FastAPI runs a SYNC dependency in a threadpool, which copies
         # the context — so the value set there never reaches the endpoint, and every literal silently
         # went unredacted. Async runs it in the request's own task.
-        _KNOWN.set(known_identifiers(session))
+        _KNOWN.set(known_identifiers(session, request.app.state.secrets))
 
 
 #: Owner-gated but NOT support-gated: the three endpoints that report and flip the mode itself.
@@ -275,6 +286,7 @@ class SupportRowSettingsOut(PassthroughModel):
 class SupportSuggestedPersonOut(PassthroughModel):
     slug: str
     display_name: str
+    username: str
     enabled: bool
 
 
@@ -384,16 +396,13 @@ def _scrub(s: str) -> str:
     return redact_all(redact(s), _KNOWN.get())
 
 
-#: Setting keys whose VALUE is a network location. Reported as a shape, never verbatim: a report is
-#: destined for a public issue tracker, and a bare `http://192.168.1.10:32400` hands over someone's
-#: LAN topology — while a `plex.direct` hostname embeds their server's machine id. The scheme and port
-#: are the only parts with diagnostic value ("is it https", "is it the standard port").
-#: The config tool lists only what an environment variable can fill (`ENV_SEEDS`), so only those need shaping.
-_LOCATION_KEYS = {"plex.url", "tautulli.url"}
-
-
 def _location_shape(value: str) -> str:
-    """`http://192.168.1.10:32400` -> `http://<host>:32400`. Empty stays empty."""
+    """`http://192.168.1.10:32400` -> `http://<host>:32400`. Empty stays empty.
+
+    For a setting whose value is an address (`FETCHED_URL_KEYS`): a report is destined for a public issue
+    tracker, and a bare LAN URL hands over someone's network layout, while a `plex.direct` hostname embeds
+    their server's machine id. The scheme and port are the only parts with diagnostic value.
+    """
     from urllib.parse import urlsplit
 
     if not value:
@@ -437,7 +446,7 @@ class _Block:
     """
 
     def __init__(self, title: str) -> None:
-        self._lines: list[str] = [f"=== Shortlist support · {title} ===".ljust(0)[:_WIDTH]]
+        self._lines: list[str] = [f"=== Shortlist support · {title} ==="[:_WIDTH]]
 
     def kv(self, key: str, value: object) -> _Block:
         """A labelled value. Wrapped under its own label rather than cut — a truncated value reads
@@ -494,20 +503,6 @@ def _stamp(block: _Block) -> _Block:
 # --------------------------------------------------------------------------------------------
 
 
-def _plex_client(store: SettingsStore):
-    """A short-timeout PlexClient, or None when Plex isn't connected.
-
-    The constructor connects to the server, so this raises when Plex is unreachable. Call it inside a `try`:
-    a diagnostic has to report that failure rather than become it.
-    """
-    from shortlist.engine.clients.plex_pms import PlexClient
-
-    url, token = store.get("plex.url"), store.get("plex.token")
-    if not url or not token:
-        return None
-    return PlexClient(url, token, timeout=_PROBE_TIMEOUT_S)
-
-
 def _counts_as_watched(
     viewed: int | None, total: int | None, media_type: str, *, cap: float, rewatch: bool = False
 ) -> bool:
@@ -518,7 +513,8 @@ def _counts_as_watched(
 
     * cap 0 (and not a rewatch row) — `zero_pct_exclusions`: anything TOUCHED, started included;
     * cap above 0 — `watched_titles`: only FINISHED, because a percentage of the row needs a
-      definite line to mean anything.
+      definite line to mean anything;
+    * a rewatch row — `rewatchable_titles`: the stricter bar for offering a series again.
 
     Answering with the finished rule at cap 0 was the pre-1.2 answer, and got the diagnosis exactly
     backwards: someone reports "I'm two episodes into Teacup and it's still in my row", the tool says
@@ -527,7 +523,7 @@ def _counts_as_watched(
     change took effect for a person, so it reporting the old rule made it useless for that too.
     """
     from shortlist.engine.models import MediaType
-    from shortlist.engine.rows import started_shows, watched_titles
+    from shortlist.engine.rows import rewatchable_titles, started_shows, watched_titles
 
     if media_type == "movie":
         return True  # a watched movie is finished by definition — there is no fraction to apply
@@ -536,15 +532,12 @@ def _counts_as_watched(
         # (`WatchedItem.only_played_earlier`, #173). Started, never finished — `RowPolicy.started`.
         return cap == 0 and not rewatch
     shows = {1: (viewed or 0, total)}
+    if rewatch:
+        return (1, MediaType.SHOW) in rewatchable_titles(set(), shows)
     finished = watched_titles(set(), shows)
-    if cap == 0 and not rewatch:
+    if cap == 0:
         finished = finished | started_shows(shows)
     return (1, MediaType.SHOW) in finished
-
-
-def _title_contains(column: Any, needle: str) -> Any:
-    """Case-insensitive "title contains", with a typed `%` or `_` matching only itself."""
-    return func.py_lower(column).contains(needle.lower(), autoescape=True)
 
 
 def _user_picks(session, user_id: int, title: str) -> tuple[list[PickRow], list[PickRow]]:
@@ -555,7 +548,7 @@ def _user_picks(session, user_id: int, title: str) -> tuple[list[PickRow], list[
         longer in any of their rows.
     """
     live = live_pick_ids(session, user_id=user_id).get(user_id, set())
-    matches = session.query(PickRow).filter(PickRow.user_id == user_id, _title_contains(PickRow.title, title))
+    matches = session.query(PickRow).filter(PickRow.user_id == user_id, title_contains(PickRow.title, title))
     current = matches.filter(PickRow.id.in_(live)).order_by(PickRow.collection_slug, PickRow.rank).all()
     held = {(p.tmdb_id, p.media_type) for p in current}
     past: dict[tuple[int, str, str], PickRow] = {}
@@ -699,13 +692,16 @@ def _probe_tokens(session) -> tuple[bool, str]:
 
 def _probe_tmdb(store: SettingsStore) -> tuple[bool, str]:
     """Ask TMDB whether the saved key works: a revoked key looks the same as a good one in the settings."""
-    from shortlist.engine.clients.tmdb import TmdbClient
+    from shortlist.engine.clients.tmdb import TmdbClient, TmdbError
 
     key = store.get("tmdb.apikey")
     if not key:
         return False, "not set"
-    ok = TmdbClient(key, timeout=_PROBE_TIMEOUT_S).ping()
-    return ok, "key works" if ok else "TMDB rejected the key"
+    try:
+        TmdbClient(key, timeout=PROBE_TIMEOUT_S).ping()
+    except TmdbError as e:
+        return False, str(e)  # written for the owner, and never carries the key
+    return True, "key works"
 
 
 #: Providers that run on the owner's own server, where an API key is optional.
@@ -721,7 +717,7 @@ def _probe_curator(store: SettingsStore) -> tuple[bool, str]:
         return False, f"{provider}: no API key saved"
     try:
         # Listing models is free and is refused for a dead key. No retries: the page waits on this.
-        make_curator(provider, **curator_kwargs(store.get), timeout=_PROBE_TIMEOUT_S, max_retries=0).list_models()
+        make_curator(provider, **curator_kwargs(store.get), timeout=PROBE_TIMEOUT_S, max_retries=0).list_models()
     except Exception as e:
         # The type only: an SDK's message can carry part of the key.
         return False, f"{provider}: the model list could not be read ({type(e).__name__})"
@@ -747,15 +743,23 @@ def _probe_clocks() -> tuple[bool, str]:
 
 
 def _probe_last_run(session) -> tuple[bool, str]:
-    last = session.query(Run).filter(Run.status.in_(("ok", "error"))).order_by(Run.id.desc()).first()
-    if last is None:
-        return False, "never run"
-    return (
-        last.status == "ok",
-        f"#{last.id} {last.status} at {last.finished_at:%d %b %H:%M}"
-        if last.finished_at
-        else f"#{last.id} {last.status}",
+    """The bell's question, so the two cannot disagree: has a real run failed and not been made good since."""
+    problem = unresolved_run_problem(session)
+    run = problem or (
+        session.query(Run)
+        .filter(Run.dry_run.is_(False), Run.status.in_(("ok", "error")))
+        .order_by(Run.id.desc())
+        .first()
     )
+    if run is None:
+        return False, "never run"
+    detail = f"#{run.id} {run.status}"
+    if run.finished_at:
+        detail += f" at {run.finished_at:%d %b %H:%M}"
+    failed = (run.stats or {}).get("users_error")
+    if failed:
+        detail += f", {failed} people failed"
+    return problem is None, detail
 
 
 # --------------------------------------------------------------------------------------------
@@ -776,13 +780,11 @@ def title_lookup(request: Request, q: str = Query(min_length=1, max_length=MAX_S
         # Capped, and the cap is reported. A one-character query against a deep watched cache would
         # otherwise materialise hundreds of thousands of ORM objects, on the page whose whole premise
         # is that the server may already be struggling.
-        watched = (
-            session.query(WatchedTitle).filter(_title_contains(WatchedTitle.title, needle)).limit(_MATCH_CAP).all()
-        )
+        watched = session.query(WatchedTitle).filter(title_contains(WatchedTitle.title, needle)).limit(_MATCH_CAP).all()
         # Newest first, so the cap drops history before it drops what is on Plex now.
         picks = (
             session.query(PickRow)
-            .filter(_title_contains(PickRow.title, needle))
+            .filter(title_contains(PickRow.title, needle))
             .order_by(PickRow.id.desc())
             .limit(_MATCH_CAP)
             .all()
@@ -955,10 +957,7 @@ def person(request: Request, slug: str) -> dict:
     """
     state = request.app.state
     with state.sessions() as session:
-        user = session.query(User).filter(User.slug == slug).one_or_none()
-        if user is None:
-            raise HTTPException(status_code=404, detail=f"No person with the username {slug!r}")
-
+        user = _user_or_404(session, slug)
         store = SettingsStore(session, state.secrets)
         sync = session.query(WatchSyncState).filter(WatchSyncState.user_id == user.id).all()
         per_section = {s.section_key: s for s in sync}
@@ -988,7 +987,7 @@ def person(request: Request, slug: str) -> dict:
         # check (2026-08-05): a user with a refused TV library rendered a one-row table showing only
         # the library that worked, and reported no problem.
         sections, plex_error = _listed_sections(store)
-        names = dict(sections)
+        names = {key: title for key, title, _type in sections}
         # Falling back to the union means "never read" under-reports rather than lying: with no
         # section list we can only speak about libraries we have some trace of.
         section_keys = set(names) or (set(totals) | set(per_section))
@@ -1058,7 +1057,7 @@ def person(request: Request, slug: str) -> dict:
         # not shared with someone is never read, and that is correct configuration.
         block.line(f"NEVER READ for this person: {named}")
         block.line("Expected if those are not shared with them. If they are, reads are failing.")
-        block.line("'What errors has it logged?' will name them in a warning.")
+        block.line(f"'{_CHECK_LOGGED_ERRORS}' will name them in a warning.")
     payload["text"] = block.render()
     return payload
 
@@ -1070,7 +1069,7 @@ def person(request: Request, slug: str) -> dict:
 
 @_diagnostic("/support/libraries", SupportLibrariesOut)
 def libraries(request: Request) -> dict:
-    """Every library with its key, type and TMDB id coverage."""
+    """Every library with its key, type and number of titles."""
     # A library whose type is not what people assume, or that holds far fewer titles than expected, is invisible
     # in a log.
     state = request.app.state
@@ -1220,12 +1219,8 @@ def bundle(request: Request) -> str:
     findings: dict[str, dict] = {}
     for name, tool in tools.items():
         try:
-            result = tool(request)
-            if isinstance(result, dict):
-                findings[name] = result
-                parts.append(result["text"])
-            else:
-                parts.append(str(result))
+            findings[name] = tool(request)
+            parts.append(findings[name]["text"])
         except Exception as e:
             failed = _stamp(_Block(name))
             failed.line(f"THIS SECTION FAILED: {_fail(e)}")
@@ -1360,8 +1355,40 @@ def _last_built(session) -> dict[str, datetime]:
     return dict(session.query(PickRow.collection_slug, built_at).group_by(PickRow.collection_slug).all())
 
 
-def _copy_build_dates(session) -> dict[str, tuple[datetime, datetime]]:
-    """Per row, when the oldest and the newest copy now on Plex had its contents chosen.
+#: How many of a row's run dates to walk for its next refresh. A cadence whose nights never fall on the
+#: schedule's days (every 7 days on a weekly schedule, say) has none, so the walk has to stop somewhere.
+_RUN_DATES_WALKED = 400
+
+
+def _next_refresh(collection, period: int, owners: list[str], now: datetime) -> datetime | None:
+    """The first scheduled run that re-selects someone's titles in this row, or None when no run will.
+
+    A per-person copy refreshes on its own night, and only if the row runs that day. A shared, requests or
+    watchlist row, and a row with no copy yet, is built on whichever run comes next.
+    """
+    if not collection.enabled or not (collection.schedule or "").strip():
+        return None
+    try:
+        trigger = crontab_trigger(collection.schedule)
+    except ValueError:
+        return None
+    every_run = collection.build == "shared" or collection.requests_row or collection.watchlist_row or not owners
+    after = now.astimezone()
+    for _ in range(_RUN_DATES_WALKED):
+        fire = trigger.get_next_fire_time(None, after)
+        if fire is None:
+            return None
+        day = fire.astimezone(UTC).date()  # the engine's `run_day` is the run's UTC date
+        if every_run or any(is_refresh_night(collection.slug, owner, day.toordinal(), period) for owner in owners):
+            return fire
+        if not period:
+            return None  # built once and never refreshed
+        after = datetime.combine(day + timedelta(days=1), time.min, tzinfo=UTC).astimezone()
+    return None
+
+
+def _copy_build_dates(session) -> dict[str, tuple[datetime, datetime, list[str]]]:
+    """Per row, when the oldest and the newest copy now on Plex had its contents chosen, and whose they are.
 
     Each person's copy rebuilds on its own night, so the newest build alone hides a copy that is days older.
     Only enabled people's live picks count: a copy that left Plex will never rebuild. A row with none (shared
@@ -1370,15 +1397,19 @@ def _copy_build_dates(session) -> dict[str, tuple[datetime, datetime]]:
     enabled = {uid for (uid,) in session.query(User.id).filter(*BUILT_FOR)}
     live = [pick_id for uid, ids in live_pick_ids(session).items() if uid in enabled for pick_id in ids]
     built_at = func.max(func.coalesce(PickRow.built_at, PickRow.created_at))
-    copies: dict[str, list[datetime]] = {}
-    for slug, _user_id, built in (
-        session.query(PickRow.collection_slug, PickRow.user_id, built_at)
+    copies: dict[str, list[tuple[datetime, str]]] = {}
+    for slug, owner, built in (
+        session.query(PickRow.collection_slug, User.slug, built_at)
+        .join(User, User.id == PickRow.user_id)
         .filter(PickRow.id.in_(live))
-        .group_by(PickRow.collection_slug, PickRow.user_id)
+        .group_by(PickRow.collection_slug, User.slug)
     ):
-        copies.setdefault(slug, []).append(built)
-    newest_anywhere = {slug: (built, built) for slug, built in _last_built(session).items()}
-    return newest_anywhere | {slug: (min(dates), max(dates)) for slug, dates in copies.items()}
+        copies.setdefault(slug, []).append((built, owner))
+    newest_anywhere = {slug: (built, built, []) for slug, built in _last_built(session).items()}
+    return newest_anywhere | {
+        slug: (min(built for built, _ in found), max(built for built, _ in found), [owner for _, owner in found])
+        for slug, found in copies.items()
+    }
 
 
 @_diagnostic("/support/row-schedule")
@@ -1402,8 +1433,8 @@ def row_schedule(request: Request) -> dict:
             # 0 is "never refresh once built" — a frozen, pinned row, not a broken one.
             period, period_from = _effective_cadence(c, global_days, global_template)
             hold, hold_from = _effective_hold(c, global_hold)
-            oldest, newest = build_dates.get(c.slug, (None, None))
-            # CALENDAR days, the unit `_held_for_idle` and `_is_refresh_night` both count in.
+            oldest, newest, owners = build_dates.get(c.slug, (None, None, []))
+            # CALENDAR days, the unit `_held_for_idle` and `is_refresh_night` both count in.
             # `(now - built).days` floors on elapsed 24h periods instead, so a row built later in the
             # UTC day than the moment this is read prints one day younger than the engine believes —
             # a row showing `age 27d` against `hold 28d` reads as "still held" on the night it in
@@ -1427,6 +1458,7 @@ def row_schedule(request: Request) -> dict:
                     # Judged on the oldest copy: its owner is the one waiting longest.
                     "due": bool(period and days_since is not None and days_since >= period),
                     "never_built": newest is None,
+                    "next_refresh_at": iso_utc(_next_refresh(c, period, owners, datetime.now(UTC))),
                 }
             )
         _audit(session, "row-schedule", {"rows": len(out)})
@@ -1434,7 +1466,7 @@ def row_schedule(request: Request) -> dict:
     block = _stamp(_Block("row schedule"))
     block.rule()
     block.table(
-        ["row", "rebuilds", "hold", "oldest", "newest", "age", "due"],
+        ["row", "rebuilds", "hold", "oldest", "newest", "age", "due", "next"],
         [
             [
                 r["slug"],
@@ -1446,10 +1478,11 @@ def row_schedule(request: Request) -> dict:
                 (r["last_built_at"] or "never")[:10],
                 "-" if r["days_since_built"] is None else f"{r['days_since_built']}d",
                 "YES" if r["due"] else "no",
+                (r["next_refresh_at"] or "none")[:10],
             ]
             for r in out
         ],
-        [14, 14, 4, 10, 10, 4, 3],
+        [14, 14, 4, 10, 10, 4, 3, 10],
     )
     stale = [r["slug"] for r in out if r["rebuild_every_days"] and not r["due"] and r["days_since_built"] is not None]
     if stale:
@@ -1622,7 +1655,7 @@ def database(request: Request) -> dict:
 
 @_diagnostic("/support/config")
 def config(request: Request) -> dict:
-    """Where each setting's value came from: an environment variable or the database.
+    """Where each setting an environment variable can fill on first start came from: the variable or the database.
 
     Environment variables seed the database on first boot and are ignored afterwards. Secret values are
     never shown, only whether one is set.
@@ -1647,7 +1680,7 @@ def config(request: Request) -> dict:
                     "env_set": env_name in os.environ,
                     "secret": secret,
                     # Secrets are reported as set/not-set and never read out (rule 9).
-                    "value": "" if secret else _location_shape(stored) if key in _LOCATION_KEYS else stored,
+                    "value": "" if secret else _location_shape(stored) if key in FETCHED_URL_KEYS else stored,
                     "has_value": bool(stored),
                 }
             )
@@ -1753,7 +1786,7 @@ def why_here(
     for p in before[:6]:
         block.line(f"{p['title']}: was in {p['row']} until {p['until']}. Not in their rows now.")
     if not rows and not before:
-        block.line("Not in any of this person's rows. Try the 'why is this missing' check instead.")
+        block.line(f"Not in any of this person's rows. Try the '{_CHECK_WHY_NOT_IN_ROW}' check instead.")
     return {"user": user, "title": title, "picks": rows, "past": before, "text": block.render()}
 
 
@@ -1799,11 +1832,10 @@ def _missing_verdict(current: list[PickRow], past: list[PickRow], hits: list[dic
 def why_missing(
     request: Request, user: str = Query(min_length=1), title: str = Query(min_length=1, max_length=MAX_SEARCH_CHARS)
 ) -> dict:
-    """Why a title never appeared.
+    """Why a title is not in someone's rows.
 
-    Walks the last run's trace for this person and reports the first stage that rejected the title: it was
-    never pooled, the library does not hold it, it counted as already watched, a genre filter dropped it, or
-    it lost the ranking cut.
+    Looks at what is in their rows now, what was there before, and what became of it among the titles their
+    last run recorded: not in the library, already watched, a genre filter, or the ranking cut.
     """
     needle = title.strip().lower()
     with request.app.state.sessions() as session:
@@ -1827,6 +1859,8 @@ def why_missing(
     for hit in hits:
         matched.setdefault((hit["tmdb_id"], hit["media"]), (hit["title"], [], [], []))[3].append(hit)
     verdicts = [(name, _missing_verdict(now, before, found)) for name, now, before, found in matched.values()]
+    # Present only when every title the search matched is in a row now.
+    in_row = bool(matched) and all(now for _name, now, _before, _found in matched.values())
 
     if len(verdicts) == 1:
         verdict = verdicts[0][1]
@@ -1857,12 +1891,20 @@ def why_missing(
         block.line(verdict)
     for hit in hits[:8]:
         block.line(f"  {hit.get('title', '')} · {hit['source']} → {hit.get('fate', 'unknown')}")
-    return {"user": user, "title": title, "run_id": run_id, "verdict": verdict, "hits": hits, "text": block.render()}
+    return {
+        "user": user,
+        "title": title,
+        "run_id": run_id,
+        "verdict": verdict,
+        "in_row": in_row,
+        "hits": hits,
+        "text": block.render(),
+    }
 
 
 @_diagnostic("/support/funnel")
 def funnel(request: Request, user: str = Query(min_length=1)) -> dict:
-    """Counts at each stage from the TMDB pool to the delivered row, showing why a row is short."""
+    """Counts at each stage from the recorded suggestions to the delivered row, showing why a row is short."""
     # A short row has one cause per stage (a thin library, a tight watched cap, a genre filter, the AI declining),
     # and only the counts tell them apart.
     with request.app.state.sessions() as session:
@@ -2150,29 +2192,19 @@ _READ_AS_PAGE = 20
 _MEDIA_PATH_ATTR = re.compile(r"\b(path|file)=\"[^\"]*\"", re.IGNORECASE)
 
 
-def _plextv_client(store: SettingsStore, machine_id: str):
-    """A plex.tv client, or None when Plex isn't linked. Building it makes no request."""
-    from shortlist.engine.clients.plextv import PlexTvClient
-
-    token = store.get("plex.token")
-    if not token or not machine_id:
-        return None
-    return PlexTvClient(str(token), machine_id)
-
-
 def _machine_id(session) -> str:
 
     server = linked_server(session)
     return server.machine_id if server else ""
 
 
-def _listed_sections(store: SettingsStore) -> tuple[list[tuple[str, str]], str | None]:
-    """The PMS's libraries as ``(key, title)``, or why they could not be listed."""
+def _listed_sections(store: SettingsStore) -> tuple[list[tuple[str, str, str]], str | None]:
+    """The PMS's libraries as ``(key, title, type)``, or why they could not be listed."""
     try:
         plex = _plex_client(store)
         if plex is None:
             return [], "Plex isn't connected."
-        return [(str(s.key), s.title) for s in plex.sections()], None
+        return [(str(s.key), s.title, s.type) for s in plex.sections()], None
     except Exception as e:  # a listing failure degrades the tool, never 500s it
         return [], _fail(e)
 
@@ -2224,7 +2256,7 @@ def connection(request: Request) -> dict:
                 token_error = _fail(e)
 
         listed, plex_error = _listed_sections(store)
-        sections = [key for key, _title in listed]
+        sections = [key for key, _title, _type in listed]
 
         rows: list[dict] = []
         for user in users:
@@ -2290,7 +2322,7 @@ def connection(request: Request) -> dict:
         block.line(f"{len(unread)} person/people have a library we have never read:")
         block.line(f"  {', '.join(unread)}")
         block.line("That is expected if the library is not shared with them. If it IS shared,")
-        block.line("reads are failing. Check 'What errors has it logged?' for a warning naming them.")
+        block.line(f"reads are failing. Check '{_CHECK_LOGGED_ERRORS}' for a warning naming them.")
     return {
         "users": rows,
         "problems": no_token,
@@ -2354,8 +2386,10 @@ def read_as(
     if plex_type is None:
         path = _READ_AS_PATHS[endpoint]
     else:
-        # Only ever a key the PMS itself just listed, so the path can't be steered.
-        valid = {key for key, _title in sections}
+        # Only ever a key the PMS itself just listed, so the path can't be steered. A library of the other kind
+        # would answer with nothing, which reads as a finding.
+        wanted = "movie" if plex_type == 1 else "show"
+        valid = {key for key, _title, kind in sections if kind == wanted}
         if sections_error:
             raise HTTPException(status_code=502, detail=f"Couldn't list the libraries: {sections_error}")
         if section not in valid:
@@ -2372,7 +2406,7 @@ def read_as(
         response = httpx.get(
             f"{plex_url.rstrip('/')}{path}" + (f"?{query}" if query else ""),
             headers=headers,
-            timeout=_PROBE_TIMEOUT_S,
+            timeout=PROBE_TIMEOUT_S,
         )
         status_code, body = response.status_code, response.text
     except Exception as e:
@@ -2403,7 +2437,7 @@ def read_as(
         "status_code": status_code,
         "total_size": total,
         "body": body[:20000],
-        "sections": [{"key": k, "title": t} for k, t in sections],
+        "sections": [{"key": k, "title": t} for k, t, _type in sections],
         "choices": choices,
         "text": block.render(),
     }
@@ -2528,7 +2562,7 @@ def surfaces(request: Request) -> dict:
 
     Two things are checked. An invariant: a per-person row that is not the owner's must never be on the
     owner's Home screen, and a violation is a bug. A consequence: the Recommended shelf is one flag per
-    collection and the owner has no share filter, so a row set to show on other people's library shelves
+    collection and the owner has no share filter, so a row set to show on other people's Recommended shelves
     also appears on the owner's. That is reported as an explanation, and the fix is a settings change.
     """
     # The owner has no share filter (plex-safety rule 5), so the row's own promotedToOwnHome flag is all that
@@ -2612,7 +2646,7 @@ def surfaces(request: Request) -> dict:
         block.rule()
         block.line(f"{len(on_owner_shelf)} row(s) that are not yours are on a Recommended shelf.")
         block.line(
-            "Expected if a row is set to show on everyone else's library shelf: Plex has one "
+            "Expected if a row is set to show on everyone else's Recommended shelf: Plex has one "
             "Recommended flag per collection and you have no filter, so you see them all. Set that "
             "row's placement for everyone else to Home only."
         )
@@ -2627,7 +2661,7 @@ def surfaces(request: Request) -> dict:
         # did read Plex, and an unlabelled collection is a finding whoever the owner is.
         error = (
             "No owner is recorded yet, so this cannot say whose row is on your Home screen. "
-            "Sync users on the Users page, then check again."
+            "Press Add people on the Users page, then check again."
         )
     return {
         "rows": rows,
@@ -2733,7 +2767,7 @@ def suggestions(request: Request) -> dict:
     # wrong.
     with request.app.state.sessions() as session:
         people = [
-            {"slug": u.slug, "display_name": u.display_name, "enabled": bool(u.enabled)}
+            {"slug": u.slug, "display_name": u.display_name, "username": u.username, "enabled": bool(u.enabled)}
             for u in session.query(User).order_by(User.enabled.desc(), User.slug).all()
         ]
         # Titles worth asking about: what has been recommended, plus what has been watched. Delivered
@@ -2804,7 +2838,7 @@ def recent_runs(request: Request) -> dict:
         users = {u.id: u.slug for u in session.query(User).all()}
         out: list[dict] = []
         for run in session.query(Run).order_by(Run.id.desc()).limit(5).all():
-            per_user = session.query(RunUser).options(defer(RunUser.trace)).filter(RunUser.run_id == run.id).all()
+            per_user = session.query(RunUser).filter(RunUser.run_id == run.id).all()
             failed = [
                 {"user": users.get(ru.user_id, str(ru.user_id)), "error": _scrub(ru.error or "")[:200]}
                 for ru in per_user
@@ -2835,8 +2869,8 @@ def recent_runs(request: Request) -> dict:
         stats = run["stats"]
         if stats:
             block.line(f"    {', '.join(f'{k}={v}' for k, v in list(stats.items())[:6])}")
-            # The 6-key truncation above is a readability cap on ordinary counters, but two keys
-            # report a privacy FAULT — and both sort late enough to fall outside it. A bundle that
+            # The 6-key truncation above is a readability cap on ordinary counters, but the keys below
+            # report a privacy FAULT — and they sort late enough to fall outside it. A bundle that
             # silently dropped them is exactly the artifact someone attaches when reporting the leak.
             for key in ("filters_not_enforced", "left_alone_failures", "unreadable_filters"):
                 if stats.get(key):

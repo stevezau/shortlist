@@ -57,6 +57,24 @@ describe("UserSharing", () => {
     expect(screen.queryByText(/^saved$/i)).toBeNull();
   });
 
+  it("sends the same change again when asked, and then says it saved", async () => {
+    patchUser.mockRejectedValueOnce(new ApiError(502, "Plex did not answer."));
+    renderCard(user());
+
+    await userEvent.click(screen.getByRole("switch"));
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText(/^saved$/i)).toBeInTheDocument();
+    expect(patchUser).toHaveBeenCalledTimes(2);
+    expect(patchUser).toHaveBeenLastCalledWith(9, { manage_sharing: false });
+  });
+
+  it("names the switch with the words printed beside it", () => {
+    renderCard(user());
+
+    expect(screen.getByRole("switch", { name: "Manage their Plex sharing settings" })).toBeInTheDocument();
+  });
+
   it("spells out the consequence while it is off, not just when it is set", () => {
     // The cost of this setting is that the account can see other people's rows. Hidden state that
     // changes who sees what is exactly what gets forgotten and later reported as a leak, so the

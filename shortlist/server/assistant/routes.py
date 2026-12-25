@@ -6,15 +6,14 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from shortlist.server.assistant.changes import ChangeError
+from shortlist.server.assistant.operation_models import AssistantChange
 from shortlist.server.assistant_auth import Capability, GrantPreset, capabilities_for_preset
 from shortlist.server.auth import BrowserOwner, require_browser_owner
 from shortlist.server.catalogs.responses import RowTemplateDefinitionOut, SettingDefinitionOut
 from shortlist.server.catalogs.settings import get_settings_catalog
 from shortlist.server.catalogs.templates import get_template_catalog
 from shortlist.server.schema_base import PassthroughModel
-
-from .changes import ChangeError
-from .operation_models import AssistantChange
 
 router = APIRouter(prefix="/assistant", tags=["assistant"], dependencies=[Depends(require_browser_owner)])
 catalog_router = APIRouter(prefix="/catalogs", tags=["catalogs"], dependencies=[Depends(require_browser_owner)])
@@ -122,7 +121,7 @@ def approve_change(
 ) -> dict:
     service = getattr(request.app.state, "assistant_changes", None)
     if service is None:
-        raise HTTPException(status_code=503, detail="assistant access is disabled")
+        raise HTTPException(status_code=404, detail="assistant access is disabled")
     try:
         return service.approve(change_id, owner_account_id=owner.account_id)
     except ChangeError as error:

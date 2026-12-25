@@ -9,11 +9,10 @@ from sqlalchemy import text
 
 from shortlist.engine.clients.search import EXA_DESTINATION, KEENABLE_DESTINATION
 from shortlist.engine.curator import provider_configured
+from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.destinations import provider_destination
 from shortlist.server.db.models import Job
-
-from .operation_models import AssistantChange, AssistantOperation
 
 
 def _search_destination(settings) -> str | None:

@@ -6,11 +6,10 @@ checks read them; the HTTP routes and their response models stay in `shortlist.s
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable
 from dataclasses import replace
 from datetime import datetime
-from typing import Any, Literal
+from typing import Literal
 
 from fastapi import HTTPException
 from loguru import logger
@@ -23,11 +22,24 @@ from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.candidates import KNOWN_SOURCES
 from shortlist.engine.delivery import target_sections
 from shortlist.engine.models import (
+    COLD_STARTS,
     LANGUAGE_MODES,
+    MAX_MAX_SEEDS,
+    MAX_PAST_COUNT,
+    MAX_RECENT_COUNT,
     MAX_REFRESH_DAYS,
     MAX_REQUEST_YEAR,
+    MAX_REQUESTS_PER_RUN,
     MAX_ROW_SIZE,
+    MAX_RUNTIME_MINUTES,
+    MAX_SEASON_COUNT,
+    MAX_TITLE_YEAR,
+    MIN_PAST_COUNT,
+    MIN_RECENT_COUNT,
+    MIN_ROW_MAX_SEEDS,
     MIN_ROW_SIZE,
+    MIN_SEASON_COUNT,
+    MIN_TITLE_YEAR,
     PLEX_SORTS,
     SONARR_MONITOR_MODES,
     SORTED_BY_PLEX,
@@ -35,6 +47,7 @@ from shortlist.engine.models import (
     SORTERS,
     RowSpec,
     dedupe_slug,
+    is_language_code,
     normalise_languages,
     row_language_mode_or_inherit,
     row_languages_or_inherit,
@@ -58,12 +71,14 @@ from shortlist.server.db.models import (
     SharedRowWatch,
     Theme,
     User,
+    iso_utc,
 )
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.schema_base import StrictRequestModel
 from shortlist.server.services import collection_reconcile as reconcile
 from shortlist.server.services import poster_service
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.report_service import last_delivered
 from shortlist.server.services.row_changes import (
     RowChange,
 )
@@ -96,11 +111,6 @@ ORDERS = frozenset(ROW_ORDERS)
 PLEX_ORDER_REFUSAL = (
     "Plex can only sort by rating, release date or shuffle. Pick one of those orders, or let Shortlist sort the row."
 )
-
-
-#: What a row does for someone below the watch-history threshold. null -> inherit the global
-#: `recommendations.cold_start`. Mirrors `engine.rows.effective_cold_start`.
-COLD_STARTS = {"popular", "skip"}
 
 
 # "" (Plex default), "upload", "text" (built-in Pillow), "ai" (image model). "generate" is the
@@ -239,15 +249,19 @@ class CollectionIn(StrictRequestModel):
     # How much this row weights a title's release date: -1 leans older, 0 ignores age, 1 leans newer.
     # None -> inherit recommendations.recency.
     recency: float | None = Field(default=None, ge=-1.0, le=1.0)
-    recent_count: int | None = Field(default=None, ge=1, le=25)  # None -> inherit global recent_count
+    recent_count: int | None = Field(
+        default=None, ge=MIN_RECENT_COUNT, le=MAX_RECENT_COUNT
+    )  # None -> inherit global recent_count
     # Long-time favourites and older watches the web search also looks up (#152); None -> inherit the global.
-    favourite_count: int | None = Field(default=None, ge=0, le=10)
-    older_count: int | None = Field(default=None, ge=0, le=10)
-    max_seeds: int | None = Field(default=None, ge=1, le=100)  # None -> inherit the engine default (30)
+    favourite_count: int | None = Field(default=None, ge=MIN_PAST_COUNT, le=MAX_PAST_COUNT)
+    older_count: int | None = Field(default=None, ge=MIN_PAST_COUNT, le=MAX_PAST_COUNT)
+    max_seeds: int | None = Field(
+        default=None, ge=MIN_ROW_MAX_SEEDS, le=MAX_MAX_SEEDS
+    )  # None -> inherit the engine default (30)
     # Per-row limits on what may be picked; None = no limit (#138). Year order is checked in `validate_row`.
-    max_runtime: int | None = Field(default=None, ge=1, le=600)  # minutes
-    min_year: int | None = Field(default=None, ge=1870, le=2100)
-    max_year: int | None = Field(default=None, ge=1870, le=2100)
+    max_runtime: int | None = Field(default=None, ge=1, le=MAX_RUNTIME_MINUTES)  # minutes
+    min_year: int | None = Field(default=None, ge=MIN_TITLE_YEAR, le=MAX_TITLE_YEAR)
+    max_year: int | None = Field(default=None, ge=MIN_TITLE_YEAR, le=MAX_TITLE_YEAR)
     min_rating: float | None = Field(default=None, ge=0.0, le=10.0)  # TMDB vote_average
     # "popular" | "skip" | None -> inherit the global recommendations.cold_start. Enforced in
     # `validate_row`, like every other closed set here.
@@ -269,7 +283,7 @@ class CollectionIn(StrictRequestModel):
     req_auto_send: bool | None = None
     req_auto_min_demand: int | None = Field(default=None, ge=1)
     req_auto_min_rating: float | None = Field(default=None, ge=0.0, le=10.0)
-    req_max_per_row: int | None = Field(default=None, ge=0, le=100)
+    req_max_per_row: int | None = Field(default=None, ge=0, le=MAX_REQUESTS_PER_RUN)
     req_radarr_quality_profile_id: int | None = Field(default=None, ge=1)
     req_radarr_root_folder: str | None = Field(default=None, max_length=512)
     req_sonarr_quality_profile_id: int | None = Field(default=None, ge=1)
@@ -282,7 +296,7 @@ class CollectionIn(StrictRequestModel):
         default=None, max_length=32, json_schema_extra={"enum": [*SONARR_MONITOR_MODES, None]}
     )
     # How many seasons first/last take for this row; null inherits requests.season_count.
-    req_season_count: int | None = Field(default=None, ge=1, le=99)
+    req_season_count: int | None = Field(default=None, ge=MIN_SEASON_COUNT, le=MAX_SEASON_COUNT)
     # This row's language preference; null on any of the three inherits the matching global. Same
     # advertised-enum reasoning as `req_sonarr_monitor` above.
     req_language_mode: str | None = Field(
@@ -480,9 +494,7 @@ def validate_row(body: CollectionIn) -> None:
             detail=f"req_language_mode must be null or one of {sorted(LANGUAGE_MODES)}",
         )
     if body.req_preferred_languages is not None:
-        # `[a-z]{2}`, not `.isalpha()` — see `_language_codes` in services/settings_validation.py for why a
-        # Unicode-aware check lets a homoglyph through that matches no TMDB language.
-        bad = [c for c in body.req_preferred_languages if not re.fullmatch(r"[a-z]{2}", str(c).strip().lower())]
+        bad = [c for c in body.req_preferred_languages if not is_language_code(str(c))]
         if bad:
             more = f" (+{len(bad) - 5} more)" if len(bad) > 5 else ""
             raise HTTPException(
@@ -786,6 +798,7 @@ def serialize_row(
     *,
     catalogue: seasons_mod.Catalogue,
     previews: dict[str, list[dict]] | None = None,
+    delivered: dict[str, datetime] | None = None,
 ) -> dict:
     """One row as the API renders it.
 
@@ -796,6 +809,7 @@ def serialize_row(
         catalogue: The season catalogue, for the season status.
         previews: `preview_titles` for a whole list, read once by the caller; read here for this one
             row when omitted.
+        delivered: `report_service.last_delivered` for a whole list, read and omitted like `previews`.
 
     Returns:
         The `CollectionOut` payload.
@@ -805,6 +819,9 @@ def serialize_row(
     now = now or context_builder.local_now()
     if previews is None:
         previews = preview_titles(session, [collection.slug])
+    if delivered is None:
+        delivered = last_delivered(session, [collection.slug])
+    last_built = delivered.get(collection.slug)
     audience_ids = [
         row.user_id for row in session.query(CollectionAudience).filter_by(collection_id=collection.id).all()
     ]
@@ -824,6 +841,7 @@ def serialize_row(
         "name": name,
         "last_run_id": last_run_id,
         "preview_titles": previews.get(collection.slug, []),
+        "last_delivered_at": None if last_built is None else iso_utc(last_built),
         "build": collection.build,
         "audience": collection.audience,
         "audience_user_ids": audience_ids,
@@ -1101,7 +1119,7 @@ def reject_duplicate_name(
         session, clash, secrets, catalogue=load_catalogue(session)
     ):
         culprit = fallback_name
-        where = "\u201cName for people with nothing watched yet\u201d"
+        where = "\u201cName for new people\u201d"
     raise HTTPException(
         status_code=422,
         detail=f"{culprit!r} is already the title of {whose}, which can build in the same library. "
@@ -1169,7 +1187,7 @@ def reject_new_person_title_clash(
     if clash is None:
         return
     other, person, title = clash
-    who = person.nickname or person.friendly_name or person.username
+    who = person.display_name
     raise HTTPException(
         status_code=422,
         detail=f"{title!r} would be the title of this row for {who}"
@@ -1381,46 +1399,34 @@ PATCHABLE_COLUMNS = (
 
 
 def stranded_sections(
-    state: Any,
+    sections: list | None,
     *,
     old_media: str,
     old_keys: list[str],
     new_media: str,
     new_keys: list[str],
-    unreadable: list[str] | None = None,
-    sections: list | None = None,
-) -> set[str]:
+) -> set[str] | None:
     """Section keys this row USED to deliver into and no longer does.
 
     Narrowing a row is not the same as removing it: the collections in the libraries it still targets
     are live. So the set is a difference, computed with the engine's own `target_sections` so it can
     never drift from where delivery actually writes.
 
-    Empty when the row widened, when nothing moved, or when Plex cannot be reached — the last of those
-    deliberately: not knowing which libraries exist must mean "delete nothing", never "delete
-    everything". The next edit or a sync check picks it up.
-
     Args:
-        unreadable: Out-param for the THIRD state, and the only reason it exists. An empty result
-            means "nothing was stranded" to a live edit and "I could not find out" to a preview, and
-            the two are indistinguishable from the return value alone — so a caller that needs to
-            tell them apart passes a list here and gets the plain-English reason appended. Live
-            callers pass nothing and behave exactly as before. Same out-param idiom as
-            `reconcile_row_removal`'s ``removed``.
+        sections: The server's libraries, or None when they could not be read.
+        old_media: The row's media before.
+        old_keys: Its library keys before ([] = every library of the media type).
+        new_media: The media after.
+        new_keys: The library keys after.
+
+    Returns:
+        Empty when the row widened or nothing moved. None when the scope moved and ``sections`` is missing
+        or empty: not knowing which libraries exist must never read as "nothing to remove" or "everything".
     """
     if (old_media, sorted(old_keys)) == (new_media, sorted(new_keys)):
         return set()
-    if sections is None:
-        try:
-            sections = state.run_service.build_context(dry_run=True).plex.sections()
-        except Exception as e:
-            logger.warning("could not read libraries to narrow row scope ({}) — nothing removed", type(e).__name__)
-            if unreadable is not None:
-                unreadable.append(
-                    "Plex could not be reached, so which libraries this row would leave is unknown. "
-                    "It may remove collections this preview does not list. Check the connection and preview again."
-                )
-            return set()
+    if not sections:
+        return None
 
     def targeted(media: str, keys: list[str]) -> set[str]:
         spec = RowSpec(slug="", name_template="", size=0, media=media, library_keys=list(keys))
@@ -1438,6 +1444,7 @@ def apply_row_patch(
     *,
     is_default: bool,
     default_rename_to: str,
+    actor: dict | None = None,
 ) -> None:
     """Write a validated PATCH onto the row. Every write the handler makes, and nothing else.
 
@@ -1481,7 +1488,8 @@ def apply_row_patch(
         collection.schedule = body.schedule.strip()  # a whitespace-only cron means "no schedule"
     if "poster" in sent:
         collection.poster = body.poster.model_dump()
-        add_audit(session, "collection.poster", "info", slug=collection.slug, mode=body.poster.mode or "default")
+        mode = body.poster.mode or "default"
+        add_audit(session, "collection.poster", "info", slug=collection.slug, mode=mode, actor=actor)
     if "ai_instructions" in sent:
         collection.prompt = stored_instructions(body.ai_instructions)
         add_audit(
@@ -1491,6 +1499,7 @@ def apply_row_patch(
             slug=collection.slug,
             mode=body.ai_instructions.mode,
             chars=len(body.ai_instructions.text.strip()),
+            actor=actor,
         )
     if "hub_anchor" in sent:
         collection.hub_anchor = {k: v.model_dump() for k, v in body.hub_anchor.items()}

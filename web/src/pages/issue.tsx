@@ -39,9 +39,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, apiErrorMessage } from "@/lib/api";
-import { useVersion } from "@/lib/queries";
+import { queryKeys, useVersion } from "@/lib/queries";
 import { scrollBehavior } from "@/lib/scroll-behavior";
-import { DISCUSSIONS_URL, newBugReportUrl } from "@/lib/support";
+import { DISCUSSIONS_URL, newBugReportUrl, SECURITY_POLICY_URL } from "@/lib/support";
 import { verdictFor } from "@/lib/issue-verdicts";
 import type {
   SupportHealth,
@@ -117,7 +117,7 @@ const CHECKS: Check[] = [
   {
     id: "libraries",
     label: "Libraries Shortlist can see",
-    blurb: "Key, kind, and how many titles Plex matched to a TMDB id.",
+    blurb: "Key, kind and number of titles.",
     needs: "nothing",
     run: () => api.supportLibraries(),
   },
@@ -250,7 +250,7 @@ const CHECKS: Check[] = [
     id: "config",
     label: "Where settings came from",
     blurb:
-      "Whether each setting came from the database or an environment variable.",
+      "For the settings an environment variable can fill on first start: whether each came from it or the database.",
     needs: "nothing",
     run: () => api.supportConfig(),
   },
@@ -379,7 +379,7 @@ export function IssuePage() {
       : [];
 
   const status = useQuery({
-    queryKey: ["support", "status"],
+    queryKey: queryKeys.supportStatus,
     queryFn: api.supportStatus,
     // The mode expires on its own, so a page left open would otherwise go on claiming the checks
     // are usable long after they started refusing.
@@ -389,7 +389,7 @@ export function IssuePage() {
   const toggle = useMutation({
     mutationFn: (on: boolean) =>
       on ? api.enableSupport() : api.disableSupport(),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["support"] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.support }),
   });
 
   const enabled = status.data?.enabled ?? false;
@@ -637,8 +637,8 @@ function CheckAgainButton({
 }
 
 /**
- * The people a typed name can mean: the one with that slug, else everyone whose slug or display name
- * matches it ignoring case. The checks take the slug.
+ * The people a typed name can mean: the one with that slug, else everyone whose slug, Plex username or
+ * display name matches it ignoring case. The checks take the slug.
  */
 function matchPeople(typed: string, people: SupportSuggestions["people"]) {
   const exact = people.filter((u) => u.slug === typed);
@@ -647,6 +647,7 @@ function matchPeople(typed: string, people: SupportSuggestions["people"]) {
   return people.filter(
     (u) =>
       u.slug.toLowerCase() === wanted ||
+      (typeof u.username === "string" && u.username.toLowerCase() === wanted) ||
       u.display_name.toLowerCase() === wanted,
   );
 }
@@ -699,7 +700,7 @@ function CheckPanel({ check }: { check: Check }) {
   );
 
   const result = useQuery({
-    queryKey: ["support", check.id, args],
+    queryKey: queryKeys.supportCheck(check.id, args),
     queryFn: () => check.run(args as CheckArgs),
     enabled: args !== null,
     retry: false,
@@ -719,7 +720,7 @@ function CheckPanel({ check }: { check: Check }) {
 
   // Shared across every panel by react-query's cache, so opening ten checks fetches this once.
   const hints = useQuery({
-    queryKey: ["support", "suggestions"],
+    queryKey: queryKeys.supportSuggestions,
     queryFn: api.supportSuggestions,
     enabled: needsPerson || needsTitle,
     staleTime: 5 * 60_000,
@@ -736,7 +737,7 @@ function CheckPanel({ check }: { check: Check }) {
   // The library picker for "read as a user". Its own query so a broken Plex connection costs this
   // control and not the panel — the field falls back to free text below.
   const libraries = useQuery({
-    queryKey: ["support", "libraries"],
+    queryKey: queryKeys.supportLibraries,
     queryFn: api.supportLibraries,
     enabled: check.needs === "read-as",
     staleTime: 5 * 60_000,
@@ -959,7 +960,7 @@ function CheckPanel({ check }: { check: Check }) {
 
 function HealthStrip() {
   const health = useQuery<SupportHealth>({
-    queryKey: ["support", "health"],
+    queryKey: queryKeys.supportHealth,
     queryFn: api.supportHealth,
     // It probes a live PMS and reads "last run" — both of which move while you sit here fixing
     // something. With no refetch at all, the first thing on the page froze at whatever was true
@@ -1084,6 +1085,7 @@ function ReportSection({
               text={api.getSupportBundle}
               label="Copy the summary"
               copiedLabel="Copied. Paste it into the issue."
+              pendingLabel="Building the report…"
               failedLabel="Couldn't copy. Use the download instead."
             />
             <DownloadButton
@@ -1095,6 +1097,19 @@ function ReportSection({
           </>
         )}
       </div>
+
+      <p className="text-xs text-muted-foreground">
+        Can someone see a row or data that isn&rsquo;t theirs? Don&rsquo;t open a public issue.{" "}
+        <a
+          href={SECURITY_POLICY_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Report it privately
+        </a>
+        .
+      </p>
 
       {/* Specific about what IS and ISN'T in there, and honest that it is best effort. "No passwords
           or tokens" was true and misleading — it sat next to a button that posts publicly, so someone

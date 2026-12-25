@@ -13,7 +13,6 @@ orchestrator stays the single owner of them.
 from __future__ import annotations
 
 import asyncio
-import contextvars
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -26,6 +25,7 @@ from shortlist.engine.clients.plex_pms import SectionNotShared
 from shortlist.engine.delivery import section_kind
 from shortlist.engine.models import MediaType, UserProfile, UserType
 from shortlist.engine.rows import builds_anything_for
+from shortlist.engine.threads import map_in_context
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import Setting, User
 from shortlist.server.services.on_server import OnServer, on_server
@@ -111,9 +111,8 @@ def _for_each_profile(ctx, profiles: list, work: Callable[[UserProfile], None]) 
             plex.sections()
         except Exception:
             logger.debug("watch-sync: sections pre-read failed; each person's read will report it")
-    contexts = [contextvars.copy_context() for _ in profiles]
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
-        list(pool.map(lambda context, profile: context.run(work, profile), contexts, profiles))
+        map_in_context(pool, work, profiles)
 
 
 class WatchSync:

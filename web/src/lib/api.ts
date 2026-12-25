@@ -12,6 +12,8 @@ import type {
   PatchedUser,
   PosterUploaded,
   RequestsCleared,
+  RequestSentAgain,
+  ClaimReleased,
   RequestsDeleted,
   RequestsRejected,
   RequestsRestored,
@@ -32,6 +34,7 @@ import type {
   ApiTokenCreated,
   ApiTokenStatus,
   AssistantConsentFlow,
+  AssistantChangeApproved,
   AssistantChangeReview,
   AssistantCredentialCreated,
   AssistantGrant,
@@ -398,6 +401,7 @@ export const api = {
     csrf_token: string;
     approved: boolean;
     grant_id: string | null;
+    new_connection?: { name: string; access_role: "view" | "manage" };
   }): Promise<AssistantConsentDecided> =>
     request("/assistant/oauth/consent", {
       method: "POST",
@@ -407,7 +411,7 @@ export const api = {
   getAssistantChange: (changeId: string): Promise<AssistantChangeReview> =>
     request(`/api/assistant/changes/${encodeURIComponent(changeId)}`),
 
-  approveAssistantChange: (changeId: string): Promise<Record<string, unknown>> =>
+  approveAssistantChange: (changeId: string): Promise<AssistantChangeApproved> =>
     request(`/api/assistant/changes/${encodeURIComponent(changeId)}/approve`, {
       method: "POST",
     }),
@@ -1003,7 +1007,7 @@ export const api = {
     claimId: number,
     reviewToken: string,
     expectedStatus: "outcome_unknown" | "succeeded",
-  ): Promise<{ id: number; status: "released" }> =>
+  ): Promise<ClaimReleased> =>
     request(`/api/requests/acquisition-claims/${claimId}/release`, {
       method: "POST",
       body: JSON.stringify({
@@ -1042,7 +1046,7 @@ export const api = {
     }),
 
   // Move a SENT title back to Waiting, releasing its finished acquisition claim so it can be sent again.
-  requestAgain: (id: number): Promise<{ id: number; status: string }> =>
+  requestAgain: (id: number): Promise<RequestSentAgain> =>
     request(`/api/requests/${id}/request-again`, { method: "POST" }),
 
   /** Live Sonarr/Radarr status for every waiting and sent title, plus whether each app answered. */

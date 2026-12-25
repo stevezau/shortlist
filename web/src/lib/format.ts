@@ -87,8 +87,13 @@ export function formatSize(bytes: number): string {
 
 /** A duration in ms, or "—" when there isn't one yet — a run user who hasn't started has
  *  `duration_ms: null`, which must not render as the literal "nullms". */
-export function formatDuration(ms: number | null): string {
+export function formatDuration(ms: number | null, style: "short" | "words" = "short"): string {
   if (ms === null) return "—";
+  if (style === "words") {
+    // For a sentence: whole seconds under a minute, then whole minutes.
+    const wholeSeconds = Math.round(ms / 1000);
+    return wholeSeconds < 60 ? plural(wholeSeconds, "second") : plural(Math.round(ms / 60_000), "minute");
+  }
   // Each unit is chosen from the value rounded the way that unit shows it, so a part never reads 60.
   if (Math.round(ms) < 1000) return `${Math.round(ms)}ms`;
   const tenths = Math.round(ms / 100);

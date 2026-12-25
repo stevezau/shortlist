@@ -11,7 +11,7 @@ import { makeUser } from "@/test/user-fixtures";
 
 const { blockSeed, server } = vi.hoisted(() => ({
   blockSeed: vi.fn(),
-  server: { blocked: [] as { tmdb_id: number; title: string; media_type: string }[] },
+  server: { blocked: [] as { tmdb_id: number; title: string; media_type: "movie" | "show" }[] },
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -87,4 +87,15 @@ it("drops a failed block's message once a later change works", async () => {
 
   await screen.findByRole("button", { name: /Block title Alpha/ });
   await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+});
+
+it("sends a refused block again when asked", async () => {
+  blockSeed.mockRejectedValueOnce(new ApiError(500, "Database is busy.")).mockResolvedValue({ blocked_seeds: [ALPHA] });
+  renderView();
+  await userEvent.click(await screen.findByRole("button", { name: /Block title Alpha/ }));
+  await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+  expect(await screen.findByRole("button", { name: "Undo Alpha" })).toBeEnabled();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(blockSeed).toHaveBeenCalledTimes(2);
 });

@@ -224,7 +224,7 @@ def cut_per_media_type(
         for kind in kinds
         for group in (True, False)
         for c in pre_rank(
-            [x for x in in_library if x.media_type is kind and ((x.media_type, x.tmdb_id) in named) is group],
+            [x for x in in_library if x.media_type is kind and (x.key in named) is group],
             keep,
             recency=recency,
             year_now=year_now,
@@ -284,7 +284,7 @@ def pre_rank(
             queue = queues[source]
             while queue:
                 candidate = queue.pop(0)
-                key = (candidate.tmdb_id, candidate.media_type)
+                key = candidate.key
                 if key in taken:
                     continue  # another source already offered this exact title
                 taken.add(key)

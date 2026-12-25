@@ -230,7 +230,7 @@ async def logs_download(request: Request) -> Response:
     # with. A comment rather than docstring prose: FastAPI publishes the docstring as this endpoint's
     # OpenAPI description, and internal plumbing does not belong in the API contract.
     with request.app.state.sessions() as session:
-        literals = known_identifiers(session)
+        literals = known_identifiers(session, request.app.state.secrets)
     payload = await asyncio.get_running_loop().run_in_executor(
         None, lambda: log_reader.build_zip(request.app.state.config_dir, literals)
     )
