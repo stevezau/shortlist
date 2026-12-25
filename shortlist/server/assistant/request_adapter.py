@@ -23,7 +23,7 @@ from shortlist.server.services.request_actions import (
     build_request_send_payload,
     candidate_resources,
     ensure_request_claims_available,
-    finish_candidate_in_session,
+    finish_request_dispatch,
     missing_title,
     normalize_candidate_ids,
     request_candidates_in_session,
@@ -239,35 +239,40 @@ def _send_once(cfg, metadata_key: str, entry: dict, batch=None):
     return report.outcomes[0]
 
 
-def _finish_dispatch(state, dispatch_id: int, *, status: str, result: dict, candidate_outcome=None) -> None:
+def _finish_dispatch(state, dispatch_id: int, outcome) -> str:
+    """Finish a claim the way every other send path does, and note it on the connection's activity.
+
+    ``outcome`` is the engine's, or None when the call ended without one. Returns the claim's status.
+    """
     with state.sessions() as session:
+        if outcome is not None:
+            finish_request_dispatch(session, dispatch_id, outcome)
         dispatch = session.get(AssistantRequestDispatch, dispatch_id)
         if dispatch is None:
             raise RuntimeError("Request dispatch disappeared.")
-        dispatch.status = status
-        dispatch.result = result
-        dispatch.finished_at = datetime.now(UTC)
-        if candidate_outcome is not None:
-            finish_candidate_in_session(session, dispatch.candidate_id, candidate_outcome)
+        if outcome is None:
+            dispatch.status = "outcome_unknown"
+            dispatch.result = {"detail": "The acquisition may have completed. No retry is authorized."}
+            dispatch.finished_at = datetime.now(UTC)
         session.add(
             Event(
                 scope="assistant.requests.send",
-                level="warning" if status == "outcome_unknown" else "info",
+                level="warning" if dispatch.status == "outcome_unknown" else "info",
                 message={
                     "operation_id": dispatch.operation_id,
                     "candidate_id": dispatch.candidate_id,
-                    "status": status,
+                    "status": dispatch.status,
                 },
             )
         )
         session.commit()
+        return dispatch.status
 
 
 @jobs.handler("assistant.request_send")
 async def dispatch_assistant_requests(state, payload: dict, *, job_id: int) -> dict:
     """Recover durable title claims; never repeat an uncertain external attempt."""
     import asyncio
-    from types import SimpleNamespace
 
     from shortlist.engine.requests import RequestBatch
 
@@ -281,37 +286,10 @@ async def dispatch_assistant_requests(state, payload: dict, *, job_id: int) -> d
             return {"candidate_id": entry["candidate_id"], "status": status}
         try:
             outcome = await asyncio.to_thread(_send_once, cfg, metadata_key, entry, batch)
-            if outcome.status == "requested":
-                status, detail = "succeeded", "The acquisition service accepted this title."
-            elif outcome.status.startswith("skipped_"):
-                status, detail = (
-                    "refused",
-                    "The service's existing-title, exclusion or identity checks prevented acquisition.",
-                )
-            else:
-                status, detail = (
-                    "outcome_unknown",
-                    "The acquisition outcome is uncertain. It will not be repeated automatically.",
-                )
-            safe_outcome = SimpleNamespace(status=outcome.status, detail=detail, arr_slug=None)
-            await asyncio.to_thread(
-                _finish_dispatch,
-                state,
-                dispatch_id,
-                status=status,
-                result={"detail": detail, "status": status},
-                candidate_outcome=safe_outcome,
-            )
+            status = await asyncio.to_thread(_finish_dispatch, state, dispatch_id, outcome)
         except Exception as exc:
-            status = "outcome_unknown"
             logger.warning("Assistant acquisition outcome unknown ({})", type(exc).__name__)
-            await asyncio.to_thread(
-                _finish_dispatch,
-                state,
-                dispatch_id,
-                status=status,
-                result={"detail": "The acquisition may have completed. No retry is authorized."},
-            )
+            status = await asyncio.to_thread(_finish_dispatch, state, dispatch_id, None)
         return {"candidate_id": entry["candidate_id"], "status": status}
 
     outcomes = []
