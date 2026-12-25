@@ -131,6 +131,7 @@ const RUN_STATUS_LABELS: Record<string, string> = {
   skipped: "Skipped",
   pending: "Pending",
   running: "Running",
+  queued: "Queued",
 };
 
 /** Keyed on the server's own trigger words (`Run.trigger`). */

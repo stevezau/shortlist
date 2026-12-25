@@ -420,8 +420,9 @@ describe("RunRowsTab — a run that is still going", () => {
   });
 });
 
-describe("RunRowsTab — a run cancelled before anyone's turn", () => {
-  it("says it was cancelled, not that it is too old to show rows", () => {
+describe("RunRowsTab — a run stopped before anyone's turn", () => {
+  // `aborted` covers a cancel and a restart alike, so the page blames neither.
+  it("says it was stopped, not that it is too old to show rows", () => {
     // Live run 77: a dry run cancelled before its first person. It has no error and no rows, so it
     // fell through to the copy meant for runs that predate this view, on the day it was made.
     renderTab(
@@ -440,7 +441,7 @@ describe("RunRowsTab — a run cancelled before anyone's turn", () => {
     );
 
     expect(
-      screen.getByText("This run was cancelled before it built any rows"),
+      screen.getByText("This run was stopped before it built any rows"),
     ).toBeInTheDocument();
     expect(
       screen.queryByText(/before this view existed/i),

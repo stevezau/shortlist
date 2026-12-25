@@ -13,6 +13,7 @@ import {
   timeAgo,
   triggerLabel,
   weekStarting,
+  runStatusLabel,
 } from "@/lib/format";
 
 describe("cronFromTime / timeFromCron", () => {
@@ -331,5 +332,11 @@ describe("triggerLabel", () => {
     ["request_landed", "A request landed"],
   ])("says %s as %s", (trigger, label) => {
     expect(triggerLabel(trigger)).toBe(label);
+  });
+});
+
+describe("runStatusLabel", () => {
+  it("reads a queued run as a person would, never as the raw value", () => {
+    expect(runStatusLabel("queued")).toBe("Queued");
   });
 });

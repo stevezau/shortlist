@@ -454,7 +454,7 @@ export function RunRowsTab({
               : run.error
                 ? "This run stopped before it built any rows"
                 : run.status === "aborted"
-                  ? "This run was cancelled before it built any rows"
+                  ? "This run was stopped before it built any rows"
                   : "This run built no rows"}
           </p>
           <p className="text-muted-foreground">
