@@ -6,6 +6,7 @@ outside the web bundle. Regression for an unauthenticated path-traversal file re
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,7 @@ from shortlist.server import main as main_module
 SECRET = "SUPER-SECRET-FERNET-KEY-DO-NOT-LEAK"
 
 
-async def _asgi_get(app, raw_path: str) -> tuple[int, bytes]:
+async def _asgi_get(app, raw_path: str) -> tuple[int, bytes, dict[str, str]]:
     """Drive the ASGI app with an UN-normalized path — what a raw socket / `curl --path-as-is`
     sends. TestClient (httpx) would collapse `..` before it ever reached the app, hiding the bug."""
     status: dict[str, int] = {}
@@ -71,17 +72,19 @@ def spa_app(spa_root: Path):
         yield main_module.create_app(config_dir=spa_root / "config")
 
 
+def _climb_to_secret(spa_root: Path, served_from: Path) -> str:
+    """The `..` path from a served directory to the planted secret, checked to reach it."""
+    relative = os.path.relpath(spa_root / "config" / "secret.key", served_from)
+    assert (served_from / relative).resolve().read_text() == SECRET
+    return relative
+
+
 class TestSpaTraversal:
-    @pytest.mark.parametrize(
-        "raw_path",
-        [
-            "/../config/secret.key",
-            "/../../config/secret.key",
-            "/../../../../../../etc/hostname",
-        ],
-    )
-    def test_spa_traversal_falls_through_to_the_shell(self, spa_app, raw_path):
+    def test_spa_traversal_falls_through_to_the_shell(self, spa_app, spa_root):
+        raw_path = "/" + _climb_to_secret(spa_root, spa_root / "web" / "dist")
+
         status, body, _headers = asyncio.run(_asgi_get(spa_app, raw_path))
+
         # An escaped path is served the app shell, never the file outside the bundle.
         assert SECRET.encode() not in body
         assert b"app shell" in body
@@ -101,10 +104,12 @@ class TestSpaTraversal:
         assert b"app shell" in body
         assert status == 200
 
-    def test_assets_mount_traversal_is_blocked(self, spa_app):
+    def test_assets_mount_traversal_is_blocked(self, spa_app, spa_root):
         # The /assets StaticFiles mount has its own containment check; a traversal there is
         # rejected outright (404) rather than falling through — either way, no leak.
-        status, body, _headers = asyncio.run(_asgi_get(spa_app, "/assets/../../config/secret.key"))
+        raw_path = "/assets/" + _climb_to_secret(spa_root, spa_root / "web" / "dist" / "assets")
+
+        status, body, _headers = asyncio.run(_asgi_get(spa_app, raw_path))
         assert SECRET.encode() not in body
         assert status == 404
 

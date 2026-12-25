@@ -11,6 +11,7 @@ survive that changing, so it is pinned against a real `create_app()`.
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 
 import pytest
@@ -98,7 +99,8 @@ def rooted(tmp_path_factory):
 class TestServedUnderThePrefix:
     def test_api_routes_match(self, prefixed):
         status, body, _ = get(prefixed, "/shortlist/api/system/health")
-        assert status == 200, body
+        # The body, not the status: the SPA catch-all also answers 200, with the shell.
+        assert (status, json.loads(body)) == (200, {"status": "ok"})
 
     def test_the_assets_mount_matches(self, prefixed):
         status, body, _ = get(prefixed, "/shortlist/assets/index-abc.js")
@@ -139,8 +141,10 @@ class TestServedUnderThePrefix:
     def test_the_containment_guard_still_holds_under_the_prefix(self, prefixed):
         # The traversal guard reads the path AFTER root_path is subtracted; a prefix must not
         # smuggle anything past it.
-        _status, body, _ = get(prefixed, "/shortlist/../config/secret.key")
+        # Two levels up from web/dist is where `_build` plants the secret.
+        _status, body, _ = get(prefixed, "/shortlist/../../config/secret.key")
         assert SECRET.encode() not in body
+        assert b"__SHORTLIST_BASE_PATH__" in body, "served the shell"
 
 
 class TestTheSessionCookie:
