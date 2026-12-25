@@ -840,7 +840,8 @@ export interface TraceSeed {
   library: string;
   tmdb_id: number;
   weight: number;
-  /** The two ingredients behind `weight` — so the influence bar reads "watched 4×, 3 days ago". */
+  /** Read beside `weight` as "watched 4×, 3 days ago". `weight` is the decay of `recency_days` alone;
+   *  `watch_count` is shown, never scored. */
   watch_count?: number;
   recency_days?: number;
   /** Days between their last watch of it and the run. Null when nothing dates the watch; absent on

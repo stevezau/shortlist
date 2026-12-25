@@ -1847,7 +1847,7 @@ def _record_history_trace(
             "rated_human": ratings.rated_human,
         }
     # How long before THIS RUN each seed was last watched. `recency_days` counts back from their newest
-    # watch instead (it is the weight's input), so labelled "days ago" it read every seed short by
+    # watch instead (it is what the weight decays with), so labelled "days ago" it read every seed short by
     # however long they had been away. Grouped as `derive_seeds` groups. None when nothing dates the
     # watch; absent on a direct engine call, which has no run time to count from.
     last_watched = {
@@ -1868,8 +1868,8 @@ def _record_history_trace(
             "library": library_of_seed(s),
             "tmdb_id": s.tmdb_id,
             "weight": round(s.weight, 3),
-            # The two ingredients behind the weight, so the UI can say "watched 4x, last seen 3 days
-            # ago" instead of an opaque bar — this is what makes the influence bar legible.
+            # What the UI says beside the bar, "watched 4x, last seen 3 days ago". The weight is the decay of
+            # `recency_days` alone; `watch_count` is shown, never scored.
             "watch_count": s.watch_count,
             "recency_days": s.recency_days,
             **({"days_ago": days_ago(s)} if run_moment is not None else {}),
@@ -2254,8 +2254,8 @@ def _remove_row_and_forget(
     removed_in: list[str] = []
     try:
         with _timed_lock(ctx, report):
-            # The same list as `removed_in`, which is what is left to read when a later library fails.
-            removed_in = remove_row(
+            # Filled in place (`removed_in`), so what was deleted is still read when a later library fails.
+            remove_row(
                 ctx.plex,
                 user,
                 cfg,

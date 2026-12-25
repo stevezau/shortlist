@@ -3373,8 +3373,8 @@ class PlexClient:
             tmdb_id=tmdb_id,
             year=int(year) if year else None,
             rating_key=int(el.get("ratingKey")) if el.get("ratingKey") else None,
-            # Episodes watched is the frequency signal for a show — a 50-episode binge weighs like 50
-            # movie plays (see WatchedItem.watch_count). Floor at 1: a show whose watched episodes were
+            # Episodes watched is how much of a show they watched, as play count is for a film: the taste
+            # profile reads it, a seed's weight (recency alone) does not. Floor at 1: a show whose watched episodes were
             # deleted reads 0 here, and is still one show they watched (issue #173). Its own `viewCount`
             # counts plays, not episodes, so it must not stand in for the episode count.
             watch_count=max(1, viewed_leaf_count),

@@ -46,9 +46,9 @@ def reason_for(candidate: Candidate) -> str:
     and adventure"), falls back to the bare seed title, and — for a seedless pick (discover / web /
     season) — to a per-source line that matches how it was actually found.
 
-    "Watched", never "liked": a seed is a title from their history, weighted by watch count and
-    recency. Ratings only ever REMOVE a seed (`history.disliked_seed_keys`) — nothing in the engine
-    marks a title as liked, so claiming it would be a guess dressed up as a fact.
+    "Watched", never "liked": a seed is a title from their history, weighted by recency alone. Ratings only
+    ever REMOVE a seed (`history.disliked_seed_keys`) — nothing in the engine marks a title as liked, so claiming
+    it would be a guess dressed up as a fact.
     """
     seed = candidate.top_seed
     if not seed:
@@ -64,20 +64,20 @@ def reason_for(candidate: Candidate) -> str:
 
 
 def _genres_to_name(candidate: Candidate, seed: Seed) -> str:
-    """The genres the reason may claim ``candidate`` shares with ``seed``.
+    """The genres the reason may claim ``candidate`` shares with ``seed``, or "" when it may claim none.
 
-    `candidates.mark_shared_genres` records them for everything a gather returns. A candidate it never saw has
-    no record, and its own genres are named.
+    `candidates.mark_shared_genres` records them for everything a gather returns. A candidate with no record
+    was never compared, so nothing is claimed for it.
     """
     compared = [a for a in candidate.attributions if a.signal == "genre"]
-    if not compared:
-        return " and ".join(candidate.genres[:2]).lower()
     return next((a.detail for a in compared if a.seed_tmdb_id == seed.tmdb_id), "")
 
 
 #: A theme pick's whole line, AI sentence included, is cut to this.
 _THEME_REASON_MAX_CHARS = 160
-_MARKDOWN = re.compile(r"[*`#>~|\\\[\]]+|\{|\}")
+#: Below this an AI sentence cut to fit is a few words and an ellipsis, so the hook goes alone.
+_MIN_AI_LINE_CHARS = 20
+_MARKUP = re.compile(r"[*_`#\[\]{}<>|~\\]")
 
 
 def sanitise_ai_reason(text: str) -> str:
@@ -86,7 +86,7 @@ def sanitise_ai_reason(text: str) -> str:
     The text is model output, so it is never trusted to be plain; a stray ``{top_seed}`` must not be mistaken
     for a placeholder further on, and a newline must not break the row's line.
     """
-    return " ".join(_MARKDOWN.sub("", text).split())
+    return " ".join(_MARKUP.sub(" ", text).split())
 
 
 def theme_reason(candidate: Candidate | None, theme_name: str, ai_reason: str | None, *, named: bool = True) -> str:
@@ -95,21 +95,25 @@ def theme_reason(candidate: Candidate | None, theme_name: str, ai_reason: str | 
     A title the theme did not name (a tag or genre match filling the row) only shares its genres, so it never
     claims to fit the theme by name (``named=False``).
 
-    ``{ai_reason} · {personal hook}``, cut to 160 characters. The hook is what makes it theirs, so it is
-    the AI sentence that gives way.
+    ``{ai_reason} · {personal hook}``, at most 160 characters. The hook is what makes it theirs, so it is
+    the AI sentence that gives way; the hook is cut only when it is over the limit by itself.
     """
     seed = candidate.top_seed if candidate else None
     fits = f"Fits {theme_name}" if named else "Shares its genres"
     # No watched-genre claim, as for a season: a theme title is admitted on theme fit and may share no genre
     # with anything they watched.
-    hook = f"{fits}, like {seed.title}, which you watched" if seed else fits
+    hook = _cut(f"{fits}, like {seed.title}, which you watched" if seed else fits, _THEME_REASON_MAX_CHARS)
     line = sanitise_ai_reason(ai_reason) if ai_reason else ""
-    if not line:
+    separator = " \u00b7 "
+    room = _THEME_REASON_MAX_CHARS - len(separator) - len(hook)
+    if not line or (len(line) > room and room < _MIN_AI_LINE_CHARS):
         return hook
-    reason = f"{line} \u00b7 {hook}"
-    if len(reason) <= _THEME_REASON_MAX_CHARS:
-        return reason
-    return reason[: _THEME_REASON_MAX_CHARS - 1].rstrip() + "\u2026"
+    return f"{_cut(line, room)}{separator}{hook}"
+
+
+def _cut(text: str, limit: int) -> str:
+    """``text`` in at most ``limit`` characters, ending in an ellipsis when some of it was left off."""
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "\u2026"
 
 
 #: Beyond this the line stops being an explanation and becomes a list.
