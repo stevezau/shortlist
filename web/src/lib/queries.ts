@@ -1246,6 +1246,7 @@ export function useReport(window: ReportWindow = "30") {
 export function useSyncWatched() {
   const queryClient = useQueryClient();
   useSSE({
+    onReconnect: () => void queryClient.invalidateQueries({ queryKey: queryKeys.report }),
     onSyncFinished: (event) => {
       // Both kinds move the report: `watched` is the nightly sync re-reading Plex, `credited` is the
       // live pass that runs the moment someone stops playing a pick. They are separate kinds because

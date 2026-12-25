@@ -73,7 +73,6 @@ class TestEveryProbe:
         expected = {
             "plex": "Connected to Den (Plex Media Server 1.0)",
             "tautulli": "Tautulli responded",
-            "tmdb": "TMDB key works",
         }
         assert message == expected.get(service, "all good")
 
@@ -102,13 +101,6 @@ class TestEveryProbe:
 def test_an_unconfigured_service_says_what_is_missing(service: str, message: str):
     with pytest.raises(RuntimeError, match=message):
         probe_read_only_connection(service, lambda _key: None)
-
-
-def test_an_empty_tmdb_answer_is_reported_as_a_rejected_key(monkeypatch: pytest.MonkeyPatch):
-    _fake_client(monkeypatch, "tmdb", MagicMock(return_value=False))
-
-    with pytest.raises(RuntimeError, match="TMDB rejected the key"):
-        probe_read_only_connection("tmdb", SAVED.get)
 
 
 def test_an_app_address_is_trimmed_and_blank_when_unset():

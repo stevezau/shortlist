@@ -24,7 +24,7 @@ from loguru import logger
 
 from shortlist.engine.clients.arr import ArrError, RadarrClient, SonarrClient, sanitize_tag
 from shortlist.engine.clients.http_retry import describe_error
-from shortlist.engine.clients.seerr import SeerrClient, SeerrError, int_or_none
+from shortlist.engine.clients.seerr import SEERR_MEDIA_KIND, SEERR_MEDIA_TYPE, SeerrClient, SeerrError, int_or_none
 from shortlist.engine.ledger_rows import is_watched, ledger_picks, record_selection, section_lookup
 from shortlist.engine.models import MediaType, Pick, RequestSources, RowSpec, UserProfile
 from shortlist.engine.timestamps import parse_iso_utc
@@ -41,9 +41,6 @@ _REQ_APPROVED, _REQ_COMPLETED = 2, 5
 _MEDIA_AVAILABLE = 5
 # Radarr/Sonarr lower-case a tag and turn spaces into dashes, so "Sarah Jones" is stored "sarah-jones".
 _TAG_CHARSET = re.compile(r"[^a-z0-9-]")
-#: Seerr's ``movie`` / ``tv``, both ways.
-SEERR_MEDIA_KIND = {MediaType.MOVIE: "movie", MediaType.SHOW: "tv"}
-SEERR_MEDIA_TYPE = {kind: media_type for media_type, kind in SEERR_MEDIA_KIND.items()}
 
 
 @dataclass(frozen=True)

@@ -1324,6 +1324,20 @@ describe("RunDetail — SSE stage events only refetch THIS run (issue 7.6)", () 
     );
   });
 
+  it("re-reads the run and its log when the stream comes back", async () => {
+    getRun.mockResolvedValue(run([]));
+    renderDetail("");
+    await screen.findAllByText("People");
+    FakeEventSource.instances.at(-1)?.emit("hello", {});
+    const runReads = getRun.mock.calls.length;
+    const logReads = getRunLog.mock.calls.length;
+
+    FakeEventSource.instances.at(-1)?.emit("hello", {});
+
+    await waitFor(() => expect(getRun.mock.calls.length).toBeGreaterThan(runReads));
+    expect(getRunLog.mock.calls.length).toBeGreaterThan(logReads);
+  });
+
   it("re-reads the activity log when this run finishes", async () => {
     // The warnings and errors a run logs reach its log through the log endpoint only — the SSE stage
     // stream carries narration. Without a re-read, someone who watched the run live never saw one.

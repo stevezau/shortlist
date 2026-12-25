@@ -30,10 +30,13 @@ from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.clients.http_retry import describe_error, redact
 from shortlist.engine.clients.mdblist import MdbListRateLimitError, MdbListUnavailableError
 from shortlist.engine.clients.plex_pms import UNDATED, is_undated, retry_idempotent
+from shortlist.engine.clients.poster import PosterArtist
+from shortlist.engine.clients.tmdb import release_year
 from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.delivery import (
     RowDeliveryRetry,
     deliver_rows,
+    draw_posters,
     named_seed_pick,
     remove_row,
     render_row_name,
@@ -3368,7 +3371,7 @@ def _season_cold_picks(
             ),
             media_type=kind,
             rating=float(item.get("vote_average") or 0.0),
-            year=seasons_mod.release_year(item),
+            year=release_year(item),
             sources=(
                 ["theme", *(["theme_named"] if (kind, int(item["id"])) in theme_named else [])]
                 if theme_name
@@ -3981,6 +3984,7 @@ def _deliver_row(
 ) -> bool:
     """Write one person's row to Plex (`_deliver_with_retry`). False when a cancel stopped the write."""
     ctx, user, cfg, user_report = policy.ctx, policy.user, policy.cfg, policy.report
+    artist = _drawn_posters(ctx, user, picks, cfg, spec, section_picks)
 
     def deliver(retry_state: RowDeliveryRetry) -> None:
         claimed_this_run = _claimed_this_run(user_report)
@@ -4010,7 +4014,7 @@ def _deliver_row(
             section_index=ctx.section_index,
             section_picks=section_picks,
             breakdown=user_report.breakdown,
-            poster_artist=ctx.poster_artist,
+            poster_artist=artist,
             order_work=order_work,
             on_write=lambda counts: emit(ctx, user.slug, "delivering", counts),
             # Inside this lock hold, before the row's next library is written.
@@ -4027,6 +4031,29 @@ def _deliver_row(
         row_slug=spec.slug,
         libraries=len(section_picks),
         deliver=deliver,
+    )
+
+
+def _drawn_posters(
+    ctx: EngineContext,
+    profile: UserProfile,
+    picks: list[Pick],
+    cfg: EngineConfig,
+    spec: RowSpec,
+    section_picks: dict[str, list[Pick]],
+) -> PosterArtist | None:
+    """`draw_posters` for one row of this run, before it queues for the write-lock; nothing once cancelled."""
+    if ctx.cancelled():
+        return None
+    return draw_posters(
+        profile,
+        picks,
+        cfg,
+        spec,
+        sections=ctx.delivery_sections,
+        section_index=ctx.section_index,
+        section_picks=section_picks,
+        artist=ctx.poster_artist,
     )
 
 
@@ -4860,6 +4887,7 @@ def _shared_row(
         )
     user_report.diff = CollectionDiff()
     emit(ctx, slug, "delivering", {"picks": len(picks)})
+    artist = _drawn_posters(ctx, agg, picks, cfg, spec, section_picks)
 
     def deliver(retry_state: RowDeliveryRetry) -> None:
         deliver_rows(
@@ -4876,7 +4904,7 @@ def _shared_row(
             section_index=ctx.section_index,
             section_picks=section_picks,
             breakdown=user_report.breakdown,
-            poster_artist=ctx.poster_artist,
+            poster_artist=artist,
             order_work=order_work,
             on_write=lambda counts: emit(ctx, slug, "delivering", counts),
             on_label_stored=on_first_row,

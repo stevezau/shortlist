@@ -22,7 +22,7 @@ from shortlist.engine.candidates import (
     genre_coherence,
     web_recommendations,
 )
-from shortlist.engine.clients.search import SearchResult, TitleCandidate
+from shortlist.engine.clients.search import SearchAnswerUnreadable, SearchResult, TitleCandidate
 from shortlist.engine.curator import NullCurator
 from shortlist.engine.curator.anthropic import AnthropicCurator
 from shortlist.engine.curator.base import parse_web_titles, try_parse_web_titles
@@ -687,7 +687,7 @@ class TestWebSearchWithoutAnLlm:
         class _GarbageBody(FakeExtractingSearch):
             def search_detailed(self, query, *, num_results=8):
                 self.queries.append(query)
-                raise ValueError("Expecting value: line 1 column 1 (char 0)")
+                raise SearchAnswerUnreadable("Exa returned a non-JSON body")
 
         cache = DictCache()
         stats = GatherStats()
@@ -774,7 +774,7 @@ class TestWebSearchWithoutAnLlm:
                 if "Dune" in query:
                     raise TimeoutError("Exa took too long")
                 if "Arrival" in query:
-                    raise ValueError("Expecting value: line 1 column 1 (char 0)")
+                    raise SearchAnswerUnreadable("Exa returned a non-JSON body")
                 return super().search_detailed(query, num_results=num_results)
 
         stats = GatherStats()
@@ -823,7 +823,7 @@ class TestWebSearchWithoutAnLlm:
     def test_an_exa_unusable_answer_is_cached_only_briefly_and_still_reported_as_failed(self):
         class _GarbageBody(FakeExtractingSearch):
             def search_detailed(self, query, *, num_results=8):
-                raise ValueError("Expecting value: line 1 column 1 (char 0)")
+                raise SearchAnswerUnreadable("Exa returned a non-JSON body")
 
         cache = DictCache()
         profile = web_profile()

@@ -110,7 +110,7 @@ export function RowPlexCard({
               No image uploaded yet
             </div>
           ) : (
-            <PosterWords title={posterTitle || shown} subtitle={posterSubtitle} posterStyle={input.poster.style} />
+            <PosterWords title={posterTitle || shown} subtitle={posterSubtitle} />
           )}
         </div>
       )}

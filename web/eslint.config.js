@@ -4,8 +4,8 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
-// `--destructive` is a fill colour; as text it is under 4.5:1 (see index.css).
-const RESTRICTED_SYNTAX = [
+const restrictedSyntax = [
+  // `--destructive` is a fill colour; as text it is under 4.5:1 (see index.css).
   {
     selector: "Literal[value=/text-destructive(?!-)/]",
     message: "text-destructive is the fill colour. Use text-destructive-text for words.",
@@ -20,9 +20,9 @@ const RESTRICTED_SYNTAX = [
   },
 ];
 
-// A key typed at its call site can drift from the one that invalidates it. Spreads of a `queryKeys` entry pass.
-const HAND_WRITTEN_QUERY_KEY = {
-  selector: "Property[key.name='queryKey'] > ArrayExpression > Literal:first-child",
+// A key typed twice drifts, and the invalidation that meant to match it stops matching.
+const literalQueryKey = {
+  selector: "Property[key.name='queryKey'] > ArrayExpression[elements.0.type='Literal']",
   message: "Add the key to queryKeys in lib/queries.ts and use it from there.",
 };
 
@@ -46,7 +46,8 @@ export default tseslint.config(
         { allowConstantExport: true },
       ],
       "@typescript-eslint/no-explicit-any": "error",
-      "no-restricted-syntax": ["error", ...RESTRICTED_SYNTAX, HAND_WRITTEN_QUERY_KEY],
+      // `--destructive` is a fill colour; as text it is under 4.5:1 (see index.css).
+      "no-restricted-syntax": ["error", ...restrictedSyntax, literalQueryKey],
       // Honor the `_`-prefix convention for intentionally-unused bindings — e.g. a mock's typed
       // parameter that exists only to satisfy a call signature, or a deliberately-ignored catch var.
       "@typescript-eslint/no-unused-vars": [
@@ -64,10 +65,10 @@ export default tseslint.config(
     },
   },
   {
-    // Where the keys are written, and the tests that read a cache by its literal key.
-    files: ["src/lib/queries.ts", "src/test/**"],
+    // Tests spell a key out to check which one was used.
+    files: ["src/test/**/*.{ts,tsx}"],
     rules: {
-      "no-restricted-syntax": ["error", ...RESTRICTED_SYNTAX],
+      "no-restricted-syntax": ["error", ...restrictedSyntax],
     },
   },
   {

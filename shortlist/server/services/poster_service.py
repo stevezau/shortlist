@@ -20,6 +20,7 @@ import base64
 import colorsys
 import hashlib
 import io
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -123,9 +124,19 @@ class PosterStudio:
     def __init__(self, sessions: sessionmaker[Session], ai: PosterArtist | None):
         self._sessions = sessions
         self._ai = ai
+        self._drawing: dict[str, threading.Lock] = {}
+        self._drawing_guard = threading.Lock()
 
     def render(self, *, title: str, subtitle: str, style: str, engine: str) -> bytes | None:
         seed = poster_seed(engine if engine == "ai" else "text", title, subtitle, style)
+        with self._drawing_guard:
+            drawing = self._drawing.setdefault(seed, threading.Lock())
+        # People are drawn for side by side, and a title naming nobody is the same image for all of them: one
+        # draws it and the rest take it from the cache, rather than each paying for their own.
+        with drawing:
+            return self._render(seed, title, subtitle, style, engine)
+
+    def _render(self, seed: str, title: str, subtitle: str, style: str, engine: str) -> bytes | None:
         with self._sessions() as session:
             cached = load_generated(session, seed)
             if cached is not None:

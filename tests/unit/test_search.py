@@ -93,6 +93,17 @@ class TestExaClient:
             ExaClient("bad").ping()
 
     @respx.mock
+    @pytest.mark.parametrize(
+        "reply",
+        [httpx.Response(200, text="<html>busy</html>"), httpx.Response(200, json=[{"title": "x"}])],
+        ids=["not-json", "a-list"],
+    )
+    def test_a_200_that_is_not_a_json_object_is_an_unreadable_answer(self, reply):
+        respx.post(EXA_SEARCH_URL).mock(return_value=reply)
+        with pytest.raises(search_mod.SearchAnswerUnreadable):
+            ExaClient("k").search("q")
+
+    @respx.mock
     def test_search_raises_on_http_error(self):
         respx.post(EXA_SEARCH_URL).mock(return_value=httpx.Response(401, json={"error": "bad key"}))
         with pytest.raises(httpx.HTTPStatusError):

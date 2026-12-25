@@ -11,7 +11,7 @@ import respx
 from shortlist.engine.breaker import TRIP_AFTER
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.tautulli import TautulliClient
-from shortlist.engine.clients.tmdb import TmdbClient
+from shortlist.engine.clients.tmdb import TmdbClient, TmdbError, release_year
 from shortlist.engine.clients.trakt import TraktClient, TraktError
 from shortlist.engine.models import MediaType
 from tests.unit.clients_support import FIXTURES
@@ -448,6 +448,48 @@ class TestTmdbClient:
     def test_list_item_is_none_for_a_title_tmdb_no_longer_has(self):
         respx.get("https://api.themoviedb.org/3/movie/999999").mock(return_value=httpx.Response(404))
         assert TmdbClient("k").list_item(999999, MediaType.MOVIE) is None
+
+    @respx.mock
+    def test_ping_says_the_key_works(self):
+        respx.get("https://api.themoviedb.org/3/configuration").mock(
+            return_value=httpx.Response(200, json={"images": {}})
+        )
+        assert TmdbClient("k").ping() == "TMDB key works"
+
+    @respx.mock
+    def test_a_refused_key_is_named_as_the_key(self):
+        respx.get("https://api.themoviedb.org/3/configuration").mock(return_value=httpx.Response(401))
+        with pytest.raises(TmdbError, match=r"^TMDB rejected the API key$"):
+            TmdbClient("secret-key").ping()
+
+    @respx.mock
+    def test_ping_fails_when_the_address_has_no_configuration(self):
+        respx.get("https://api.themoviedb.org/3/configuration").mock(return_value=httpx.Response(404))
+        with pytest.raises(TmdbError, match="returned nothing"):
+            TmdbClient("k").ping()
+
+    @respx.mock
+    def test_matching_tags_makes_no_count_reads(self):
+        respx.get("https://api.themoviedb.org/3/search/keyword").mock(
+            return_value=httpx.Response(200, json={"results": [{"id": 4543, "name": "thanksgiving"}]})
+        )
+        counts = respx.get("https://api.themoviedb.org/3/discover/movie")
+
+        assert TmdbClient("k").match_keywords("thanksgiving") == [{"id": 4543, "name": "thanksgiving"}]
+        assert not counts.called
+
+    @pytest.mark.parametrize(
+        "item,year",
+        [
+            ({"release_date": "2021-10-22"}, 2021),
+            ({"release_date": "", "first_air_date": "2011-04-17"}, 2011),
+            ({"release_date": "soon"}, None),
+            ({"release_date": "202"}, None),
+            ({}, None),
+        ],
+    )
+    def test_release_year(self, item, year):
+        assert release_year(item) == year
 
     @respx.mock
     def test_search_keywords_counts_each_tags_films_from_discover(self):

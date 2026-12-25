@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent } from "react";
 
 import { scrollBehavior } from "@/lib/scroll-behavior";
 import { selectedClass } from "@/lib/selected";
+import { atPageBottom } from "@/lib/use-scroll-spy";
 import { scrollStrip, useScrollStrip } from "@/lib/use-scroll-strip";
 import { cn } from "@/lib/utils";
 
@@ -51,11 +52,8 @@ export function RowSectionNavigation({ sections }: { sections: RowSection[] }) {
     targets.forEach((target) => observer.observe(target));
     // The last section is short, so at the very bottom of the page its top may never reach the band.
     const atBottom = () => {
-      const page = document.documentElement;
-      if (page.scrollHeight > window.innerHeight && window.scrollY + window.innerHeight >= page.scrollHeight - 2) {
-        const last = order.at(-1);
-        if (last) setActive(last);
-      }
+      const last = order.at(-1);
+      if (last && atPageBottom()) setActive(last);
     };
     window.addEventListener("scroll", atBottom, { passive: true });
     const band = inBand.current;
