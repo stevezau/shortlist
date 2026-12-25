@@ -38,7 +38,7 @@ The twelve templates:
 - _Popular on this server_: what many people here watch.
 - _Movie night_: ten films per person, refreshed weekly.
 - _More TV to watch_: series they have never opened.
-- _Describe a row_: an [AI row]({{ '/guides/ai' | relative_url }}#an-ai-row), which needs an AI provider. Its button says **Continue** and takes you to the editor to write the list first.
+- _Describe a row_: an [AI row](ai.md#an-ai-row), which needs an AI provider. Its button says **Continue** and takes you to the editor to write the list first.
 
 <figure class="shot">
   <img src="{{ '/images/templates.webp' | relative_url }}" width="1440" height="1400" loading="lazy"
@@ -60,7 +60,7 @@ their settings.
 
 ## Editing a row
 
-The editor opens with **One row each, or one for everyone?**: **Per person** gives each person their
+The editor opens with **Row scope**: **Per person** gives each person their
 own picks; **Shared** gives everyone in the audience the same server-popular titles. The row types
 offered follow that choice, and Seasonal is available in both.
 
@@ -131,7 +131,7 @@ The dialog also says what happens on Plex once you save:
   away, still holding the titles from its last season.
 - **Every other switch** doesn't touch Plex until you save and the row next runs.
 - **A switched-off row** isn't on Plex, so no switch changes anything there. Its settings apply when
-  you turn it back on. If **Pause all users** is on (Settings → System → Run speed), anything that
+  you turn it back on. If **Pause all people** is on (Settings → System → Run speed), anything that
   waits on a run waits until you resume, and the dialog says so.
 
 Saving a switch to a per-person kind is refused if another per-person row already uses the same name
@@ -146,7 +146,7 @@ the row is built:
   "✨ Movies Picked for You" in your Movies library and "✨ TV Shows Picked for You" in your TV
   library. It is the default row name, so a server with several libraries gets distinct titles.
 - `{user}`: the person's name. `{user}'s picks` becomes "Sarah's picks". That is their
-  **nickname** if you've set one (Users → open someone → "What to call them"), otherwise the name
+  **nickname** if you've set one (Users → open someone → "Nickname (optional)"), otherwise the name
   Tautulli has for them, otherwise their Plex username. Changing a nickname renames their existing
   rows on Plex and leaves their privacy unaffected.
 - `{top_seed}`: the title that most drove their recommendations. `Because you watched {top_seed}`
@@ -154,6 +154,8 @@ the row is built:
 - `{season}` and `{season_emoji}`: on a [seasonal row](rows/seasonal.md) only, the season it's in and
   its emoji. `{season_emoji} {season} picks` becomes "🎃 Halloween picks" in October and "🎄 Christmas
   picks" in December. Shortlist refuses the save if a row that follows no season uses them.
+- `{theme}` and `{theme_emoji}`: on an [AI row](ai.md#an-ai-row) only, the current theme's name and
+  emoji. Shortlist refuses the save if any other row uses them.
 
 Two rows can share a name only if they never build in the same library. A movies-only row and a TV-only
 row can both be called "Picked for You". Plex would hold two rows with one name in one library as a
@@ -170,8 +172,7 @@ film, the TV row after a show. A library borrows the other's name only when the 
 its type. With two libraries of one type, such as TV Shows and Anime, each is named after a watch it
 holds. See [A row in more than one library](rows/what-goes-in.md#a-row-in-more-than-one-library).
 
-If a `{top_seed}` row is built for someone with too little history to have a favourite, it falls back
-to a default ("✨ Picked for You"). You can also have the row not appear for them; see
+For what a `{top_seed}` row does for someone with too little watch history, see
 [People without enough watch history](rows/what-goes-in.md#people-without-enough-watch-history). You
 can rename any row at any time in the row editor. The collection on Plex is renamed in place, so it keeps its shelf position and privacy.
 
@@ -182,11 +183,11 @@ watched → Which watch it's based on → Based on**. See
 [Because you watched rows](rows/what-goes-in.md#because-you-watched-rows) for the options and what
 each means for the name.
 
-**Settings → Defaults → Refresh & variety → How many recent watches to match** sets how many recent
+**Settings → Defaults → Refresh & variety → Recent watches to match** sets how many recent
 watches every discovery source searches from. A row can override it in its own kind settings (for
 Picked for You, under **How picks are chosen**; for Watch it again, under **When their finished titles
-run out**). The global setting stops at 5, and a row can go down to 1. **Watches the AI web search
-looks up** takes a slice off the front of that list and caps the AI web-search source alone. **How
-much of their history it searches from** adds long-time favourites and older watches to the recent
+run out**). The global setting stops at 5, and a row can go down to 1. **Recent watches for AI web
+search** takes a slice off the front of that list and caps the AI web-search source alone. **History
+for AI web search** adds long-time favourites and older watches to the recent
 ones (Recent only, A little older, Balanced, Deep or Custom). It defaults to Recent only, and a row,
 or one person on a row, can set their own.

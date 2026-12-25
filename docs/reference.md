@@ -70,7 +70,13 @@ chosen, and how rows are kept private. → **[How Shortlist decides things](refe
   // permalink back to its own id, following one of those would replace the URL with itself, on a
   // page that had just loaded at that same URL.
   (function () {
-    var stub = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+    var id;
+    try {
+      id = decodeURIComponent(location.hash.slice(1));
+    } catch (e) {
+      return; // a stray "%" matches no anchor
+    }
+    var stub = document.getElementById(id);
     if (!stub || stub.tagName !== "SPAN") return;
     var link = stub.nextElementSibling;
     if (link && link.tagName === "A" && link.href) location.replace(link.href);

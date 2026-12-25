@@ -7,8 +7,9 @@
 
     <nav class="nav__links" aria-label="Main">
       {%- for item in site.nav -%}
+        {%- include nav-section.html item=item -%}
         <a class="nav__link" href="{{ item.url | relative_url }}"
-           {% if page.url contains item.url %}aria-current="page"{% endif %}>{{ item.title }}</a>
+           {% if in_section %}aria-current="page"{% endif %}>{{ item.title }}</a>
       {%- endfor -%}
     </nav>
 
@@ -54,7 +55,8 @@
   <nav class="mobile-nav" id="mobile-navigation" aria-label="Mobile navigation">
     {%- for item in site.nav -%}
       <a href="{{ item.url | relative_url }}" {% if page.url == item.url %}aria-current="page"{% endif %}>{{ item.title }}</a>
-      {%- if item.children and page.url contains item.url -%}
+      {%- include nav-section.html item=item -%}
+      {%- if item.children and in_section -%}
         <div class="mobile-nav__children">
           {%- for child in item.children -%}
             <a href="{{ child.url | relative_url }}" {% if page.url == child.url %}aria-current="page"{% endif %}>{{ child.title }}</a>

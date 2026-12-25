@@ -11,6 +11,18 @@ Assistant connections use the separately authenticated MCP endpoint. See the
 [MCP assistant reference](assistant.md) for its tool contracts and permissions, and
 [Connect an assistant](../guides/assistant-access.md) for OAuth and local credentials.
 
+## Who can call what
+
+- A few routes [answer without a login](../guides/security.md#login-and-api-access).
+- Most routes take the owner's signed-in browser session or the API token (`Authorization: Bearer <token>`).
+- Some need the owner's browser session and answer 403 to any request with an `Authorization` header: the
+  single sign-on settings, assistant grants and approvals, `/api/assistant/*`, `/api/catalogs/*`, and the
+  request routes that say so under [Requests](#requests).
+- Changing who can sign in (`PUT /api/auth/sso/settings`, `POST /api/auth/sso/connect`) also needs a session
+  signed in with Plex.
+
+Changes made with a browser session need the `x-shortlist-csrf: 1` header.
+
 ## Sign-in and setup
 
 ```
@@ -32,9 +44,9 @@ Sign-in is owner-only.
 
 - Only the browser that started a Plex sign-in can finish it. `POST /api/auth/pin` needs the `x-shortlist-csrf: 1` header and sets a cookie that lasts 10 minutes. `GET /api/auth/pin/{id}` answers 403 without that cookie.
 - Once the instance is claimed, the Plex account must match the linked server's owner (403 otherwise).
-- Before it is claimed, plex.tv is asked directly. An account that owns no Plex server gets 403, so someone with only a share can never sign in.
+- Before a server is linked, with a working `PLEX_TOKEN` set on the container, only that token's account can sign in (403 otherwise).
+- Before a server is linked and without a working token, any account that owns a Plex server can sign in and claim the instance. An account that owns none gets 403. Link your server in step 1.
 - If plex.tv can't be reached or answers with something that isn't a resources list, sign-in fails with 503.
-- Known gap: before the instance is claimed the test is "owns a Plex server", not "owns this one". Someone running their own PMS can claim an instance with environment-seeded credentials and no server linked. Linking your server in step 1 closes it.
 
 The `/api/auth/sso` routes are [single sign-on](../guides/single-sign-on.md). `settings` and `connect` need the owner's browser sign-in and refuse the API token. Saving and connecting also refuse a sign-in made through single sign-on. The client secret is never returned, only `has_secret`.
 
@@ -145,7 +157,10 @@ A top-level field the row body does not declare is refused with 422. Fields insi
 Selection:
 
 - `request_tag`, `candidate_sources`, `library_keys`.
-- `max_seeds`: how many watched titles the row is built from (1-100; null inherits the engine default of 30).
+- `size` (5-40, default 15): how many titles the row holds in each library.
+- `audience_user_ids`: the people (`id` from `GET /api/users`) a row with `audience: "subset"` is for.
+- `min_watchers` (int, 2 or more, default 2): on a shared row, how many different people in its audience must have watched a title before that watch can shape the row.
+- `max_seeds`: how many watched titles the row is built from (1-100; null inherits `recommendations.max_seeds`).
 - `max_runtime`: longest title in minutes (1-600; a film's runtime, a show's episode runtime).
 - `min_year` and `max_year`: release-year range (1870-2100, either end optional). `min_year` later than `max_year` is refused with 422, and a PATCH is checked against the stored other end too. A show's year is its first-air year.
 - `min_rating`: lowest TMDB rating (0-10; 0 is no limit).
@@ -154,7 +169,7 @@ Selection:
 - `recency`: how much a title's release date counts when ranking it for this row (-1.0 to 1.0: negative leans older, 0 ignores age, positive leans newer; null inherits `recommendations.recency`).
 - `cold_start`: what the row does for someone below `recommendations.min_history` (`popular` or `skip`; null inherits `recommendations.cold_start`).
 - `fallback_name`: what to call this row for someone whose name can't be filled in, such as a `{top_seed}` row for a person with nothing watched. `""` (the default) means the row is not built for them. A value containing `{top_seed}` is refused.
-- `seed_window`: how many recent watches a one-title row cycles between, one per run (1-20, default 1 = always their most recent; no global to inherit).
+- `seed_window`: how many recent watches a one-title row cycles between, one per day (1-20, default 1 = always their most recent; no global to inherit).
 - `sorted_by`: who sorts the delivered row (default `shortlist`). `plex` makes it a Plex smart collection that Plex sorts, and needs `pick_order` of `rating`, `newest` or `shuffle`; any other pairing is a 422. Requests and watchlist rows take only `shortlist`; `plex` is a 422 for them.
 - `pick_order`: how the delivered collection is ordered (default `best`). Values are `best`, `rating`, `newest`, `shuffle`, `new_first` (titles that arrived this run lead) and `rotate` (the front advances by one title a day).
 
@@ -173,11 +188,15 @@ Read-only in responses:
 
 Placement and artwork:
 
+- `placement` and `placement_friends` (default `both`): where the owner's own collection and everyone else's show: `both`, `home`, `library` or `off` (see [Placement](settings.md#placement)).
+- `sort_order` (int, default 0): the row's place in your Rows order, lowest first. Ties go to the older row.
 - `hub_anchor`: per-row shelf-placement override.
-- `poster`: custom row artwork `{mode: ""|upload|generate, title, subtitle, style}`.
+- `poster`: custom row artwork `{mode: ""|upload|text|ai, title, subtitle, style}`. `generate` is accepted as an older name for `ai`.
 
 Behaviour:
 
+- `defer_rename` (bool, default false; used on PATCH): saves a new `name_template` without renaming the row's collections on Plex. Call `POST /api/collections/{id}/rename` to rename them.
+- `requests_early_refresh` (bool, default true; "Your requests" rows only): rebuilds the row soon after one of its requests arrives on Plex.
 - `rewatch` (bool, default false) makes a rewatch row: already-finished titles come first and unwatched ones only fill what is left. Finished titles come from the person's own history in that library (favourites by their Plex rating, then titles close to tonight's taste, then longest unseen). The candidate pool supplies only the unseen top-up.
 - `rewatch_cooldown_days` (int 0-365, default 30) leaves out anything finished within that many days, on a rewatch row only. 0 disables it.
 - `unstarted_only` (bool, default false; accepted on any row that can hold shows) drops every series the person has started, however little. It only matters on a row whose `watched_pct` is above 0, which still admits a series someone is three episodes into. At `watched_pct` 0 the row already excludes started series (see [What "already watched" means for a show](concepts.md#what-already-watched-means-for-a-show)). The finished bar is fixed at 0.8.
@@ -312,8 +331,8 @@ POST /api/collections/{id}/up-next/regenerate {user_id}
 
 `POST /api/system/jobs {kind, payload?, background?}` returns the job after an inline drain, or as soon as it is queued when `background` is set. The Activity → Jobs tab sets it and polls, to avoid a proxy timeout on a slow job.
 
-- Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `maintenance.prune` (retention trim of old runs, picks, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown).
-- The rest are queued by the mutation that knows their target and are rejected here with 422: `user.cleanup` (someone turned off), `user.hide` and `user.restore` (paused or un-paused), `row.reconcile` (a row deleted, switched off, narrowed to fewer libraries, or with someone dropped from its audience).
+- Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme when one is due; changes nothing on Plex).
+- Every other kind is queued by Shortlist itself and is refused here with 422. `GET /api/system/jobs/catalog` lists every kind and says which are `manual`.
 - Queued work waits for any run in progress, is retried with backoff, survives a restart, and raises a notification if it gives up.
 
 ## Runs
@@ -330,7 +349,15 @@ POST   /api/runs/{id}/cancel
 DELETE /api/runs
 ```
 
-- `GET /api/runs` is newest first, and `before_id` pages backwards. Every run carries `privacy`: `{can_see_others, unreadable_filters, filters_not_enforced}`, the accounts that run found able to see other people's rows, whose filter Plex cannot read, or whose filter Plex is not applying. `privacy` is null when the run did not measure it, and always for a dry run. Each of the last two lists is null when that check did not run and `[]` when it found nothing. A finding never changes `status`.
+- `GET /api/runs` is newest first, and `before_id` pages backwards. Every run carries `privacy`: `{can_see_others, unreadable_filters, filters_not_enforced, unchecked, write_failed, left_alone}`, each a list of account names:
+  - `can_see_others`: can see other people's rows, and Plex refuses hide rules for the account.
+  - `unreadable_filters`: Plex cannot read the account's share filter.
+  - `filters_not_enforced`: Plex is not applying the filter Shortlist wrote.
+  - `unchecked`: has a Restriction Profile the run could not check.
+  - `write_failed`: the share-filter write failed.
+  - `left_alone`: you chose not to manage this account's sharing, so it sees every row.
+
+  `privacy` is null when the run did not measure it, and always for a dry run. Every list except `can_see_others` is null when the run did not record it and `[]` when it found nothing. A finding never changes `status`.
 - `GET /api/runs/{id}`: each user carries `status`, `error`, `reason` (why a `skipped` user built nothing), `has_trace`, and `cost`.
 - `cost` is that person's timing and token spend for this run, `null` on a run recorded before this was measured (render it as "not recorded"). When present it is `{setup_ms, rows: {row_slug: {duration_ms, blocked_ms}}, pools: [{label, tokens, exa_searches, duration_ms, rows}]}`.
   - `setup_ms` and `pools` are the person's shared spend (history fetch and candidate gather), repeated on every row.
@@ -504,7 +531,7 @@ Other report endpoints:
 
 ## Health, tokens and onboarding
 
-- `GET /api/system/health` -> `{status}`. The only unauthenticated endpoint: liveness only, for Docker's HEALTHCHECK. The version is on the owner-only `/system/version`.
+- `GET /api/system/health` -> `{status}`. The only route under `/api/system` that [answers without a login](../guides/security.md#login-and-api-access). It reports liveness only, for Docker's HEALTHCHECK. The version is on the owner-only `/system/version`.
 - `GET /api/system/api-token` -> `{enabled, created_at, token}`. Owner only, and the token is revealable. `POST` -> `{token, created_at}` generates or replaces it. `DELETE` revokes it.
 - `POST /api/system/uninstall {confirm, dry_run?}` -> `{filters_restored, filters_skipped[], filters_unreachable[], filters_failed[], collections_deleted[], collections_detail[{library, person, title}], rows_disabled, dry_run, message}`.
   - It switches every row off and clears its schedules, deletes every Shortlist collection, then restores each account's share filters from its pre-Shortlist snapshot, in that order, so the excludes hiding a row are never removed while the row still exists.
@@ -553,7 +580,7 @@ GET  /api/support/errors -> {lines[], total_matched, log_file, text}
 GET  /api/support/runs -> {runs[{id, status, trigger, dry_run, started_at, finished_at, stats, people, failed[{user, error}]}], text}
 GET  /api/support/bundle.txt
 GET  /api/support/report.zip
-GET  /api/support/suggestions -> {users[], titles[], libraries[]}
+GET  /api/support/suggestions -> {people[{slug, display_name, enabled}], titles[]}
 ```
 
 - `health`: Plex, libraries, tokens, TMDB, AI provider, database, clocks, last run. Each is probed independently, so one failure shows as a result.

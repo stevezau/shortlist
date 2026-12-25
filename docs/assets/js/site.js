@@ -42,14 +42,17 @@
       "description-and-sort-order": "/guides/rows/placement/#description-and-sort-order",
       "seasonal-rows": "/guides/rows/seasonal/",
       "your-requests-rows": "/guides/requests/#your-requests-rows",
-      "requests-on-a-row": "/guides/requests/#requests-on-a-row",
+      "requests-on-a-row": "/guides/requests/#different-settings-per-row",
       "development-preview-editor-navigation": "/guides/rows/#editing-a-row",
+    },
+    "/guides/requests/": {
+      "requests-on-a-row": "/guides/requests/#different-settings-per-row",
     },
     "/guides/interface/": {
       "keeping-the-list-current": "/guides/people-and-sharing/#keeping-the-list-current",
       "turning-people-on-and-off": "/guides/people-and-sharing/#turning-people-on-and-off",
       "per-person-settings": "/guides/people-and-sharing/#per-person-settings",
-      "sharing-and-your-watching-account": "/guides/people-and-sharing/#sharing-and-your-watching-account",
+      "sharing-and-your-watching-account": "/guides/people-and-sharing/#privacy-and-your-watching-account",
       "leaving-someones-plex-sharing-alone": "/guides/people-and-sharing/#leaving-someones-plex-sharing-alone",
       "when-someone-leaves-your-server": "/guides/people-and-sharing/#when-someone-leaves-your-server",
       "accounts-plex-restricts": "/guides/people-and-sharing/#accounts-plex-restricts",
@@ -62,7 +65,12 @@
   };
   var movedHere = MOVED[window.location.pathname.replace(/index\.html$/, "")];
   if (movedHere && window.location.hash.length > 1) {
-    var oldId = decodeURIComponent(window.location.hash.slice(1));
+    var oldId = "";
+    try {
+      oldId = decodeURIComponent(window.location.hash.slice(1));
+    } catch (e) {
+      /* a stray "%" matches no moved anchor, and must not stop the rest of this file */
+    }
     if (movedHere[oldId] && !document.getElementById(oldId)) {
       window.location.replace(movedHere[oldId]);
     }

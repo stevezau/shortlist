@@ -12,7 +12,6 @@ Security problems go through [SECURITY.md](SECURITY.md), never a public issue.
 ```bash
 # Backend (the lock first, so you get the versions the image ships)
 pip install -r requirements.lock && pip install -e ".[dev]"
-pytest                            # unit + integration, parallel (no network, ever)
 pytest tests/unit/test_foo.py     # while editing: just the file you're working on
 pytest -m e2e                     # Playwright against an in-process app + fake Plex
 ruff check . --fix && ruff format .
@@ -26,7 +25,8 @@ pnpm -C web test && pnpm -C web build
 bash scripts/devrun.sh
 ```
 
-Run the whole suite once when you are done. While editing, run only the file you changed. If you change
+Run the test files that cover your change (no test touches the network); the pull request's CI runs the full suite.
+If you change
 `pyproject.toml` dependencies, regenerate `requirements.lock` (the command is in `AGENTS.md`).
 
 ## Rules
@@ -53,5 +53,6 @@ A pull request from a fork that needs a reviewer fails `ai-review (dev)`, becaus
 ## Reporting bugs
 
 Use the issue templates, or the **Have an issue?** page in the app, which opens a pre-filled bug
-report with a secrets-free diagnostic. For anything privacy-related (a user saw a row that wasn't
-theirs), please mark it clearly. Privacy bugs are handled first.
+report with a secrets-free diagnostic. Both open a public issue, so don't use them for a privacy leak (someone saw
+a row that wasn't theirs). Report it privately, as [SECURITY.md](SECURITY.md) describes. Privacy bugs are handled
+first.

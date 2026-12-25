@@ -57,7 +57,6 @@
   --bg-soft: #0d0d10;
   --surface: #121216;
   --surface-2: #191920;
-  --surface-3: #22222b;
   --border: rgba(255, 255, 255, 0.09);
   --border-strong: rgba(255, 255, 255, 0.16);
   --text: #f4f4f5;
@@ -90,7 +89,6 @@
   --bg-soft: #f6f6f4;
   --surface: #ffffff;
   --surface-2: #f7f7f5;
-  --surface-3: #eeeeeb;
   --border: rgba(24, 24, 27, 0.11);
   --border-strong: rgba(24, 24, 27, 0.22);
   --text: #18181b;
@@ -885,7 +883,7 @@ hr {
   display: grid;
   place-items: center;
   border-radius: 999px;
-  background: var(--accent-soft, rgba(229, 160, 13, 0.14));
+  background: var(--accent-quiet);
   color: var(--accent-text);
   font-size: 0.85rem;
   font-weight: 700;
@@ -1306,7 +1304,7 @@ hr {
 }
 
 /* The spine: the order is the whole point, so the steps are drawn as one run
-   rather than four separate cards. It stops at the last badge. */
+   rather than separate cards. It stops at the last badge. */
 .flow__step:not(:last-child)::before {
   content: "";
   position: absolute;
@@ -1394,7 +1392,7 @@ hr {
 }
 
 /* Wide enough for the state to sit beside its step instead of under it. The
-   breakpoint is the content's, not the viewport's: `.prose` is capped at 68ch,
+   breakpoint is the content's, not the viewport's: `.prose` is capped at `--measure`,
    so this fires on a desktop docs page and never on a phone. */
 @media (min-width: 900px) {
   .flow__step {
@@ -1408,7 +1406,7 @@ hr {
     margin-top: 0.3rem;
     /* A width, not a max-width: each step is its own grid, so an auto column
        sizes to that row's own text and the chips come out ragged down the
-       left. Fixing the width lines all four up into one rail. Wide enough for the longest chip
+       left. Fixing the width lines them up into one rail. Wide enough for the longest chip
        ("On the intended viewer's Home") on one line: a pill that wraps reads as broken. */
     width: 15rem;
     white-space: nowrap;
@@ -1904,10 +1902,6 @@ hr {
   }
   .sidebar {
     display: none;
-    position: static;
-    max-height: none;
-    padding-block: 1rem 0;
-    border-bottom: 1px solid var(--border);
   }
 }
 
@@ -2841,10 +2835,6 @@ hr {
 }
 
 /* ---------------------------------------------------------------- utils -- */
-
-.center {
-  text-align: center;
-}
 
 .mt-lg {
   margin-top: clamp(1.75rem, 1rem + 2.5vw, 2.75rem);

@@ -10,6 +10,9 @@ heading: Troubleshooting and backups
 below it names the cause: which library refused someone's token, which setting applied, why a row is
 short, whether Plex matches what Shortlist delivered. It changes nothing.
 
+If someone can see a row or watch history that isn't theirs, don't open a public issue.
+[Report it privately](https://github.com/stevezau/shortlist/security/policy).
+
 - The checks are off until you switch them on, and they switch themselves off after 24 hours. They
   read share filters and per-person tokens, so they stay closed when you aren't debugging. Filing a
   bug doesn't need them on. Attaching the diagnostics does.
@@ -33,7 +36,7 @@ carries the nickname:
 delivery:deliver - jsmith: delivered 'Picked for Dad' to 'Movies' (20 items, label shortlist_jsmith)
 ```
 
-**Logs → Download** is the same log files with the same filtering. Logs are free text, so skim the
+**Activity → Log → Download .zip** is the same log files with the same filtering. Logs are free text, so skim the
 report before posting it anywhere public.
 
 To get a report from someone else, send them to `/issue`: switch the checks on, type the title,
@@ -126,9 +129,8 @@ it exists. Run it once. See [Row placement](rows/placement.md#row-placement-reco
 
 Something else on your server is reordering that shelf. It is one server-wide list, and any tool that
 manages it (Kometa, Agregarr, Plex-Meta-Manager) moves Shortlist's rows along with everything else.
-Shortlist re-applies your chosen position at the end of every run, on every privacy sync, and whenever you
-press **Check and fix rows on Plex**. If the other tool runs more often than that, or right after, it
-wins and the rows move back.
+Shortlist puts its rows back only [after a run and once a night](rows/placement.md#row-placement-recommended-shelf).
+If the other tool runs more often than that, or right after, it wins and the rows move back.
 
 When the same row has to be put back three or more times in a day, a **"Something else is reordering your
 shelf"** alert appears in the bell. There are two ways out. Pick by which tool you want in charge:
@@ -156,8 +158,8 @@ cause. The three causes, most common first:
 3. Timing. The watched set is read per run, so a title marked watched after the last run stays eligible
    until the next one. **Activity → Jobs → Sync watch history** re-reads everyone's set immediately and
    writes nothing to Plex. Any run after that drops the title. A row also re-picks its titles only on a
-   rebuild night (every 8 days by default), so a change can take until then to show. The **"When does
-   each row next rebuild?"** check gives the date.
+   rebuild night (every 8 days by default), so a change can take until then to show. The **Next refresh of
+   each row** check gives the date.
 
 A show you have only started already counts as watched for a row left at 0%, so two episodes in is enough
 to keep it out. See
@@ -179,7 +181,7 @@ collections are never touched.
 
 ### Did anything drift out of sync?
 
-Settings → System → **What Shortlist has on your Plex** lists every shortlist-labeled collection read from
+Settings → System → **Plex audit** lists every shortlist-labeled collection read from
 Plex and flags any whose person or row no longer exists in Shortlist.
 
 ## Backups

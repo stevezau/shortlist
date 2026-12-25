@@ -2,8 +2,12 @@
 title: "Single sign-on with Authentik, Authelia or another OIDC provider"
 description: "Sign in to Shortlist through Authentik, Authelia, Keycloak or any OpenID Connect provider: what to create at the provider, how to connect your account, and how to fix a failed sign-in."
 heading: Single sign-on
-updated: 2026-12-23
+updated: 2026-12-25
+unreleased: true
 ---
+
+Single sign-on is not in a stable release yet. It is in the `:dev` image. See
+[release channels](../getting-started.md#release-channels).
 
 Single sign-on adds a second button to Shortlist's login page, so you can sign in through the login service you
 already run. It works with any OpenID Connect (OIDC) provider, such as Authentik, Authelia, Keycloak or Pocket ID.

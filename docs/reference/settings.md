@@ -2,7 +2,7 @@
 title: "Reference: settings"
 description: Every Shortlist settings key with its default, grouped by area, per-row request overrides, and what changes on Plex the moment you save one.
 heading: Settings reference
-updated: 2026-10-10
+updated: 2026-12-25
 ---
 
 ## Finding and saving settings
@@ -15,10 +15,10 @@ Settings has four tabs, each with its own address:
 - **Requests** (`/settings/requests`): request sources, limits, and the "don't request these
   automatically" hold filter.
 - **System** (`/settings/system`): retention, console log detail, run concurrency, the Plex request
-  timeout, **Pause all users**, the Plex cleanup audit, API access and the Danger zone (the full
-  uninstall).
+  timeout, **Pause all people**, the **Plex audit**, [Single sign-on](../guides/single-sign-on.md), API access,
+  [AI assistants](../guides/assistant-access.md) and the Danger zone (the full uninstall).
 
-The search box finds a setting by name and jumps to it. **Disabled users see nothing** is on the Privacy
+The search box finds a setting by name and jumps to it. **Disabled people see no rows at all** is on the Privacy
 page, and the search box points you there. Links such as `/settings#defaults` or
 `/settings#api-access` open the tab that holds that section.
 
@@ -60,7 +60,8 @@ for what AI does and what it costs.
 | --- | --- | --- |
 | <span id="key-curator-provider"></span>`curator.provider` | `none` | `anthropic`, `openai`, `openai_compatible` (any local or self-hosted OpenAI-API server), `google` or `none`. |
 | <span id="key-curator-api-key"></span><span id="key-curator-model"></span>`curator.api_key` / `curator.model` | none | Your own key, with a default model per provider. Optional for `openai_compatible`: a server on your own network needs none, a hosted gateway on the same API (ollama.com, OpenRouter) does. |
-| <span id="key-curator-openai-base-url"></span>`curator.openai_base_url` | none | The URL of your local or self-hosted server (Ollama, llama.cpp, LM Studio, vLLM, LocalAI, OpenRouter). A bare host gains `/v1` automatically. |
+| <span id="key-curator-openai-base-url"></span>`curator.openai_base_url` | none | The URL of your local or self-hosted server (Ollama, llama.cpp, LM Studio, vLLM, LocalAI, OpenRouter). A bare host gains `/v1` automatically. While empty, Shortlist uses `curator.ollama_url`. |
+| <span id="key-curator-ollama-url"></span>`curator.ollama_url` | `http://localhost:11434` | Older name for `curator.openai_base_url`, read only while that one is empty, so an OpenAI-compatible provider with no URL set calls this address. |
 | <span id="key-llm-web-search-provider"></span>`llm_web.search_provider` | `native` | Which backend the `llm_web` source searches with, one of `native` (the provider's own web-search tool, Claude, GPT or Gemini only), `exa` (the hosted Exa search API), `searxng` (your own SearXNG, with no account, key or per-search bill) or `keenable` (the hosted Keenable search API, which works without a key; see `keenable.apikey`). Any external backend works with every provider, including a local model that can't search on its own. A named backend never falls back to another. |
 | <span id="key-llm-web-instructions"></span>`llm_web.instructions` | `""` | Server-wide instructions for AI web search, up to 2000 characters. Empty means Shortlist's built-in guidance. A row can use it, add to it or replace it (see [AI instructions](../guides/rows/what-goes-in.md#ai-instructions)). `{count}`, `{year}` and `{last_year}` fill in; any other brace is sent as typed. Changing it rebuilds every row that uses it on its next run. |
 | <span id="key-exa-apikey"></span>`exa.apikey` | none | Exa web-search API key. Powers the `llm_web` source for any provider (`searxng.url` and `keenable.apikey` are the alternatives; you need only one backend). Encrypted. |
@@ -74,8 +75,8 @@ For Ollama, set `OLLAMA_CONTEXT_LENGTH=16384` or higher. See
 [Ollama: raise the context window](../guides/ai.md#ollama-raise-the-context-window).
 
 Web search cost follows the number of distinct recent watches across your people,
-because a title many people watched is searched once for everyone. The Web search card in Settings shows
-"Last run: N web searches".
+because a title many people watched is searched once for everyone. With Exa, SearXNG or Keenable set up, the
+AI web search card in Settings shows "Last run: N web searches".
 
 ### Rows and recommendations
 
@@ -90,12 +91,12 @@ The default row, shelf order, and how titles are found and ranked.
 | <span id="key-recommendations-refresh-days"></span>`recommendations.refresh_days` | `8` | Refresh cadence in days, from 0 to 365: 0 = frozen once built, 1 = rebuild every night, N = every N days. On a rebuild night the strongest two thirds stay and the weakest third is swapped for new picks. On other nights the row is reused unchanged, with no Plex write. Per-row overridable. A row whose name uses `{top_seed}`, or that cycles its seed, always rebuilds nightly, and the editor hides the control for it. |
 | <span id="key-recommendations-idle-hold-days"></span>`recommendations.idle_hold_days` | `0` | Days a row waits when its owner has watched nothing since it was built. `0` is off. Set to N and a row due to rebuild is left alone, with no re-pick and no Plex write, until they watch something or the row is N days old. It must be higher than the row's effective `recommendations.refresh_days` to do anything. A `{top_seed}` row rebuilds nightly, so any hold above 1 day works there. The Settings control, the row editor and `/api/support/row-schedule` warn when a hold cannot fire. Per-row overridable. A settings change (including a blocked seed) ends the hold early, and so does a moved seed on a `{top_seed}` row. It does not apply to a row that cycles its seed (`seed_window > 1`) or to a shared row. It saves Plex writes, not AI tokens. The run trace reports it per row and library as `held_idle`. See [Picks](../guides/picks.md). |
 | <span id="key-recommendations-recency"></span>`recommendations.recency` | `0.5` | How much a title's release date counts when ranking, from -1 to 1. 0 ignores age. 1 halves a title's weight for every 8 years of age (0.5 is every 16). A negative value leans older: older titles gain a bounded boost of `1 + 0.5 × strength × (1 − e^(−age/40 years))`, never more than +50%. It only reorders titles; to exclude by age, use a row's `min_year` and `max_year`. A show's age is its first-air year. Per-row overridable. Set `0` for age-blind ranking. |
-| <span id="key-recommendations-genre-avoidance"></span>`recommendations.genre_avoidance` | `0.0` | How strongly ranking avoids repeating genres already chosen for the same row, from 0 (off) to 1. |
-| <span id="key-recommendations-franchise"></span>`recommendations.franchise` | `0.0` | How strongly a shared franchise lifts a title in the ranking, from 0 (off) to 1. |
+| <span id="key-recommendations-genre-avoidance"></span>`recommendations.genre_avoidance` | `0.0` | How much ranking lowers titles in genres a person watches less often than your libraries offer them, from 0 (off) to 1. |
+| <span id="key-recommendations-franchise"></span>`recommendations.franchise` | `0.0` | How strongly ranking lifts a film in the same TMDB collection as one the person watched, from 0 (off) to 1. |
 | <span id="key-recommendations-cast"></span>`recommendations.cast` | `0.0` | How strongly shared cast members lift a title in the ranking, from 0 (off) to 1. |
 | <span id="key-recommendations-recent-count"></span>`recommendations.recent_count` | `10` | How many of a person's most recent watches the `llm_web` source searches per row (1-25). One cached search each, "what to watch if you liked X". Results are cached 7 days and shared across people. Overridable per row, and per person on a row (User → Rows); each falls back to the next: person, then row, then this global. |
 | <span id="key-recommendations-favourite-count"></span>`recommendations.favourite_count` | `0` | How many long-time favourites (0-10) the AI web search also draws on: films watched twice or more, shows finished or with 20+ episodes watched, and anything rated 4 stars or more, strongest first. Counted from any time and fixed week to week. `0` adds none. Overridable per row and per person on a row, like `recent_count`. Settings shows presets: Recent only (0/0), A little older (3/3), Balanced (6/6), Deep (10/10), or Custom. Cost: nothing extra with the AI's own search; one more cached search each with Exa (and the AI is asked to give each group its fair share of picks); one more search each on your server with SearXNG. |
-| <span id="key-recommendations-older-count"></span>`recommendations.older_count` | `0` | How many older watches (0-10) the AI web search also draws on: titles from before the recent ones that are not favourites, not rated low, not marked "Don't seed", and not shows they dropped early. One is taken from each part of their history, and a new set rotates in each week. `0` adds none. Overridable per row and per person on a row. Costs the same as `favourite_count`. |
+| <span id="key-recommendations-older-count"></span>`recommendations.older_count` | `0` | How many older watches (0-10) the AI web search also draws on: titles from before the recent ones that are not favourites, not rated low, not blocked, and not shows they dropped early. One is taken from each part of their history, and a new set rotates in each week. `0` adds none. Overridable per row and per person on a row. Costs the same as `favourite_count`. |
 | <span id="key-recommendations-older-lookback-years"></span>`recommendations.older_lookback_years` | `0` | How far back older watches may reach: `0` for any time, or `5`, `3` or `1` years. Server-wide only. Favourites always count from any time. |
 | <span id="key-recommendations-max-seeds"></span>`recommendations.max_seeds` | `30` | How many of a person's watched titles every discovery source (not only `llm_web`) searches from. Fewer gives a tighter row about a couple of things; more gives broader coverage of their taste. Minimum 5 globally (5-100); rows can go down to 1 (1-100), which a `{top_seed}` row wants. |
 | <span id="key-recommendations-min-history"></span>`recommendations.min_history` | `10` | How many titles someone must have watched before Shortlist recommends from their taste (1-100). Below it they are a cold start and get what `recommendations.cold_start` says. |
@@ -140,7 +141,7 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 | <span id="key-requests-min-demand"></span>`requests.min_demand` | `1` | Request only titles wanted by at least N distinct people within one row. Counted per row, so a title one person wants in three rows counts 1 in each. |
 | <span id="key-requests-min-year"></span>`requests.min_year` | `0` | `0` is no lower bound; otherwise request only titles from this year or later (a show is judged by its first-air year). |
 | <span id="key-requests-max-year"></span>`requests.max_year` | `0` | `0` is no upper bound; otherwise request only titles from this year or earlier. With `min_year` this forms a release-year window. A candidate with no known year is excluded whenever either bound is set. |
-| <span id="key-requests-max-per-run"></span>`requests.max_per_run` | `5` | Hard cap on titles auto-requested per run, both apps. When `requests.rating_source` is not `tmdb`, it also sets how many MDBList lookups a run may spend (4x, minimum 20), so raising it also lets a run rate more titles. Ratings already in the cache are free and use none of the budget. |
+| <span id="key-requests-max-per-run"></span>`requests.max_per_run` | `5` | Hard cap on titles auto-requested per run, both apps. When `requests.rating_source` is not `tmdb`, it also sets the run's [MDBList lookup budget](../guides/requests.md#nothing-is-being-requested-at-all), so raising it lets a run rate more titles. |
 | <span id="key-requests-auto-send"></span>`requests.auto_send` | `true` | `false` queues every qualifying title for manual sending. |
 | <span id="key-requests-hold-genres"></span>`requests.hold_genres` | `[]` | TMDB movie genre ids never requested automatically. A movie in any of them waits in the inbox, and sending it from there still works. |
 | <span id="key-requests-hold-tags"></span>`requests.hold_tags` | `{}` | TMDB tag ids mapped to their names, for example `{"156205": "concert film"}`. A movie carrying any of them waits in the inbox. |
@@ -167,8 +168,9 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 
 ### Schedules
 
-Cron expressions for the background jobs. Empty means the default shown. See
-[Schedules](../guides/schedules.md).
+Cron expressions for the background jobs. Empty means the default shown, except for `sync.check_cron` and
+`themes.rotate_cron`, where a stored empty string turns the job off (see
+[Resetting a schedule](#resetting-a-schedule)). See [Schedules](../guides/schedules.md).
 
 | Key | Default | Notes |
 | --- | --- | --- |
@@ -176,8 +178,8 @@ Cron expressions for the background jobs. Empty means the default shown. See
 | <span id="key-sync-users-cron"></span>`sync.users_cron` | `""` (daily 04:47) | User-list sync schedule. |
 | <span id="key-privacy-sync-cron"></span>`privacy.sync_cron` | `""` (every 30 minutes) | The privacy sync: a re-merge of every account's share filter, which also picks up accounts newly shared with the server. It builds, delivers and promotes nothing, so it can only make the server more private. |
 | <span id="key-rows-visibility-cron"></span>`rows.visibility_cron` | `""` (daily 00:00) | Applies each row's day schedule (`collections.show_days`) and seasons (`collections.seasons`). It runs at midnight so a row changes on the day it should. It does nothing when no row narrows its days and no seasonal row has opened or closed a season in the last seven nights. |
-| <span id="key-sync-check-cron"></span>`sync.check_cron` | `""` (daily 05:45) | The drift check. This is the one schedule that can be switched off: it writes corrections to Plex, so **Off** in its frequency picker (Jobs → Check and fix rows on Plex) stores an empty value that the scheduler reads as "off". For every other schedule a blank means "use the built-in default". Its picker reads the effective cron from `GET /api/schedule`, because `GET /api/settings` can't tell the two apart. The **Built-in (05:45)** chip saves `null`, which deletes the stored value so the job inherits the default again. |
-| <span id="key-maintenance-prune-cron"></span>`maintenance.prune_cron` | `""` (daily 06:15) | The retention prune: applies `runs.retention` and `events.retention` and drops expired cache rows. It is also queued after every run; this schedule covers a server with no runs, for example when every row has no cron or **Pause all users** is on. Local database housekeeping. Nothing on Plex changes. |
+| <span id="key-sync-check-cron"></span>`sync.check_cron` | `""` (daily 05:45) | The drift check. It writes corrections to Plex, so it can be switched off: **Off** in its frequency picker (Jobs → Check and fix rows on Plex) stores an empty value that the scheduler reads as "off". See [Resetting a schedule](#resetting-a-schedule). Its picker reads the effective cron from `GET /api/schedule`, because `GET /api/settings` can't tell the two apart. The **Built-in (05:45)** chip saves `null`, which deletes the stored value so the job inherits the default again. |
+| <span id="key-maintenance-prune-cron"></span>`maintenance.prune_cron` | `""` (daily 06:15) | The retention prune: applies `runs.retention` and `events.retention`, trims play history and drops expired cache rows. It is also queued after every run; this schedule covers a server with no runs, for example when every row has no cron or **Pause all people** is on. Local database housekeeping. Nothing on Plex changes. |
 | <span id="key-themes-rotate-cron"></span>`themes.rotate_cron` | `""` (daily 01:30) | **Pick new row themes**: for every AI row set to Explore, moves each person to their next theme when the current one has run its course, and writes the following theme a day early. Asks your AI provider only when a theme is needed. Changes nothing on Plex; a row picks up its new theme the next time it builds. Like `sync.check_cron`, it can be switched off (Jobs → Pick new row themes → **Off**), and **Built-in** deletes the stored value. |
 
 ### System
@@ -186,14 +188,14 @@ Cron expressions for the background jobs. Empty means the default shown. See
 | --- | --- | --- |
 | <span id="key-log-level"></span>`log.level` | `DEBUG` | Container log verbosity: `ERROR`, `WARNING`, `INFO`, `DEBUG` or `TRACE`. DEBUG narrates a run in full: per-source candidate counts, AI calls with timing and tokens, cache hits and throttle waits. TRACE adds full AI prompts. INFO trims to stage narration. Applied live. TRACE reaches the container log only; the in-app Logs view has no TRACE filter. |
 | <span id="key-run-concurrency"></span>`run.concurrency` | `4` | How many people a run processes at once (1-16). Only history, candidate and AI reads overlap; every Plex and plex.tv write stays serial. 1 runs people one at a time. |
-| <span id="key-runs-retention"></span>`runs.retention` | `3` | Months of run history to keep. After each run, anything older is deleted (runs, per-person traces and activity logs). Picks and current delivery records are kept, so watched-pick counts, watch tracking and Plex row cleanup continue. `0` keeps everything. |
+| <span id="key-runs-retention"></span>`runs.retention` | `3` | Months of run history to keep. After each run, anything older is deleted (runs, per-person traces and activity logs). Picks and current delivery records are kept, so watched-pick counts, watch tracking and Plex row cleanup continue. Play history (every account's plays) is kept for this long or six months, whichever is longer. `0` keeps run history for ever, and play history for six months. |
 | <span id="key-events-retention"></span>`events.retention` | `0` (forever) | Months of the audit trail (`events`) to keep (0-24). `0` never prunes. Set from Settings → System → "Change log kept". |
-| <span id="key-jobs-max-parallel-readonly"></span>`jobs.max_parallel_readonly` | `3` | How many read-only background jobs may run at once (1-8). Jobs that write to Plex or plex.tv are always exclusive and never overlap a run. The read-only jobs are `sync.history`, `backup.take`, `maintenance.prune` and `watch.reconcile`; `sync.users` counts as a writer because it renames collections. Set 1 if your PMS objects to the concurrency. |
+| <span id="key-jobs-max-parallel-readonly"></span>`jobs.max_parallel_readonly` | `3` | How many background jobs that write nothing to Plex or plex.tv may run at once (1-8), for example a backup or a webhook alert. Jobs that do write are always exclusive and never overlap a run; `sync.users` is one, because it renames collections. `sync.history` writes nothing but also waits for a run to finish. Set 1 if your PMS objects to the concurrency. |
 | <span id="key-backup-cron"></span>`backup.cron` | `""` (daily 03:00) | Automatic database backup, written to `/config/backups`. |
 | <span id="key-backup-max-keep"></span>`backup.max_keep` | `10` | How many automatic database backups to keep on disk. Older ones are deleted. |
 | <span id="key-plex-orphan-confirm-delay-s"></span>`plex.orphan_confirm_delay_s` | `30` | Seconds between the two independent reads that must both find a Shortlist collection unlabelled before Shortlist may delete it as an orphan (0-300). A single empty read never deletes anything. |
 | <span id="key-sync-watch-full-days"></span>`sync.watch_full_days` | `7` | How often the reconcile pass runs, in days (1-90). Reconcile drops the cached watches of removed libraries. It keeps watches of titles no longer in any library the person can see or present only as an Agregarr trailer (see [Agregarr](../integrations.md#everything-else)), and watch history copied with **copy watch history**. It asks the server twice before dropping more than half a library. See [Schedules](../guides/schedules.md). |
-| <span id="key-paused-all"></span>`paused_all` | `false` | The **Pause all users** switch under System → Run speed. While on, nobody is processed on any run, so no row is rebuilt and nobody's picks change. Nobody is disabled, and rows already on Plex stay. |
+| <span id="key-paused-all"></span>`paused_all` | `false` | The **Pause all people** switch under System → Run speed. While on, nobody is processed on any run, so no row is rebuilt and nobody's picks change. Nobody is disabled, and rows already on Plex stay. |
 
 ### Per-row request overrides
 
@@ -242,8 +244,8 @@ checked against their known values.
 Setting a schedule key to `null` means "use the built-in default". For any of the eight schedule keys,
 `PUT /api/settings {"values": {"sync.check_cron": null}}` deletes the stored value and puts the job back
 on the built-in cron that `GET /api/schedule` reports as `default_cron`. The live trigger is rebuilt in
-the same request. It is the only way back for `sync.check_cron`, where a stored `""` means off. For the
-other seven, `null` and `""` do the same thing.
+the same request. For `sync.check_cron` and `themes.rotate_cron` a stored `""` means off, so only `null`
+restores the default. For the other six, `null` and `""` do the same thing.
 
 ### Row changes
 
@@ -275,24 +277,26 @@ because the owner has no share filter to exclude it with. Shortlist says so at t
 ### Position on the shelf
 
 The Position control sets where a row sits on the shelf (`collections.hub_anchor`, per library: `{"top":
-true}`, `{"row": "<row slug>", "before": bool}` or `{"anchor": "<collection>", "before": bool}`). A row
-with no Position set sits at the top. `row` and `anchor` are mutually exclusive, and `row` is read first.
+true}`, `{"row": "<row slug>", "before": bool}`, `{"anchor": "<collection>", "before": bool}` or
+`{"enabled": false}`, which means Shortlist never positions the row in that library). A row with no Position
+set sits at the top. `row` and `anchor` are mutually exclusive, and `row` is read first.
 A row is named by slug because a per-person row is one collection per person. Two rows pointing at each
 other, or a row pointing at itself, is refused on save. A relation is honoured only when Shortlist
 places both rows. If the row you named has Position switched off or has nothing in that library yet, the
 following row falls back to the top of the shelf, in your Rows order. A foreign `anchor` must be on one
 of that library's shelves. A collection switched off in the library's Manage Recommendations screen has
 no position to sit next to, so the rows pointing at it keep their current place and the events feed names
-the anchor that couldn't be used. `pin_top` is still accepted and returned by `POST` and `PATCH
-/api/collections`, but nothing reads it. Shelf order is Plex's Managed Recommendations, which are
+the anchor that couldn't be used. `pin_top` is a legacy field that `POST` and `PATCH
+/api/collections` still accept and return. It has no effect on Plex. The Rows page shows **Pinned to top** for
+it, and saving the row in the editor turns it into a Top position for each of its libraries that has none. Shelf order is Plex's Managed Recommendations, which are
 server-wide. See [Row placement](../guides/rows/placement.md).
 
 ### AI and candidate sources
 
-The AI provider (`curator.provider`) does only one job: the `llm_web`
-source. Every other source needs no provider, and with `curator.provider = none` you still get full rows.
+The AI provider (`curator.provider`) is optional, and ranking uses no AI. The `llm_web` source is the one
+candidate source that uses it, and with `curator.provider = none` you still get full rows.
 When a source's dependency is missing, the Settings UI keeps the toggle usable and shows an inline fix.
-See [AI web search](../guides/ai.md).
+[AI and cost](../guides/ai.md) lists everything that uses the provider.
 
 ### Request tags
 
@@ -321,7 +325,7 @@ titles and its order stay as they are, and only the promotion flags are cleared.
 every account's share filters first and doesn't promote anything if that fails. A paused person's rows
 are never brought back by a schedule. The job doesn't reorder the shelf, so a row shown at midnight sits
 in its library's default slot until the nightly run places it. Days are the server's local days, so a
-viewer in another timezone sees a row turn over at the server's midnight. Some Plex clients cache the
+person in another timezone sees a row turn over at the server's midnight. Some Plex clients cache the
 Home screen: a Roku re-reads it on its own, a Shield needs you to leave Home and come back.
 
 **Seasons** (`collections.seasons`, `season_lead_days`, `season_after_days`) hide a row outside its
@@ -332,12 +336,12 @@ slug is unique and never changes. See [Seasonal rows](../guides/rows/seasonal.md
 
 ## API access
 
-All endpoints except `/api/system/health` require the owner session. Mutations require the
-`x-shortlist-csrf: 1` header.
+[Who can call what](api.md#who-can-call-what) lists what each route needs. Changes made with the owner
+session need the `x-shortlist-csrf: 1` header.
 
 For scripting, generate an owner token in Settings → System → API access (or
-`POST /api/system/api-token`) and send it as `Authorization: Bearer <token>`. It grants the same
-owner-level access as the browser session and needs no CSRF header. The token is stored encrypted and
+`POST /api/system/api-token`) and send it as `Authorization: Bearer <token>`. It needs no CSRF header,
+and the browser-only routes refuse it. The token is stored encrypted and
 stays revealable to the owner in the Settings card and `GET /api/system/api-token`. It never appears in
 `GET /api/settings`. Regenerating or revoking it (`DELETE /api/system/api-token`) invalidates the old
 token immediately.

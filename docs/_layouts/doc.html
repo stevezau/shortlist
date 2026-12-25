@@ -109,10 +109,11 @@ would claim every page was revised on every deploy.
           <a href="{{ item.url | relative_url }}"
              {% if page.url == item.url or page.url == slashed %}aria-current="page"{% endif %}>{{ item.title }}</a>
           {%- comment -%}
-          Children are only expanded while you are inside that section. Showing all eight guide
-          pages from every page in the site would bury the six top-level entries.
+          Children are only expanded while you are inside that section. Showing every child from
+          every page would bury the top-level entries.
           {%- endcomment -%}
-          {%- if item.children and page.url contains item.url -%}
+          {%- include nav-section.html item=item -%}
+          {%- if item.children and in_section -%}
             <ul class="sidebar__children">
               {%- for child in item.children -%}
                 <li{% if child.group %} class="sidebar__sub"{% endif %}>
@@ -164,6 +165,8 @@ would claim every page was revised on every deploy.
         <span class="docmeta__dot" aria-hidden="true">·</span>
         {%- if page.byline %}
         <span>By <a href="https://github.com/stevezau">Steven Adams</a></span>
+        {%- elsif page.unreleased %}
+        <span>not in a stable release yet</span>
         {%- else %}
         <span>applies to <a class="docmeta__chip" href="{{ site.repo }}/releases/tag/v{{ site.stable_version }}">v{{ site.stable_version }}</a></span>
         {%- endif %}

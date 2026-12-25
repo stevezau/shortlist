@@ -24,7 +24,7 @@ based on** decides which watch (or watches) that is.
 
 - **Their latest film and their latest show**: one watch of each. The row's name is about that one
   film or show.
-- **Only the very last thing they watched**: a single watch, film or show, whichever is more recent.
+- **Only the last thing they watched**: a single watch, film or show, whichever is more recent.
 - **A blend of their last N watches** (3 or more): several recent watches blended into one set of
   suggestions. The row still names the strongest of them (see [Naming a row](../rows.md#naming-a-row)),
   but the further past 2 you go, the less that name describes what built the row. A blend can't take
@@ -34,7 +34,7 @@ based on** decides which watch (or watches) that is.
 A row covering only Movies (or only TV) offers **Their latest film** (or show), a single watch, or
 **A blend of their last N films** (2 or more).
 
-**Only the very last thing they watched** on a row covering both Movies and TV builds from only one library,
+**Only the last thing they watched** on a row covering both Movies and TV builds from only one library,
 because a single watch is either a film or a show. The other library's collection never builds, and
 the editor tells you so. Use **Their latest film and their latest show**, or split the row to Movies
 only or TV only.
@@ -44,14 +44,14 @@ works through the last N (up to 20), moving on by one each day and starting over
 enabled while **Based on** is a single-watch option and disabled, with a note, for a blend of 3 or
 more.
 
-**Name for someone who's new** sets the row's name for a person with too little watch history to have
+**Name for new people** sets the row's name for a person with too little watch history to have
 a `{top_seed}`, such as "✨ Picked for You". See
 [People without enough watch history](#people-without-enough-watch-history) for the rest of what that
 setting controls.
 
 A Because you watched row rebuilds every night when its name uses `{top_seed}` or when it takes turns
-between more than one watch, so **How often it changes** isn't offered. A row with a plain name and
-one watch at a time keeps **How often it changes**.
+between more than one watch, so **Titles refresh every** isn't offered. A row with a plain name and
+one watch at a time keeps **Titles refresh every**.
 
 Rebuilding nightly means a Plex write most nights, per person and per library, because the row swaps
 its weakest third for new titles even when the watch hasn't changed. An ordinary row on the default
@@ -77,11 +77,11 @@ titles first, with the server's top-rated titles filling any room left.
 ### When their finished titles run out
 
 The rest of the row is filled the way a Picked for You row is. The row editor groups those settings
-under **When their finished titles run out**: **How many recent watches to match**, **Sources** and
+under **When their finished titles run out**: **Recent watches to match**, **Sources** and
 **Recent releases**, plus **Take turns between their last [N] watches** while the watch count is 1 or
 2. **Already-watched titles** and **Only series they haven't started** don't apply to this kind and
 don't show. A fill-up title can still be requested if your library doesn't have it. See
-[Requests on a row](../requests.md#requests-on-a-row).
+[Different settings per row](../requests.md#different-settings-per-row).
 
 ## A row in more than one library
 
@@ -101,15 +101,16 @@ titles by default), and the setting beneath it decides what those people get:
 
 | Choice                                     | What lands on their Plex                                                                                              |
 | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| **Show the server's highest-rated titles** | They get the row, filled with what rates highest on this server. This is the default.                                  |
-| **Don't build their row**                  | No row is created, and any row they already have is **removed**.                                                       |
+| **Show top-rated titles**                  | They get the row, filled with what rates highest on this server. This is the default.                                  |
+| **No row**                                 | No row is created, and any row they already have is **removed**.                                                       |
 
 The row appears (or returns) on the night they reach the threshold.
 
-A row can override this in the row editor. Skipping suits a `{top_seed}` row: it has no
-favourite to name itself after, so for a new person it falls back to the default title. A general
-"Picked for You" row can hold popular titles in the meantime. A row left on **Use the global setting**
-follows Settings.
+A `{top_seed}` row has no watch to name itself after for someone new. It is not built for them unless
+you fill in **Name for new people**, and they get it once they have watched enough.
+
+A row can override this in the row editor. A setting marked **server default** follows Settings. Press
+**Override** to set the row's own, and **Reset** to follow Settings again.
 
 The person still appears on the Users page, flagged as needing more watch history. The run's entry
 for them says how many titles they have watched so far and what was skipped. Shared rows are
@@ -117,7 +118,7 @@ unaffected.
 
 ## The order titles appear in
 
-**Row editor → Order** decides how a row's titles are arranged in Plex:
+**Row editor → What order the titles appear in** decides how a row's titles are arranged in Plex:
 
 | Order               | What you get                                                                              |
 | ------------------- | ----------------------------------------------------------------------------------------- |
@@ -145,7 +146,7 @@ Both are stable within a day: re-running a row the same night reproduces the sam
 people's copies of one row shuffle differently.
 
 **Just added** only moves on the nights a row refreshes, because on other nights nothing has arrived.
-If the front of a row feels stuck, lower **How often rows rebuild**, or use **Taking turns**, which
+If the front of a row feels stuck, lower **Titles refresh every**, or use **Taking turns**, which
 moves the front every night.
 
 ### Who sorts this row
@@ -191,7 +192,7 @@ What to expect:
 When **AI web search** is one of a row's sources, the row editor shows an **AI instructions** field
 under **What goes in**. It tells the AI what to look for, such as "prefer award-winning dramas from
 the last ten years" or "no horror". You can also set a server-wide default in **Settings → Defaults →
-Title sources**, inside the **Web search** panel. It saves on its own. Left empty, Shortlist's built-in
+Title sources**, inside the **AI web search** panel. It saves on its own. Left empty, Shortlist's built-in
 guidance is used. **Write your own** there starts from Shortlist's wording, placeholders included, and
 saving it unchanged keeps the built-in default, so no row rebuilds.
 

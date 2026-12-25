@@ -53,13 +53,13 @@ AND Year >= 2015
 Build a handful ("highly rated thrillers", "under 100 minutes", "90s action", "recently added
 documentaries") and your Home shelf gets some shape. For many servers this is enough.
 
-The filter runs against the library, not the viewer, so `Unplayed` means unplayed by the admin
+The filter runs against the library, not the person watching, so `Unplayed` means unplayed by the admin
 account. Everyone sees the same thriller row, including people who have watched all of it.
 
 ## What none of this fixes
 
 - Suggestions of things someone has already seen. Watched state is per account, and library rows are
-  not. Only Continue Watching and Up Next follow the viewer.
+  not. Only Continue Watching and Up Next follow the person watching.
 - Everyone seeing the same suggestions. No setting changes that.
 - A row that knows what one person likes. Nothing on the server reads one person's history to build
   them a row.

@@ -116,18 +116,40 @@ that would leave the new account's picks arbitrary. Three things keep the dates:
 ## How a pick is chosen (and why a row can be short)
 
 Every candidate carries an affinity from 0 to 1: how strongly the source that produced it vouched for
-it.
+it. A title several sources found keeps the strongest measured value.
 
-- TMDB sets affinity from which list suggested the title and how near the top it sat
-  (`/recommendations` is worth more than `/similar`, and both decay down their list). That is multiplied
-  by a genre-coherence factor: the share of the candidate's genres that the title it came from doesn't
-  have. TMDB tags a medical drama just "Drama", as it does nearly everything it suggests, so a
-  suggestion also tagged "Sci-Fi & Fantasy" is measurably further away.
-- Sources with no ranking of their own (`tmdb_discover`, `trakt`, `llm_web`) report a neutral `1.0`,
-  which means no ranking information. They are rotated in with the other sources so they compete fairly.
+- TMDB's `/recommendations` and `/similar` lists set it from which list suggested the title and how near
+  the top it sat (`/recommendations` is worth more, and both decay down their list). It is then lowered,
+  by up to half, the more of the title's genres the watched title doesn't have. TMDB tags a medical
+  drama just "Drama", as it does nearly everything it suggests, so a suggestion also tagged
+  "Sci-Fi & Fantasy" is measurably further away.
+- `tmdb_discover`, `trakt` and your AI provider's own web search have no ranking of their own, so their
+  titles sit at a neutral `1.0`.
+- A title that Exa, SearXNG or Keenable search found for a particular watched title, and that TMDB's
+  lists did not suggest, gets the same genre lowering against that watched title, then 0.7 of the result.
+- A title from a seasonal row's season or an AI row's theme, which neither TMDB's lists nor web search
+  scored, sits between 0.5 and 1.0, by how far it stays inside the genres the person watches most.
 
-Ranking is `(1 + seed_frequency) × rating × (1 + seed_weight) × affinity`, so a well-rated but distant
-title doesn't beat an obviously similar one.
+The ranking score multiplies:
+
+- the number of watched titles that suggested it, plus one
+- its TMDB rating (5 when it has none)
+- one plus the weight of the strongest of those watched titles (how much and how recently it was watched)
+- its affinity
+
+so a well-rated but distant title doesn't beat an obviously similar one. Four
+[settings](settings.md#key-recommendations-recency) then adjust the score:
+
+- Release date (`recommendations.recency`, on by default at 0.5): older titles score lower, or higher
+  with a negative value.
+- Genre variety (`recommendations.genre_avoidance`, off by default): lowers, by up to half, a title in
+  genres the person watches less often than your libraries offer them.
+- Franchise (`recommendations.franchise`, off by default): lifts, by up to half, a film in the same TMDB
+  collection as one they watched.
+- Cast (`recommendations.cast`, off by default): lifts, by up to half, a title that shares top-billed
+  cast with what they watched.
+
+Each source also gets a fair share of the titles that go forward, so one source cannot crowd out the rest.
 
 A row is allowed to come up short. Padding a partly filled row only draws from candidates with an
 affinity of at least 0.35. The run log says
@@ -137,7 +159,7 @@ Each delivered pick records its sources and affinity (returned by `GET /api/user
 and the UI shows them under the title, for example "suggested by TMDB · loosely related". At DEBUG, the
 run log prints every pick with its seed, source and affinity.
 
-For the four-step build of a row and the one part AI does, see [AI web search](../guides/ai.md).
+For the four-step build of a row and where AI comes in, see [AI and cost](../guides/ai.md).
 
 ## How rows stay private
 

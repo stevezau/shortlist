@@ -27,8 +27,8 @@ A Plex collection can only live in one library, and Plex applies its hiding rule
 who watches both films and TV gets one row in each, both carrying the same label. A row containing the
 wrong type for its library can't be hidden, so Shortlist keeps them apart.
 
-Your row size is the budget across both: a library with at least one pick gets a row, and a library
-with none gets nothing.
+Your row size applies to each library separately: a row of 15 can hold up to 15 films and 15 shows. A
+library with at least one pick gets a row, and a library with none gets nothing.
 
 ## Does Shortlist change share filters for people I haven't enabled?
 
@@ -67,33 +67,23 @@ including rewatch counts and anything you are part-way through. See
 
 ## Does the AI invent recommendations I don't have?
 
-No. The AI chooses only among titles already confirmed to be in your library and unwatched by that
-person. Anything else it suggests is discarded and logged. With the provider set to **None**, no AI is
-involved.
+No. A row only ever holds titles that are in your library. With AI web search on, the AI can also
+suggest titles you don't have. Those reach your request list only if you turned requests on and they
+pass its rules. With the provider set to **None**, no AI is involved.
 
 ## What does the AI do, and do I have to pay?
 
 No, you don't have to. Shortlist runs with no AI and no key. Most titles come from the free TMDB sources,
 and the choosing and ranking is ordinary code with no per-title cost.
 
-The AI has one paid job: an optional web search for what to watch next, which finds well-reviewed titles
-TMDB doesn't return. It is off by default. See [AI and cost](guides/ai.md) for the breakdown and cost
-controls.
+Ranking uses no AI, and every AI feature is optional and off by default. See
+[AI and cost](guides/ai.md) for what AI can do and how to control the cost.
 
 ## Which web-search backend should I use?
 
-You pick one in **Settings → Connections → AI & Web search**:
-
-| Option                              | Works with                         | Trade-off                                                 |
-| ----------------------------------- | ---------------------------------- | --------------------------------------------------------- |
-| Your AI provider's own search (default) | Claude, GPT, Gemini only       | no extra signup; unavailable on local models              |
-| **[Exa](https://exa.ai) key**       | **every provider, local included** | one extra free-tier signup; billed per search             |
-| **[SearXNG](https://docs.searxng.org)** | **every provider, local included** | free and self-hosted; you run and maintain it         |
-| **[Keenable](https://docs.keenable.ai)** | **every provider, local included** | hosted; works without a key; rate limited per IP; logs queries and IPs |
-
-A model on your own hardware can't reach the internet by itself, so it needs Exa, SearXNG or Keenable.
-[AI and cost](guides/ai.md#exa-searxng-or-keenable) compares the three and covers the one SearXNG
-setting you have to turn on.
+Claude, GPT and Gemini can use their own search, with nothing extra to set up. A model you run yourself
+can't reach the internet, so it needs Exa, SearXNG or Keenable.
+[AI and cost](guides/ai.md#the-source-that-uses-ai) compares the options.
 
 ## Will it fight with Kometa?
 
@@ -104,8 +94,21 @@ Shortlist's are different for each person. See [Kometa in the tools comparison](
 
 ## What information is sent to the AI?
 
-Titles only: a short list of what someone recently enjoyed, so it can search for what to watch next. No
-usernames, account IDs, genres or viewing times.
+It depends on the AI features you use:
+
+- AI web search: up to 20 titles the person watched recently (for a shared row, titles several people
+  watched), plus your [AI instructions](guides/rows/what-goes-in.md#ai-instructions). Exa, SearXNG or
+  Keenable get one search for each watched title.
+- **History for AI web search** set wider than Recent only: also long-time favourites, older watches,
+  how many times a film was watched, how many episodes of a show they have seen, and their Plex star
+  ratings.
+- [AI rows](guides/ai.md#an-ai-row): your description and instructions, the current theme (name, genres,
+  tags, rules and titles), the names of recent themes, and recent titles when the theme is written for
+  one person.
+- AI image posters: the poster's text and art style. The text includes the person's name if it uses
+  `{user}`.
+
+Account IDs, email addresses and the dates or times something was watched are not sent.
 
 ## What if I uninstall?
 
