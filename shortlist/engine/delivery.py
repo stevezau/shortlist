@@ -1768,6 +1768,7 @@ def _find_this_rows_collection(
     delivered_key: int | None,
     sole_row: bool,
     who: str,
+    claimed_keys: frozenset[int] = frozenset(),
 ) -> Collection | None:
     """Which (if any) of this user's OWNED collections in `section` is this row.
 
@@ -1804,6 +1805,8 @@ def _find_this_rows_collection(
             collections already exclusively theirs.
         delivered_key: The ratingKey the ledger recorded for this row in this library, or None.
         sole_row: Whether this is the only row this user could have in this library.
+        claimed_keys: ratingKeys the ledger gives this person's other rows here. A titled one of those gives
+            way to this row's own ledger collection: the other row is only still wearing this name.
         who: The username, for the log lines only. A run narrates 45 people through this function and
             every one of them can render the same row title, so the log is unreadable without it.
 
@@ -1814,26 +1817,31 @@ def _find_this_rows_collection(
     # Several can carry the title (a switch whose old-row delete failed leaves one of each kind): the ledger's
     # own is the row.
     titled = [c for c in owned if c.title == title]
-    collection = next((c for c in titled if delivered_key and _rating_key(c) == delivered_key), None) or next(
-        iter(titled), None
-    )
-    if collection is None and delivered_key:
-        # The ledger names the exact object this row built here. If it is still under our label, it IS
-        # this row — whatever it is currently called, and however many rows the user has.
-        #
-        # `endswith(marker)` is the same clause the sole_row branch below insists on, and for the same
-        # reason: a pre-marker collection shares its tag with other users, so retitling one would hand
-        # this person exclusive ownership of an object holding several people's picks. The sweep
-        # removes those before delivery, but that guarantee lives in another module — restate it here.
-        collection = next((c for c in owned if _rating_key(c) == delivered_key and c.title.endswith(marker)), None)
-        if collection is not None:
-            logger.debug(
-                "{}: matched '{}' in '{}' by ledger ratingKey {} — retitling in place",
-                who,
-                log_title(title),
-                section.title,
-                delivered_key,
-            )
+    # The ledger names the exact object this row built here. If it is still under our label, it IS this
+    # row — whatever it is currently called, and however many rows the user has.
+    #
+    # `endswith(marker)` is the same clause the sole_row branch below insists on, and for the same
+    # reason: a pre-marker collection shares its tag with other users, so retitling one would hand this
+    # person exclusive ownership of an object holding several people's picks. The sweep removes those
+    # before delivery, but that guarantee lives in another module — restate it here.
+    ledgers = None
+    if delivered_key:
+        ledgers = next((c for c in owned if _rating_key(c) == delivered_key and c.title.endswith(marker)), None)
+    unclaimed = [c for c in titled if _rating_key(c) not in claimed_keys]
+    if ledgers in titled:
+        collection = ledgers
+    elif unclaimed:
+        collection = unclaimed[0]
+    else:
+        collection = ledgers or next(iter(titled), None)
+    if collection is not None and collection is ledgers and ledgers not in titled:
+        logger.debug(
+            "{}: matched '{}' in '{}' by ledger ratingKey {} — retitling in place",
+            who,
+            log_title(title),
+            section.title,
+            delivered_key,
+        )
     if collection is None and sole_row and len(owned) == 1 and owned[0].title.endswith(marker):
         # The sole row was renamed by a template change but still carries this account's marker, so
         # its membership is its own: update it in place rather than leave a stale duplicate. Only
@@ -2122,7 +2130,7 @@ def _deliver_one(
     label = wanted_label
     owned = plex.find_owned_collections(section, label)
     collection = _find_this_rows_collection(
-        plex, section, owned, title, marker, delivered_key, sole_row, profile.username
+        plex, section, owned, title, marker, delivered_key, sole_row, profile.username, claimed_keys
     )
     collection = _prefer_wanted_kind(
         plex, section, owned, collection, title, wants_smart=plex_sort is not None, claimed_keys=claimed_keys

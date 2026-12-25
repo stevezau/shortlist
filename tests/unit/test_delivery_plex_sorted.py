@@ -468,6 +468,32 @@ class TestAnotherRowsCollectionIsNeverAStray:
         assert [c.args[0] for c in plex.delete_owned_collection.call_args_list] == [hand]
 
 
+class TestThisRowsOwnCollectionBeatsAClaimedTitle:
+    """Row A still wears the name row B now renders, because Plex refused or deferred A's rename."""
+
+    def test_the_row_writes_to_its_own_collection_and_leaves_the_other_rows_alone(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        other_rows = _existing(profile, smart=False)
+        own = _existing(profile, smart=False, title="Old name", keys=(1003,))
+        own.ratingKey = 777
+        plex.find_owned_collections.side_effect = lambda section, label: [other_rows, own] if section is movies else []
+
+        deliver_rows(
+            plex,
+            profile,
+            picks(),
+            engine_config,
+            _spec(sorted_by="shortlist"),
+            order_work=[],
+            delivered_keys={"1": 777},
+            other_rows_keys={"1": frozenset({555})},
+        )
+
+        written = [c.args[0] for c in plex.set_items.call_args_list]
+        assert written == [own]
+        other_rows.editTitle.assert_not_called()
+
+
 class TestAnEmptyRuleIsNeverWritten:
     def test_a_row_whose_every_pick_vanished_is_left_as_it_is(self, engine_config, movies, shows):
         plex, profile = _plex(movies, shows), make_profile()
