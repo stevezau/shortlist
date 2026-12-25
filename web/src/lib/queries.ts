@@ -939,12 +939,12 @@ export function useLibraryCollections(key: string, enabled = true) {
   });
 }
 
-export function useOwnedCollections(enabled = false) {
+export function useOwnedCollections() {
   return useQuery({
     queryKey: queryKeys.ownedCollections,
     queryFn: () => api.getOwnedCollections(),
     retry: false,
-    enabled, // on demand — this scans every Plex collection, so don't fire it on page load
+    enabled: false, // only refetch() runs it: this scans every Plex collection
   });
 }
 
