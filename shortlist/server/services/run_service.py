@@ -22,6 +22,7 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from typing import get_args
 
 from loguru import logger
 from sqlalchemy.orm import Session, sessionmaker
@@ -35,7 +36,7 @@ from shortlist.engine.pipeline import run as engine_run
 from shortlist.engine.provider_calls import ProviderCallControls
 from shortlist.engine.requests import AcquisitionGuard
 from shortlist.engine.timestamps import as_utc
-from shortlist.server.db.models import Collection, Run, RunUser, User
+from shortlist.server.db.models import Collection, Run, RunTrigger, RunUser, User
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services import jobs, notify, run_persistence
 from shortlist.server.services.collection_reconcile import row_template
@@ -333,7 +334,14 @@ class RunService:
         collection_ids: list[int] | None = None,
         assistant_contract: dict | None = None,
     ) -> Run:
-        """Insert a run without committing or launching; a durable caller owns dispatch."""
+        """Insert a run without committing or launching; a durable caller owns dispatch.
+
+        Raises:
+            ValueError: `trigger` is not a `RunTrigger`.
+        """
+        # Every run is created here, so a new producer fails in its own test instead of on the Runs page.
+        if trigger not in get_args(RunTrigger):
+            raise ValueError(f"unknown run trigger: {trigger!r}")
         dry_run = force_dry_run() or dry_run
         named_dry = bool(dry_run and collection_ids)
         wanted = session.query(Collection).filter(
@@ -369,10 +377,10 @@ class RunService:
             if run is None or run.trigger != "assistant":
                 raise ChangeError("invalid_selection", "The assistant run does not exist.")
             if run.status not in {"queued", "running"}:
-                return {"run_id": run_id, "status": run.status}
+                return {"run_id": run_id, "status": run.status, "detail": f"Run {run_id} has already finished"}
             if (run.stats or {}).get("assistant_handoff_at"):
                 if run_id in self._cancels:
-                    return {"run_id": run_id, "status": "handed_off"}
+                    return {"run_id": run_id, "status": "handed_off", "detail": f"Run {run_id} is already running"}
                 run.status = "error"
                 run.finished_at = datetime.now(UTC)
                 run.stats = {
@@ -398,7 +406,7 @@ class RunService:
         task = asyncio.create_task(self._execute(run_id, dry_run, intent["person_ids"], intent["row_ids"]))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
-        return {"run_id": run_id, "status": "handed_off"}
+        return {"run_id": run_id, "status": "handed_off", "detail": f"Started run {run_id}"}
 
     def _build_assistant_context(self, run_id: int, *, dry_run: bool, loop, log_sink):
         """Pin credentials and config in an explicit SQLite read snapshot before network I/O."""

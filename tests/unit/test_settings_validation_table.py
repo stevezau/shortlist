@@ -70,7 +70,10 @@ CASES: dict[str, tuple[list[Any], list[Any]]] = {
     "recommendations.rating_source": _RATING_SOURCE,
     "recommendations.min_history": ([1, 100], [0, 101]),
     "recommendations.cold_start": (["popular", "skip"], ["none"]),
-    "recommendations.blocked_shared_seeds": ([[], [9001]], [["9001"], 9001]),
+    "recommendations.blocked_shared_seeds": (
+        [[], [9001], [{"tmdb_id": 9001, "media_type": "movie"}]],
+        [["9001"], 9001, [{"tmdb_id": "9001"}], [{"tmdb_id": 9001, "media_type": "film"}]],
+    ),
     "recommendations.use_plex_ratings": ([True, False], _NOT_BOOL),
     "recommendations.dislike_threshold": ([0, 6], [-0.1, 6.1]),
     "jobs.max_parallel_readonly": ([1, 8], [0, 9]),
