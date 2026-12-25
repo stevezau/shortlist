@@ -1,9 +1,9 @@
 """Sharing and privacy, as an owner-readable screen rather than a support-mode text blob.
 
 Three verifications already exist and run today: a batched plex.tv read-back that blocks promotion
-(`pipeline.py:864`), an enforcement spot-check through a real account's eyes (`pipeline.py:551`), and
-a live per-account filter audit (`support.py`'s `sharing`). What did NOT exist was a screen. This
-module is that screen's data, over the same computation the support tool uses.
+(the pipeline's `_privacy_sync_phase`), an enforcement spot-check through a real account's eyes (its
+`_verify_filters_enforced`), and a live per-account filter audit (`support.py`'s `sharing`). What did NOT
+exist was a screen. This module is that screen's data, over the same computation the support tool uses.
 
 **Nothing here is derived from what Shortlist wrote.** Not `report.filter_writes`, not the
 `run.privacy_sync` events, not a run's own success. Those record an intention that reached plex.tv;
