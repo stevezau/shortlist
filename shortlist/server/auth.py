@@ -18,6 +18,8 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 from loguru import logger
 from pydantic import BaseModel, ConfigDict
 
+from shortlist.server import settings_store, sso_store
+
 PLEXTV = "https://plex.tv"
 PRODUCT = "Shortlist"
 SESSION_COOKIE = "shortlist_session"
@@ -187,10 +189,8 @@ async def _seeded_token_account_id(state) -> int | None:
     Raises ``HTTPException(503)`` if plex.tv cannot be reached at all: "couldn't ask" is not "no
     owner", and treating it as one would reopen the very hole this closes.
     """
-    from shortlist.server.settings_store import SettingsStore
-
     with state.sessions() as session:
-        seeded = SettingsStore(session, state.secrets).get("plex.token")
+        seeded = settings_store.SettingsStore(session, state.secrets).get("plex.token")
     if not seeded:
         return None
 
@@ -643,11 +643,8 @@ class SessionOut(BaseModel):
 def _sso_button_name(request: Request) -> str | None:
     if request.app.state.sso_connection() is None:
         return None
-    from shortlist.server.settings_store import SettingsStore
-    from shortlist.server.sso_store import button_name
-
     with request.app.state.sessions() as session:
-        return button_name(SettingsStore(session, request.app.state.secrets))
+        return sso_store.button_name(settings_store.SettingsStore(session, request.app.state.secrets))
 
 
 @router.get("/session", response_model=SessionOut)
